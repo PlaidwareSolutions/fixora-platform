@@ -8,10 +8,10 @@ build/
 coverage/
 .turbo/
 
-# environment
+# environment (templates are committed, real values never are)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # secrets
 *.pem

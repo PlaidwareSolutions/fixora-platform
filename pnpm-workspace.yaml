@@ -1,0 +1,15 @@
+# FIX-REPO-001 - workspace layout per docs/06-build/repository-workspace-specification.md section 2.
+# Only these top-level directories may contain workspace packages, and each package lives
+# exactly one level deep (for example apps/api, domains/commerce, packages/ui).
+# scripts/validate-workspace.mjs enforces this list.
+packages:
+  - 'apps/*'
+  - 'domains/*'
+  - 'platform/*'
+  - 'packages/*'
+  - 'contracts/*'
+  - 'tests/*'
+
+# pnpm settings. pnpm 11+ reads settings from this file; .npmrc is bootstrap/auth only.
+engineStrict: true
+saveExact: true

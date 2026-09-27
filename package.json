@@ -1,0 +1,35 @@
+{
+  "name": "fixora",
+  "private": true,
+  "description": "Fixora platform monorepo. Day-4 capable, Day-1 operable.",
+  "packageManager": "pnpm@12.6.0",
+  "engines": {
+    "node": ">=24.21.0 <25"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.21.0",
+      "onFail": "download"
+    }
+  },
+  "scripts": {
+    "workspace:validate": "node scripts/validate-workspace.mjs",
+    "workspace:test": "node --test \"scripts/**/*.test.mjs\"",
+    "lint": "pnpm run workspace:validate && turbo run lint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "turbo run typecheck",
+    "test": "pnpm run workspace:test && turbo run test",
+    "test:architecture": "turbo run test:architecture",
+    "test:integration": "turbo run test:integration",
+    "test:contract": "turbo run test:contract",
+    "test:e2e": "turbo run test:e2e",
+    "build": "turbo run build",
+    "dev": "turbo run dev"
+  },
+  "devDependencies": {
+    "prettier": "3.9.9",
+    "turbo": "2.11.4"
+  }
+}

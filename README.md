@@ -1,10 +1,82 @@
 # Fixora Platform
 
-Repo-ready architecture and Wave 0 implementation baseline.
+Fixora monorepo. Day-4 capable, Day-1 operable.
 
-Start with `CLAUDE.md`, then `docs/execution/wave-0/START_HERE.md`.
+One repository holds the five client applications, the three backend deployables, the thirteen
+logical domains, the platform capabilities, contracts, shared packages, tests and the governing
+documentation. Start with [CLAUDE.md](CLAUDE.md), then
+[docs/execution/wave-0/START_HERE.md](docs/execution/wave-0/START_HERE.md).
 
-First requirement: `docs/requirements/wave-0/FIX-REPO-001.md`
-Prompt: `docs/prompts/wave-0/FIX-REPO-001_CLAUDE_PROMPT.md`
+## Toolchain
 
-No application source code is included intentionally; FIX-REPO-001 creates the implementation workspace.
+| Tool      | Pinned version | Where it is pinned                                                  |
+| --------- | -------------- | ------------------------------------------------------------------- |
+| Node.js   | 24.21.0        | `.nvmrc`, `engines.node` and `devEngines.runtime` in `package.json` |
+| pnpm      | 12.6.0         | `packageManager` in `package.json`                                  |
+| Turborepo | 2.11.4         | `devDependencies` in `package.json`                                 |
+| Prettier  | 3.9.9          | `devDependencies` in `package.json`                                 |
+
+Versions are exact and change only through controlled dependency updates.
+`scripts/validate-workspace.mjs` fails `pnpm lint` when the Node pins disagree or the pnpm pin is
+not exact.
+
+## Install
+
+```text
+pnpm install --frozen-lockfile
+```
+
+Any pnpm 9.x or newer switches itself to the pinned pnpm version (`.npmrc` enables this for
+pnpm 9; pnpm 10 and later do it by default). pnpm then provides the pinned Node.js runtime for
+every `pnpm run` and `pnpm exec` command, downloading it once when the machine has a different
+version. Corepack and a separate Node version manager are not required. Use pnpm, not npm or
+yarn, inside this repository.
+
+## Layout
+
+| Directory    | Purpose                                                                         | Populated by                                             |
+| ------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `apps/`      | the eight deployables: five web clients, API, worker, AI worker                 | FIX-REPO-002                                             |
+| `domains/`   | the thirteen logical domains of the modular monolith                            | FIX-REPO-004                                             |
+| `platform/`  | cross-cutting platform capabilities (config, errors, auth, events, outbox, ...) | the FIX-PLAT, FIX-DATA, FIX-EVT and FIX-SEC requirements |
+| `contracts/` | OpenAPI, canonical event schemas, shared schemas, generated code                | FIX-API-002, FIX-EVT-001                                 |
+| `packages/`  | shared `@fixora/*` libraries                                                    | FIX-REPO-003                                             |
+| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites    | FIX-REPO-005 and later                                   |
+| `scripts/`   | zero-dependency repository tooling                                              | FIX-REPO-001                                             |
+| `docs/`      | governance, architecture, requirements, prompts, ADRs, runbooks, implementation | governance process                                       |
+
+Each directory carries a README with its rules. The full layout and dependency rules are in
+[docs/06-build/repository-workspace-specification.md](docs/06-build/repository-workspace-specification.md).
+
+## Root commands
+
+| Command                                | Status          | Notes                                             |
+| -------------------------------------- | --------------- | ------------------------------------------------- |
+| `pnpm install --frozen-lockfile`       | implemented     | deterministic install from the committed lockfile |
+| `pnpm lint`                            | implemented     | workspace validation, then `turbo run lint`       |
+| `pnpm format` / `pnpm format:check`    | implemented     | Prettier over the repository; `docs/` is excluded |
+| `pnpm test`                            | implemented     | repository tooling tests, then `turbo run test`   |
+| `pnpm workspace:validate`              | implemented     | structural validator, see `scripts/README.md`     |
+| `pnpm workspace:test`                  | implemented     | validator test suite                              |
+| `pnpm typecheck`                       | task graph only | per-workspace tasks arrive with FIX-REPO-003      |
+| `pnpm build`                           | task graph only | deployables arrive with FIX-REPO-002              |
+| `pnpm dev`                             | task graph only | deployables arrive with FIX-REPO-002              |
+| `pnpm test:architecture`               | task graph only | suites arrive with FIX-REPO-005                   |
+| `pnpm test:integration`                | task graph only | suites arrive with later Wave 0 requirements      |
+| `pnpm test:contract`                   | task graph only | suites arrive with FIX-API-002 and FIX-EVT-001    |
+| `pnpm test:e2e`                        | task graph only | suites arrive with later requirements             |
+| `pnpm db:migrate` / `pnpm db:validate` | not yet defined | owned by FIX-DATA-002                             |
+| `pnpm contracts:validate`              | not yet defined | owned by FIX-API-002                              |
+| `pnpm events:validate`                 | not yet defined | owned by FIX-EVT-001                              |
+
+"Task graph only" means the root command resolves and Turborepo runs the task in every workspace
+that defines it. Until such workspaces exist, Turborepo reports that no tasks were executed. That
+outcome is "0 tasks executed / not yet applicable", never a passing check.
+
+## Process
+
+Every change implements exactly one requirement from `docs/requirements/`, follows the matching
+prompt in `docs/prompts/`, and records its plan and completion evidence in
+`docs/implementation/`. Branches are named `req/<REQUIREMENT-ID>-short-title` and commit titles
+start with the requirement ID. The Claude Engineering Operating Manual in `docs/00-governance/`
+defines the full process.
