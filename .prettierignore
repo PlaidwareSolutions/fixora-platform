@@ -1,0 +1,18 @@
+# Dependencies, generated and build output
+node_modules/
+pnpm-lock.yaml
+dist/
+build/
+coverage/
+.next/
+.turbo/
+
+# Authoritative governance, architecture and requirement documents are
+# format-frozen for FIX-REPO-001. They change through their own governance
+# process, not through the formatter.
+docs/
+
+# Root documents ruled out of scope by the FIX-REPO-001 review; they are not
+# reformatted by this requirement.
+CLAUDE.md
+REPO_DOCUMENT_INVENTORY.md

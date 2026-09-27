@@ -1,6 +1,6 @@
 # FIX-REPO-001 - Initialize pnpm/Turborepo monorepo
 
-**Status:** READY  
+**Status:** DONE
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 01 of 41  
 **Priority:** P0  
@@ -122,12 +122,12 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The repo installs deterministically and root workspace/task commands resolve.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+- [x] AC-01: The repo installs deterministically and root workspace/task commands resolve.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-04: Applicable root CI/build checks are green.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements
 
@@ -151,8 +151,28 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass.
-- [ ] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
-- [ ] Contracts/manifests/environment examples are current.
-- [ ] Security, observability and failure behavior are explicit.
-- [ ] No hidden architecture/commercial decision was introduced.
+- [x] Acceptance criteria pass.
+- [x] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
+- [x] Contracts/manifests/environment examples are current.
+- [x] Security, observability and failure behavior are explicit.
+- [x] No hidden architecture/commercial decision was introduced.
+
+## Implementation Record
+
+**Implemented:** 2026-09-27 on branch `req/FIX-REPO-001-initialize-monorepo`. Review approved
+2026-09-27; status DONE. Not yet committed.
+**Evidence:** `docs/implementation/FIX-REPO-001-plan.md` (approved plan, review clarifications,
+commands, results, deviations, follow-ups).
+
+| Criterion | Evidence                                                                                              |
+| --------- | ----------------------------------------------------------------------------------------------------- |
+| AC-01     | Lockfile byte-identical across initial install, two frozen reinstalls and one re-resolve; root commands resolve |
+| AC-02     | No service, database, queue, domain, event, API, deployable or secret introduced                     |
+| AC-03     | 20 failure-path tests plus a live CLI run each catch a deliberate structural violation (exit 1)       |
+| AC-04     | `pnpm lint`, `pnpm format:check`, `pnpm test` exit 0; Turborepo tasks: 0 executed / not yet applicable |
+| AC-05     | `.gitignore` hardened, header-only `.env.example`, no committed secret, catalog left unmodified       |
+| AC-06     | Completion record in the implementation record                                                        |
+
+Commands owned by later requirements are intentionally absent: `db:migrate`/`db:validate`
+(FIX-DATA-002), `contracts:validate` (FIX-API-002), `events:validate` (FIX-EVT-001).
+Open follow-up: bump the Node pins to the 26.x LTS line after 2026-10-28.
