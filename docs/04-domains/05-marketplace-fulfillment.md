@@ -1,0 +1,357 @@
+# FIXORA
+# Domain 5: Marketplace Fulfillment
+## Detailed Domain Architecture Specification
+
+**Status:** Implementation architecture specification  
+**Authority:** Subordinate to the Fixora Day-4 Target Architecture & Evolution Blueprint and approved ADRs; authoritative for the detailed backend contract unless superseded.  
+**Deployment model:** Day-4 capable, Day-1 operable; initial modular monolith on Railway with PostgreSQL, Redis/BullMQ, Cloudflare R2 and Cloudflare edge.  
+**Client model:** Homeowner PWA, Technician PWA, Operations Web, Contractor Web, Management Web consume client-neutral APIs.  
+**Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
+
+---
+
+
+# 1. Mission and Boundary
+
+Own service demand, matching, job offers, assignment, scheduling, dispatch, ETA and operational technician location projections.
+
+**Owning PostgreSQL schema:** `fulfillment`
+
+This domain owns its entities, invariants, commands and authoritative state. Other domains MUST NOT write `fulfillment` tables directly.
+
+# 2. Responsibilities
+
+The domain MUST:
+
+- Maintain authoritative state for the entities listed below.
+- Expose explicit commands and queries.
+- Validate actor authorization and domain invariants.
+- Invoke versioned policy where policy applies.
+- Write canonical events through the transactional outbox for material state changes.
+- Generate audit records for sensitive/manual/high-impact actions.
+- Remain independent of client technology.
+- Support later service extraction without redefining ownership.
+
+# 3. Owned Entities
+
+| Entity | Schema | Ownership |
+|---|---|---|
+| `ServiceRequest` | `fulfillment` | Authoritative domain entity |
+| `MatchCandidate` | `fulfillment` | Authoritative domain entity |
+| `JobOffer` | `fulfillment` | Authoritative domain entity |
+| `Assignment` | `fulfillment` | Authoritative domain entity |
+| `Appointment` | `fulfillment` | Authoritative domain entity |
+| `DispatchAttempt` | `fulfillment` | Authoritative domain entity |
+| `TechnicianOperationalLocation` | `fulfillment` | Authoritative domain entity |
+| `ETARecord` | `fulfillment` | Authoritative domain entity |
+| `FulfillmentDecision` | `fulfillment` | Authoritative domain entity |
+
+The Data Architecture Specification defines exact columns, keys, indexes and cross-domain reference conventions.
+
+# 4. Aggregate Guidance
+
+Claude SHOULD organize repositories around transactional aggregates rather than one repository per table.
+
+Guidance:
+
+- Keep aggregate transactions inside this domain.
+- Load only data required to enforce the command's invariants.
+- Cross-domain context comes through public interfaces or approved projections.
+- Do not construct distributed aggregates across schemas.
+- Version concurrency-sensitive aggregates.
+
+# 5. State Machines
+
+```text
+ServiceRequest:
+CREATED -> MATCHING -> OFFERING -> ASSIGNED -> SCHEDULED
+         -> MANUAL_DISPATCH
+         -> CANCELLED/UNFULFILLED
+
+JobOffer:
+CREATED -> OFFERED -> ACCEPTED
+                   -> DECLINED
+                   -> EXPIRED
+                   -> WITHDRAWN
+
+Appointment:
+UNSCHEDULED -> SCHEDULED -> CONFIRMED -> EN_ROUTE -> ARRIVED
+           -> RESCHEDULED / CANCELLED / NO_SHOW
+```
+
+Every state transition MUST have an explicit command/operation and test. Controllers MUST NOT set status fields directly.
+
+# 6. Non-Negotiable Invariants
+
+1. Hard eligibility filters run before ranking.
+2. Exactly one active assignment exists for an exclusive service request.
+3. Job-offer acceptance is concurrency-protected and idempotent.
+4. Ranking score cannot override credential, insurance, policy, trade, zone or availability blocks.
+5. Operational location is ephemeral/projection data and does not become technician identity truth.
+6. Manual dispatch uses the same eligibility checks unless an explicitly authorized/audited policy override exists.
+
+# 7. Command Contract
+
+| Command | Type | Contract |
+|---|---|---|
+| `CreateServiceRequest` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `StartMatching` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `GenerateMatchCandidates` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `OfferJob` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `AcceptJobOffer` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `DeclineJobOffer` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ExpireJobOffer` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `AssignTechnician` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ScheduleAppointment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RescheduleAppointment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CancelAppointment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `MarkTechnicianEnRoute` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `UpdateOperationalLocation` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `MarkTechnicianArrived` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `EscalateManualDispatch` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+
+Each command handler follows:
+
+```text
+authenticate actor
+  -> authorize resource/action
+  -> load aggregate
+  -> validate expected version/idempotency
+  -> evaluate applicable policy
+  -> validate domain invariants
+  -> mutate aggregate
+  -> persist state + outbox in one transaction
+  -> return stable result/error
+```
+
+# 8. Query Contract
+
+| Query | Type | Contract |
+|---|---|---|
+| `GetServiceRequest` | Query | Authorized projection/aggregate read |
+| `GetMatchCandidates` | Query | Authorized projection/aggregate read |
+| `GetJobOffer` | Query | Authorized projection/aggregate read |
+| `GetAssignment` | Query | Authorized projection/aggregate read |
+| `GetAppointment` | Query | Authorized projection/aggregate read |
+| `GetTechnicianETA` | Query | Authorized projection/aggregate read |
+| `ListOpenDispatchExceptions` | Query | Authorized projection/aggregate read |
+
+Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather than persistence entities.
+
+# 9. Published Canonical Events
+
+| Event | Initial version | Rule |
+|---|---:|---|
+| `SERVICE_REQUESTED` | v1 | Published after authoritative state change where applicable |
+| `MATCHING_STARTED` | v1 | Published after authoritative state change where applicable |
+| `MATCH_CANDIDATES_GENERATED` | v1 | Published after authoritative state change where applicable |
+| `JOB_OFFERED` | v1 | Published after authoritative state change where applicable |
+| `JOB_ACCEPTED` | v1 | Published after authoritative state change where applicable |
+| `JOB_DECLINED` | v1 | Published after authoritative state change where applicable |
+| `JOB_OFFER_EXPIRED` | v1 | Published after authoritative state change where applicable |
+| `TECHNICIAN_ASSIGNED` | v1 | Published after authoritative state change where applicable |
+| `APPOINTMENT_SCHEDULED` | v1 | Published after authoritative state change where applicable |
+| `APPOINTMENT_RESCHEDULED` | v1 | Published after authoritative state change where applicable |
+| `APPOINTMENT_CANCELLED` | v1 | Published after authoritative state change where applicable |
+| `TECHNICIAN_EN_ROUTE` | v1 | Published after authoritative state change where applicable |
+| `TECHNICIAN_ARRIVED` | v1 | Published after authoritative state change where applicable |
+| `MANUAL_DISPATCH_REQUIRED` | v1 | Published after authoritative state change where applicable |
+
+All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+
+# 10. Consumed Events
+
+- `DIAGNOSTIC_RESULT_READY`
+- `TECHNICIAN_AVAILABILITY_CHANGED`
+- `TECHNICIAN_SUSPENDED`
+- `ELIGIBILITY_BLOCK_CREATED`
+- `SERVICE_REQUEST_CANCELLED`
+
+Consumers are idempotent. Event consumption MUST NOT create hidden cross-domain write access.
+
+# 11. Synchronous Dependencies
+
+- Supply for current eligibility/availability.
+- Trust & Risk for blocks/policy.
+- Geospatial for distance/route/zone.
+- Service Execution to create work-order handoff after assignment.
+
+Synchronous calls are reserved for information required to decide the current command. Non-critical enrichment SHOULD be asynchronous.
+
+# 12. Persistence
+
+Schema: `fulfillment`.
+
+Rules:
+
+- Repository implementations live inside this domain.
+- Other domains do not import these repositories.
+- Use globally unique IDs for externally referenced records.
+- Add `created_at`, `updated_at` where appropriate.
+- Use explicit business timestamps.
+- Use immutable/version records for historically significant decisions.
+- Avoid universal soft-delete.
+- Cross-domain IDs are references, not ownership.
+- Index state/time/foreign-reference fields used by operational queries.
+
+# 13. Concurrency and Idempotency
+
+Commands that can be retried externally MUST accept/use an idempotency key or stable operation ID.
+
+Concurrency-sensitive transitions MUST use one or more of:
+
+- Aggregate version check.
+- Unique constraint.
+- Row-level lock.
+- Compare-and-set update.
+- Idempotency record.
+
+A retry MUST return the prior committed result where safe rather than duplicate side effects.
+
+# 14. Policy Integration
+
+Policy evaluation is explicit and versioned.
+
+A policy decision record SHOULD retain:
+
+```text
+policy_name
+policy_version
+subject/context references
+decision
+reason_codes
+evaluated_at
+```
+
+Domain code MUST NOT scatter business/risk thresholds as ungoverned constants.
+
+# 15. Audit Requirements
+
+Audit material actions including:
+
+- Privileged/manual actions.
+- State overrides.
+- Approvals/rejections.
+- Access/eligibility/financial/risk changes where relevant.
+- Policy-driven blocks and exceptions.
+
+Audit payloads summarize change without copying unnecessary sensitive content.
+
+# 16. Background Jobs
+
+- `MatchServiceRequest`
+- `ExpireJobOffers`
+- `RecalculateETA`
+- `DispatchRetry`
+- `AppointmentReminderProjection`
+- `UnfulfilledRequestEscalation`
+
+Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
+
+# 17. Failure Model
+
+If automation cannot match safely, create Ops case/manual dispatch. Never relax hard eligibility silently.
+
+Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+
+# 18. Security and Privacy
+
+Location data is purpose-limited. Customer address exposure to technicians follows assignment/access rules.
+
+Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+
+# 19. Observability
+
+Required context where relevant:
+
+```text
+service_name
+domain=marketplace-fulfillment
+operation
+request_id
+correlation_id
+causation_id
+actor_id
+market_id
+aggregate_type
+aggregate_id
+duration_ms
+result
+error_code
+```
+
+Domain health metrics SHOULD include state-machine backlog, command failures, event/outbox lag and business exceptions.
+
+# 20. Operations Integration
+
+Automation failure that requires human resolution creates or links an `OpsCase`.
+
+Operations may invoke approved commands but MUST NOT directly edit `fulfillment` tables.
+
+# 21. Client Mapping
+
+The Homeowner, Technician, Operations, Contractor and Management clients consume this domain only through API/query contracts appropriate to their authorization.
+
+No client receives repository or database semantics.
+
+# 22. Testing Requirements
+
+Minimum:
+
+- State transition unit tests.
+- Invariant tests.
+- Authorization negative tests.
+- Policy version tests.
+- Idempotency tests.
+- Concurrency tests for exclusive transitions.
+- Repository integration tests.
+- Outbox atomicity tests.
+- Consumer duplicate-delivery tests.
+- Failure/retry tests.
+- API contract tests.
+
+# 23. Service Extraction Readiness
+
+High-priority extraction candidate once matching/dispatch/realtime/location load needs independent scaling.
+
+Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.
+
+# 24. Claude Build Rules
+
+Before changing this domain Claude MUST identify:
+
+```text
+aggregate
+command/query
+state transition
+invariants
+authorization
+policy
+persistence owner
+sync dependencies
+published events
+consumed events
+idempotency
+audit
+failure behavior
+tests
+```
+
+Claude MUST NOT add a cross-domain repository import to make implementation easier.
+
+# 25. Initial Definition of Done
+
+The domain foundation is complete when:
+
+1. Domain manifest exists.
+2. Schema migrations exist.
+3. Aggregate/repository interfaces exist.
+4. Commands and queries use explicit DTOs.
+5. State transitions are tested.
+6. Canonical events are registered.
+7. Outbox integration works.
+8. Authorization/policy hooks exist.
+9. Audit requirements are implemented.
+10. Idempotency/concurrency behavior is tested.
+11. Ops fallback exists for material automation failure.
+12. Architecture dependency tests pass.

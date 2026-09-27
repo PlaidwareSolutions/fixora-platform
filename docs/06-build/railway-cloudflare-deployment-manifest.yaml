@@ -1,0 +1,57 @@
+version: 1
+strategy: Day-4 capable, Day-1 operable
+railway_projects:
+- name: Fixora Development
+  environment: development
+- name: Fixora Staging
+  environment: staging
+- name: Fixora Production
+  environment: production
+services:
+- name: homeowner-web
+  source: apps/homeowner
+  type: web
+  public: true
+- name: technician-web
+  source: apps/technician
+  type: web
+  public: true
+- name: operations-web
+  source: apps/operations
+  type: web
+  public: true
+  access: restricted
+- name: contractor-web
+  source: apps/contractor
+  type: web
+  public: true
+- name: management-web
+  source: apps/management
+  type: web
+  public: true
+  access: highly_restricted
+- name: fixora-api
+  source: apps/api
+  type: api
+  public: true
+- name: fixora-worker
+  source: apps/worker
+  type: worker
+  public: false
+- name: fixora-ai-worker
+  source: apps/ai-worker
+  type: worker
+  public: false
+- name: postgres
+  type: postgres
+  public: false
+- name: redis
+  type: redis
+  public: false
+cloudflare:
+- dns
+- tls
+- waf
+- cdn
+- turnstile
+- private_r2

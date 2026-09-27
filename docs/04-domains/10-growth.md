@@ -1,0 +1,349 @@
+# FIXORA
+# Domain 10: Growth & Demand Orchestration
+## Detailed Domain Architecture Specification
+
+**Status:** Implementation architecture specification  
+**Authority:** Subordinate to the Fixora Day-4 Target Architecture & Evolution Blueprint and approved ADRs; authoritative for the detailed backend contract unless superseded.  
+**Deployment model:** Day-4 capable, Day-1 operable; initial modular monolith on Railway with PostgreSQL, Redis/BullMQ, Cloudflare R2 and Cloudflare edge.  
+**Client model:** Homeowner PWA, Technician PWA, Operations Web, Contractor Web, Management Web consume client-neutral APIs.  
+**Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
+
+---
+
+
+# 1. Mission and Boundary
+
+Own lifecycle, campaigns, audience/segment definitions, offers, campaign runs/recipients, attribution and capacity-aware demand orchestration.
+
+**Owning PostgreSQL schema:** `growth`
+
+This domain owns its entities, invariants, commands and authoritative state. Other domains MUST NOT write `growth` tables directly.
+
+# 2. Responsibilities
+
+The domain MUST:
+
+- Maintain authoritative state for the entities listed below.
+- Expose explicit commands and queries.
+- Validate actor authorization and domain invariants.
+- Invoke versioned policy where policy applies.
+- Write canonical events through the transactional outbox for material state changes.
+- Generate audit records for sensitive/manual/high-impact actions.
+- Remain independent of client technology.
+- Support later service extraction without redefining ownership.
+
+# 3. Owned Entities
+
+| Entity | Schema | Ownership |
+|---|---|---|
+| `Campaign` | `growth` | Authoritative domain entity |
+| `CampaignVersion` | `growth` | Authoritative domain entity |
+| `AudienceDefinition` | `growth` | Authoritative domain entity |
+| `Segment` | `growth` | Authoritative domain entity |
+| `CampaignTrigger` | `growth` | Authoritative domain entity |
+| `EligibilityRule` | `growth` | Authoritative domain entity |
+| `SuppressionRule` | `growth` | Authoritative domain entity |
+| `Offer` | `growth` | Authoritative domain entity |
+| `Promotion` | `growth` | Authoritative domain entity |
+| `CampaignRun` | `growth` | Authoritative domain entity |
+| `CampaignRecipient` | `growth` | Authoritative domain entity |
+| `Attribution` | `growth` | Authoritative domain entity |
+| `ExperimentVariant` | `growth` | Authoritative domain entity |
+| `LifecycleState` | `growth` | Authoritative domain entity |
+
+The Data Architecture Specification defines exact columns, keys, indexes and cross-domain reference conventions.
+
+# 4. Aggregate Guidance
+
+Claude SHOULD organize repositories around transactional aggregates rather than one repository per table.
+
+Guidance:
+
+- Keep aggregate transactions inside this domain.
+- Load only data required to enforce the command's invariants.
+- Cross-domain context comes through public interfaces or approved projections.
+- Do not construct distributed aggregates across schemas.
+- Version concurrency-sensitive aggregates.
+
+# 5. State Machines
+
+```text
+Campaign:
+DRAFT -> VALIDATED -> SCHEDULED -> RUNNING -> PAUSED -> COMPLETED
+                         \-> CANCELLED
+
+Recipient:
+CANDIDATE -> ELIGIBLE -> SEND_REQUESTED -> SENT -> CONVERTED
+          -> SUPPRESSED / INELIGIBLE / FAILED
+```
+
+Every state transition MUST have an explicit command/operation and test. Controllers MUST NOT set status fields directly.
+
+# 6. Non-Negotiable Invariants
+
+1. Growth decides WHO/WHY/WHEN; Engagement decides HOW.
+2. Current consent/preferences/suppression are checked immediately before promotional send.
+3. LLM-generated content may assist messaging but cannot independently determine legal/operational contact eligibility.
+4. Campaign version is immutable once run starts.
+5. Attribution is derived and never mutates transactional truth.
+6. Capacity-driven campaigns must respect market/service eligibility and economics rules.
+
+# 7. Command Contract
+
+| Command | Type | Contract |
+|---|---|---|
+| `CreateCampaign` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateCampaignVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ValidateCampaign` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ScheduleCampaign` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `StartCampaignRun` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `PauseCampaign` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `EvaluateRecipient` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RequestCampaignSend` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RecordCampaignConversion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateOffer` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateSegment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `UpdateLifecycleState` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+
+Each command handler follows:
+
+```text
+authenticate actor
+  -> authorize resource/action
+  -> load aggregate
+  -> validate expected version/idempotency
+  -> evaluate applicable policy
+  -> validate domain invariants
+  -> mutate aggregate
+  -> persist state + outbox in one transaction
+  -> return stable result/error
+```
+
+# 8. Query Contract
+
+| Query | Type | Contract |
+|---|---|---|
+| `GetCampaign` | Query | Authorized projection/aggregate read |
+| `GetCampaignRun` | Query | Authorized projection/aggregate read |
+| `GetRecipientStatus` | Query | Authorized projection/aggregate read |
+| `GetSegment` | Query | Authorized projection/aggregate read |
+| `GetLifecycleState` | Query | Authorized projection/aggregate read |
+| `GetAttribution` | Query | Authorized projection/aggregate read |
+| `GetCapacityOpportunity` | Query | Authorized projection/aggregate read |
+
+Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather than persistence entities.
+
+# 9. Published Canonical Events
+
+| Event | Initial version | Rule |
+|---|---:|---|
+| `CAMPAIGN_CREATED` | v1 | Published after authoritative state change where applicable |
+| `CAMPAIGN_SCHEDULED` | v1 | Published after authoritative state change where applicable |
+| `CAMPAIGN_RUN_STARTED` | v1 | Published after authoritative state change where applicable |
+| `CAMPAIGN_RECIPIENT_ELIGIBLE` | v1 | Published after authoritative state change where applicable |
+| `CAMPAIGN_RECIPIENT_SUPPRESSED` | v1 | Published after authoritative state change where applicable |
+| `CAMPAIGN_SEND_REQUESTED` | v1 | Published after authoritative state change where applicable |
+| `CAMPAIGN_CONVERTED` | v1 | Published after authoritative state change where applicable |
+| `LIFECYCLE_STATE_CHANGED` | v1 | Published after authoritative state change where applicable |
+| `OFFER_CREATED` | v1 | Published after authoritative state change where applicable |
+| `TECHNICIAN_CAPACITY_OPPORTUNITY_CREATED` | v1 | Published after authoritative state change where applicable |
+
+All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+
+# 10. Consumed Events
+
+- `MAINTENANCE_DUE`
+- `WARRANTY_EXPIRING`
+- `DIAGNOSTIC_RESULT_READY`
+- `TECHNICIAN_AVAILABILITY_CHANGED`
+- `WORK_COMPLETED`
+- `REVIEW_SUBMITTED`
+
+Consumers are idempotent. Event consumption MUST NOT create hidden cross-domain write access.
+
+# 11. Synchronous Dependencies
+
+- Identity for consent/preferences.
+- Home Intelligence for maintenance/warranty/equipment signals.
+- Fulfillment/Supply for capacity.
+- Trust & Risk for promotional policy.
+- Engagement for delivery.
+
+Synchronous calls are reserved for information required to decide the current command. Non-critical enrichment SHOULD be asynchronous.
+
+# 12. Persistence
+
+Schema: `growth`.
+
+Rules:
+
+- Repository implementations live inside this domain.
+- Other domains do not import these repositories.
+- Use globally unique IDs for externally referenced records.
+- Add `created_at`, `updated_at` where appropriate.
+- Use explicit business timestamps.
+- Use immutable/version records for historically significant decisions.
+- Avoid universal soft-delete.
+- Cross-domain IDs are references, not ownership.
+- Index state/time/foreign-reference fields used by operational queries.
+
+# 13. Concurrency and Idempotency
+
+Commands that can be retried externally MUST accept/use an idempotency key or stable operation ID.
+
+Concurrency-sensitive transitions MUST use one or more of:
+
+- Aggregate version check.
+- Unique constraint.
+- Row-level lock.
+- Compare-and-set update.
+- Idempotency record.
+
+A retry MUST return the prior committed result where safe rather than duplicate side effects.
+
+# 14. Policy Integration
+
+Policy evaluation is explicit and versioned.
+
+A policy decision record SHOULD retain:
+
+```text
+policy_name
+policy_version
+subject/context references
+decision
+reason_codes
+evaluated_at
+```
+
+Domain code MUST NOT scatter business/risk thresholds as ungoverned constants.
+
+# 15. Audit Requirements
+
+Audit material actions including:
+
+- Privileged/manual actions.
+- State overrides.
+- Approvals/rejections.
+- Access/eligibility/financial/risk changes where relevant.
+- Policy-driven blocks and exceptions.
+
+Audit payloads summarize change without copying unnecessary sensitive content.
+
+# 16. Background Jobs
+
+- `EvaluateCampaignAudience`
+- `ProcessCampaignRecipients`
+- `CapacityDemandScan`
+- `AttributionProjection`
+- `LifecycleRecalculation`
+
+Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
+
+# 17. Failure Model
+
+If consent/eligibility is uncertain, suppress. Campaign failure must not affect service operations.
+
+Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+
+# 18. Security and Privacy
+
+Segmentation must avoid inappropriate sensitive targeting; preserve consent and suppression evidence.
+
+Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+
+# 19. Observability
+
+Required context where relevant:
+
+```text
+service_name
+domain=growth
+operation
+request_id
+correlation_id
+causation_id
+actor_id
+market_id
+aggregate_type
+aggregate_id
+duration_ms
+result
+error_code
+```
+
+Domain health metrics SHOULD include state-machine backlog, command failures, event/outbox lag and business exceptions.
+
+# 20. Operations Integration
+
+Automation failure that requires human resolution creates or links an `OpsCase`.
+
+Operations may invoke approved commands but MUST NOT directly edit `growth` tables.
+
+# 21. Client Mapping
+
+The Homeowner, Technician, Operations, Contractor and Management clients consume this domain only through API/query contracts appropriate to their authorization.
+
+No client receives repository or database semantics.
+
+# 22. Testing Requirements
+
+Minimum:
+
+- State transition unit tests.
+- Invariant tests.
+- Authorization negative tests.
+- Policy version tests.
+- Idempotency tests.
+- Concurrency tests for exclusive transitions.
+- Repository integration tests.
+- Outbox atomicity tests.
+- Consumer duplicate-delivery tests.
+- Failure/retry tests.
+- API contract tests.
+
+# 23. Service Extraction Readiness
+
+Early extraction candidate when fanout, scheduling, experimentation or marketing workload needs independent scaling.
+
+Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.
+
+# 24. Claude Build Rules
+
+Before changing this domain Claude MUST identify:
+
+```text
+aggregate
+command/query
+state transition
+invariants
+authorization
+policy
+persistence owner
+sync dependencies
+published events
+consumed events
+idempotency
+audit
+failure behavior
+tests
+```
+
+Claude MUST NOT add a cross-domain repository import to make implementation easier.
+
+# 25. Initial Definition of Done
+
+The domain foundation is complete when:
+
+1. Domain manifest exists.
+2. Schema migrations exist.
+3. Aggregate/repository interfaces exist.
+4. Commands and queries use explicit DTOs.
+5. State transitions are tested.
+6. Canonical events are registered.
+7. Outbox integration works.
+8. Authorization/policy hooks exist.
+9. Audit requirements are implemented.
+10. Idempotency/concurrency behavior is tested.
+11. Ops fallback exists for material automation failure.
+12. Architecture dependency tests pass.

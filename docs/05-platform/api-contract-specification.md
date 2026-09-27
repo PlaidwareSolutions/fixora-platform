@@ -1,0 +1,583 @@
+# FIXORA
+# API & Contract Specification
+## Client-Neutral HTTP, Command, Query, Error, Idempotency and Webhook Contracts
+
+**Status:** Implementation architecture specification  
+**Authority:** Subordinate to the Fixora Day-4 Target Architecture & Evolution Blueprint and approved ADRs; authoritative for the detailed backend contract unless superseded.  
+**Deployment model:** Day-4 capable, Day-1 operable; initial modular monolith on Railway with PostgreSQL, Redis/BullMQ, Cloudflare R2 and Cloudflare edge.  
+**Client model:** Homeowner PWA, Technician PWA, Operations Web, Contractor Web, Management Web consume client-neutral APIs.  
+**Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
+
+---
+
+
+# 1. Purpose
+
+This specification defines the initial Fixora API contract style used by the Homeowner PWA, Technician PWA, Operations Web, Contractor Portal, Management Console and future native/partner clients.
+
+# 2. API Style
+
+Initial transactional API:
+
+- HTTPS.
+- JSON.
+- REST-oriented resources and explicit action endpoints where state transitions are clearer than CRUD.
+- Versioned under `/api/v1`.
+- OpenAPI generated/maintained as a contract.
+- Client-neutral: no browser-only business semantics.
+
+# 3. Resource Principle
+
+Avoid generic CRUD for stateful workflows.
+
+Prefer:
+
+```text
+POST /api/v1/job-offers/{id}/accept
+POST /api/v1/work-orders/{id}/scope-changes
+POST /api/v1/scope-changes/{id}/approve
+POST /api/v1/payments/{id}/capture
+```
+
+rather than arbitrary status updates:
+
+```text
+PATCH /work-orders/{id} { "status": "COMPLETED" }
+```
+
+# 4. Standard Request Headers
+
+```text
+Authorization: Bearer/session mechanism
+X-Request-Id
+X-Correlation-Id
+Idempotency-Key          # required for designated retryable mutations
+X-Fixora-Client
+X-Fixora-Client-Version
+X-Fixora-Build-Id
+```
+
+The server may generate missing request/correlation IDs.
+
+# 5. Standard Response Envelope
+
+Successful single-resource responses MAY use:
+
+```json
+{
+  "data": {},
+  "meta": {
+    "request_id": "uuid",
+    "correlation_id": "uuid"
+  }
+}
+```
+
+Collections:
+
+```json
+{
+  "data": [],
+  "page": {
+    "cursor": "opaque|null",
+    "next_cursor": "opaque|null"
+  },
+  "meta": {}
+}
+```
+
+# 6. Error Contract
+
+```json
+{
+  "error": {
+    "code": "SCOPE_VERSION_CONFLICT",
+    "message": "The scope changed before this approval was processed.",
+    "retryable": false,
+    "details": {
+      "current_scope_version_id": "uuid"
+    }
+  },
+  "meta": {
+    "request_id": "uuid",
+    "correlation_id": "uuid"
+  }
+}
+```
+
+Stable categories:
+
+```text
+AUTH_*
+VALIDATION_*
+POLICY_*
+CONFLICT_*
+NOT_FOUND_*
+PAYMENT_*
+PROVIDER_*
+AI_*
+MEDIA_*
+QUEUE_*
+INTEGRATION_*
+INTERNAL_*
+```
+
+# 7. HTTP Semantics
+
+Typical:
+
+```text
+200 query/action success
+201 created
+202 accepted for async processing
+204 successful no-content
+400 malformed/validation
+401 unauthenticated
+403 authenticated but unauthorized/policy denied
+404 not found or intentionally hidden
+409 version/state/idempotency conflict
+422 semantically invalid transition
+429 rate limited
+500 internal
+502/503 provider/service unavailable when appropriate
+```
+
+Business code in body is authoritative for client behavior, not status code alone.
+
+# 8. Idempotency
+
+Required for:
+
+- Job offer acceptance.
+- Scope approval.
+- Payment authorize/capture/refund.
+- Payout release.
+- Provider webhooks.
+- Campaign recipient send.
+- Important integration mutations.
+- Technician offline replay.
+
+Same key + same request returns prior committed result where possible.
+
+Same key + materially different request returns conflict.
+
+# 9. Optimistic Concurrency
+
+Concurrency-sensitive commands SHOULD carry:
+
+```text
+expected_version
+```
+
+or a specific immutable version reference such as `scope_version_id`.
+
+Stale command returns `409` with stable conflict code.
+
+# 10. Pagination
+
+Use cursor pagination for operational collections likely to grow.
+
+Avoid client dependence on database offsets for large changing queues.
+
+# 11. Filtering and Sorting
+
+Filters are explicit/allowlisted.
+
+Example:
+
+```text
+GET /api/v1/ops/cases?queue=AI_REVIEW&status=OPEN&market_id=...
+```
+
+Do not expose arbitrary SQL-like filter languages initially.
+
+# 12. Authentication
+
+Auth provider verifies authentication.
+
+Fixora maps provider subject -> internal user -> memberships/roles/access.
+
+API authorization is resource/action specific.
+
+# 13. Homeowner API Surface
+
+```text
+GET    /api/v1/me
+GET    /api/v1/households/{id}
+POST   /api/v1/households
+POST   /api/v1/households/{id}/members/invitations
+
+GET    /api/v1/properties
+POST   /api/v1/properties
+GET    /api/v1/properties/{id}
+GET    /api/v1/properties/{id}/twin
+POST   /api/v1/properties/{id}/equipment
+GET    /api/v1/properties/{id}/maintenance
+
+POST   /api/v1/diagnostics
+GET    /api/v1/diagnostics/{id}
+POST   /api/v1/diagnostics/{id}/submit
+POST   /api/v1/diagnostics/{id}/media/upload-requests
+POST   /api/v1/diagnostics/{id}/media/{asset_id}/confirm
+GET    /api/v1/diagnostics/{id}/result
+
+POST   /api/v1/service-requests
+GET    /api/v1/service-requests/{id}
+GET    /api/v1/appointments/{id}
+
+GET    /api/v1/work-orders/{id}
+GET    /api/v1/work-orders/{id}/scope
+POST   /api/v1/scope-changes/{id}/approve
+POST   /api/v1/scope-changes/{id}/reject
+POST   /api/v1/work-orders/{id}/signoff
+
+GET    /api/v1/payments/{id}
+POST   /api/v1/payments/{id}/authorize
+GET    /api/v1/notifications
+```
+
+# 14. Technician API Surface
+
+```text
+GET    /api/v1/technician/me
+GET    /api/v1/technician/job-offers
+GET    /api/v1/job-offers/{id}
+POST   /api/v1/job-offers/{id}/accept
+POST   /api/v1/job-offers/{id}/decline
+
+GET    /api/v1/technician/appointments
+GET    /api/v1/work-orders/{id}/technician-brief
+POST   /api/v1/appointments/{id}/en-route
+POST   /api/v1/appointments/{id}/arrive
+
+POST   /api/v1/work-orders/{id}/findings
+POST   /api/v1/work-orders/{id}/scope/confirm
+POST   /api/v1/work-orders/{id}/scope-changes
+POST   /api/v1/work-orders/{id}/parts
+POST   /api/v1/work-orders/{id}/evidence/upload-requests
+POST   /api/v1/work-orders/{id}/evidence/{asset_id}/confirm
+POST   /api/v1/work-orders/{id}/complete
+
+GET    /api/v1/technician/earnings
+GET    /api/v1/technician/credentials
+```
+
+# 15. Technician Offline Replay Endpoint
+
+Option A: replay normal endpoints with operation ID/idempotency.
+
+Option B, if batching proves useful:
+
+```text
+POST /api/v1/client-sync/operations
+```
+
+Envelope:
+
+```json
+{
+  "operations": [
+    {
+      "operation_id": "uuid",
+      "operation_type": "service.record_finding",
+      "operation_version": 1,
+      "entity_id": "uuid",
+      "expected_entity_version": 12,
+      "created_at": "ISO-8601",
+      "payload": {}
+    }
+  ]
+}
+```
+
+Server returns per-operation:
+
+```text
+COMMITTED | CONFLICT | REJECTED | RETRYABLE_FAILURE
+```
+
+Do not add batching until individual endpoint replay becomes burdensome.
+
+# 16. Contractor API Surface
+
+```text
+GET    /api/v1/contractor/me
+GET    /api/v1/contractors/{id}
+PATCH  /api/v1/contractors/{id}/profile
+GET    /api/v1/contractors/{id}/technicians
+POST   /api/v1/contractors/{id}/technician-invitations
+GET    /api/v1/technicians/{id}/credentials
+POST   /api/v1/technicians/{id}/credentials/upload-requests
+POST   /api/v1/technicians/{id}/service-zones
+POST   /api/v1/technicians/{id}/availability
+GET    /api/v1/contractors/{id}/payouts
+```
+
+# 17. Operations API Surface
+
+```text
+GET    /api/v1/ops/queues
+GET    /api/v1/ops/cases
+GET    /api/v1/ops/cases/{id}
+POST   /api/v1/ops/cases/{id}/assign
+POST   /api/v1/ops/cases/{id}/notes
+POST   /api/v1/ops/cases/{id}/escalate
+POST   /api/v1/ops/cases/{id}/resolve
+
+GET    /api/v1/ops/search
+GET    /api/v1/ops/timelines/{entity_type}/{entity_id}
+
+POST   /api/v1/ops/ai-reviews/{id}/complete
+POST   /api/v1/ops/dispatch/{service_request_id}/actions
+POST   /api/v1/ops/credentials/{id}/decision
+POST   /api/v1/ops/payment-exceptions/{id}/actions
+POST   /api/v1/ops/claims/{id}/actions
+```
+
+Ops actions map to explicit owning-domain commands.
+
+# 18. Management API Surface
+
+```text
+GET    /api/v1/manage/markets
+POST   /api/v1/manage/markets
+GET    /api/v1/manage/policies
+POST   /api/v1/manage/policies/{id}/versions
+POST   /api/v1/manage/policy-versions/{id}/validate
+POST   /api/v1/manage/policy-versions/{id}/activate
+
+GET    /api/v1/manage/feature-flags
+POST   /api/v1/manage/feature-flags/{id}/rollouts
+
+GET    /api/v1/manage/ai-rollouts
+POST   /api/v1/manage/ai-rollouts
+
+GET    /api/v1/manage/integrations
+POST   /api/v1/manage/integrations/{id}/test
+POST   /api/v1/manage/integrations/{id}/activate
+
+GET    /api/v1/manage/audit
+```
+
+# 19. Media Contract
+
+Request upload:
+
+```json
+POST /.../upload-requests
+{
+  "content_type": "video/mp4",
+  "size_bytes": 123,
+  "purpose": "diagnostic_original",
+  "checksum": "..."
+}
+```
+
+Response:
+
+```json
+{
+  "data": {
+    "asset_id": "uuid",
+    "upload_url": "short-lived-signed-url",
+    "expires_at": "ISO-8601",
+    "required_headers": {}
+  }
+}
+```
+
+After direct upload, client confirms; server verifies metadata/object before publishing `MEDIA_UPLOADED`.
+
+# 20. Long-Running Operations
+
+Return `202` with resource/status URL.
+
+Example:
+
+```json
+{
+  "data": {
+    "diagnostic_case_id": "uuid",
+    "status": "ANALYZING",
+    "status_url": "/api/v1/diagnostics/uuid"
+  }
+}
+```
+
+Client polls or uses SSE.
+
+# 21. SSE
+
+Potential:
+
+```text
+GET /api/v1/diagnostics/{id}/events
+GET /api/v1/service-requests/{id}/events
+GET /api/v1/work-orders/{id}/events
+GET /api/v1/ops/queues/{id}/events
+```
+
+SSE is a convenience projection. On reconnect client refetches authoritative resource.
+
+# 22. Webhooks - Inbound
+
+Namespaces:
+
+```text
+/webhooks/payments/{provider}
+/webhooks/identity/{provider}
+/webhooks/messaging/{provider}
+/webhooks/integrations/{partner}
+```
+
+Handler flow:
+
+```text
+receive
+-> verify signature
+-> dedupe provider event ID
+-> persist provider event
+-> return promptly
+-> async processing
+```
+
+# 23. Webhooks - Outbound Partner
+
+Ecosystem owns delivery.
+
+Outbound payloads use versioned partner contracts, not internal database rows.
+
+Retry with idempotent delivery ID and signed request.
+
+# 24. OpenAPI
+
+Maintain:
+
+```text
+contracts/api/openapi.yaml
+```
+
+CI validates:
+
+- Syntax.
+- Unique operation IDs.
+- Error schema.
+- Security declarations.
+- Request/response schema references.
+- Breaking changes.
+
+# 25. DTO Naming
+
+Examples:
+
+```text
+CreateDiagnosticCaseRequest
+DiagnosticCaseResponse
+ApproveScopeChangeRequest
+WorkOrderSummaryResponse
+TechnicianEligibilityResponse
+```
+
+Persistence models MUST NOT be serialized directly.
+
+# 26. Dates, Money and Units
+
+Dates/times: ISO-8601 with timezone semantics documented.
+
+Money:
+
+```json
+{ "amount_minor": 12500, "currency": "USD" }
+```
+
+Avoid floating-point money.
+
+Measurements use explicit unit:
+
+```json
+{ "value": 72.5, "unit": "F" }
+```
+
+# 27. Enumerations
+
+Enums are contract values and require controlled evolution.
+
+Clients must tolerate documented `UNKNOWN`/forward-compatible patterns where appropriate.
+
+# 28. API Security
+
+- TLS.
+- Server authz.
+- Rate limiting.
+- Abuse protection.
+- Input validation.
+- Payload size limits.
+- Signed upload.
+- Webhook signature validation.
+- No secrets in response.
+- CORS restricted to intended clients where relevant.
+
+# 29. API Observability
+
+Per request:
+
+```text
+operation_id
+request_id
+correlation_id
+actor_id
+client_app/version
+market_id
+resource references
+duration
+status
+error_code
+```
+
+# 30. Contract Testing
+
+CI requires:
+
+- OpenAPI validation.
+- Request/response schema tests.
+- Stable error-code tests.
+- Authorization negative tests.
+- Idempotency tests.
+- Version conflict tests.
+- Webhook signature/dedupe tests.
+- Client contract tests for critical flows.
+
+# 31. Backward Compatibility
+
+Prefer additive changes.
+
+Breaking API changes require:
+
+- New version/contract path or compatible migration plan.
+- Client adoption window.
+- Telemetry for old clients.
+- Minimum supported client/version policy where necessary.
+
+# 32. Partner API
+
+Partner APIs are separately entitled, versioned and rate-limited.
+
+Partners never receive direct database access.
+
+# 33. Claude API Rules
+
+Claude MUST:
+
+- Identify owning domain for every endpoint.
+- Use explicit command/query handlers.
+- Define stable error codes.
+- Add authz.
+- Add idempotency/versioning where required.
+- Update OpenAPI.
+- Add contract tests.
+
+Claude MUST NOT expose generic status-field mutation endpoints for complex state machines.
+
+# 34. Definition of Done
+
+The API platform is ready when shared middleware, auth context, request/correlation IDs, error contract, idempotency, OpenAPI, media upload, webhook framework, SSE foundation where selected, and critical endpoint contracts are implemented and tested.

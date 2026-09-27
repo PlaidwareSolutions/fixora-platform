@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "parent_architecture": "Fixora Day-4 Target Architecture & Evolution Blueprint",
+  "client_standard": "Fixora_Client_and_Experience_Architecture_Standard.md",
+  "applications": {
+    "homeowner": {
+      "form": "mobile_first_pwa",
+      "spec": "Fixora_Homeowner_App_Specification.md"
+    },
+    "technician": {
+      "form": "mobile_first_pwa_native_seam",
+      "spec": "Fixora_Technician_App_Specification.md"
+    },
+    "operations": {
+      "form": "desktop_first_web",
+      "spec": "Fixora_Operations_App_Specification.md"
+    },
+    "contractor": {
+      "form": "responsive_web",
+      "spec": "Fixora_Contractor_Portal_Specification.md"
+    },
+    "management": {
+      "form": "desktop_first_privileged_web",
+      "spec": "Fixora_Management_Console_Specification.md"
+    }
+  },
+  "authority": [
+    "server_domain_state_authoritative",
+    "client_cache_derived",
+    "offline_intent_uncommitted"
+  ],
+  "shared_packages": [
+    "ui",
+    "design-system",
+    "auth-client",
+    "api-client",
+    "pwa-core",
+    "offline-sync",
+    "media-capture",
+    "notifications-client",
+    "observability-client",
+    "validation",
+    "shared-types"
+  ]
+}

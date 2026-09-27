@@ -1,0 +1,430 @@
+# FIXORA
+# Technician App Specification
+## App-Specific Product & Technical Specification
+
+**Status:** Architecture-aligned implementation specification  
+**Parent documents:** Fixora Day-4 Target Architecture & Evolution Blueprint; Fixora Day-4-Compatible Initial Deployment Specification; Fixora Client & Experience Architecture Standard  
+**Strategy:** Day-4 capable, Day-1 operable  
+**Infrastructure:** Cloudflare + Railway  
+**Rule:** This specification defines client behavior. It does not redefine domain ownership, policy authority, payment truth, or other backend architecture.
+
+---
+
+
+# 1. Application Decision
+
+**Form:** Mobile-first installable PWA with explicit future native-client seam
+
+**Primary audience:** Approved technicians working in the field
+
+**Purpose:** Help technicians accept appropriate work, travel to the job, validate diagnosis, confirm/change scope, capture evidence, complete work, and get paid with minimal field friction.
+
+# 2. Product Principles
+
+- The application is a client of Fixora domains; it is not a second business-rule engine.
+- Server-confirmed state is authoritative.
+- Every critical action has a clear success, pending, rejected, and recovery state.
+- Human fallback is visible where automation can fail.
+- Safety, payment, eligibility, scope, and policy decisions fail closed.
+- The experience should reduce uncertainty rather than expose internal architecture.
+
+# 3. Jobs to Be Done
+
+Field priorities:
+
+- One-handed/touch-friendly operation.
+- Minimize typing.
+- Fast access to current job.
+- Clear distinction between AI hypothesis and technician-confirmed finding.
+- Strong offline/reconnect behavior.
+- Never hide unsynced work.
+- Make customer approval status unmistakable.
+- Make credential or eligibility blocks explicit before a technician travels unnecessarily.
+
+# 4. Information Architecture
+
+```text
+Today
+├── Job Offers
+├── Schedule
+├── Active Job
+│   ├── Customer / Property Context
+│   ├── Diagnostic Brief
+│   ├── Navigate / ETA
+│   ├── Arrive
+│   ├── Findings
+│   ├── Scope
+│   ├── Scope Change
+│   ├── Parts
+│   ├── Evidence
+│   └── Complete
+├── Earnings
+├── Credentials
+└── Account / Sync Status
+```
+
+# 5. Route / Screen Inventory
+
+| Area / Route | Screen | Purpose |
+|---|---|---|
+| /today | Today | Schedule, active job, sync/credential alerts |
+| /offers | Job offers | Eligible offers and expiry |
+| /offers/:id | Offer detail | Job context and accept/decline |
+| /schedule | Schedule | Upcoming assignments |
+| /jobs/:id | Job workspace | Primary field workflow |
+| /jobs/:id/brief | Diagnostic brief | AI/customer evidence and known property context |
+| /jobs/:id/navigation | Navigation | Address/route handoff and ETA |
+| /jobs/:id/findings | Findings | Technician-confirmed observations |
+| /jobs/:id/scope | Scope confirmation | Confirm or revise proposed scope |
+| /jobs/:id/scope-change | Scope change | Request customer approval |
+| /jobs/:id/parts | Parts | Parts used/planned |
+| /jobs/:id/evidence | Evidence | Before/after/completion evidence |
+| /jobs/:id/complete | Completion | Checklist and technician completion |
+| /earnings | Earnings | Completed jobs/payout status |
+| /credentials | Credentials | License/insurance/training status |
+| /sync | Sync center | Pending uploads/mutations/conflicts |
+
+Routes are illustrative contract names; final URL naming may be adjusted without changing domain ownership.
+
+# 6. Navigation Rules
+
+- Navigation reflects the user's role and current context.
+- Deep links should resolve safely after authentication.
+- Returning from authentication should preserve the intended destination when authorized.
+- Critical in-progress workflows should warn before destructive navigation.
+- Badge counts are projections and must reconcile with server state.
+
+# 7. Primary Journeys
+
+## 1. Accept Offer
+
+**Goal:** Secure one technician assignment
+
+```text
+Offer -> inspect context -> accept -> server atomic lock -> assignment confirmed
+```
+
+**Critical rules:** Concurrent acceptance must resolve server-side; local acceptance is not final until confirmed.
+
+
+## 2. Travel & Arrive
+
+**Goal:** Move from assignment to on-site
+
+```text
+Assigned -> schedule -> navigate -> en route -> ETA -> arrive
+```
+
+**Critical rules:** Location supports operations but does not replace explicit state transitions.
+
+
+## 3. Validate Diagnosis
+
+**Goal:** Create technician truth
+
+```text
+Review brief -> inspect property -> record findings -> confirm/modify diagnosis
+```
+
+**Critical rules:** Technician finding remains separate from AI analysis and becomes key learning signal.
+
+
+## 4. Confirm Scope
+
+**Goal:** Authorize work correctly
+
+```text
+Findings -> scope -> customer confirmation -> work start
+```
+
+**Critical rules:** Cannot start work requiring approval until server confirms valid scope state.
+
+
+## 5. Change Scope
+
+**Goal:** Handle newly discovered work
+
+```text
+In progress -> propose delta -> customer reviews -> server approval -> resume
+```
+
+**Critical rules:** Offline proposal can be drafted; approval itself is server authoritative.
+
+
+## 6. Capture Evidence & Complete
+
+**Goal:** Close defensible service record
+
+```text
+Before/after evidence -> tasks/parts -> completion -> sync -> server validates -> complete
+```
+
+**Critical rules:** Local evidence is not preserved evidence until uploaded and attached.
+
+
+## 7. Recover From Offline
+
+**Goal:** Continue safely in poor connectivity
+
+```text
+Network lost -> work from cached assigned job -> draft allowed actions -> queue allowed mutations -> reconnect -> reauth/version check -> sync
+```
+
+**Critical rules:** Conflicts involving scope, payment, assignment, safety, or eligibility require review rather than silent merge.
+
+
+# 8. Domain and API Dependencies
+
+| Client capability | Owning backend domain | Interaction |
+|---|---|---|
+| Technician profile/eligibility | Marketplace Supply | queries |
+| Offers/assignment/ETA | Marketplace Fulfillment | commands + status |
+| Diagnostic brief | Diagnosis & AI | read projection |
+| Property context | Home Intelligence | read projection |
+| Findings/scope/work/evidence | Service Execution | commands |
+| Policy/blocks | Trust & Risk | server decisions |
+| Earnings/payout | Commerce | read status |
+| Notifications | Engagement | queries |
+
+The client MUST NOT write domain tables or bypass owning-domain APIs.
+
+# 9. Client State Model
+
+Use four categories:
+
+```text
+Remote authoritative state
+Query/cache projection
+Local UI/form state
+Draft/pending intent
+```
+
+State libraries are implementation choices. The architecture requires clear ownership and invalidation, not a specific library.
+
+# 10. Authentication and Authorization
+
+- Use shared Fixora auth client.
+- Server authorization is final.
+- Route guards improve UX but do not grant permission.
+- Session expiry preserves safe drafts.
+- Sensitive actions may require recent authentication.
+- Access-denied states must not leak protected data.
+
+# 11. Offline / Connectivity Behavior
+
+Technician PWA has the strongest offline requirements.
+
+Cache:
+- Current assigned-job context.
+- Diagnostic brief needed for current job.
+- Safe property context.
+- Draft findings/scope notes.
+- Evidence upload metadata.
+
+Potentially queue offline when explicitly allowlisted:
+- Draft finding updates.
+- Non-authoritative notes.
+- Evidence metadata.
+- Completion checklist progress.
+
+Require live server validation before authoritative commitment:
+- Job acceptance if offer may expire/change.
+- Arrival where policy requires current assignment.
+- Final scope confirmation.
+- Customer scope approval.
+- Payment-related action.
+- Eligibility-sensitive transition.
+- Final completion when required evidence/policy must be validated.
+
+Every pending operation is visible in Sync Center. Reconnect performs reauthentication, authorization, policy, entity-version, and idempotency checks.
+
+# 12. Realtime Behavior
+
+Use HTTP as default. Use polling or SSE only where status freshness materially improves the workflow.
+
+On reconnect or SSE restart, refetch authoritative state rather than assuming no events were missed.
+
+# 13. Notifications
+
+Key notifications:
+
+- New job offer
+- Offer expiring
+- Assignment confirmed
+- Appointment reminder/change
+- Customer cancellation
+- Scope approval/rejection
+- Ops message
+- Credential expiring/suspended
+- Payout status
+- Sync conflict requiring action
+
+Web push should be supported where reliable; SMS may remain a fallback for critical field events.
+
+# 14. Error and Recovery UX
+
+The application must handle:
+
+- Validation failure
+- Authorization failure
+- Policy rejection
+- Stale entity/version conflict
+- Provider failure
+- Media failure
+- Network/offline
+- Session expiration
+- Unexpected server failure
+
+Where human operations can resolve the issue, provide a support/escalation path rather than an endless retry loop.
+
+# 15. Analytics
+
+Examples:
+
+- offer_viewed
+- offer_accept_attempted
+- assignment_confirmed
+- en_route_started
+- arrival_attempted/confirmed
+- diagnostic_brief_viewed
+- technician_finding_saved
+- scope_confirmation_started/completed
+- scope_change_requested
+- evidence_captured
+- evidence_upload_failed/recovered
+- completion_attempted/confirmed
+- offline_entered
+- sync_started/completed/conflicted
+- navigation_handoff
+
+Server events determine assignment, completion, and payout truth.
+
+Server-side canonical events remain the source for business outcomes.
+
+# 16. Accessibility
+
+Target WCAG 2.2 AA where practical.
+
+Required:
+
+- Keyboard support where relevant
+- Semantic structure
+- Accessible labels
+- Visible focus
+- Error association
+- Screen-reader status updates
+- Touch target sizing for mobile surfaces
+- Reduced-motion support
+- Accessible media alternatives
+
+# 17. Security and Privacy
+
+- Minimize customer PII in local cache.
+- Signed media URLs expire.
+- Clear local data after job retention window/policy.
+- Location collection must be purpose-limited.
+- No background location promise until supported and approved.
+- Device loss should not expose indefinite job/customer data.
+- Credential documents use private storage.
+- Future native app must use the same server authorization model.
+
+# 18. Performance Targets
+
+Architecture goals:
+
+- Fast first meaningful experience on typical consumer/mobile networks where applicable.
+- Avoid large blocking bundles.
+- Lazy-load heavy media/map/admin modules.
+- Compress/resize media client-side only when quality and evidence requirements allow.
+- Do not keep requests open for long-running AI/worker operations.
+- Show state/progress and poll/subscribe instead.
+
+Numeric SLOs should be finalized with production telemetry rather than invented here.
+
+# 19. Feature Flags
+
+Use flags for controlled rollout of:
+
+- New workflows
+- AI result presentation
+- Realtime features
+- New capture flows
+- Experimental marketplace features
+
+Flags do not replace server authorization or policy.
+
+# 20. Observability
+
+Capture:
+
+- App/build version
+- Route/screen
+- Runtime errors
+- API failures
+- Correlation IDs
+- Network state where relevant
+- Media failures
+- Permission failures
+- Critical workflow abandonment
+- Feature-flag exposure
+
+# 21. Testing
+
+Minimum:
+
+- Component tests
+- Contract tests
+- Critical E2E journeys
+- Authorization negative tests
+- Error/recovery tests
+- Accessibility checks
+- Cross-browser/device coverage appropriate to this app
+- Feature-flag tests
+
+# 22. Acceptance Criteria for Initial Production Release
+
+The initial release is ready when:
+
+1. Authentication and authorization are proven.
+2. Core navigation is stable.
+3. Critical journeys complete end-to-end against staging.
+4. Loading/error/empty states are implemented.
+5. Audit-relevant actions reach backend audit.
+6. Correlation IDs appear in client/server telemetry.
+7. Accessibility checks pass agreed gates.
+8. Analytics events are documented.
+9. Failure paths have recovery or Ops fallback.
+10. No client-only business invariant exists.
+
+# 23. Deliberately Deferred
+
+- Native iOS/Android app until field evidence justifies it.
+- Continuous background location if PWA/platform reliability is insufficient.
+- Bluetooth/NFC/device integrations.
+- Advanced inventory/supply-house scanning.
+- Full offline replication of all technician history.
+- Autonomous scope approval.
+
+# 24. Claude Implementation Guidance
+
+For each feature Claude must identify:
+
+```text
+owning domain
+API/query/command
+required permission
+policy decision
+client state
+offline classification
+idempotency requirement
+eventual/realtime status behavior
+error codes
+analytics
+tests
+```
+
+Claude must not invent founder/legal/commercial thresholds.
+
+# 25. Definition of Done
+
+A feature is done when implementation, tests, contracts, telemetry, accessibility, error states, and documentation agree with this specification and the parent architecture documents.

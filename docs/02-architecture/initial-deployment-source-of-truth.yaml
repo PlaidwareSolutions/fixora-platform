@@ -1,0 +1,241 @@
+version: 1
+document:
+  name: Fixora Day-4-Compatible Initial Deployment Specification
+  role: concrete_initial_physical_deployment
+  parent: Fixora Day-4 Target Architecture & Evolution Blueprint
+  strategy: day4_capable_day1_operable
+applications:
+  homeowner_pwa:
+    deploy: true
+    runtime: pwa
+    purpose: homeowner_experience
+    mobile_first: true
+    installable: true
+    offline_model: online_first_limited_resilience
+  technician_pwa:
+    deploy: true
+    runtime: pwa
+    purpose: technician_field_experience
+    mobile_first: true
+    installable: true
+    offline_model: allowlisted_mutations_with_reconnect_sync
+    future_native_seam: true
+  operations_web:
+    deploy: true
+    runtime: web
+    purpose: operations_and_initial_admin_experience
+  contractor_portal:
+    deploy: later_or_route_group
+    purpose: contractor_admin
+  management_console:
+    deploy: later_or_route_group
+    purpose: privileged_platform_management
+railway:
+  project_strategy: one physically separate Railway project per environment
+  projects:
+  - Fixora Development
+  - Fixora Staging
+  - Fixora Production
+  services_per_project:
+  - homeowner-web
+  - technician-web
+  - operations-web
+  - contractor-web
+  - management-web
+  - fixora-api
+  - fixora-worker
+  - fixora-ai-worker
+  - postgres
+  - redis
+cloudflare:
+  required:
+  - dns
+  - tls
+  - waf
+  - cdn
+  - turnstile
+  - r2
+  later:
+  - workers
+  - durable_objects
+api:
+  architecture: modular_monolith
+  modules:
+  - customer_identity
+  - home_intelligence
+  - diagnosis_ai
+  - marketplace_supply
+  - marketplace_fulfillment
+  - service_execution
+  - commerce
+  - trust_risk
+  - engagement
+  - growth
+  - operations
+  - intelligence
+  - ecosystem
+postgresql:
+  physical_clusters: 1
+  schemas:
+    identity: customer_identity
+    home: home_intelligence
+    diagnosis: diagnosis_ai
+    supply: marketplace_supply
+    fulfillment: marketplace_fulfillment
+    service: service_execution
+    commerce: commerce
+    risk: trust_risk
+    engagement: engagement
+    growth: growth
+    operations: operations
+    intelligence: intelligence
+    ecosystem: ecosystem
+    platform: shared_platform
+  rules:
+  - one_schema_owner
+  - no_cross_domain_writes
+  - cross_domain_ids_not_assumed_permanent_foreign_keys
+  - critical_state_changes_write_outbox_atomically
+redis:
+  authoritative: false
+  uses:
+  - bullmq
+  - delayed_jobs
+  - retries
+  - rate_limits
+  - short_cache
+  - locks
+  - ephemeral_presence
+queues:
+- core-jobs
+- ai-media
+- notifications
+- payments
+r2:
+  private_by_default: true
+  prefixes:
+  - diagnostics/{diagnostic_case_id}
+  - properties/{property_id}
+  - work-orders/{work_order_id}
+  - contractors/{contractor_id}
+  - technicians/{technician_id}
+  - claims/{claim_id}
+  - exports/privacy
+  access:
+  - signed_uploads
+  - authorized_signed_reads
+  metadata_source: postgresql
+environments:
+  required:
+  - development
+  - staging
+  - production
+  isolation:
+  - postgresql
+  - redis
+  - storage_namespace
+  - secrets
+  - payment_credentials
+  - provider_credentials
+  - webhook_endpoints
+ci:
+  required:
+  - lint
+  - format_check
+  - typecheck
+  - architecture_tests
+  - unit_tests
+  - integration_tests
+  - contract_validation
+  - migration_validation
+  - builds
+observability:
+  required:
+  - structured_logs
+  - metrics
+  - error_tracking
+  - correlation_ids
+  - worker_job_tracing
+  context:
+  - request_id
+  - correlation_id
+  - causation_id
+  - actor_id
+  - market_id
+  - property_id
+  - diagnostic_case_id
+  - work_order_id
+  - technician_id
+  - payment_id
+backup:
+  postgresql:
+  - automated_backups
+  - restore_testing
+  - point_in_time_recovery_if_supported_selected
+  redis:
+    authoritative_recovery_dependency: false
+  r2:
+  - lifecycle_management
+  - deletion_controls
+  - evidence_retention_policy
+security:
+- tls
+- private_db_redis
+- server_side_authorization
+- least_privilege
+- private_r2
+- webhook_signature_verification
+- rate_limits
+- audit_sensitive_actions
+- secrets_out_of_source
+- input_validation
+deferred:
+- kafka
+- kubernetes
+- service_mesh
+- graph_database
+- dedicated_search_cluster
+- analytics_warehouse
+- feature_store
+- multi_region_transactional_database
+- durable_objects
+- full_websocket_platform
+- database_per_domain
+- one_service_per_domain
+app_specific_specs:
+  create_after_initial_deployment_spec:
+  - homeowner_app_spec
+  - technician_app_spec
+  - operations_app_spec
+  - contractor_portal_spec
+  - management_console_spec
+pwa:
+  shared_packages:
+  - pwa-core
+  - offline-sync
+  - media-capture
+  - api-client
+  - observability-client
+  service_worker:
+    static_assets: cache_first
+    navigation: network_first_safe_fallback
+    normal_api_queries: network_first
+    mutations: server_authoritative
+  offline_mutation_requirements:
+  - operation_id
+  - operation_version
+  - expected_entity_version
+  - reauthorization
+  - policy_reevaluation
+  - server_idempotency
+  - conflict_response
+  update_strategy_required: true
+repository:
+  count: 1
+  type: monorepo
+  name: fixora
+claude_project:
+  count: 1
+  name: Fixora Platform Engineering
+supersedes_route_group_option: Contractor and Management are independent deployables
+  in implementation baseline.

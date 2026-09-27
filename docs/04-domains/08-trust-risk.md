@@ -1,0 +1,354 @@
+# FIXORA
+# Domain 8: Trust & Risk
+## Detailed Domain Architecture Specification
+
+**Status:** Implementation architecture specification  
+**Authority:** Subordinate to the Fixora Day-4 Target Architecture & Evolution Blueprint and approved ADRs; authoritative for the detailed backend contract unless superseded.  
+**Deployment model:** Day-4 capable, Day-1 operable; initial modular monolith on Railway with PostgreSQL, Redis/BullMQ, Cloudflare R2 and Cloudflare edge.  
+**Client model:** Homeowner PWA, Technician PWA, Operations Web, Contractor Web, Management Web consume client-neutral APIs.  
+**Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
+
+---
+
+
+# 1. Mission and Boundary
+
+Own versioned policy, risk findings, incidents, complaints, claims, eligibility blocks, fraud signals, compliance decisions and manual overrides.
+
+**Owning PostgreSQL schema:** `risk`
+
+This domain owns its entities, invariants, commands and authoritative state. Other domains MUST NOT write `risk` tables directly.
+
+# 2. Responsibilities
+
+The domain MUST:
+
+- Maintain authoritative state for the entities listed below.
+- Expose explicit commands and queries.
+- Validate actor authorization and domain invariants.
+- Invoke versioned policy where policy applies.
+- Write canonical events through the transactional outbox for material state changes.
+- Generate audit records for sensitive/manual/high-impact actions.
+- Remain independent of client technology.
+- Support later service extraction without redefining ownership.
+
+# 3. Owned Entities
+
+| Entity | Schema | Ownership |
+|---|---|---|
+| `PolicyDefinition` | `risk` | Authoritative domain entity |
+| `PolicyVersion` | `risk` | Authoritative domain entity |
+| `PolicyScope` | `risk` | Authoritative domain entity |
+| `PolicyCondition` | `risk` | Authoritative domain entity |
+| `PolicyDecision` | `risk` | Authoritative domain entity |
+| `RiskFinding` | `risk` | Authoritative domain entity |
+| `Incident` | `risk` | Authoritative domain entity |
+| `Complaint` | `risk` | Authoritative domain entity |
+| `Claim` | `risk` | Authoritative domain entity |
+| `EligibilityBlock` | `risk` | Authoritative domain entity |
+| `FraudSignal` | `risk` | Authoritative domain entity |
+| `ManualOverride` | `risk` | Authoritative domain entity |
+| `ComplianceDecision` | `risk` | Authoritative domain entity |
+
+The Data Architecture Specification defines exact columns, keys, indexes and cross-domain reference conventions.
+
+# 4. Aggregate Guidance
+
+Claude SHOULD organize repositories around transactional aggregates rather than one repository per table.
+
+Guidance:
+
+- Keep aggregate transactions inside this domain.
+- Load only data required to enforce the command's invariants.
+- Cross-domain context comes through public interfaces or approved projections.
+- Do not construct distributed aggregates across schemas.
+- Version concurrency-sensitive aggregates.
+
+# 5. State Machines
+
+```text
+PolicyVersion:
+DRAFT -> VALIDATED -> APPROVED -> ACTIVE -> RETIRED
+
+Complaint:
+OPEN -> TRIAGED -> INVESTIGATING -> RESOLUTION_PENDING -> RESOLVED -> CLOSED
+
+Claim:
+OPEN -> EVIDENCE_GATHERING -> REVIEW -> DECISION -> REMEDIATION -> CLOSED
+
+EligibilityBlock:
+ACTIVE -> CLEARED / EXPIRED
+```
+
+Every state transition MUST have an explicit command/operation and test. Controllers MUST NOT set status fields directly.
+
+# 6. Non-Negotiable Invariants
+
+1. Policies are versioned; historical decisions retain the exact policy version.
+2. Policy hierarchy resolves Global -> Country/Jurisdiction -> Market -> Service Region -> Trade/Category.
+3. Safety-critical uncertainty fails closed.
+4. Manual override requires actor, authorization, reason, before/after, related policy and audit.
+5. Risk/claim evidence is preserved according to retention/legal policy.
+6. Fraud signals do not automatically become adverse action unless governed policy allows it.
+
+# 7. Command Contract
+
+| Command | Type | Contract |
+|---|---|---|
+| `CreatePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ValidatePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ActivatePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RetirePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `EvaluatePolicy` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RecordRiskFinding` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `OpenIncident` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `OpenComplaint` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `TriageComplaint` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `OpenClaim` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RecordClaimEvidence` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `DecideClaim` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateEligibilityBlock` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ClearEligibilityBlock` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateManualOverride` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+
+Each command handler follows:
+
+```text
+authenticate actor
+  -> authorize resource/action
+  -> load aggregate
+  -> validate expected version/idempotency
+  -> evaluate applicable policy
+  -> validate domain invariants
+  -> mutate aggregate
+  -> persist state + outbox in one transaction
+  -> return stable result/error
+```
+
+# 8. Query Contract
+
+| Query | Type | Contract |
+|---|---|---|
+| `GetEffectivePolicy` | Query | Authorized projection/aggregate read |
+| `GetPolicyDecision` | Query | Authorized projection/aggregate read |
+| `GetEligibilityBlocks` | Query | Authorized projection/aggregate read |
+| `GetComplaint` | Query | Authorized projection/aggregate read |
+| `GetClaim` | Query | Authorized projection/aggregate read |
+| `ListRiskQueue` | Query | Authorized projection/aggregate read |
+| `GetOverrideHistory` | Query | Authorized projection/aggregate read |
+
+Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather than persistence entities.
+
+# 9. Published Canonical Events
+
+| Event | Initial version | Rule |
+|---|---:|---|
+| `POLICY_VERSION_ACTIVATED` | v1 | Published after authoritative state change where applicable |
+| `POLICY_VERSION_RETIRED` | v1 | Published after authoritative state change where applicable |
+| `RISK_FINDING_CREATED` | v1 | Published after authoritative state change where applicable |
+| `INCIDENT_OPENED` | v1 | Published after authoritative state change where applicable |
+| `COMPLAINT_OPENED` | v1 | Published after authoritative state change where applicable |
+| `COMPLAINT_RESOLVED` | v1 | Published after authoritative state change where applicable |
+| `CLAIM_OPENED` | v1 | Published after authoritative state change where applicable |
+| `CLAIM_DECIDED` | v1 | Published after authoritative state change where applicable |
+| `CLAIM_CLOSED` | v1 | Published after authoritative state change where applicable |
+| `ELIGIBILITY_BLOCK_CREATED` | v1 | Published after authoritative state change where applicable |
+| `ELIGIBILITY_BLOCK_CLEARED` | v1 | Published after authoritative state change where applicable |
+| `ENTITY_SUSPENDED` | v1 | Published after authoritative state change where applicable |
+| `MANUAL_OVERRIDE_RECORDED` | v1 | Published after authoritative state change where applicable |
+
+All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+
+# 10. Consumed Events
+
+- `SAFETY_ESCALATED`
+- `WORK_COMPLETED`
+- `PAYMENT_CAPTURED`
+- `CREDENTIAL_EXPIRED`
+- `REVIEW_SUBMITTED`
+
+Consumers are idempotent. Event consumption MUST NOT create hidden cross-domain write access.
+
+# 11. Synchronous Dependencies
+
+- Identity for actor/permissions.
+- Relevant owning domain for contextual facts; policy engine consumes snapshots, not repositories.
+- Operations for human cases.
+
+Synchronous calls are reserved for information required to decide the current command. Non-critical enrichment SHOULD be asynchronous.
+
+# 12. Persistence
+
+Schema: `risk`.
+
+Rules:
+
+- Repository implementations live inside this domain.
+- Other domains do not import these repositories.
+- Use globally unique IDs for externally referenced records.
+- Add `created_at`, `updated_at` where appropriate.
+- Use explicit business timestamps.
+- Use immutable/version records for historically significant decisions.
+- Avoid universal soft-delete.
+- Cross-domain IDs are references, not ownership.
+- Index state/time/foreign-reference fields used by operational queries.
+
+# 13. Concurrency and Idempotency
+
+Commands that can be retried externally MUST accept/use an idempotency key or stable operation ID.
+
+Concurrency-sensitive transitions MUST use one or more of:
+
+- Aggregate version check.
+- Unique constraint.
+- Row-level lock.
+- Compare-and-set update.
+- Idempotency record.
+
+A retry MUST return the prior committed result where safe rather than duplicate side effects.
+
+# 14. Policy Integration
+
+Policy evaluation is explicit and versioned.
+
+A policy decision record SHOULD retain:
+
+```text
+policy_name
+policy_version
+subject/context references
+decision
+reason_codes
+evaluated_at
+```
+
+Domain code MUST NOT scatter business/risk thresholds as ungoverned constants.
+
+# 15. Audit Requirements
+
+Audit material actions including:
+
+- Privileged/manual actions.
+- State overrides.
+- Approvals/rejections.
+- Access/eligibility/financial/risk changes where relevant.
+- Policy-driven blocks and exceptions.
+
+Audit payloads summarize change without copying unnecessary sensitive content.
+
+# 16. Background Jobs
+
+- `PolicyEffectiveDateActivation`
+- `EligibilityBlockExpiration`
+- `ClaimSLAMonitor`
+- `RiskSignalEvaluation`
+
+Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
+
+# 17. Failure Model
+
+Safety, eligibility and high-risk decisions fail closed. Ambiguity routes to human review.
+
+Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+
+# 18. Security and Privacy
+
+Highly sensitive complaint, claim, fraud and credential-related information is least-privilege and audited.
+
+Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+
+# 19. Observability
+
+Required context where relevant:
+
+```text
+service_name
+domain=trust-risk
+operation
+request_id
+correlation_id
+causation_id
+actor_id
+market_id
+aggregate_type
+aggregate_id
+duration_ms
+result
+error_code
+```
+
+Domain health metrics SHOULD include state-machine backlog, command failures, event/outbox lag and business exceptions.
+
+# 20. Operations Integration
+
+Automation failure that requires human resolution creates or links an `OpsCase`.
+
+Operations may invoke approved commands but MUST NOT directly edit `risk` tables.
+
+# 21. Client Mapping
+
+The Homeowner, Technician, Operations, Contractor and Management clients consume this domain only through API/query contracts appropriate to their authorization.
+
+No client receives repository or database semantics.
+
+# 22. Testing Requirements
+
+Minimum:
+
+- State transition unit tests.
+- Invariant tests.
+- Authorization negative tests.
+- Policy version tests.
+- Idempotency tests.
+- Concurrency tests for exclusive transitions.
+- Repository integration tests.
+- Outbox atomicity tests.
+- Consumer duplicate-delivery tests.
+- Failure/retry tests.
+- API contract tests.
+
+# 23. Service Extraction Readiness
+
+May remain shared/core until risk team ownership or compliance isolation justifies separation.
+
+Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.
+
+# 24. Claude Build Rules
+
+Before changing this domain Claude MUST identify:
+
+```text
+aggregate
+command/query
+state transition
+invariants
+authorization
+policy
+persistence owner
+sync dependencies
+published events
+consumed events
+idempotency
+audit
+failure behavior
+tests
+```
+
+Claude MUST NOT add a cross-domain repository import to make implementation easier.
+
+# 25. Initial Definition of Done
+
+The domain foundation is complete when:
+
+1. Domain manifest exists.
+2. Schema migrations exist.
+3. Aggregate/repository interfaces exist.
+4. Commands and queries use explicit DTOs.
+5. State transitions are tested.
+6. Canonical events are registered.
+7. Outbox integration works.
+8. Authorization/policy hooks exist.
+9. Audit requirements are implemented.
+10. Idempotency/concurrency behavior is tested.
+11. Ops fallback exists for material automation failure.
+12. Architecture dependency tests pass.

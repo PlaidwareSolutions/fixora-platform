@@ -1,0 +1,322 @@
+wave: 0
+requirements:
+- sequence: 1
+  id: FIX-REPO-001
+  title: Initialize pnpm/Turborepo monorepo
+  dependencies: []
+  requirement: requirements/01_FIX-REPO-001.md
+  prompt: prompts/01_FIX-REPO-001_CLAUDE_PROMPT.md
+- sequence: 2
+  id: FIX-REPO-003
+  title: Create shared packages and TypeScript configuration
+  dependencies:
+  - FIX-REPO-001
+  requirement: requirements/02_FIX-REPO-003.md
+  prompt: prompts/02_FIX-REPO-003_CLAUDE_PROMPT.md
+- sequence: 3
+  id: FIX-REPO-002
+  title: Create eight deployable app workspaces
+  dependencies:
+  - FIX-REPO-001
+  - FIX-REPO-003
+  requirement: requirements/03_FIX-REPO-002.md
+  prompt: prompts/03_FIX-REPO-002_CLAUDE_PROMPT.md
+- sequence: 4
+  id: FIX-REPO-004
+  title: Implement domain package skeletons and manifests
+  dependencies:
+  - FIX-REPO-001
+  - FIX-REPO-003
+  requirement: requirements/04_FIX-REPO-004.md
+  prompt: prompts/04_FIX-REPO-004_CLAUDE_PROMPT.md
+- sequence: 5
+  id: FIX-REPO-005
+  title: Implement architecture dependency tests
+  dependencies:
+  - FIX-REPO-004
+  requirement: requirements/05_FIX-REPO-005.md
+  prompt: prompts/05_FIX-REPO-005_CLAUDE_PROMPT.md
+- sequence: 6
+  id: FIX-PLAT-001
+  title: Typed configuration and environment validation
+  dependencies:
+  - FIX-REPO-003
+  requirement: requirements/06_FIX-PLAT-001.md
+  prompt: prompts/06_FIX-PLAT-001_CLAUDE_PROMPT.md
+- sequence: 7
+  id: FIX-PLAT-003
+  title: Stable error taxonomy and error middleware
+  dependencies:
+  - FIX-REPO-003
+  requirement: requirements/07_FIX-PLAT-003.md
+  prompt: prompts/07_FIX-PLAT-003_CLAUDE_PROMPT.md
+- sequence: 8
+  id: FIX-PLAT-002
+  title: Structured logging and correlation context
+  dependencies:
+  - FIX-PLAT-001
+  - FIX-PLAT-003
+  requirement: requirements/08_FIX-PLAT-002.md
+  prompt: prompts/08_FIX-PLAT-002_CLAUDE_PROMPT.md
+- sequence: 9
+  id: FIX-DATA-001
+  title: Provision PostgreSQL and logical schemas
+  dependencies:
+  - FIX-PLAT-001
+  requirement: requirements/09_FIX-DATA-001.md
+  prompt: prompts/09_FIX-DATA-001_CLAUDE_PROMPT.md
+- sequence: 10
+  id: FIX-DATA-002
+  title: Migration framework and validation
+  dependencies:
+  - FIX-DATA-001
+  requirement: requirements/10_FIX-DATA-002.md
+  prompt: prompts/10_FIX-DATA-002_CLAUDE_PROMPT.md
+- sequence: 11
+  id: FIX-DATA-003
+  title: Repository transaction foundation
+  dependencies:
+  - FIX-DATA-002
+  - FIX-REPO-004
+  requirement: requirements/11_FIX-DATA-003.md
+  prompt: prompts/11_FIX-DATA-003_CLAUDE_PROMPT.md
+- sequence: 12
+  id: FIX-SEC-001
+  title: Secret management and browser-bundle guardrails
+  dependencies:
+  - FIX-PLAT-001
+  requirement: requirements/12_FIX-SEC-001.md
+  prompt: prompts/12_FIX-SEC-001_CLAUDE_PROMPT.md
+- sequence: 13
+  id: FIX-PLAT-004
+  title: Authentication provider abstraction and auth context
+  dependencies:
+  - FIX-PLAT-001
+  - FIX-PLAT-003
+  requirement: requirements/13_FIX-PLAT-004.md
+  prompt: prompts/13_FIX-PLAT-004_CLAUDE_PROMPT.md
+- sequence: 14
+  id: FIX-PLAT-005
+  title: Authorization/permission framework
+  dependencies:
+  - FIX-PLAT-004
+  requirement: requirements/14_FIX-PLAT-005.md
+  prompt: prompts/14_FIX-PLAT-005_CLAUDE_PROMPT.md
+- sequence: 15
+  id: FIX-SEC-003
+  title: Audit event foundation
+  dependencies:
+  - FIX-DATA-003
+  - FIX-PLAT-004
+  requirement: requirements/15_FIX-SEC-003.md
+  prompt: prompts/15_FIX-SEC-003_CLAUDE_PROMPT.md
+- sequence: 16
+  id: FIX-PLAT-006
+  title: Policy engine foundation
+  dependencies:
+  - FIX-DATA-003
+  - FIX-SEC-003
+  requirement: requirements/16_FIX-PLAT-006.md
+  prompt: prompts/16_FIX-PLAT-006_CLAUDE_PROMPT.md
+- sequence: 17
+  id: FIX-PLAT-007
+  title: Feature flag foundation
+  dependencies:
+  - FIX-PLAT-001
+  requirement: requirements/17_FIX-PLAT-007.md
+  prompt: prompts/17_FIX-PLAT-007_CLAUDE_PROMPT.md
+- sequence: 18
+  id: FIX-PLAT-008
+  title: Provider adapter conventions
+  dependencies:
+  - FIX-REPO-003
+  requirement: requirements/18_FIX-PLAT-008.md
+  prompt: prompts/18_FIX-PLAT-008_CLAUDE_PROMPT.md
+- sequence: 19
+  id: FIX-EVT-001
+  title: Canonical event registry and schema validation
+  dependencies:
+  - FIX-REPO-003
+  requirement: requirements/19_FIX-EVT-001.md
+  prompt: prompts/19_FIX-EVT-001_CLAUDE_PROMPT.md
+- sequence: 20
+  id: FIX-EVT-002
+  title: Transactional outbox
+  dependencies:
+  - FIX-DATA-003
+  - FIX-EVT-001
+  requirement: requirements/20_FIX-EVT-002.md
+  prompt: prompts/20_FIX-EVT-002_CLAUDE_PROMPT.md
+- sequence: 21
+  id: FIX-EVT-004
+  title: Consumer idempotency/dedupe foundation
+  dependencies:
+  - FIX-DATA-003
+  - FIX-EVT-001
+  requirement: requirements/21_FIX-EVT-004.md
+  prompt: prompts/21_FIX-EVT-004_CLAUDE_PROMPT.md
+- sequence: 22
+  id: FIX-DATA-005
+  title: Redis namespace/cache/lock foundation
+  dependencies:
+  - FIX-PLAT-001
+  requirement: requirements/22_FIX-DATA-005.md
+  prompt: prompts/22_FIX-DATA-005_CLAUDE_PROMPT.md
+- sequence: 23
+  id: FIX-EVT-003
+  title: Outbox dispatcher and retry visibility
+  dependencies:
+  - FIX-EVT-002
+  - FIX-EVT-004
+  - FIX-DATA-005
+  requirement: requirements/23_FIX-EVT-003.md
+  prompt: prompts/23_FIX-EVT-003_CLAUDE_PROMPT.md
+- sequence: 24
+  id: FIX-API-001
+  title: API server and /api/v1 routing foundation
+  dependencies:
+  - FIX-PLAT-001
+  - FIX-PLAT-002
+  - FIX-PLAT-003
+  - FIX-PLAT-004
+  requirement: requirements/24_FIX-API-001.md
+  prompt: prompts/24_FIX-API-001_CLAUDE_PROMPT.md
+- sequence: 25
+  id: FIX-API-002
+  title: OpenAPI contract pipeline
+  dependencies:
+  - FIX-API-001
+  requirement: requirements/25_FIX-API-002.md
+  prompt: prompts/25_FIX-API-002_CLAUDE_PROMPT.md
+- sequence: 26
+  id: FIX-API-003
+  title: Idempotency middleware/store
+  dependencies:
+  - FIX-API-001
+  - FIX-DATA-003
+  requirement: requirements/26_FIX-API-003.md
+  prompt: prompts/26_FIX-API-003_CLAUDE_PROMPT.md
+- sequence: 27
+  id: FIX-API-004
+  title: Optimistic concurrency/version conflict standard
+  dependencies:
+  - FIX-API-001
+  - FIX-DATA-003
+  requirement: requirements/27_FIX-API-004.md
+  prompt: prompts/27_FIX-API-004_CLAUDE_PROMPT.md
+- sequence: 28
+  id: FIX-API-005
+  title: Inbound webhook verification/dedupe framework
+  dependencies:
+  - FIX-API-001
+  - FIX-PLAT-008
+  - FIX-DATA-003
+  requirement: requirements/28_FIX-API-005.md
+  prompt: prompts/28_FIX-API-005_CLAUDE_PROMPT.md
+- sequence: 29
+  id: FIX-API-006
+  title: SSE foundation for selected status streams
+  dependencies:
+  - FIX-API-001
+  - FIX-PLAT-005
+  requirement: requirements/29_FIX-API-006.md
+  prompt: prompts/29_FIX-API-006_CLAUDE_PROMPT.md
+- sequence: 30
+  id: FIX-DATA-004
+  title: R2 private object metadata and signed access
+  dependencies:
+  - FIX-PLAT-001
+  - FIX-PLAT-008
+  requirement: requirements/30_FIX-DATA-004.md
+  prompt: prompts/30_FIX-DATA-004_CLAUDE_PROMPT.md
+- sequence: 31
+  id: FIX-OBS-001
+  title: Health/live/readiness endpoints
+  dependencies:
+  - FIX-API-001
+  - FIX-DATA-001
+  - FIX-DATA-005
+  requirement: requirements/31_FIX-OBS-001.md
+  prompt: prompts/31_FIX-OBS-001_CLAUDE_PROMPT.md
+- sequence: 32
+  id: FIX-OBS-002
+  title: Metrics/error tracking/tracing abstraction
+  dependencies:
+  - FIX-PLAT-002
+  requirement: requirements/32_FIX-OBS-002.md
+  prompt: prompts/32_FIX-OBS-002_CLAUDE_PROMPT.md
+- sequence: 33
+  id: FIX-OBS-003
+  title: Business workflow health metrics foundation
+  dependencies:
+  - FIX-OBS-002
+  - FIX-EVT-003
+  requirement: requirements/33_FIX-OBS-003.md
+  prompt: prompts/33_FIX-OBS-003_CLAUDE_PROMPT.md
+- sequence: 34
+  id: FIX-SEC-002
+  title: WAF/rate-limit/Turnstile baseline
+  dependencies:
+  - FIX-API-001
+  requirement: requirements/34_FIX-SEC-002.md
+  prompt: prompts/34_FIX-SEC-002_CLAUDE_PROMPT.md
+- sequence: 35
+  id: FIX-DEP-006
+  title: CI pipeline and protected main branch
+  dependencies:
+  - FIX-REPO-001
+  - FIX-REPO-005
+  requirement: requirements/35_FIX-DEP-006.md
+  prompt: prompts/35_FIX-DEP-006_CLAUDE_PROMPT.md
+- sequence: 36
+  id: FIX-DEP-001
+  title: Create Railway Development project and ten resources
+  dependencies:
+  - FIX-REPO-002
+  - FIX-PLAT-001
+  - FIX-DATA-001
+  - FIX-DATA-005
+  requirement: requirements/36_FIX-DEP-001.md
+  prompt: prompts/36_FIX-DEP-001_CLAUDE_PROMPT.md
+- sequence: 37
+  id: FIX-DEP-004
+  title: Configure Cloudflare DNS/TLS/WAF routing
+  dependencies:
+  - FIX-DEP-001
+  - FIX-SEC-002
+  requirement: requirements/37_FIX-DEP-004.md
+  prompt: prompts/37_FIX-DEP-004_CLAUDE_PROMPT.md
+- sequence: 38
+  id: FIX-DEP-005
+  title: Configure environment-isolated private R2
+  dependencies:
+  - FIX-DEP-001
+  - FIX-DATA-004
+  requirement: requirements/38_FIX-DEP-005.md
+  prompt: prompts/38_FIX-DEP-005_CLAUDE_PROMPT.md
+- sequence: 39
+  id: FIX-DEP-002
+  title: Create Railway Staging project and ten resources
+  dependencies:
+  - FIX-DEP-001
+  - FIX-DEP-005
+  requirement: requirements/39_FIX-DEP-002.md
+  prompt: prompts/39_FIX-DEP-002_CLAUDE_PROMPT.md
+- sequence: 40
+  id: FIX-DEP-007
+  title: CD staging promotion and smoke checks
+  dependencies:
+  - FIX-DEP-002
+  - FIX-DEP-004
+  - FIX-DEP-006
+  - FIX-OBS-001
+  requirement: requirements/40_FIX-DEP-007.md
+  prompt: prompts/40_FIX-DEP-007_CLAUDE_PROMPT.md
+- sequence: 41
+  id: FIX-DATA-006
+  title: Backup/restore runbook and restore drill framework
+  dependencies:
+  - FIX-DEP-002
+  - FIX-DATA-002
+  requirement: requirements/41_FIX-DATA-006.md
+  prompt: prompts/41_FIX-DATA-006_CLAUDE_PROMPT.md

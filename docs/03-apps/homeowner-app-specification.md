@@ -1,0 +1,409 @@
+# FIXORA
+# Homeowner App Specification
+## App-Specific Product & Technical Specification
+
+**Status:** Architecture-aligned implementation specification  
+**Parent documents:** Fixora Day-4 Target Architecture & Evolution Blueprint; Fixora Day-4-Compatible Initial Deployment Specification; Fixora Client & Experience Architecture Standard  
+**Strategy:** Day-4 capable, Day-1 operable  
+**Infrastructure:** Cloudflare + Railway  
+**Rule:** This specification defines client behavior. It does not redefine domain ownership, policy authority, payment truth, or other backend architecture.
+
+---
+
+
+# 1. Application Decision
+
+**Form:** Mobile-first installable Progressive Web App (PWA)
+
+**Primary audience:** Homeowners, household members, authorized payers
+
+**Purpose:** Make it easy to understand a home problem, provide evidence, receive a trustworthy preliminary scope, book the right professional, approve work, pay, and retain a useful history of the home.
+
+# 2. Product Principles
+
+- The application is a client of Fixora domains; it is not a second business-rule engine.
+- Server-confirmed state is authoritative.
+- Every critical action has a clear success, pending, rejected, and recovery state.
+- Human fallback is visible where automation can fail.
+- Safety, payment, eligibility, scope, and policy decisions fail closed.
+- The experience should reduce uncertainty rather than expose internal architecture.
+
+# 3. Jobs to Be Done
+
+Homeowner priorities:
+
+- Low-friction first use during a stressful home problem.
+- Explain what Fixora knows, what it does not know, and what happens next.
+- Make camera/video capture understandable for non-technical users.
+- Preserve the distinction between AI preliminary guidance and technician-confirmed scope.
+- Keep the Property Digital Twin useful without turning onboarding into a data-entry project.
+- Make cost/scope changes explicit before approval.
+
+# 4. Information Architecture
+
+```text
+Home
+├── Property
+│   ├── Systems & Equipment
+│   ├── Documents
+│   ├── Maintenance
+│   └── Service History
+├── Diagnose
+│   ├── Guided Intake
+│   ├── Capture / Upload
+│   ├── Analysis Status
+│   └── Result
+├── Services
+│   ├── Booking
+│   ├── Active Visit
+│   └── Completed
+├── Messages / Notifications
+└── Account
+    ├── Household
+    ├── Payments
+    ├── Preferences
+    └── Privacy
+```
+
+# 5. Route / Screen Inventory
+
+| Area / Route | Screen | Purpose |
+|---|---|---|
+| Entry | Landing / authenticated home | Resume active issue, property summary, maintenance alerts |
+| /property | Property dashboard | Digital Twin summary and property context |
+| /property/equipment | Equipment | Systems/equipment, warranties, identifiers |
+| /diagnose | Start diagnosis | Choose issue and begin guided intake |
+| /diagnose/intake | Guided intake | Questions, symptoms, safety screening |
+| /diagnose/capture | Capture evidence | Video/photo/audio capture and upload |
+| /diagnose/status | Analysis status | Long-running AI/human review status |
+| /diagnose/result | Preliminary result | Explanation, confidence, safety, next action |
+| /book | Book service | Request professional service |
+| /service/:id | Active service | Assignment, appointment, technician status |
+| /service/:id/scope | Scope | Technician-confirmed scope and approvals |
+| /service/:id/payment | Payment | Authorization/capture-facing UI |
+| /service/:id/complete | Completion | Evidence, signoff, review |
+| /history | Service history | Past work and outcomes |
+| /maintenance | Maintenance | Due/upcoming maintenance |
+| /account | Account | Profile, household, preferences, privacy |
+
+Routes are illustrative contract names; final URL naming may be adjusted without changing domain ownership.
+
+# 6. Navigation Rules
+
+- Navigation reflects the user's role and current context.
+- Deep links should resolve safely after authentication.
+- Returning from authentication should preserve the intended destination when authorized.
+- Critical in-progress workflows should warn before destructive navigation.
+- Badge counts are projections and must reconcile with server state.
+
+# 7. Primary Journeys
+
+## 1. Onboard Home
+
+**Goal:** Create useful property context
+
+```text
+Sign in -> household -> property -> address/community -> optional systems/equipment -> home dashboard
+```
+
+**Critical rules:** Property facts require provenance; do not force exhaustive setup before value.
+
+
+## 2. Diagnose a Problem
+
+**Goal:** Capture enough evidence to triage
+
+```text
+Start diagnosis -> guided questions -> safety check -> video/photo -> upload -> analysis -> result
+```
+
+**Critical rules:** AI may state insufficient evidence; safety escalation overrides DIY guidance; preliminary result is not final technician scope.
+
+
+## 3. Book Service
+
+**Goal:** Convert diagnosis to service request
+
+```text
+Result -> choose professional help -> availability/preferences -> service request -> match -> appointment
+```
+
+**Critical rules:** Price/scope language must preserve technician confirmation rule.
+
+
+## 4. Track Technician
+
+**Goal:** Reduce uncertainty before arrival
+
+```text
+Active service -> assignment -> ETA/status -> arrival
+```
+
+**Critical rules:** Realtime is projection; assignment and arrival are server authoritative.
+
+
+## 5. Approve Scope Change
+
+**Goal:** Keep homeowner in control
+
+```text
+Technician proposes change -> homeowner reviews delta -> approve/reject -> server confirms
+```
+
+**Critical rules:** No extra work without valid approval; stale scope version must conflict, not overwrite.
+
+
+## 6. Complete & Learn
+
+**Goal:** Close loop into Digital Twin
+
+```text
+Work complete -> evidence -> signoff -> payment status -> review -> service history/Digital Twin
+```
+
+**Critical rules:** Technician-confirmed outcome must remain distinguishable from earlier AI hypothesis.
+
+
+# 8. Domain and API Dependencies
+
+| Client capability | Owning backend domain | Interaction |
+|---|---|---|
+| Identity/household | Customer & Identity | queries + commands |
+| Property/Digital Twin | Home Intelligence | queries + commands |
+| Diagnostic case/media/results | Diagnosis & AI | commands + async status |
+| Safety/policy | Trust & Risk | server-evaluated results |
+| Booking/matching | Marketplace Fulfillment | commands + status |
+| Work/scope/signoff | Service Execution | commands + status |
+| Payment | Commerce | idempotent commands + provider status |
+| Notifications/messages | Engagement | queries/preferences |
+| Reviews/referrals | Engagement | commands |
+
+The client MUST NOT write domain tables or bypass owning-domain APIs.
+
+# 9. Client State Model
+
+Use four categories:
+
+```text
+Remote authoritative state
+Query/cache projection
+Local UI/form state
+Draft/pending intent
+```
+
+State libraries are implementation choices. The architecture requires clear ownership and invalidation, not a specific library.
+
+# 10. Authentication and Authorization
+
+- Use shared Fixora auth client.
+- Server authorization is final.
+- Route guards improve UX but do not grant permission.
+- Session expiry preserves safe drafts.
+- Sensitive actions may require recent authentication.
+- Access-denied states must not leak protected data.
+
+# 11. Offline / Connectivity Behavior
+
+The Homeowner PWA is online-first.
+
+Allowed resilience:
+- App shell and selected safe reads.
+- Draft diagnostic answers.
+- Recover interrupted media upload.
+- Preserve unsent form work.
+
+Do not treat offline as committed for:
+- Booking
+- Scope approval
+- Payment
+- Cancellation fees
+- Policy/safety decisions
+- Final signoff
+
+If offline during a critical mutation, preserve the user's intent locally where safe and require server confirmation after reconnect.
+
+# 12. Realtime Behavior
+
+Use HTTP as default. Use polling or SSE only where status freshness materially improves the workflow.
+
+On reconnect or SSE restart, refetch authoritative state rather than assuming no events were missed.
+
+# 13. Notifications
+
+Key notifications:
+
+- Analysis ready / needs more evidence
+- Safety escalation
+- Technician assigned
+- Appointment reminder
+- Technician en route / arrived
+- Scope change awaiting approval
+- Work completed / signoff needed
+- Payment/refund status
+- Maintenance due / warranty expiring
+- Service recovery updates
+
+Consent and communication preferences are checked server-side before non-essential outreach.
+
+# 14. Error and Recovery UX
+
+The application must handle:
+
+- Validation failure
+- Authorization failure
+- Policy rejection
+- Stale entity/version conflict
+- Provider failure
+- Media failure
+- Network/offline
+- Session expiration
+- Unexpected server failure
+
+Where human operations can resolve the issue, provide a support/escalation path rather than an endless retry loop.
+
+# 15. Analytics
+
+Client funnel examples:
+
+- diagnosis_started
+- intake_completed
+- media_capture_started/completed
+- upload_failed/recovered
+- diagnosis_result_viewed
+- service_request_started/completed
+- scope_change_viewed/approved/rejected
+- payment_ui_opened
+- service_signed_off
+- review_submitted
+- pwa_install_prompt_shown/accepted
+
+Do not infer successful booking/payment solely from client events.
+
+Server-side canonical events remain the source for business outcomes.
+
+# 16. Accessibility
+
+Target WCAG 2.2 AA where practical.
+
+Required:
+
+- Keyboard support where relevant
+- Semantic structure
+- Accessible labels
+- Visible focus
+- Error association
+- Screen-reader status updates
+- Touch target sizing for mobile surfaces
+- Reduced-motion support
+- Accessible media alternatives
+
+# 17. Security and Privacy
+
+- Private R2 media; short-lived signed access.
+- Avoid caching sensitive diagnostic media.
+- Payment details remain with payment provider where possible.
+- Household/property access is server-authorized.
+- Privacy controls expose export/deletion request entry points.
+- Camera permission is requested contextually.
+- Do not require precise location for ordinary homeowner use.
+
+# 18. Performance Targets
+
+Architecture goals:
+
+- Fast first meaningful experience on typical consumer/mobile networks where applicable.
+- Avoid large blocking bundles.
+- Lazy-load heavy media/map/admin modules.
+- Compress/resize media client-side only when quality and evidence requirements allow.
+- Do not keep requests open for long-running AI/worker operations.
+- Show state/progress and poll/subscribe instead.
+
+Numeric SLOs should be finalized with production telemetry rather than invented here.
+
+# 19. Feature Flags
+
+Use flags for controlled rollout of:
+
+- New workflows
+- AI result presentation
+- Realtime features
+- New capture flows
+- Experimental marketplace features
+
+Flags do not replace server authorization or policy.
+
+# 20. Observability
+
+Capture:
+
+- App/build version
+- Route/screen
+- Runtime errors
+- API failures
+- Correlation IDs
+- Network state where relevant
+- Media failures
+- Permission failures
+- Critical workflow abandonment
+- Feature-flag exposure
+
+# 21. Testing
+
+Minimum:
+
+- Component tests
+- Contract tests
+- Critical E2E journeys
+- Authorization negative tests
+- Error/recovery tests
+- Accessibility checks
+- Cross-browser/device coverage appropriate to this app
+- Feature-flag tests
+
+# 22. Acceptance Criteria for Initial Production Release
+
+The initial release is ready when:
+
+1. Authentication and authorization are proven.
+2. Core navigation is stable.
+3. Critical journeys complete end-to-end against staging.
+4. Loading/error/empty states are implemented.
+5. Audit-relevant actions reach backend audit.
+6. Correlation IDs appear in client/server telemetry.
+7. Accessibility checks pass agreed gates.
+8. Analytics events are documented.
+9. Failure paths have recovery or Ops fallback.
+10. No client-only business invariant exists.
+
+# 23. Deliberately Deferred
+
+- Native homeowner app unless evidence justifies it.
+- Full offline booking/commerce.
+- Complex smart-home device integrations.
+- Autonomous repair authorization.
+- Broad social/community features.
+- Advanced membership experiences beyond initial entitlements.
+
+# 24. Claude Implementation Guidance
+
+For each feature Claude must identify:
+
+```text
+owning domain
+API/query/command
+required permission
+policy decision
+client state
+offline classification
+idempotency requirement
+eventual/realtime status behavior
+error codes
+analytics
+tests
+```
+
+Claude must not invent founder/legal/commercial thresholds.
+
+# 25. Definition of Done
+
+A feature is done when implementation, tests, contracts, telemetry, accessibility, error states, and documentation agree with this specification and the parent architecture documents.

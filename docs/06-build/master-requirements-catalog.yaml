@@ -1,0 +1,1875 @@
+version: 1
+requirements:
+- id: FIX-REPO-001
+  title: Initialize pnpm/Turborepo monorepo
+  category: Repository
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-REPO-002
+  title: Create eight deployable app workspaces
+  category: Repository
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-REPO-003
+  title: Create shared packages and TypeScript configuration
+  category: Repository
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-REPO-004
+  title: Implement domain package skeletons and manifests
+  category: Repository
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-REPO-005
+  title: Implement architecture dependency tests
+  category: Repository
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PLAT-001
+  title: Typed configuration and environment validation
+  category: Platform
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PLAT-002
+  title: Structured logging and correlation context
+  category: Platform
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PLAT-003
+  title: Stable error taxonomy and error middleware
+  category: Platform
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PLAT-004
+  title: Authentication provider abstraction and auth context
+  category: Platform
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PLAT-005
+  title: Authorization/permission framework
+  category: Platform
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PLAT-006
+  title: Policy engine foundation
+  category: Platform
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PLAT-007
+  title: Feature flag foundation
+  category: Platform
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PLAT-008
+  title: Provider adapter conventions
+  category: Platform
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DATA-001
+  title: Provision PostgreSQL and logical schemas
+  category: Data
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DATA-002
+  title: Migration framework and validation
+  category: Data
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DATA-003
+  title: Repository transaction foundation
+  category: Data
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DATA-004
+  title: R2 private object metadata and signed access
+  category: Data
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DATA-005
+  title: Redis namespace/cache/lock foundation
+  category: Data
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DATA-006
+  title: Backup/restore runbook and restore drill framework
+  category: Data
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-EVT-001
+  title: Canonical event registry and schema validation
+  category: Events
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-EVT-002
+  title: Transactional outbox
+  category: Events
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-EVT-003
+  title: Outbox dispatcher and retry visibility
+  category: Events
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-EVT-004
+  title: Consumer idempotency/dedupe foundation
+  category: Events
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-API-001
+  title: API server and /api/v1 routing foundation
+  category: API
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-API-002
+  title: OpenAPI contract pipeline
+  category: API
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-API-003
+  title: Idempotency middleware/store
+  category: API
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-API-004
+  title: Optimistic concurrency/version conflict standard
+  category: API
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-API-005
+  title: Inbound webhook verification/dedupe framework
+  category: API
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-API-006
+  title: SSE foundation for selected status streams
+  category: API
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OBS-001
+  title: Health/live/readiness endpoints
+  category: Observability
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OBS-002
+  title: Metrics/error tracking/tracing abstraction
+  category: Observability
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OBS-003
+  title: Business workflow health metrics foundation
+  category: Observability
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-SEC-001
+  title: Secret management and browser-bundle guardrails
+  category: Security
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-SEC-002
+  title: WAF/rate-limit/Turnstile baseline
+  category: Security
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-SEC-003
+  title: Audit event foundation
+  category: Security
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DEP-001
+  title: Create Railway Development project and ten resources
+  category: Deployment
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DEP-002
+  title: Create Railway Staging project and ten resources
+  category: Deployment
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DEP-003
+  title: Create Railway Production project and ten resources
+  category: Deployment
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DEP-004
+  title: Configure Cloudflare DNS/TLS/WAF routing
+  category: Deployment
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DEP-005
+  title: Configure environment-isolated private R2
+  category: Deployment
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DEP-006
+  title: CI pipeline and protected main branch
+  category: Deployment
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DEP-007
+  title: CD staging promotion and smoke checks
+  category: Deployment
+  wave: 0
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DEP-008
+  title: Production promotion/rollback process
+  category: Deployment
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-ID-001
+  title: 'Customer & Identity: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 1
+  owner: customer-identity
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-ID-002
+  title: 'Customer & Identity: command/query application layer'
+  category: Domain
+  wave: 1
+  owner: customer-identity
+  clients: '-'
+  deps: FIX-ID-001
+  priority: P0
+  status: PLANNED
+- id: FIX-ID-003
+  title: 'Customer & Identity: state-machine and invariant enforcement'
+  category: Domain
+  wave: 1
+  owner: customer-identity
+  clients: '-'
+  deps: FIX-ID-001
+  priority: P0
+  status: PLANNED
+- id: FIX-ID-004
+  title: 'Customer & Identity: canonical events and consumers'
+  category: Domain
+  wave: 1
+  owner: customer-identity
+  clients: '-'
+  deps: FIX-ID-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-ID-005
+  title: 'Customer & Identity: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 1
+  owner: customer-identity
+  clients: '-'
+  deps: FIX-ID-002
+  priority: P0
+  status: PLANNED
+- id: FIX-HOME-001
+  title: 'Home Intelligence: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 1
+  owner: home-intelligence
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-HOME-002
+  title: 'Home Intelligence: command/query application layer'
+  category: Domain
+  wave: 1
+  owner: home-intelligence
+  clients: '-'
+  deps: FIX-HOME-001
+  priority: P0
+  status: PLANNED
+- id: FIX-HOME-003
+  title: 'Home Intelligence: state-machine and invariant enforcement'
+  category: Domain
+  wave: 1
+  owner: home-intelligence
+  clients: '-'
+  deps: FIX-HOME-001
+  priority: P0
+  status: PLANNED
+- id: FIX-HOME-004
+  title: 'Home Intelligence: canonical events and consumers'
+  category: Domain
+  wave: 1
+  owner: home-intelligence
+  clients: '-'
+  deps: FIX-HOME-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-HOME-005
+  title: 'Home Intelligence: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 1
+  owner: home-intelligence
+  clients: '-'
+  deps: FIX-HOME-002
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-001
+  title: 'Diagnosis & AI: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 2
+  owner: diagnosis-ai
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-002
+  title: 'Diagnosis & AI: command/query application layer'
+  category: Domain
+  wave: 2
+  owner: diagnosis-ai
+  clients: '-'
+  deps: FIX-DIAG-001
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-003
+  title: 'Diagnosis & AI: state-machine and invariant enforcement'
+  category: Domain
+  wave: 2
+  owner: diagnosis-ai
+  clients: '-'
+  deps: FIX-DIAG-001
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-004
+  title: 'Diagnosis & AI: canonical events and consumers'
+  category: Domain
+  wave: 2
+  owner: diagnosis-ai
+  clients: '-'
+  deps: FIX-DIAG-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-005
+  title: 'Diagnosis & AI: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 2
+  owner: diagnosis-ai
+  clients: '-'
+  deps: FIX-DIAG-002
+  priority: P0
+  status: PLANNED
+- id: FIX-SUP-001
+  title: 'Marketplace Supply: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 3
+  owner: marketplace-supply
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-SUP-002
+  title: 'Marketplace Supply: command/query application layer'
+  category: Domain
+  wave: 3
+  owner: marketplace-supply
+  clients: '-'
+  deps: FIX-SUP-001
+  priority: P0
+  status: PLANNED
+- id: FIX-SUP-003
+  title: 'Marketplace Supply: state-machine and invariant enforcement'
+  category: Domain
+  wave: 3
+  owner: marketplace-supply
+  clients: '-'
+  deps: FIX-SUP-001
+  priority: P0
+  status: PLANNED
+- id: FIX-SUP-004
+  title: 'Marketplace Supply: canonical events and consumers'
+  category: Domain
+  wave: 3
+  owner: marketplace-supply
+  clients: '-'
+  deps: FIX-SUP-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-SUP-005
+  title: 'Marketplace Supply: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 3
+  owner: marketplace-supply
+  clients: '-'
+  deps: FIX-SUP-002
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-001
+  title: 'Marketplace Fulfillment: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-002
+  title: 'Marketplace Fulfillment: command/query application layer'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: '-'
+  deps: FIX-FUL-001
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-003
+  title: 'Marketplace Fulfillment: state-machine and invariant enforcement'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: '-'
+  deps: FIX-FUL-001
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-004
+  title: 'Marketplace Fulfillment: canonical events and consumers'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: '-'
+  deps: FIX-FUL-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-005
+  title: 'Marketplace Fulfillment: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: '-'
+  deps: FIX-FUL-002
+  priority: P0
+  status: PLANNED
+- id: FIX-SVC-001
+  title: 'Service Execution: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 5
+  owner: service-execution
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-SVC-002
+  title: 'Service Execution: command/query application layer'
+  category: Domain
+  wave: 5
+  owner: service-execution
+  clients: '-'
+  deps: FIX-SVC-001
+  priority: P0
+  status: PLANNED
+- id: FIX-SVC-003
+  title: 'Service Execution: state-machine and invariant enforcement'
+  category: Domain
+  wave: 5
+  owner: service-execution
+  clients: '-'
+  deps: FIX-SVC-001
+  priority: P0
+  status: PLANNED
+- id: FIX-SVC-004
+  title: 'Service Execution: canonical events and consumers'
+  category: Domain
+  wave: 5
+  owner: service-execution
+  clients: '-'
+  deps: FIX-SVC-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-SVC-005
+  title: 'Service Execution: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 5
+  owner: service-execution
+  clients: '-'
+  deps: FIX-SVC-002
+  priority: P0
+  status: PLANNED
+- id: FIX-COM-001
+  title: 'Commerce: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 6
+  owner: commerce
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-COM-002
+  title: 'Commerce: command/query application layer'
+  category: Domain
+  wave: 6
+  owner: commerce
+  clients: '-'
+  deps: FIX-COM-001
+  priority: P0
+  status: PLANNED
+- id: FIX-COM-003
+  title: 'Commerce: state-machine and invariant enforcement'
+  category: Domain
+  wave: 6
+  owner: commerce
+  clients: '-'
+  deps: FIX-COM-001
+  priority: P0
+  status: PLANNED
+- id: FIX-COM-004
+  title: 'Commerce: canonical events and consumers'
+  category: Domain
+  wave: 6
+  owner: commerce
+  clients: '-'
+  deps: FIX-COM-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-COM-005
+  title: 'Commerce: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 6
+  owner: commerce
+  clients: '-'
+  deps: FIX-COM-002
+  priority: P0
+  status: PLANNED
+- id: FIX-RISK-001
+  title: 'Trust & Risk: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 1
+  owner: trust-risk
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-RISK-002
+  title: 'Trust & Risk: command/query application layer'
+  category: Domain
+  wave: 1
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-001
+  priority: P0
+  status: PLANNED
+- id: FIX-RISK-003
+  title: 'Trust & Risk: state-machine and invariant enforcement'
+  category: Domain
+  wave: 1
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-001
+  priority: P0
+  status: PLANNED
+- id: FIX-RISK-004
+  title: 'Trust & Risk: canonical events and consumers'
+  category: Domain
+  wave: 1
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-RISK-005
+  title: 'Trust & Risk: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 1
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002
+  priority: P0
+  status: PLANNED
+- id: FIX-ENG-001
+  title: 'Engagement: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 7
+  owner: engagement
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-ENG-002
+  title: 'Engagement: command/query application layer'
+  category: Domain
+  wave: 7
+  owner: engagement
+  clients: '-'
+  deps: FIX-ENG-001
+  priority: P0
+  status: PLANNED
+- id: FIX-ENG-003
+  title: 'Engagement: state-machine and invariant enforcement'
+  category: Domain
+  wave: 7
+  owner: engagement
+  clients: '-'
+  deps: FIX-ENG-001
+  priority: P0
+  status: PLANNED
+- id: FIX-ENG-004
+  title: 'Engagement: canonical events and consumers'
+  category: Domain
+  wave: 7
+  owner: engagement
+  clients: '-'
+  deps: FIX-ENG-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-ENG-005
+  title: 'Engagement: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 7
+  owner: engagement
+  clients: '-'
+  deps: FIX-ENG-002
+  priority: P0
+  status: PLANNED
+- id: FIX-GROW-001
+  title: 'Growth & Demand Orchestration: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 9
+  owner: growth
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-GROW-002
+  title: 'Growth & Demand Orchestration: command/query application layer'
+  category: Domain
+  wave: 9
+  owner: growth
+  clients: '-'
+  deps: FIX-GROW-001
+  priority: P0
+  status: PLANNED
+- id: FIX-GROW-003
+  title: 'Growth & Demand Orchestration: state-machine and invariant enforcement'
+  category: Domain
+  wave: 9
+  owner: growth
+  clients: '-'
+  deps: FIX-GROW-001
+  priority: P0
+  status: PLANNED
+- id: FIX-GROW-004
+  title: 'Growth & Demand Orchestration: canonical events and consumers'
+  category: Domain
+  wave: 9
+  owner: growth
+  clients: '-'
+  deps: FIX-GROW-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-GROW-005
+  title: 'Growth & Demand Orchestration: authorization, policy, audit and failure
+    tests'
+  category: Domain
+  wave: 9
+  owner: growth
+  clients: '-'
+  deps: FIX-GROW-002
+  priority: P0
+  status: PLANNED
+- id: FIX-OPS-001
+  title: 'Operations: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 8
+  owner: operations
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OPS-002
+  title: 'Operations: command/query application layer'
+  category: Domain
+  wave: 8
+  owner: operations
+  clients: '-'
+  deps: FIX-OPS-001
+  priority: P0
+  status: PLANNED
+- id: FIX-OPS-003
+  title: 'Operations: state-machine and invariant enforcement'
+  category: Domain
+  wave: 8
+  owner: operations
+  clients: '-'
+  deps: FIX-OPS-001
+  priority: P0
+  status: PLANNED
+- id: FIX-OPS-004
+  title: 'Operations: canonical events and consumers'
+  category: Domain
+  wave: 8
+  owner: operations
+  clients: '-'
+  deps: FIX-OPS-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-OPS-005
+  title: 'Operations: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 8
+  owner: operations
+  clients: '-'
+  deps: FIX-OPS-002
+  priority: P0
+  status: PLANNED
+- id: FIX-INT-001
+  title: 'Intelligence Platform: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 9
+  owner: intelligence
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-INT-002
+  title: 'Intelligence Platform: command/query application layer'
+  category: Domain
+  wave: 9
+  owner: intelligence
+  clients: '-'
+  deps: FIX-INT-001
+  priority: P0
+  status: PLANNED
+- id: FIX-INT-003
+  title: 'Intelligence Platform: state-machine and invariant enforcement'
+  category: Domain
+  wave: 9
+  owner: intelligence
+  clients: '-'
+  deps: FIX-INT-001
+  priority: P0
+  status: PLANNED
+- id: FIX-INT-004
+  title: 'Intelligence Platform: canonical events and consumers'
+  category: Domain
+  wave: 9
+  owner: intelligence
+  clients: '-'
+  deps: FIX-INT-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-INT-005
+  title: 'Intelligence Platform: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 9
+  owner: intelligence
+  clients: '-'
+  deps: FIX-INT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-ECO-001
+  title: 'Ecosystem Platform: schema, aggregate and repository foundation'
+  category: Domain
+  wave: 10
+  owner: ecosystem
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-ECO-002
+  title: 'Ecosystem Platform: command/query application layer'
+  category: Domain
+  wave: 10
+  owner: ecosystem
+  clients: '-'
+  deps: FIX-ECO-001
+  priority: P0
+  status: PLANNED
+- id: FIX-ECO-003
+  title: 'Ecosystem Platform: state-machine and invariant enforcement'
+  category: Domain
+  wave: 10
+  owner: ecosystem
+  clients: '-'
+  deps: FIX-ECO-001
+  priority: P0
+  status: PLANNED
+- id: FIX-ECO-004
+  title: 'Ecosystem Platform: canonical events and consumers'
+  category: Domain
+  wave: 10
+  owner: ecosystem
+  clients: '-'
+  deps: FIX-ECO-002,FIX-EVT-002
+  priority: P0
+  status: PLANNED
+- id: FIX-ECO-005
+  title: 'Ecosystem Platform: authorization, policy, audit and failure tests'
+  category: Domain
+  wave: 10
+  owner: ecosystem
+  clients: '-'
+  deps: FIX-ECO-002
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-001
+  title: Account + Property end-to-end
+  category: Vertical Slice
+  wave: 1
+  owner: customer-identity/home-intelligence
+  clients: Homeowner
+  deps: FIX-ID-001,FIX-HOME-001
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-002
+  title: Video-first Diagnose end-to-end
+  category: Vertical Slice
+  wave: 2
+  owner: diagnosis-ai
+  clients: Homeowner/Ops
+  deps: FIX-DIAG-001,FIX-DATA-004
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-003
+  title: Technician onboarding end-to-end
+  category: Vertical Slice
+  wave: 3
+  owner: marketplace-supply
+  clients: Technician/Contractor/Ops
+  deps: FIX-SUP-001
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-004
+  title: Book + Match + Dispatch end-to-end
+  category: Vertical Slice
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: Homeowner/Technician/Ops
+  deps: FIX-FUL-001,FIX-SUP-005
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-005
+  title: Service execution end-to-end
+  category: Vertical Slice
+  wave: 5
+  owner: service-execution
+  clients: Homeowner/Technician/Ops
+  deps: FIX-SVC-001,FIX-VS-004
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-006
+  title: Scope change approval end-to-end
+  category: Vertical Slice
+  wave: 5
+  owner: service-execution
+  clients: Homeowner/Technician/Ops
+  deps: FIX-VS-005
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-007
+  title: Payment + payout foundation end-to-end
+  category: Vertical Slice
+  wave: 6
+  owner: commerce
+  clients: Homeowner/Technician/Ops
+  deps: FIX-COM-001,FIX-VS-006
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-008
+  title: Completion -> Digital Twin learning
+  category: Vertical Slice
+  wave: 7
+  owner: home-intelligence/service-execution
+  clients: Homeowner/Technician
+  deps: FIX-VS-005,FIX-HOME-004
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-009
+  title: Operations exception handling
+  category: Vertical Slice
+  wave: 8
+  owner: operations
+  clients: Operations
+  deps: FIX-OPS-001
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-010
+  title: Transactional engagement/notifications
+  category: Vertical Slice
+  wave: 7
+  owner: engagement
+  clients: All
+  deps: FIX-ENG-001
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-011
+  title: Lifecycle growth campaign
+  category: Vertical Slice
+  wave: 9
+  owner: growth
+  clients: Homeowner/Management
+  deps: FIX-GROW-001,FIX-ENG-005
+  priority: P0
+  status: PLANNED
+- id: FIX-VS-012
+  title: Partner integration/webhook flow
+  category: Vertical Slice
+  wave: 10
+  owner: ecosystem
+  clients: Management
+  deps: FIX-ECO-001
+  priority: P0
+  status: PLANNED
+- id: FIX-HO-001
+  title: Authentication and household entry
+  category: Client
+  wave: 1
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-HO-002
+  title: Property onboarding
+  category: Client
+  wave: 1
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-HO-003
+  title: Property dashboard / Digital Twin
+  category: Client
+  wave: 1
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-HO-004
+  title: Start diagnostic intake
+  category: Client
+  wave: 1
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-HO-005
+  title: Guided video capture and upload
+  category: Client
+  wave: 1
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-HO-006
+  title: Diagnostic processing status
+  category: Client
+  wave: 1
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-007
+  title: Diagnostic result and safety guidance
+  category: Client
+  wave: 1
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-008
+  title: Create service request / booking
+  category: Client
+  wave: 4
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-009
+  title: Assignment and appointment tracking
+  category: Client
+  wave: 4
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-010
+  title: Technician ETA/status
+  category: Client
+  wave: 4
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-011
+  title: Current scope review
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-012
+  title: Scope-change approval/rejection
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-013
+  title: Payment authorization/status
+  category: Client
+  wave: 6
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-014
+  title: Completion/signoff
+  category: Client
+  wave: 7
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-015
+  title: Service history
+  category: Client
+  wave: 7
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-016
+  title: Maintenance and warranty center
+  category: Client
+  wave: 7
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-017
+  title: Notifications/preferences
+  category: Client
+  wave: 7
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-018
+  title: PWA install/update behavior
+  category: Client
+  wave: 7
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-019
+  title: Offline/read-only resilience
+  category: Client
+  wave: 7
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-HO-020
+  title: Accessibility and analytics baseline
+  category: Client
+  wave: 7
+  owner: platform
+  clients: Homeowner
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-001
+  title: Authentication and technician context
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-TECH-002
+  title: Job-offer inbox
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-TECH-003
+  title: Job-offer accept/decline
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-TECH-004
+  title: Schedule and appointment detail
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-TECH-005
+  title: En-route/arrival workflow
+  category: Client
+  wave: 4
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-TECH-006
+  title: Technician diagnostic brief
+  category: Client
+  wave: 4
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-007
+  title: Record findings
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-008
+  title: Confirm scope
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-009
+  title: Request scope change
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-010
+  title: Evidence capture/upload
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-011
+  title: Parts recording
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-012
+  title: Complete work
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-013
+  title: Earnings/payout status
+  category: Client
+  wave: 6
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-014
+  title: Credential alerts
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-015
+  title: PWA install/update behavior
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-016
+  title: Offline mutation queue
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-017
+  title: Reconnect/conflict Sync Center
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-018
+  title: Location/ETA permission behavior
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-TECH-019
+  title: Accessibility and field observability
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-001
+  title: Authentication/role-gated shell
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OPSW-002
+  title: Queue dashboard
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OPSW-003
+  title: Unified operational search
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OPSW-004
+  title: Customer/property/service timeline
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OPSW-005
+  title: AI review queue/workbench
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-OPSW-006
+  title: Dispatch exception workbench
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-007
+  title: Credential review workbench
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-008
+  title: Payment/payout exception workbench
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-009
+  title: Complaint/claim workbench
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-010
+  title: Ops case notes/assignment/escalation
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-011
+  title: Authorized manual actions
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-012
+  title: Audit history UX
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-013
+  title: SLA-at-risk visibility
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-014
+  title: Realtime queue refresh
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-OPSW-015
+  title: Accessibility/security baseline
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Operations
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-CON-001
+  title: Contractor authentication/org context
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-CON-002
+  title: Company profile/onboarding
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-CON-003
+  title: Technician roster
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-CON-004
+  title: Invite/remove technician
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-CON-005
+  title: Credential/license management
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-CON-006
+  title: Insurance management
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-CON-007
+  title: Territories/service zones
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-CON-008
+  title: Availability overview
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-CON-009
+  title: Job/performance reporting
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-CON-010
+  title: Earnings/payout reporting
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-CON-011
+  title: Contractor user/role management
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-CON-012
+  title: Responsive/accessibility baseline
+  category: Client
+  wave: 3
+  owner: platform
+  clients: Contractor
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-001
+  title: Privileged authentication/session shell
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-MGMT-002
+  title: Market/service-region management
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-MGMT-003
+  title: Trade/service category configuration
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-MGMT-004
+  title: Policy version management
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-MGMT-005
+  title: Policy validate/activate/retire
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-MGMT-006
+  title: Feature flag management
+  category: Client
+  wave: 9
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-007
+  title: AI/model rollout management
+  category: Client
+  wave: 9
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-008
+  title: Pricing/configuration administration
+  category: Client
+  wave: 9
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-009
+  title: Partner/integration administration
+  category: Client
+  wave: 9
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-010
+  title: Campaign/growth configuration
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-011
+  title: Analytics/marketplace-health dashboards
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-012
+  title: Access/role administration
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-013
+  title: Audit/change history
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-014
+  title: Rollback/confirmation UX
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-MGMT-015
+  title: Privileged security baseline
+  category: Client
+  wave: 8
+  owner: platform
+  clients: Management
+  deps: '-'
+  priority: P1
+  status: PLANNED
+- id: FIX-PROD-001
+  title: Production backup restore drill
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PROD-002
+  title: Security threat-model review and remediation
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PROD-003
+  title: Load/performance baseline for critical journeys
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PROD-004
+  title: Failure drills for AI/payment/messaging/R2/Redis/Postgres
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PROD-005
+  title: Privacy export/deletion operational test
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PROD-006
+  title: Operational runbooks and escalation ownership
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED
+- id: FIX-PROD-007
+  title: Paid-pilot readiness checklist
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: '-'
+  priority: P0
+  status: PLANNED

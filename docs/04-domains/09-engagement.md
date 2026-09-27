@@ -1,0 +1,346 @@
+# FIXORA
+# Domain 9: Engagement
+## Detailed Domain Architecture Specification
+
+**Status:** Implementation architecture specification  
+**Authority:** Subordinate to the Fixora Day-4 Target Architecture & Evolution Blueprint and approved ADRs; authoritative for the detailed backend contract unless superseded.  
+**Deployment model:** Day-4 capable, Day-1 operable; initial modular monolith on Railway with PostgreSQL, Redis/BullMQ, Cloudflare R2 and Cloudflare edge.  
+**Client model:** Homeowner PWA, Technician PWA, Operations Web, Contractor Web, Management Web consume client-neutral APIs.  
+**Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
+
+---
+
+
+# 1. Mission and Boundary
+
+Own transactional communications, templates, conversations, delivery attempts, suppressions, reviews and referrals. Growth decides who/why/when; Engagement decides how.
+
+**Owning PostgreSQL schema:** `engagement`
+
+This domain owns its entities, invariants, commands and authoritative state. Other domains MUST NOT write `engagement` tables directly.
+
+# 2. Responsibilities
+
+The domain MUST:
+
+- Maintain authoritative state for the entities listed below.
+- Expose explicit commands and queries.
+- Validate actor authorization and domain invariants.
+- Invoke versioned policy where policy applies.
+- Write canonical events through the transactional outbox for material state changes.
+- Generate audit records for sensitive/manual/high-impact actions.
+- Remain independent of client technology.
+- Support later service extraction without redefining ownership.
+
+# 3. Owned Entities
+
+| Entity | Schema | Ownership |
+|---|---|---|
+| `Notification` | `engagement` | Authoritative domain entity |
+| `MessageTemplate` | `engagement` | Authoritative domain entity |
+| `TemplateVersion` | `engagement` | Authoritative domain entity |
+| `Conversation` | `engagement` | Authoritative domain entity |
+| `Message` | `engagement` | Authoritative domain entity |
+| `DeliveryAttempt` | `engagement` | Authoritative domain entity |
+| `PreferenceProjection` | `engagement` | Authoritative domain entity |
+| `Suppression` | `engagement` | Authoritative domain entity |
+| `Review` | `engagement` | Authoritative domain entity |
+| `Referral` | `engagement` | Authoritative domain entity |
+
+The Data Architecture Specification defines exact columns, keys, indexes and cross-domain reference conventions.
+
+# 4. Aggregate Guidance
+
+Claude SHOULD organize repositories around transactional aggregates rather than one repository per table.
+
+Guidance:
+
+- Keep aggregate transactions inside this domain.
+- Load only data required to enforce the command's invariants.
+- Cross-domain context comes through public interfaces or approved projections.
+- Do not construct distributed aggregates across schemas.
+- Version concurrency-sensitive aggregates.
+
+# 5. State Machines
+
+```text
+Notification:
+CREATED -> QUEUED -> SENT -> DELIVERED
+                    \-> FAILED -> RETRYING -> FAILED_FINAL
+
+Review:
+REQUESTED -> SUBMITTED -> MODERATED/PUBLISHED where applicable
+
+Referral:
+CREATED -> SHARED -> ATTRIBUTED -> QUALIFIED/EXPIRED
+```
+
+Every state transition MUST have an explicit command/operation and test. Controllers MUST NOT set status fields directly.
+
+# 6. Non-Negotiable Invariants
+
+1. Current canonical consent remains Customer & Identity; Engagement may maintain projections only.
+2. Before non-essential delivery, current consent/preference/suppression is rechecked.
+3. Delivery failure never rolls back the business transaction that triggered communication.
+4. Templates are versioned so historical sends are reproducible.
+5. Provider-specific IDs remain adapter metadata.
+6. Critical communication failure may create Ops escalation.
+
+# 7. Command Contract
+
+| Command | Type | Contract |
+|---|---|---|
+| `CreateNotification` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `QueueNotification` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `SendMessage` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RecordDeliveryStatus` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateConversation` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `SendConversationMessage` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateTemplateVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateSuppression` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RequestReview` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `SubmitReview` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateReferral` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+
+Each command handler follows:
+
+```text
+authenticate actor
+  -> authorize resource/action
+  -> load aggregate
+  -> validate expected version/idempotency
+  -> evaluate applicable policy
+  -> validate domain invariants
+  -> mutate aggregate
+  -> persist state + outbox in one transaction
+  -> return stable result/error
+```
+
+# 8. Query Contract
+
+| Query | Type | Contract |
+|---|---|---|
+| `GetNotifications` | Query | Authorized projection/aggregate read |
+| `GetConversation` | Query | Authorized projection/aggregate read |
+| `ListMessages` | Query | Authorized projection/aggregate read |
+| `GetDeliveryStatus` | Query | Authorized projection/aggregate read |
+| `GetReview` | Query | Authorized projection/aggregate read |
+| `GetReferral` | Query | Authorized projection/aggregate read |
+
+Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather than persistence entities.
+
+# 9. Published Canonical Events
+
+| Event | Initial version | Rule |
+|---|---:|---|
+| `NOTIFICATION_CREATED` | v1 | Published after authoritative state change where applicable |
+| `NOTIFICATION_SENT` | v1 | Published after authoritative state change where applicable |
+| `NOTIFICATION_DELIVERED` | v1 | Published after authoritative state change where applicable |
+| `NOTIFICATION_FAILED` | v1 | Published after authoritative state change where applicable |
+| `MESSAGE_SENT` | v1 | Published after authoritative state change where applicable |
+| `MESSAGE_DELIVERED` | v1 | Published after authoritative state change where applicable |
+| `REVIEW_REQUESTED` | v1 | Published after authoritative state change where applicable |
+| `REVIEW_SUBMITTED` | v1 | Published after authoritative state change where applicable |
+| `REFERRAL_CREATED` | v1 | Published after authoritative state change where applicable |
+| `REFERRAL_QUALIFIED` | v1 | Published after authoritative state change where applicable |
+| `SUPPRESSION_CREATED` | v1 | Published after authoritative state change where applicable |
+
+All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+
+# 10. Consumed Events
+
+- `DIAGNOSTIC_RESULT_READY`
+- `TECHNICIAN_ASSIGNED`
+- `APPOINTMENT_SCHEDULED`
+- `SCOPE_CHANGE_REQUESTED`
+- `WORK_COMPLETED`
+- `PAYMENT_CAPTURED`
+- `PAYOUT_FAILED`
+- `CAMPAIGN_SEND_REQUESTED`
+
+Consumers are idempotent. Event consumption MUST NOT create hidden cross-domain write access.
+
+# 11. Synchronous Dependencies
+
+- Identity for current consent/preferences.
+- Notification provider adapters.
+- Trust & Risk for complaint/abuse moderation where needed.
+
+Synchronous calls are reserved for information required to decide the current command. Non-critical enrichment SHOULD be asynchronous.
+
+# 12. Persistence
+
+Schema: `engagement`.
+
+Rules:
+
+- Repository implementations live inside this domain.
+- Other domains do not import these repositories.
+- Use globally unique IDs for externally referenced records.
+- Add `created_at`, `updated_at` where appropriate.
+- Use explicit business timestamps.
+- Use immutable/version records for historically significant decisions.
+- Avoid universal soft-delete.
+- Cross-domain IDs are references, not ownership.
+- Index state/time/foreign-reference fields used by operational queries.
+
+# 13. Concurrency and Idempotency
+
+Commands that can be retried externally MUST accept/use an idempotency key or stable operation ID.
+
+Concurrency-sensitive transitions MUST use one or more of:
+
+- Aggregate version check.
+- Unique constraint.
+- Row-level lock.
+- Compare-and-set update.
+- Idempotency record.
+
+A retry MUST return the prior committed result where safe rather than duplicate side effects.
+
+# 14. Policy Integration
+
+Policy evaluation is explicit and versioned.
+
+A policy decision record SHOULD retain:
+
+```text
+policy_name
+policy_version
+subject/context references
+decision
+reason_codes
+evaluated_at
+```
+
+Domain code MUST NOT scatter business/risk thresholds as ungoverned constants.
+
+# 15. Audit Requirements
+
+Audit material actions including:
+
+- Privileged/manual actions.
+- State overrides.
+- Approvals/rejections.
+- Access/eligibility/financial/risk changes where relevant.
+- Policy-driven blocks and exceptions.
+
+Audit payloads summarize change without copying unnecessary sensitive content.
+
+# 16. Background Jobs
+
+- `SendNotification`
+- `RetryDelivery`
+- `ProcessProviderDeliveryWebhook`
+- `RequestReview`
+- `ConversationRetention`
+
+Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
+
+# 17. Failure Model
+
+Communication failures continue safely; critical failures surface to Ops. Never broaden contact eligibility to improve delivery.
+
+Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+
+# 18. Security and Privacy
+
+Messages may contain customer/service context; minimize sensitive payloads in provider templates and logs.
+
+Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+
+# 19. Observability
+
+Required context where relevant:
+
+```text
+service_name
+domain=engagement
+operation
+request_id
+correlation_id
+causation_id
+actor_id
+market_id
+aggregate_type
+aggregate_id
+duration_ms
+result
+error_code
+```
+
+Domain health metrics SHOULD include state-machine backlog, command failures, event/outbox lag and business exceptions.
+
+# 20. Operations Integration
+
+Automation failure that requires human resolution creates or links an `OpsCase`.
+
+Operations may invoke approved commands but MUST NOT directly edit `engagement` tables.
+
+# 21. Client Mapping
+
+The Homeowner, Technician, Operations, Contractor and Management clients consume this domain only through API/query contracts appropriate to their authorization.
+
+No client receives repository or database semantics.
+
+# 22. Testing Requirements
+
+Minimum:
+
+- State transition unit tests.
+- Invariant tests.
+- Authorization negative tests.
+- Policy version tests.
+- Idempotency tests.
+- Concurrency tests for exclusive transitions.
+- Repository integration tests.
+- Outbox atomicity tests.
+- Consumer duplicate-delivery tests.
+- Failure/retry tests.
+- API contract tests.
+
+# 23. Service Extraction Readiness
+
+Can remain platform module initially; separate when channel volume or messaging ownership requires independent scale.
+
+Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.
+
+# 24. Claude Build Rules
+
+Before changing this domain Claude MUST identify:
+
+```text
+aggregate
+command/query
+state transition
+invariants
+authorization
+policy
+persistence owner
+sync dependencies
+published events
+consumed events
+idempotency
+audit
+failure behavior
+tests
+```
+
+Claude MUST NOT add a cross-domain repository import to make implementation easier.
+
+# 25. Initial Definition of Done
+
+The domain foundation is complete when:
+
+1. Domain manifest exists.
+2. Schema migrations exist.
+3. Aggregate/repository interfaces exist.
+4. Commands and queries use explicit DTOs.
+5. State transitions are tested.
+6. Canonical events are registered.
+7. Outbox integration works.
+8. Authorization/policy hooks exist.
+9. Audit requirements are implemented.
+10. Idempotency/concurrency behavior is tested.
+11. Ops fallback exists for material automation failure.
+12. Architecture dependency tests pass.

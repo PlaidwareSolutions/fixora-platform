@@ -1,0 +1,332 @@
+# FIXORA
+# Domain 12: Intelligence Platform
+## Detailed Domain Architecture Specification
+
+**Status:** Implementation architecture specification  
+**Authority:** Subordinate to the Fixora Day-4 Target Architecture & Evolution Blueprint and approved ADRs; authoritative for the detailed backend contract unless superseded.  
+**Deployment model:** Day-4 capable, Day-1 operable; initial modular monolith on Railway with PostgreSQL, Redis/BullMQ, Cloudflare R2 and Cloudflare edge.  
+**Client model:** Homeowner PWA, Technician PWA, Operations Web, Contractor Web, Management Web consume client-neutral APIs.  
+**Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
+
+---
+
+
+# 1. Mission and Boundary
+
+Own derived analytics, experiments, metrics, model evaluations, geospatial cells, demand/supply forecasts and feature projections without becoming transactional authority.
+
+**Owning PostgreSQL schema:** `intelligence`
+
+This domain owns its entities, invariants, commands and authoritative state. Other domains MUST NOT write `intelligence` tables directly.
+
+# 2. Responsibilities
+
+The domain MUST:
+
+- Maintain authoritative state for the entities listed below.
+- Expose explicit commands and queries.
+- Validate actor authorization and domain invariants.
+- Invoke versioned policy where policy applies.
+- Write canonical events through the transactional outbox for material state changes.
+- Generate audit records for sensitive/manual/high-impact actions.
+- Remain independent of client technology.
+- Support later service extraction without redefining ownership.
+
+# 3. Owned Entities
+
+| Entity | Schema | Ownership |
+|---|---|---|
+| `BusinessEventProjection` | `intelligence` | Authoritative domain entity |
+| `AnalyticsFact` | `intelligence` | Authoritative domain entity |
+| `MetricDefinition` | `intelligence` | Authoritative domain entity |
+| `MetricValue` | `intelligence` | Authoritative domain entity |
+| `Experiment` | `intelligence` | Authoritative domain entity |
+| `ExperimentAssignment` | `intelligence` | Authoritative domain entity |
+| `ModelEvaluation` | `intelligence` | Authoritative domain entity |
+| `GeospatialCell` | `intelligence` | Authoritative domain entity |
+| `DemandForecast` | `intelligence` | Authoritative domain entity |
+| `SupplyForecast` | `intelligence` | Authoritative domain entity |
+| `FeatureProjection` | `intelligence` | Authoritative domain entity |
+
+The Data Architecture Specification defines exact columns, keys, indexes and cross-domain reference conventions.
+
+# 4. Aggregate Guidance
+
+Claude SHOULD organize repositories around transactional aggregates rather than one repository per table.
+
+Guidance:
+
+- Keep aggregate transactions inside this domain.
+- Load only data required to enforce the command's invariants.
+- Cross-domain context comes through public interfaces or approved projections.
+- Do not construct distributed aggregates across schemas.
+- Version concurrency-sensitive aggregates.
+
+# 5. State Machines
+
+```text
+Projection:
+PENDING -> CURRENT
+        -> STALE -> REBUILDING -> CURRENT
+
+Experiment:
+DRAFT -> RUNNING -> PAUSED -> COMPLETED
+
+Forecast:
+GENERATED -> ACTIVE -> SUPERSEDED
+```
+
+Every state transition MUST have an explicit command/operation and test. Controllers MUST NOT set status fields directly.
+
+# 6. Non-Negotiable Invariants
+
+1. Analytics cannot mutate transactional domain truth.
+2. Canonical events are the primary change feed; derived facts retain source event references.
+3. Metric definitions are versioned enough to avoid silent semantic drift.
+4. Experiment assignment must be deterministic/idempotent for a subject/version.
+5. Model evaluation keeps prediction, review, technician outcome and final outcome separable.
+6. Derived projections are rebuildable.
+
+# 7. Command Contract
+
+| Command | Type | Contract |
+|---|---|---|
+| `DefineMetric` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RecordExperiment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `AssignExperimentVariant` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RecordModelEvaluation` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `GenerateDemandForecast` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `GenerateSupplyForecast` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RebuildProjection` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+
+Each command handler follows:
+
+```text
+authenticate actor
+  -> authorize resource/action
+  -> load aggregate
+  -> validate expected version/idempotency
+  -> evaluate applicable policy
+  -> validate domain invariants
+  -> mutate aggregate
+  -> persist state + outbox in one transaction
+  -> return stable result/error
+```
+
+# 8. Query Contract
+
+| Query | Type | Contract |
+|---|---|---|
+| `GetMetric` | Query | Authorized projection/aggregate read |
+| `GetDashboardProjection` | Query | Authorized projection/aggregate read |
+| `GetExperimentAssignment` | Query | Authorized projection/aggregate read |
+| `GetModelEvaluation` | Query | Authorized projection/aggregate read |
+| `GetDemandForecast` | Query | Authorized projection/aggregate read |
+| `GetSupplyForecast` | Query | Authorized projection/aggregate read |
+| `GetGeoDensity` | Query | Authorized projection/aggregate read |
+
+Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather than persistence entities.
+
+# 9. Published Canonical Events
+
+| Event | Initial version | Rule |
+|---|---:|---|
+| `EXPERIMENT_STARTED` | v1 | Published after authoritative state change where applicable |
+| `EXPERIMENT_ASSIGNED` | v1 | Published after authoritative state change where applicable |
+| `EXPERIMENT_COMPLETED` | v1 | Published after authoritative state change where applicable |
+| `MODEL_EVALUATION_RECORDED` | v1 | Published after authoritative state change where applicable |
+| `DEMAND_FORECAST_GENERATED` | v1 | Published after authoritative state change where applicable |
+| `SUPPLY_FORECAST_GENERATED` | v1 | Published after authoritative state change where applicable |
+| `PROJECTION_REBUILT` | v1 | Published after authoritative state change where applicable |
+
+All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+
+# 10. Consumed Events
+
+- `All approved canonical business events needed for metrics/projections.`
+
+Consumers are idempotent. Event consumption MUST NOT create hidden cross-domain write access.
+
+# 11. Synchronous Dependencies
+
+- None required for critical transactional paths; consumes canonical events asynchronously.
+
+Synchronous calls are reserved for information required to decide the current command. Non-critical enrichment SHOULD be asynchronous.
+
+# 12. Persistence
+
+Schema: `intelligence`.
+
+Rules:
+
+- Repository implementations live inside this domain.
+- Other domains do not import these repositories.
+- Use globally unique IDs for externally referenced records.
+- Add `created_at`, `updated_at` where appropriate.
+- Use explicit business timestamps.
+- Use immutable/version records for historically significant decisions.
+- Avoid universal soft-delete.
+- Cross-domain IDs are references, not ownership.
+- Index state/time/foreign-reference fields used by operational queries.
+
+# 13. Concurrency and Idempotency
+
+Commands that can be retried externally MUST accept/use an idempotency key or stable operation ID.
+
+Concurrency-sensitive transitions MUST use one or more of:
+
+- Aggregate version check.
+- Unique constraint.
+- Row-level lock.
+- Compare-and-set update.
+- Idempotency record.
+
+A retry MUST return the prior committed result where safe rather than duplicate side effects.
+
+# 14. Policy Integration
+
+Policy evaluation is explicit and versioned.
+
+A policy decision record SHOULD retain:
+
+```text
+policy_name
+policy_version
+subject/context references
+decision
+reason_codes
+evaluated_at
+```
+
+Domain code MUST NOT scatter business/risk thresholds as ungoverned constants.
+
+# 15. Audit Requirements
+
+Audit material actions including:
+
+- Privileged/manual actions.
+- State overrides.
+- Approvals/rejections.
+- Access/eligibility/financial/risk changes where relevant.
+- Policy-driven blocks and exceptions.
+
+Audit payloads summarize change without copying unnecessary sensitive content.
+
+# 16. Background Jobs
+
+- `ProjectCanonicalEvents`
+- `ComputeMetrics`
+- `AssignExperiment`
+- `EvaluateModels`
+- `GenerateForecasts`
+- `RebuildAnalyticsProjection`
+
+Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
+
+# 17. Failure Model
+
+Analytics/forecast failure continues safely and must not block diagnosis, booking, service or payment.
+
+Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+
+# 18. Security and Privacy
+
+Analytics datasets minimize PII, enforce access and preserve data-classification/retention rules.
+
+Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+
+# 19. Observability
+
+Required context where relevant:
+
+```text
+service_name
+domain=intelligence
+operation
+request_id
+correlation_id
+causation_id
+actor_id
+market_id
+aggregate_type
+aggregate_id
+duration_ms
+result
+error_code
+```
+
+Domain health metrics SHOULD include state-machine backlog, command failures, event/outbox lag and business exceptions.
+
+# 20. Operations Integration
+
+Automation failure that requires human resolution creates or links an `OpsCase`.
+
+Operations may invoke approved commands but MUST NOT directly edit `intelligence` tables.
+
+# 21. Client Mapping
+
+The Homeowner, Technician, Operations, Contractor and Management clients consume this domain only through API/query contracts appropriate to their authorization.
+
+No client receives repository or database semantics.
+
+# 22. Testing Requirements
+
+Minimum:
+
+- State transition unit tests.
+- Invariant tests.
+- Authorization negative tests.
+- Policy version tests.
+- Idempotency tests.
+- Concurrency tests for exclusive transitions.
+- Repository integration tests.
+- Outbox atomicity tests.
+- Consumer duplicate-delivery tests.
+- Failure/retry tests.
+- API contract tests.
+
+# 23. Service Extraction Readiness
+
+Early extraction candidate when event volume, warehouse, ML/evaluation or forecasting workloads grow.
+
+Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.
+
+# 24. Claude Build Rules
+
+Before changing this domain Claude MUST identify:
+
+```text
+aggregate
+command/query
+state transition
+invariants
+authorization
+policy
+persistence owner
+sync dependencies
+published events
+consumed events
+idempotency
+audit
+failure behavior
+tests
+```
+
+Claude MUST NOT add a cross-domain repository import to make implementation easier.
+
+# 25. Initial Definition of Done
+
+The domain foundation is complete when:
+
+1. Domain manifest exists.
+2. Schema migrations exist.
+3. Aggregate/repository interfaces exist.
+4. Commands and queries use explicit DTOs.
+5. State transitions are tested.
+6. Canonical events are registered.
+7. Outbox integration works.
+8. Authorization/policy hooks exist.
+9. Audit requirements are implemented.
+10. Idempotency/concurrency behavior is tested.
+11. Ops fallback exists for material automation failure.
+12. Architecture dependency tests pass.

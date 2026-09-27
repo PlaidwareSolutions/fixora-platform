@@ -1,0 +1,381 @@
+version: 1
+document:
+  name: Fixora Day-4 Target Architecture & Evolution Blueprint
+  authority: highest_level_technical_architecture
+  strategy: day4_capable_day1_operable
+normative:
+  must:
+  - one_authoritative_owner_per_business_entity
+  - cross_domain_writes_prohibited
+  - domain_state_changes_through_domain_operations
+  - canonical_versioned_events_for_material_state_changes
+  - transactional_outbox_for_critical_state_change_events
+  - idempotency_for_external_financial_and_async_mutations
+  - ai_output_separate_from_technician_confirmed_truth
+  - provenance_for_inferred_property_facts
+  - policy_versioning
+  - provider_adapters
+  - human_fallback_for_safe_exception_resolution
+  - correlation_context_across_sync_and_async_boundaries
+  must_not:
+  - direct_cross_domain_repository_access
+  - analytics_mutating_transactional_truth
+  - promotional_contact_bypassing_consent_or_suppression
+  - safety_critical_flow_failing_open
+  - provider_sdk_calls_inside_domain_entities
+  - unapproved_service_extraction
+  - redis_as_sole_authoritative_business_store
+domains:
+- id: customer_identity
+  owns:
+  - User
+  - Household
+  - HouseholdMembership
+  - Role
+  - Permission
+  - Consent
+  - CommunicationPreference
+- id: home_intelligence
+  owns:
+  - Property
+  - PropertySystem
+  - Equipment
+  - Warranty
+  - MaintenanceRecord
+  - ServiceHistory
+  - ProvenanceRecord
+- id: diagnosis_ai
+  owns:
+  - DiagnosticCase
+  - IntakeAnswer
+  - MediaAssetMetadata
+  - AIAnalysis
+  - SafetyFinding
+  - Recommendation
+  - HumanReview
+  - PreliminaryEstimate
+- id: marketplace_supply
+  owns:
+  - Contractor
+  - Technician
+  - Credential
+  - InsurancePolicy
+  - TrainingRecord
+  - ServiceProfile
+  - Availability
+- id: marketplace_fulfillment
+  owns:
+  - ServiceRequest
+  - MatchCandidate
+  - JobOffer
+  - Assignment
+  - Appointment
+  - DispatchAttempt
+  - ETA
+- id: service_execution
+  owns:
+  - WorkOrder
+  - TechnicianFinding
+  - ScopeVersion
+  - ScopeChange
+  - CompletionEvidence
+  - InstalledPart
+  - ServiceOutcome
+- id: commerce
+  owns:
+  - Payment
+  - Authorization
+  - Capture
+  - Refund
+  - PlatformFee
+  - Payout
+  - ReconciliationItem
+  - Membership
+- id: trust_risk
+  owns:
+  - PolicyDefinition
+  - PolicyVersion
+  - RiskFinding
+  - Incident
+  - Complaint
+  - Claim
+  - EligibilityBlock
+  - FraudSignal
+  - ManualOverride
+- id: engagement
+  owns:
+  - Notification
+  - MessageTemplate
+  - Conversation
+  - Message
+  - DeliveryAttempt
+  - Review
+  - Referral
+- id: growth
+  owns:
+  - Campaign
+  - AudienceDefinition
+  - Segment
+  - Offer
+  - CampaignRun
+  - CampaignRecipient
+  - Attribution
+  - LifecycleState
+- id: operations
+  owns:
+  - OpsCase
+  - OpsQueue
+  - Assignment
+  - Escalation
+  - InternalNote
+  - ManualAction
+  - SLA
+- id: intelligence
+  owns:
+  - BusinessEventProjection
+  - AnalyticsFact
+  - MetricDefinition
+  - Experiment
+  - ModelEvaluation
+  - DemandForecast
+  - SupplyForecast
+- id: ecosystem
+  owns:
+  - Partner
+  - Integration
+  - IntegrationCredential
+  - ExternalIdentifier
+  - WebhookEndpoint
+  - WebhookDelivery
+  - PartnerEntitlement
+target_platforms:
+  customer_platform:
+  - customer_identity
+  home_intelligence_platform:
+  - home_intelligence
+  ai_decision_platform:
+  - diagnosis_ai
+  marketplace_platform:
+  - marketplace_supply
+  - marketplace_fulfillment
+  service_platform:
+  - service_execution
+  commerce_platform:
+  - commerce
+  trust_platform:
+  - trust_risk
+  engagement_platform:
+  - engagement
+  growth_platform:
+  - growth
+  operations_platform:
+  - operations
+  data_intelligence_platform:
+  - intelligence
+  ecosystem_platform:
+  - ecosystem
+initial_deployment:
+  experiences:
+  - homeowner_pwa
+  - technician_pwa
+  - operations_web
+  backend:
+  - fixora_api
+  - fixora_worker
+  - fixora_ai_worker
+  data:
+  - railway_postgresql
+  - railway_redis
+  - cloudflare_r2
+  edge:
+  - cloudflare_dns
+  - cloudflare_tls
+  - cloudflare_waf
+  - cloudflare_cdn
+  - cloudflare_turnstile
+data_architecture:
+  authoritative:
+  - domain_transactional_stores
+  unstructured:
+  - cloudflare_r2
+  derived:
+  - operational_projections
+  - search_indexes
+  - analytics_warehouse_future
+  - historical_object_data_future
+  - knowledge_graph_projection_future
+  rules:
+  - redis_not_authoritative
+  - search_not_authoritative
+  - analytics_not_authoritative
+  - graph_projection_not_authoritative
+interaction:
+  sync:
+    preferred: REST_HTTP
+  low_frequency_realtime:
+    preferred: SSE_or_polling
+  high_frequency_realtime:
+    future: WebSockets_or_Durable_Objects_when_justified
+  async:
+    guarantee_model: at_least_once
+    consumer_requirement: idempotent
+consistency:
+  strong:
+  - authorization
+  - consent_enforcement
+  - technician_eligibility
+  - job_acceptance
+  - technician_assignment
+  - scope_approval
+  - work_order_transition
+  - payment_authorization
+  - payment_capture
+  - refund
+  - payout_eligibility
+  - active_policy
+  - risk_holds
+  eventual:
+  - digital_twin_enrichment
+  - analytics
+  - ai_evaluation
+  - marketing_audiences
+  - campaign_attribution
+  - maintenance_projections
+  - builder_intelligence
+  - recommendations
+  - search_indexes
+failure_modes:
+  fail_closed:
+  - authorization
+  - consent_enforcement
+  - high_risk_safety
+  - technician_eligibility
+  - scope_approval
+  - payment_state
+  continue_safely:
+  - analytics
+  - noncritical_recommendations
+  - campaign_attribution
+  - review_request
+  human_fallback:
+  - ai_uncertainty
+  - matching_failure
+  - credential_ambiguity
+  - payment_exception
+  - scope_dispute
+  - claim
+extraction_gate:
+  requires_adr: true
+  evidence:
+  - independent_scale
+  - failure_isolation
+  - security_or_compliance_isolation
+  - independent_team_ownership
+  - technology_specialization
+  - release_independence
+  - stable_data_boundary
+  - regional_deployment_need
+likely_early_extractions:
+- diagnosis_ai
+- marketplace_fulfillment
+- commerce
+- growth
+- intelligence
+- ecosystem
+infrastructure:
+  railway:
+    responsibility:
+    - application_compute
+    - transactional_apis
+    - workers
+    - postgresql
+    - redis
+    - scheduled_jobs
+    - internal_networking
+  cloudflare:
+    responsibility:
+    - edge
+    - dns
+    - tls
+    - waf
+    - cdn
+    - turnstile
+    - r2
+    future:
+    - workers
+    - durable_objects
+    - realtime_coordination
+document_hierarchy:
+- approved_founder_legal_commercial_decisions
+- day4_target_architecture_blueprint
+- approved_adrs
+- initial_deployment_specification
+- domain_architecture_specs
+- api_event_data_security_specs
+- implementation_plans
+- code_comments
+experience_architecture:
+  homeowner:
+    initial: mobile_first_pwa
+    installable: true
+    native_future: only_if_evidence_justifies
+    offline_model: online_first_limited_read_and_draft_resilience
+  technician:
+    initial: mobile_first_pwa
+    installable: true
+    native_future: explicit_native_client_seam
+    offline_model: current_job_cache_drafts_allowlisted_mutation_queue_reconnect_sync
+  operations:
+    initial: desktop_first_web
+  contractor:
+    initial: responsive_web
+  management:
+    initial: desktop_first_privileged_web
+client_rules:
+- server_state_authoritative
+- client_cache_non_authoritative
+- offline_mutations_require_operation_id_and_server_idempotency
+- offline_mutations_require_reauthorization_policy_and_version_check
+- service_worker_must_not_bypass_authz_or_policy
+- api_contracts_client_neutral
+- sensitive_cache_minimized
+- pwa_update_strategy_required
+implementation_build_system:
+  repository:
+    count: 1
+    type: monorepo
+    name: fixora
+  claude:
+    primary_projects: 1
+    name: Fixora Platform Engineering
+  code_deployables:
+    count: 8
+    clients:
+    - homeowner-web
+    - technician-web
+    - operations-web
+    - contractor-web
+    - management-web
+    backend:
+    - fixora-api
+    - fixora-worker
+    - fixora-ai-worker
+  railway:
+    projects:
+    - development
+    - staging
+    - production
+    services_per_project: 10
+    services:
+    - homeowner-web
+    - technician-web
+    - operations-web
+    - contractor-web
+    - management-web
+    - fixora-api
+    - fixora-worker
+    - fixora-ai-worker
+    - postgres
+    - redis
+  domain_deployment: 13 logical domains remain modular-monolith modules initially;
+    no 13-service split

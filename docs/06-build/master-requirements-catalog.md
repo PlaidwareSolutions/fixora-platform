@@ -1,0 +1,266 @@
+# FIXORA
+# Master Requirements Catalog
+
+**Status:** Baseline catalog before detailed Wave 0 requirement generation  
+**Total catalog items:** 208  
+**Permanent ID rule:** Published IDs are never reused.
+
+# 1. Purpose
+
+This catalog is the implementation index connecting architecture to buildable requirements. Catalog rows are intentionally concise. Before implementation, each item receives a detailed requirement file using the standard Requirement Contract.
+
+# 2. Waves
+
+| Wave | Scope |
+|---:|---|
+| 0 | Platform Foundation |
+| 1 | Identity + Property + Policy |
+| 2 | Diagnosis |
+| 3 | Supply / Technician Onboarding |
+| 4 | Booking / Matching / Dispatch |
+| 5 | Service Execution / Scope Change |
+| 6 | Commerce |
+| 7 | Completion / Digital Twin Learning / Engagement |
+| 8 | Operations Hardening |
+| 9 | Growth + Intelligence |
+| 10 | Ecosystem |
+| 11 | Production Hardening / Controlled Paid Pilot |
+
+# 3. Requirement Catalog
+
+| ID | Title | Category | Wave | Owner | Client(s) | Dependencies | Priority |
+|---|---|---|---:|---|---|---|---|
+| `FIX-REPO-001` | Initialize pnpm/Turborepo monorepo | Repository | 0 | platform | - | - | P0 |
+| `FIX-REPO-002` | Create eight deployable app workspaces | Repository | 0 | platform | - | - | P0 |
+| `FIX-REPO-003` | Create shared packages and TypeScript configuration | Repository | 0 | platform | - | - | P0 |
+| `FIX-REPO-004` | Implement domain package skeletons and manifests | Repository | 0 | platform | - | - | P0 |
+| `FIX-REPO-005` | Implement architecture dependency tests | Repository | 0 | platform | - | - | P0 |
+| `FIX-PLAT-001` | Typed configuration and environment validation | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-002` | Structured logging and correlation context | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-003` | Stable error taxonomy and error middleware | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-004` | Authentication provider abstraction and auth context | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-005` | Authorization/permission framework | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-006` | Policy engine foundation | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-007` | Feature flag foundation | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-008` | Provider adapter conventions | Platform | 0 | platform | - | - | P0 |
+| `FIX-DATA-001` | Provision PostgreSQL and logical schemas | Data | 0 | platform | - | - | P0 |
+| `FIX-DATA-002` | Migration framework and validation | Data | 0 | platform | - | - | P0 |
+| `FIX-DATA-003` | Repository transaction foundation | Data | 0 | platform | - | - | P0 |
+| `FIX-DATA-004` | R2 private object metadata and signed access | Data | 0 | platform | - | - | P0 |
+| `FIX-DATA-005` | Redis namespace/cache/lock foundation | Data | 0 | platform | - | - | P0 |
+| `FIX-DATA-006` | Backup/restore runbook and restore drill framework | Data | 0 | platform | - | - | P0 |
+| `FIX-EVT-001` | Canonical event registry and schema validation | Events | 0 | platform | - | - | P0 |
+| `FIX-EVT-002` | Transactional outbox | Events | 0 | platform | - | - | P0 |
+| `FIX-EVT-003` | Outbox dispatcher and retry visibility | Events | 0 | platform | - | - | P0 |
+| `FIX-EVT-004` | Consumer idempotency/dedupe foundation | Events | 0 | platform | - | - | P0 |
+| `FIX-API-001` | API server and /api/v1 routing foundation | API | 0 | platform | - | - | P0 |
+| `FIX-API-002` | OpenAPI contract pipeline | API | 0 | platform | - | - | P0 |
+| `FIX-API-003` | Idempotency middleware/store | API | 0 | platform | - | - | P0 |
+| `FIX-API-004` | Optimistic concurrency/version conflict standard | API | 0 | platform | - | - | P0 |
+| `FIX-API-005` | Inbound webhook verification/dedupe framework | API | 0 | platform | - | - | P0 |
+| `FIX-API-006` | SSE foundation for selected status streams | API | 0 | platform | - | - | P0 |
+| `FIX-OBS-001` | Health/live/readiness endpoints | Observability | 0 | platform | - | - | P0 |
+| `FIX-OBS-002` | Metrics/error tracking/tracing abstraction | Observability | 0 | platform | - | - | P0 |
+| `FIX-OBS-003` | Business workflow health metrics foundation | Observability | 0 | platform | - | - | P0 |
+| `FIX-SEC-001` | Secret management and browser-bundle guardrails | Security | 0 | platform | - | - | P0 |
+| `FIX-SEC-002` | WAF/rate-limit/Turnstile baseline | Security | 0 | platform | - | - | P0 |
+| `FIX-SEC-003` | Audit event foundation | Security | 0 | platform | - | - | P0 |
+| `FIX-DEP-001` | Create Railway Development project and ten resources | Deployment | 0 | platform | - | - | P0 |
+| `FIX-DEP-002` | Create Railway Staging project and ten resources | Deployment | 0 | platform | - | - | P0 |
+| `FIX-DEP-003` | Create Railway Production project and ten resources | Deployment | 11 | platform | - | - | P0 |
+| `FIX-DEP-004` | Configure Cloudflare DNS/TLS/WAF routing | Deployment | 0 | platform | - | - | P0 |
+| `FIX-DEP-005` | Configure environment-isolated private R2 | Deployment | 0 | platform | - | - | P0 |
+| `FIX-DEP-006` | CI pipeline and protected main branch | Deployment | 0 | platform | - | - | P0 |
+| `FIX-DEP-007` | CD staging promotion and smoke checks | Deployment | 0 | platform | - | - | P0 |
+| `FIX-DEP-008` | Production promotion/rollback process | Deployment | 11 | platform | - | - | P0 |
+| `FIX-ID-001` | Customer & Identity: schema, aggregate and repository foundation | Domain | 1 | customer-identity | - | - | P0 |
+| `FIX-ID-002` | Customer & Identity: command/query application layer | Domain | 1 | customer-identity | - | FIX-ID-001 | P0 |
+| `FIX-ID-003` | Customer & Identity: state-machine and invariant enforcement | Domain | 1 | customer-identity | - | FIX-ID-001 | P0 |
+| `FIX-ID-004` | Customer & Identity: canonical events and consumers | Domain | 1 | customer-identity | - | FIX-ID-002,FIX-EVT-002 | P0 |
+| `FIX-ID-005` | Customer & Identity: authorization, policy, audit and failure tests | Domain | 1 | customer-identity | - | FIX-ID-002 | P0 |
+| `FIX-HOME-001` | Home Intelligence: schema, aggregate and repository foundation | Domain | 1 | home-intelligence | - | - | P0 |
+| `FIX-HOME-002` | Home Intelligence: command/query application layer | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
+| `FIX-HOME-003` | Home Intelligence: state-machine and invariant enforcement | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
+| `FIX-HOME-004` | Home Intelligence: canonical events and consumers | Domain | 1 | home-intelligence | - | FIX-HOME-002,FIX-EVT-002 | P0 |
+| `FIX-HOME-005` | Home Intelligence: authorization, policy, audit and failure tests | Domain | 1 | home-intelligence | - | FIX-HOME-002 | P0 |
+| `FIX-DIAG-001` | Diagnosis & AI: schema, aggregate and repository foundation | Domain | 2 | diagnosis-ai | - | - | P0 |
+| `FIX-DIAG-002` | Diagnosis & AI: command/query application layer | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001 | P0 |
+| `FIX-DIAG-003` | Diagnosis & AI: state-machine and invariant enforcement | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001 | P0 |
+| `FIX-DIAG-004` | Diagnosis & AI: canonical events and consumers | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002,FIX-EVT-002 | P0 |
+| `FIX-DIAG-005` | Diagnosis & AI: authorization, policy, audit and failure tests | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002 | P0 |
+| `FIX-SUP-001` | Marketplace Supply: schema, aggregate and repository foundation | Domain | 3 | marketplace-supply | - | - | P0 |
+| `FIX-SUP-002` | Marketplace Supply: command/query application layer | Domain | 3 | marketplace-supply | - | FIX-SUP-001 | P0 |
+| `FIX-SUP-003` | Marketplace Supply: state-machine and invariant enforcement | Domain | 3 | marketplace-supply | - | FIX-SUP-001 | P0 |
+| `FIX-SUP-004` | Marketplace Supply: canonical events and consumers | Domain | 3 | marketplace-supply | - | FIX-SUP-002,FIX-EVT-002 | P0 |
+| `FIX-SUP-005` | Marketplace Supply: authorization, policy, audit and failure tests | Domain | 3 | marketplace-supply | - | FIX-SUP-002 | P0 |
+| `FIX-FUL-001` | Marketplace Fulfillment: schema, aggregate and repository foundation | Domain | 4 | marketplace-fulfillment | - | - | P0 |
+| `FIX-FUL-002` | Marketplace Fulfillment: command/query application layer | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-001 | P0 |
+| `FIX-FUL-003` | Marketplace Fulfillment: state-machine and invariant enforcement | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-001 | P0 |
+| `FIX-FUL-004` | Marketplace Fulfillment: canonical events and consumers | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-002,FIX-EVT-002 | P0 |
+| `FIX-FUL-005` | Marketplace Fulfillment: authorization, policy, audit and failure tests | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-002 | P0 |
+| `FIX-SVC-001` | Service Execution: schema, aggregate and repository foundation | Domain | 5 | service-execution | - | - | P0 |
+| `FIX-SVC-002` | Service Execution: command/query application layer | Domain | 5 | service-execution | - | FIX-SVC-001 | P0 |
+| `FIX-SVC-003` | Service Execution: state-machine and invariant enforcement | Domain | 5 | service-execution | - | FIX-SVC-001 | P0 |
+| `FIX-SVC-004` | Service Execution: canonical events and consumers | Domain | 5 | service-execution | - | FIX-SVC-002,FIX-EVT-002 | P0 |
+| `FIX-SVC-005` | Service Execution: authorization, policy, audit and failure tests | Domain | 5 | service-execution | - | FIX-SVC-002 | P0 |
+| `FIX-COM-001` | Commerce: schema, aggregate and repository foundation | Domain | 6 | commerce | - | - | P0 |
+| `FIX-COM-002` | Commerce: command/query application layer | Domain | 6 | commerce | - | FIX-COM-001 | P0 |
+| `FIX-COM-003` | Commerce: state-machine and invariant enforcement | Domain | 6 | commerce | - | FIX-COM-001 | P0 |
+| `FIX-COM-004` | Commerce: canonical events and consumers | Domain | 6 | commerce | - | FIX-COM-002,FIX-EVT-002 | P0 |
+| `FIX-COM-005` | Commerce: authorization, policy, audit and failure tests | Domain | 6 | commerce | - | FIX-COM-002 | P0 |
+| `FIX-RISK-001` | Trust & Risk: schema, aggregate and repository foundation | Domain | 1 | trust-risk | - | - | P0 |
+| `FIX-RISK-002` | Trust & Risk: command/query application layer | Domain | 1 | trust-risk | - | FIX-RISK-001 | P0 |
+| `FIX-RISK-003` | Trust & Risk: state-machine and invariant enforcement | Domain | 1 | trust-risk | - | FIX-RISK-001 | P0 |
+| `FIX-RISK-004` | Trust & Risk: canonical events and consumers | Domain | 1 | trust-risk | - | FIX-RISK-002,FIX-EVT-002 | P0 |
+| `FIX-RISK-005` | Trust & Risk: authorization, policy, audit and failure tests | Domain | 1 | trust-risk | - | FIX-RISK-002 | P0 |
+| `FIX-ENG-001` | Engagement: schema, aggregate and repository foundation | Domain | 7 | engagement | - | - | P0 |
+| `FIX-ENG-002` | Engagement: command/query application layer | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |
+| `FIX-ENG-003` | Engagement: state-machine and invariant enforcement | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |
+| `FIX-ENG-004` | Engagement: canonical events and consumers | Domain | 7 | engagement | - | FIX-ENG-002,FIX-EVT-002 | P0 |
+| `FIX-ENG-005` | Engagement: authorization, policy, audit and failure tests | Domain | 7 | engagement | - | FIX-ENG-002 | P0 |
+| `FIX-GROW-001` | Growth & Demand Orchestration: schema, aggregate and repository foundation | Domain | 9 | growth | - | - | P0 |
+| `FIX-GROW-002` | Growth & Demand Orchestration: command/query application layer | Domain | 9 | growth | - | FIX-GROW-001 | P0 |
+| `FIX-GROW-003` | Growth & Demand Orchestration: state-machine and invariant enforcement | Domain | 9 | growth | - | FIX-GROW-001 | P0 |
+| `FIX-GROW-004` | Growth & Demand Orchestration: canonical events and consumers | Domain | 9 | growth | - | FIX-GROW-002,FIX-EVT-002 | P0 |
+| `FIX-GROW-005` | Growth & Demand Orchestration: authorization, policy, audit and failure tests | Domain | 9 | growth | - | FIX-GROW-002 | P0 |
+| `FIX-OPS-001` | Operations: schema, aggregate and repository foundation | Domain | 8 | operations | - | - | P0 |
+| `FIX-OPS-002` | Operations: command/query application layer | Domain | 8 | operations | - | FIX-OPS-001 | P0 |
+| `FIX-OPS-003` | Operations: state-machine and invariant enforcement | Domain | 8 | operations | - | FIX-OPS-001 | P0 |
+| `FIX-OPS-004` | Operations: canonical events and consumers | Domain | 8 | operations | - | FIX-OPS-002,FIX-EVT-002 | P0 |
+| `FIX-OPS-005` | Operations: authorization, policy, audit and failure tests | Domain | 8 | operations | - | FIX-OPS-002 | P0 |
+| `FIX-INT-001` | Intelligence Platform: schema, aggregate and repository foundation | Domain | 9 | intelligence | - | - | P0 |
+| `FIX-INT-002` | Intelligence Platform: command/query application layer | Domain | 9 | intelligence | - | FIX-INT-001 | P0 |
+| `FIX-INT-003` | Intelligence Platform: state-machine and invariant enforcement | Domain | 9 | intelligence | - | FIX-INT-001 | P0 |
+| `FIX-INT-004` | Intelligence Platform: canonical events and consumers | Domain | 9 | intelligence | - | FIX-INT-002,FIX-EVT-002 | P0 |
+| `FIX-INT-005` | Intelligence Platform: authorization, policy, audit and failure tests | Domain | 9 | intelligence | - | FIX-INT-002 | P0 |
+| `FIX-ECO-001` | Ecosystem Platform: schema, aggregate and repository foundation | Domain | 10 | ecosystem | - | - | P0 |
+| `FIX-ECO-002` | Ecosystem Platform: command/query application layer | Domain | 10 | ecosystem | - | FIX-ECO-001 | P0 |
+| `FIX-ECO-003` | Ecosystem Platform: state-machine and invariant enforcement | Domain | 10 | ecosystem | - | FIX-ECO-001 | P0 |
+| `FIX-ECO-004` | Ecosystem Platform: canonical events and consumers | Domain | 10 | ecosystem | - | FIX-ECO-002,FIX-EVT-002 | P0 |
+| `FIX-ECO-005` | Ecosystem Platform: authorization, policy, audit and failure tests | Domain | 10 | ecosystem | - | FIX-ECO-002 | P0 |
+| `FIX-VS-001` | Account + Property end-to-end | Vertical Slice | 1 | customer-identity/home-intelligence | Homeowner | FIX-ID-001,FIX-HOME-001 | P0 |
+| `FIX-VS-002` | Video-first Diagnose end-to-end | Vertical Slice | 2 | diagnosis-ai | Homeowner/Ops | FIX-DIAG-001,FIX-DATA-004 | P0 |
+| `FIX-VS-003` | Technician onboarding end-to-end | Vertical Slice | 3 | marketplace-supply | Technician/Contractor/Ops | FIX-SUP-001 | P0 |
+| `FIX-VS-004` | Book + Match + Dispatch end-to-end | Vertical Slice | 4 | marketplace-fulfillment | Homeowner/Technician/Ops | FIX-FUL-001,FIX-SUP-005 | P0 |
+| `FIX-VS-005` | Service execution end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-SVC-001,FIX-VS-004 | P0 |
+| `FIX-VS-006` | Scope change approval end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-VS-005 | P0 |
+| `FIX-VS-007` | Payment + payout foundation end-to-end | Vertical Slice | 6 | commerce | Homeowner/Technician/Ops | FIX-COM-001,FIX-VS-006 | P0 |
+| `FIX-VS-008` | Completion -> Digital Twin learning | Vertical Slice | 7 | home-intelligence/service-execution | Homeowner/Technician | FIX-VS-005,FIX-HOME-004 | P0 |
+| `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001 | P0 |
+| `FIX-VS-010` | Transactional engagement/notifications | Vertical Slice | 7 | engagement | All | FIX-ENG-001 | P0 |
+| `FIX-VS-011` | Lifecycle growth campaign | Vertical Slice | 9 | growth | Homeowner/Management | FIX-GROW-001,FIX-ENG-005 | P0 |
+| `FIX-VS-012` | Partner integration/webhook flow | Vertical Slice | 10 | ecosystem | Management | FIX-ECO-001 | P0 |
+| `FIX-HO-001` | Authentication and household entry | Client | 1 | platform | Homeowner | - | P0 |
+| `FIX-HO-002` | Property onboarding | Client | 1 | platform | Homeowner | - | P0 |
+| `FIX-HO-003` | Property dashboard / Digital Twin | Client | 1 | platform | Homeowner | - | P0 |
+| `FIX-HO-004` | Start diagnostic intake | Client | 1 | platform | Homeowner | - | P0 |
+| `FIX-HO-005` | Guided video capture and upload | Client | 1 | platform | Homeowner | - | P0 |
+| `FIX-HO-006` | Diagnostic processing status | Client | 1 | platform | Homeowner | - | P1 |
+| `FIX-HO-007` | Diagnostic result and safety guidance | Client | 1 | platform | Homeowner | - | P1 |
+| `FIX-HO-008` | Create service request / booking | Client | 4 | platform | Homeowner | - | P1 |
+| `FIX-HO-009` | Assignment and appointment tracking | Client | 4 | platform | Homeowner | - | P1 |
+| `FIX-HO-010` | Technician ETA/status | Client | 4 | platform | Homeowner | - | P1 |
+| `FIX-HO-011` | Current scope review | Client | 5 | platform | Homeowner | - | P1 |
+| `FIX-HO-012` | Scope-change approval/rejection | Client | 5 | platform | Homeowner | - | P1 |
+| `FIX-HO-013` | Payment authorization/status | Client | 6 | platform | Homeowner | - | P1 |
+| `FIX-HO-014` | Completion/signoff | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-HO-015` | Service history | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-HO-016` | Maintenance and warranty center | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-HO-017` | Notifications/preferences | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-HO-018` | PWA install/update behavior | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-HO-019` | Offline/read-only resilience | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-HO-020` | Accessibility and analytics baseline | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-TECH-001` | Authentication and technician context | Client | 3 | platform | Technician | - | P0 |
+| `FIX-TECH-002` | Job-offer inbox | Client | 3 | platform | Technician | - | P0 |
+| `FIX-TECH-003` | Job-offer accept/decline | Client | 3 | platform | Technician | - | P0 |
+| `FIX-TECH-004` | Schedule and appointment detail | Client | 3 | platform | Technician | - | P0 |
+| `FIX-TECH-005` | En-route/arrival workflow | Client | 4 | platform | Technician | - | P0 |
+| `FIX-TECH-006` | Technician diagnostic brief | Client | 4 | platform | Technician | - | P1 |
+| `FIX-TECH-007` | Record findings | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-008` | Confirm scope | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-009` | Request scope change | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-010` | Evidence capture/upload | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-011` | Parts recording | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-012` | Complete work | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-013` | Earnings/payout status | Client | 6 | platform | Technician | - | P1 |
+| `FIX-TECH-014` | Credential alerts | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-015` | PWA install/update behavior | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-016` | Offline mutation queue | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-017` | Reconnect/conflict Sync Center | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-018` | Location/ETA permission behavior | Client | 5 | platform | Technician | - | P1 |
+| `FIX-TECH-019` | Accessibility and field observability | Client | 5 | platform | Technician | - | P1 |
+| `FIX-OPSW-001` | Authentication/role-gated shell | Client | 8 | platform | Operations | - | P0 |
+| `FIX-OPSW-002` | Queue dashboard | Client | 8 | platform | Operations | - | P0 |
+| `FIX-OPSW-003` | Unified operational search | Client | 8 | platform | Operations | - | P0 |
+| `FIX-OPSW-004` | Customer/property/service timeline | Client | 8 | platform | Operations | - | P0 |
+| `FIX-OPSW-005` | AI review queue/workbench | Client | 8 | platform | Operations | - | P0 |
+| `FIX-OPSW-006` | Dispatch exception workbench | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-007` | Credential review workbench | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-008` | Payment/payout exception workbench | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-009` | Complaint/claim workbench | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-010` | Ops case notes/assignment/escalation | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-011` | Authorized manual actions | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-012` | Audit history UX | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-013` | SLA-at-risk visibility | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-014` | Realtime queue refresh | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-015` | Accessibility/security baseline | Client | 8 | platform | Operations | - | P1 |
+| `FIX-CON-001` | Contractor authentication/org context | Client | 3 | platform | Contractor | - | P0 |
+| `FIX-CON-002` | Company profile/onboarding | Client | 3 | platform | Contractor | - | P0 |
+| `FIX-CON-003` | Technician roster | Client | 3 | platform | Contractor | - | P0 |
+| `FIX-CON-004` | Invite/remove technician | Client | 3 | platform | Contractor | - | P0 |
+| `FIX-CON-005` | Credential/license management | Client | 3 | platform | Contractor | - | P0 |
+| `FIX-CON-006` | Insurance management | Client | 3 | platform | Contractor | - | P1 |
+| `FIX-CON-007` | Territories/service zones | Client | 3 | platform | Contractor | - | P1 |
+| `FIX-CON-008` | Availability overview | Client | 3 | platform | Contractor | - | P1 |
+| `FIX-CON-009` | Job/performance reporting | Client | 3 | platform | Contractor | - | P1 |
+| `FIX-CON-010` | Earnings/payout reporting | Client | 3 | platform | Contractor | - | P1 |
+| `FIX-CON-011` | Contractor user/role management | Client | 3 | platform | Contractor | - | P1 |
+| `FIX-CON-012` | Responsive/accessibility baseline | Client | 3 | platform | Contractor | - | P1 |
+| `FIX-MGMT-001` | Privileged authentication/session shell | Client | 8 | platform | Management | - | P0 |
+| `FIX-MGMT-002` | Market/service-region management | Client | 8 | platform | Management | - | P0 |
+| `FIX-MGMT-003` | Trade/service category configuration | Client | 8 | platform | Management | - | P0 |
+| `FIX-MGMT-004` | Policy version management | Client | 8 | platform | Management | - | P0 |
+| `FIX-MGMT-005` | Policy validate/activate/retire | Client | 8 | platform | Management | - | P0 |
+| `FIX-MGMT-006` | Feature flag management | Client | 9 | platform | Management | - | P1 |
+| `FIX-MGMT-007` | AI/model rollout management | Client | 9 | platform | Management | - | P1 |
+| `FIX-MGMT-008` | Pricing/configuration administration | Client | 9 | platform | Management | - | P1 |
+| `FIX-MGMT-009` | Partner/integration administration | Client | 9 | platform | Management | - | P1 |
+| `FIX-MGMT-010` | Campaign/growth configuration | Client | 8 | platform | Management | - | P1 |
+| `FIX-MGMT-011` | Analytics/marketplace-health dashboards | Client | 8 | platform | Management | - | P1 |
+| `FIX-MGMT-012` | Access/role administration | Client | 8 | platform | Management | - | P1 |
+| `FIX-MGMT-013` | Audit/change history | Client | 8 | platform | Management | - | P1 |
+| `FIX-MGMT-014` | Rollback/confirmation UX | Client | 8 | platform | Management | - | P1 |
+| `FIX-MGMT-015` | Privileged security baseline | Client | 8 | platform | Management | - | P1 |
+| `FIX-PROD-001` | Production backup restore drill | Production Hardening | 11 | platform | - | - | P0 |
+| `FIX-PROD-002` | Security threat-model review and remediation | Production Hardening | 11 | platform | - | - | P0 |
+| `FIX-PROD-003` | Load/performance baseline for critical journeys | Production Hardening | 11 | platform | - | - | P0 |
+| `FIX-PROD-004` | Failure drills for AI/payment/messaging/R2/Redis/Postgres | Production Hardening | 11 | platform | - | - | P0 |
+| `FIX-PROD-005` | Privacy export/deletion operational test | Production Hardening | 11 | platform | - | - | P0 |
+| `FIX-PROD-006` | Operational runbooks and escalation ownership | Production Hardening | 11 | platform | - | - | P0 |
+| `FIX-PROD-007` | Paid-pilot readiness checklist | Production Hardening | 11 | platform | - | - | P0 |
+
+# 4. Catalog Governance
+
+- A catalog row becomes implementable only after a detailed requirement file exists.
+- Dependencies are refined in detailed requirements.
+- `P0` means foundational/critical for the wave; `P1` means required but may sequence behind the wave's core.
+- New requirements receive new IDs; never renumber existing rows.
+- Splitting a requirement creates new child IDs or new IDs with traceability.
+- Completed requirements remain in the catalog.
+
+# 5. Implementation Order
+
+Within a wave:
+
+```text
+shared contract/foundation
+-> domain foundation
+-> API/event/data contracts
+-> client implementation
+-> vertical-slice E2E
+-> failure/operations validation
+```
+
+# 6. Architecture Closure
+
+The catalog plus the repository/deployment/manual/templates establishes the implementation control plane. Detailed Wave 0 requirements/prompts are the next artifact and mark formal implementation start.

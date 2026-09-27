@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+
+# builds
+.next/
+dist/
+build/
+coverage/
+.turbo/
+
+# environment
+.env
+.env.local
+.env.*.local
+
+# secrets
+*.pem
+*.key
+*.p12
+*.pfx
+
+# logs
+*.log
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/settings.json
+
+# temporary
+tmp/
+.temp/
