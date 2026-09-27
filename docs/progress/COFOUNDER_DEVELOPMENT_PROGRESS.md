@@ -6,14 +6,14 @@
 |---|---|
 | Last updated | 2026-09-27 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `01228167380491633dd78cf043c311360d051d13` |
-| Prepared on | branch `docs/cofounder-development-progress`, created from that same `main` commit |
+| As of `main` commit | `758c5e8c0202966120ead21fc16717f15d2cf1b4` |
+| Prepared on | branch `docs/progress-sync-after-reporting`, created from that same `main` commit |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0 execution sequence. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
 This report is a **derived management view**. It never decides architecture, requirements, sequencing, domain ownership, commercial policy, legal matters or security policy. Where it disagrees with an authoritative document, the authoritative document wins and this report is corrected.
 
 <!-- progress-metrics
-main_sha: 01228167380491633dd78cf043c311360d051d13
+main_sha: 758c5e8c0202966120ead21fc16717f15d2cf1b4
 catalog_total: 208
 wave_totals: 0=41,1=23,2=6,3=22,4=11,5=21,6=8,7=14,8=32,9=15,10=6,11=9
 wave_0_done: 2
@@ -339,7 +339,7 @@ Meaningful milestones, roadmap changes, blockers and founder decisions only. Dat
 | 2026-09-27 | Architecture, governance, requirements catalog and Wave 0 requirements and prompts committed as the implementation baseline. Architecture-closure gate met; implementation formally started |
 | 2026-09-27 | FIX-REPO-001 merged (pull request #1): monorepo, pinned toolchain, folder skeleton, structural validator |
 | 2026-09-27 | FIX-REPO-003 merged (pull request #2): shared TypeScript and lint standards, test utilities, eleven shared packages. Governance gap recorded: `@fixora/validation` has no owning requirement |
-| 2026-09-27 | Co-founder development plan and progress report established; maintenance rule added to the Claude Engineering Operating Manual |
+| 2026-09-27 | Co-founder development plan and progress report merged (pull request #3): this report, its maintenance rule (Operating Manual section 24) and the `progress-metrics` checker are now on `main`. Governance milestone only; no numbered requirement was implemented and no requirement status changed |
 
 ---
 

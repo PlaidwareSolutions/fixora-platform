@@ -229,7 +229,17 @@ Update the minimum authoritative artifacts affected:
 
 # 15. Commit Discipline
 
-Commit/change title includes requirement ID.
+For every numbered requirement implementation commit, the commit subject MUST begin with the
+requirement ID, followed by a short description:
+
+```text
+FIX-REPO-002 create eight deployable application workspaces
+```
+
+This is a repository contract, not a style preference: `scripts/progress-metrics.mjs` recognises a
+requirement's implementation commit only when a commit reachable from `main` has a subject that
+begins with that requirement ID (section 24). A subject that merely mentions the ID elsewhere does
+not count. The convention is specified in the Repository & Workspace Specification, section 13.
 
 Do not mix unrelated cleanup into a requirement unless necessary and documented.
 
@@ -349,8 +359,9 @@ NOT STARTED -> IN PROGRESS -> IMPLEMENTED / AWAITING MERGE -> DONE (after merge 
 ```
 
 `DONE` requires both: the requirement file on `main` has `**Status:** DONE`, and an implementation
-commit for that requirement is reachable from `main`. Merge-commit messages are not evidence. No
-subjective percentages; progress is merged requirements over total requirements.
+commit for that requirement (its subject begins with the requirement ID, section 15) is reachable
+from `main`. Merge-commit messages are not evidence. No subjective percentages; progress is merged
+requirements over total requirements.
 
 ## Branch rule
 
