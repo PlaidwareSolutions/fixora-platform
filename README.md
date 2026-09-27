@@ -16,9 +16,10 @@ documentation. Start with [CLAUDE.md](CLAUDE.md), then
 | Turborepo | 2.11.4         | `devDependencies` in `package.json`                                 |
 | Prettier  | 3.9.9          | `devDependencies` in `package.json`                                 |
 
-Versions are exact and change only through controlled dependency updates.
-`scripts/validate-workspace.mjs` fails `pnpm lint` when the Node pins disagree or the pnpm pin is
-not exact.
+Versions are exact and change only through controlled dependency updates. External dependencies
+of workspace packages are declared once in the pnpm catalog and referenced as `catalog:`, so one
+version exists repository-wide. `scripts/validate-workspace.mjs` fails `pnpm lint` when the Node
+pins disagree, the pnpm pin is not exact, or a package breaks the package contract.
 
 ## Install
 
@@ -34,40 +35,40 @@ yarn, inside this repository.
 
 ## Layout
 
-| Directory    | Purpose                                                                         | Populated by                                             |
-| ------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `apps/`      | the eight deployables: five web clients, API, worker, AI worker                 | FIX-REPO-002                                             |
-| `domains/`   | the thirteen logical domains of the modular monolith                            | FIX-REPO-004                                             |
-| `platform/`  | cross-cutting platform capabilities (config, errors, auth, events, outbox, ...) | the FIX-PLAT, FIX-DATA, FIX-EVT and FIX-SEC requirements |
-| `contracts/` | OpenAPI, canonical event schemas, shared schemas, generated code                | FIX-API-002, FIX-EVT-001                                 |
-| `packages/`  | shared `@fixora/*` libraries                                                    | FIX-REPO-003                                             |
-| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites    | FIX-REPO-005 and later                                   |
-| `scripts/`   | zero-dependency repository tooling                                              | FIX-REPO-001                                             |
-| `docs/`      | governance, architecture, requirements, prompts, ADRs, runbooks, implementation | governance process                                       |
+| Directory    | Purpose                                                                            | Populated by                                             |
+| ------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `apps/`      | the eight deployables: five web clients, API, worker, AI worker                    | FIX-REPO-002                                             |
+| `domains/`   | the thirteen logical domains of the modular monolith                               | FIX-REPO-004                                             |
+| `platform/`  | cross-cutting platform capabilities (config, errors, auth, events, outbox, ...)    | the FIX-PLAT, FIX-DATA, FIX-EVT and FIX-SEC requirements |
+| `contracts/` | OpenAPI, canonical event schemas, shared schemas, generated code                   | FIX-API-002, FIX-EVT-001                                 |
+| `packages/`  | shared `@fixora/*` libraries: tooling presets, test utils, shared types, skeletons | FIX-REPO-003, then owning requirements                   |
+| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites       | FIX-REPO-005 and later                                   |
+| `scripts/`   | zero-dependency repository tooling                                                 | FIX-REPO-001                                             |
+| `docs/`      | governance, architecture, requirements, prompts, ADRs, runbooks, implementation    | governance process                                       |
 
 Each directory carries a README with its rules. The full layout and dependency rules are in
 [docs/06-build/repository-workspace-specification.md](docs/06-build/repository-workspace-specification.md).
 
 ## Root commands
 
-| Command                                | Status          | Notes                                             |
-| -------------------------------------- | --------------- | ------------------------------------------------- |
-| `pnpm install --frozen-lockfile`       | implemented     | deterministic install from the committed lockfile |
-| `pnpm lint`                            | implemented     | workspace validation, then `turbo run lint`       |
-| `pnpm format` / `pnpm format:check`    | implemented     | Prettier over the repository; `docs/` is excluded |
-| `pnpm test`                            | implemented     | repository tooling tests, then `turbo run test`   |
-| `pnpm workspace:validate`              | implemented     | structural validator, see `scripts/README.md`     |
-| `pnpm workspace:test`                  | implemented     | validator test suite                              |
-| `pnpm typecheck`                       | task graph only | per-workspace tasks arrive with FIX-REPO-003      |
-| `pnpm build`                           | task graph only | deployables arrive with FIX-REPO-002              |
-| `pnpm dev`                             | task graph only | deployables arrive with FIX-REPO-002              |
-| `pnpm test:architecture`               | task graph only | suites arrive with FIX-REPO-005                   |
-| `pnpm test:integration`                | task graph only | suites arrive with later Wave 0 requirements      |
-| `pnpm test:contract`                   | task graph only | suites arrive with FIX-API-002 and FIX-EVT-001    |
-| `pnpm test:e2e`                        | task graph only | suites arrive with later requirements             |
-| `pnpm db:migrate` / `pnpm db:validate` | not yet defined | owned by FIX-DATA-002                             |
-| `pnpm contracts:validate`              | not yet defined | owned by FIX-API-002                              |
-| `pnpm events:validate`                 | not yet defined | owned by FIX-EVT-001                              |
+| Command                                | Status          | Notes                                                                                    |
+| -------------------------------------- | --------------- | ---------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`       | implemented     | deterministic install from the committed lockfile                                        |
+| `pnpm lint`                            | implemented     | workspace validation, root ESLint for `scripts/`, then `turbo run lint` in every package |
+| `pnpm format` / `pnpm format:check`    | implemented     | Prettier over the repository; `docs/` is excluded                                        |
+| `pnpm test`                            | implemented     | repository tooling tests, then Vitest in every package that has tests                    |
+| `pnpm workspace:validate`              | implemented     | structural validator, see `scripts/README.md`                                            |
+| `pnpm workspace:test`                  | implemented     | validator test suite                                                                     |
+| `pnpm typecheck`                       | implemented     | `tsc --noEmit` in every TypeScript package                                               |
+| `pnpm build`                           | implemented     | `tsc` emits `dist/` in every TypeScript package; deployables arrive with FIX-REPO-002    |
+| `pnpm dev`                             | task graph only | deployables arrive with FIX-REPO-002                                                     |
+| `pnpm test:architecture`               | task graph only | suites arrive with FIX-REPO-005                                                          |
+| `pnpm test:integration`                | task graph only | suites arrive with later Wave 0 requirements                                             |
+| `pnpm test:contract`                   | task graph only | suites arrive with FIX-API-002 and FIX-EVT-001                                           |
+| `pnpm test:e2e`                        | task graph only | suites arrive with later requirements                                                    |
+| `pnpm db:migrate` / `pnpm db:validate` | not yet defined | owned by FIX-DATA-002                                                                    |
+| `pnpm contracts:validate`              | not yet defined | owned by FIX-API-002                                                                     |
+| `pnpm events:validate`                 | not yet defined | owned by FIX-EVT-001                                                                     |
 
 "Task graph only" means the root command resolves and Turborepo runs the task in every workspace
 that defines it. Until such workspaces exist, Turborepo reports that no tasks were executed. That

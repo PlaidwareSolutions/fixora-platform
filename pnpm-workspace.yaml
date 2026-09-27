@@ -13,3 +13,18 @@ packages:
 # pnpm settings. pnpm 11+ reads settings from this file; .npmrc is bootstrap/auth only.
 engineStrict: true
 saveExact: true
+
+# FIX-REPO-003 - single-version dependency policy. Every external dependency of a workspace
+# package is declared once here and referenced with the `catalog:` protocol. `catalogMode: strict`
+# makes `pnpm add` refuse versions outside the catalog; scripts/validate-workspace.mjs enforces the
+# protocol on hand-edited manifests.
+catalogMode: strict
+catalog:
+  '@eslint/js': 10.0.1
+  '@types/node': 24.19.0
+  eslint: 10.11.0
+  eslint-config-prettier: 10.1.8
+  globals: 17.12.0
+  typescript: 6.0.3
+  typescript-eslint: 8.70.1
+  vitest: 4.1.11

@@ -1,0 +1,25 @@
+# @fixora/test-utils
+
+Framework-neutral test helpers and the shared Vitest preset. **Test-time only**: depend on it
+from `devDependencies`, never from runtime `dependencies`; the workspace validator enforces this.
+
+| Export                      | Purpose                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| `FakeClock`                 | deterministic clock: `now()`, `nowIso()`, `epochMillis()`, `advance(ms)`, `set()` |
+| `createDeferred<T>()`       | promise settled from outside the code under test, with a `settled` flag           |
+| `@fixora/test-utils/vitest` | `defineFixoraTestConfig(overrides)` and `fixoraTestDefaults`                      |
+
+A package's `vitest.config.ts` is:
+
+```ts
+import { defineFixoraTestConfig } from '@fixora/test-utils/vitest';
+
+export default defineFixoraTestConfig();
+```
+
+The defaults run tests in the Node environment from `src/**/*.test.ts`, refuse to pass when a
+package has no tests, and clear and restore mocks and stubs between tests.
+
+This package deliberately defines no platform contract such as a `Clock` port; those belong to
+the platform requirements that need them. It depends on no other Fixora package so it can never
+form a dependency cycle with the packages it helps test.

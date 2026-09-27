@@ -3,13 +3,15 @@
 Repository-level tooling. Scripts here are plain Node.js ES modules with **no third-party
 dependencies**, so they run before any workspace package exists and cannot drift with
 application dependencies. Tests live beside the script they cover and run with Node's built-in
-test runner (`pnpm run workspace:test`). Application and domain test runners are selected by
-later requirements; this directory does not pre-empt that choice.
+test runner (`pnpm run workspace:test`); shared test fixtures live in `test-support/`. Workspace
+packages use Vitest (see `@fixora/test-utils`). Scripts are linted by the root
+`eslint.config.mjs` with the shared node preset (`pnpm run lint:root`).
 
-## validate-workspace.mjs (FIX-REPO-001)
+## validate-workspace.mjs (FIX-REPO-001, extended by FIX-REPO-003)
 
 Validates the monorepo structure and toolchain pins against the Repository & Workspace
-Specification. It runs as the first step of `pnpm lint` and can be run directly:
+Specification, and every workspace package manifest against the shared package contract. It runs
+as the first step of `pnpm lint` and can be run directly:
 
 ```text
 pnpm run workspace:validate            # human-readable, exit 0 on success, 1 on findings
