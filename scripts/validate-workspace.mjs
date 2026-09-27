@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * FIX-REPO-001 workspace validator.
+ * Fixora workspace validator (FIX-REPO-001, extended by FIX-REPO-003).
  *
  * Validates the monorepo structure and toolchain pins against the Repository & Workspace
- * Specification (docs/06-build/repository-workspace-specification.md) and the approved layout.
+ * Specification (docs/06-build/repository-workspace-specification.md) and the approved layout,
+ * and every workspace package's manifest against the shared package contract (private ESM,
+ * exports map, workspace/catalog dependency protocols, shared tsconfig, required scripts).
  * It is intentionally dependency-free so it can run before any workspace package exists.
  *
  *   node scripts/validate-workspace.mjs [--root <dir>] [--json]
@@ -56,6 +58,7 @@ export const REQUIRED_ROOT_FILES = Object.freeze([
  */
 export const REQUIRED_ROOT_SCRIPTS = Object.freeze([
   'lint',
+  'lint:root',
   'format',
   'format:check',
   'typecheck',
@@ -70,12 +73,38 @@ export const REQUIRED_ROOT_SCRIPTS = Object.freeze([
   'workspace:test',
 ]);
 
-export const REQUIRED_PNPM_SETTINGS = Object.freeze({ engineStrict: 'true', saveExact: 'true' });
+export const REQUIRED_PNPM_SETTINGS = Object.freeze({
+  engineStrict: 'true',
+  saveExact: 'true',
+  catalogMode: 'strict',
+});
 
 /** Environment files must never be committed; templates must stay committable. */
 export const REQUIRED_GITIGNORE_PATTERNS = Object.freeze(['.env', '.env.*', '!.env.example']);
 
 export const PACKAGE_SCOPE = '@fixora/';
+
+/** Build/test tooling packages: allowed in devDependencies only, never at runtime (FIX-REPO-003). */
+export const TOOLING_PACKAGES = Object.freeze([
+  '@fixora/tsconfig',
+  '@fixora/eslint-config',
+  '@fixora/test-utils',
+]);
+
+/** Every workspace package must define these scripts; `build`, `typecheck` and `test` are conditional. */
+export const REQUIRED_PACKAGE_SCRIPTS = Object.freeze(['lint']);
+
+export const WORKSPACE_PROTOCOL = 'workspace:*';
+export const TSCONFIG_PRESET_PREFIX = '@fixora/tsconfig/';
+
+const DEPENDENCY_FIELDS = [
+  'dependencies',
+  'devDependencies',
+  'peerDependencies',
+  'optionalDependencies',
+];
+const CATALOG_PROTOCOL = /^catalog:[\w.-]*$/;
+const TEST_FILE = /\.test\.(?:ts|mts|cts|js|mjs|cjs)$/;
 
 const IGNORED_DIRS = new Set([
   'node_modules',
@@ -138,6 +167,117 @@ function* walkPackageJsons(root, dir) {
         .slice(root.length + 1)
         .split('\\')
         .join('/');
+    }
+  }
+}
+
+/** True when any test file exists below `dir`, skipping ignored directories. */
+function hasTestFiles(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (!IGNORED_DIRS.has(entry.name) && hasTestFiles(join(dir, entry.name))) return true;
+    } else if (TEST_FILE.test(entry.name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * FIX-REPO-003 package contract, applied to every workspace package manifest:
+ * private ES module with an exports map, internal dependencies via `workspace:*`, tooling
+ * packages in devDependencies only, external dependencies via the pnpm catalog, a tsconfig that
+ * extends the shared presets, and the scripts the root task graph relies on.
+ */
+function validateWorkspacePackage(root, rel, pkg, fail) {
+  const manifest = `${rel}/package.json`;
+  const pkgDir = join(root, rel);
+
+  if (pkg.private !== true) {
+    fail(
+      'REPO_PACKAGE_NOT_PRIVATE',
+      'workspace packages are never published and must set "private": true',
+      manifest,
+    );
+  }
+  if (pkg.type !== 'module') {
+    fail(
+      'REPO_PACKAGE_TYPE_MODULE',
+      'workspace packages are ES modules and must set "type": "module"',
+      manifest,
+    );
+  }
+  if (pkg.exports === undefined || pkg.exports === null || typeof pkg.exports === 'boolean') {
+    fail(
+      'REPO_PACKAGE_EXPORTS_MISSING',
+      'workspace packages must declare an "exports" map; consumers use public entry points only',
+      manifest,
+    );
+  }
+
+  for (const field of DEPENDENCY_FIELDS) {
+    const deps = pkg[field];
+    if (!deps || typeof deps !== 'object') continue;
+    for (const [name, spec] of Object.entries(deps)) {
+      if (name.startsWith(PACKAGE_SCOPE)) {
+        if (spec !== WORKSPACE_PROTOCOL) {
+          fail(
+            'REPO_PACKAGE_INTERNAL_DEP_PROTOCOL',
+            `${field}.${name} must use "${WORKSPACE_PROTOCOL}" (found ${JSON.stringify(spec)})`,
+            manifest,
+          );
+        }
+        if (TOOLING_PACKAGES.includes(name) && field !== 'devDependencies') {
+          fail(
+            'REPO_PACKAGE_TOOLING_DEP_NOT_DEV',
+            `${name} is build/test tooling and may only appear in devDependencies (found in ${field})`,
+            manifest,
+          );
+        }
+      } else if (typeof spec !== 'string' || !CATALOG_PROTOCOL.test(spec)) {
+        fail(
+          'REPO_PACKAGE_EXTERNAL_DEP_PROTOCOL',
+          `${field}.${name} must reference the pnpm catalog ("catalog:") so one version exists repository-wide (found ${JSON.stringify(spec)})`,
+          manifest,
+        );
+      }
+    }
+  }
+
+  const scripts = pkg.scripts ?? {};
+  const required = [...REQUIRED_PACKAGE_SCRIPTS];
+  if (isDir(join(pkgDir, 'src'))) required.push('build', 'typecheck');
+  if (hasTestFiles(pkgDir)) required.push('test');
+  for (const name of required) {
+    if (typeof scripts[name] !== 'string' || !scripts[name].trim()) {
+      fail(
+        'REPO_PACKAGE_SCRIPT_MISSING',
+        `workspace package must define a "${name}" script`,
+        manifest,
+      );
+    }
+  }
+
+  const tsconfigPath = join(pkgDir, 'tsconfig.json');
+  if (existsSync(tsconfigPath)) {
+    const tsconfigRel = `${rel}/tsconfig.json`;
+    try {
+      const tsconfig = JSON.parse(readFileSync(tsconfigPath, 'utf8'));
+      const extendsPreset =
+        typeof tsconfig.extends === 'string' && tsconfig.extends.startsWith(TSCONFIG_PRESET_PREFIX);
+      if (pkg.name !== '@fixora/tsconfig' && !extendsPreset) {
+        fail(
+          'REPO_PACKAGE_TSCONFIG_EXTENDS',
+          `tsconfig.json must extend a preset from ${TSCONFIG_PRESET_PREFIX} (found ${JSON.stringify(tsconfig.extends)})`,
+          tsconfigRel,
+        );
+      }
+    } catch (error) {
+      fail(
+        'REPO_PACKAGE_TSCONFIG_INVALID',
+        `tsconfig.json is not valid JSON: ${error.message}`,
+        tsconfigRel,
+      );
     }
   }
 }
@@ -330,6 +470,9 @@ export function validateWorkspace(rootInput) {
 
   // Rule: every package.json lives exactly at <approved-dir>/<name>/package.json and uses the scope.
   rules += 1;
+  // Rules (FIX-REPO-003): package manifest contract, dependency protocols, tooling dev-only,
+  // required scripts, shared tsconfig preset.
+  rules += 5;
   const approvedDirs = [...new Set(APPROVED_WORKSPACE_GLOBS.map((glob) => glob.split('/')[0]))];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) continue;
@@ -385,6 +528,7 @@ export function validateWorkspace(rootInput) {
             `${rel}/package.json`,
           );
         }
+        validateWorkspacePackage(root, rel, workspacePkg, fail);
       } catch (error) {
         fail(
           'REPO_PACKAGE_JSON_INVALID',

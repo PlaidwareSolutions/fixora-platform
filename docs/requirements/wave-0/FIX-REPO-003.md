@@ -1,6 +1,6 @@
 # FIX-REPO-003 - Create shared packages and TypeScript configuration
 
-**Status:** READY  
+**Status:** DONE
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 02 of 41  
 **Priority:** P0  
@@ -122,12 +122,12 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Apps can consume shared packages through workspace dependencies.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+- [x] AC-01: Apps can consume shared packages through workspace dependencies.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-04: Applicable root CI/build checks are green.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements
 
@@ -151,8 +151,33 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass.
-- [ ] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
-- [ ] Contracts/manifests/environment examples are current.
-- [ ] Security, observability and failure behavior are explicit.
-- [ ] No hidden architecture/commercial decision was introduced.
+- [x] Acceptance criteria pass.
+- [x] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
+- [x] Contracts/manifests/environment examples are current.
+- [x] Security, observability and failure behavior are explicit.
+- [x] No hidden architecture/commercial decision was introduced.
+
+## Implementation Record
+
+**Implemented:** 2026-09-27 on branch `req/FIX-REPO-003-shared-tooling`. Review approved and
+closure review completed 2026-09-27; status DONE. Not yet committed.
+**Evidence:** `docs/implementation/FIX-REPO-003-plan.md` (approved plan and review decisions,
+dependency graph, commands, results, failure-path evidence, deviations, follow-ups).
+
+| Criterion | Evidence                                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------- |
+| AC-01     | Eleven `@fixora/*` packages consume tsconfig, eslint-config and the compiled test-utils preset via `workspace:*`; pnpm resolves each as a link. App-level consumption is verified in FIX-REPO-002 |
+| AC-02     | No service, database, queue, domain, event, API, deployable, vendor SDK or secret introduced; shared code browser-safe by default |
+| AC-03     | 15 new validator failure-path tests, 3 TypeScript strictness fixtures, 2 ESLint boundary fixtures, plus live runs exiting non-zero |
+| AC-04     | build 9 tasks, typecheck 9 tasks, lint 11 packages plus root, 40 validator tests and 23 package tests pass; format check clean |
+| AC-05     | pnpm catalog, lockfile, turbo, ignore files and READMEs updated; catalog YAML untouched; no secret        |
+| AC-06     | Completion record in the implementation record                                                             |
+
+Empty Turborepo runs (`test:architecture`, `test:integration`, `test:contract`, `test:e2e`) remain
+"0 tasks executed / not yet applicable". `db:*`, `contracts:validate` and `events:validate` are
+still undefined and owned by FIX-DATA-002, FIX-API-002 and FIX-EVT-001.
+
+**Governance gap recorded at closure:** no requirement in the Master Requirements Catalog or the
+Wave 0 sequence explicitly owns the substantive implementation of `@fixora/validation`. The
+skeleton exists and its implementation is deferred until an owning requirement is assigned through
+the requirements process. The catalog was not modified to resolve this.

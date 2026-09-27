@@ -7,6 +7,8 @@ dist/
 build/
 coverage/
 .turbo/
+*.tsbuildinfo
+.eslintcache
 
 # environment (templates are committed, real values never are)
 .env

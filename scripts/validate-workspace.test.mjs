@@ -4,8 +4,7 @@
  * Runs with Node's built-in test runner: `pnpm run workspace:test`.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,85 +12,14 @@ import { fileURLToPath } from 'node:url';
 
 import {
   APPROVED_WORKSPACE_GLOBS,
-  REQUIRED_ROOT_SCRIPTS,
-  REQUIRED_TOP_LEVEL_DIRS,
   parseWorkspaceYaml,
   validateWorkspace,
 } from './validate-workspace.mjs';
+import { editJson, makeFixture, workspaceYaml, write } from './test-support/workspace-fixture.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
 const validatorPath = join(here, 'validate-workspace.mjs');
-const NODE_VERSION = '24.21.0';
-const TURBO_TASKS = [
-  'lint',
-  'typecheck',
-  'test',
-  'test:architecture',
-  'test:integration',
-  'test:contract',
-  'test:e2e',
-  'build',
-  'dev',
-];
-
-function write(root, rel, content) {
-  mkdirSync(dirname(join(root, rel)), { recursive: true });
-  writeFileSync(join(root, rel), content);
-}
-
-function editJson(root, rel, mutate) {
-  const path = join(root, rel);
-  const json = JSON.parse(readFileSync(path, 'utf8'));
-  mutate(json);
-  writeFileSync(path, JSON.stringify(json, null, 2));
-}
-
-function workspaceYaml(globs, settings = 'engineStrict: true\nsaveExact: true\n') {
-  return `packages:\n${globs.map((glob) => `  - "${glob}"`).join('\n')}\n${settings}`;
-}
-
-/** Builds a minimal valid workspace in a temp dir, then applies an optional mutation. */
-function makeFixture(mutate = () => {}) {
-  const root = mkdtempSync(join(tmpdir(), 'fixora-ws-'));
-  const scripts = Object.fromEntries(REQUIRED_ROOT_SCRIPTS.map((name) => [name, 'echo ok']));
-  for (const task of TURBO_TASKS) scripts[task] = `turbo run ${task}`;
-  scripts.lint = 'pnpm run workspace:validate && turbo run lint';
-  scripts.test = 'pnpm run workspace:test && turbo run test';
-  write(
-    root,
-    'package.json',
-    JSON.stringify(
-      {
-        name: 'fixture',
-        private: true,
-        packageManager: 'pnpm@12.6.0',
-        engines: { node: `>=${NODE_VERSION} <25` },
-        devEngines: { runtime: { name: 'node', version: NODE_VERSION, onFail: 'download' } },
-        scripts,
-      },
-      null,
-      2,
-    ),
-  );
-  write(root, 'pnpm-workspace.yaml', workspaceYaml(APPROVED_WORKSPACE_GLOBS));
-  write(
-    root,
-    'turbo.json',
-    JSON.stringify({ tasks: Object.fromEntries(TURBO_TASKS.map((task) => [task, {}])) }),
-  );
-  write(root, '.nvmrc', `${NODE_VERSION}\n`);
-  write(root, '.gitignore', 'node_modules/\n.env\n.env.*\n!.env.example\n');
-  write(root, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
-  for (const dir of REQUIRED_TOP_LEVEL_DIRS) mkdirSync(join(root, dir), { recursive: true });
-  write(
-    root,
-    'packages/example/package.json',
-    JSON.stringify({ name: '@fixora/example', private: true }),
-  );
-  mutate(root);
-  return root;
-}
 
 const codes = (result) => result.findings.map((finding) => finding.code);
 const paths = (result) => result.findings.map((finding) => finding.path);

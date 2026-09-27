@@ -16,7 +16,8 @@
   "scripts": {
     "workspace:validate": "node scripts/validate-workspace.mjs",
     "workspace:test": "node --test \"scripts/**/*.test.mjs\"",
-    "lint": "pnpm run workspace:validate && turbo run lint",
+    "lint": "pnpm run workspace:validate && pnpm run lint:root && turbo run lint",
+    "lint:root": "eslint scripts eslint.config.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "turbo run typecheck",
@@ -29,6 +30,8 @@
     "dev": "turbo run dev"
   },
   "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "eslint": "catalog:",
     "prettier": "3.9.9",
     "turbo": "2.11.4"
   }
