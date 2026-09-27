@@ -397,7 +397,9 @@ req/FIX-DIAG-002-diagnostic-media-upload
 
 A requirement may span multiple apps/packages but remains one coherent contract.
 
-Commit messages include requirement ID.
+Commit subjects MUST begin with the requirement ID (requirement-ID-first).
+`scripts/progress-metrics.mjs` relies on this to recognise implementation commits; see Operating
+Manual section 15 and the Repository & Workspace Specification, section 13.
 
 Example:
 
