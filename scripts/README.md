@@ -37,3 +37,24 @@ Each finding carries a stable code so CI and humans can act on it without parsin
 | `REPO_ROOT_SCRIPT_MISSING`       | A root command from the command contract is missing                 |
 | `REPO_TURBO_TASK_MISSING`        | A root script delegates to a Turborepo task that `turbo.json` lacks |
 | `REPO_GITIGNORE_PATTERN_MISSING` | `.gitignore` lacks an environment-file protection pattern           |
+
+## progress-metrics.mjs (governance)
+
+Derives factual development-progress metrics from repository evidence and checks the co-founder
+report `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` against them (Operating Manual
+section 24). Zero dependencies; git is invoked on the command line.
+
+```text
+node scripts/progress-metrics.mjs                 # summary against origin/main (falls back to main)
+node scripts/progress-metrics.mjs --json
+node scripts/progress-metrics.mjs --main <ref>    # explicit authoritative ref
+node scripts/progress-metrics.mjs --check         # compare the report's claims block with evidence
+```
+
+`DONE` requires both a `**Status:** DONE` requirement file on the main ref and an implementation
+commit whose subject starts with the requirement ID reachable from that ref. Commits that exist
+only on a feature branch are not reachable and never count. Check failures carry stable codes:
+`PROGRESS_REPORT_STALE`, `PROGRESS_COUNT_MISMATCH`, `PROGRESS_DONE_MISMATCH`,
+`PROGRESS_FALSE_DONE`, `PROGRESS_STATUS_MISMATCH`, `PROGRESS_NEXT_MISMATCH`,
+`PROGRESS_CLAIMS_BLOCK_MISSING`; evidence discrepancies are `DONE_WITHOUT_REACHABLE_COMMIT`,
+`MERGED_COMMIT_WITHOUT_DONE_STATUS` and `NOT_IN_CATALOG`.

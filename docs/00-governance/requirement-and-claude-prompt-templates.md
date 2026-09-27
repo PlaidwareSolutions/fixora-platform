@@ -232,6 +232,7 @@ Security/observability:
 Open decisions:
 ADR required:
 Follow-ups:
+Progress report: updated | not affected (reason) - see Operating Manual section 24
 ```
 
 # 3. Claude Planning-Only Prompt

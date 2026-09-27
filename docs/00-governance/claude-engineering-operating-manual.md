@@ -225,6 +225,7 @@ Update the minimum authoritative artifacts affected:
 - Runbook.
 - Environment template.
 - Architecture docs only if approved change actually alters them.
+- Co-founder progress report when a trigger in section 24 applies.
 
 # 15. Commit Discipline
 
@@ -305,6 +306,7 @@ Security/observability:
 Open decisions:
 ADRs created/needed:
 Known follow-ups:
+Progress report: updated | not affected (reason)
 ```
 
 # 21. Parallel-Agent Coordination
@@ -327,3 +329,65 @@ Stop the affected portion and request/record a decision when:
 # 23. Definition of Done
 
 A requirement is complete only when acceptance criteria pass, architecture checks pass, relevant contracts/docs are updated, failure behavior is implemented, observability exists and no unresolved blocking decision is hidden.
+
+# 24. Co-Founder Progress Report
+
+`docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` is the founder-facing development plan and
+progress report. It is a **derived management view**: it never decides or overrides architecture,
+requirements, sequencing, domain ownership, founder decisions, legal/commercial policy or security
+policy, and it is never edited to make a dashboard look better. When it disagrees with an
+authoritative source, the source wins, the report is corrected, and the discrepancy is recorded in
+the report.
+
+## Status vocabulary
+
+Executive dashboard statuses are exactly `DONE`, `IN PROGRESS`, `NOT STARTED`, `BLOCKED`.
+Lifecycle in the detailed view:
+
+```text
+NOT STARTED -> IN PROGRESS -> IMPLEMENTED / AWAITING MERGE -> DONE (after merge to main)
+```
+
+`DONE` requires both: the requirement file on `main` has `**Status:** DONE`, and an implementation
+commit for that requirement is reachable from `main`. Merge-commit messages are not evidence. No
+subjective percentages; progress is merged requirements over total requirements.
+
+## Branch rule
+
+The copy on `main` is the authoritative founder view of merged progress. A requirement branch may
+update the report only for its own requirement, to `IN PROGRESS` or `IMPLEMENTED / AWAITING MERGE`,
+and must state the branch it describes. **A feature branch never marks itself DONE.**
+
+## Triggers
+
+Consider and, where affected, update the report when:
+
+- a requirement begins implementation;
+- a requirement is implemented and verified but awaiting merge;
+- a requirement is merged to `main`;
+- a blocker is introduced or removed;
+- a founder decision becomes required or is resolved;
+- roadmap sequencing materially changes;
+- a material architecture decision changes (ADR).
+
+Record the outcome in the completion report line `Progress report:`.
+
+## Post-merge freshness rule
+
+Immediately after a requirement PR is merged and **before implementation of the next requirement
+begins**, on a branch created from the updated `main`:
+
+1. update local `main`;
+2. run `node scripts/progress-metrics.mjs` and reconcile the report against `main`;
+3. set the merged requirement to `DONE` in the dashboard, Wave detail and requirement tables;
+4. update Last Completed, Current Requirement and Next Requirement;
+5. update counts, the claims block and the change log;
+6. record the authoritative `main` commit SHA and the date in the report header;
+7. confirm with `node scripts/progress-metrics.mjs --check`.
+
+This is an explicit governance step, not automation; no CI or bot performs it.
+
+## Change log discipline
+
+The change log records meaningful milestones (merges, roadmap changes, blockers, founder decisions,
+material architecture decisions) only. It is not a copy of git history.

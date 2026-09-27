@@ -37,3 +37,4 @@ Read the detailed requirement and required architecture sources, then the matchi
 
 Current phase: Wave 0 - Platform Foundation.
 Execution order: `docs/execution/wave-0/execution-sequence.md`
+Progress report: keep `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` current per Operating Manual section 24. DONE there means merged to `main`; a feature branch never marks itself DONE.
