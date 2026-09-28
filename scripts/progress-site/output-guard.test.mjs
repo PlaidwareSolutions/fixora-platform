@@ -1,0 +1,158 @@
+/**
+ * Tests for the fail-closed guard: credential and identity shapes are rejected in the source and
+ * the output, external or executable content is rejected in the HTML and CSS, the security
+ * headers file must keep its headers, and matched values never leak into messages.
+ */
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  ALLOWED_LINK_TAGS,
+  EXPECTED_OUTPUT_FILES,
+  OUTPUT_UNSAFE,
+  REQUIRED_RESPONSE_HEADERS,
+  SECRET_PATTERNS,
+  SOURCE_UNSAFE,
+  guardOutput,
+  guardSource,
+} from './output-guard.mjs';
+
+const SAMPLES = [
+  ['email address', 'contact founder.person@example.test today'],
+  ['private key block', '-----BEGIN RSA PRIVATE KEY-----'],
+  ['Cloudflare credential or account identifier', 'CLOUDFLARE_API_TOKEN=abc'],
+  ['Cloudflare credential or account identifier', 'account_id: 0123456789abcdef'],
+  ['GitHub token', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
+  ['AWS access key', 'AKIAABCDEFGHIJKLMNOP'],
+  ['payment provider key', 'sk_live_abcdefghijklmnop'],
+  ['Slack token', 'xoxb-1234567890-abcdefghij'],
+  ['JSON web token', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnopqrstuvwxyz'],
+  ['bearer token', 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz'],
+  ['credential assignment', 'password = hunter2hunter2'],
+  ['long hexadecimal secret', 'a'.repeat(64)],
+];
+
+const clean = {
+  'index.html': `<!doctype html>\n<html><head>${ALLOWED_LINK_TAGS[0]}</head><body><p>Fixora 3 / 41 e94903f686dd6dc9573a2e4395ebeb7207bf03ee</p></body></html>`,
+  'site.css': 'body { color: #000; }',
+  '404.html': `<!doctype html>\n<html><head>${ALLOWED_LINK_TAGS[1]}</head><body><p>Not found</p></body></html>`,
+  _headers: `/*\n${REQUIRED_RESPONSE_HEADERS.map((header) => `  ${header}: x`).join('\n')}\n`,
+};
+
+describe('guardSource', () => {
+  test('flags every credential and identity shape with its line, without echoing the value', () => {
+    for (const [name, sample] of SAMPLES) {
+      const findings = guardSource(`safe line\n${sample}\n`);
+      assert.ok(findings.length >= 1, name);
+      assert.equal(findings[0].code, SOURCE_UNSAFE);
+      assert.equal(findings[0].line, 2, name);
+      assert.ok(findings[0].message.includes(name), `${name}: ${findings[0].message}`);
+      const secret = sample.split(/[\s=:]+/).at(-1);
+      assert.ok(!findings[0].message.includes(secret), `${name} leaked into the message`);
+    }
+    assert.equal(new Set(SAMPLES.map(([name]) => name)).size, SECRET_PATTERNS.length);
+  });
+
+  test('accepts report-like text, git SHAs, requirement ids and code spans', () => {
+    const text = [
+      'As of `main` commit `e94903f686dd6dc9573a2e4395ebeb7207bf03ee`',
+      'Cloudflare provides DNS, TLS and Cloudflare Access; Railway and Cloudflare accounts are needed',
+      'Third-party providers (payments, identity, AI) sit behind adapters; token budgets are policy',
+      '| FIX-REPO-002 | merged via pull request #5 on 2026-09-28 |',
+      'Secret management and browser-bundle guardrails (FIX-SEC-001)',
+    ].join('\n');
+    assert.deepEqual(guardSource(text), []);
+  });
+});
+
+describe('guardOutput', () => {
+  test('accepts a clean, complete file set', () => {
+    assert.deepEqual(guardOutput(clean), []);
+  });
+
+  test('requires exactly the expected file names', () => {
+    const { _headers, ...missing } = clean;
+    assert.ok(_headers);
+    assert.ok(
+      guardOutput(missing).some((finding) => /output must be exactly/.test(finding.message)),
+    );
+    const extra = { ...clean, 'extra.js': 'x' };
+    assert.ok(guardOutput(extra).some((finding) => /output must be exactly/.test(finding.message)));
+    assert.deepEqual([...EXPECTED_OUTPUT_FILES].sort(), Object.keys(clean).sort());
+  });
+
+  const htmlCases = [
+    ['script element', '<script>alert(1)</script>'],
+    ['frame or embed element', '<iframe src="/x"></iframe>'],
+    ['form control', '<form action="/x"></form>'],
+    ['external media element', '<img alt="" src="/x.png">'],
+    ['style element', '<style>p{}</style>'],
+    ['base element', '<base href="/">'],
+    ['inline event handler', '<p onclick="x()">x</p>'],
+    ['inline style attribute', '<p style="color:red">x</p>'],
+    ['javascript: URL', '<a href="javascript:void(0)">x</a>'],
+    ['absolute http(s) URL', '<a href="https://example.test">x</a>'],
+    ['protocol-relative URL', '<a href="//example.test">x</a>'],
+    ['meta refresh', '<meta http-equiv="refresh" content="0">'],
+    ['HTML comment', '<!-- progress-metrics -->'],
+    ['email address', '<p>someone@example.test</p>'],
+  ];
+  for (const [name, fragment] of htmlCases) {
+    test(`rejects HTML containing a ${name}`, () => {
+      const files = {
+        ...clean,
+        'index.html': clean['index.html'].replace('<p>', `${fragment}<p>`),
+      };
+      const findings = guardOutput(files);
+      assert.ok(
+        findings.some(
+          (finding) => finding.code === OUTPUT_UNSAFE && finding.message.includes(name),
+        ),
+        JSON.stringify(findings),
+      );
+    });
+  }
+
+  test('rejects any link tag other than the local stylesheet', () => {
+    const files = {
+      ...clean,
+      'index.html': clean['index.html'].replace(
+        ALLOWED_LINK_TAGS[0],
+        '<link rel="stylesheet" href="/other.css">',
+      ),
+    };
+    assert.ok(guardOutput(files).some((finding) => /unexpected resource/.test(finding.message)));
+  });
+
+  const cssCases = [
+    ['@import rule', "@import url('x.css');"],
+    ['url() reference', 'body { background: url(x.png); }'],
+    ['absolute http(s) URL', '/* https://example.test */'],
+  ];
+  for (const [name, css] of cssCases) {
+    test(`rejects CSS containing a ${name}`, () => {
+      const findings = guardOutput({ ...clean, 'site.css': css });
+      assert.ok(
+        findings.some((finding) => finding.message.includes(name)),
+        JSON.stringify(findings),
+      );
+    });
+  }
+
+  test('requires every security header in _headers and forbids URLs there', () => {
+    for (const header of REQUIRED_RESPONSE_HEADERS) {
+      const without = clean._headers.replace(`  ${header}: x\n`, '');
+      const findings = guardOutput({ ...clean, _headers: without });
+      assert.ok(
+        findings.some((finding) => finding.message === `_headers lacks ${header}`),
+        header,
+      );
+    }
+    const withUrl = `${clean._headers}  Link: <https://example.test>\n`;
+    assert.ok(
+      guardOutput({ ...clean, _headers: withUrl }).some((finding) =>
+        /absolute URL/.test(finding.message),
+      ),
+    );
+  });
+});

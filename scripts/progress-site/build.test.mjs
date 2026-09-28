@@ -1,0 +1,482 @@
+/**
+ * Tests for the site build: the authoritative report builds, the output carries the report's
+ * content and navigation, presentation rules hold on a fixture, malformed or unsafe input fails
+ * closed without writing, builds are byte-for-byte deterministic and free of clock, git,
+ * network and environment influence, the security files and the Wrangler configuration stay
+ * minimal, and the workspace validator still sees exactly eight deployables and no package here.
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { after, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+
+import { makeReport, writeReportFixture } from '../test-support/progress-report-fixture.mjs';
+import { APPROVED_DEPLOYABLES, validateWorkspace } from '../validate-workspace.mjs';
+import { STATIC_FILES, generate, writeOutput } from './build.mjs';
+import { EXPECTED_OUTPUT_FILES, REQUIRED_RESPONSE_HEADERS } from './output-guard.mjs';
+import { CONTENT_SECURITY_POLICY, GLANCE_ID, SITE_TITLE } from './render.mjs';
+import { REPORT_PATH, parseReport } from './report-model.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '..', '..');
+const buildPath = join(here, 'build.mjs');
+const reportPath = join(repoRoot, REPORT_PATH);
+
+const temps = [];
+const temp = (prefix = 'fixora-site-out-') => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+function runBuild(args) {
+  return spawnSync(process.execPath, [buildPath, ...args], { encoding: 'utf8' });
+}
+
+/** Comments and trailing commas are valid in wrangler.jsonc but not in JSON.parse. */
+const stripJsonc = (text) => text.replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1');
+
+describe('the authoritative report builds', () => {
+  test('the report exists where the build and the governance tooling expect it', () => {
+    assert.ok(existsSync(reportPath), reportPath);
+  });
+
+  test('generate() succeeds in memory with exactly the expected files', () => {
+    const result = generate();
+    assert.deepEqual(result.findings, []);
+    assert.ok(result.ok);
+    assert.deepEqual(Object.keys(result.files).sort(), [...EXPECTED_OUTPUT_FILES].sort());
+    assert.match(result.summary.mainSha, /^[0-9a-f]{40}$/);
+    assert.ok(result.summary.sections >= 12);
+  });
+
+  test('the CLI writes the static output and reports the result', () => {
+    const out = temp();
+    const run = runBuild(['--out', out]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /^progress-site OK wrote 4 files/);
+    for (const name of EXPECTED_OUTPUT_FILES) {
+      const path = join(out, name);
+      assert.ok(existsSync(path), name);
+      assert.ok(readFileSync(path, 'utf8').length > 0, name);
+    }
+    const json = runBuild(['--out', out, '--json']);
+    assert.equal(json.status, 0, json.stderr);
+    const parsed = JSON.parse(json.stdout);
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.findings, []);
+    assert.deepEqual(Object.keys(parsed.summary.bytes).sort(), [...EXPECTED_OUTPUT_FILES].sort());
+  });
+});
+
+describe('the page carries the report content and navigation', () => {
+  const { model } = parseReport(readFileSync(reportPath, 'utf8'));
+  const html = generate().files['index.html'];
+
+  test('title, identity, evidence commit and claims-derived figures appear', () => {
+    assert.ok(html.includes(`<title>${SITE_TITLE}</title>`));
+    assert.ok(html.includes(`<h1>${model.title}</h1>`));
+    const lastUpdated = model.identity.find((row) => row.label === 'Last updated').text;
+    assert.ok(html.includes(`<dt>Last updated</dt><dd>${lastUpdated}</dd>`));
+    assert.ok(html.includes(`<code>${model.claims.mainSha.slice(0, 7)}</code>`));
+    assert.ok(
+      html.includes(
+        `<span class="hero-number">${model.claims.wave0Done}</span> <span class="hero-of">of ${model.claims.waveTotals[0]}</span>`,
+      ),
+    );
+    assert.ok(
+      html.includes(
+        `<p class="tile-value">${model.claims.totalDone} of ${model.claims.catalogTotal}</p>`,
+      ),
+    );
+    for (const id of model.claims.done)
+      assert.ok(html.includes(`<code class="req">${id}</code>`), id);
+    if (model.claims.next)
+      assert.ok(html.includes(`<code class="req">${model.claims.next}</code>`));
+    assert.ok(html.includes(`id="${GLANCE_ID}"`));
+  });
+
+  test('every level-2 section is rendered once and linked from the navigation', () => {
+    for (const section of model.sections) {
+      assert.equal(
+        html.split(`<section class="report-section" id="${section.id}"`).length,
+        2,
+        section.id,
+      );
+      assert.ok(html.includes(`<h2 id="${section.id}-heading">`), section.id);
+      assert.ok(html.includes(`<li><a href="#${section.id}">`), section.id);
+    }
+    assert.ok(html.includes(`<li><a href="#${GLANCE_ID}">At a glance</a></li>`));
+    assert.ok(html.includes('<nav class="toc" aria-label="Report sections">'));
+    assert.ok(html.includes('<a class="skip-link" href="#main">'));
+    assert.ok(html.includes('<main id="main"'));
+  });
+
+  test('every table has a caption, a scroll region and column headers', () => {
+    const tables = html.match(/<table>/g)?.length ?? 0;
+    assert.ok(tables >= 10);
+    assert.equal(html.match(/<caption id="/g)?.length, tables);
+    assert.equal(
+      html.match(/<div class="table-scroll" role="region" aria-labelledby="/g)?.length,
+      tables,
+    );
+    assert.equal(html.match(/<thead>/g)?.length, tables);
+    assert.ok(!/<th\b(?! scope="col")/.test(html));
+  });
+
+  test('comments and claims metadata never leak into the page', () => {
+    assert.ok(!html.includes('<!--'));
+    assert.ok(!html.includes('progress-metrics\n'));
+    for (const key of ['main_sha:', 'wave_totals:', 'total_done:', 'last_completed:']) {
+      assert.ok(!html.includes(key), key);
+    }
+  });
+
+  test('the page declares its security posture and loads only the local stylesheet', () => {
+    assert.ok(
+      html.includes(
+        `<meta http-equiv="Content-Security-Policy" content="${CONTENT_SECURITY_POLICY}">`,
+      ),
+    );
+    assert.ok(html.includes('<meta name="robots" content="noindex, nofollow, noarchive">'));
+    assert.equal(html.match(/<link\b/g)?.length, 1);
+    assert.ok(html.includes('<link rel="stylesheet" href="./site.css">'));
+    assert.ok(!/<script\b/i.test(html));
+    assert.ok(!/https?:\/\//i.test(html));
+  });
+});
+
+describe('presentation rules, proven on a fixture', () => {
+  const fixture = writeReportFixture({
+    sections: {
+      metrics:
+        '## 17. Development Metrics\n\n| Metric | Value | Source |\n|---|---|---|\n| Trust & Risk 3 > 2 "quoted" | 2 | `x > y` |',
+    },
+  });
+  const result = generate({ root: fixture.root });
+  const html = result.files?.['index.html'] ?? '';
+
+  test('the fixture builds', () => {
+    assert.deepEqual(result.findings, []);
+  });
+
+  test('status cells become badges that keep their text, progress cells gain bars', () => {
+    assert.ok(html.includes('<td><span class="badge badge-done">DONE</span></td>'));
+    assert.ok(html.includes('<td><span class="badge badge-done">DONE</span> baseline</td>'));
+    assert.ok(
+      html.includes('<td><span class="badge badge-in-progress">IN PROGRESS</span> 2 / 4 DONE</td>'),
+    );
+    assert.ok(html.includes('<span class="badge badge-not-started">NOT STARTED</span>'));
+    assert.ok(html.includes('<span class="badge badge-open">OPEN</span>'));
+    assert.ok(
+      html.includes(
+        '<progress class="bar" value="2" max="4" aria-label="2 of 4"></progress><span class="progress-text">2 / 4 DONE</span>',
+      ),
+    );
+    assert.ok(
+      html.includes('<progress class="bar" value="0" max="6" aria-label="0 of 6"></progress>'),
+    );
+    assert.ok(!html.includes('badge">governance'));
+  });
+
+  test('the snapshot table is presented as cards and the identity table as a definition list', () => {
+    const snapshot = html.slice(
+      html.indexOf('id="section-2-current-development-snapshot"'),
+      html.indexOf('id="section-3-'),
+    );
+    assert.ok(snapshot.includes('<dl class="cards">'));
+    assert.ok(snapshot.includes('<div class="card"><dt>Current blockers</dt><dd>None</dd></div>'));
+    assert.ok(!snapshot.includes('<table>'));
+    assert.ok(html.includes('<dl class="identity">'));
+    assert.ok(html.includes('<dt>As of main commit</dt>'));
+  });
+
+  test('report text is HTML-escaped and inline formatting is preserved', () => {
+    assert.ok(html.includes('Trust &amp; Risk 3 &gt; 2 &quot;quoted&quot;'));
+    assert.ok(html.includes('<code>x &gt; y</code>'));
+    assert.ok(html.includes('<strong>Blockers.</strong> None.'));
+    assert.ok(html.includes('<li><strong>Open vendor selections.</strong>'));
+  });
+});
+
+describe('malformed, missing or unsafe input fails closed and writes nothing', () => {
+  test('missing report', () => {
+    const root = temp('fixora-site-root-');
+    const out = join(root, 'out');
+    const run = runBuild(['--root', root, '--out', out]);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /SITE_REPORT_MISSING/);
+    assert.ok(!existsSync(out));
+  });
+
+  test('unsupported Markdown reports the code and line', () => {
+    const text = makeReport({ append: 'Read [the plan](docs/plan.md).' });
+    const fixture = writeReportFixture({}, text);
+    const out = join(fixture.root, 'out');
+    const run = runBuild(['--root', fixture.root, '--out', out]);
+    assert.equal(run.status, 1);
+    const line = text.split('\n').findIndex((candidate) => candidate.includes('[the plan]')) + 1;
+    assert.ok(
+      run.stderr.includes(`SITE_UNSUPPORTED_MARKDOWN [line ${line}] link syntax`),
+      run.stderr,
+    );
+    assert.ok(run.stderr.includes('nothing was written'));
+    assert.ok(!existsSync(out));
+  });
+
+  test('structural findings are all reported together', () => {
+    const fixture = writeReportFixture({ claims: null, sections: { risks: null } });
+    const run = runBuild(['--root', fixture.root, '--out', join(fixture.root, 'out')]);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /SITE_CLAIMS_BLOCK_MISSING/);
+    assert.match(run.stderr, /SITE_SECTION_MISSING/);
+  });
+
+  test('an email address, token or key in the report stops the build', () => {
+    for (const unsafe of [
+      'Contact: person@example.test',
+      'CLOUDFLARE_API_TOKEN=abc',
+      'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    ]) {
+      const fixture = writeReportFixture({ append: unsafe });
+      const result = generate({ root: fixture.root });
+      assert.equal(result.ok, false, unsafe);
+      assert.equal(result.files, null);
+      assert.ok(
+        result.findings.every((finding) => finding.code === 'SITE_SOURCE_UNSAFE'),
+        unsafe,
+      );
+      assert.ok(
+        result.findings.every((finding) => !finding.message.includes('abc')),
+        unsafe,
+      );
+    }
+  });
+
+  test('an output directory holding foreign files is refused and left untouched', () => {
+    const out = temp();
+    writeFileSync(join(out, 'keep.txt'), 'mine');
+    const run = runBuild(['--out', out]);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /SITE_OUTPUT_DIR_UNSAFE/);
+    assert.deepEqual(readdirSync(out), ['keep.txt']);
+    assert.equal(readFileSync(join(out, 'keep.txt'), 'utf8'), 'mine');
+  });
+
+  test('a previous build in the output directory is replaced, dotfiles are kept', () => {
+    const out = temp();
+    writeOutput(out, generate().files);
+    writeFileSync(join(out, '.DS_Store'), '');
+    writeFileSync(join(out, 'index.html'), 'stale');
+    writeOutput(out, generate().files);
+    assert.notEqual(readFileSync(join(out, 'index.html'), 'utf8'), 'stale');
+    assert.ok(existsSync(join(out, '.DS_Store')));
+  });
+
+  test('unknown options are a usage error', () => {
+    const run = runBuild(['--bogus']);
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /progress-site ERROR/);
+  });
+});
+
+describe('determinism and purity', () => {
+  test('two builds produce byte-identical files', () => {
+    const first = temp();
+    const second = temp();
+    assert.equal(runBuild(['--out', first]).status, 0);
+    assert.equal(runBuild(['--out', second]).status, 0);
+    for (const name of EXPECTED_OUTPUT_FILES) {
+      assert.ok(readFileSync(join(first, name)).equals(readFileSync(join(second, name))), name);
+    }
+    assert.deepEqual(generate().files, generate().files);
+  });
+
+  test('build sources never consult the clock, randomness, git, the network or the environment', () => {
+    const sources = [
+      'build.mjs',
+      'markdown.mjs',
+      'output-guard.mjs',
+      'render.mjs',
+      'report-model.mjs',
+    ];
+    const forbidden = [
+      /\bnew Date\b/,
+      /\bDate\.now\b/,
+      /\bMath\.random\b/,
+      /\bprocess\.env\b/,
+      /\bprocess\.cwd\b/,
+      /child_process/,
+      /\bfetch\(/,
+      /node:https?/,
+      /node:net\b/,
+      /node:dns/,
+      /node:os\b/,
+      /\bhostname\b/,
+      /\bcrypto\b/,
+    ];
+    for (const name of sources) {
+      const source = readFileSync(join(here, name), 'utf8');
+      for (const pattern of forbidden)
+        assert.ok(!pattern.test(source), `${name} matches ${pattern}`);
+    }
+    const model = readFileSync(join(here, 'report-model.mjs'), 'utf8');
+    assert.match(model, /import \{ parseReportClaims \} from '\.\.\/progress-metrics\.mjs';/);
+    assert.equal(model.match(/progress-metrics\.mjs/g).length, 2);
+  });
+
+  test('output is independent of the working directory', () => {
+    const out = temp();
+    const run = spawnSync(process.execPath, [buildPath, '--out', out], {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(
+      readFileSync(join(out, 'index.html')).equals(Buffer.from(generate().files['index.html'])),
+    );
+  });
+});
+
+describe('security files', () => {
+  const files = generate().files;
+
+  test('_headers is copied from its source and sets every required header conservatively', () => {
+    const headers = files._headers;
+    assert.equal(headers, readFileSync(STATIC_FILES._headers, 'utf8').replace(/\r\n?/g, '\n'));
+    assert.match(headers, /^\/\*\n/);
+    for (const header of REQUIRED_RESPONSE_HEADERS)
+      assert.match(headers, new RegExp(`^ {2}${header}: `, 'm'), header);
+    assert.match(
+      headers,
+      /Content-Security-Policy: default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\n/,
+    );
+    assert.match(headers, /X-Robots-Tag: noindex, nofollow, noarchive\n/);
+    assert.match(headers, /Cache-Control: no-store\n/);
+    assert.match(headers, /X-Frame-Options: DENY\n/);
+    assert.ok(!/unsafe-inline|unsafe-eval|https?:/.test(headers));
+  });
+
+  test('site.css and 404.html are copied verbatim and contain no external references', () => {
+    assert.equal(
+      files['site.css'],
+      readFileSync(STATIC_FILES['site.css'], 'utf8').replace(/\r\n?/g, '\n'),
+    );
+    assert.equal(
+      files['404.html'],
+      readFileSync(STATIC_FILES['404.html'], 'utf8').replace(/\r\n?/g, '\n'),
+    );
+    assert.ok(!/@import|url\(|https?:\/\//i.test(files['site.css']));
+    assert.match(files['404.html'], /<link rel="stylesheet" href="\/site\.css" \/?>/);
+    assert.ok(!/<script\b|https?:\/\/|<!--/i.test(files['404.html']));
+  });
+});
+
+describe('Wrangler configuration', () => {
+  const config = JSON.parse(stripJsonc(readFileSync(join(here, 'wrangler.jsonc'), 'utf8')));
+
+  test('is an assets-only Worker with only the necessary keys', () => {
+    assert.deepEqual(Object.keys(config).sort(), [
+      'assets',
+      'compatibility_date',
+      'name',
+      'preview_urls',
+      'send_metrics',
+      'workers_dev',
+    ]);
+    assert.equal(config.name, 'fixora-progress-site');
+    assert.match(config.compatibility_date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(config.assets, {
+      directory: './dist',
+      html_handling: 'auto-trailing-slash',
+      not_found_handling: '404-page',
+    });
+    assert.equal('main' in config, false);
+  });
+
+  test('carries no account identifier, routes, variables, bindings or secrets', () => {
+    const forbidden = [
+      'account_id',
+      'route',
+      'routes',
+      'vars',
+      'kv_namespaces',
+      'd1_databases',
+      'r2_buckets',
+      'durable_objects',
+      'services',
+      'queues',
+      'ai',
+      'vectorize',
+      'hyperdrive',
+      'secrets_store_secrets',
+      'env',
+      'triggers',
+      'build',
+      'site',
+      'browser',
+      'workflows',
+      'dispatch_namespaces',
+    ];
+    for (const key of forbidden) assert.equal(key in config, false, key);
+    assert.equal('binding' in config.assets, false);
+    assert.equal('run_worker_first' in config.assets, false);
+    assert.ok(
+      !/account_id|CLOUDFLARE_|@|https?:\/\//.test(
+        readFileSync(join(here, 'wrangler.jsonc'), 'utf8'),
+      ),
+    );
+  });
+
+  test('keeps the production and preview exposure conservative', () => {
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.equal(config.send_metrics, false);
+  });
+});
+
+describe('repository integration', () => {
+  test('the workspace validator still sees exactly eight deployables and no package under scripts/', () => {
+    const result = validateWorkspace(repoRoot);
+    assert.deepEqual(result.findings, []);
+    assert.equal(APPROVED_DEPLOYABLES.length, 8);
+    assert.ok(result.packages.every((path) => !path.startsWith('scripts/')));
+    assert.ok(!existsSync(join(here, 'package.json')));
+    assert.ok(!existsSync(join(here, 'static', 'package.json')));
+  });
+
+  test('root scripts and the pinned deployment tool follow the repository conventions', () => {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+    assert.equal(pkg.scripts['progress-site:build'], 'node scripts/progress-site/build.mjs');
+    assert.equal(
+      pkg.scripts['progress-site:test'],
+      'node --test "scripts/progress-site/**/*.test.mjs"',
+    );
+    assert.equal(
+      pkg.scripts['progress-site:dry-run'],
+      'wrangler deploy --dry-run --config scripts/progress-site/wrangler.jsonc',
+    );
+    assert.equal(pkg.devDependencies.wrangler, 'catalog:');
+    assert.equal('wrangler' in (pkg.dependencies ?? {}), false);
+    const workspace = readFileSync(join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
+    assert.match(workspace, /^ {2}wrangler: \d+\.\d+\.\d+$/m);
+    const gitignore = readFileSync(join(repoRoot, '.gitignore'), 'utf8').split(/\r?\n/);
+    assert.ok(
+      gitignore.includes('dist/'),
+      'generated output relies on the repository-wide dist/ ignore',
+    );
+  });
+
+  test('the generated output directory is ignored by git', () => {
+    const run = spawnSync('git', ['check-ignore', '-q', 'scripts/progress-site/dist/index.html'], {
+      cwd: repoRoot,
+    });
+    assert.equal(run.status, 0);
+  });
+});

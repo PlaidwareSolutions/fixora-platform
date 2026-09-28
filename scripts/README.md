@@ -5,7 +5,9 @@ dependencies**, so they run before any workspace package exists and cannot drift
 application dependencies. Tests live beside the script they cover and run with Node's built-in
 test runner (`pnpm run workspace:test`); shared test fixtures live in `test-support/`. Workspace
 packages use Vitest (see `@fixora/test-utils`). Scripts are linted by the root
-`eslint.config.mjs` with the shared node preset (`pnpm run lint:root`).
+`eslint.config.mjs` with the shared node preset (`pnpm run lint:root`). The one root
+`devDependency` that belongs to this directory, `wrangler`, is a deployment tool invoked by a root
+command (`pnpm progress-site:dry-run`); no script imports it.
 
 ## validate-workspace.mjs (FIX-REPO-001, extended by FIX-REPO-003 and FIX-REPO-002)
 
@@ -78,3 +80,22 @@ only on a feature branch are not reachable and never count. Check failures carry
 `PROGRESS_FALSE_DONE`, `PROGRESS_STATUS_MISMATCH`, `PROGRESS_NEXT_MISMATCH`,
 `PROGRESS_CLAIMS_BLOCK_MISSING`; evidence discrepancies are `DONE_WITHOUT_REACHABLE_COMMIT`,
 `MERGED_COMMIT_WITHOUT_DONE_STATUS` and `NOT_IN_CATALOG`.
+
+## progress-site/ (governance tooling)
+
+Renders the co-founder report `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` into a private,
+read-only static website for Cloudflare Workers Static Assets behind Cloudflare Access. The
+Markdown report on `main` stays the single source of truth; the output under
+`scripts/progress-site/dist/` is derived, git-ignored and never edited by hand, and publishing it
+changes no requirement status or count. Zero dependencies, deterministic, fail-closed with
+`SITE_*` codes; the report Markdown renderer supports the report's grammar only.
+
+```text
+pnpm progress-site:build      # render docs/progress/... into scripts/progress-site/dist/
+pnpm progress-site:test       # this directory's tests (also run by pnpm test)
+pnpm progress-site:dry-run    # pinned wrangler deploy --dry-run; deploys nothing
+```
+
+See `scripts/progress-site/README.md` for the failure codes, the Cloudflare configuration that is
+applied manually after merge, and the rule that authentication belongs to Cloudflare Access, never
+to the site.
