@@ -188,13 +188,43 @@ describe('real repository evidence', () => {
     );
   });
 
-  test('FIX-REPO-001 and FIX-REPO-003 are merged DONE; FIX-REPO-002 is not DONE', () => {
+  test('DONE is exactly: DONE status on main plus a reachable implementation commit', () => {
+    // State-independent (post-FIX-REPO-002 reconciliation): the earlier literal "FIX-REPO-002 is
+    // not DONE" described the repository before pull request #5 merged and became false the moment
+    // it did. The durable rule is the two-part evidence test of Operating Manual section 24,
+    // applied to every requirement in whatever state the repository is in.
     const byId = new Map(metrics.requirements.map((requirement) => [requirement.id, requirement]));
+    for (const requirement of metrics.requirements) {
+      const merged = requirement.mainStatus === 'DONE' && requirement.mergedCommits.length > 0;
+      assert.equal(requirement.lifecycle === LIFECYCLE.DONE, merged, requirement.id);
+    }
+    assert.deepEqual(
+      metrics.done,
+      metrics.requirements
+        .filter((requirement) => requirement.lifecycle === LIFECYCLE.DONE)
+        .map((requirement) => requirement.id),
+    );
+    assert.equal(
+      Object.values(metrics.waves).reduce((sum, bucket) => sum + bucket.done, 0),
+      metrics.done.length,
+      'wave DONE counts must add up to the DONE set',
+    );
+    for (const id of metrics.done) {
+      assert.ok(
+        !metrics.awaitingMerge.includes(id),
+        `${id} cannot be both DONE and awaiting merge`,
+      );
+      assert.ok(!metrics.inProgress.includes(id), `${id} cannot be both DONE and in progress`);
+      assert.ok(!metrics.blocked.includes(id), `${id} cannot be both DONE and blocked`);
+    }
+    assert.deepEqual(metrics.discrepancies, [], 'main must carry no DONE/commit evidence mismatch');
+    // Merged requirements are permanent evidence: main's history cannot lose them, so these
+    // anchors never go stale and prove the rule fires on real ancestry, not on an empty set.
+    assert.ok(metrics.done.length >= 1);
     assert.equal(byId.get('FIX-REPO-001').lifecycle, LIFECYCLE.DONE);
-    assert.equal(byId.get('FIX-REPO-003').lifecycle, LIFECYCLE.DONE);
-    assert.notEqual(byId.get('FIX-REPO-002').lifecycle, LIFECYCLE.DONE);
-    assert.ok(metrics.done.includes('FIX-REPO-001') && metrics.done.includes('FIX-REPO-003'));
     assert.ok(byId.get('FIX-REPO-001').mergedCommits.length >= 1);
+    assert.equal(byId.get('FIX-REPO-003').lifecycle, LIFECYCLE.DONE);
+    assert.equal(byId.get('FIX-REPO-002').lifecycle, LIFECYCLE.DONE);
   });
 
   test('next requirement follows the execution sequence and dependency completion', () => {
@@ -215,18 +245,56 @@ describe('real repository evidence', () => {
     assert.ok(!metrics.inProgress.includes(metrics.next));
   });
 
-  test('a claims block that overstates progress fails the check', () => {
-    const forged = `# Report\n\nAs of main commit ${metrics.main.sha}\n\n<!-- progress-metrics\nmain_sha: ${metrics.main.sha}\ncatalog_total: 208\nwave_totals: ${Object.entries(
-      metrics.waves,
-    )
-      .map(([w, b]) => `${w}=${b.total}`)
-      .join(
-        ',',
-      )}\nwave_0_done: 3\ntotal_done: 3\ndone: FIX-REPO-001,FIX-REPO-002,FIX-REPO-003\nin_progress: none\nawaiting_merge: none\nblocked: none\nnext: FIX-REPO-004\nlast_completed: FIX-REPO-002\n-->\n\n| Wave 0 | IN PROGRESS | 3 / 41 DONE |\n`;
+  test('a truthful claims block passes the check; one that overstates progress fails it', () => {
+    // State-independent (post-FIX-REPO-002 reconciliation): the earlier forgery was a literal
+    // "3 DONE including FIX-REPO-002", which stopped being an overstatement the moment pull
+    // request #5 merged. Both blocks are now derived from the evidence, so the truthful one is a
+    // control that keeps the negative case honest, and the forgery overstates by exactly one
+    // requirement whatever the repository's current progress is.
+    const list = (ids) => (ids.length ? ids.join(',') : 'none');
+    const report = (claims) =>
+      `# Report\n\nAs of main commit ${metrics.main.sha}\n\n<!-- progress-metrics\n${Object.entries(
+        claims,
+      )
+        .map(([key, value]) => `${key}: ${value}`)
+        .join(
+          '\n',
+        )}\n-->\n\n| Wave 0 | IN PROGRESS | ${claims.wave_0_done} / ${metrics.waves[0].total} DONE |\n`;
+    const truthful = {
+      main_sha: metrics.main.sha,
+      catalog_total: String(metrics.catalogTotal),
+      wave_totals: Object.entries(metrics.waves)
+        .map(([wave, bucket]) => `${wave}=${bucket.total}`)
+        .join(','),
+      wave_0_done: String(metrics.waves[0].done),
+      total_done: String(metrics.totals.done),
+      done: list(metrics.done),
+      in_progress: list(metrics.inProgress),
+      awaiting_merge: list(metrics.awaitingMerge),
+      blocked: list(metrics.blocked),
+      next: metrics.next ?? 'none',
+      last_completed: metrics.lastCompleted ?? 'none',
+    };
+    assert.deepEqual(checkReport(report(truthful), metrics), []);
+
+    // Overstate by one: claim the next unstarted requirement as merged DONE and last completed.
+    const unearned = metrics.next ?? 'FIX-NONE-000';
+    assert.ok(!metrics.done.includes(unearned));
+    const inWave0 =
+      metrics.requirements.find((requirement) => requirement.id === unearned)?.wave === 0;
+    const forged = report({
+      ...truthful,
+      wave_0_done: String(metrics.waves[0].done + (inWave0 ? 1 : 0)),
+      total_done: String(metrics.totals.done + 1),
+      done: list([...metrics.done, unearned]),
+      next: 'none',
+      last_completed: unearned,
+    });
     const codes = checkReport(forged, metrics).map((failure) => failure.code);
     assert.ok(codes.includes('PROGRESS_FALSE_DONE'));
+    assert.ok(codes.includes('PROGRESS_DONE_MISMATCH'));
     assert.ok(codes.includes('PROGRESS_COUNT_MISMATCH'));
     assert.ok(codes.includes('PROGRESS_NEXT_MISMATCH'));
-    assert.deepEqual(parseReportClaims(forged).next, 'FIX-REPO-004');
+    assert.equal(parseReportClaims(forged).last_completed, unearned);
   });
 });
