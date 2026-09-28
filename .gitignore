@@ -3,6 +3,7 @@ node_modules/
 
 # builds
 .next/
+next-env.d.ts
 dist/
 build/
 coverage/

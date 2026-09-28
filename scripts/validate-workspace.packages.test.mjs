@@ -15,6 +15,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
 
 const CANONICAL_PACKAGES = [
+  'apps/ai-worker',
+  'apps/api',
+  'apps/contractor',
+  'apps/homeowner',
+  'apps/management',
+  'apps/operations',
+  'apps/technician',
+  'apps/worker',
   'packages/api-client',
   'packages/auth-client',
   'packages/design-system',
@@ -43,7 +51,7 @@ describe('FIX-REPO-003 workspace package contract', () => {
     for (const root of fixtures) rmSync(root, { recursive: true, force: true });
   });
 
-  test('the repository passes and contains exactly the eleven canonical shared packages', () => {
+  test('the repository passes and contains exactly the eight deployables and eleven shared packages', () => {
     const result = validateWorkspace(repoRoot);
     assert.deepEqual(result.findings, []);
     assert.deepEqual(result.packages, CANONICAL_PACKAGES);
@@ -52,7 +60,7 @@ describe('FIX-REPO-003 workspace package contract', () => {
   test('a fully valid package passes', () => {
     const result = validateWorkspace(fixture());
     assert.deepEqual(result.findings, []);
-    assert.deepEqual(result.packages, ['packages/example']);
+    assert.ok(result.packages.includes('packages/example'));
   });
 
   test('a publishable (non-private) package is rejected', () => {

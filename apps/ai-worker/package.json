@@ -1,0 +1,20 @@
+{
+  "name": "@fixora/ai-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fixora AI and media worker: media processing, transcription, vision and multimodal inference, AI evaluation. Railway service fixora-ai-worker.",
+  "type": "module",
+  "exports": {},
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

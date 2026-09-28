@@ -1,0 +1,39 @@
+# @fixora/api
+
+| Item            | Value                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| Directory       | `apps/api`                                                                                 |
+| Railway service | `fixora-api` (Deployment Manifest section 13)                                              |
+| Kind            | Node.js process, compiled with `tsc` to `dist/`                                            |
+| Purpose         | transactional and query API; the modular monolith that hosts the 13 logical domain modules |
+
+Created by **FIX-REPO-002** as a buildable process skeleton: an entry point that exports nothing,
+the shared `@fixora/tsconfig/node.json` preset and the shared `@fixora/eslint-config` `node`
+lint preset.
+
+## What is deliberately not here
+
+- The HTTP server, `/api/v1` routing, request context and middleware composition (FIX-API-001),
+  the OpenAPI pipeline (FIX-API-002) and the error envelope (FIX-PLAT-003).
+- The 13 domain modules (FIX-REPO-004 and the domain requirements). They are logical modules
+  inside this one deployable and must never become 13 services (Architecture Constitution
+  section 4).
+- The Node.js API framework. The Repository & Workspace Specification (section 3) reserves that
+  selection for the requirement that creates the server, FIX-API-001; this skeleton is
+  framework-neutral.
+- No `start` or `dev` script. A skeleton must not pretend to be a running process, so no fake
+  server, queue consumer or hollow runtime loop exists here. The script arrives with the
+  requirement that gives this deployable real work.
+- Environment variable names and typed configuration (FIX-PLAT-001), secret conventions
+  (FIX-SEC-001), structured logging and correlation (FIX-PLAT-002), health signals (FIX-OBS-001),
+  database, Redis and R2 access (FIX-DATA-*), Railway configuration (FIX-DEP-001).
+
+## Boundaries
+
+- This application is a deployable, not a library: `exports` is closed and no workspace package
+  may depend on it (`scripts/validate-workspace.mjs`).
+- It will import domain public contracts, `platform/` capabilities and `packages/` only
+  (Repository & Workspace Specification section 6). It never imports a domain repository or
+  infrastructure implementation and never writes another domain's tables.
+- Vendor SDKs stay behind platform adapters (Architecture Constitution section 14).
+- Dependencies are declared only when the skeleton actually imports them.

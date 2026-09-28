@@ -7,11 +7,12 @@ test runner (`pnpm run workspace:test`); shared test fixtures live in `test-supp
 packages use Vitest (see `@fixora/test-utils`). Scripts are linted by the root
 `eslint.config.mjs` with the shared node preset (`pnpm run lint:root`).
 
-## validate-workspace.mjs (FIX-REPO-001, extended by FIX-REPO-003)
+## validate-workspace.mjs (FIX-REPO-001, extended by FIX-REPO-003 and FIX-REPO-002)
 
 Validates the monorepo structure and toolchain pins against the Repository & Workspace
-Specification, and every workspace package manifest against the shared package contract. It runs
-as the first step of `pnpm lint` and can be run directly:
+Specification, every workspace package manifest against the shared package contract, and `apps/`
+against the eight approved deployables. It runs as the first step of `pnpm lint` and can be run
+directly:
 
 ```text
 pnpm run workspace:validate            # human-readable, exit 0 on success, 1 on findings
@@ -37,6 +38,25 @@ Each finding carries a stable code so CI and humans can act on it without parsin
 | `REPO_ROOT_SCRIPT_MISSING`       | A root command from the command contract is missing                 |
 | `REPO_TURBO_TASK_MISSING`        | A root script delegates to a Turborepo task that `turbo.json` lacks |
 | `REPO_GITIGNORE_PATTERN_MISSING` | `.gitignore` lacks an environment-file protection pattern           |
+
+Package-contract codes added by FIX-REPO-003 (`REPO_PACKAGE_NOT_PRIVATE`, `REPO_PACKAGE_TYPE_MODULE`,
+`REPO_PACKAGE_EXPORTS_MISSING`, `REPO_PACKAGE_INTERNAL_DEP_PROTOCOL`,
+`REPO_PACKAGE_EXTERNAL_DEP_PROTOCOL`, `REPO_PACKAGE_TOOLING_DEP_NOT_DEV`,
+`REPO_PACKAGE_SCRIPT_MISSING`, `REPO_PACKAGE_TSCONFIG_EXTENDS`, `REPO_PACKAGE_TSCONFIG_INVALID`,
+`REPO_PACKAGE_JSON_INVALID`) are described in `packages/README.md`.
+
+Deployable-application codes added by FIX-REPO-002 (the approved list is `APPROVED_DEPLOYABLES` in
+the validator; see `apps/README.md`):
+
+| Code                            | Meaning                                                                |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `REPO_APP_UNAPPROVED`           | A directory under `apps/` is not one of the eight approved deployables |
+| `REPO_APP_MISSING`              | An approved deployable has no `apps/<dir>/package.json`                |
+| `REPO_APP_NAME`                 | A deployable's package name is not the approved name for its directory |
+| `REPO_APP_EXPORTS_OPEN`         | A deployable exposes entry points; `exports` must be `{}`              |
+| `REPO_APP_AS_DEPENDENCY`        | A workspace package or deployable depends on a deployable              |
+| `REPO_APP_TSCONFIG_PRESET`      | A deployable does not extend the TypeScript preset for its kind        |
+| `REPO_APP_ENV_TEMPLATE_MISSING` | A deployable has no committed `.env.example`                           |
 
 ## progress-metrics.mjs (governance)
 

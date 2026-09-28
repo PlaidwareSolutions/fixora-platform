@@ -1,14 +1,17 @@
 /**
  * Fixture builder shared by the workspace validator tests. It produces the smallest workspace
  * that satisfies every validator rule (FIX-REPO-001 layout and pins, FIX-REPO-003 package
- * contract); tests then mutate one aspect and assert the matching stable code.
+ * contract, FIX-REPO-002 deployables); tests then mutate one aspect and assert the matching
+ * stable code.
  */
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import {
+  APPROVED_DEPLOYABLES,
   APPROVED_WORKSPACE_GLOBS,
+  DEPLOYABLE_TSCONFIG_PRESET,
   REQUIRED_ROOT_SCRIPTS,
   REQUIRED_TOP_LEVEL_DIRS,
 } from '../validate-workspace.mjs';
@@ -68,6 +71,43 @@ export function examplePackage(name = '@fixora/example') {
   };
 }
 
+/** A complete, valid deployable application manifest under the FIX-REPO-002 contract. */
+export function deployablePackage(app) {
+  const web = app.kind === 'web';
+  return {
+    name: app.name,
+    version: '0.0.0',
+    private: true,
+    type: 'module',
+    exports: {},
+    scripts: web
+      ? {
+          dev: 'next dev',
+          build: 'next build',
+          start: 'next start',
+          typecheck: 'next typegen && tsc -p tsconfig.json --noEmit',
+          lint: 'eslint .',
+        }
+      : {
+          build: 'tsc -p tsconfig.build.json',
+          typecheck: 'tsc -p tsconfig.json --noEmit',
+          lint: 'eslint .',
+        },
+    ...(web
+      ? { dependencies: { next: 'catalog:', react: 'catalog:', 'react-dom': 'catalog:' } }
+      : {}),
+    devDependencies: {
+      '@fixora/eslint-config': 'workspace:*',
+      '@fixora/tsconfig': 'workspace:*',
+      eslint: 'catalog:',
+      typescript: 'catalog:',
+    },
+  };
+}
+
+/** Repository-relative paths of the eight deployables, in the validator's sorted order. */
+export const DEPLOYABLE_PATHS = APPROVED_DEPLOYABLES.map((app) => `apps/${app.dir}`).sort();
+
 /** Builds a minimal valid workspace in a temp dir, then applies an optional mutation. */
 export function makeFixture(mutate) {
   const root = mkdtempSync(join(tmpdir(), 'fixora-ws-'));
@@ -105,6 +145,15 @@ export function makeFixture(mutate) {
   write(root, 'packages/example/tsconfig.json', '{ "extends": "@fixora/tsconfig/library.json" }\n');
   write(root, 'packages/example/src/index.ts', 'export {};\n');
   write(root, 'packages/example/src/index.test.ts', '// fixture test file\n');
+  for (const app of APPROVED_DEPLOYABLES) {
+    write(root, `apps/${app.dir}/package.json`, JSON.stringify(deployablePackage(app), null, 2));
+    write(
+      root,
+      `apps/${app.dir}/tsconfig.json`,
+      `{ "extends": "${DEPLOYABLE_TSCONFIG_PRESET[app.kind]}" }\n`,
+    );
+    write(root, `apps/${app.dir}/.env.example`, '# fixture environment template\n');
+  }
   mutate?.(root);
   return root;
 }

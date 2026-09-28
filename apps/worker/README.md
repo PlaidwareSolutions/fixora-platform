@@ -1,0 +1,40 @@
+# @fixora/worker
+
+| Item            | Value                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| Directory       | `apps/worker`                                                                                          |
+| Railway service | `fixora-worker` (Deployment Manifest section 13)                                                       |
+| Kind            | Node.js process, compiled with `tsc` to `dist/`                                                        |
+| Purpose         | general asynchronous work: outbox dispatch, notifications, reconciliation, scheduled jobs, projections |
+
+Created by **FIX-REPO-002** as a buildable process skeleton: an entry point that exports nothing,
+the shared `@fixora/tsconfig/node.json` preset and the shared `@fixora/eslint-config` `node`
+lint preset.
+
+## What is deliberately not here
+
+- The outbox dispatcher and retry visibility (FIX-EVT-003), consumer idempotency (FIX-EVT-004)
+  and Redis/BullMQ namespaces (FIX-DATA-005).
+- No `start` or `dev` script. A skeleton must not pretend to be a running process, so no fake
+  server, queue consumer or hollow runtime loop exists here. The script arrives with the
+  requirement that gives this deployable real work.
+- Environment variable names and typed configuration (FIX-PLAT-001), secret conventions
+  (FIX-SEC-001), structured logging and correlation (FIX-PLAT-002), health signals (FIX-OBS-001),
+  database, Redis and R2 access (FIX-DATA-*), Railway configuration (FIX-DEP-001).
+
+## Recorded gap
+
+No Wave 0 requirement explicitly owns the worker process bootstrap (start script, queue consumer
+loop, graceful shutdown). FIX-EVT-003, FIX-DATA-005 and FIX-OBS-001 each add a piece of worker
+behaviour but none is the process foundation. FIX-REPO-002 records this in its implementation
+record and does not invent an owner.
+
+## Boundaries
+
+- This application is a deployable, not a library: `exports` is closed and no workspace package
+  may depend on it (`scripts/validate-workspace.mjs`).
+- It will import domain public contracts, `platform/` capabilities and `packages/` only
+  (Repository & Workspace Specification section 6). It never imports a domain repository or
+  infrastructure implementation and never writes another domain's tables.
+- Vendor SDKs stay behind platform adapters (Architecture Constitution section 14).
+- Dependencies are declared only when the skeleton actually imports them.

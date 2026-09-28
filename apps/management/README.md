@@ -1,0 +1,38 @@
+# @fixora/management-web
+
+| Item            | Value                                                              |
+| --------------- | ------------------------------------------------------------------ |
+| Directory       | `apps/management`                                                  |
+| Railway service | `management-web` (Deployment Manifest section 13)                  |
+| Form            | desktop-first privileged web application, highly restricted access |
+| Specification   | `docs/03-apps/management-app-specification.md`                     |
+| Local dev port  | 3005 (`pnpm --filter @fixora/management-web dev`)                  |
+
+Created by **FIX-REPO-002** as a buildable Next.js skeleton: one root layout and one static
+placeholder page, a Next.js configuration with `reactStrictMode` and `poweredByHeader: false`, the
+shared `@fixora/tsconfig/next.json` preset and the shared `@fixora/eslint-config/next` lint preset.
+
+## What is deliberately not here
+
+Everything below is owned by later requirements and must not be added ahead of them:
+
+- Routes, screens, navigation, forms and every product journey (the client requirements for this
+  application).
+- Authentication, session handling and authorization UI (FIX-PLAT-004, FIX-PLAT-005, client
+  requirements).
+- API integration and generated contracts (`@fixora/api-client`, FIX-API-002).
+- Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
+- Environment variable names and typed configuration (FIX-PLAT-001) and browser-bundle
+  guardrails (FIX-SEC-001). `.env.example` is a header-only template.
+- Health check path, deployment output mode, headers and edge configuration (FIX-OBS-001,
+  FIX-DEP-001, FIX-DEP-004, FIX-SEC-002).
+
+## Boundaries
+
+- Business rules and authoritative state live in the backend domains, never here (Architecture
+  Constitution sections 16 and 17). Client caches, when they exist, are derived and may be stale.
+- This application is a deployable, not a library: `exports` is closed and no workspace package
+  may depend on it (`scripts/validate-workspace.mjs`).
+- Only public, non-secret configuration may reach the browser bundle.
+- Dependencies are declared only when the skeleton actually imports them; shared packages are
+  added by the requirements that use them.
