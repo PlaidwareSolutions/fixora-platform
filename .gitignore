@@ -11,6 +11,9 @@ coverage/
 *.tsbuildinfo
 .eslintcache
 
+# local state of the pinned Wrangler CLI (created by pnpm progress-site:dry-run)
+.wrangler/
+
 # environment (templates are committed, real values never are)
 .env
 .env.*

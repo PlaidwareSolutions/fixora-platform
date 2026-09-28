@@ -1,0 +1,23 @@
+{
+  // Cloudflare Workers Static Assets configuration for the private co-founder progress site.
+  // This is repository tooling (scripts/progress-site), not one of the eight Fixora product
+  // deployables. It is deliberately an assets-only Worker: no `main` script, no bindings, no
+  // variables, no secrets, no account identifier, no routes and no custom domain live here.
+  // The hostname and the Cloudflare Access policy are attached in the Cloudflare dashboard after
+  // this repository change is merged; until then nothing deployed from this file is reachable.
+  "name": "fixora-progress-site",
+  "compatibility_date": "2026-09-28",
+  "assets": {
+    // Relative to this file. Produced by `pnpm progress-site:build`; never committed.
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    // Every unknown path is answered with the generated 404.html.
+    "not_found_handling": "404-page",
+  },
+  // Conservative exposure: no public *.workers.dev hostname and no preview URLs until Cloudflare
+  // Access protects the Worker. Enabling either one is a deliberate post-Access decision.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Wrangler usage telemetry is off for this repository tool.
+  "send_metrics": false,
+}

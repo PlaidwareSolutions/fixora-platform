@@ -402,3 +402,12 @@ This is an explicit governance step, not automation; no CI or bot performs it.
 
 The change log records meaningful milestones (merges, roadmap changes, blockers, founder decisions,
 material architecture decisions) only. It is not a copy of git history.
+
+## Published view
+
+`scripts/progress-site` renders this report into a private, read-only website (Cloudflare Workers
+Static Assets behind Cloudflare Access; see `scripts/progress-site/README.md`). The website is
+derived presentation only: the Markdown report on `main` remains the single source of truth, the
+generated output is never committed or maintained by hand, and publishing changes no requirement
+lifecycle state or count. Authentication and authorisation belong to the deployment and access
+layer, never to the report or its renderer.
