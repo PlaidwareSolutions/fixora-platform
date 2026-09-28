@@ -18,13 +18,22 @@ saveExact: true
 # package is declared once here and referenced with the `catalog:` protocol. `catalogMode: strict`
 # makes `pnpm add` refuse versions outside the catalog; scripts/validate-workspace.mjs enforces the
 # protocol on hand-edited manifests.
+# FIX-REPO-002 adds the client framework (next, react, react-dom and their types) and the two
+# ESLint plugins behind the shared `next` lint preset.
 catalogMode: strict
 catalog:
   '@eslint/js': 10.0.1
+  '@next/eslint-plugin-next': 16.3.6
   '@types/node': 24.19.0
+  '@types/react': 19.3.0
+  '@types/react-dom': 19.3.0
   eslint: 10.11.0
   eslint-config-prettier: 10.1.8
+  eslint-plugin-react-hooks: 7.1.1
   globals: 17.12.0
+  next: 16.3.6
+  react: 19.3.0
+  react-dom: 19.3.0
   typescript: 6.0.3
   typescript-eslint: 8.70.1
   vitest: 4.1.11

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * Fixora workspace validator (FIX-REPO-001, extended by FIX-REPO-003).
+ * Fixora workspace validator (FIX-REPO-001, extended by FIX-REPO-003 and FIX-REPO-002).
  *
  * Validates the monorepo structure and toolchain pins against the Repository & Workspace
  * Specification (docs/06-build/repository-workspace-specification.md) and the approved layout,
- * and every workspace package's manifest against the shared package contract (private ESM,
- * exports map, workspace/catalog dependency protocols, shared tsconfig, required scripts).
+ * every workspace package's manifest against the shared package contract (private ESM,
+ * exports map, workspace/catalog dependency protocols, shared tsconfig, required scripts), and
+ * apps/ against the eight approved deployables (identity, closed exports, preset per kind,
+ * environment template, never a dependency).
  * It is intentionally dependency-free so it can run before any workspace package exists.
  *
  *   node scripts/validate-workspace.mjs [--root <dir>] [--json]
@@ -96,6 +98,35 @@ export const REQUIRED_PACKAGE_SCRIPTS = Object.freeze(['lint']);
 
 export const WORKSPACE_PROTOCOL = 'workspace:*';
 export const TSCONFIG_PRESET_PREFIX = '@fixora/tsconfig/';
+
+/**
+ * The eight approved deployable applications (Architecture Constitution section 27, Claude Build
+ * System Reference section 3, Railway + Cloudflare Deployment Manifest section 13), FIX-REPO-002.
+ * A new deployable is a material architecture change that requires an ADR (Constitution section
+ * 31) and is added here only once approved. `service` is the Railway service the directory
+ * deploys to; `kind` selects the TypeScript preset the application must extend.
+ */
+export const APPROVED_DEPLOYABLES = Object.freeze(
+  [
+    { dir: 'homeowner', name: '@fixora/homeowner-web', service: 'homeowner-web', kind: 'web' },
+    { dir: 'technician', name: '@fixora/technician-web', service: 'technician-web', kind: 'web' },
+    { dir: 'operations', name: '@fixora/operations-web', service: 'operations-web', kind: 'web' },
+    { dir: 'contractor', name: '@fixora/contractor-web', service: 'contractor-web', kind: 'web' },
+    { dir: 'management', name: '@fixora/management-web', service: 'management-web', kind: 'web' },
+    { dir: 'api', name: '@fixora/api', service: 'fixora-api', kind: 'api' },
+    { dir: 'worker', name: '@fixora/worker', service: 'fixora-worker', kind: 'worker' },
+    { dir: 'ai-worker', name: '@fixora/ai-worker', service: 'fixora-ai-worker', kind: 'worker' },
+  ].map(Object.freeze),
+);
+
+/** TypeScript preset per deployable kind: web clients build with Next.js, processes with tsc. */
+export const DEPLOYABLE_TSCONFIG_PRESET = Object.freeze({
+  web: '@fixora/tsconfig/next.json',
+  api: '@fixora/tsconfig/node.json',
+  worker: '@fixora/tsconfig/node.json',
+});
+
+const APP_PACKAGE_NAMES = new Set(APPROVED_DEPLOYABLES.map((app) => app.name));
 
 const DEPENDENCY_FIELDS = [
   'dependencies',
@@ -224,6 +255,13 @@ function validateWorkspacePackage(root, rel, pkg, fail) {
           fail(
             'REPO_PACKAGE_INTERNAL_DEP_PROTOCOL',
             `${field}.${name} must use "${WORKSPACE_PROTOCOL}" (found ${JSON.stringify(spec)})`,
+            manifest,
+          );
+        }
+        if (APP_PACKAGE_NAMES.has(name)) {
+          fail(
+            'REPO_APP_AS_DEPENDENCY',
+            `${field}.${name} names a deployable application; applications are never dependencies of another workspace`,
             manifest,
           );
         }
@@ -473,6 +511,8 @@ export function validateWorkspace(rootInput) {
   // Rules (FIX-REPO-003): package manifest contract, dependency protocols, tooling dev-only,
   // required scripts, shared tsconfig preset.
   rules += 5;
+  // Rule (FIX-REPO-002): deployable applications are never dependencies of another workspace.
+  rules += 1;
   const approvedDirs = [...new Set(APPROVED_WORKSPACE_GLOBS.map((glob) => glob.split('/')[0]))];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) continue;
@@ -536,6 +576,90 @@ export function validateWorkspace(rootInput) {
           `${rel}/package.json`,
         );
       }
+    }
+  }
+
+  // Rules (FIX-REPO-002): apps/ holds exactly the eight approved deployables, each with its
+  // approved package identity, closed exports, the TypeScript preset for its kind and a
+  // committed environment template.
+  rules += 6;
+  const appsDir = join(root, 'apps');
+  if (isDir(appsDir)) {
+    const approvedDirs = APPROVED_DEPLOYABLES.map((app) => app.dir);
+    for (const entry of readdirSync(appsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) continue;
+      if (!approvedDirs.includes(entry.name)) {
+        fail(
+          'REPO_APP_UNAPPROVED',
+          `apps/${entry.name} is not one of the eight approved deployables [${approvedDirs.join(', ')}]; a new deployable requires an ADR`,
+          `apps/${entry.name}`,
+        );
+      }
+    }
+  }
+  for (const app of APPROVED_DEPLOYABLES) {
+    const rel = `apps/${app.dir}`;
+    if (!existsSync(join(root, rel, 'package.json'))) {
+      fail(
+        'REPO_APP_MISSING',
+        `approved deployable ${app.name} (Railway service ${app.service}) is missing`,
+        `${rel}/package.json`,
+      );
+      continue;
+    }
+    let appPkg;
+    try {
+      appPkg = readJson(root, `${rel}/package.json`);
+    } catch {
+      continue; // already reported as REPO_PACKAGE_JSON_INVALID
+    }
+    if (appPkg.name !== app.name) {
+      fail(
+        'REPO_APP_NAME',
+        `apps/${app.dir} must be the package "${app.name}" (found ${JSON.stringify(appPkg.name)})`,
+        `${rel}/package.json`,
+      );
+    }
+    const closed =
+      typeof appPkg.exports === 'object' &&
+      appPkg.exports !== null &&
+      !Array.isArray(appPkg.exports) &&
+      Object.keys(appPkg.exports).length === 0;
+    if (!closed) {
+      fail(
+        'REPO_APP_EXPORTS_OPEN',
+        'deployable applications are never imported; "exports" must be the empty object {}',
+        `${rel}/package.json`,
+      );
+    }
+    const preset = DEPLOYABLE_TSCONFIG_PRESET[app.kind];
+    const tsconfigRel = `${rel}/tsconfig.json`;
+    if (!existsSync(join(root, tsconfigRel))) {
+      fail(
+        'REPO_APP_TSCONFIG_PRESET',
+        `${app.kind} deployable has no tsconfig.json; it must extend "${preset}"`,
+        tsconfigRel,
+      );
+    } else {
+      try {
+        const tsconfig = JSON.parse(readText(root, tsconfigRel));
+        if (tsconfig.extends !== preset) {
+          fail(
+            'REPO_APP_TSCONFIG_PRESET',
+            `${app.kind} deployable must extend "${preset}" (found ${JSON.stringify(tsconfig.extends)})`,
+            tsconfigRel,
+          );
+        }
+      } catch {
+        // already reported as REPO_PACKAGE_TSCONFIG_INVALID
+      }
+    }
+    if (!existsSync(join(root, rel, '.env.example'))) {
+      fail(
+        'REPO_APP_ENV_TEMPLATE_MISSING',
+        'every deployable commits a header-only .env.example (Repository & Workspace Specification section 8)',
+        `${rel}/.env.example`,
+      );
     }
   }
 

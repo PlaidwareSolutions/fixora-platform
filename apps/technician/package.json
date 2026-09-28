@@ -1,0 +1,28 @@
+{
+  "name": "@fixora/technician-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fixora technician client: mobile-first installable PWA with a future native-client seam. Railway service technician-web.",
+  "type": "module",
+  "exports": {},
+  "scripts": {
+    "dev": "next dev --port 3002",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc -p tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "next": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

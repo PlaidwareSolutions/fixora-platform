@@ -2,12 +2,13 @@
   "name": "@fixora/tsconfig",
   "version": "0.0.0",
   "private": true,
-  "description": "Shared strict TypeScript presets for every Fixora workspace package.",
+  "description": "Shared strict TypeScript presets for every Fixora workspace package and application.",
   "type": "module",
   "exports": {
     "./base.json": "./base.json",
     "./library.json": "./library.json",
-    "./node.json": "./node.json"
+    "./node.json": "./node.json",
+    "./next.json": "./next.json"
   },
   "scripts": {
     "lint": "eslint .",
@@ -15,6 +16,7 @@
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@types/react": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

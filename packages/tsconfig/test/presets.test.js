@@ -56,4 +56,35 @@ describe('@fixora/tsconfig presets', () => {
     expect(readPreset('library.json').compilerOptions.types).toEqual([]);
     expect(readPreset('node.json').compilerOptions.types).toEqual(['node']);
   });
+
+  test('a clean Next.js client compiles under next.json', () => {
+    const result = compileFixture('next-clean');
+    expect(result.output).toBe('');
+    expect(result.status).toBe(0);
+  });
+
+  test('next.json keeps the strict baseline: type-only imports, indexed access, exact optionals', () => {
+    const result = compileFixture('next-strict-violation');
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain('TS1484');
+    expect(result.output).toContain('TS2322');
+    expect(result.output).toContain('TS2375');
+  });
+
+  test('next.json is the Next.js bundler shape on top of base.json', () => {
+    const preset = readPreset('next.json');
+    expect(preset.extends).toBe('./base.json');
+    const options = preset.compilerOptions;
+    expect(options.jsx).toBe('preserve');
+    expect(options.module).toBe('esnext');
+    expect(options.moduleResolution).toBe('bundler');
+    expect(options.noEmit).toBe(true);
+    expect(options.lib).toContain('dom');
+    expect(options.plugins).toEqual([{ name: 'next' }]);
+    // Strictness is inherited, never overridden.
+    expect(options).not.toHaveProperty('strict');
+    expect(options).not.toHaveProperty('exactOptionalPropertyTypes');
+    expect(options).not.toHaveProperty('noUncheckedIndexedAccess');
+    expect(options).not.toHaveProperty('verbatimModuleSyntax');
+  });
 });

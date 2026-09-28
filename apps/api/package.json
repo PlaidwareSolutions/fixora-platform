@@ -1,0 +1,20 @@
+{
+  "name": "@fixora/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fixora transactional and query API: the modular monolith that will host the 13 logical domain modules. Railway service fixora-api.",
+  "type": "module",
+  "exports": {},
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

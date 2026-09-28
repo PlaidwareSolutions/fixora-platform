@@ -1,6 +1,6 @@
 # FIX-REPO-002 - Create eight deployable app workspaces
 
-**Status:** READY  
+**Status:** DONE
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 03 of 41  
 **Priority:** P0  
@@ -122,12 +122,12 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [ ] AC-01: All eight deployables build independently.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+- [x] AC-01: All eight deployables build independently.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-04: Applicable root CI/build checks are green.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements
 
@@ -151,8 +151,36 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass.
-- [ ] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
-- [ ] Contracts/manifests/environment examples are current.
-- [ ] Security, observability and failure behavior are explicit.
-- [ ] No hidden architecture/commercial decision was introduced.
+- [x] Acceptance criteria pass.
+- [x] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
+- [x] Contracts/manifests/environment examples are current.
+- [x] Security, observability and failure behavior are explicit.
+- [x] No hidden architecture/commercial decision was introduced.
+
+## Implementation Record
+
+**Implemented:** 2026-09-27 on branch `req/FIX-REPO-002-create-app-workspaces`, created from
+`main` commit `c4c74b7`. Review approved and closure pass completed 2026-09-28; status DONE. Not yet
+committed or merged: the co-founder report shows IMPLEMENTED / AWAITING MERGE until the implementation
+commit is reachable from `main`.
+**Evidence:** `docs/implementation/FIX-REPO-002-plan.md` (approved plan and review decisions,
+dependency graph, commands, results, failure-path evidence, deviations, follow-ups).
+
+| Criterion | Evidence                                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------- |
+| AC-01     | Eight filtered Turborepo builds each exit 0; `pnpm build` runs 17 build tasks (five `next build`, twelve `tsc`) |
+| AC-02     | Exactly the eight deployables of Constitution section 27; no service, database, queue, domain, event, API, vendor SDK or secret; clients hold no business state; a ninth deployable is rejected automatically |
+| AC-03     | 15 validator tests (one deliberate violation per new rule), 3 tsconfig preset tests, 2 ESLint preset tests, seven live CLI demonstrations exiting 1 |
+| AC-04     | build 17 tasks, typecheck 18 tasks, lint 19 packages plus root, format check clean, 66 tooling tests and 28 package tests pass, `git diff --check` clean |
+| AC-05     | pnpm catalog, lockfile, ignore file, READMEs and eight header-only `.env.example` templates; catalog YAML and deployment manifest untouched; no secret or variable name |
+| AC-06     | Completion record in the implementation record                                                             |
+
+Empty Turborepo runs (`test:architecture`, `test:integration`, `test:contract`, `test:e2e`) remain
+"0 tasks executed / not yet applicable". `db:*`, `contracts:validate` and `events:validate` are
+still undefined and owned by FIX-DATA-002, FIX-API-002 and FIX-EVT-001.
+
+**Gaps recorded at completion, none resolved here:** no Wave 0 requirement explicitly owns the
+worker and AI-worker process bootstrap; the Master Requirements Catalog lists no dependencies for
+this requirement; the progress checker's exact-SHA rule fails on `main` immediately after any merge
+(pre-existing, independent of this requirement). The Node.js API framework remains a FIX-API-001
+selection; the `apps/api` skeleton is framework-neutral.

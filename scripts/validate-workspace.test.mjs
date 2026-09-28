@@ -15,7 +15,13 @@ import {
   parseWorkspaceYaml,
   validateWorkspace,
 } from './validate-workspace.mjs';
-import { editJson, makeFixture, workspaceYaml, write } from './test-support/workspace-fixture.mjs';
+import {
+  DEPLOYABLE_PATHS,
+  editJson,
+  makeFixture,
+  workspaceYaml,
+  write,
+} from './test-support/workspace-fixture.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -45,7 +51,7 @@ describe('FIX-REPO-001 workspace validator', () => {
   test('a minimal valid fixture passes and lists its workspace packages', () => {
     const result = validateWorkspace(fixture());
     assert.deepEqual(result.findings, []);
-    assert.deepEqual(result.packages, ['packages/example']);
+    assert.deepEqual(result.packages, [...DEPLOYABLE_PATHS, 'packages/example']);
   });
 
   test('parseWorkspaceYaml reads the packages block and scalar settings, ignoring comments', () => {

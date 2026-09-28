@@ -3,7 +3,7 @@
  * merged-commit detection in a throwaway git repository, and the real repository's evidence.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   LIFECYCLE,
+  SEQUENCE_PATH,
   checkReport,
   classify,
   compute,
@@ -197,7 +198,21 @@ describe('real repository evidence', () => {
   });
 
   test('next requirement follows the execution sequence and dependency completion', () => {
-    assert.equal(metrics.next, 'FIX-REPO-002');
+    // State-independent (FIX-REPO-002): the earlier snapshot assertion of a specific ID broke as
+    // soon as a requirement legitimately became IN_PROGRESS. "Next" is the first sequence row
+    // that is NOT STARTED and whose dependencies are all merged DONE.
+    const byId = new Map(metrics.requirements.map((requirement) => [requirement.id, requirement]));
+    const lifecycleOf = (id) => byId.get(id)?.lifecycle ?? LIFECYCLE.NOT_STARTED;
+    const sequence = parseSequence(readFileSync(join(repoRoot, SEQUENCE_PATH), 'utf8'));
+    const candidates = sequence.filter(
+      (row) =>
+        lifecycleOf(row.id) === LIFECYCLE.NOT_STARTED &&
+        row.deps.every((dep) => metrics.done.includes(dep)),
+    );
+    assert.ok(candidates.length > 0, 'the Wave 0 sequence still has unstarted, unblocked rows');
+    assert.equal(metrics.next, candidates[0].id);
+    assert.ok(!metrics.done.includes(metrics.next));
+    assert.ok(!metrics.inProgress.includes(metrics.next));
   });
 
   test('a claims block that overstates progress fails the check', () => {
