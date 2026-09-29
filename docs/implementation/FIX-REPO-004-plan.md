@@ -4,7 +4,7 @@
 **Wave / Sequence:** 0 - Platform Foundation / 04 of 41
 **Branch:** `req/FIX-REPO-004-domain-package-skeletons` (created from `main` commit `b0c11a7`)
 **Plan approved:** 2026-09-28, with guardrails (section 1.3)
-**Status:** IMPLEMENTED on branch and verified 2026-09-28; awaiting human review. Not committed, pushed or merged.
+**Status:** DONE. Implemented and verified on branch 2026-09-28; reviewed, committed as `6ed550e` and merged into `main` through pull request #8 (merge commit `e41284a`) on 2026-09-28. The requirement record's status closure was applied after the merge (section 2.10).
 
 This record exists because the Repository & Workspace Specification section 11 places implementation
 plans at `docs/implementation/<requirement-id>-plan.md`. It does not override architecture
@@ -215,7 +215,12 @@ The validator reports stable codes, paths and JSON; the YAML reader names the fa
 
 ### 2.10 Git status
 
-Branch `req/FIX-REPO-004-domain-package-skeletons`. Nothing committed or pushed, per instruction.
+Implemented on branch `req/FIX-REPO-004-domain-package-skeletons`; at verification time nothing was
+committed or pushed, per instruction. After review the change set was committed as `6ed550e`
+(`FIX-REPO-004 implement domain package skeletons and manifests`) and merged into `main` through
+pull request #8, merge commit `e41284a`, on 2026-09-28. That commit carried the requirement record
+with status IN_PROGRESS: the closure to DONE was missed and applied after the merge on branch
+`docs/close-FIX-REPO-004`, together with this section and section 2.11. The change set comprised:
 Modified: `README.md`, `domains/README.md`, `pnpm-lock.yaml`, `scripts/README.md`,
 `scripts/test-support/workspace-fixture.mjs`, `scripts/validate-workspace.mjs`,
 `scripts/validate-workspace.packages.test.mjs`, `scripts/validate-workspace.test.mjs`,
@@ -227,6 +232,6 @@ Progress report: not updated on this branch (approved guardrail); reconciled aft
 
 ### 2.11 Recommended next step
 
-Human review of this change set. After approval, commit as
-`FIX-REPO-004 implement domain package skeletons and manifests`, open the pull request, and after
-merge run the post-merge reconciliation of Operating Manual section 24 before FIX-REPO-005.
+Review, commit (`6ed550e`), pull request #8 and merge (`e41284a`) are complete. Remaining: merge the
+closure of this record from branch `docs/close-FIX-REPO-004`, then run the post-merge
+reconciliation of Operating Manual section 24 before FIX-REPO-005.

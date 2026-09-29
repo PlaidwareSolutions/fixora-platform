@@ -1,6 +1,6 @@
 # FIX-REPO-004 - Implement domain package skeletons and manifests
 
-**Status:** IN_PROGRESS (implemented and verified on branch; awaiting review, commit and merge)
+**Status:** DONE
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 04 of 41  
 **Priority:** P0  
@@ -122,12 +122,12 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Each domain has consistent internal structure and explicit public contract.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+- [x] AC-01: Each domain has consistent internal structure and explicit public contract.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-04: Applicable root CI/build checks are green.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements
 
@@ -151,18 +151,21 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass.
-- [ ] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
-- [ ] Contracts/manifests/environment examples are current.
-- [ ] Security, observability and failure behavior are explicit.
-- [ ] No hidden architecture/commercial decision was introduced.
+- [x] Acceptance criteria pass.
+- [x] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
+- [x] Contracts/manifests/environment examples are current.
+- [x] Security, observability and failure behavior are explicit.
+- [x] No hidden architecture/commercial decision was introduced.
 
 ## Implementation Record
 
 **Implemented:** 2026-09-28 on branch `req/FIX-REPO-004-domain-package-skeletons`, created from
-`main` commit `b0c11a7`. Phase 1 plan approved 2026-09-28 with guardrails. Not yet committed,
-reviewed or merged. The co-founder progress report is deliberately not updated on this branch
-(approved guardrail); it is reconciled through the post-merge process of Operating Manual section 24.
+`main` commit `b0c11a7`. Phase 1 plan approved 2026-09-28 with guardrails. Reviewed, committed as
+`6ed550e` and merged into `main` on 2026-09-28 through pull request #8 (merge commit `e41284a`);
+status DONE. The status closure was missed at commit time and applied after the merge on branch
+`docs/close-FIX-REPO-004`. The co-founder progress report was deliberately not updated on the
+implementation branch (approved guardrail); it is reconciled through the post-merge process of
+Operating Manual section 24.
 **Evidence:** `docs/implementation/FIX-REPO-004-plan.md` (approved decisions and guardrails, files,
 dependency graph, commands and results, failure-path evidence, deviations, unresolved findings,
 follow-ups).
