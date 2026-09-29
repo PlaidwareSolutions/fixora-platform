@@ -1,14 +1,45 @@
 # platform/
 
-Cross-cutting platform capabilities shared by all domains and apps: auth, database, events,
-outbox, queues, audit, policy, idempotency, observability, storage, ai, payments, notifications,
-realtime, geospatial, config, feature-flags, security, errors (Repository & Workspace
-Specification section 2).
+Cross-cutting platform capabilities shared by all domains and apps (Repository & Workspace
+Specification section 2). Each capability is a workspace package one level deep, named
+`@fixora/platform-<dir>` (the convention set by the first one, FIX-PLAT-001), and is populated by
+its owning Wave 0 requirement. Nothing in this directory is created by FIX-REPO-001.
 
-Each capability is populated by its owning Wave 0 requirement (for example typed configuration
-by FIX-PLAT-001, error taxonomy by FIX-PLAT-003, outbox by FIX-EVT-002). Nothing in this
-directory is created by FIX-REPO-001.
+| Directory                                                        | Package                   | Status                          | Owner                                                  |
+| ---------------------------------------------------------------- | ------------------------- | ------------------------------- | ------------------------------------------------------ |
+| `config/`                                                        | `@fixora/platform-config` | implemented by **FIX-PLAT-001** | typed configuration                                    |
+| `errors/`                                                        |                           | not yet created                 | FIX-PLAT-003                                           |
+| `observability/`                                                 |                           | not yet created                 | FIX-PLAT-002, FIX-OBS-002                              |
+| `database/`                                                      |                           | not yet created                 | FIX-DATA-001, FIX-DATA-003                             |
+| `auth/`                                                          |                           | not yet created                 | FIX-PLAT-004, FIX-PLAT-005                             |
+| `audit/`                                                         |                           | not yet created                 | FIX-SEC-003                                            |
+| `policy/`                                                        |                           | not yet created                 | FIX-PLAT-006                                           |
+| `feature-flags/`                                                 |                           | not yet created                 | FIX-PLAT-007                                           |
+| `events/`                                                        |                           | not yet created                 | FIX-EVT-001                                            |
+| `outbox/`                                                        |                           | not yet created                 | FIX-EVT-002, FIX-EVT-003                               |
+| `idempotency/`                                                   |                           | not yet created                 | FIX-EVT-004, FIX-API-003                               |
+| `queues/`                                                        |                           | not yet created                 | FIX-DATA-005                                           |
+| `storage/`                                                       |                           | not yet created                 | FIX-DATA-004                                           |
+| `security/`                                                      |                           | not yet created                 | FIX-SEC-001, FIX-SEC-002                               |
+| `ai/`, `payments/`, `notifications/`, `realtime/`, `geospatial/` |                           | not yet created                 | FIX-PLAT-008 conventions, then the owning requirements |
 
-Platform adapters are the only place vendor SDKs may be imported (Architecture Constitution
-section 14). Platform state such as Redis, caches and queues is never authoritative business
-storage.
+## Package contract
+
+Every platform package satisfies the workspace package contract of FIX-REPO-003 (private ES
+module, exports map, `workspace:*` and `catalog:` protocols, tooling in `devDependencies`, a
+`tsconfig.json` extending a shared preset, the scripts the root task graph relies on) and these
+rules:
+
+- **Beneath the domains.** A platform package never imports a domain, public entry points included
+  (`ARCH_FOUNDATION_DOMAIN_IMPORT`, FIX-REPO-005). Domains and apps depend on platform
+  abstractions, never the other way round (Repository & Workspace Specification section 6).
+- **Browser-safe by default.** Extend `@fixora/tsconfig/library.json` unless the package genuinely
+  runs on Node.js only; a package that both server and browser code may import keeps Node.js types
+  out and takes its inputs from the caller (`@fixora/platform-config` injects `process.env`).
+- **Adapters are the only place for vendor SDKs** (Architecture Constitution section 14; adapter
+  conventions FIX-PLAT-008). Platform state such as Redis, caches and queues is never authoritative
+  business storage.
+- **Configuration through `@fixora/platform-config`.** A capability that needs environment
+  variables declares them as a section with `defineSection` in its own package, named for its
+  category (Initial Deployment Specification section 30), and the deployable composes it at
+  startup. No package reads `process.env` on its own.

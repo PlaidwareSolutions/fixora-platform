@@ -25,8 +25,11 @@ Everything below is owned by later requirements and must not be added ahead of t
 - Web App Manifest, service worker, installability, cache and update strategy, offline behaviour
   and push readiness (Client & Experience Architecture Standard sections 9 to 14; the client
   requirements and the `pwa-core` and `offline-sync` packages they create).
-- Environment variable names and typed configuration (FIX-PLAT-001) and browser-bundle
-  guardrails (FIX-SEC-001). `.env.example` is a header-only template.
+- The startup call that loads this client's configuration and its delivery to the browser. Typed
+  configuration exists (`@fixora/platform-config`, FIX-PLAT-001): `.env.example` names the server
+  runtime variables of the Next.js process and the `PUBLIC_*` values a browser may receive; both
+  arrive with the client requirement that first consumes a value. Browser-bundle guardrails are
+  FIX-SEC-001.
 - Health check path, deployment output mode, headers and edge configuration (FIX-OBS-001,
   FIX-DEP-001, FIX-DEP-004, FIX-SEC-002).
 

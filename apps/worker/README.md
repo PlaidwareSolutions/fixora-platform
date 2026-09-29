@@ -18,9 +18,12 @@ lint preset.
 - No `start` or `dev` script. A skeleton must not pretend to be a running process, so no fake
   server, queue consumer or hollow runtime loop exists here. The script arrives with the
   requirement that gives this deployable real work.
-- Environment variable names and typed configuration (FIX-PLAT-001), secret conventions
-  (FIX-SEC-001), structured logging and correlation (FIX-PLAT-002), health signals (FIX-OBS-001),
-  database, Redis and R2 access (FIX-DATA-*), Railway configuration (FIX-DEP-001).
+- The startup call that loads and validates this process's configuration. Typed configuration
+  exists (`@fixora/platform-config`, FIX-PLAT-001) and `.env.example` names the variables this
+  deployable requires; the call arrives with the process bootstrap (a recorded gap, FIX-REPO-002 record).
+  Secret conventions (FIX-SEC-001), structured logging and correlation (FIX-PLAT-002), health
+  signals (FIX-OBS-001), database, Redis and R2 access (FIX-DATA-*), Railway configuration
+  (FIX-DEP-001).
 
 ## Recorded gap
 
