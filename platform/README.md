@@ -5,23 +5,23 @@ Specification section 2). Each capability is a workspace package one level deep,
 `@fixora/platform-<dir>` (the convention set by the first one, FIX-PLAT-001), and is populated by
 its owning Wave 0 requirement. Nothing in this directory is created by FIX-REPO-001.
 
-| Directory                                                        | Package                   | Status                          | Owner                                                  |
-| ---------------------------------------------------------------- | ------------------------- | ------------------------------- | ------------------------------------------------------ |
-| `config/`                                                        | `@fixora/platform-config` | implemented by **FIX-PLAT-001** | typed configuration                                    |
-| `errors/`                                                        | `@fixora/platform-errors` | implemented by **FIX-PLAT-003** | application errors and API error envelope              |
-| `observability/`                                                 |                           | not yet created                 | FIX-PLAT-002, FIX-OBS-002                              |
-| `database/`                                                      |                           | not yet created                 | FIX-DATA-001, FIX-DATA-003                             |
-| `auth/`                                                          |                           | not yet created                 | FIX-PLAT-004, FIX-PLAT-005                             |
-| `audit/`                                                         |                           | not yet created                 | FIX-SEC-003                                            |
-| `policy/`                                                        |                           | not yet created                 | FIX-PLAT-006                                           |
-| `feature-flags/`                                                 |                           | not yet created                 | FIX-PLAT-007                                           |
-| `events/`                                                        |                           | not yet created                 | FIX-EVT-001                                            |
-| `outbox/`                                                        |                           | not yet created                 | FIX-EVT-002, FIX-EVT-003                               |
-| `idempotency/`                                                   |                           | not yet created                 | FIX-EVT-004, FIX-API-003                               |
-| `queues/`                                                        |                           | not yet created                 | FIX-DATA-005                                           |
-| `storage/`                                                       |                           | not yet created                 | FIX-DATA-004                                           |
-| `security/`                                                      |                           | not yet created                 | FIX-SEC-001, FIX-SEC-002                               |
-| `ai/`, `payments/`, `notifications/`, `realtime/`, `geospatial/` |                           | not yet created                 | FIX-PLAT-008 conventions, then the owning requirements |
+| Directory                                                        | Package                          | Status                                                                                                       | Owner                                                  |
+| ---------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `config/`                                                        | `@fixora/platform-config`        | implemented by **FIX-PLAT-001**                                                                              | typed configuration                                    |
+| `errors/`                                                        | `@fixora/platform-errors`        | implemented by **FIX-PLAT-003**                                                                              | application errors and API error envelope              |
+| `observability/`                                                 | `@fixora/platform-observability` | implemented by **FIX-PLAT-002** (logging, correlation); FIX-OBS-002 adds metrics, tracing and error tracking | structured logging and correlation context             |
+| `database/`                                                      |                                  | not yet created                                                                                              | FIX-DATA-001, FIX-DATA-003                             |
+| `auth/`                                                          |                                  | not yet created                                                                                              | FIX-PLAT-004, FIX-PLAT-005                             |
+| `audit/`                                                         |                                  | not yet created                                                                                              | FIX-SEC-003                                            |
+| `policy/`                                                        |                                  | not yet created                                                                                              | FIX-PLAT-006                                           |
+| `feature-flags/`                                                 |                                  | not yet created                                                                                              | FIX-PLAT-007                                           |
+| `events/`                                                        |                                  | not yet created                                                                                              | FIX-EVT-001                                            |
+| `outbox/`                                                        |                                  | not yet created                                                                                              | FIX-EVT-002, FIX-EVT-003                               |
+| `idempotency/`                                                   |                                  | not yet created                                                                                              | FIX-EVT-004, FIX-API-003                               |
+| `queues/`                                                        |                                  | not yet created                                                                                              | FIX-DATA-005                                           |
+| `storage/`                                                       |                                  | not yet created                                                                                              | FIX-DATA-004                                           |
+| `security/`                                                      |                                  | not yet created                                                                                              | FIX-SEC-001, FIX-SEC-002                               |
+| `ai/`, `payments/`, `notifications/`, `realtime/`, `geospatial/` |                                  | not yet created                                                                                              | FIX-PLAT-008 conventions, then the owning requirements |
 
 ## Package contract
 
@@ -48,3 +48,10 @@ rules:
   message and owner, and throws `AppError`. Only the owning requirement defines a code. The
   envelope and the translation of thrown values are FIX-PLAT-003's; the handler that applies them
   to a request is FIX-API-001's.
+- **Logging through `@fixora/platform-observability`.** A capability logs through a `Logger`
+  it is given, or a `child` of it with its bindings, never through `console`; it establishes the
+  context of a unit of work with `runWithContext` where a request or job begins and continues a
+  journey into asynchronous work with `continueCorrelation`; a thrown value enters the log only
+  through `describeError`. Logs carry identifiers and log-safe structured fields, never secrets,
+  credentials, RESTRICTED data or raw payloads; the package's redaction is defence in depth, not
+  permission. The bootstrap that owns the process creates the root logger and chooses the sink.

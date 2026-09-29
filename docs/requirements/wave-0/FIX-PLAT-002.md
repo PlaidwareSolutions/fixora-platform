@@ -1,6 +1,6 @@
 # FIX-PLAT-002 - Structured logging and correlation context
 
-**Status:** READY  
+**Status:** DONE
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 08 of 41  
 **Priority:** P0  
@@ -122,12 +122,12 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [ ] AC-01: A test flow preserves correlation context.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+- [x] AC-01: A test flow preserves correlation context.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-04: Applicable root CI/build checks are green.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements
 
@@ -151,8 +151,57 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass.
-- [ ] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
-- [ ] Contracts/manifests/environment examples are current.
-- [ ] Security, observability and failure behavior are explicit.
-- [ ] No hidden architecture/commercial decision was introduced.
+- [x] Acceptance criteria pass.
+- [x] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
+- [x] Contracts/manifests/environment examples are current.
+- [x] Security, observability and failure behavior are explicit.
+- [x] No hidden architecture/commercial decision was introduced.
+
+## Implementation Record
+
+**Implemented:** 2026-09-29 on branch `req/FIX-PLAT-002`, created from `main` commit `317d3e0`.
+Phase 1 plan approved 2026-09-29 with amendments: decisions S-1 to S-16 as amended (S-5, S-6,
+S-7, S-9, S-10, S-11 and S-14 changed at review, S-12 dropped) and the guardrails G1 to G7.
+Implemented and verified on the branch on 2026-09-29 with the status IN_PROGRESS. The Phase 4
+completion report was reviewed and approved on 2026-09-29, including the seven documented
+implementation deviations; per S-16 the status was then transitioned to DONE and the boxes above
+ticked after verifying each against the evidence, after that approval and before the ID-first
+implementation commit, so the implementation commit carries the DONE record. At the moment this
+record was prepared the implementation commit was still pending, as were the pull request and the
+merge to `main`. The co-founder progress report is not updated on this branch and counts this
+requirement only after merge, through the post-merge process of Operating Manual section 24; the
+next eligible requirement is derived mechanically from merged-`main` evidence by the progress
+tooling after that reconciliation, not asserted here.
+**Evidence:** `docs/implementation/FIX-PLAT-002-plan.md` (approved decisions as amended and
+guardrails, files, public API, log schema, correlation model, identity mapping, error integration,
+redaction boundary, safety bounds, sink failure behaviour, commands and results, failure-path
+evidence, deviations, unresolved findings, follow-ups).
+
+| Criterion | Evidence                                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------- |
+| AC-01     | `flow.test.ts`: a simulated inbound request carrying a client journey, `createRequestContext`, `runWithContext`, nested `await`, timer and `extendContext` work, `continueCorrelation` into a carrier, and a separate worker unit; every API line carries `request_id` and `correlation_id`, the worker lines carry the same `correlation_id`, `causation_id` equal to the request's `request_id` and the job identifiers, an unrelated line between them carries no identifier, and two concurrent requests keep their own identifiers on every line; `async-context.test.ts` proves propagation through `await`, `setTimeout`, `setImmediate`, `queueMicrotask` and `Promise.all` and isolation between concurrent units; a live probe of the built output against the real stdout sink reproduced the flow in NDJSON |
+| AC-02     | No service, database, queue, endpoint, event, job, vendor, transport, environment variable, policy threshold, feature flag, ownership change or ADR trigger; the package sits beneath the domains and imports none (`ARCH_FOUNDATION_DOMAIN_IMPORT` passes); no architecture-test rule, constant or allowlist changed; `@fixora/platform-config`, `@fixora/platform-errors` and `packages/observability` untouched; nothing wired; `no-console` respected |
+| AC-03     | 69 tests including the negative paths of record section 2.6: a nested `SecretValue` never reveals, credential key names, `Bearer`/`Basic` values and URL user-info are redacted, an `AppError` cause, an original unknown-error message, class name and stack are never serialised, reserved structural fields cannot be overridden by a call, a binding or a context, a throwing sink and a throwing `onSinkError` hook cannot escape, hostile proxies, throwing getters and circular values cannot crash a log call, an oversized inbound identifier is refused and reported, an invalid context or binding fails fast; plus the live probe attempting the same leaks against the built output, not committed |
+| AC-04     | `pnpm lint` (34 validator rules, 36 packages, 40 tasks), `format:check`, `typecheck` (38 tasks), `test` (220 tooling tests, 255 package tests), `test:architecture` (9 suite tests, 0 violations over 36 packages), `build` (34 tasks) exit 0; `pnpm install --frozen-lockfile` exit 0; `git diff --check` clean |
+| AC-05     | Package README, `platform/README.md`, root README, `apps/api`, `apps/worker`, `apps/ai-worker` and `platform/errors` READMEs updated; canonical package snapshot 36; lockfile gains one importer and no external dependency; no environment template change (S-12 dropped); no `contracts/` artifact; no secret or credential anywhere |
+| AC-06     | Completion record in the implementation record and the Phase 4 completion report                          |
+
+Empty Turborepo runs (`test:integration`, `test:contract` and `test:e2e` execute only the upstream
+builds) remain "0 tasks executed / not yet applicable". `db:validate`, `contracts:validate` and
+`events:validate` are still undefined and owned by FIX-DATA-002, FIX-API-002 and FIX-EVT-001.
+
+**Unresolved findings recorded, none resolved here:** the identity key names differ between
+Day-4 section 38 and Initial Deployment Specification section 45 (V1; the specification's names
+are used); `packages/observability` and `platform/observability` are two homes for observability,
+the former reserved for FIX-OBS-002 (V3); the Master Requirements Catalog lists owner `platform`
+and no dependency while this requirement states `platform/observability`, FIX-PLAT-001 and
+FIX-PLAT-003 (V4); Workspace Specification section 6 is silent on the `platform -> platform` and
+`platform -> packages` edges this package exercises at runtime (V5, extending R6 of FIX-PLAT-003);
+the execution manifest cites requirement and prompt paths in a form that does not match the
+repository layout (V6); the per-request field names differ between API & Contract Specification
+section 29 and Initial Deployment Specification section 46 (V7, FIX-API-001); whether an inbound
+identifier is trusted, normalised or replaced is unspecified and is FIX-API-001's (V8); how much
+of an error's cause a server log may carry is unspecified, and by decision this logger emits none
+of it (V9); the worker and AI-worker bootstrap remains unowned (V10); the progress checker is
+stale on `main` by design between a merge and the next reconciliation (V11); R1, R2 and R9 of
+FIX-PLAT-003 stay open; `@fixora/validation` remains unowned.

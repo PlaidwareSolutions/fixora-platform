@@ -49,6 +49,7 @@ const CANONICAL_PACKAGES = [
   'packages/validation',
   'platform/config',
   'platform/errors',
+  'platform/observability',
   'tests/architecture',
 ];
 

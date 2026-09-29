@@ -209,6 +209,7 @@ A finding prints as `CODE [errorCode]: message (owner FIX-XXX-nnn)`.
   enforce the package contract. It imports no domain (`ARCH_FOUNDATION_DOMAIN_IMPORT`) and depends
   on `@fixora/shared-types` only.
 - No I/O, no console output, no process exit, no singleton; every result is frozen.
-- HTTP wiring: FIX-API-001. Structured logging of the returned error: FIX-PLAT-002. OpenAPI
-  transcription of the envelope: FIX-API-002. Job failure persistence: FIX-EVT-003. Error tracking
-  vendor abstraction: FIX-OBS-002.
+- HTTP wiring: FIX-API-001. Structured logging of the returned error: FIX-PLAT-002, whose
+  `describeError` logs the public facts of the `AppError` and, by decision, never its `cause` or
+  stack. OpenAPI transcription of the envelope: FIX-API-002. Job failure persistence:
+  FIX-EVT-003. Error tracking vendor abstraction: FIX-OBS-002.

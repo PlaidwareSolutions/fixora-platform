@@ -22,9 +22,14 @@ lint preset.
 - The startup call that loads and validates this process's configuration. Typed configuration
   exists (`@fixora/platform-config`, FIX-PLAT-001) and `.env.example` names the variables this
   deployable requires; the call arrives with the process bootstrap (a recorded gap, FIX-REPO-002 record).
-  Secret conventions (FIX-SEC-001), structured logging and correlation (FIX-PLAT-002), health
-  signals (FIX-OBS-001), database, Redis and R2 access (FIX-DATA-*), Railway configuration
-  (FIX-DEP-001).
+  Secret conventions (FIX-SEC-001), health signals (FIX-OBS-001), database, Redis and R2 access
+  (FIX-DATA-*), Railway configuration (FIX-DEP-001).
+- The root logger and the job context. Structured logging and correlation exist
+  (`@fixora/platform-observability`, FIX-PLAT-002): the bootstrap that owns this process creates
+  the logger from the loaded runtime configuration and a sink, and the consumer loop runs each
+  job inside `runWithContext` with the `correlation_id` and `causation_id` the carrier stored
+  plus the job identifiers; that loop and the carrier are the unowned bootstrap gap, FIX-EVT-003
+  and FIX-DATA-005.
 
 ## Recorded gap
 
