@@ -39,16 +39,16 @@ yarn, inside this repository.
 
 ## Layout
 
-| Directory    | Purpose                                                                              | Populated by                                                      |
-| ------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `apps/`      | the eight deployables: five web clients, API, worker, AI worker                      | FIX-REPO-002 (skeletons), then the owning requirements            |
-| `domains/`   | the thirteen logical domains of the modular monolith                                 | FIX-REPO-004 (skeletons, manifests), then the domain requirements |
-| `platform/`  | cross-cutting platform capabilities (config, errors, auth, events, outbox, ...)      | the FIX-PLAT, FIX-DATA, FIX-EVT and FIX-SEC requirements          |
-| `contracts/` | OpenAPI, canonical event schemas, shared schemas, generated code                     | FIX-API-002, FIX-EVT-001                                          |
-| `packages/`  | shared `@fixora/*` libraries: tooling presets, test utils, shared types, skeletons   | FIX-REPO-003, then owning requirements                            |
-| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites         | FIX-REPO-005 (architecture suite), then the owning requirements   |
-| `scripts/`   | zero-dependency repository tooling, including the co-founder progress site generator | FIX-REPO-001, governance tooling                                  |
-| `docs/`      | governance, architecture, requirements, prompts, ADRs, runbooks, implementation      | governance process                                                |
+| Directory    | Purpose                                                                              | Populated by                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `apps/`      | the eight deployables: five web clients, API, worker, AI worker                      | FIX-REPO-002 (skeletons), then the owning requirements                                            |
+| `domains/`   | the thirteen logical domains of the modular monolith                                 | FIX-REPO-004 (skeletons, manifests), then the domain requirements                                 |
+| `platform/`  | cross-cutting platform capabilities (config, errors, auth, events, outbox, ...)      | FIX-PLAT-001 (typed configuration), then the FIX-PLAT, FIX-DATA, FIX-EVT and FIX-SEC requirements |
+| `contracts/` | OpenAPI, canonical event schemas, shared schemas, generated code                     | FIX-API-002, FIX-EVT-001                                                                          |
+| `packages/`  | shared `@fixora/*` libraries: tooling presets, test utils, shared types, skeletons   | FIX-REPO-003, then owning requirements                                                            |
+| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites         | FIX-REPO-005 (architecture suite), then the owning requirements                                   |
+| `scripts/`   | zero-dependency repository tooling, including the co-founder progress site generator | FIX-REPO-001, governance tooling                                                                  |
+| `docs/`      | governance, architecture, requirements, prompts, ADRs, runbooks, implementation      | governance process                                                                                |
 
 Each directory carries a README with its rules. The full layout and dependency rules are in
 [docs/06-build/repository-workspace-specification.md](docs/06-build/repository-workspace-specification.md).

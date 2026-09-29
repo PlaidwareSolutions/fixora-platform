@@ -31,8 +31,10 @@ Every deployable satisfies the workspace package contract of FIX-REPO-003 plus t
 - **Preset by kind.** Web clients extend `@fixora/tsconfig/next.json` and lint with
   `@fixora/eslint-config/next`; backend processes extend `@fixora/tsconfig/node.json` and lint
   with the `node` preset (`REPO_APP_TSCONFIG_PRESET`).
-- **Environment template.** A header-only `.env.example` is committed; variable names are owned by
-  FIX-PLAT-001 and secret conventions by FIX-SEC-001 (`REPO_APP_ENV_TEMPLATE_MISSING`).
+- **Environment template.** A `.env.example` with names and comments only is committed
+  (`REPO_APP_ENV_TEMPLATE_MISSING`). Variable names and their validation are owned by typed
+  configuration (`@fixora/platform-config`, FIX-PLAT-001); secret conventions by FIX-SEC-001. The
+  startup call that loads them belongs to each process bootstrap.
 - **Declared dependencies only.** A deployable declares what its code imports today, nothing
   ahead of the requirement that will use it.
 
