@@ -6,24 +6,24 @@
 |---|---|
 | Last updated | 2026-09-28 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `e94903f686dd6dc9573a2e4395ebeb7207bf03ee` |
-| Prepared on | branch `docs/reconcile-after-FIX-REPO-002`, created from that same `main` commit. This copy is the post-merge reconciliation required by Operating Manual section 24 after pull request #5: it describes `main` at that commit and counts only merged work |
+| As of `main` commit | `aeb861122b47bbf23ad781ece7bbb16f8e50e857` |
+| Prepared on | branch `docs/reconcile-after-FIX-REPO-004`, created from that same `main` commit. This copy is the post-merge reconciliation required by Operating Manual section 24 after pull requests #8 and #9: it describes `main` at that commit and counts only merged work |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0 execution sequence. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
 This report is a **derived management view**. It never decides architecture, requirements, sequencing, domain ownership, commercial policy, legal matters or security policy. Where it disagrees with an authoritative document, the authoritative document wins and this report is corrected.
 
 <!-- progress-metrics
-main_sha: e94903f686dd6dc9573a2e4395ebeb7207bf03ee
+main_sha: aeb861122b47bbf23ad781ece7bbb16f8e50e857
 catalog_total: 208
 wave_totals: 0=41,1=23,2=6,3=22,4=11,5=21,6=8,7=14,8=32,9=15,10=6,11=9
-wave_0_done: 3
-total_done: 3
-done: FIX-REPO-001,FIX-REPO-002,FIX-REPO-003
+wave_0_done: 4
+total_done: 4
+done: FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004
 in_progress: none
 awaiting_merge: none
 blocked: none
-next: FIX-REPO-004
-last_completed: FIX-REPO-002
+next: FIX-REPO-005
+last_completed: FIX-REPO-004
 -->
 
 ---
@@ -35,7 +35,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | Area / Wave | Status | Progress | Current Focus | Next Milestone |
 |---|---|---|---|---|
 | Architecture & Planning | DONE, baseline | governance and specifications on `main` | none; governance continues through implementation and Architecture Decision Records | first ADR when a material decision arises |
-| Wave 0: Platform Foundation | IN PROGRESS | 3 / 41 DONE | monorepo, shared tooling and the eight application workspaces merged; nothing in implementation | FIX-REPO-004, the thirteen domain skeletons |
+| Wave 0: Platform Foundation | IN PROGRESS | 4 / 41 DONE | monorepo, shared tooling, the eight application workspaces and the thirteen domain skeletons merged; nothing in implementation | FIX-REPO-005, the architecture dependency tests |
 | Wave 1: Identity, Property, Policy | NOT STARTED | 0 / 23 | none | detailed requirements after Wave 0 exit gate |
 | Wave 2: Diagnosis | NOT STARTED | 0 / 6 | none | after Wave 1 |
 | Wave 3: Supply and Technician Onboarding | NOT STARTED | 0 / 22 | none | after Wave 2 |
@@ -55,9 +55,9 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | Item | Value |
 |---|---|
 | Current wave | Wave 0, Platform Foundation |
-| Last completed requirement | FIX-REPO-002, the eight deployable application workspaces, merged 2026-09-28 through pull request #5 |
-| Current requirement | None actively in implementation. FIX-REPO-002 is merged; FIX-REPO-004 begins after this reconciliation is merged, per the post-merge freshness rule |
-| Next requirement | FIX-REPO-004, domain package skeletons and manifests; its dependencies FIX-REPO-001 and FIX-REPO-003 are DONE |
+| Last completed requirement | FIX-REPO-004, domain package skeletons and manifests, merged 2026-09-28 through pull request #8; its requirement status was closed to DONE on `main` through pull request #9 the same day |
+| Current requirement | None actively in implementation. FIX-REPO-004 is merged and closed; FIX-REPO-005 begins after this reconciliation is merged, per the post-merge freshness rule |
+| Next requirement | FIX-REPO-005, architecture dependency tests; its dependency FIX-REPO-004 is DONE |
 | Architecture strategy | Modular monolith: one backend deployment containing thirteen permanent business domains, designed so any domain can later become its own service if evidence justifies it |
 | Client strategy | Five web applications; the homeowner and technician apps are installable web apps (PWA-first), so customers and technicians reach Fixora from a link, QR code or search result without an app store |
 | Deployment strategy | Railway hosting with three separate environments (development, staging, production), each running ten services; Cloudflare provides the public edge, security and private file storage |
@@ -72,8 +72,9 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | FIX-REPO-001 | The single code repository and pinned toolchain everything else builds on | 0 | DONE | merged via pull request #1 on 2026-09-27; implementation record on `main` |
 | FIX-REPO-003 | Shared engineering standards: strict TypeScript, lint rules, test utilities, eleven shared packages | 0 | DONE | merged via pull request #2 on 2026-09-27; implementation record on `main` |
 | FIX-REPO-002 | The eight deployable applications as buildable skeletons: five web apps, API, worker, AI worker | 0 | DONE | merged via pull request #5 on 2026-09-28; implementation record on `main` |
-| FIX-REPO-004 | Skeletons and manifests for the thirteen business domains | 0 | NOT STARTED | sequence position 04; next in sequence, dependencies complete |
-| FIX-REPO-005 | Automated tests that enforce the domain boundaries | 0 | NOT STARTED | sequence position 05 |
+| FIX-REPO-004 | Skeletons and manifests for the thirteen business domains | 0 | DONE | merged via pull request #8 on 2026-09-28; requirement status closed to DONE on `main` via pull request #9 the same day; implementation record on `main` |
+| FIX-REPO-005 | Automated tests that enforce the domain boundaries | 0 | NOT STARTED | sequence position 05; next in sequence, dependency complete |
+| FIX-PLAT-001 | Typed configuration: the system refuses to start with missing or malformed settings | 0 | NOT STARTED | sequence position 06 |
 
 ---
 
@@ -81,7 +82,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 
 Fixora is being built as a home-maintenance decision and fulfilment platform: a homeowner records a short guided video, receives a preliminary scope and estimate range, and is routed to a vetted local professional who confirms the work. The engineering plan is organised as 208 numbered requirements across twelve waves, from platform foundation (Wave 0) to a controlled paid pilot (Wave 11). Implementation formally started on 2026-09-27 after the architecture and governance documents were approved.
 
-As of this report, 3 of the 41 Wave 0 requirements are complete and merged: the code repository with its pinned toolchain, the shared engineering standards and packages, and the eight deployable applications as buildable skeletons. No requirement is in implementation; the next in sequence is FIX-REPO-004, the thirteen domain skeletons. Nothing is deployed yet and no customer-facing capability exists. There are no blockers. Seventeen founder decisions listed in the business plan's Founder Decision Register remain open; none is required for the current foundation work, but several need attention before Wave 1 and Wave 2 design begins.
+As of this report, 4 of the 41 Wave 0 requirements are complete and merged: the code repository with its pinned toolchain, the shared engineering standards and packages, the eight deployable applications as buildable skeletons, and the thirteen business-domain skeletons with their manifests. No requirement is in implementation; the next in sequence is FIX-REPO-005, the automated tests that enforce the domain boundaries. Nothing is deployed yet and no customer-facing capability exists. There are no blockers. Seventeen founder decisions listed in the business plan's Founder Decision Register remain open; none is required for the current foundation work, but several need attention before Wave 1 and Wave 2 design begins.
 
 The strategy is deliberate: build the permanent structure of the business first, with boundaries, contracts and automated checks that prevent later rework, while keeping the running system as simple as a disciplined startup needs. Every requirement passes through a planned, reviewed and verified process, and completion is only reported here once the work is merged into the main line of the repository.
 
@@ -135,7 +136,7 @@ Five customer- and staff-facing applications and three backend services, all in 
 
 ## 8. Platform Architecture
 
-**Modular monolith with thirteen domains.** The backend runs as one deployed API, which is simpler and cheaper to operate and debug at this stage. Inside it, thirteen business domains are permanent ownership boundaries: each owns its data and rules, and no domain may reach into another's database or internals. Automated tests will enforce these boundaries (FIX-REPO-005). Because the boundaries exist from the start, any domain can later be extracted into its own service when evidence such as independent scaling or team ownership justifies it, without redesigning the business logic.
+**Modular monolith with thirteen domains.** The backend runs as one deployed API, which is simpler and cheaper to operate and debug at this stage. Inside it, thirteen business domains are permanent ownership boundaries: each owns its data and rules, and no domain may reach into another's database or internals. The thirteen domains exist in the repository as buildable skeleton packages with manifests (FIX-REPO-004); automated tests will enforce these boundaries (FIX-REPO-005). Because the boundaries exist from the start, any domain can later be extracted into its own service when evidence such as independent scaling or team ownership justifies it, without redesigning the business logic.
 
 | Domain | Owns |
 |---|---|
@@ -163,7 +164,7 @@ Five customer- and staff-facing applications and three backend services, all in 
 
 | Wave | Scope | Requirements | Status | What the business gets |
 |---|---|---|---|---|
-| 0 | Platform Foundation | 41 | IN PROGRESS, 3 / 41 DONE | The engineering base: repository, standards, eight applications, thirteen domain skeletons, configuration, errors, logging, database, security, authentication and authorisation, audit, policy, feature flags, events and outbox, API foundations, health checks, observability, continuous integration, development and staging environments, backup drills |
+| 0 | Platform Foundation | 41 | IN PROGRESS, 4 / 41 DONE | The engineering base: repository, standards, eight applications, thirteen domain skeletons, configuration, errors, logging, database, security, authentication and authorisation, audit, policy, feature flags, events and outbox, API foundations, health checks, observability, continuous integration, development and staging environments, backup drills |
 | 1 | Identity + Property + Policy | 23 | NOT STARTED, 0 / 23 | Accounts, households, consent, the first version of the Property Digital Twin, geography and market model, and the policy engine that keeps founder thresholds configurable |
 | 2 | Diagnosis | 6 | NOT STARTED, 0 / 6 | Guided video intake, AI-assisted preliminary scope and safety classification with human review |
 | 3 | Supply / Technician Onboarding | 22 | NOT STARTED, 0 / 22 | Contractor and technician onboarding, credentials, insurance, skills, availability and eligibility |
@@ -187,7 +188,7 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 | 01 | FIX-REPO-001 | Initialize pnpm/Turborepo monorepo | DONE |
 | 02 | FIX-REPO-003 | Create shared packages and TypeScript configuration | DONE |
 | 03 | FIX-REPO-002 | Create eight deployable app workspaces | DONE |
-| 04 | FIX-REPO-004 | Implement domain package skeletons and manifests | NOT STARTED |
+| 04 | FIX-REPO-004 | Implement domain package skeletons and manifests | DONE |
 | 05 | FIX-REPO-005 | Implement architecture dependency tests | NOT STARTED |
 | 06 | FIX-PLAT-001 | Typed configuration and environment validation | NOT STARTED |
 | 07 | FIX-PLAT-003 | Stable error taxonomy and error middleware | NOT STARTED |
@@ -236,16 +237,17 @@ Wave 0 ends with a synthetic proof that a request travels through authentication
 
 **FIX-REPO-002, the eight deployable application workspaces (merged 2026-09-28, pull request #5).** Created the five web applications (homeowner, technician, contractor, operations, management) and the three backend services (API, worker, AI worker) as buildable skeletons in the approved folder structure, each consuming the shared standards from FIX-REPO-003. Added the shared TypeScript and lint presets the web clients need, and extended the structural validator so the repository accepts exactly the eight approved deployables: no workspace may depend on an application, a ninth application is rejected automatically, and every application carries its environment template. All eight build independently, and each new check was proven with a deliberate violation. No server, database, queue, business domain or vendor integration was introduced; those belong to later requirements. Business significance: every customer, staff and backend surface now has a real build target for the requirements that follow, and the shape of the product's deployable footprint is enforced by automation rather than by convention.
 
+**FIX-REPO-004, domain package skeletons and manifests (merged 2026-09-28, pull request #8; status closed on `main` through pull request #9).** Created the thirteen business domains of the Architecture Constitution as buildable skeleton packages, one per domain, each with the same internal layer layout, a closed public boundary that exposes only two contract entry points, and a machine-readable manifest transcribed from that domain's architecture specification: what it owns, the events it publishes and consumes, its commands, queries and background jobs, and its dependency and observability statements. Manifests are transcriptions of the approved specifications, never a source of business truth; nothing was inferred or invented. Extended the structural validator with eleven domain rules so the repository accepts exactly the thirteen approved domains, rejects any dependency between domain packages, and checks every manifest against the approved domain table and the canonical event registry; a small dependency-free reader parses the manifests. Every new rule was proven with a deliberate violation, and a deep import into a domain's internals fails compilation and lint. No entity, database schema, endpoint, event emission, job, vendor integration or business threshold was introduced; the domains remain logical modules of the future API process, and the architecture tests that enforce the boundaries at depth belong to FIX-REPO-005. Business significance: the permanent ownership boundaries of the business now exist in code and are enforced by automation before any business logic is written, so later work cannot blur who owns what. Findings recorded by the requirement and not resolved by it are listed in Appendix C: the domain specifications describe mutual dependencies between three pairs of domains, which the Constitution forbids; how domain modules will call one another's public interfaces is undecided; one event consumed by the fulfilment specification is published by no domain and is absent from the event registry; and the catalog's owner and dependency metadata for this requirement disagree with its requirement file.
+
 ## 12. Current Development
 
-No requirement is actively in implementation. FIX-REPO-002, the eight deployable application workspaces, was merged into `main` on 2026-09-28 through pull request #5 and is DONE; it is the last completed requirement, and its implementation commit is reachable from `main`. The next requirement, FIX-REPO-004, the thirteen domain package skeletons and manifests, begins after this reconciliation is merged, as the post-merge freshness rule of Operating Manual section 24 requires. Its dependencies, FIX-REPO-001 and FIX-REPO-003, are DONE.
+No requirement is actively in implementation. FIX-REPO-004, the thirteen domain package skeletons and manifests, was merged into `main` on 2026-09-28 through pull request #8 and is DONE: its implementation commit `6ed550e` is reachable from `main`, and its requirement status reads DONE on `main`. That status was closed through a separate documentation pull request, #9, the same day, because the implementation commit had carried the status IN_PROGRESS; until that closure merged, the requirement did not count as DONE here. It is the last completed requirement. The next requirement, FIX-REPO-005, the architecture dependency tests, begins after this reconciliation is merged, as the post-merge freshness rule of Operating Manual section 24 requires. Its dependency, FIX-REPO-004, is DONE.
 
 ## 13. Upcoming Work
 
 | Order | Requirement | What it delivers | Why it matters |
 |---|---|---|---|
-| Next | FIX-REPO-004 | Thirteen domain skeletons with manifests | Puts the permanent business boundaries into code |
-| Then | FIX-REPO-005 | Architecture dependency tests | Automatically rejects any change that crosses a domain boundary |
+| Next | FIX-REPO-005 | Architecture dependency tests | Automatically rejects any change that crosses a domain boundary; also where the open question of how domain modules call one another is expected to be settled or referred to an Architecture Decision Record |
 | Then | FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-002 | Configuration, error model, logging and correlation | Fail-fast configuration, stable machine-readable errors, and the ability to trace any customer problem end to end |
 | Then | FIX-DATA-001 to FIX-DATA-003 | Database provisioning, migrations, transactions | The system of record and safe schema evolution |
 
@@ -268,6 +270,7 @@ The full order is the Wave 0 execution sequence in section 10.
 | Founder thresholds held as configurable policy | No take rate, refund rule, insurance minimum or AI threshold is hard-coded before founders decide | Constitution sections 13 and 33 |
 | Compiled shared packages, TypeScript 6, pinned toolchain | Engineering conventions approved with FIX-REPO-003; upgrades happen as controlled updates | FIX-REPO-003 implementation record |
 | Applications are deployables, never dependencies | The eight applications expose nothing importable and no workspace may depend on one; Next.js is the client baseline set by the workspace specification; the backend skeletons stay framework-neutral until FIX-API-001 | FIX-REPO-002 implementation record |
+| Domain manifests are transcriptions, never business truth | Each domain's manifest restates its approved specification field by field; nothing is inferred or invented, no domain package depends on another, and discrepancies found in the specifications are recorded rather than repaired inside a requirement | FIX-REPO-004 implementation record |
 
 ## 15. Founder Decisions Required
 
@@ -306,7 +309,8 @@ The "earliest wave affected" column is an engineering reading of where each deci
 - **Open vendor selections.** Identity, observability, payments and AI providers are unchosen. Handling: adapter architecture keeps them replaceable; each is selected when its requirement arrives.
 - **External accounts needed mid-Wave 0.** Railway and Cloudflare accounts and access are required from sequence position 36 (FIX-DEP-001) onward. Handling: none needed yet; flag before position 35.
 - **Single sequential implementation stream.** Requirements proceed one at a time with founder review between them; throughput depends on review cadence. Handling: controlled parallelism is permitted once shared contracts are stable, per the execution sequence.
-- **Documentation gaps recorded, not yet repaired.** The catalog's status column is not maintained and lists no dependencies for FIX-REPO-002; `@fixora/validation` has no owning requirement; no requirement owns the worker and AI-worker process bootstrap; the Wave 0 start guide references old file names; some architecture documents still show the pre-amendment three-client topology; the progress checker's exact-SHA rule fails on `main` immediately after any merge. Handling: documented in the appendix; none affects current work.
+- **Domain specifications name mutual dependencies.** Three pairs of domain specifications describe each other as synchronous dependencies (Service Execution with Marketplace Fulfillment, Service Execution with Commerce, Customer & Identity with Trust & Risk), which the Architecture Constitution forbids, and one event the fulfilment specification consumes is published by no domain and is absent from the event registry. Handling: recorded by FIX-REPO-004 without resolving; no domain package depends on another; how domain modules call one another is decided by FIX-REPO-005 or an Architecture Decision Record, and the event gap belongs to specification and registry governance. No effect on current work.
+- **Documentation gaps recorded, not yet repaired.** The catalog's status column is not maintained, lists no dependencies for FIX-REPO-002 or FIX-REPO-004, and names a different owner for FIX-REPO-004 than its requirement file; `@fixora/validation` has no owning requirement; no requirement owns the worker and AI-worker process bootstrap; the Wave 0 start guide references old file names; some architecture documents still show the pre-amendment three-client topology; the progress checker's exact-SHA rule fails on `main` immediately after any merge. Handling: documented in the appendix; none affects current work.
 - **Toolchain transitions.** Node.js 26 becomes long-term-support on 2026-10-28 and TypeScript 7 awaits ecosystem support. Handling: controlled dependency updates; no architectural effect.
 
 ## 17. Development Metrics
@@ -316,21 +320,21 @@ All figures are reproduced by `node scripts/progress-metrics.mjs` against `main`
 | Metric | Value | Source |
 |---|---|---|
 | Catalog requirements, total | 208 | Master Requirements Catalog |
-| Requirements DONE (merged) | 3 | requirement status on `main` plus reachable implementation commit |
+| Requirements DONE (merged) | 4 | requirement status on `main` plus reachable implementation commit |
 | Requirements IN PROGRESS | 0 | nothing in implementation or awaiting merge |
-| Requirements NOT STARTED | 205 | remainder |
+| Requirements NOT STARTED | 204 | remainder |
 | Requirements BLOCKED | 0 | no blocked status recorded |
-| Wave 0 progress | 3 / 41 DONE, 0 IN PROGRESS, 38 NOT STARTED | Wave 0 requirement files on `main` |
-| Wave 0 sequence position | 3 of 41 steps complete (positions 01 to 03); step 04 is next | Wave 0 execution sequence |
+| Wave 0 progress | 4 / 41 DONE, 0 IN PROGRESS, 37 NOT STARTED | Wave 0 requirement files on `main` |
+| Wave 0 sequence position | 4 of 41 steps complete (positions 01 to 04); step 05 is next | Wave 0 execution sequence |
 | Detailed requirement files written | 41 of 208, all Wave 0 | docs/requirements |
 | Architecture Decision Records | 0 | docs/adr |
 | Railway environments provisioned | 0 of 3 | FIX-DEP-001, FIX-DEP-002 not started; FIX-DEP-003 in Wave 11 |
 | Deployable applications buildable | 8 of 8 | FIX-REPO-002 implementation record: each of the eight builds independently |
-| Domain modules scaffolded | 0 of 13 | FIX-REPO-004 not started |
+| Domain modules scaffolded | 13 of 13 | FIX-REPO-004 implementation record: thirteen buildable skeleton packages with manifests; architecture tests follow in FIX-REPO-005 |
 | Shared packages created (engineering detail) | 11 of 11 | FIX-REPO-003 implementation record |
-| Automated repository checks (engineering detail) | 94 tests (66 tooling, 28 package), 23 structural validator rules | FIX-REPO-002 implementation record |
+| Automated repository checks (engineering detail) | 248 tests (220 tooling, 28 package), 34 structural validator rules | FIX-REPO-004 implementation record |
 
-The catalog's own status column reads PLANNED for every entry, including the three merged requirements, so it is not used for progress. Progress derives from the requirement files' status fields on `main` combined with git history.
+The catalog's own status column reads PLANNED for every entry, including the four merged requirements, so it is not used for progress. Progress derives from the requirement files' status fields on `main` combined with git history.
 
 ## 18. Progress Change Log
 
@@ -343,6 +347,8 @@ Meaningful milestones, roadmap changes, blockers and founder decisions only. Dat
 | 2026-09-27 | FIX-REPO-003 merged (pull request #2): shared TypeScript and lint standards, test utilities, eleven shared packages. Governance gap recorded: `@fixora/validation` has no owning requirement |
 | 2026-09-27 | Co-founder development plan and progress report merged (pull request #3): this report, its maintenance rule (Operating Manual section 24) and the `progress-metrics` checker are now on `main`. Governance milestone only; no numbered requirement was implemented and no requirement status changed |
 | 2026-09-28 | FIX-REPO-002 merged (pull request #5): the eight deployable application workspaces as buildable skeletons, the client TypeScript and lint presets, and validator rules that hold the deployable footprint at exactly eight. Wave 0 stands at 3 / 41. This report reconciled to the resulting `main` evidence, commit `e94903f`, per Operating Manual section 24; gaps recorded by FIX-REPO-002 remain open in Appendix C |
+| 2026-09-28 | Co-founder progress website generator merged (pull request #7): `scripts/progress-site` renders this report into a private, read-only website behind Cloudflare Access, and Operating Manual section 24 gains a "Published view" subsection. Governance tooling only; no numbered requirement was implemented and no requirement status changed |
+| 2026-09-28 | FIX-REPO-004 merged (pull request #8): the thirteen domain package skeletons with manifests transcribed from the domain specifications, eleven validator rules that hold the domain set, boundaries and manifests, and a dependency-free manifest reader. The implementation commit carried the requirement status IN_PROGRESS; the status was closed to DONE on `main` through pull request #9 the same day, and FIX-REPO-004 counts as DONE from that merge. Wave 0 stands at 4 / 41. This report reconciled to the resulting `main` evidence, commit `aeb8611`, per Operating Manual section 24; findings recorded by FIX-REPO-004 remain open in Appendix C |
 
 ---
 
@@ -368,15 +374,20 @@ Meaningful milestones, roadmap changes, blockers and founder decisions only. Dat
 - A feature branch may update this report to describe its own requirement as IN PROGRESS or IMPLEMENTED / AWAITING MERGE. It may never mark itself DONE.
 - Immediately after a requirement's pull request is merged and before the next requirement begins, the report on `main` is reconciled: the merged requirement becomes DONE, Last Completed and Next are updated, counts and the change log are updated, and the "as of" commit is recorded. The check `node scripts/progress-metrics.mjs --check` fails when the report disagrees with the evidence.
 - This report never changes an authoritative document to make itself agree. Discrepancies are surfaced in section 16 and the appendix below.
+- A private, read-only website is rendered from this report by `scripts/progress-site` (Operating Manual section 24, "Published view"). It is derived presentation only: the Markdown on `main` remains the single source of truth, and publishing changes no status or count.
 
 ## Appendix C. Known Documentation Gaps (recorded, not repaired here)
 
 | Gap | Effect | Owner of the fix |
 |---|---|---|
-| Master Requirements Catalog status column reads PLANNED for all 208 entries, including three merged requirements | Catalog cannot be used for progress; this report derives status from requirement files and git | Requirements governance; decide whether the column is maintained |
+| Master Requirements Catalog status column reads PLANNED for all 208 entries, including four merged requirements | Catalog cannot be used for progress; this report derives status from requirement files and git | Requirements governance; decide whether the column is maintained |
 | `@fixora/validation` has no owning requirement in the catalog or Wave 0 sequence | Skeleton exists; substantive implementation deferred | Requirements process |
 | `docs/execution/wave-0/START_HERE.md` references file names that do not exist under those names | Minor onboarding confusion | Documentation maintenance |
 | Some architecture documents still describe three web clients; the 2026-09-27 amendment sets five deployables | Readers must apply the amendment | Architecture documentation |
-| Master Requirements Catalog lists no dependencies for FIX-REPO-002 while its requirement file and the Wave 0 sequence name FIX-REPO-001 and FIX-REPO-003 | Catalog metadata only; sequencing follows the requirement file | Requirements governance |
+| Master Requirements Catalog lists no dependencies for FIX-REPO-002 or FIX-REPO-004 while their requirement files and the Wave 0 sequence name FIX-REPO-001 and FIX-REPO-003 | Catalog metadata only; sequencing follows the requirement file | Requirements governance |
+| Master Requirements Catalog lists owner `platform` for FIX-REPO-004 while the requirement file states `repository` | Catalog metadata only; no effect on sequencing or on code ownership | Requirements governance |
+| Three pairs of domain specifications name each other as synchronous dependencies (Service Execution and Marketplace Fulfillment, Service Execution and Commerce, Customer & Identity and Trust & Risk), while Constitution section 30 and Initial Deployment Specification section 7 prohibit circular domain dependencies | No package-level dependency between domains exists; how public-interface calls between domain modules are wired is undecided. Ports resolved by a composition root in the API is a candidate, not an approved decision. Recorded by FIX-REPO-004, not resolved | FIX-REPO-005 or an Architecture Decision Record |
+| The Marketplace Fulfillment specification consumes the event `SERVICE_REQUEST_CANCELLED`, which no specification publishes and the canonical event registry does not contain | Not transcribed into the fulfilment manifest; no publisher invented; no registry change. Recorded by FIX-REPO-004, not resolved | Specification and event-registry governance |
+| The workspace validator reads the canonical event registry from `docs/05-platform/canonical-event-registry.yaml` until FIX-EVT-001 creates the contracts registry | Transitional input location, repointed when the contracts registry exists | FIX-EVT-001 |
 | No Wave 0 requirement explicitly owns the worker and AI-worker process bootstrap (start script, queue consumer loop, shutdown); FIX-EVT-003, FIX-DATA-005 and FIX-OBS-001 each add a piece | The two worker skeletons have no start script until an owner is assigned | Requirements process |
-| `node scripts/progress-metrics.mjs --check` compares the report's `main` SHA with the current tip of `main`, so the copy on `main` is stale immediately after any merge, including a reconciliation merge itself (pull request #4 left `main` at `c4c74b7` while the merged report cited `758c5e8`; pull request #5 left it at `e94903f` while the merged report cited `c4c74b7`) | The check fails on `main` between a merge and the next reconciliation. A reconciliation cites the `main` commit whose evidence it reconciled, and no pull request is raised solely to replace that SHA with the reconciliation merge's own SHA, which would loop forever. Recorded by FIX-REPO-002, not repaired | Reporting governance, Operating Manual section 24 |
+| `node scripts/progress-metrics.mjs --check` compares the report's `main` SHA with the current tip of `main`, so the copy on `main` is stale immediately after any merge, including a reconciliation merge itself (pull request #4 left `main` at `c4c74b7` while the merged report cited `758c5e8`; pull request #5 left it at `e94903f` while the merged report cited `c4c74b7`; pull requests #6 to #9 left it at `aeb8611` while the merged report cited `e94903f`) | The check fails on `main` between a merge and the next reconciliation. A reconciliation cites the `main` commit whose evidence it reconciled, and no pull request is raised solely to replace that SHA with the reconciliation merge's own SHA, which would loop forever. Recorded by FIX-REPO-002, not repaired | Reporting governance, Operating Manual section 24 |
