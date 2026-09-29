@@ -13,8 +13,10 @@ lint preset.
 
 ## What is deliberately not here
 
-- The HTTP server, `/api/v1` routing, request context and middleware composition (FIX-API-001),
-  the OpenAPI pipeline (FIX-API-002) and the error envelope (FIX-PLAT-003).
+- The HTTP server, `/api/v1` routing, request context and middleware composition (FIX-API-001)
+  and the OpenAPI pipeline (FIX-API-002). The error taxonomy and envelope exist
+  (`@fixora/platform-errors`, FIX-PLAT-003); the handler that applies `toErrorResponse` to a
+  request arrives with FIX-API-001.
 - The 13 domain modules (FIX-REPO-004 and the domain requirements). They are logical modules
   inside this one deployable and must never become 13 services (Architecture Constitution
   section 4).

@@ -8,7 +8,7 @@ its owning Wave 0 requirement. Nothing in this directory is created by FIX-REPO-
 | Directory                                                        | Package                   | Status                          | Owner                                                  |
 | ---------------------------------------------------------------- | ------------------------- | ------------------------------- | ------------------------------------------------------ |
 | `config/`                                                        | `@fixora/platform-config` | implemented by **FIX-PLAT-001** | typed configuration                                    |
-| `errors/`                                                        |                           | not yet created                 | FIX-PLAT-003                                           |
+| `errors/`                                                        | `@fixora/platform-errors` | implemented by **FIX-PLAT-003** | application errors and API error envelope              |
 | `observability/`                                                 |                           | not yet created                 | FIX-PLAT-002, FIX-OBS-002                              |
 | `database/`                                                      |                           | not yet created                 | FIX-DATA-001, FIX-DATA-003                             |
 | `auth/`                                                          |                           | not yet created                 | FIX-PLAT-004, FIX-PLAT-005                             |
@@ -43,3 +43,8 @@ rules:
   variables declares them as a section with `defineSection` in its own package, named for its
   category (Initial Deployment Specification section 30), and the deployable composes it at
   startup. No package reads `process.env` on its own.
+- **Errors through `@fixora/platform-errors`.** A capability that can fail declares its stable
+  codes with `defineError` in its own package, with an explicit category, status, retryability,
+  message and owner, and throws `AppError`. Only the owning requirement defines a code. The
+  envelope and the translation of thrown values are FIX-PLAT-003's; the handler that applies them
+  to a request is FIX-API-001's.
