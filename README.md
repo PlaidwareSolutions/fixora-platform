@@ -22,7 +22,8 @@ of workspace packages are declared once in the pnpm catalog and referenced as `c
 version exists repository-wide: TypeScript 6.0.3, ESLint 10.11.0, Vitest 4.1.11, Next.js 16.3.6
 and React 19.3.0 among them (see `pnpm-workspace.yaml`). `scripts/validate-workspace.mjs` fails
 `pnpm lint` when the Node pins disagree, the pnpm pin is not exact, a package breaks the package
-contract, or `apps/` departs from the eight approved deployables.
+contract, `apps/` departs from the eight approved deployables, or `domains/` departs from the
+thirteen approved domains and their manifests.
 
 ## Install
 
@@ -38,16 +39,16 @@ yarn, inside this repository.
 
 ## Layout
 
-| Directory    | Purpose                                                                              | Populated by                                             |
-| ------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------- |
-| `apps/`      | the eight deployables: five web clients, API, worker, AI worker                      | FIX-REPO-002 (skeletons), then the owning requirements   |
-| `domains/`   | the thirteen logical domains of the modular monolith                                 | FIX-REPO-004                                             |
-| `platform/`  | cross-cutting platform capabilities (config, errors, auth, events, outbox, ...)      | the FIX-PLAT, FIX-DATA, FIX-EVT and FIX-SEC requirements |
-| `contracts/` | OpenAPI, canonical event schemas, shared schemas, generated code                     | FIX-API-002, FIX-EVT-001                                 |
-| `packages/`  | shared `@fixora/*` libraries: tooling presets, test utils, shared types, skeletons   | FIX-REPO-003, then owning requirements                   |
-| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites         | FIX-REPO-005 and later                                   |
-| `scripts/`   | zero-dependency repository tooling, including the co-founder progress site generator | FIX-REPO-001, governance tooling                         |
-| `docs/`      | governance, architecture, requirements, prompts, ADRs, runbooks, implementation      | governance process                                       |
+| Directory    | Purpose                                                                              | Populated by                                                      |
+| ------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `apps/`      | the eight deployables: five web clients, API, worker, AI worker                      | FIX-REPO-002 (skeletons), then the owning requirements            |
+| `domains/`   | the thirteen logical domains of the modular monolith                                 | FIX-REPO-004 (skeletons, manifests), then the domain requirements |
+| `platform/`  | cross-cutting platform capabilities (config, errors, auth, events, outbox, ...)      | the FIX-PLAT, FIX-DATA, FIX-EVT and FIX-SEC requirements          |
+| `contracts/` | OpenAPI, canonical event schemas, shared schemas, generated code                     | FIX-API-002, FIX-EVT-001                                          |
+| `packages/`  | shared `@fixora/*` libraries: tooling presets, test utils, shared types, skeletons   | FIX-REPO-003, then owning requirements                            |
+| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites         | FIX-REPO-005 and later                                            |
+| `scripts/`   | zero-dependency repository tooling, including the co-founder progress site generator | FIX-REPO-001, governance tooling                                  |
+| `docs/`      | governance, architecture, requirements, prompts, ADRs, runbooks, implementation      | governance process                                                |
 
 Each directory carries a README with its rules. The full layout and dependency rules are in
 [docs/06-build/repository-workspace-specification.md](docs/06-build/repository-workspace-specification.md).
@@ -70,6 +71,30 @@ real behaviour; see [apps/README.md](apps/README.md).
 | `@fixora/ai-worker`      | `apps/ai-worker`  | `fixora-ai-worker` | `tsc`   | none yet       |
 
 Build one deployable on its own with `pnpm exec turbo run build --filter=<package>`.
+
+## Domains
+
+The thirteen logical domains live one level deep under `domains/` as `@fixora/domain-<dir>`
+packages: buildable skeletons with a `manifest.yaml` transcribed from the domain architecture
+specification, a closed public boundary (two contract entry points) and the layer layout of the
+Repository & Workspace Specification. They are modules of the `fixora-api` modular monolith, never
+deployables, and declare no dependency on one another; see [domains/README.md](domains/README.md).
+
+| Package                                  | Directory                         | Owning schema  |
+| ---------------------------------------- | --------------------------------- | -------------- |
+| `@fixora/domain-customer-identity`       | `domains/customer-identity`       | `identity`     |
+| `@fixora/domain-home-intelligence`       | `domains/home-intelligence`       | `home`         |
+| `@fixora/domain-diagnosis-ai`            | `domains/diagnosis-ai`            | `diagnosis`    |
+| `@fixora/domain-marketplace-supply`      | `domains/marketplace-supply`      | `supply`       |
+| `@fixora/domain-marketplace-fulfillment` | `domains/marketplace-fulfillment` | `fulfillment`  |
+| `@fixora/domain-service-execution`       | `domains/service-execution`       | `service`      |
+| `@fixora/domain-commerce`                | `domains/commerce`                | `commerce`     |
+| `@fixora/domain-trust-risk`              | `domains/trust-risk`              | `risk`         |
+| `@fixora/domain-engagement`              | `domains/engagement`              | `engagement`   |
+| `@fixora/domain-growth`                  | `domains/growth`                  | `growth`       |
+| `@fixora/domain-operations`              | `domains/operations`              | `operations`   |
+| `@fixora/domain-intelligence`            | `domains/intelligence`            | `intelligence` |
+| `@fixora/domain-ecosystem`               | `domains/ecosystem`               | `ecosystem`    |
 
 ## Root commands
 

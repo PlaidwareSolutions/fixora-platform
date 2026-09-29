@@ -9,12 +9,12 @@ packages use Vitest (see `@fixora/test-utils`). Scripts are linted by the root
 `devDependency` that belongs to this directory, `wrangler`, is a deployment tool invoked by a root
 command (`pnpm progress-site:dry-run`); no script imports it.
 
-## validate-workspace.mjs (FIX-REPO-001, extended by FIX-REPO-003 and FIX-REPO-002)
+## validate-workspace.mjs (FIX-REPO-001, extended by FIX-REPO-003, FIX-REPO-002 and FIX-REPO-004)
 
 Validates the monorepo structure and toolchain pins against the Repository & Workspace
-Specification, every workspace package manifest against the shared package contract, and `apps/`
-against the eight approved deployables. It runs as the first step of `pnpm lint` and can be run
-directly:
+Specification, every workspace package manifest against the shared package contract, `apps/`
+against the eight approved deployables, and `domains/` against the thirteen approved logical
+domains and their manifests. It runs as the first step of `pnpm lint` and can be run directly:
 
 ```text
 pnpm run workspace:validate            # human-readable, exit 0 on success, 1 on findings
@@ -59,6 +59,34 @@ the validator; see `apps/README.md`):
 | `REPO_APP_AS_DEPENDENCY`        | A workspace package or deployable depends on a deployable              |
 | `REPO_APP_TSCONFIG_PRESET`      | A deployable does not extend the TypeScript preset for its kind        |
 | `REPO_APP_ENV_TEMPLATE_MISSING` | A deployable has no committed `.env.example`                           |
+
+Domain codes added by FIX-REPO-004 (the approved list is `APPROVED_DOMAINS` in the validator; see
+`domains/README.md` for the package contract and the manifest fields):
+
+| Code                              | Meaning                                                                                                |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `REPO_DOMAIN_UNAPPROVED`          | A directory under `domains/` is not one of the thirteen approved domains                               |
+| `REPO_DOMAIN_MISSING`             | An approved domain has no `domains/<dir>/package.json`                                                 |
+| `REPO_DOMAIN_NAME`                | A domain's package name is not `@fixora/domain-<dir>`                                                  |
+| `REPO_DOMAIN_EXPORTS`             | A domain exposes anything other than its two contract entry points                                     |
+| `REPO_DOMAIN_DEPENDENCY`          | A domain package depends on another domain package                                                     |
+| `REPO_DOMAIN_TSCONFIG_PRESET`     | A domain does not extend the library or node preset                                                    |
+| `REPO_DOMAIN_LAYOUT`              | A layer or contract entry is missing, or a file sits outside the approved layer leaves                 |
+| `REPO_DOMAIN_MANIFEST_MISSING`    | A domain has no `manifest.yaml`                                                                        |
+| `REPO_DOMAIN_MANIFEST_INVALID`    | A manifest is unreadable, misses a required field, has an unknown key or the wrong shape               |
+| `REPO_DOMAIN_MANIFEST_IDENTITY`   | A manifest's domain, spec, schema or observability label disagrees with the approved table             |
+| `REPO_DOMAIN_MANIFEST_EVENT`      | Published events differ from the registry's events for this owner, or a consumed event is unregistered |
+| `REPO_DOMAIN_MANIFEST_DEPENDENCY` | A manifest widens or narrows the fixed dependency vocabulary                                           |
+| `REPO_DOMAIN_EVENT_REGISTRY`      | The canonical event registry is missing or unreadable, so manifests cannot be checked                  |
+
+## manifest-yaml.mjs (FIX-REPO-004)
+
+Constrained, dependency-free reader for the block-style YAML subset used by the domain manifests
+and the canonical event registry: nested maps, sequences of scalars or of flat maps, plain and
+quoted scalars, `[]` and `{}` as explicit empties, comments. Tabs, document markers, anchors,
+aliases, tags, block scalars, non-empty flow collections, multi-line scalars, duplicate keys and
+bare scalar documents are rejected with a `YamlSubsetError` that names the line. `pnpm-workspace.yaml`
+is outside the subset (quoted keys) and keeps its own minimal reader in the validator.
 
 ## progress-metrics.mjs (governance)
 

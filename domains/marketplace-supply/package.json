@@ -1,0 +1,31 @@
+{
+  "name": "@fixora/domain-marketplace-supply",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Marketplace Supply domain module of the fixora-api modular monolith (owning PostgreSQL schema `supply`). A logical module, never a separate deployable.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/contracts/public.d.ts",
+      "default": "./dist/contracts/public.js"
+    },
+    "./events": {
+      "types": "./dist/contracts/events.d.ts",
+      "default": "./dist/contracts/events.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}
