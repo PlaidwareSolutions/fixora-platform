@@ -29,9 +29,14 @@ lint preset.
 - The startup call that loads and validates this process's configuration. Typed configuration
   exists (`@fixora/platform-config`, FIX-PLAT-001) and `.env.example` names the variables this
   deployable requires; the call arrives with the process bootstrap (FIX-API-001).
-  Secret conventions (FIX-SEC-001), structured logging and correlation (FIX-PLAT-002), health
-  signals (FIX-OBS-001), database, Redis and R2 access (FIX-DATA-*), Railway configuration
-  (FIX-DEP-001).
+  Secret conventions (FIX-SEC-001), health signals (FIX-OBS-001), database, Redis and R2 access
+  (FIX-DATA-*), Railway configuration (FIX-DEP-001).
+- The root logger and the request context. Structured logging and correlation exist
+  (`@fixora/platform-observability`, FIX-PLAT-002): the bootstrap of FIX-API-001 creates the
+  logger from the loaded runtime configuration and a sink, and its request handler reads the
+  correlation headers, builds the request context, runs the handler inside it, passes it to
+  `toErrorResponse` and echoes the headers; the request log line and HTTP boundary policy are
+  FIX-API-001's.
 
 ## Boundaries
 
