@@ -1,0 +1,24 @@
+{
+  "name": "@fixora/architecture-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Architecture dependency tests behind `pnpm test:architecture`: enforce the domain ownership and import rules of the Architecture Constitution and the Repository & Workspace Specification across the whole workspace (FIX-REPO-005). Test-time only; exports nothing.",
+  "type": "module",
+  "exports": {},
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run src/lib",
+    "test:architecture": "vitest run src/suite"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,46 @@
+import { describe, expect, test } from 'vitest';
+
+import { ARCH_CODES, formatViolation, violation } from './violation.js';
+
+describe('violations', () => {
+  test('the stable codes are the approved set of FIX-REPO-005', () => {
+    expect([...ARCH_CODES]).toEqual([
+      'ARCH_DOMAIN_INTERNAL_IMPORT',
+      'ARCH_DOMAIN_CYCLE',
+      'ARCH_DOMAIN_EXTERNAL_IMPORT',
+      'ARCH_FOUNDATION_DOMAIN_IMPORT',
+      'ARCH_CLIENT_DATABASE_IMPORT',
+      'ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE',
+      'ARCH_WORKSPACE_INVALID',
+      'ARCH_SCAN_FAILED',
+    ]);
+  });
+
+  test('undefined location fields are omitted, never written as undefined', () => {
+    expect(violation('ARCH_SCAN_FAILED', 'm', { path: undefined, line: undefined })).toEqual({
+      code: 'ARCH_SCAN_FAILED',
+      message: 'm',
+    });
+    expect(violation('ARCH_SCAN_FAILED', 'm', { path: 'a.ts', line: 3, specifier: 'x' })).toEqual({
+      code: 'ARCH_SCAN_FAILED',
+      message: 'm',
+      path: 'a.ts',
+      line: 3,
+      specifier: 'x',
+    });
+  });
+
+  test('formatting names the code, location and specifier on one line', () => {
+    expect(formatViolation(violation('ARCH_DOMAIN_CYCLE', 'cycle'))).toBe(
+      'ARCH_DOMAIN_CYCLE: cycle',
+    );
+    expect(formatViolation(violation('ARCH_WORKSPACE_INVALID', 'm', { path: 'p.json' }))).toBe(
+      'ARCH_WORKSPACE_INVALID [p.json]: m',
+    );
+    expect(
+      formatViolation(
+        violation('ARCH_DOMAIN_INTERNAL_IMPORT', 'm', { path: 'a.ts', line: 7, specifier: '@x/y' }),
+      ),
+    ).toBe('ARCH_DOMAIN_INTERNAL_IMPORT [a.ts:7] "@x/y": m');
+  });
+});

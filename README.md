@@ -46,7 +46,7 @@ yarn, inside this repository.
 | `platform/`  | cross-cutting platform capabilities (config, errors, auth, events, outbox, ...)      | the FIX-PLAT, FIX-DATA, FIX-EVT and FIX-SEC requirements          |
 | `contracts/` | OpenAPI, canonical event schemas, shared schemas, generated code                     | FIX-API-002, FIX-EVT-001                                          |
 | `packages/`  | shared `@fixora/*` libraries: tooling presets, test utils, shared types, skeletons   | FIX-REPO-003, then owning requirements                            |
-| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites         | FIX-REPO-005 and later                                            |
+| `tests/`     | repository-level architecture, integration, contract, e2e and failure suites         | FIX-REPO-005 (architecture suite), then the owning requirements   |
 | `scripts/`   | zero-dependency repository tooling, including the co-founder progress site generator | FIX-REPO-001, governance tooling                                  |
 | `docs/`      | governance, architecture, requirements, prompts, ADRs, runbooks, implementation      | governance process                                                |
 
@@ -96,29 +96,43 @@ deployables, and declare no dependency on one another; see [domains/README.md](d
 | `@fixora/domain-intelligence`            | `domains/intelligence`            | `intelligence` |
 | `@fixora/domain-ecosystem`               | `domains/ecosystem`               | `ecosystem`    |
 
+## Architecture tests
+
+`pnpm test:architecture` runs `@fixora/architecture-tests` (`tests/architecture`, FIX-REPO-005)
+against the whole repository. It parses every workspace source file with the pinned TypeScript
+compiler, resolves every import and fails on a stable code when a rule of the Architecture
+Constitution or the Repository & Workspace Specification is broken: a domain internal imported
+from outside its owner (`ARCH_DOMAIN_INTERNAL_IMPORT`), a cycle between domains
+(`ARCH_DOMAIN_CYCLE`), a third-party module in domain source (`ARCH_DOMAIN_EXTERNAL_IMPORT`), a
+domain imported from `platform/` or `packages/` (`ARCH_FOUNDATION_DOMAIN_IMPORT`), a web client
+importing the database package (`ARCH_CLIENT_DATABASE_IMPORT`), a relative import leaving its
+package (`ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE`), or a workspace the structural validator rejects
+(`ARCH_WORKSPACE_INVALID`). Anything the scan cannot analyse is `ARCH_SCAN_FAILED`, never a pass.
+See [tests/README.md](tests/README.md) and [tests/architecture/README.md](tests/architecture/README.md).
+
 ## Root commands
 
-| Command                                | Status          | Notes                                                                                                             |
-| -------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `pnpm install --frozen-lockfile`       | implemented     | deterministic install from the committed lockfile                                                                 |
-| `pnpm lint`                            | implemented     | workspace validation, root ESLint for `scripts/`, then `turbo run lint` in every package and app                  |
-| `pnpm format` / `pnpm format:check`    | implemented     | Prettier over the repository; `docs/` is excluded                                                                 |
-| `pnpm test`                            | implemented     | repository tooling tests, then Vitest in every package that has tests                                             |
-| `pnpm workspace:validate`              | implemented     | structural validator, see `scripts/README.md`                                                                     |
-| `pnpm workspace:test`                  | implemented     | validator test suite                                                                                              |
-| `pnpm progress-site:build`             | implemented     | renders the co-founder progress report into `scripts/progress-site/dist/` (see `scripts/progress-site/README.md`) |
-| `pnpm progress-site:test`              | implemented     | progress-site test suite (also part of `pnpm test`)                                                               |
-| `pnpm progress-site:dry-run`           | implemented     | pinned Wrangler dry run of the assets-only progress-site Worker; deploys nothing                                  |
-| `pnpm typecheck`                       | implemented     | `tsc --noEmit` everywhere; the five clients generate Next.js route types first                                    |
-| `pnpm build`                           | implemented     | `tsc` emits `dist/` for packages and backend deployables; `next build` emits `.next/` for the clients             |
-| `pnpm dev`                             | implemented     | the five Next.js dev servers on ports 3001 to 3005; backend deployables gain `dev` with their servers             |
-| `pnpm test:architecture`               | task graph only | suites arrive with FIX-REPO-005                                                                                   |
-| `pnpm test:integration`                | task graph only | suites arrive with later Wave 0 requirements                                                                      |
-| `pnpm test:contract`                   | task graph only | suites arrive with FIX-API-002 and FIX-EVT-001                                                                    |
-| `pnpm test:e2e`                        | task graph only | suites arrive with later requirements                                                                             |
-| `pnpm db:migrate` / `pnpm db:validate` | not yet defined | owned by FIX-DATA-002                                                                                             |
-| `pnpm contracts:validate`              | not yet defined | owned by FIX-API-002                                                                                              |
-| `pnpm events:validate`                 | not yet defined | owned by FIX-EVT-001                                                                                              |
+| Command                                | Status          | Notes                                                                                                                     |
+| -------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`       | implemented     | deterministic install from the committed lockfile                                                                         |
+| `pnpm lint`                            | implemented     | workspace validation, root ESLint for `scripts/`, then `turbo run lint` in every package and app                          |
+| `pnpm format` / `pnpm format:check`    | implemented     | Prettier over the repository; `docs/` is excluded                                                                         |
+| `pnpm test`                            | implemented     | repository tooling tests, then Vitest in every package that has tests                                                     |
+| `pnpm workspace:validate`              | implemented     | structural validator, see `scripts/README.md`                                                                             |
+| `pnpm workspace:test`                  | implemented     | validator test suite                                                                                                      |
+| `pnpm progress-site:build`             | implemented     | renders the co-founder progress report into `scripts/progress-site/dist/` (see `scripts/progress-site/README.md`)         |
+| `pnpm progress-site:test`              | implemented     | progress-site test suite (also part of `pnpm test`)                                                                       |
+| `pnpm progress-site:dry-run`           | implemented     | pinned Wrangler dry run of the assets-only progress-site Worker; deploys nothing                                          |
+| `pnpm typecheck`                       | implemented     | `tsc --noEmit` everywhere; the five clients generate Next.js route types first                                            |
+| `pnpm build`                           | implemented     | `tsc` emits `dist/` for packages and backend deployables; `next build` emits `.next/` for the clients                     |
+| `pnpm dev`                             | implemented     | the five Next.js dev servers on ports 3001 to 3005; backend deployables gain `dev` with their servers                     |
+| `pnpm test:architecture`               | implemented     | repository-wide architecture suite (`tests/architecture`): import rules, domain cycles, workspace validator; never cached |
+| `pnpm test:integration`                | task graph only | suites arrive with later Wave 0 requirements                                                                              |
+| `pnpm test:contract`                   | task graph only | suites arrive with FIX-API-002 and FIX-EVT-001                                                                            |
+| `pnpm test:e2e`                        | task graph only | suites arrive with later requirements                                                                                     |
+| `pnpm db:migrate` / `pnpm db:validate` | not yet defined | owned by FIX-DATA-002                                                                                                     |
+| `pnpm contracts:validate`              | not yet defined | owned by FIX-API-002                                                                                                      |
+| `pnpm events:validate`                 | not yet defined | owned by FIX-EVT-001                                                                                                      |
 
 "Task graph only" means the root command resolves and Turborepo runs the task in every workspace
 that defines it. Until such workspaces exist, Turborepo reports that no tasks were executed. That

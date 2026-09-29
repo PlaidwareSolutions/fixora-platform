@@ -1,0 +1,56 @@
+/**
+ * Stable machine-readable codes of the architecture suite (FIX-REPO-005). CI and humans act on the
+ * code; the message explains the rule and names its source.
+ */
+export const ARCH_CODES = Object.freeze([
+  'ARCH_DOMAIN_INTERNAL_IMPORT',
+  'ARCH_DOMAIN_CYCLE',
+  'ARCH_DOMAIN_EXTERNAL_IMPORT',
+  'ARCH_FOUNDATION_DOMAIN_IMPORT',
+  'ARCH_CLIENT_DATABASE_IMPORT',
+  'ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE',
+  'ARCH_WORKSPACE_INVALID',
+  'ARCH_SCAN_FAILED',
+] as const);
+
+export type ArchCode = (typeof ARCH_CODES)[number];
+
+export interface Violation {
+  readonly code: ArchCode;
+  readonly message: string;
+  /** Repository-relative path of the offending file or manifest. */
+  readonly path?: string;
+  readonly line?: number;
+  /** The module specifier as written in the source. */
+  readonly specifier?: string;
+}
+
+export interface Location {
+  readonly path?: string | undefined;
+  readonly line?: number | undefined;
+  readonly specifier?: string | undefined;
+}
+
+export function violation(code: ArchCode, message: string, location: Location = {}): Violation {
+  const result: {
+    code: ArchCode;
+    message: string;
+    path?: string;
+    line?: number;
+    specifier?: string;
+  } = { code, message };
+  if (location.path !== undefined) result.path = location.path;
+  if (location.line !== undefined) result.line = location.line;
+  if (location.specifier !== undefined) result.specifier = location.specifier;
+  return result;
+}
+
+/** One line per violation: `CODE [path:line] "specifier": message`. */
+export function formatViolation(item: Violation): string {
+  let where = '';
+  if (item.path !== undefined) {
+    where = item.line === undefined ? ` [${item.path}]` : ` [${item.path}:${String(item.line)}]`;
+  }
+  const what = item.specifier === undefined ? '' : ` ${JSON.stringify(item.specifier)}`;
+  return `${item.code}${where}${what}: ${item.message}`;
+}

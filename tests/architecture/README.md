@@ -1,0 +1,80 @@
+# @fixora/architecture-tests
+
+The repository-wide architecture suite behind `pnpm test:architecture` (FIX-REPO-005). It enforces
+the domain ownership and import rules that the Architecture Constitution (sections 3, 14 and 30),
+the Repository & Workspace Specification (sections 6 and 14) and the Initial Deployment
+Specification (sections 7 and 35) already define. It decides no policy of its own: every rule cites
+its source, and anything the sources leave open is recorded in the implementation record, not
+encoded here.
+
+The package is test-time only: `"exports": {}`, no runtime consumer, tooling in `devDependencies`.
+It is the CI architecture gate that FIX-DEP-006 wires into the pipeline.
+
+```text
+pnpm test:architecture                                  # root: the repository-wide suite (src/suite)
+pnpm --filter @fixora/architecture-tests test           # this package's unit and fixture tests (src/lib)
+```
+
+## How it works
+
+`src/lib/` scans the workspace and applies the rules; `src/suite/architecture.test.ts` runs them
+against the repository, one Vitest test per rule so a failure names the broken rule and lists every
+violation.
+
+1. **Discover** every package one level below `apps/`, `domains/`, `platform/`, `packages/`,
+   `contracts/` and `tests/`: name, kind, exports-map subpaths, dependency fields, and whether it
+   is a web client (it extends `@fixora/tsconfig/next.json`).
+2. **Parse** every `.ts .tsx .mts .cts .js .jsx .mjs .cjs` file of those packages with the pinned
+   TypeScript compiler, syntax only, no module or type resolution, skipping `node_modules`, `dist`,
+   `build`, `coverage`, `.next`, `.turbo` and `.git`. No dependency beyond the workspace catalog is
+   used.
+3. **Extract** module specifiers from static imports, re-exports, `import type`,
+   `import x = require()`, `import('x')` in value and type positions and `require('x')`. Type-only
+   imports count: a type import of another domain's repository still couples the two.
+4. **Resolve** each specifier to a relative path and its containing package, a Node.js built-in, a
+   `@fixora/*` workspace package plus subpath, or a third-party package name.
+5. **Rule** functions turn the resolved edges into violations with a stable code, path, line and
+   specifier. The workspace validator of FIX-REPO-001 to FIX-REPO-004 is invoked through its
+   command-line contract and its findings are mapped to a code of their own.
+
+The suite fails closed. An unreadable manifest, a file the compiler did not parse, a syntax error, a
+module specifier that is not a string literal, a `@fixora/*` name no package carries, no domain
+package or no source file at all are `ARCH_SCAN_FAILED`, never a pass.
+
+## Codes
+
+| Code                                   | Rule                                                                                                                                                            | Source                                                                                        |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `ARCH_DOMAIN_INTERNAL_IMPORT`          | Nothing outside a domain imports its `domain/`, `application/` or `infrastructure/` layers, `src/` or `dist/`; only the exports-map entry points are importable | Constitution 3.4; Workspace Spec 6; Deployment Spec 7.2 and 35; Data Architecture 29          |
+| `ARCH_DOMAIN_CYCLE`                    | No circular dependency between domain packages, over import edges (public entry points included) and package.json dependencies                                  | Constitution 30; Deployment Spec 7.6 and 35; Workspace Spec 14                                |
+| `ARCH_DOMAIN_EXTERNAL_IMPORT`          | No third-party module in `domains/*/src`; Node.js built-ins, platform and shared packages are permitted; a governed allowlist starts empty                      | Workspace Spec 6 allowed list; Constitution 14.1 and 30; Deployment Spec 35; domain manifests |
+| `ARCH_FOUNDATION_DOMAIN_IMPORT`        | `platform/*` and `packages/*` import no domain package, public entry points included                                                                            | Workspace Spec 6 closed allowed list (FIX-REPO-005 decision D7)                               |
+| `ARCH_CLIENT_DATABASE_IMPORT`          | A web client imports nothing from `platform/database` (created by FIX-DATA-001; the rule holds from now on)                                                     | Workspace Spec 6 forbidden `client -> database`                                               |
+| `ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE` | A relative import never leaves its own workspace package                                                                                                        | Workspace Spec 4 and 10; FIX-REPO-003 package contract                                        |
+| `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                     | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                       |
+| `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                             | Constitution 23; Operating Manual 18                                                          |
+
+A violation prints as `CODE [path:line] "specifier": message`.
+
+## Boundaries of this package
+
+- The structural validation of FIX-REPO-001 to FIX-REPO-004 stays in `scripts/validate-workspace.mjs`
+  and runs first under `pnpm lint`; this suite invokes it and never duplicates its rules.
+- The generic deep-import rule (`@fixora/*/src` and `/dist`) stays in `@fixora/eslint-config`.
+- Not covered here, with owners: cross-domain table access (FIX-DATA-003, once repositories exist),
+  provider SDKs in applications and controllers (FIX-PLAT-008 adapter conventions, FIX-API-001),
+  browser-bundle secrets (FIX-SEC-001), unregistered event schemas (FIX-EVT-001), CI wiring
+  (FIX-DEP-006).
+- How domain modules call one another's public interfaces is not decided here. The suite permits an
+  import of another domain's public entry points because the Workspace Specification section 6
+  does, and rejects any cycle; the validator's package-level ban between domains stays. Inter-domain
+  wiring remains an unresolved architecture decision outside FIX-REPO-005; no ADR was created by
+  this requirement, and if resolving the wiring model meets the Architecture Constitution's ADR
+  criteria it must be handled through that process by the owning work.
+
+## Adding to the allowlist
+
+`src/lib/allowlist.ts` names the third-party modules a domain's `src/` may import. It is empty. Add
+an entry only in the requirement that needs it, with a comment naming that requirement and stating
+why the module is a library and not a provider SDK. Provider SDKs are never added; they belong
+behind platform adapters (Constitution section 14).
