@@ -1,0 +1,424 @@
+/**
+ * FIX-REPO-004 validator tests: the thirteen domain package skeletons and their manifests. One
+ * positive run against the repository, one against the fixture, a transcription check of every
+ * committed manifest against its domain specification, and one deliberate violation per rule
+ * (AC-03).
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { after, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+
+import {
+  APPROVED_DOMAINS,
+  DOMAIN_ALLOWED_DEPENDENCIES,
+  DOMAIN_FORBIDDEN_DEPENDENCIES,
+  DOMAIN_LAYERS,
+  DOMAIN_PACKAGE_PREFIX,
+  DOMAIN_TSCONFIG_PRESETS,
+  EVENT_REGISTRY_PATH,
+  validateWorkspace,
+} from './validate-workspace.mjs';
+import { parseYamlSubset } from './manifest-yaml.mjs';
+import {
+  DOMAIN_PATHS,
+  domainManifest,
+  domainPackage,
+  editJson,
+  fixtureEvent,
+  makeFixture,
+  toYaml,
+  write,
+} from './test-support/workspace-fixture.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '..');
+const validatorPath = join(here, 'validate-workspace.mjs');
+
+const codes = (result) => result.findings.map((finding) => finding.code);
+const findingsFor = (result, code) => result.findings.filter((finding) => finding.code === code);
+const messagesFor = (result, code) => findingsFor(result, code).map((finding) => finding.message);
+
+const identity = APPROVED_DOMAINS[0];
+const commerce = APPROVED_DOMAINS.find((domain) => domain.dir === 'commerce');
+const manifestPath = 'domains/commerce/manifest.yaml';
+const withManifest = (overrides) => (root) =>
+  write(root, manifestPath, toYaml(domainManifest(commerce, overrides)));
+
+/** First-column code cells of the Markdown table in the numbered section of a domain spec. */
+function specTable(text, number) {
+  const start = text.search(new RegExp(`^# ${number}\\. `, 'm'));
+  assert.ok(start >= 0, `section ${number} exists`);
+  const rest = text.slice(start + 1);
+  const end = rest.search(/^# \d+\. /m);
+  const section = end < 0 ? rest : rest.slice(0, end);
+  return [...section.matchAll(/^\| `([^`]+)`/gm)].map((match) => match[1]);
+}
+
+describe('FIX-REPO-004 domain package skeletons and manifests', () => {
+  const fixtures = [];
+  const fixture = (mutate) => {
+    const root = makeFixture(mutate);
+    fixtures.push(root);
+    return root;
+  };
+  after(() => {
+    for (const root of fixtures) rmSync(root, { recursive: true, force: true });
+  });
+
+  test('the approved domains are exactly the thirteen of the Architecture Constitution', () => {
+    assert.deepEqual(
+      APPROVED_DOMAINS.map((domain) => domain.title),
+      [
+        'Customer & Identity',
+        'Home Intelligence',
+        'Diagnosis & AI',
+        'Marketplace Supply',
+        'Marketplace Fulfillment',
+        'Service Execution',
+        'Commerce',
+        'Trust & Risk',
+        'Engagement',
+        'Growth & Demand Orchestration',
+        'Operations',
+        'Intelligence Platform',
+        'Ecosystem Platform',
+      ],
+    );
+    assert.deepEqual(
+      APPROVED_DOMAINS.map((domain) => domain.schema),
+      [
+        'identity',
+        'home',
+        'diagnosis',
+        'supply',
+        'fulfillment',
+        'service',
+        'commerce',
+        'risk',
+        'engagement',
+        'growth',
+        'operations',
+        'intelligence',
+        'ecosystem',
+      ],
+    );
+    assert.ok(Object.isFrozen(APPROVED_DOMAINS));
+    for (const domain of APPROVED_DOMAINS) {
+      assert.equal(domain.name, `${DOMAIN_PACKAGE_PREFIX}${domain.dir}`);
+      assert.ok(existsSync(join(repoRoot, domain.spec)), `${domain.spec} exists`);
+    }
+  });
+
+  test('the repository passes and lists the thirteen domain packages', () => {
+    const result = validateWorkspace(repoRoot);
+    assert.deepEqual(result.findings, []);
+    for (const path of DOMAIN_PATHS) assert.ok(result.packages.includes(path), path);
+  });
+
+  test('every committed manifest transcribes its domain specification', () => {
+    for (const domain of APPROVED_DOMAINS) {
+      const spec = readFileSync(join(repoRoot, domain.spec), 'utf8');
+      const manifest = parseYamlSubset(
+        readFileSync(join(repoRoot, 'domains', domain.dir, 'manifest.yaml'), 'utf8'),
+      );
+      assert.deepEqual(manifest.owns.entities, specTable(spec, 3), `${domain.dir} entities`);
+      assert.deepEqual(manifest.operations.commands, specTable(spec, 7), `${domain.dir} commands`);
+      assert.deepEqual(manifest.operations.queries, specTable(spec, 8), `${domain.dir} queries`);
+      assert.deepEqual(manifest.publishes, specTable(spec, 9), `${domain.dir} publishes`);
+      assert.ok(spec.includes(manifest.purpose), `${domain.dir} purpose is verbatim`);
+      for (const statement of manifest.sync_dependencies)
+        assert.ok(spec.includes(`- ${statement}`), `${domain.dir} sync dependency is verbatim`);
+      assert.ok(spec.includes(`domain=${manifest.observability.domain}`), `${domain.dir} label`);
+    }
+  });
+
+  test('a fully valid fixture passes', () => {
+    const result = validateWorkspace(fixture());
+    assert.deepEqual(result.findings, []);
+    for (const path of DOMAIN_PATHS) assert.ok(result.packages.includes(path), path);
+  });
+
+  test('a directory under domains/ outside the thirteen is rejected', () => {
+    const result = validateWorkspace(
+      fixture((root) => {
+        write(
+          root,
+          'domains/payments/package.json',
+          JSON.stringify(domainPackage({ ...commerce, name: '@fixora/domain-payments' })),
+        );
+        write(
+          root,
+          'domains/payments/tsconfig.json',
+          '{ "extends": "@fixora/tsconfig/library.json" }',
+        );
+      }),
+    );
+    assert.deepEqual(codes(result), ['REPO_DOMAIN_UNAPPROVED']);
+    assert.match(result.findings[0].message, /requires an ADR/);
+  });
+
+  test('a missing approved domain is rejected', () => {
+    const result = validateWorkspace(
+      fixture((root) => rmSync(join(root, 'domains/commerce'), { recursive: true })),
+    );
+    assert.deepEqual(codes(result), ['REPO_DOMAIN_MISSING']);
+    assert.equal(result.findings[0].path, 'domains/commerce/package.json');
+  });
+
+  test('a domain package with the wrong name is rejected', () => {
+    const result = validateWorkspace(
+      fixture((root) =>
+        editJson(root, 'domains/commerce/package.json', (json) => {
+          json.name = '@fixora/commerce';
+        }),
+      ),
+    );
+    assert.deepEqual(codes(result), ['REPO_DOMAIN_NAME']);
+  });
+
+  test('an exports map that opens domain internals or drops a contract entry is rejected', () => {
+    const leaked = validateWorkspace(
+      fixture((root) =>
+        editJson(root, 'domains/commerce/package.json', (json) => {
+          json.exports['./repositories'] = {
+            types: './dist/infrastructure/repositories/index.d.ts',
+            default: './dist/infrastructure/repositories/index.js',
+          };
+        }),
+      ),
+    );
+    assert.deepEqual(codes(leaked), ['REPO_DOMAIN_EXPORTS']);
+    const moved = validateWorkspace(
+      fixture((root) =>
+        editJson(root, 'domains/commerce/package.json', (json) => {
+          json.exports = { '.': { types: './dist/index.d.ts', default: './dist/index.js' } };
+        }),
+      ),
+    );
+    assert.deepEqual(codes(moved), ['REPO_DOMAIN_EXPORTS']);
+  });
+
+  test('a domain package depending on another domain package is rejected', () => {
+    const result = validateWorkspace(
+      fixture((root) =>
+        editJson(root, 'domains/commerce/package.json', (json) => {
+          json.dependencies = { '@fixora/domain-service-execution': 'workspace:*' };
+          json.devDependencies['@fixora/domain-trust-risk'] = 'workspace:*';
+        }),
+      ),
+    );
+    const messages = messagesFor(result, 'REPO_DOMAIN_DEPENDENCY');
+    assert.equal(messages.length, 2);
+    assert.ok(
+      messages.some((message) => message.includes('dependencies.@fixora/domain-service-execution')),
+    );
+    assert.ok(
+      messages.some((message) => message.includes('devDependencies.@fixora/domain-trust-risk')),
+    );
+  });
+
+  test('a domain extending a preset other than library or node is rejected', () => {
+    const result = validateWorkspace(
+      fixture((root) =>
+        write(
+          root,
+          'domains/commerce/tsconfig.json',
+          '{ "extends": "@fixora/tsconfig/next.json" }',
+        ),
+      ),
+    );
+    assert.deepEqual(codes(result), ['REPO_DOMAIN_TSCONFIG_PRESET']);
+    const node = validateWorkspace(
+      fixture((root) =>
+        write(
+          root,
+          'domains/commerce/tsconfig.json',
+          `{ "extends": "${DOMAIN_TSCONFIG_PRESETS[1]}" }`,
+        ),
+      ),
+    );
+    assert.deepEqual(node.findings, []);
+  });
+
+  test('a missing layer, a missing contract entry or a file outside the layer leaves is rejected', () => {
+    const result = validateWorkspace(
+      fixture((root) => {
+        rmSync(join(root, 'domains/commerce/src/infrastructure'), { recursive: true });
+        rmSync(join(root, 'domains/commerce/src/contracts/events.ts'));
+        write(root, 'domains/commerce/src/domain/payment.ts', 'export {};\n');
+        write(root, 'domains/commerce/src/application/handlers/pay.ts', 'export {};\n');
+        write(root, 'domains/commerce/src/services/pay.ts', 'export {};\n');
+      }),
+    );
+    const paths = findingsFor(result, 'REPO_DOMAIN_LAYOUT').map((finding) => finding.path);
+    assert.deepEqual(paths.sort(), [
+      'domains/commerce/src/application/handlers/pay.ts',
+      'domains/commerce/src/contracts/events.ts',
+      'domains/commerce/src/domain/payment.ts',
+      'domains/commerce/src/infrastructure',
+      'domains/commerce/src/services/pay.ts',
+    ]);
+    const clean = validateWorkspace(
+      fixture((root) => {
+        for (const [layer, leaves] of Object.entries(DOMAIN_LAYERS))
+          write(root, `domains/commerce/src/${layer}/${leaves[0]}/index.ts`, 'export {};\n');
+        write(root, 'domains/commerce/src/domain/README.md', '# domain\n');
+      }),
+    );
+    assert.deepEqual(clean.findings, []);
+  });
+
+  test('a missing manifest is rejected', () => {
+    const result = validateWorkspace(fixture((root) => rmSync(join(root, manifestPath))));
+    assert.deepEqual(codes(result), ['REPO_DOMAIN_MANIFEST_MISSING']);
+  });
+
+  test('an unreadable, incomplete, unknown-key, wrong-version or empty-list manifest is rejected', () => {
+    const unreadable = validateWorkspace(
+      fixture((root) => write(root, manifestPath, 'domain: commerce\npublishes: [A, B]\n')),
+    );
+    assert.deepEqual(codes(unreadable), ['REPO_DOMAIN_MANIFEST_INVALID']);
+    assert.match(unreadable.findings[0].message, /line 2/);
+
+    const incomplete = validateWorkspace(fixture(withManifest({ purpose: undefined })));
+    assert.deepEqual(codes(incomplete), ['REPO_DOMAIN_MANIFEST_INVALID']);
+    assert.match(incomplete.findings[0].message, /"purpose" is missing/);
+
+    const unknown = validateWorkspace(fixture(withManifest({ take_rate: '0.2' })));
+    assert.ok(
+      messagesFor(unknown, 'REPO_DOMAIN_MANIFEST_INVALID').some((m) =>
+        m.includes('unknown key "take_rate"'),
+      ),
+    );
+
+    const version = validateWorkspace(fixture(withManifest({ version: 2 })));
+    assert.ok(
+      messagesFor(version, 'REPO_DOMAIN_MANIFEST_INVALID').some((m) =>
+        m.includes('"version" must be 1'),
+      ),
+    );
+
+    const empty = validateWorkspace(
+      fixture(withManifest({ operations: { commands: [], queries: ['GetFixture'], jobs: [] } })),
+    );
+    assert.ok(
+      messagesFor(empty, 'REPO_DOMAIN_MANIFEST_INVALID').some((m) =>
+        m.includes('"operations.commands" must not be empty'),
+      ),
+    );
+  });
+
+  test('a manifest whose identity disagrees with the approved domain table is rejected', () => {
+    const result = validateWorkspace(
+      fixture(
+        withManifest({
+          domain: 'commerce-v2',
+          owns: { schema: 'service', entities: ['Payment'] },
+          observability: { domain: 'payments' },
+        }),
+      ),
+    );
+    const messages = messagesFor(result, 'REPO_DOMAIN_MANIFEST_IDENTITY');
+    assert.equal(messages.length, 3);
+    assert.ok(messages.some((message) => message.includes('"domain" must be "commerce"')));
+    assert.ok(messages.some((message) => message.includes('"owns.schema" must be "commerce"')));
+    assert.ok(
+      messages.some((message) => message.includes('"observability.domain" must be "commerce"')),
+    );
+  });
+
+  test('published events must match the registry for this owner and consumed events must be registered', () => {
+    const unregistered = validateWorkspace(
+      fixture(withManifest({ publishes: ['PAYMENT_CAPTURED'] })),
+    );
+    const messages = messagesFor(unregistered, 'REPO_DOMAIN_MANIFEST_EVENT');
+    assert.equal(messages.length, 2);
+    assert.ok(
+      messages.some((message) =>
+        message.includes('PAYMENT_CAPTURED, which the canonical event registry does not contain'),
+      ),
+    );
+    assert.ok(
+      messages.some((message) =>
+        message.includes(`${fixtureEvent(commerce)} to commerce but "publishes" omits it`),
+      ),
+    );
+
+    const foreign = validateWorkspace(
+      fixture(withManifest({ publishes: [fixtureEvent(commerce), fixtureEvent(identity)] })),
+    );
+    assert.ok(
+      messagesFor(foreign, 'REPO_DOMAIN_MANIFEST_EVENT').some((m) =>
+        m.includes(`assigns to ${identity.dir}, not commerce`),
+      ),
+    );
+
+    const consumes = validateWorkspace(
+      fixture(
+        withManifest({
+          consumes: [
+            'SERVICE_REQUEST_CANCELLED',
+            'not_a_constant',
+            fixtureEvent(identity),
+            fixtureEvent(identity),
+          ],
+        }),
+      ),
+    );
+    const consumed = messagesFor(consumes, 'REPO_DOMAIN_MANIFEST_EVENT');
+    assert.ok(
+      consumed.some((m) =>
+        m.includes(
+          'SERVICE_REQUEST_CANCELLED, which the canonical event registry does not contain',
+        ),
+      ),
+    );
+    assert.ok(consumed.some((m) => m.includes('"not_a_constant" is not an UPPER_SNAKE_CASE')));
+    assert.ok(consumed.some((m) => m.includes(`${fixtureEvent(identity)} more than once`)));
+  });
+
+  test('a manifest that widens or narrows the dependency vocabulary is rejected', () => {
+    const result = validateWorkspace(
+      fixture(
+        withManifest({
+          allowed_dependencies: [...DOMAIN_ALLOWED_DEPENDENCIES, 'other-domain-repository'],
+          forbidden_dependencies: DOMAIN_FORBIDDEN_DEPENDENCIES.filter(
+            (item) => item !== 'vendor-sdk',
+          ),
+        }),
+      ),
+    );
+    assert.deepEqual(codes(result), [
+      'REPO_DOMAIN_MANIFEST_DEPENDENCY',
+      'REPO_DOMAIN_MANIFEST_DEPENDENCY',
+    ]);
+  });
+
+  test('a missing or unreadable canonical event registry fails closed', () => {
+    const missing = validateWorkspace(fixture((root) => rmSync(join(root, EVENT_REGISTRY_PATH))));
+    assert.deepEqual(codes(missing), ['REPO_DOMAIN_EVENT_REGISTRY']);
+    const unreadable = validateWorkspace(
+      fixture((root) => write(root, EVENT_REGISTRY_PATH, 'version: 1\nevents: [{constant: A}]\n')),
+    );
+    assert.deepEqual(codes(unreadable), ['REPO_DOMAIN_EVENT_REGISTRY']);
+  });
+
+  test('the command line exits 1 and names the code for a domain violation', () => {
+    const root = fixture((base) =>
+      editJson(base, 'domains/commerce/package.json', (json) => {
+        json.dependencies = { '@fixora/domain-trust-risk': 'workspace:*' };
+      }),
+    );
+    const run = spawnSync(process.execPath, [validatorPath, '--root', root], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /REPO_DOMAIN_DEPENDENCY/);
+    const json = spawnSync(process.execPath, [validatorPath, '--root', root, '--json'], {
+      encoding: 'utf8',
+    });
+    assert.equal(json.status, 1);
+    assert.deepEqual(codes(JSON.parse(json.stdout)), ['REPO_DOMAIN_DEPENDENCY']);
+  });
+});

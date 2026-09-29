@@ -1,6 +1,6 @@
 # FIX-REPO-004 - Implement domain package skeletons and manifests
 
-**Status:** READY  
+**Status:** IN_PROGRESS (implemented and verified on branch; awaiting review, commit and merge)
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 04 of 41  
 **Priority:** P0  
@@ -156,3 +156,37 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 - [ ] Contracts/manifests/environment examples are current.
 - [ ] Security, observability and failure behavior are explicit.
 - [ ] No hidden architecture/commercial decision was introduced.
+
+## Implementation Record
+
+**Implemented:** 2026-09-28 on branch `req/FIX-REPO-004-domain-package-skeletons`, created from
+`main` commit `b0c11a7`. Phase 1 plan approved 2026-09-28 with guardrails. Not yet committed,
+reviewed or merged. The co-founder progress report is deliberately not updated on this branch
+(approved guardrail); it is reconciled through the post-merge process of Operating Manual section 24.
+**Evidence:** `docs/implementation/FIX-REPO-004-plan.md` (approved decisions and guardrails, files,
+dependency graph, commands and results, failure-path evidence, deviations, unresolved findings,
+follow-ups).
+
+| Criterion | Evidence                                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------- |
+| AC-01     | Thirteen `domains/*` packages with the same layer layout under `src/`, a closed exports map limited to the two contract entry points, and a `manifest.yaml` transcribed from the domain specification; eleven validator rules (`REPO_DOMAIN_*`) keep structure, boundary and manifest consistency |
+| AC-02     | Exactly the thirteen domains of Constitution section 4 with the schemas of Data Architecture section 3; no dependency between domain packages; no cross-domain write, repository or infrastructure import; no service, database, queue, endpoint, event emission, vendor SDK, secret or business threshold; the domains remain logical modules of `apps/api` |
+| AC-03     | 18 domain validator tests and 10 YAML reader tests, one deliberate violation per rule; a live validator run with four violations exits 1; a deep import into a domain's `infrastructure/` or `src/` fails `tsc` (TS2882) and the shared lint rule while `./events` resolves |
+| AC-04     | `pnpm lint`, `format:check`, `typecheck` (31 tasks), `test` (220 tooling tests, 28 package tests), `build` (30 tasks) exit 0; `git diff --check` clean |
+| AC-05     | Thirteen manifests, lockfile (13 importers, no new external dependency), `domains/`, root and `scripts/` READMEs updated; no catalog pin, environment variable or secret; architecture documents, requirements catalog and canonical event registry untouched |
+| AC-06     | Completion record in the implementation record                                                             |
+
+Empty Turborepo runs (`test:architecture` 0 tasks; `test:integration`, `test:contract` and
+`test:e2e` execute only an upstream build) remain "0 tasks executed / not yet applicable". `db:*`,
+`contracts:validate` and `events:validate` are still undefined and owned by FIX-DATA-002,
+FIX-API-002 and FIX-EVT-001.
+
+**Unresolved findings recorded, none resolved here:** the domain specifications' synchronous
+dependencies name mutual pairs (Service Execution and Marketplace Fulfillment, Service Execution and
+Commerce, Customer & Identity and Trust & Risk) while circular domain dependencies are prohibited;
+no package-level dependency between domains exists and how public-interface calls between modules
+are wired is undecided (FIX-REPO-005 or an ADR). The Marketplace Fulfillment specification consumes
+`SERVICE_REQUEST_CANCELLED`, which no specification publishes and the canonical event registry does
+not contain. The Master Requirements Catalog lists owner `platform` while this requirement states
+`repository`. The validator reads `docs/05-platform/canonical-event-registry.yaml` until FIX-EVT-001
+creates the contracts registry and repoints it.

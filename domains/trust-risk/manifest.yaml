@@ -1,0 +1,127 @@
+# Domain manifest: Trust & Risk (FIX-REPO-004).
+# Transcribed from docs/04-domains/08-trust-risk.md; the comments name the specification section each field comes from.
+# This manifest declares the boundary the domain specification defines. It is not a source of
+# business truth: change the specification first, then this file. Validated by
+# scripts/validate-workspace.mjs (REPO_DOMAIN_* rules) against the approved domain table and
+# the canonical event registry (docs/05-platform/canonical-event-registry.yaml).
+domain: trust-risk
+# Manifest format version, not a business version.
+version: 1
+spec: docs/04-domains/08-trust-risk.md
+# Section 1
+purpose: Own versioned policy, risk findings, incidents, complaints, claims, eligibility blocks, fraud signals, compliance decisions and manual overrides.
+owns:
+  # Section 1
+  schema: risk
+  # Section 3
+  entities:
+    - PolicyDefinition
+    - PolicyVersion
+    - PolicyScope
+    - PolicyCondition
+    - PolicyDecision
+    - RiskFinding
+    - Incident
+    - Complaint
+    - Claim
+    - EligibilityBlock
+    - FraudSignal
+    - ManualOverride
+    - ComplianceDecision
+operations:
+  # Section 7
+  commands:
+    - CreatePolicyVersion
+    - ValidatePolicyVersion
+    - ActivatePolicyVersion
+    - RetirePolicyVersion
+    - EvaluatePolicy
+    - RecordRiskFinding
+    - OpenIncident
+    - OpenComplaint
+    - TriageComplaint
+    - OpenClaim
+    - RecordClaimEvidence
+    - DecideClaim
+    - CreateEligibilityBlock
+    - ClearEligibilityBlock
+    - CreateManualOverride
+  # Section 8
+  queries:
+    - GetEffectivePolicy
+    - GetPolicyDecision
+    - GetEligibilityBlocks
+    - GetComplaint
+    - GetClaim
+    - ListRiskQueue
+    - GetOverrideHistory
+  # Section 16
+  jobs:
+    - PolicyEffectiveDateActivation
+    - EligibilityBlockExpiration
+    - ClaimSLAMonitor
+    - RiskSignalEvaluation
+# Section 9
+publishes:
+  - POLICY_VERSION_ACTIVATED
+  - POLICY_VERSION_RETIRED
+  - RISK_FINDING_CREATED
+  - INCIDENT_OPENED
+  - COMPLAINT_OPENED
+  - COMPLAINT_RESOLVED
+  - CLAIM_OPENED
+  - CLAIM_DECIDED
+  - CLAIM_CLOSED
+  - ELIGIBILITY_BLOCK_CREATED
+  - ELIGIBILITY_BLOCK_CLEARED
+  - ENTITY_SUSPENDED
+  - MANUAL_OVERRIDE_RECORDED
+# Section 10
+consumes:
+  - SAFETY_ESCALATED
+  - WORK_COMPLETED
+  - PAYMENT_CAPTURED
+  - CREDENTIAL_EXPIRED
+  - REVIEW_SUBMITTED
+# Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
+# between domains exists in FIX-REPO-004 (see domains/README.md).
+sync_dependencies:
+  - Identity for actor/permissions.
+  - Relevant owning domain for contextual facts; policy engine consumes snapshots, not repositories.
+  - Operations for human cases.
+# Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
+# for every domain. Per-domain narrowing is not defined by the specifications.
+allowed_dependencies:
+  - own-internals
+  - other-domain-public-interface
+  - platform-abstractions
+forbidden_dependencies:
+  - other-domain-repository
+  - other-domain-infrastructure
+  - other-domain-tables
+  - vendor-sdk
+# Sections 4 and 9
+consistency:
+  - Keep aggregate transactions inside this domain.
+  - Do not construct distributed aggregates across schemas.
+  - All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+# Section 17
+failure_mode:
+  - Safety, eligibility and high-risk decisions fail closed. Ambiguity routes to human review.
+  - Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+# Section 18. Sensitivity statements only; no classification level from Data Architecture section 9 is
+# assigned here.
+data_classification:
+  - Highly sensitive complaint, claim, fraud and credential-related information is least-privilege and audited.
+  - Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+# Section 20
+manual_fallback:
+  - Automation failure that requires human resolution creates or links an `OpsCase`.
+  - Operations may invoke approved commands but MUST NOT directly edit `risk` tables.
+# Section 19
+observability:
+  domain: trust-risk
+# Section 23
+future_extraction:
+  - May remain shared/core until risk team ownership or compliance isolation justifies separation.
+  - Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.

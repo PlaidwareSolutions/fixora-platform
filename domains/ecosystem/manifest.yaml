@@ -1,0 +1,111 @@
+# Domain manifest: Ecosystem Platform (FIX-REPO-004).
+# Transcribed from docs/04-domains/13-ecosystem.md; the comments name the specification section each field comes from.
+# This manifest declares the boundary the domain specification defines. It is not a source of
+# business truth: change the specification first, then this file. Validated by
+# scripts/validate-workspace.mjs (REPO_DOMAIN_* rules) against the approved domain table and
+# the canonical event registry (docs/05-platform/canonical-event-registry.yaml).
+domain: ecosystem
+# Manifest format version, not a business version.
+version: 1
+spec: docs/04-domains/13-ecosystem.md
+# Section 1
+purpose: Own partners, integrations, credentials references, external identifiers, webhook endpoints/deliveries, entitlements and normalized catalog references.
+owns:
+  # Section 1
+  schema: ecosystem
+  # Section 3
+  entities:
+    - Partner
+    - PartnerOrganization
+    - Integration
+    - IntegrationCredentialReference
+    - ExternalIdentifier
+    - WebhookEndpoint
+    - WebhookDelivery
+    - PartnerEntitlement
+    - ExternalCatalogReference
+    - SyncCheckpoint
+operations:
+  # Section 7
+  commands:
+    - CreatePartner
+    - ConfigureIntegration
+    - TestIntegration
+    - ActivateIntegration
+    - DisableIntegration
+    - MapExternalIdentifier
+    - RegisterWebhookEndpoint
+    - DeliverWebhook
+    - RecordInboundWebhook
+    - SyncExternalCatalog
+  # Section 8
+  queries:
+    - GetPartner
+    - GetIntegrationStatus
+    - ResolveExternalIdentifier
+    - GetPartnerEntitlements
+    - GetWebhookDelivery
+    - GetCatalogReference
+  # Section 16
+  jobs:
+    - IntegrationSync
+    - WebhookDeliveryRetry
+    - CatalogSync
+    - PartnerHealthCheck
+    - ExternalIdentifierReconciliation
+# Section 9
+publishes:
+  - PARTNER_CREATED
+  - INTEGRATION_CONFIGURED
+  - INTEGRATION_ACTIVATED
+  - INTEGRATION_DEGRADED
+  - INTEGRATION_DISABLED
+  - EXTERNAL_IDENTIFIER_MAPPED
+  - WEBHOOK_DELIVERY_FAILED
+  - EXTERNAL_CATALOG_SYNCED
+# Section 10
+consumes: []
+# Section 10, verbatim: the specification describes consumption by policy rather than by enumeration.
+consumes_statement: Selected canonical events exposed to entitled partners.
+# Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
+# between domains exists in FIX-REPO-004 (see domains/README.md).
+sync_dependencies:
+  - Secret/config platform.
+  - Partner-specific adapters.
+  - Trust/Identity for partner entitlement/auth where applicable.
+# Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
+# for every domain. Per-domain narrowing is not defined by the specifications.
+allowed_dependencies:
+  - own-internals
+  - other-domain-public-interface
+  - platform-abstractions
+forbidden_dependencies:
+  - other-domain-repository
+  - other-domain-infrastructure
+  - other-domain-tables
+  - vendor-sdk
+# Sections 4 and 9
+consistency:
+  - Keep aggregate transactions inside this domain.
+  - Do not construct distributed aggregates across schemas.
+  - All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+# Section 17
+failure_mode:
+  - Provider outage degrades integration and retries; core transactional workflow continues unless the external provider is itself required for that transaction.
+  - Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+# Section 18. Sensitivity statements only; no classification level from Data Architecture section 9 is
+# assigned here.
+data_classification:
+  - Partner credentials/secrets are never returned after storage. Partner APIs are scoped, rate-limited, audited and data-minimized.
+  - Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+# Section 20
+manual_fallback:
+  - Automation failure that requires human resolution creates or links an `OpsCase`.
+  - Operations may invoke approved commands but MUST NOT directly edit `ecosystem` tables.
+# Section 19
+observability:
+  domain: ecosystem
+# Section 23
+future_extraction:
+  - Early extraction candidate as partner count, webhook volume and integration-specific runtimes grow.
+  - Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.

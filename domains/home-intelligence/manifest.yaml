@@ -1,0 +1,136 @@
+# Domain manifest: Home Intelligence (FIX-REPO-004).
+# Transcribed from docs/04-domains/02-home-intelligence.md; the comments name the specification section each field comes from.
+# This manifest declares the boundary the domain specification defines. It is not a source of
+# business truth: change the specification first, then this file. Validated by
+# scripts/validate-workspace.mjs (REPO_DOMAIN_* rules) against the approved domain table and
+# the canonical event registry (docs/05-platform/canonical-event-registry.yaml).
+domain: home-intelligence
+# Manifest format version, not a business version.
+version: 1
+spec: docs/04-domains/02-home-intelligence.md
+# Section 1
+purpose: 'Own the Property Digital Twin: properties, systems, equipment, warranties, maintenance, documents, observations, service history projections and provenance.'
+owns:
+  # Section 1
+  schema: home
+  # Section 3
+  entities:
+    - Property
+    - Address
+    - Market
+    - ServiceRegion
+    - Community
+    - Builder
+    - FloorPlan
+    - PropertySystem
+    - Equipment
+    - EquipmentIdentifier
+    - Warranty
+    - Manual
+    - Document
+    - MaintenanceSchedule
+    - MaintenanceRecord
+    - ServiceHistory
+    - InstalledPartProjection
+    - PropertyObservation
+    - ProvenanceRecord
+operations:
+  # Section 7
+  commands:
+    - CreateProperty
+    - UpdatePropertyAddress
+    - AddPropertySystem
+    - AddEquipment
+    - IdentifyEquipment
+    - RecordPropertyObservation
+    - AttachPropertyDocument
+    - RecordWarranty
+    - CreateMaintenanceSchedule
+    - RecordMaintenanceCompletion
+    - DisputePropertyFact
+    - ConfirmPropertyFact
+    - SupersedePropertyFact
+    - ArchiveProperty
+  # Section 8
+  queries:
+    - GetProperty
+    - GetPropertyTwin
+    - ListEquipment
+    - GetEquipment
+    - GetWarrantyStatus
+    - GetMaintenanceDue
+    - GetPropertyContextForDiagnosis
+    - GetPropertyContextForTechnician
+    - GetProvenanceHistory
+  # Section 16
+  jobs:
+    - MaintenanceDueScan
+    - WarrantyExpirationScan
+    - ServiceHistoryProjection
+    - PropertyFactReconciliation
+    - DocumentMetadataExtraction
+# Section 9
+publishes:
+  - PROPERTY_CREATED
+  - PROPERTY_UPDATED
+  - PROPERTY_SYSTEM_ADDED
+  - EQUIPMENT_ADDED
+  - EQUIPMENT_IDENTIFIED
+  - PROPERTY_FACT_INFERRED
+  - PROPERTY_FACT_CONFIRMED
+  - PROPERTY_FACT_DISPUTED
+  - PROPERTY_FACT_SUPERSEDED
+  - WARRANTY_RECORDED
+  - WARRANTY_EXPIRING
+  - MAINTENANCE_DUE
+  - MAINTENANCE_COMPLETED
+  - PROPERTY_DOCUMENT_ATTACHED
+# Section 10
+consumes:
+  - WORK_COMPLETED
+  - TECHNICIAN_FINDING_RECORDED
+  - PART_INSTALLED
+  - SERVICE_OUTCOME_RECORDED
+  - DIAGNOSTIC_RESULT_READY
+# Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
+# between domains exists in FIX-REPO-004 (see domains/README.md).
+sync_dependencies:
+  - Customer & Identity for property access.
+  - Geospatial platform for normalized geography when needed.
+  - Storage platform for signed document/media access.
+# Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
+# for every domain. Per-domain narrowing is not defined by the specifications.
+allowed_dependencies:
+  - own-internals
+  - other-domain-public-interface
+  - platform-abstractions
+forbidden_dependencies:
+  - other-domain-repository
+  - other-domain-infrastructure
+  - other-domain-tables
+  - vendor-sdk
+# Sections 4 and 9
+consistency:
+  - Keep aggregate transactions inside this domain.
+  - Do not construct distributed aggregates across schemas.
+  - All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+# Section 17
+failure_mode:
+  - Digital Twin enrichment may continue asynchronously; failure must not roll back a completed repair. Access/privacy fail closed.
+  - Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+# Section 18. Sensitivity statements only; no classification level from Data Architecture section 9 is
+# assigned here.
+data_classification:
+  - Property data, serial numbers, documents and service history may be sensitive. Provenance is immutable/auditable.
+  - Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+# Section 20
+manual_fallback:
+  - Automation failure that requires human resolution creates or links an `OpsCase`.
+  - Operations may invoke approved commands but MUST NOT directly edit `home` tables.
+# Section 19
+observability:
+  domain: home-intelligence
+# Section 23
+future_extraction:
+  - Core domain likely remains together until Digital Twin scale or partner ingestion volume justifies a dedicated service.
+  - Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.

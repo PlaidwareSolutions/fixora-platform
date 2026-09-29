@@ -7,7 +7,9 @@
  * every workspace package's manifest against the shared package contract (private ESM,
  * exports map, workspace/catalog dependency protocols, shared tsconfig, required scripts), and
  * apps/ against the eight approved deployables (identity, closed exports, preset per kind,
- * environment template, never a dependency).
+ * environment template, never a dependency), and domains/ against the thirteen approved logical
+ * domains (identity, layer layout, closed public boundary, manifest transcribed from the domain
+ * specification and consistent with the canonical event registry, no dependency between domains).
  * It is intentionally dependency-free so it can run before any workspace package exists.
  *
  *   node scripts/validate-workspace.mjs [--root <dir>] [--json]
@@ -19,6 +21,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+
+import { parseYamlSubset } from './manifest-yaml.mjs';
 
 export const REQUIREMENT = 'FIX-REPO-001';
 
@@ -85,6 +89,7 @@ export const REQUIRED_PNPM_SETTINGS = Object.freeze({
 export const REQUIRED_GITIGNORE_PATTERNS = Object.freeze(['.env', '.env.*', '!.env.example']);
 
 export const PACKAGE_SCOPE = '@fixora/';
+export const DOMAIN_PACKAGE_PREFIX = '@fixora/domain-';
 
 /** Build/test tooling packages: allowed in devDependencies only, never at runtime (FIX-REPO-003). */
 export const TOOLING_PACKAGES = Object.freeze([
@@ -124,6 +129,166 @@ export const DEPLOYABLE_TSCONFIG_PRESET = Object.freeze({
   web: '@fixora/tsconfig/next.json',
   api: '@fixora/tsconfig/node.json',
   worker: '@fixora/tsconfig/node.json',
+});
+
+/**
+ * The thirteen approved logical domains (Architecture Constitution section 4, Repository &
+ * Workspace Specification sections 2, 4 and 5, Data Architecture section 3), FIX-REPO-004. They
+ * are ownership boundaries inside the modular monolith, never thirteen deployables. `schema` is
+ * the owning PostgreSQL schema and `spec` the domain architecture specification the manifest is
+ * transcribed from. Changing domain ownership requires an ADR (Constitution section 31).
+ */
+export const APPROVED_DOMAINS = Object.freeze(
+  [
+    {
+      dir: 'customer-identity',
+      title: 'Customer & Identity',
+      schema: 'identity',
+      spec: 'docs/04-domains/01-customer-identity.md',
+    },
+    {
+      dir: 'home-intelligence',
+      title: 'Home Intelligence',
+      schema: 'home',
+      spec: 'docs/04-domains/02-home-intelligence.md',
+    },
+    {
+      dir: 'diagnosis-ai',
+      title: 'Diagnosis & AI',
+      schema: 'diagnosis',
+      spec: 'docs/04-domains/03-diagnosis-ai.md',
+    },
+    {
+      dir: 'marketplace-supply',
+      title: 'Marketplace Supply',
+      schema: 'supply',
+      spec: 'docs/04-domains/04-marketplace-supply.md',
+    },
+    {
+      dir: 'marketplace-fulfillment',
+      title: 'Marketplace Fulfillment',
+      schema: 'fulfillment',
+      spec: 'docs/04-domains/05-marketplace-fulfillment.md',
+    },
+    {
+      dir: 'service-execution',
+      title: 'Service Execution',
+      schema: 'service',
+      spec: 'docs/04-domains/06-service-execution.md',
+    },
+    {
+      dir: 'commerce',
+      title: 'Commerce',
+      schema: 'commerce',
+      spec: 'docs/04-domains/07-commerce.md',
+    },
+    {
+      dir: 'trust-risk',
+      title: 'Trust & Risk',
+      schema: 'risk',
+      spec: 'docs/04-domains/08-trust-risk.md',
+    },
+    {
+      dir: 'engagement',
+      title: 'Engagement',
+      schema: 'engagement',
+      spec: 'docs/04-domains/09-engagement.md',
+    },
+    {
+      dir: 'growth',
+      title: 'Growth & Demand Orchestration',
+      schema: 'growth',
+      spec: 'docs/04-domains/10-growth.md',
+    },
+    {
+      dir: 'operations',
+      title: 'Operations',
+      schema: 'operations',
+      spec: 'docs/04-domains/11-operations.md',
+    },
+    {
+      dir: 'intelligence',
+      title: 'Intelligence Platform',
+      schema: 'intelligence',
+      spec: 'docs/04-domains/12-intelligence.md',
+    },
+    {
+      dir: 'ecosystem',
+      title: 'Ecosystem Platform',
+      schema: 'ecosystem',
+      spec: 'docs/04-domains/13-ecosystem.md',
+    },
+  ].map((domain) => Object.freeze({ ...domain, name: `${DOMAIN_PACKAGE_PREFIX}${domain.dir}` })),
+);
+
+/**
+ * Domain package internals (specification section 5) live under `src/`. A file inside a layer
+ * must sit in one of that layer's leaf directories; `contracts/` holds the two entry points.
+ */
+export const DOMAIN_LAYERS = Object.freeze({
+  domain: Object.freeze(['aggregates', 'entities', 'value-objects', 'state-machines', 'errors']),
+  application: Object.freeze(['commands', 'queries', 'ports']),
+  infrastructure: Object.freeze(['repositories', 'projections']),
+});
+
+/** The only entry points a domain package exposes: exports subpath -> file under src/contracts/. */
+export const DOMAIN_CONTRACT_ENTRIES = Object.freeze({ '.': 'public', './events': 'events' });
+
+/** Domains compile as libraries; `node.json` is allowed once Node-dependent infrastructure exists. */
+export const DOMAIN_TSCONFIG_PRESETS = Object.freeze([
+  '@fixora/tsconfig/library.json',
+  '@fixora/tsconfig/node.json',
+]);
+
+/** Manifest dependency vocabulary: specification section 6 and Constitution section 14, verbatim intent. */
+export const DOMAIN_ALLOWED_DEPENDENCIES = Object.freeze([
+  'own-internals',
+  'other-domain-public-interface',
+  'platform-abstractions',
+]);
+export const DOMAIN_FORBIDDEN_DEPENDENCIES = Object.freeze([
+  'other-domain-repository',
+  'other-domain-infrastructure',
+  'other-domain-tables',
+  'vendor-sdk',
+]);
+
+export const DOMAIN_MANIFEST_VERSION = 1;
+
+/**
+ * Canonical event registry the manifests are checked against. Transitional: FIX-EVT-001 creates
+ * `contracts/events/registry.yaml` and repoints this constant.
+ */
+export const EVENT_REGISTRY_PATH = 'docs/05-platform/canonical-event-registry.yaml';
+
+const DOMAIN_DIRS = new Set(APPROVED_DOMAINS.map((domain) => domain.dir));
+const EVENT_CONSTANT = /^[A-Z][A-Z0-9_]*$/;
+const LAYER_PLACEHOLDERS = new Set(['.gitkeep', 'README.md']);
+
+/**
+ * Manifest keys with their expected shape: the Day-4 Target Architecture section 57 fields plus
+ * `spec` (the specification transcribed) and `consumes_statement` (verbatim consumption-by-policy
+ * text). A key ending in `?` may be absent; any other key is rejected.
+ */
+const MANIFEST_SHAPE = Object.freeze({
+  domain: 'string',
+  version: 'number',
+  spec: 'string',
+  purpose: 'string',
+  owns: 'object',
+  operations: 'object',
+  publishes: 'list',
+  consumes: 'list',
+  consumes_statement: 'string?',
+  sync_dependencies: 'list',
+  allowed_dependencies: 'list',
+  forbidden_dependencies: 'list',
+  consistency: 'list',
+  failure_mode: 'list',
+  data_classification: 'list',
+  manual_fallback: 'list',
+  observability: 'object',
+  future_extraction: 'list',
 });
 
 const APP_PACKAGE_NAMES = new Set(APPROVED_DEPLOYABLES.map((app) => app.name));
@@ -317,6 +482,376 @@ function validateWorkspacePackage(root, rel, pkg, fail) {
         tsconfigRel,
       );
     }
+  }
+}
+
+/** Repository-relative paths of every file below `dir` (ignored directories skipped). */
+function* walkFiles(root, dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!IGNORED_DIRS.has(entry.name)) yield* walkFiles(root, full);
+    } else {
+      yield full
+        .slice(root.length + 1)
+        .split('\\')
+        .join('/');
+    }
+  }
+}
+
+const isStringList = (value) =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string' && item.trim() !== '');
+const duplicates = (items) => items.filter((item, index) => items.indexOf(item) !== index);
+
+/**
+ * Reads the canonical event registry the domain manifests are checked against. Returns
+ * `{ owners: Map<constant, owner> }` or `null` after reporting the failure.
+ */
+function readEventRegistry(root, fail) {
+  const path = join(root, EVENT_REGISTRY_PATH);
+  if (!existsSync(path)) {
+    fail(
+      'REPO_DOMAIN_EVENT_REGISTRY',
+      'canonical event registry is missing; domain manifests cannot be checked',
+      EVENT_REGISTRY_PATH,
+    );
+    return null;
+  }
+  try {
+    const registry = parseYamlSubset(readFileSync(path, 'utf8'));
+    if (!Array.isArray(registry?.events)) throw new Error('top-level "events" list is missing');
+    const owners = new Map();
+    for (const event of registry.events) {
+      if (typeof event?.constant !== 'string' || typeof event.owner !== 'string')
+        throw new Error('every registry entry needs "constant" and "owner"');
+      if (owners.has(event.constant)) throw new Error(`duplicate constant ${event.constant}`);
+      owners.set(event.constant, event.owner);
+    }
+    return { owners };
+  } catch (error) {
+    fail(
+      'REPO_DOMAIN_EVENT_REGISTRY',
+      `canonical event registry is not readable: ${error.message}`,
+      EVENT_REGISTRY_PATH,
+    );
+    return null;
+  }
+}
+
+/**
+ * FIX-REPO-004 manifest contract: every Day-4 section 57 field present with the expected shape,
+ * identity fields equal to the approved domain table, published events equal to the registry's
+ * events for this owner, consumed events registered, dependency vocabulary exact.
+ */
+function validateDomainManifest(domain, manifest, registry, fail) {
+  const path = `domains/${domain.dir}/manifest.yaml`;
+  const invalid = (message) => fail('REPO_DOMAIN_MANIFEST_INVALID', message, path);
+
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    invalid('manifest must be a YAML map');
+    return;
+  }
+  for (const key of Object.keys(manifest)) {
+    if (!Object.hasOwn(MANIFEST_SHAPE, key)) invalid(`unknown key "${key}"`);
+  }
+  let shapeOk = true;
+  for (const [key, shape] of Object.entries(MANIFEST_SHAPE)) {
+    const optional = shape.endsWith('?');
+    const kind = shape.replace('?', '');
+    const value = manifest[key];
+    if (value === undefined) {
+      if (!optional) {
+        invalid(`required key "${key}" is missing`);
+        shapeOk = false;
+      }
+      continue;
+    }
+    const ok =
+      kind === 'string'
+        ? typeof value === 'string' && value.trim() !== ''
+        : kind === 'number'
+          ? typeof value === 'number'
+          : kind === 'list'
+            ? isStringList(value)
+            : typeof value === 'object' && value !== null && !Array.isArray(value);
+    if (!ok) {
+      invalid(`"${key}" must be a ${kind === 'list' ? 'list of non-empty strings' : kind}`);
+      shapeOk = false;
+    }
+  }
+  if (!shapeOk) return;
+
+  if (manifest.version !== DOMAIN_MANIFEST_VERSION)
+    invalid(
+      `"version" must be ${DOMAIN_MANIFEST_VERSION} (found ${JSON.stringify(manifest.version)})`,
+    );
+  const { owns, operations, observability } = manifest;
+  if (typeof owns.schema !== 'string' || !isStringList(owns.entities) || owns.entities.length === 0)
+    invalid('"owns" must contain "schema" (string) and a non-empty "entities" list');
+  for (const key of ['commands', 'queries', 'jobs']) {
+    if (!isStringList(operations[key]))
+      invalid(`"operations.${key}" must be a list of non-empty strings`);
+    else if (key !== 'jobs' && operations[key].length === 0)
+      invalid(`"operations.${key}" must not be empty`);
+  }
+  if (typeof observability.domain !== 'string') invalid('"observability.domain" must be a string');
+  for (const key of [
+    'sync_dependencies',
+    'consistency',
+    'failure_mode',
+    'data_classification',
+    'manual_fallback',
+    'future_extraction',
+  ]) {
+    if (manifest[key].length === 0) invalid(`"${key}" must not be empty`);
+  }
+  for (const [key, values] of [
+    ['owns.entities', owns.entities],
+    ['operations.commands', operations.commands],
+    ['operations.queries', operations.queries],
+    ['operations.jobs', operations.jobs],
+  ]) {
+    if (Array.isArray(values)) {
+      for (const dupe of new Set(duplicates(values)))
+        invalid(`"${key}" lists ${dupe} more than once`);
+    }
+  }
+
+  const identity = (field, actual, expected) => {
+    if (actual !== expected)
+      fail(
+        'REPO_DOMAIN_MANIFEST_IDENTITY',
+        `"${field}" must be ${JSON.stringify(expected)} for domains/${domain.dir} (found ${JSON.stringify(actual)})`,
+        path,
+      );
+  };
+  identity('domain', manifest.domain, domain.dir);
+  identity('spec', manifest.spec, domain.spec);
+  identity('owns.schema', owns.schema, domain.schema);
+  identity('observability.domain', observability.domain, domain.dir);
+
+  const eventFail = (message) => fail('REPO_DOMAIN_MANIFEST_EVENT', message, path);
+  for (const [key, values] of [
+    ['publishes', manifest.publishes],
+    ['consumes', manifest.consumes],
+  ]) {
+    for (const constant of values) {
+      if (!EVENT_CONSTANT.test(constant))
+        eventFail(
+          `"${key}" entry ${JSON.stringify(constant)} is not an UPPER_SNAKE_CASE event constant`,
+        );
+    }
+    for (const dupe of new Set(duplicates(values)))
+      eventFail(`"${key}" lists ${dupe} more than once`);
+  }
+  if (registry) {
+    const owned = new Set();
+    for (const [constant, owner] of registry.owners) if (owner === domain.dir) owned.add(constant);
+    for (const constant of manifest.publishes) {
+      if (!registry.owners.has(constant))
+        eventFail(
+          `"publishes" names ${constant}, which the canonical event registry does not contain`,
+        );
+      else if (registry.owners.get(constant) !== domain.dir)
+        eventFail(
+          `"publishes" names ${constant}, which the registry assigns to ${registry.owners.get(constant)}, not ${domain.dir}`,
+        );
+    }
+    for (const constant of owned) {
+      if (!manifest.publishes.includes(constant))
+        eventFail(`the registry assigns ${constant} to ${domain.dir} but "publishes" omits it`);
+    }
+    for (const constant of manifest.consumes) {
+      if (!registry.owners.has(constant))
+        eventFail(
+          `"consumes" names ${constant}, which the canonical event registry does not contain`,
+        );
+    }
+  }
+
+  const vocabulary = (key, expected) => {
+    const actual = manifest[key];
+    const same =
+      actual.length === expected.length && expected.every((item) => actual.includes(item));
+    if (!same)
+      fail(
+        'REPO_DOMAIN_MANIFEST_DEPENDENCY',
+        `"${key}" must be exactly [${expected.join(', ')}] (found [${actual.join(', ')}])`,
+        path,
+      );
+  };
+  vocabulary('allowed_dependencies', DOMAIN_ALLOWED_DEPENDENCIES);
+  vocabulary('forbidden_dependencies', DOMAIN_FORBIDDEN_DEPENDENCIES);
+}
+
+/**
+ * FIX-REPO-004 domain package rules: domains/ holds exactly the thirteen approved domains, each
+ * with its approved package name, the layer layout under src/, a closed public boundary (the two
+ * contract entry points only), a library preset, no dependency on another domain package, and a
+ * valid manifest.
+ */
+function validateDomains(root, fail) {
+  const domainsDir = join(root, 'domains');
+  if (isDir(domainsDir)) {
+    for (const entry of readdirSync(domainsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) continue;
+      if (!DOMAIN_DIRS.has(entry.name)) {
+        fail(
+          'REPO_DOMAIN_UNAPPROVED',
+          `domains/${entry.name} is not one of the thirteen approved domains [${[...DOMAIN_DIRS].join(', ')}]; a new or renamed domain requires an ADR`,
+          `domains/${entry.name}`,
+        );
+      }
+    }
+  }
+
+  const registry = readEventRegistry(root, fail);
+
+  for (const domain of APPROVED_DOMAINS) {
+    const rel = `domains/${domain.dir}`;
+    const pkgDir = join(root, rel);
+    if (!existsSync(join(pkgDir, 'package.json'))) {
+      fail(
+        'REPO_DOMAIN_MISSING',
+        `approved domain ${domain.title} (${domain.name}) is missing`,
+        `${rel}/package.json`,
+      );
+      continue;
+    }
+    let pkg;
+    try {
+      pkg = readJson(root, `${rel}/package.json`);
+    } catch {
+      continue; // already reported as REPO_PACKAGE_JSON_INVALID
+    }
+    if (pkg.name !== domain.name) {
+      fail(
+        'REPO_DOMAIN_NAME',
+        `${rel} must be the package "${domain.name}" (found ${JSON.stringify(pkg.name)})`,
+        `${rel}/package.json`,
+      );
+    }
+
+    // Closed public boundary: exactly the two contract entry points, compiled from src/contracts/.
+    const exportsOk =
+      typeof pkg.exports === 'object' &&
+      pkg.exports !== null &&
+      !Array.isArray(pkg.exports) &&
+      Object.keys(pkg.exports).length === Object.keys(DOMAIN_CONTRACT_ENTRIES).length &&
+      Object.entries(DOMAIN_CONTRACT_ENTRIES).every(([subpath, file]) => {
+        const entry = pkg.exports[subpath];
+        return (
+          typeof entry === 'object' &&
+          entry !== null &&
+          entry.types === `./dist/contracts/${file}.d.ts` &&
+          entry.default === `./dist/contracts/${file}.js`
+        );
+      });
+    if (!exportsOk) {
+      fail(
+        'REPO_DOMAIN_EXPORTS',
+        `"exports" must expose exactly ${Object.entries(DOMAIN_CONTRACT_ENTRIES)
+          .map(([subpath, file]) => `"${subpath}" -> ./dist/contracts/${file}.js`)
+          .join(' and ')}; domain internals are never importable`,
+        `${rel}/package.json`,
+      );
+    }
+
+    // No package-level dependency between domain packages (FIX-REPO-004; FIX-REPO-005 decides
+    // how public-interface calls between modules are wired).
+    for (const field of DEPENDENCY_FIELDS) {
+      for (const name of Object.keys(pkg[field] ?? {})) {
+        if (name.startsWith(DOMAIN_PACKAGE_PREFIX)) {
+          fail(
+            'REPO_DOMAIN_DEPENDENCY',
+            `${field}.${name}: a domain package never depends on another domain package`,
+            `${rel}/package.json`,
+          );
+        }
+      }
+    }
+
+    const tsconfigRel = `${rel}/tsconfig.json`;
+    if (!existsSync(join(root, tsconfigRel))) {
+      fail(
+        'REPO_DOMAIN_TSCONFIG_PRESET',
+        `domain package has no tsconfig.json; it must extend one of ${DOMAIN_TSCONFIG_PRESETS.join(' or ')}`,
+        tsconfigRel,
+      );
+    } else {
+      try {
+        const tsconfig = JSON.parse(readText(root, tsconfigRel));
+        if (!DOMAIN_TSCONFIG_PRESETS.includes(tsconfig.extends)) {
+          fail(
+            'REPO_DOMAIN_TSCONFIG_PRESET',
+            `domain package must extend one of ${DOMAIN_TSCONFIG_PRESETS.join(' or ')} (found ${JSON.stringify(tsconfig.extends)})`,
+            tsconfigRel,
+          );
+        }
+      } catch {
+        // already reported as REPO_PACKAGE_TSCONFIG_INVALID
+      }
+    }
+
+    // Layer layout under src/ (specification section 5).
+    const layoutFail = (message, path) => fail('REPO_DOMAIN_LAYOUT', message, path);
+    for (const layer of Object.keys(DOMAIN_LAYERS)) {
+      if (!isDir(join(pkgDir, 'src', layer)))
+        layoutFail(`layer directory src/${layer}/ is missing`, `${rel}/src/${layer}`);
+    }
+    if (!isDir(join(pkgDir, 'src', 'contracts')))
+      layoutFail('layer directory src/contracts/ is missing', `${rel}/src/contracts`);
+    for (const file of Object.values(DOMAIN_CONTRACT_ENTRIES)) {
+      if (!existsSync(join(pkgDir, 'src', 'contracts', `${file}.ts`)))
+        layoutFail(
+          `contract entry src/contracts/${file}.ts is missing`,
+          `${rel}/src/contracts/${file}.ts`,
+        );
+    }
+    if (isDir(join(pkgDir, 'src'))) {
+      for (const file of walkFiles(root, join(pkgDir, 'src'))) {
+        const parts = file.slice(`${rel}/src/`.length).split('/');
+        const [layer, second] = parts;
+        if (!Object.hasOwn(DOMAIN_LAYERS, layer)) {
+          if (layer !== 'contracts')
+            layoutFail(
+              `src/${layer}/ is not a domain layer; use ${[...Object.keys(DOMAIN_LAYERS), 'contracts'].join(', ')}`,
+              file,
+            );
+          continue;
+        }
+        if (parts.length === 2 && LAYER_PLACEHOLDERS.has(second)) continue;
+        if (parts.length < 3 || !DOMAIN_LAYERS[layer].includes(second))
+          layoutFail(
+            `files in src/${layer}/ belong in one of [${DOMAIN_LAYERS[layer].join(', ')}]/`,
+            file,
+          );
+      }
+    }
+
+    // Manifest.
+    const manifestRel = `${rel}/manifest.yaml`;
+    if (!existsSync(join(root, manifestRel))) {
+      fail(
+        'REPO_DOMAIN_MANIFEST_MISSING',
+        'every domain commits a manifest.yaml (Repository & Workspace Specification section 5, Day-4 Target Architecture section 57)',
+        manifestRel,
+      );
+      continue;
+    }
+    let manifest;
+    try {
+      manifest = parseYamlSubset(readText(root, manifestRel));
+    } catch (error) {
+      fail(
+        'REPO_DOMAIN_MANIFEST_INVALID',
+        `manifest.yaml is not readable: ${error.message}`,
+        manifestRel,
+      );
+      continue;
+    }
+    validateDomainManifest(domain, manifest, registry, fail);
   }
 }
 
@@ -662,6 +1197,13 @@ export function validateWorkspace(rootInput) {
       );
     }
   }
+
+  // Rules (FIX-REPO-004): domains/ holds exactly the thirteen approved domains, each with its
+  // approved package name, closed public boundary, library preset, no dependency on another
+  // domain, the layer layout under src/, and a manifest that agrees with the approved domain table
+  // and the canonical event registry.
+  rules += 11;
+  validateDomains(root, fail);
 
   return {
     requirement: REQUIREMENT,

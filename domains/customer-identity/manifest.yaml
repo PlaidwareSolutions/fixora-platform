@@ -1,0 +1,129 @@
+# Domain manifest: Customer & Identity (FIX-REPO-004).
+# Transcribed from docs/04-domains/01-customer-identity.md; the comments name the specification section each field comes from.
+# This manifest declares the boundary the domain specification defines. It is not a source of
+# business truth: change the specification first, then this file. Validated by
+# scripts/validate-workspace.mjs (REPO_DOMAIN_* rules) against the approved domain table and
+# the canonical event registry (docs/05-platform/canonical-event-registry.yaml).
+domain: customer-identity
+# Manifest format version, not a business version.
+version: 1
+spec: docs/04-domains/01-customer-identity.md
+# Section 1
+purpose: Own people, households, memberships, access relationships, consent, preferences, roles and Fixora's mapping to the external authentication provider.
+owns:
+  # Section 1
+  schema: identity
+  # Section 3
+  entities:
+    - User
+    - UserProfile
+    - Household
+    - HouseholdMember
+    - HouseholdRole
+    - PropertyAccessGrant
+    - OrganizationMembership
+    - Role
+    - Permission
+    - RolePermission
+    - Consent
+    - TermsAcceptance
+    - CommunicationPreference
+    - EmergencyContact
+    - AuthIdentityReference
+operations:
+  # Section 7
+  commands:
+    - RegisterUser
+    - VerifyUser
+    - CreateHousehold
+    - InviteHouseholdMember
+    - AcceptHouseholdInvitation
+    - GrantPropertyAccess
+    - RevokePropertyAccess
+    - GrantConsent
+    - WithdrawConsent
+    - AcceptTerms
+    - UpdateCommunicationPreference
+    - SuspendUser
+    - CloseAccount
+    - AssignRole
+    - RevokeRole
+  # Section 8
+  queries:
+    - GetCurrentUserContext
+    - GetHousehold
+    - ListHouseholdMembers
+    - GetPropertyAccess
+    - GetEffectiveConsent
+    - GetCommunicationPreferences
+    - GetPermissions
+    - GetOrganizationMemberships
+  # Section 16
+  jobs:
+    - ExpireHouseholdInvitations
+    - ReconcileAuthIdentityReferences
+    - PrivacyExportPreparation
+    - AccountDeletionWorkflow
+# Section 9
+publishes:
+  - USER_REGISTERED
+  - USER_VERIFIED
+  - USER_SUSPENDED
+  - USER_CLOSED
+  - HOUSEHOLD_CREATED
+  - HOUSEHOLD_MEMBER_INVITED
+  - HOUSEHOLD_MEMBER_JOINED
+  - PROPERTY_ACCESS_GRANTED
+  - PROPERTY_ACCESS_REVOKED
+  - CONSENT_GRANTED
+  - CONSENT_WITHDRAWN
+  - TERMS_ACCEPTED
+  - COMMUNICATION_PREFERENCE_CHANGED
+  - ROLE_ASSIGNED
+  - ROLE_REVOKED
+# Section 10
+consumes:
+  - PROPERTY_CREATED
+  - CONTRACTOR_CREATED
+  - TECHNICIAN_CREATED
+# Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
+# between domains exists in FIX-REPO-004 (see domains/README.md).
+sync_dependencies:
+  - Auth provider adapter for identity/session verification.
+  - Trust & Risk for policy-sensitive access decisions when required.
+# Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
+# for every domain. Per-domain narrowing is not defined by the specifications.
+allowed_dependencies:
+  - own-internals
+  - other-domain-public-interface
+  - platform-abstractions
+forbidden_dependencies:
+  - other-domain-repository
+  - other-domain-infrastructure
+  - other-domain-tables
+  - vendor-sdk
+# Sections 4 and 9
+consistency:
+  - Keep aggregate transactions inside this domain.
+  - Do not construct distributed aggregates across schemas.
+  - All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
+# Section 17
+failure_mode:
+  - Fail closed for authentication, authorization, consent and access relationships.
+  - Use stable machine-readable error codes. Provider/network ambiguity never becomes assumed success.
+# Section 18. Sensitivity statements only; no classification level from Data Architecture section 9 is
+# assigned here.
+data_classification:
+  - PII and access-control data are sensitive. Never expose provider secrets. Audit role changes, suspension, access grants/revocations, consent and terms.
+  - Authorization is server-side. Logs MUST avoid secrets and unnecessary sensitive data.
+# Section 20
+manual_fallback:
+  - Automation failure that requires human resolution creates or links an `OpsCase`.
+  - Operations may invoke approved commands but MUST NOT directly edit `identity` tables.
+# Section 19
+observability:
+  domain: customer-identity
+# Section 23
+future_extraction:
+  - Likely remains core longer. Extract only for independent security/compliance ownership, very large auth traffic, or regional identity requirements.
+  - Before extraction, an ADR MUST show evidence for scale, isolation, security/compliance, team ownership, technology specialization, release independence, stable data boundary or regional need.

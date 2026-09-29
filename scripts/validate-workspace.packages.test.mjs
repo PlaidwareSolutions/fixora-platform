@@ -23,6 +23,19 @@ const CANONICAL_PACKAGES = [
   'apps/operations',
   'apps/technician',
   'apps/worker',
+  'domains/commerce',
+  'domains/customer-identity',
+  'domains/diagnosis-ai',
+  'domains/ecosystem',
+  'domains/engagement',
+  'domains/growth',
+  'domains/home-intelligence',
+  'domains/intelligence',
+  'domains/marketplace-fulfillment',
+  'domains/marketplace-supply',
+  'domains/operations',
+  'domains/service-execution',
+  'domains/trust-risk',
   'packages/api-client',
   'packages/auth-client',
   'packages/design-system',
@@ -51,7 +64,7 @@ describe('FIX-REPO-003 workspace package contract', () => {
     for (const root of fixtures) rmSync(root, { recursive: true, force: true });
   });
 
-  test('the repository passes and contains exactly the eight deployables and eleven shared packages', () => {
+  test('the repository passes and contains exactly the eight deployables, thirteen domains and eleven shared packages', () => {
     const result = validateWorkspace(repoRoot);
     assert.deepEqual(result.findings, []);
     assert.deepEqual(result.packages, CANONICAL_PACKAGES);
