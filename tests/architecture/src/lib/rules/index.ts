@@ -1,0 +1,52 @@
+import type { ScanResult } from '../scan.js';
+import type { ArchCode, Violation } from '../violation.js';
+import { clientDatabaseImportRule } from './client-database-import.js';
+import { domainCycleRule } from './domain-cycle.js';
+import { domainExternalImportRule } from './domain-external-import.js';
+import { domainInternalImportRule } from './domain-internal-import.js';
+import { foundationDomainImportRule } from './foundation-domain-import.js';
+import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
+
+export interface ArchitectureRule {
+  readonly code: ArchCode;
+  readonly title: string;
+  readonly run: (scan: ScanResult) => Violation[];
+}
+
+/** The import-level rules, in reporting order. `ARCH_WORKSPACE_INVALID` runs separately (validator bridge). */
+export const RULES: readonly ArchitectureRule[] = Object.freeze([
+  {
+    code: 'ARCH_DOMAIN_INTERNAL_IMPORT',
+    title: 'no domain internal is imported from outside its owner',
+    run: domainInternalImportRule,
+  },
+  {
+    code: 'ARCH_DOMAIN_CYCLE',
+    title: 'no circular dependency between domains',
+    run: domainCycleRule,
+  },
+  {
+    code: 'ARCH_DOMAIN_EXTERNAL_IMPORT',
+    title: 'no third-party module in domain source',
+    run: domainExternalImportRule,
+  },
+  {
+    code: 'ARCH_FOUNDATION_DOMAIN_IMPORT',
+    title: 'platform and shared packages import no domain',
+    run: foundationDomainImportRule,
+  },
+  {
+    code: 'ARCH_CLIENT_DATABASE_IMPORT',
+    title: 'web clients import no database package',
+    run: clientDatabaseImportRule,
+  },
+  {
+    code: 'ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE',
+    title: 'no relative import leaves its package',
+    run: relativeImportEscapesPackageRule,
+  },
+]);
+
+export function runRules(scan: ScanResult): Violation[] {
+  return RULES.flatMap((rule) => rule.run(scan));
+}

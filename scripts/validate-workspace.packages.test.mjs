@@ -47,6 +47,7 @@ const CANONICAL_PACKAGES = [
   'packages/tsconfig',
   'packages/ui',
   'packages/validation',
+  'tests/architecture',
 ];
 
 const codes = (result) => result.findings.map((finding) => finding.code);
@@ -64,7 +65,7 @@ describe('FIX-REPO-003 workspace package contract', () => {
     for (const root of fixtures) rmSync(root, { recursive: true, force: true });
   });
 
-  test('the repository passes and contains exactly the eight deployables, thirteen domains and eleven shared packages', () => {
+  test('the repository passes and contains exactly the eight deployables, thirteen domains, eleven shared packages and the architecture test suite', () => {
     const result = validateWorkspace(repoRoot);
     assert.deepEqual(result.findings, []);
     assert.deepEqual(result.packages, CANONICAL_PACKAGES);

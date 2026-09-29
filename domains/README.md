@@ -3,7 +3,7 @@
 The thirteen logical business domains. They are ownership boundaries inside the initial modular
 monolith, **not** thirteen microservices (Architecture Constitution section 4). Created by
 **FIX-REPO-004** as buildable skeletons with manifests; boundary enforcement at the import level
-is **FIX-REPO-005**. `scripts/validate-workspace.mjs` holds the approved list as
+is the architecture suite of **FIX-REPO-005** (`pnpm test:architecture`, `tests/architecture`). `scripts/validate-workspace.mjs` holds the approved list as
 `APPROVED_DOMAINS` and fails `pnpm lint` when `domains/` departs from it. Adding, renaming or
 re-owning a domain is a material architecture change that requires an ADR (Constitution section
 31).
@@ -38,7 +38,8 @@ codes are in parentheses; `scripts/README.md` lists them.
 - **Closed public boundary.** The exports map exposes exactly `.` (compiled
   `src/contracts/public.ts`) and `./events` (compiled `src/contracts/events.ts`). The `domain/`,
   `application/` and `infrastructure/` layers are internal: an import of them from another package
-  fails module resolution, typecheck and the shared lint rule (`REPO_DOMAIN_EXPORTS`).
+  fails module resolution, typecheck, the shared lint rule (`REPO_DOMAIN_EXPORTS`) and the
+  architecture suite (`ARCH_DOMAIN_INTERNAL_IMPORT`).
 - **Layer layout under `src/`** (Repository & Workspace Specification section 5). A file inside a
   layer sits in one of that layer's leaf directories; leaves are created by the first requirement
   that needs them (`REPO_DOMAIN_LAYOUT`):
@@ -116,7 +117,19 @@ and the Initial Deployment Specification section 7 prohibit circular domain depe
 Turborepo cannot build a cyclic package graph. How public-interface calls between modules are wired
 without package cycles is an open design consideration recorded by FIX-REPO-004, not resolved by
 it; ports under `application/ports/` resolved by a composition root in `apps/api` is one candidate,
-not an approved decision. FIX-REPO-005 or an ADR decides.
+not an approved decision. FIX-REPO-005 does not decide it either: its architecture suite permits an
+import of another domain's public entry points, as section 6 does, counts every such import and
+every package.json dependency as an edge, and fails on any cycle (`ARCH_DOMAIN_CYCLE`), while the
+validator's package-level ban above stays in force. Inter-domain wiring remains an unresolved
+architecture decision outside FIX-REPO-005; no ADR was created by that requirement, and if resolving
+the wiring model meets the Constitution's ADR criteria it must be handled through that process by
+the owning work.
+
+The suite also rejects a third-party module anywhere under a domain's `src/`
+(`ARCH_DOMAIN_EXTERNAL_IMPORT`; the governed allowlist in `tests/architecture/src/lib/allowlist.ts`
+is empty, and provider SDKs are never added to it) and any import of a domain from `platform/*` or
+`packages/*`, public entry points included (`ARCH_FOUNDATION_DOMAIN_IMPORT`). See
+`tests/architecture/README.md`.
 
 ## Unresolved findings
 
