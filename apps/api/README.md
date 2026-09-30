@@ -34,8 +34,11 @@ lint preset.
 - The database handle. PostgreSQL access exists (`@fixora/platform-database`, FIX-DATA-001):
   the bootstrap of FIX-API-001 composes `databaseSection`, creates the handle with `createDatabase` from the
   loaded section and the root logger, and closes it on shutdown; `.env.example` names
-  `DATABASE_URL`. Migrations (FIX-DATA-002), transactions and repositories (FIX-DATA-003) and
-  readiness (FIX-OBS-001) arrive with their owners.
+  `DATABASE_URL`. Source-controlled migrations exist (FIX-DATA-002): `pnpm db:migrate` applies
+  them to the database named by `DATABASE_URL` before this process starts, as a separate step the
+  deployment requirements wire (FIX-DEP-007), never at startup; the bootstrap asserts the
+  baseline with `assertSchemas()` and creates no structure itself. Transactions and repositories
+  (FIX-DATA-003) and readiness (FIX-OBS-001) arrive with their owners.
 - The root logger and the request context. Structured logging and correlation exist
   (`@fixora/platform-observability`, FIX-PLAT-002): the bootstrap of FIX-API-001 creates the
   logger from the loaded runtime configuration and a sink, and its request handler reads the

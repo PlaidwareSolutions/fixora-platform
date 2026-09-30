@@ -63,7 +63,10 @@ describe('FIX-DATA-001 against a real PostgreSQL', () => {
         `refusing to run against database "${name}": approved schema(s) ${unmarked.join(', ')} exist without the FIX-DATA-001 test marker`,
       );
     }
-    // 2. Clean only the marked, test-owned approved schemas so the run starts from a fresh baseline.
+    // 2. Clean only the marked, test-owned objects so the run starts from a fresh baseline: the
+    //    migration ledger a FIX-DATA-002 run may have left inside a marked platform schema, then
+    //    the marked approved schemas themselves.
+    await admin.dropOwnedLedger();
     await admin.dropOwned([...state.keys()]);
     outsideBefore = (await admin.allSchemaNames()).filter((n) => !isApprovedSchema(n));
 

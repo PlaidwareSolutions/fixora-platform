@@ -30,7 +30,9 @@
     "test:contract": "turbo run test:contract",
     "test:e2e": "turbo run test:e2e",
     "build": "turbo run build",
-    "dev": "turbo run dev"
+    "dev": "turbo run dev",
+    "db:migrate": "turbo run db:migrate",
+    "db:validate": "turbo run db:validate"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",

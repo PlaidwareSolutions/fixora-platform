@@ -33,6 +33,14 @@
     "test:e2e": {
       "dependsOn": ["^build"],
       "cache": false
+    },
+    "db:validate": {
+      "dependsOn": ["build"]
+    },
+    "db:migrate": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "APP_ENV", "NODE_ENV", "SERVICE_NAME", "SERVICE_VERSION"]
     }
   }
 }
