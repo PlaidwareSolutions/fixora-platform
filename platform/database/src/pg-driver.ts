@@ -25,7 +25,10 @@ export function createPgDriver(
       return {
         async query(text, values) {
           const result = await client.query(text, values === undefined ? undefined : [...values]);
-          return { rows: result.rows as readonly Record<string, unknown>[] };
+          // A multi-statement simple query (a migration file, FIX-DATA-002) yields one result per
+          // statement; the seam reports no rows for it, since nothing reads them.
+          const rows: unknown = Array.isArray(result) ? [] : result.rows;
+          return { rows: rows as readonly Record<string, unknown>[] };
         },
         release(discard) {
           client.release(discard === true ? true : undefined);

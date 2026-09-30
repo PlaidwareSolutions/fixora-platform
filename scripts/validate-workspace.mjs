@@ -59,8 +59,9 @@ export const REQUIRED_ROOT_FILES = Object.freeze([
 
 /**
  * Root command contract (specification section 9) restricted to the commands FIX-REPO-001
- * implements. Commands owned by later requirements (db:migrate, db:validate,
- * contracts:validate, events:validate) are added to this list by those requirements.
+ * implements plus those later requirements have delivered: `db:migrate` and `db:validate`
+ * (FIX-DATA-002). Commands still owned by later requirements (contracts:validate,
+ * events:validate) are added to this list by those requirements.
  */
 export const REQUIRED_ROOT_SCRIPTS = Object.freeze([
   'lint',
@@ -75,6 +76,8 @@ export const REQUIRED_ROOT_SCRIPTS = Object.freeze([
   'test:e2e',
   'build',
   'dev',
+  'db:migrate',
+  'db:validate',
   'workspace:validate',
   'workspace:test',
 ]);

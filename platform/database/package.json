@@ -2,7 +2,7 @@
   "name": "@fixora/platform-database",
   "version": "0.0.0",
   "private": true,
-  "description": "PostgreSQL connection and the approved logical-schema baseline for the Fixora backend deployables (FIX-DATA-001). Server-only: it declares the database configuration, provisions and verifies the fourteen approved schemas, and wires nothing.",
+  "description": "PostgreSQL connection, the approved logical-schema baseline and source-controlled migrations for the Fixora backend deployables (FIX-DATA-001, FIX-DATA-002). Server-only: it declares the database configuration, provisions and verifies the fourteen approved schemas, validates and applies the migration set behind pnpm db:validate and pnpm db:migrate, and wires nothing.",
   "type": "module",
   "exports": {
     ".": {
@@ -11,14 +11,17 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "migrations"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "db:migrate": "node dist/cli.js migrate",
+    "db:validate": "node dist/cli.js validate"
   },
   "dependencies": {
     "@fixora/platform-config": "workspace:*",
