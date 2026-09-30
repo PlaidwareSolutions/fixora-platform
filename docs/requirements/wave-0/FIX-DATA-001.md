@@ -1,6 +1,6 @@
 # FIX-DATA-001 - Provision PostgreSQL and logical schemas
 
-**Status:** READY  
+**Status:** DONE
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 09 of 41  
 **Priority:** P0  
@@ -122,12 +122,12 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [ ] AC-01: A fresh database contains all 14 approved schemas including platform.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+- [x] AC-01: A fresh database contains all 14 approved schemas including platform.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-04: Applicable root CI/build checks are green.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements
 
@@ -151,8 +151,53 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass.
-- [ ] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
-- [ ] Contracts/manifests/environment examples are current.
-- [ ] Security, observability and failure behavior are explicit.
-- [ ] No hidden architecture/commercial decision was introduced.
+- [x] Acceptance criteria pass.
+- [x] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
+- [x] Contracts/manifests/environment examples are current.
+- [x] Security, observability and failure behavior are explicit.
+- [x] No hidden architecture/commercial decision was introduced.
+
+## Implementation Record
+
+**Implemented:** 2026-09-29 on branch `req/FIX-DATA-001`, created from `main` commit `5ceb665`.
+Phase 1 plan approved 2026-09-29 with decisions S-1 to S-13 as amended and the additional
+implementation decisions recorded in `docs/implementation/FIX-DATA-001-plan.md` section 1.3.
+Implemented on the branch on 2026-09-29 with the status IN_PROGRESS; verified (Phase 3) on
+2026-09-29 with the status IN_PROGRESS. The Phase 4 completion report was reviewed and approved by
+the human reviewer on 2026-09-29, including the six documented deviations of the implementation
+record section 2.8. Per S-13 the status was then transitioned to DONE, with the boxes above ticked
+after verifying each against the evidence, after that approval and before the ID-first
+implementation commit `FIX-DATA-001 provision PostgreSQL and logical schemas`, so the
+implementation commit carries the DONE record. At the time of this record the implementation commit
+SHA, the pull request and the merge to `main` are pending, and the post-merge progress
+reconciliation of Operating Manual section 24 is pending. The co-founder progress report is not
+updated on this branch and counts this requirement only after merge.
+**Evidence:** `docs/implementation/FIX-DATA-001-plan.md` (approved decisions, files, public API,
+driver versions, registry, configuration contract, provisioning and verification behaviour,
+integration-test safety mechanism, commands and results, live probes, deviations, findings,
+hand-offs).
+
+| Criterion | Evidence                                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------- |
+| AC-01     | `@fixora/platform-database` provisions exactly the fourteen approved schemas of Data Architecture section 3 (`identity`, `home`, `diagnosis`, `supply`, `fulfillment`, `service`, `commerce`, `risk`, `engagement`, `growth`, `operations`, `intelligence`, `ecosystem`, `platform`) with `CREATE SCHEMA IF NOT EXISTS` in one transaction; against a real PostgreSQL 16.14 the integration suite proved a fresh database has none, holds all fourteen after `provisionSchemas()`, `verifySchemas()` reports `complete: true`, and a rerun changes nothing; a live probe of the built output reproduced it |
+| AC-02     | No service, table, column, index, extension, role, grant, trigger, function, policy, endpoint, event, job, ORM, query builder, migration framework, ownership change or ADR trigger; `pg` is a replaceable driver behind `platform/database` (Constitution section 31 not triggered); schema owners stay those of Data Architecture section 3; the architecture suite passes with 0 violations and its rules, allowlist and constants are untouched; `ARCH_CLIENT_DATABASE_IMPORT` is live and passes; secrets stay in runtime configuration as `SecretValue`, revealed once at the driver boundary |
+| AC-03     | 40 unit tests and 9 integration tests including the negative paths: a non-PostgreSQL or malformed `DATABASE_URL` is `CONFIG_INVALID` without the value; a failure mid-baseline rolls back to an unchanged database as `DATABASE_PROVISIONING_FAILED`; an unreachable server is `DATABASE_UNAVAILABLE` on every operation; a deliberately removed schema is named by `verifySchemas()` and `assertSchemas()` (`DATABASE_SCHEMA_MISSING`); driver text never reaches an `AppError` or a log; the suite fails closed without `DATABASE_URL`; an approved schema without the test marker stops the suite before it touches anything (proven by a hand-made probe) |
+| AC-04     | `pnpm lint` (34 rules, 37 packages, 42 tasks), `format:check`, `typecheck` (40 tasks), `test` (220 tooling, 295 package), `test:architecture` (9 tests, 0 violations), `build` (35 tasks), `workspace:test` (220), `DATABASE_URL=... pnpm test:integration` (9 tests) exit 0; `pnpm install --frozen-lockfile` exit 0; `git diff --check` clean |
+| AC-05     | Catalog pins `pg` 8.23.0 and `@types/pg` 8.23.1; `turbo.json` passes `DATABASE_URL` through to `test:integration`; root, api, worker and ai-worker templates name `DATABASE_URL=` with comments and no value; client templates unchanged; package, platform, root, three app and tests READMEs updated; canonical package snapshot 37; no secret or credential anywhere; the co-founder report, catalog and specifications untouched |
+| AC-06     | Completion record in the implementation record and the Phase 4 completion report                          |
+
+Empty Turborepo runs (`test:contract`, `test:e2e`) remain "0 tasks executed / not yet applicable".
+`db:validate`, `db:migrate`, `contracts:validate` and `events:validate` are still undefined and owned
+by FIX-DATA-002, FIX-API-002 and FIX-EVT-001.
+
+**Unresolved findings recorded, none resolved here:** the catalog's owner and dependency metadata
+(D1); the Master Business Plan's non-binding technology table (D2); the Workspace Specification's
+unassigned Wave 0 selection (D3); no source for SSL mode, timeouts, pool size, time zones, JSON or
+money representation or per-schema roles (D4); `platform.configuration_values` unowned (D5); no
+infrastructure error category (D6, extends R2); integration-test placement (D7) and test-database
+variable (D8) unspecified; Turborepo strict environment mode requires declaring `DATABASE_URL`
+(D9); verification sees only schemas visible to the connecting role (D10); no authoritative
+readiness or operational timeout bound (D11); the worker and AI-worker bootstrap gap, `@fixora/validation`
+and every earlier finding unchanged. Hand-offs: FIX-DATA-002 owns the source-controlled migration
+baseline and decides how the fourteen-schema baseline is represented and executed once the
+migration system exists; FIX-DATA-003 owns transactions, typed access and repositories.
