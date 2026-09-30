@@ -48,6 +48,7 @@ const CANONICAL_PACKAGES = [
   'packages/ui',
   'packages/validation',
   'platform/config',
+  'platform/database',
   'platform/errors',
   'platform/observability',
   'tests/architecture',

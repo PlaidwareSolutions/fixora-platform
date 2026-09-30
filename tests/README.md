@@ -5,13 +5,13 @@ Repository-level test suites that span workspaces: `architecture/`, `integration
 package under the `tests/*` glob and is populated by the requirement that owns its class. Tests for
 repository tooling itself live beside the tooling in `scripts/`.
 
-| Directory       | Package                      | Root command             | Status                                                        |
-| --------------- | ---------------------------- | ------------------------ | ------------------------------------------------------------- |
-| `architecture/` | `@fixora/architecture-tests` | `pnpm test:architecture` | implemented by **FIX-REPO-005**; see `architecture/README.md` |
-| `integration/`  |                              | `pnpm test:integration`  | later Wave 0 requirements                                     |
-| `contract/`     |                              | `pnpm test:contract`     | FIX-API-002, FIX-EVT-001                                      |
-| `e2e/`          |                              | `pnpm test:e2e`          | later requirements                                            |
-| `failure/`      |                              |                          | later requirements                                            |
+| Directory       | Package                      | Root command             | Status                                                                                                                                                              |
+| --------------- | ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `architecture/` | `@fixora/architecture-tests` | `pnpm test:architecture` | implemented by **FIX-REPO-005**; see `architecture/README.md`                                                                                                       |
+| `integration/`  |                              | `pnpm test:integration`  | later Wave 0 requirements; the first integration suite (real PostgreSQL, FIX-DATA-001) lives beside its source in `platform/database` and runs through this command |
+| `contract/`     |                              | `pnpm test:contract`     | FIX-API-002, FIX-EVT-001                                                                                                                                            |
+| `e2e/`          |                              | `pnpm test:e2e`          | later requirements                                                                                                                                                  |
+| `failure/`      |                              |                          | later requirements                                                                                                                                                  |
 
 `pnpm test:architecture` runs the architecture suite against the whole repository and is the CI
 architecture gate (FIX-DEP-006 wires it). Its Turborepo task depends on `^build` and is never
