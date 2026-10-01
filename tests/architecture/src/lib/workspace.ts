@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import {
   IGNORED_DIRECTORIES,
+  NODE_PRESET,
   type PackageKind,
   WEB_CLIENT_PRESET,
   WORKSPACE_DIRECTORIES,
@@ -20,8 +21,18 @@ export interface WorkspacePackage {
    * manifest declares no exports map at all.
    */
   readonly exportsSubpaths: ReadonlySet<string> | null;
+  /**
+   * Subpath to the target file the exports map names for it, for example `''` to
+   * `./dist/index.js`; a subpath whose target cannot be read as a path is absent. `null` when the
+   * manifest declares no exports map at all (FIX-SEC-001).
+   */
+  readonly exportsTargets: ReadonlyMap<string, string> | null;
+  /** The `extends` value of `tsconfig.json` when it is a string; `null` without one. */
+  readonly tsconfigPreset: string | null;
   /** True for a deployable that extends the Next.js preset: a browser-facing client. */
   readonly webClient: boolean;
+  /** True for a package that extends the Node.js preset: server-only code (FIX-SEC-001). */
+  readonly nodeOnly: boolean;
   /** Package names from every dependency field of package.json. */
   readonly dependencyNames: readonly string[];
 }
@@ -44,6 +55,9 @@ const DEPENDENCY_FIELDS = [
   'optionalDependencies',
 ] as const;
 
+/** The conditions whose target counts as the entry of a subpath, in order of preference. */
+const ENTRY_CONDITIONS = ['default', 'import'] as const;
+
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8')) as unknown;
 }
@@ -61,6 +75,42 @@ export function exportsSubpathsOf(exports: unknown): ReadonlySet<string> | null 
     else subpaths.add('');
   }
   return subpaths;
+}
+
+/** The target path of one exports entry: a string, or its `default` or `import` condition. */
+function entryTarget(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (!isRecord(value)) return null;
+  for (const condition of ENTRY_CONDITIONS) {
+    const target = value[condition];
+    if (typeof target === 'string') return target;
+  }
+  return null;
+}
+
+/**
+ * Normalises an `exports` field to the target each subpath resolves to. Only the shapes this
+ * repository uses are read: a string, subpath keys with a string or a conditions object, or
+ * top-level conditions describing `"."`. Anything else is left out, so a later lookup fails
+ * closed rather than guessing (FIX-SEC-001).
+ */
+export function exportsTargetsOf(exports: unknown): ReadonlyMap<string, string> | null {
+  if (exports === undefined || exports === null) return null;
+  if (typeof exports === 'string') return new Map([['', exports]]);
+  if (!isRecord(exports)) return null;
+  const targets = new Map<string, string>();
+  let subpathKeys = false;
+  for (const [key, value] of Object.entries(exports)) {
+    if (key !== '.' && !key.startsWith('./')) continue;
+    subpathKeys = true;
+    const target = entryTarget(value);
+    if (target !== null) targets.set(key === '.' ? '' : key.slice(2), target);
+  }
+  if (!subpathKeys) {
+    const target = entryTarget(exports);
+    if (target !== null) targets.set('', target);
+  }
+  return targets;
 }
 
 function readPackage(
@@ -90,12 +140,14 @@ function readPackage(
     const dependencies = manifest[field];
     if (isRecord(dependencies)) dependencyNames.push(...Object.keys(dependencies));
   }
-  let webClient = false;
+  let tsconfigPreset: string | null = null;
   const tsconfigPath = join(absolute, 'tsconfig.json');
-  if (kind === 'app' && existsSync(tsconfigPath)) {
+  if (existsSync(tsconfigPath)) {
     try {
       const tsconfig = readJson(tsconfigPath);
-      webClient = isRecord(tsconfig) && tsconfig.extends === WEB_CLIENT_PRESET;
+      if (isRecord(tsconfig) && typeof tsconfig.extends === 'string') {
+        tsconfigPreset = tsconfig.extends;
+      }
     } catch (error) {
       problems.push({
         path: `${dir}/tsconfig.json`,
@@ -110,7 +162,10 @@ function readPackage(
     kind,
     name: manifest.name,
     exportsSubpaths: exportsSubpathsOf(manifest.exports),
-    webClient,
+    exportsTargets: exportsTargetsOf(manifest.exports),
+    tsconfigPreset,
+    webClient: kind === 'app' && tsconfigPreset === WEB_CLIENT_PRESET,
+    nodeOnly: tsconfigPreset === NODE_PRESET,
     dependencyNames,
   };
 }

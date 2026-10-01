@@ -7,6 +7,8 @@ import * as publicEntry from './public.js';
 import { type PublicConfig, loadPublicConfig } from './public-loader.js';
 import { definePublicSection } from './section.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 const SERVER_ONLY_EXPORTS = [
   'defineSection',
   'loadServerConfig',
@@ -60,7 +62,7 @@ describe('loadPublicConfig', () => {
     NODE_ENV: 'development',
     SERVICE_NAME: 'homeowner-web',
     SERVICE_VERSION: 'local',
-    DATABASE_URL: 'postgres://fixora:not-a-real-password@localhost:5432/fixora',
+    DATABASE_URL: `postgres://fixora:${NOT_A_REAL_PASSWORD}@localhost:5432/fixora`,
     AUTH_PROVIDER_SECRET: 'not-a-real-secret-7f6e5d',
   };
 

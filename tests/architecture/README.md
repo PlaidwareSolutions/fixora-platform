@@ -23,7 +23,8 @@ violation.
 
 1. **Discover** every package one level below `apps/`, `domains/`, `platform/`, `packages/`,
    `contracts/` and `tests/`: name, kind, exports-map subpaths, dependency fields, and whether it
-   is a web client (it extends `@fixora/tsconfig/next.json`).
+   is a web client (it extends `@fixora/tsconfig/next.json`), whether it extends the Node.js
+   preset, and the target each exports subpath names (FIX-SEC-001).
 2. **Parse** every `.ts .tsx .mts .cts .js .jsx .mjs .cjs` file of those packages with the pinned
    TypeScript compiler, syntax only, no module or type resolution, skipping `node_modules`, `dist`,
    `build`, `coverage`, `.next`, `.turbo` and `.git`. No dependency beyond the workspace catalog is
@@ -43,17 +44,20 @@ package or no source file at all are `ARCH_SCAN_FAILED`, never a pass.
 
 ## Codes
 
-| Code                                   | Rule                                                                                                                                                                                     | Source                                                                                                  |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `ARCH_DOMAIN_INTERNAL_IMPORT`          | Nothing outside a domain imports its `domain/`, `application/` or `infrastructure/` layers, `src/` or `dist/`; only the exports-map entry points are importable                          | Constitution 3.4; Workspace Spec 6; Deployment Spec 7.2 and 35; Data Architecture 29                    |
-| `ARCH_DOMAIN_CYCLE`                    | No circular dependency between domain packages, over import edges (public entry points included) and package.json dependencies                                                           | Constitution 30; Deployment Spec 7.6 and 35; Workspace Spec 14                                          |
-| `ARCH_DOMAIN_EXTERNAL_IMPORT`          | No third-party module in `domains/*/src`; Node.js built-ins, platform and shared packages are permitted; a governed allowlist starts empty                                               | Workspace Spec 6 allowed list; Constitution 14.1 and 30; Deployment Spec 35; domain manifests           |
-| `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` | No recognisable literal SQL reference in `domains/*/src` to an approved schema other than the domain's own (`platform` included); a static guard, not runtime enforcement (FIX-DATA-003) | Constitution 3.2, 3.3 and 30; Data Architecture 4 and 29; Deployment Spec 7.3 and 35; Workspace Spec 14 |
-| `ARCH_FOUNDATION_DOMAIN_IMPORT`        | `platform/*` and `packages/*` import no domain package, public entry points included                                                                                                     | Workspace Spec 6 closed allowed list (FIX-REPO-005 decision D7)                                         |
-| `ARCH_CLIENT_DATABASE_IMPORT`          | A web client imports nothing from `platform/database` (created by FIX-DATA-001; the rule holds from now on)                                                                              | Workspace Spec 6 forbidden `client -> database`                                                         |
-| `ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE` | A relative import never leaves its own workspace package                                                                                                                                 | Workspace Spec 4 and 10; FIX-REPO-003 package contract                                                  |
-| `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                                              | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                                 |
-| `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                                                      | Constitution 23; Operating Manual 18                                                                    |
+| Code                                   | Rule                                                                                                                                                                                                                | Source                                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ARCH_DOMAIN_INTERNAL_IMPORT`          | Nothing outside a domain imports its `domain/`, `application/` or `infrastructure/` layers, `src/` or `dist/`; only the exports-map entry points are importable                                                     | Constitution 3.4; Workspace Spec 6; Deployment Spec 7.2 and 35; Data Architecture 29                       |
+| `ARCH_DOMAIN_CYCLE`                    | No circular dependency between domain packages, over import edges (public entry points included) and package.json dependencies                                                                                      | Constitution 30; Deployment Spec 7.6 and 35; Workspace Spec 14                                             |
+| `ARCH_DOMAIN_EXTERNAL_IMPORT`          | No third-party module in `domains/*/src`; Node.js built-ins, platform and shared packages are permitted; a governed allowlist starts empty                                                                          | Workspace Spec 6 allowed list; Constitution 14.1 and 30; Deployment Spec 35; domain manifests              |
+| `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` | No recognisable literal SQL reference in `domains/*/src` to an approved schema other than the domain's own (`platform` included); a static guard, not runtime enforcement (FIX-DATA-003)                            | Constitution 3.2, 3.3 and 30; Data Architecture 4 and 29; Deployment Spec 7.3 and 35; Workspace Spec 14    |
+| `ARCH_FOUNDATION_DOMAIN_IMPORT`        | `platform/*` and `packages/*` import no domain package, public entry points included                                                                                                                                | Workspace Spec 6 closed allowed list (FIX-REPO-005 decision D7)                                            |
+| `ARCH_CLIENT_DATABASE_IMPORT`          | A web client imports nothing from `platform/database` (created by FIX-DATA-001; the rule holds from now on)                                                                                                         | Workspace Spec 6 forbidden `client -> database`                                                            |
+| `ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE` | A relative import never leaves its own workspace package                                                                                                                                                            | Workspace Spec 4 and 10; FIX-REPO-003 package contract                                                     |
+| `ARCH_BROWSER_SERVER_IMPORT`           | A browser-bound module of a web client imports nothing server-only: the server entry of `@fixora/platform-config`, `platform/database`, a package extending the Node.js preset, or a Node.js built-in (FIX-SEC-001) | Constitution 20.5 and 30; Workspace Spec 6 (`client -> secret`); Deployment Manifest 9; Client Standard 30 |
+| `ARCH_BROWSER_ENV_READ`                | A browser-bound module of a web client never reads `process.env` (FIX-SEC-001)                                                                                                                                      | Deployment Manifest 9; FIX-PLAT-001 decision S-1                                                           |
+| `ARCH_CLIENT_BUILD_TIME_ENV`           | No source file of a web client names a `NEXT_PUBLIC_` key and its `next.config` declares no `env` property (FIX-SEC-001)                                                                                            | Deployment Manifest 9; FIX-PLAT-001 decision S-1                                                           |
+| `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                                                                         | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                                    |
+| `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                                                                                 | Constitution 23; Operating Manual 18                                                                       |
 
 A violation prints as `CODE [path:line] "specifier": message`.
 
@@ -63,9 +67,27 @@ A violation prints as `CODE [path:line] "specifier": message`.
   and runs first under `pnpm lint`; this suite invokes it and never duplicates its rules.
 - The generic deep-import rule (`@fixora/*/src` and `/dist`) stays in `@fixora/eslint-config`.
 - Not covered here, with owners: provider SDKs in applications and controllers (FIX-PLAT-008
-  adapter conventions, FIX-API-001), browser-bundle secrets (FIX-SEC-001), unregistered event
-  schemas (FIX-EVT-001), CI wiring (FIX-DEP-006), SQL issued by applications, platform or shared
-  packages against a domain schema (unowned; recorded by FIX-DATA-003 as finding T6).
+  adapter conventions, FIX-API-001), unregistered event schemas (FIX-EVT-001), CI wiring
+  (FIX-DEP-006), SQL issued by applications, platform or shared packages against a domain schema
+  (unowned; recorded by FIX-DATA-003 as finding T6).
+- The three browser rules (FIX-SEC-001) are a static, conservative model of what Next.js ships to
+  the browser, not a model of its bundler. Roots are the modules whose directive prologue says
+  `'use client'`, the `instrumentation-client` entry at the package root or under `src/`, and every
+  module under `pages/` or `src/pages/`. From a root the graph follows every static import and
+  re-export, `.js` specifiers standing for their `.ts` sources, into the web client's own files
+  and, through the exports map (`./dist/<path>.js` to `src/<path>.ts`), into the workspace
+  packages it imports. A `'use server'` directive on an intermediate module does not stop the
+  walk. Type-only imports are exempt because they are erased. Server-only targets are judged by
+  evidence, never by name: the root entry of `platform/config` (its `public` subpath is allowed),
+  `platform/database`, any package whose `tsconfig.json` extends `@fixora/tsconfig/node.json`, and
+  Node.js built-ins. Anything the graph cannot follow (a relative module that does not exist, a
+  workspace subpath without a readable exports target, a target that maps to no source file) is
+  `ARCH_SCAN_FAILED`. Known limits: third-party packages are not inspected; a stylesheet, JSON or
+  other non-module import is skipped; a value a server component passes to a client component as
+  a prop is invisible to import analysis; `globalThis.process` and a key assembled at runtime are
+  not recognised; the `env` property of `next.config` is detected in literal object form only.
+  Human review of browser-facing code remains required, and `pnpm bundles:check` inspects the
+  built output as defence in depth.
 - `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` (FIX-DATA-003) is a static guard against recognisable
   literal foreign-schema SQL references, not complete runtime cross-domain enforcement. It reads
   each domain's own schema from `owns.schema` of its manifest and fails closed when that cannot

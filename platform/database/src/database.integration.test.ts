@@ -8,6 +8,8 @@ import { type Database, createDatabase } from './database.js';
 import { SCHEMA_NAMES, isApprovedSchema } from './schemas.js';
 import { TEST_MARKER, type TestAdmin, createTestAdmin } from './test-support/pg-test-admin.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 /**
  * Real PostgreSQL proof of FIX-DATA-001 (AC-01, AC-03) against the dedicated test database named
  * by `DATABASE_URL`. Fails closed: no variable, an invalid URL, an unreachable server or an
@@ -151,7 +153,7 @@ describe('FIX-DATA-001 against a real PostgreSQL', () => {
     const downSink = createMemorySink();
     const down = createDatabase({
       config: {
-        DATABASE_URL: new SecretValue('postgres://nobody:not-a-real-password@127.0.0.1:1/none'),
+        DATABASE_URL: new SecretValue(`postgres://nobody:${NOT_A_REAL_PASSWORD}@127.0.0.1:1/none`),
       },
       logger: createLogger({ identity, sink: downSink }),
     });

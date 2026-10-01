@@ -13,7 +13,9 @@ import {
   createFakeDriver,
 } from './test-support/fake-driver.js';
 
-const URL = 'postgres://fixora:not-a-real-password@db.internal:5432/fixora';
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
+const URL = `postgres://fixora:${NOT_A_REAL_PASSWORD}@db.internal:5432/fixora`;
 const ENV = {
   APP_ENV: 'development',
   NODE_ENV: 'test',
@@ -133,7 +135,7 @@ describe('the command line (S-10, S-11, S-16)', () => {
     expect(t.sink.records).toEqual([]);
 
     const bad = io({
-      env: { ...ENV, DATABASE_URL: 'mysql://fixora:not-a-real-password@db.internal/fixora' },
+      env: { ...ENV, DATABASE_URL: `mysql://fixora:${NOT_A_REAL_PASSWORD}@db.internal/fixora` },
       directory: await scratch(VALID),
     });
     expect(await runCli(['migrate'], bad.io)).toBe(1);

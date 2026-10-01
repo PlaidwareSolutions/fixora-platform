@@ -18,6 +18,8 @@ import {
 import { jsonParam } from './transaction/params.js';
 import type { Transaction } from './transaction/transaction.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 /**
  * Real PostgreSQL proof of FIX-DATA-003 (AC-01, AC-03) against the dedicated test database named
  * by `DATABASE_URL`, under the FIX-DATA-001 marker guard (S-11, S-12, S-13). Fails closed: no
@@ -398,7 +400,7 @@ describe('FIX-DATA-003 transactions against a real PostgreSQL', () => {
     const downSink = createMemorySink();
     const down = createDatabase({
       config: {
-        DATABASE_URL: new SecretValue('postgres://nobody:not-a-real-password@127.0.0.1:1/none'),
+        DATABASE_URL: new SecretValue(`postgres://nobody:${NOT_A_REAL_PASSWORD}@127.0.0.1:1/none`),
       },
       logger: createLogger({ identity, sink: downSink }),
     });

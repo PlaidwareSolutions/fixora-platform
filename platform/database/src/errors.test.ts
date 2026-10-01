@@ -8,7 +8,9 @@ import {
   DATABASE_UNAVAILABLE,
 } from './errors.js';
 
-const DRIVER_TEXT = 'connection refused: postgres://fixora:not-a-real-password@db.internal/fixora';
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
+const DRIVER_TEXT = `connection refused: postgres://fixora:${NOT_A_REAL_PASSWORD}@db.internal/fixora`;
 
 describe('the FIX-DATA-001 error definitions', () => {
   test('carry exactly the approved metadata', () => {

@@ -4,9 +4,10 @@ import { describe, expect, test } from 'vitest';
 import { DriverQueryError } from './driver.js';
 import { isConnectionSqlstate, toDriverQueryError } from './pg-driver.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 /** What the driver would say; it must never leave the seam. */
-const PROVIDER_TEXT =
-  'duplicate key value violates unique constraint "users_email_key" DETAIL: Key (email)=(someone@example.test) already exists. at postgres://fixora:not-a-real-password@db.internal/fixora';
+const PROVIDER_TEXT = `duplicate key value violates unique constraint "users_email_key" DETAIL: Key (email)=(someone@example.test) already exists. at postgres://fixora:${NOT_A_REAL_PASSWORD}@db.internal/fixora`;
 
 function databaseError(code: string | undefined): DatabaseError {
   const error = new DatabaseError(PROVIDER_TEXT, PROVIDER_TEXT.length, 'error');

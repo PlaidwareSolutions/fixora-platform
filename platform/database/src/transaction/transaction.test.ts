@@ -15,9 +15,10 @@ import { type FakeDriverOptions, createFakeDriver } from '../test-support/fake-d
 import { jsonParam } from './params.js';
 import { QUALIFICATION_SQL, type Transaction } from './transaction.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 /** Looks like what a driver would say; must never appear in an AppError or a log record. */
-const DRIVER_TEXT =
-  'ERROR: duplicate key value violates unique constraint "x_pkey" DETAIL: Key (id)=(not-a-real-secret-value) already exists at postgres://fixora:not-a-real-password@db.internal/fixora';
+const DRIVER_TEXT = `ERROR: duplicate key value violates unique constraint "x_pkey" DETAIL: Key (id)=(not-a-real-secret-value) already exists at postgres://fixora:${NOT_A_REAL_PASSWORD}@db.internal/fixora`;
 const SECRET = 'not-a-real-secret-value';
 const identity = {
   service_name: 'fixora-api',

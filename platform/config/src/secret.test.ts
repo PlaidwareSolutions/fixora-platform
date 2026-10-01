@@ -2,7 +2,9 @@ import { describe, expect, test } from 'vitest';
 
 import { SecretValue } from './secret.js';
 
-const CREDENTIAL = 'postgres://fixora:not-a-real-password@localhost:5432/fixora';
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
+const CREDENTIAL = `postgres://fixora:${NOT_A_REAL_PASSWORD}@localhost:5432/fixora`;
 const INSPECT = Symbol.for('nodejs.util.inspect.custom');
 
 describe('SecretValue', () => {

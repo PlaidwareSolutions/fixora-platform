@@ -29,8 +29,9 @@ lint preset.
 - The startup call that loads and validates this process's configuration. Typed configuration
   exists (`@fixora/platform-config`, FIX-PLAT-001) and `.env.example` names the variables this
   deployable requires; the call arrives with the process bootstrap (FIX-API-001).
-  Secret conventions (FIX-SEC-001), health signals (FIX-OBS-001), Redis and R2 access
-  (FIX-DATA-005, FIX-DATA-004), Railway configuration (FIX-DEP-001).
+  Health signals (FIX-OBS-001), Redis and R2 access (FIX-DATA-005, FIX-DATA-004), Railway
+  configuration (FIX-DEP-001). Secret and environment conventions exist (FIX-SEC-001; root
+  `README.md`, "Secrets and environment"); `pnpm secrets:scan` guards the tracked tree.
 - The database handle. PostgreSQL access exists (`@fixora/platform-database`, FIX-DATA-001):
   the bootstrap of FIX-API-001 composes `databaseSection`, creates the handle with `createDatabase` from the
   loaded section and the root logger, and closes it on shutdown; `.env.example` names
