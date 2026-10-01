@@ -252,11 +252,11 @@ describe('the lifecycle', () => {
     expectNoLeak(h, failure);
   });
 
-  test('the handle is frozen and carries no driver, pool, query or transaction surface', () => {
+  test('the handle is frozen and carries no driver, pool, standalone query or fake surface', () => {
     const h = harness();
     expect(Object.isFrozen(h.database)).toBe(true);
     expect(Object.keys(h.database).sort()).toEqual(
-      ['assertSchemas', 'close', 'ping', 'provisionSchemas', 'verifySchemas'].sort(),
+      ['assertSchemas', 'close', 'ping', 'provisionSchemas', 'transaction', 'verifySchemas'].sort(),
     );
     expect(JSON.stringify(h.database)).toBe('{}');
   });

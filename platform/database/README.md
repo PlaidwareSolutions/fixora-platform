@@ -3,17 +3,20 @@
 The PostgreSQL system of record for the Fixora backend deployables: the `database` configuration
 section, the registry of the fourteen approved logical schemas, a handle that provisions and
 verifies that baseline over a replaceable driver, and the source-controlled migration set with
-the runner behind `pnpm db:migrate` and `pnpm db:validate`. Created by **FIX-DATA-001**
-(connection, baseline); migrations, ledger, lock and commands added by **FIX-DATA-002**; the fourth
-package under `platform/`. Server-only and framework-neutral: it wires nothing.
+the runner behind `pnpm db:migrate` and `pnpm db:validate`, and the transaction foundation that
+every repository runs on: one unit of work per `transaction()`, plain parameterised SQL, an
+explicit JSON parameter, statement-level error normalisation and one summary log line. Created
+by **FIX-DATA-001** (connection, baseline); migrations, ledger, lock and commands added by
+**FIX-DATA-002**; transactions added by **FIX-DATA-003**; the fourth package under `platform/`.
+Server-only and framework-neutral: it wires nothing.
 
-| Item         | Value                                                                                                                                                                                                                                                                                                                                          |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directory    | `platform/database` (Repository & Workspace Specification section 2); migrations in `platform/database/migrations/`                                                                                                                                                                                                                            |
-| Entry point  | `@fixora/platform-database`; the commands run through the package scripts `db:validate` and `db:migrate` (root `pnpm db:validate`, `pnpm db:migrate`), never through the entry point                                                                                                                                                           |
-| Preset       | `@fixora/tsconfig/node.json`: the driver runs on Node.js; never imported by a browser bundle (`ARCH_CLIENT_DATABASE_IMPORT`)                                                                                                                                                                                                                   |
-| Dependencies | `pg` (the PostgreSQL driver) at runtime; `@fixora/platform-config` (`defineSection`, `SecretValue`, `loadServerConfig`), `@fixora/platform-errors` (`defineError`, `AppError`), `@fixora/platform-observability` (`Logger`, `describeError`, request context); Node.js `crypto`, `fs` and `util`; `@types/pg` and tooling in `devDependencies` |
-| Authority    | Architecture Constitution sections 7 and 29; Day-4 section 10; Initial Deployment Specification sections 8 to 11, 25, 29, 30, 34, 36, 37 and 46; Data Architecture sections 3, 4, 27, 29 and 32; Deployment Manifest sections 7, 8, 10, 11, 14, 16 and 20; Repository & Workspace Specification sections 3, 9 and 14                           |
+| Item         | Value                                                                                                                                                                                                                                                                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/database` (Repository & Workspace Specification section 2); migrations in `platform/database/migrations/`                                                                                                                                                                                                                                  |
+| Entry point  | `@fixora/platform-database`; the commands run through the package scripts `db:validate` and `db:migrate` (root `pnpm db:validate`, `pnpm db:migrate`), never through the entry point                                                                                                                                                                 |
+| Preset       | `@fixora/tsconfig/node.json`: the driver runs on Node.js; never imported by a browser bundle (`ARCH_CLIENT_DATABASE_IMPORT`)                                                                                                                                                                                                                         |
+| Dependencies | `pg` (the PostgreSQL driver) at runtime; `@fixora/platform-config` (`defineSection`, `SecretValue`, `loadServerConfig`), `@fixora/platform-errors` (`defineError`, `AppError`), `@fixora/platform-observability` (`Logger`, `describeError`, request context); Node.js `crypto`, `fs` and `util`; `@types/pg` and tooling in `devDependencies`       |
+| Authority    | Architecture Constitution sections 3, 5, 6.5, 7, 23 and 29; Day-4 sections 10 and 13.5; Initial Deployment Specification sections 7, 8 to 13, 25, 29, 30, 34, 36, 37 and 46; Data Architecture sections 3, 4, 11, 27, 29 and 32; Deployment Manifest sections 7, 8, 10, 11, 14, 16 and 20; Repository & Workspace Specification sections 3, 9 and 14 |
 
 ## What it does
 
@@ -43,11 +46,17 @@ package under `platform/`. Server-only and framework-neutral: it wires nothing.
   the `platform.schema_versions` ledger, drift detection, then every pending migration in its own
   transaction together with its ledger row; `--plan` performs the connected check and applies
   nothing.
+- **Runs** one unit of work per transaction (`transaction()`, FIX-DATA-003): `BEGIN`, a
+  transaction-local setting that makes every object name explicitly schema-qualified, the
+  caller's statements through a callback-scoped `Transaction`, then `COMMIT` or `ROLLBACK`;
+  every statement failure becomes a stable `AppError`; a failed statement can never be committed;
+  a commit whose reply never arrived stays an ambiguous outcome.
 - **Closes** every connection.
 
-It does not expose the pool or a client, a general query, a transaction, a repository, the
-migration runner, the ledger, the lock, the validator or the CLI internals, or a timeout, and it
-wires no bootstrap, endpoint, Railway resource, CI job or release step.
+It does not expose the pool, a client or a connection, a standalone query outside a transaction,
+a repository, a unit-of-work registry, a fake, the migration runner, the ledger, the lock, the
+validator or the CLI internals, or a timeout, and it wires no bootstrap, endpoint, Railway
+resource, CI job or release step.
 
 ## Bootstrap usage
 
@@ -60,6 +69,19 @@ const database = createDatabase({ config: config.database, logger }); // no conn
 await database.ping(); // DATABASE_UNAVAILABLE when the server cannot be reached
 await database.assertSchemas(); // DATABASE_SCHEMA_MISSING until `pnpm db:migrate` has run
 const { complete, missing } = await database.verifySchemas();
+
+// One unit of work (FIX-DATA-003): the application operation of a domain runs it and hands the
+// Transaction to the domain's repositories; see "Transactions" below.
+const version = await database.transaction(async (tx) => {
+  const updated = await tx.query<{ version: number }>(
+    'UPDATE service.work_orders SET state = $2, version = version + 1 WHERE id = $1 AND version = $3 RETURNING version',
+    [workOrderId, 'SCHEDULED', expectedVersion],
+  );
+  if (updated.rowCount === 0) throw new AppError(WORK_ORDER_VERSION_CONFLICT); // rolls back
+  await outbox.record(tx, event); // a platform package writes its own row in the same transaction
+  return updated.rows[0]?.version;
+});
+
 await database.close(); // idempotent; any later operation is a TypeError
 ```
 
@@ -104,6 +126,141 @@ connection-acquisition and statement timeouts are `pg`'s defaults, which are unb
 acquisition: no authoritative source defines a readiness or operational bound, and this package
 imposes none. That is an open operational finding for the requirement that defines the policy
 (FIX-OBS-001 for readiness). No retry loop exists; every failure is explicit.
+
+## Transactions (FIX-DATA-003)
+
+### API
+
+```ts
+database.transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T>;
+
+interface Transaction {
+  query<Row extends QueryRow = QueryRow>(sql: string, params?: readonly QueryParam[]): Promise<QueryResult<Row>>;
+}
+interface QueryResult<Row> {
+  readonly rows: readonly Row[]; // frozen
+  readonly rowCount: number; // rows affected or returned; 0 when the driver reports none
+}
+type QueryRow = Readonly<Record<string, unknown>>;
+type QueryParam = string | number | bigint | boolean | null | Date | Uint8Array | JsonParam | readonly QueryParam[];
+function jsonParam(value: JsonValue): JsonParam;
+type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+```
+
+`transaction()` is the only data-access entry: there is no standalone query, no pool, client,
+connection, driver or fake on any public type, and no module-level singleton. The `Transaction`
+exists only inside its callback; once the callback settles the handle is sealed, and any later
+`query` rejects with a `TypeError` that touches no connection. The `Row` type parameter is a
+compile-time assertion supplied by the caller over whatever PostgreSQL returned: it is not
+runtime validation and does not prove the rows have that shape; there is no row decoder.
+
+### Protocol
+
+```text
+connect                        DATABASE_UNAVAILABLE when no connection can be obtained
+BEGIN
+SET LOCAL search_path = ''     every object name must be schema-qualified; reverts at COMMIT/ROLLBACK
+fn(tx)                         statements through tx.query, each a bound parameterised statement
+COMMIT                         when fn resolved and every statement succeeded
+ROLLBACK                       when fn rejected, or when a statement failed and fn returned anyway
+release                        the connection returns to the pool; discarded when its state is unknown
+```
+
+Invariants, each proven by a test:
+
+- every rejection of `tx.query` is an `AppError` of this package, never a raw driver error;
+- the first failed statement is remembered: if the callback catches it and returns, the
+  transaction is rolled back and that failure is thrown, because inside an aborted transaction
+  PostgreSQL answers `COMMIT` with a rollback and that must never look like success; statements
+  still running when the callback returns are awaited before the decision, and a `COMMIT` the
+  server answers with `ROLLBACK` is reported as a failure as a last defence;
+- a callback that throws rolls back and its thrown value propagates unchanged, so a domain's own
+  error (a version conflict, a policy denial) surfaces as itself and a programming error reaches
+  the HTTP boundary's `toAppError`;
+- a `COMMIT` whose reply never arrived is `DATABASE_COMMIT_UNKNOWN`: the outcome is ambiguous,
+  the transaction may or may not have committed, nothing here retries it, and the caller
+  reconciles against the system of record before any business retry;
+- no nesting, savepoint, isolation option, read-only option, timeout or retry exists; PostgreSQL's
+  default isolation is inherited and not restated as policy; a transaction is passed explicitly
+  and never crosses a domain's public contract.
+
+### Explicit qualification
+
+`SET LOCAL search_path = ''` runs right after `BEGIN`, so an unqualified table name fails
+(`DATABASE_STATEMENT_FAILED`, undefined table) and nothing lands in or reads from `public` by
+accident; `pg_catalog` stays implicitly searched, so built-in functions and types need no prefix.
+`SET LOCAL` is transaction-local: the pooled connection carries nothing out, which the real
+PostgreSQL suite proves on the same session. The setting establishes no role, grant or
+row-level-security policy; database-level enforcement of schema ownership stays deferred with the
+connection-policy findings (D4, M8).
+
+### Parameters and JSON
+
+Parameters are always bound (`$1`), never interpolated. The closed set is scalars, `bigint`,
+`Date`, binary as `Uint8Array`, `null`, arrays of those (a PostgreSQL array, as in
+`= ANY($1::text[])`), and JSON through `jsonParam(value)`: the one explicit JSON mechanism, which
+checks the value is JSON-compatible (finite numbers, strings, booleans, `null`, arrays and plain
+objects of those; no `undefined`, `bigint`, `Date`, class instance, function, symbol or cycle),
+refuses a `SecretValue` at any depth, and serialises once, here. The text is bound as a
+parameter and read as `json` or `jsonb` wherever the statement fixes the type (a `jsonb` column;
+otherwise an explicit `$1::jsonb`). A plain object as a parameter, `undefined`, a `SecretValue`
+and anything else outside the set are a `TypeError` that names the position and the kind of
+value, never the value, and that touches no connection. The declaration names no Node-only type
+(`Uint8Array`, not `Buffer`), so a domain on the browser-safe library preset can type-import it.
+Rows arrive with the driver's default type parsing (finding T8).
+
+### Errors
+
+Every statement failure is normalised by failure kind and SQLSTATE, never by statement text:
+
+| Condition                                                              | Code                                                                 |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| no connection; class 08; 57P01, 57P02, 57P03; 53300; transport failure | `DATABASE_UNAVAILABLE` (retryable)                                   |
+| 40001 serialization failure, 40P01 deadlock                            | `DATABASE_SERIALIZATION_FAILURE` (retryable; the server rolled back) |
+| class 23 (unique, foreign-key, not-null, check, exclusion)             | `DATABASE_CONSTRAINT_VIOLATION`                                      |
+| any other rejected statement                                           | `DATABASE_STATEMENT_FAILED`                                          |
+| `COMMIT` reply never received                                          | `DATABASE_COMMIT_UNKNOWN` (not retryable; reconcile)                 |
+
+None of them carries `details`. PostgreSQL's SQLSTATE, constraint, schema and table names are
+retained internally on the `cause` (a fixed-message `DriverQueryError` of the seam) for a
+server-side diagnostic path no requirement owns yet; PostgreSQL's `detail` and `hint`, which can
+carry key values, are not retained at all. The requirement that expects a conflict (an
+idempotency key reused, an expected version missed) translates `DATABASE_CONSTRAINT_VIOLATION`
+or `rowCount === 0` into its own domain-safe code; an untranslated `DATABASE_*` error reaching a
+client is a server defect and presents as the fixed `INTERNAL` message.
+
+### Logging
+
+One summary line per transaction through the injected logger, operation `database.transaction`,
+with `result` (`committed` at debug, `rolled-back` at info, `failed` and `commit-unknown` at
+error), `duration_ms`, `statement_count`, the stable `error_code` and error block of
+`describeError` for whatever ended it (any thrown value, normalised by that mechanism), and
+`connection_discarded: true` when the connection was destroyed. The ambient correlation context
+(`request_id`, `correlation_id`) is merged in by the logger. No per-statement line; statement
+latency and slow-query metrics are FIX-OBS-002's. Never logged, by construction and by test: SQL,
+parameters, rows, the URL or its user-info, provider messages, secrets. A logging failure never
+changes the outcome of a transaction.
+
+### Repositories
+
+Repositories are domain-private and are not implemented here (Data Architecture section 29;
+FIX-ID-001 first). The convention, documented in `domains/README.md`: a repository lives under
+the domain's `infrastructure/repositories/`, is organised around a transactional aggregate,
+receives a `Transaction` per operation from the domain's application command and holds no
+`Database`, names only its own schema, and never appears in the domain's public contract; outbox,
+audit, idempotency and flag rows are written by the platform packages that own them, which take
+the same `Transaction`. No base class or generic repository interface exists.
+
+### Architecture rule
+
+`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` (`tests/architecture`) is a static guard against
+recognisable literal foreign-schema SQL references in `domains/*/src`: a SQL target keyword
+followed by a schema-qualified name whose schema is an approved schema other than the domain's
+own, `platform` included. It reads the domain's schema from `owns.schema` of its manifest and
+fails closed when it cannot. It is not complete runtime cross-domain enforcement: dynamically
+assembled SQL, a name consumed through a function such as `nextval`, and any indirect construct
+evade it; human review of every repository remains required; database-level role enforcement
+remains deferred.
 
 ## Migrations (FIX-DATA-002)
 
@@ -276,18 +433,23 @@ data and raw driver error text. A finding quotes at most the leading three words
 
 ## Errors
 
-| Code                           | Category   | Status | Retryable | Raised when                                                                                                                        |
-| ------------------------------ | ---------- | ------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_UNAVAILABLE`         | `INTERNAL` | 503    | yes       | a connection could not be obtained, a probe, catalog, lock or ledger query failed, or close failed (FIX-DATA-001)                  |
-| `DATABASE_PROVISIONING_FAILED` | `INTERNAL` | 500    | no        | the baseline transaction of `provisionSchemas()` failed and was rolled back (FIX-DATA-001)                                         |
-| `DATABASE_SCHEMA_MISSING`      | `INTERNAL` | 503    | no        | `assertSchemas()` found an approved schema absent; `details.missing` names them (FIX-DATA-001)                                     |
-| `DATABASE_MIGRATION_INVALID`   | `INTERNAL` | 500    | no        | static validation failed; `details.findings` lists the `MIGRATION_*` findings with file names (FIX-DATA-002)                       |
-| `DATABASE_MIGRATION_DRIFT`     | `INTERNAL` | 500    | no        | the ledger and the files disagree; nothing was applied; `details.findings` lists the drift (FIX-DATA-002)                          |
-| `DATABASE_MIGRATION_LOCKED`    | `INTERNAL` | 503    | yes       | another session holds the migration lock; nothing was changed (FIX-DATA-002)                                                       |
-| `DATABASE_MIGRATION_FAILED`    | `INTERNAL` | 500    | no        | one migration's transaction, or the ledger bootstrap, failed and was rolled back; `details.version`, `details.name` (FIX-DATA-002) |
+| Code                             | Category   | Status | Retryable | Raised when                                                                                                                                                         |
+| -------------------------------- | ---------- | ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_UNAVAILABLE`           | `INTERNAL` | 503    | yes       | a connection could not be obtained, a probe, catalog, lock or ledger query failed, or close failed (FIX-DATA-001)                                                   |
+| `DATABASE_PROVISIONING_FAILED`   | `INTERNAL` | 500    | no        | the baseline transaction of `provisionSchemas()` failed and was rolled back (FIX-DATA-001)                                                                          |
+| `DATABASE_SCHEMA_MISSING`        | `INTERNAL` | 503    | no        | `assertSchemas()` found an approved schema absent; `details.missing` names them (FIX-DATA-001)                                                                      |
+| `DATABASE_MIGRATION_INVALID`     | `INTERNAL` | 500    | no        | static validation failed; `details.findings` lists the `MIGRATION_*` findings with file names (FIX-DATA-002)                                                        |
+| `DATABASE_MIGRATION_DRIFT`       | `INTERNAL` | 500    | no        | the ledger and the files disagree; nothing was applied; `details.findings` lists the drift (FIX-DATA-002)                                                           |
+| `DATABASE_MIGRATION_LOCKED`      | `INTERNAL` | 503    | yes       | another session holds the migration lock; nothing was changed (FIX-DATA-002)                                                                                        |
+| `DATABASE_MIGRATION_FAILED`      | `INTERNAL` | 500    | no        | one migration's transaction, or the ledger bootstrap, failed and was rolled back; `details.version`, `details.name` (FIX-DATA-002)                                  |
+| `DATABASE_STATEMENT_FAILED`      | `INTERNAL` | 500    | no        | PostgreSQL rejected a statement inside a transaction and no more specific definition applies; no `details` (FIX-DATA-003)                                           |
+| `DATABASE_CONSTRAINT_VIOLATION`  | `INTERNAL` | 500    | no        | a statement violated a constraint (SQLSTATE class 23); the owning requirement translates an expected conflict; no `details` (FIX-DATA-003)                          |
+| `DATABASE_SERIALIZATION_FAILURE` | `INTERNAL` | 503    | yes       | PostgreSQL rolled the transaction back for a concurrency reason (40001, 40P01); the whole unit of work may be retried, nothing here retries (FIX-DATA-003)          |
+| `DATABASE_COMMIT_UNKNOWN`        | `INTERNAL` | 500    | no        | the reply to `COMMIT` never arrived: an ambiguous outcome, neither a known rollback nor a known commit; never retried automatically; reconcile first (FIX-DATA-003) |
 
 The FIX-DATA-001 definitions are exported together as `DATABASE_ERRORS`, the FIX-DATA-002 ones as
-`MIGRATION_ERRORS`, for a bootstrap's or tool's catalog. The driver error stays on
+`MIGRATION_ERRORS` and the FIX-DATA-003 ones as `TRANSACTION_ERRORS`, for a bootstrap's or tool's
+catalog. The driver error stays on
 `AppError.cause` for the server-side log path of FIX-PLAT-002, which by decision never serialises
 it; it never reaches a message, `details`, a log line or a client. The taxonomy has no
 infrastructure category, so `INTERNAL` is used; that extends the FIX-PLAT-003 finding R2 and is
@@ -304,11 +466,14 @@ DATABASE_URL=postgres://... pnpm --filter @fixora/platform-database test:integra
 ```
 
 Unit tests replace the driver with an in-memory fake that understands the statements this package
-issues (the baseline, verification, ping, the advisory lock, the ledger) and records any other
-statement as applied migration SQL, keeping transaction semantics, so provisioning, migration
-ordering, per-migration rollback, drift, locking, the scanner's rule sets, file discovery,
-checksums, the CLI's exit codes and the absence of leaks are proven without a server. The fake, the
-driver seam and the test administration are internal, never exported.
+issues (the baseline, verification, ping, the advisory lock, the ledger, the transaction protocol)
+and records any other statement as applied SQL, keeping transaction semantics and emulating
+PostgreSQL's aborted-transaction and dead-session behaviour, so provisioning, migration ordering,
+per-migration rollback, drift, locking, the scanner's rule sets, file discovery, checksums, the
+CLI's exit codes, every transaction path (commit, rollback, the swallowed failure, the in-flight
+statement, the sealed handle, every SQLSTATE mapping, the deterministic commit-unknown path, the
+discard matrix) and the absence of leaks are proven without a server. The fake, the driver seam
+and the test administration are internal, never exported.
 
 The integration suites run against **a dedicated test database** named by `DATABASE_URL` and fail
 closed: no variable, an invalid URL or an unreachable server fails a suite, never skips it. Their
@@ -318,8 +483,24 @@ migration ledger and the probe sequence the migration suite creates are dropped 
 marked `platform` schema; any approved schema found without the marker stops a run before anything
 is touched; the refusals are themselves tested. Nothing is inferred from the database name,
 `DROP SCHEMA` is never `CASCADE`, no database is ever created or dropped, and no schema outside the
-approved fourteen is touched. The two suites share that one database, so the integration
-configuration runs test files one at a time. The migration suite proves: a fresh database, a
+approved fourteen is touched. The three suites share that one database, so the integration
+configuration runs test files one at a time. The transaction suite (FIX-DATA-003) creates two
+probe tables from a closed name set (`service.data003_probe_state`,
+`platform.data003_probe_outbox`) through the guarded test administration, inside marked schemas
+only and never through a migration, and drops them at the end (the other two suites drop a
+leftover pair the same guarded way before they start); with them it proves: a domain row and a
+platform row commit together and the callback's value returns; a throwing callback rolls both
+back and the thrown value propagates unchanged; a unique violation is normalised with its
+metadata kept internal and no key value anywhere; a swallowed violation is never committed; a
+further statement after a failure hits the aborted transaction; an escaped handle is unusable and
+the pool stays healthy; an unqualified name fails, a qualified one succeeds, and the setting is
+gone from the same pooled session afterwards; `rowCount` answers an expected-version update; two
+transactions contending with `FOR UPDATE` both commit in lock order; a deliberate deadlock yields
+exactly one retryable `DATABASE_SERIALIZATION_FAILURE` and one commit; `jsonParam` round-trips
+`jsonb` for a nested object, an array, a string and the JSON null; objects and a `SecretValue` are
+refused before any statement is sent; an unreachable server, no leaks, the fail-closed guard for
+probe tables, and a cleanup that leaves everything else untouched. The commit-unknown path is
+exercised deterministically by the unit suite only. The migration suite proves: a fresh database, a
 non-mutating plan, a fresh apply of `0001`, a no-op rerun with an unchanged ledger row,
 `provisionSchemas()` changing nothing afterwards, ordered application of probe migrations, a
 failing migration rolled back with no ledger row, a held lock refused with nothing changed, two
@@ -333,14 +514,19 @@ service for `pnpm test:integration` and `pnpm db:validate` into it.
 - Consumed only through its entry point; the workspace validator and the architecture suite
   enforce the package contract. It imports no domain (`ARCH_FOUNDATION_DOMAIN_IMPORT`) and no web
   client may import it (`ARCH_CLIENT_DATABASE_IMPORT`).
-- **Technology decision (FIX-DATA-002, no ADR).** Migrations are plain SQL files applied by this
-  repository-owned runner over the `pg` seam; no migration framework, ORM or query builder was
-  adopted, so nothing here constrains FIX-DATA-003's query-layer choice and the SQL files stay
-  portable to any tool. An ADR becomes necessary the moment a later choice couples migrations to a
-  query or ORM architecture, because that would supersede both FIX-DATA-001 S-2 and this decision.
-- **FIX-DATA-003** owns transactions, typed access, repositories, statement-level error
-  normalisation and cross-domain table-access enforcement; the internal driver seam is not a
-  contract for it.
+- **Technology decision (FIX-DATA-001, FIX-DATA-002, FIX-DATA-003; no ADR).** `pg` is the
+  replaceable driver; migrations are plain SQL files applied by this repository-owned runner over
+  the `pg` seam; the query and transaction layer is plain parameterised SQL through a
+  repository-owned transaction wrapper over that same seam. No migration framework, ORM or query
+  builder was adopted, and the SQL files stay portable to any tool. An ADR becomes necessary the
+  moment a later choice gives domains a query builder or ORM, or couples migrations to one,
+  because that would supersede FIX-DATA-001 S-2, FIX-DATA-002 S-3 and FIX-DATA-003 S2.
+- **FIX-DATA-003** delivered the transaction foundation, statement-level error normalisation, the
+  repository convention and the static foreign-schema guard; concrete repositories are the
+  domains' (FIX-ID-001 first), the outbox, audit, idempotency and policy tables and their
+  migrations are FIX-EVT-002's, FIX-SEC-003's, FIX-API-003's and FIX-PLAT-006's, the
+  expected-version convention is FIX-API-004's, and the internal driver seam (extended with a row
+  count, a command tag and a driver-neutral statement error) is still not a public contract.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
   under this framework: outbox FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003 and
   FIX-EVT-004, audit FIX-SEC-003, feature flags FIX-PLAT-007, policy decisions FIX-PLAT-006.
@@ -355,3 +541,6 @@ service for `pnpm test:integration` and `pnpm db:validate` into it.
 - Column conventions of Data Architecture sections 5 and 6 (UUID identifiers, `created_at`,
   `updated_at`, explicit business timestamps) apply to the requirement that creates the first
   business table; the ledger's `timestamptz` decides nothing for business tables (finding M11).
+  The transaction API inherits the driver's default type parsing: `int8` and `numeric` arrive as
+  strings, `timestamptz` as a `Date` in the process time zone, `json` and `jsonb` parsed; no
+  parser or time-zone policy exists (finding T8, extending D4).

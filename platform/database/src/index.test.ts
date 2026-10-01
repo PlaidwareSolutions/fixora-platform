@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import * as api from './index.js';
 
 describe('the public entry point', () => {
-  test('exports exactly the FIX-DATA-001 capability plus the FIX-DATA-002 error definitions', () => {
+  test('exports exactly the FIX-DATA-001 capability, the FIX-DATA-002 error definitions and the FIX-DATA-003 transaction foundation', () => {
     expect(Object.keys(api).sort()).toEqual(
       [
         'APPROVED_SCHEMAS',
@@ -16,20 +16,31 @@ describe('the public entry point', () => {
         'DATABASE_MIGRATION_LOCKED',
         'DATABASE_MIGRATION_FAILED',
         'MIGRATION_ERRORS',
+        'DATABASE_STATEMENT_FAILED',
+        'DATABASE_CONSTRAINT_VIOLATION',
+        'DATABASE_SERIALIZATION_FAILURE',
+        'DATABASE_COMMIT_UNKNOWN',
+        'TRANSACTION_ERRORS',
         'createDatabase',
         'databaseSection',
         'isApprovedSchema',
+        'jsonParam',
       ].sort(),
     );
     const names = Object.keys(api).join(' ');
+    // No pool, client, connection, driver, fake, standalone query, repository, unit-of-work
+    // registry, runner, ledger, lock, validator or CLI leaves the package (S-3, S-18).
     for (const forbidden of [
       'Queryable',
       'Fake',
       'Pool',
       'Client',
+      'Connection',
       'query',
-      'transaction',
       'Driver',
+      'Repository',
+      'UnitOfWork',
+      'runTransaction',
       'runMigrations',
       'Ledger',
       'Lock',
@@ -38,6 +49,19 @@ describe('the public entry point', () => {
       'Runner',
     ]) {
       expect(names).not.toContain(forbidden);
+    }
+  });
+
+  test('the transaction error definitions are grouped and owned by FIX-DATA-003', () => {
+    expect(api.TRANSACTION_ERRORS.map((definition) => definition.code)).toEqual([
+      'DATABASE_STATEMENT_FAILED',
+      'DATABASE_CONSTRAINT_VIOLATION',
+      'DATABASE_SERIALIZATION_FAILURE',
+      'DATABASE_COMMIT_UNKNOWN',
+    ]);
+    for (const definition of api.TRANSACTION_ERRORS) {
+      expect(definition.owner).toBe('FIX-DATA-003');
+      expect(definition.category).toBe('INTERNAL');
     }
   });
 });

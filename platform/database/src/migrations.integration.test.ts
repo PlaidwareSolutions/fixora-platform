@@ -97,6 +97,7 @@ describe('FIX-DATA-002 migrations against a real PostgreSQL', () => {
         `refusing to run against database "${name}": approved schema(s) ${unmarked.join(', ')} exist without the FIX-DATA-001 test marker`,
       );
     }
+    await admin.dropProbeTables(); // FIX-DATA-003 probe tables an interrupted run may have left
     await admin.dropOwnedLedger();
     await admin.dropOwned([...state.keys()]);
     outsideBefore = (await admin.allSchemaNames()).filter((n) => !isApprovedSchema(n));

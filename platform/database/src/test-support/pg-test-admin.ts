@@ -4,18 +4,40 @@ import { SCHEMA_NAMES, isApprovedSchema } from '../schemas.js';
 
 /**
  * Test-only administration of the dedicated integration-test database (FIX-DATA-001 S-11,
- * extended by FIX-DATA-002 S-17).
+ * extended by FIX-DATA-002 S-17 and FIX-DATA-003 S-12).
  *
  * The safety guard is explicit and deterministic: a schema may be dropped only when it is one of
  * the fourteen approved names AND carries exactly `TEST_MARKER` as its PostgreSQL comment, which
- * only these suites write. Objects inside a schema (the migration ledger, a probe sequence) are
- * touched only when their schema carries the marker. Nothing is inferred from the database name,
- * `DROP SCHEMA` is never `CASCADE` (a schema holding any other object cannot be dropped), no
- * database is ever created or dropped, and no schema outside the approved set is touched. Never
- * exported from the package.
+ * only these suites write. Objects inside a schema (the migration ledger, a probe sequence, the
+ * FIX-DATA-003 probe tables) are touched only when their schema carries the marker. Nothing is
+ * inferred from the database name, `DROP SCHEMA` is never `CASCADE` (a schema holding any other
+ * object cannot be dropped), no database is ever created or dropped, and no schema outside the
+ * approved set is touched. Never exported from the package.
  */
 export const TEST_MARKER =
   'FIX-DATA-001 integration test schema: created by the platform-database test suite; safe to drop';
+
+/**
+ * The closed set of FIX-DATA-003 probe tables (approved decision S-12): test-only rows to prove
+ * commit and rollback across two approved schemas, the Data Architecture section 11 shape of a
+ * domain record plus a platform record. They are created and dropped by this administration
+ * inside marked schemas only, never by a migration, and never exist outside the test database.
+ */
+export const PROBE_TABLES = Object.freeze({
+  state: Object.freeze({
+    schema: 'service',
+    name: 'data003_probe_state',
+    columns:
+      'id text PRIMARY KEY, state text NOT NULL, version integer NOT NULL DEFAULT 1, payload jsonb',
+  }),
+  outbox: Object.freeze({
+    schema: 'platform',
+    name: 'data003_probe_outbox',
+    columns: 'id text PRIMARY KEY, state_id text NOT NULL, payload jsonb NOT NULL',
+  }),
+} as const);
+
+export type ProbeTable = keyof typeof PROBE_TABLES;
 
 const SCHEMA_STATE_SQL = `
   SELECT n.nspname AS name, obj_description(n.oid, 'pg_namespace') AS comment
@@ -65,6 +87,16 @@ export interface TestAdmin {
   sequenceIncrement(schema: string, name: string): Promise<number | null>;
   /** Drops a probe sequence inside a marked approved schema. */
   dropOwnedSequence(schema: string, name: string): Promise<void>;
+  /** Creates the FIX-DATA-003 probe tables; each schema must carry the marker. */
+  createProbeTables(): Promise<void>;
+  /** Drops whichever probe tables exist; refuses when the enclosing schema is unmarked; never CASCADE. */
+  dropProbeTables(): Promise<void>;
+  /** Whether a probe table exists. */
+  probeTableExists(table: ProbeTable): Promise<boolean>;
+  /** Every row of a probe table, in `id` order. */
+  probeRows(table: ProbeTable): Promise<readonly Record<string, unknown>[]>;
+  /** The session's `search_path`, as a separate session sees it. */
+  searchPath(): Promise<string>;
   /** Holds the migration advisory lock from a separate session until `releaseAdvisoryLock`. */
   holdAdvisoryLock(keys: readonly [number, number]): Promise<void>;
   releaseAdvisoryLock(): Promise<void>;
@@ -108,6 +140,15 @@ export function createTestAdmin(connectionString: string): TestAdmin {
 
   const ledgerPresent = async (): Promise<boolean> => {
     const result = await pool.query<{ present: boolean }>(LEDGER_PRESENT_SQL);
+    return result.rows[0]?.present === true;
+  };
+
+  /** Whether a probe table exists; the names come from the closed `PROBE_TABLES` set only. */
+  const probePresent = async (schema: string, name: string): Promise<boolean> => {
+    const result = await pool.query<{ present: boolean }>(
+      'SELECT to_regclass($1) IS NOT NULL AS present',
+      [`${quote(schema)}.${quote(name)}`],
+    );
     return result.rows[0]?.present === true;
   };
 
@@ -181,6 +222,36 @@ export function createTestAdmin(connectionString: string): TestAdmin {
       await assertMarked(schema, `drop the probe sequence ${schema}.${name}`);
       if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`"${name}" is not a plain identifier`);
       await pool.query(`DROP SEQUENCE IF EXISTS ${quote(schema)}.${quote(name)}`);
+    },
+    async createProbeTables() {
+      for (const table of Object.values(PROBE_TABLES)) {
+        await assertMarked(table.schema, `create the probe table ${table.schema}.${table.name}`);
+        await pool.query(
+          `CREATE TABLE IF NOT EXISTS ${quote(table.schema)}.${quote(table.name)} (${table.columns})`,
+        );
+      }
+    },
+    async dropProbeTables() {
+      for (const table of Object.values(PROBE_TABLES)) {
+        if (!(await probePresent(table.schema, table.name))) continue;
+        await assertMarked(table.schema, `drop the probe table ${table.schema}.${table.name}`);
+        await pool.query(`DROP TABLE ${quote(table.schema)}.${quote(table.name)}`); // never CASCADE
+      }
+    },
+    async probeTableExists(table) {
+      const { schema, name } = PROBE_TABLES[table];
+      return probePresent(schema, name);
+    },
+    async probeRows(table) {
+      const { schema, name } = PROBE_TABLES[table];
+      const result = await pool.query<Record<string, unknown>>(
+        `SELECT * FROM ${quote(schema)}.${quote(name)} ORDER BY id`,
+      );
+      return result.rows.map((row) => ({ ...row }));
+    },
+    async searchPath() {
+      const result = await pool.query<{ search_path: string }>('SHOW search_path');
+      return result.rows[0]?.search_path ?? '';
     },
     async holdAdvisoryLock(keys) {
       if (lockClient !== undefined)

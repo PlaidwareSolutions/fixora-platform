@@ -127,9 +127,38 @@ the owning work.
 
 The suite also rejects a third-party module anywhere under a domain's `src/`
 (`ARCH_DOMAIN_EXTERNAL_IMPORT`; the governed allowlist in `tests/architecture/src/lib/allowlist.ts`
-is empty, and provider SDKs are never added to it) and any import of a domain from `platform/*` or
-`packages/*`, public entry points included (`ARCH_FOUNDATION_DOMAIN_IMPORT`). See
+is empty, and provider SDKs are never added to it), any import of a domain from `platform/*` or
+`packages/*`, public entry points included (`ARCH_FOUNDATION_DOMAIN_IMPORT`), and, since
+FIX-DATA-003, a recognisable literal SQL reference in a domain's `src/` to a schema other than its
+own, `platform` included (`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`; a static guard that reads the
+domain's schema from `owns.schema` of its manifest, not complete runtime enforcement). See
 `tests/architecture/README.md`.
+
+## Data access
+
+Repositories are domain-private (Data Architecture section 29; every domain specification's
+section 12) and are implemented by each domain's foundation requirements, FIX-ID-001 first. The
+transaction foundation they run on is `@fixora/platform-database` (FIX-DATA-003), and the
+convention is:
+
+- a repository lives under `src/infrastructure/repositories/`, is organised around a
+  transactional aggregate rather than one repository per table, and is never imported by another
+  domain;
+- an application command runs as one `database.transaction(async (tx) => ...)` and passes the
+  `Transaction` to the repositories it uses; a repository receives a `Transaction` per operation
+  and holds no `Database`;
+- a repository names every table with its own schema (`identity.users`, never an unqualified
+  name, which fails inside a transaction) and never another domain's or the `platform` schema;
+  outbox, audit, idempotency and flag rows are written by the platform packages that own them,
+  which take the same `Transaction` (FIX-EVT-002, FIX-SEC-003, FIX-API-003, FIX-PLAT-007);
+- a domain's public contract (`contracts/public.ts`) never accepts or returns a `Transaction`: a
+  transaction stays inside one domain plus the platform rows (Data Architecture section 11), and
+  another domain is reached through its public interface or a canonical event;
+- parameters are always bound (`$1`), JSON through `jsonParam(...)`; the `Row` type given to
+  `tx.query<Row>` is a compile-time assertion, not runtime validation.
+
+No base repository class or generic repository interface exists; the domain foundations define
+their own aggregate repository interfaces against their specifications.
 
 ## Unresolved findings
 

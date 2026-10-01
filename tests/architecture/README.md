@@ -43,16 +43,17 @@ package or no source file at all are `ARCH_SCAN_FAILED`, never a pass.
 
 ## Codes
 
-| Code                                   | Rule                                                                                                                                                            | Source                                                                                        |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `ARCH_DOMAIN_INTERNAL_IMPORT`          | Nothing outside a domain imports its `domain/`, `application/` or `infrastructure/` layers, `src/` or `dist/`; only the exports-map entry points are importable | Constitution 3.4; Workspace Spec 6; Deployment Spec 7.2 and 35; Data Architecture 29          |
-| `ARCH_DOMAIN_CYCLE`                    | No circular dependency between domain packages, over import edges (public entry points included) and package.json dependencies                                  | Constitution 30; Deployment Spec 7.6 and 35; Workspace Spec 14                                |
-| `ARCH_DOMAIN_EXTERNAL_IMPORT`          | No third-party module in `domains/*/src`; Node.js built-ins, platform and shared packages are permitted; a governed allowlist starts empty                      | Workspace Spec 6 allowed list; Constitution 14.1 and 30; Deployment Spec 35; domain manifests |
-| `ARCH_FOUNDATION_DOMAIN_IMPORT`        | `platform/*` and `packages/*` import no domain package, public entry points included                                                                            | Workspace Spec 6 closed allowed list (FIX-REPO-005 decision D7)                               |
-| `ARCH_CLIENT_DATABASE_IMPORT`          | A web client imports nothing from `platform/database` (created by FIX-DATA-001; the rule holds from now on)                                                     | Workspace Spec 6 forbidden `client -> database`                                               |
-| `ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE` | A relative import never leaves its own workspace package                                                                                                        | Workspace Spec 4 and 10; FIX-REPO-003 package contract                                        |
-| `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                     | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                       |
-| `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                             | Constitution 23; Operating Manual 18                                                          |
+| Code                                   | Rule                                                                                                                                                                                     | Source                                                                                                  |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ARCH_DOMAIN_INTERNAL_IMPORT`          | Nothing outside a domain imports its `domain/`, `application/` or `infrastructure/` layers, `src/` or `dist/`; only the exports-map entry points are importable                          | Constitution 3.4; Workspace Spec 6; Deployment Spec 7.2 and 35; Data Architecture 29                    |
+| `ARCH_DOMAIN_CYCLE`                    | No circular dependency between domain packages, over import edges (public entry points included) and package.json dependencies                                                           | Constitution 30; Deployment Spec 7.6 and 35; Workspace Spec 14                                          |
+| `ARCH_DOMAIN_EXTERNAL_IMPORT`          | No third-party module in `domains/*/src`; Node.js built-ins, platform and shared packages are permitted; a governed allowlist starts empty                                               | Workspace Spec 6 allowed list; Constitution 14.1 and 30; Deployment Spec 35; domain manifests           |
+| `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` | No recognisable literal SQL reference in `domains/*/src` to an approved schema other than the domain's own (`platform` included); a static guard, not runtime enforcement (FIX-DATA-003) | Constitution 3.2, 3.3 and 30; Data Architecture 4 and 29; Deployment Spec 7.3 and 35; Workspace Spec 14 |
+| `ARCH_FOUNDATION_DOMAIN_IMPORT`        | `platform/*` and `packages/*` import no domain package, public entry points included                                                                                                     | Workspace Spec 6 closed allowed list (FIX-REPO-005 decision D7)                                         |
+| `ARCH_CLIENT_DATABASE_IMPORT`          | A web client imports nothing from `platform/database` (created by FIX-DATA-001; the rule holds from now on)                                                                              | Workspace Spec 6 forbidden `client -> database`                                                         |
+| `ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE` | A relative import never leaves its own workspace package                                                                                                                                 | Workspace Spec 4 and 10; FIX-REPO-003 package contract                                                  |
+| `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                                              | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                                 |
+| `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                                                      | Constitution 23; Operating Manual 18                                                                    |
 
 A violation prints as `CODE [path:line] "specifier": message`.
 
@@ -61,10 +62,21 @@ A violation prints as `CODE [path:line] "specifier": message`.
 - The structural validation of FIX-REPO-001 to FIX-REPO-004 stays in `scripts/validate-workspace.mjs`
   and runs first under `pnpm lint`; this suite invokes it and never duplicates its rules.
 - The generic deep-import rule (`@fixora/*/src` and `/dist`) stays in `@fixora/eslint-config`.
-- Not covered here, with owners: cross-domain table access (FIX-DATA-003, once repositories exist),
-  provider SDKs in applications and controllers (FIX-PLAT-008 adapter conventions, FIX-API-001),
-  browser-bundle secrets (FIX-SEC-001), unregistered event schemas (FIX-EVT-001), CI wiring
-  (FIX-DEP-006).
+- Not covered here, with owners: provider SDKs in applications and controllers (FIX-PLAT-008
+  adapter conventions, FIX-API-001), browser-bundle secrets (FIX-SEC-001), unregistered event
+  schemas (FIX-EVT-001), CI wiring (FIX-DEP-006), SQL issued by applications, platform or shared
+  packages against a domain schema (unowned; recorded by FIX-DATA-003 as finding T6).
+- `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` (FIX-DATA-003) is a static guard against recognisable
+  literal foreign-schema SQL references, not complete runtime cross-domain enforcement. It reads
+  each domain's own schema from `owns.schema` of its manifest and fails closed when that cannot
+  be read; it inspects string literals, no-substitution template literals and the static text
+  spans of template expressions for a SQL target keyword (`from`, `into`, `update`, `join`,
+  `table`, `only`, `truncate`, `lock`) followed by a schema-qualified name, and skips module
+  specifiers; bare names fold to lower case, quoted names are taken verbatim. Known limits: SQL
+  assembled from fragments or interpolated at runtime, a name consumed through `nextval` or
+  another function, and any indirect database construct evade it; human review of every
+  repository remains required; database-level enforcement through per-schema roles remains
+  deferred (FIX-DATA-001 finding D4, FIX-DATA-002 finding M8).
 - How domain modules call one another's public interfaces is not decided here. The suite permits an
   import of another domain's public entry points because the Workspace Specification section 6
   does, and rejects any cycle; the validator's package-level ban between domains stays. Inter-domain

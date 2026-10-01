@@ -37,8 +37,10 @@ lint preset.
   `DATABASE_URL`. Source-controlled migrations exist (FIX-DATA-002): `pnpm db:migrate` applies
   them to the database named by `DATABASE_URL` before this process starts, as a separate step the
   deployment requirements wire (FIX-DEP-007), never at startup; the bootstrap asserts the
-  baseline with `assertSchemas()` and creates no structure itself. Transactions and repositories
-  (FIX-DATA-003) and readiness (FIX-OBS-001) arrive with their owners.
+  baseline with `assertSchemas()` and creates no structure itself. The transaction foundation
+  exists (FIX-DATA-003): the application layer of a domain module runs each command as one
+  `database.transaction(...)` and passes the `Transaction` to the domain's repositories; nothing
+  here opens one yet. Readiness (FIX-OBS-001) arrives with its owner.
 - The root logger and the request context. Structured logging and correlation exist
   (`@fixora/platform-observability`, FIX-PLAT-002): the bootstrap of FIX-API-001 creates the
   logger from the loaded runtime configuration and a sink, and its request handler reads the
