@@ -8,6 +8,7 @@ import { DATABASE_UNAVAILABLE } from './errors.js';
 import { createPgDriver } from './pg-driver.js';
 import { provisionSchemas } from './provision.js';
 import { elapsedMs, now } from './timing.js';
+import { type Transaction, runTransaction } from './transaction/transaction.js';
 import { type SchemaVerification, assertSchemas, verifySchemas } from './verify.js';
 
 export interface CreateDatabaseOptions {
@@ -18,10 +19,12 @@ export interface CreateDatabaseOptions {
 }
 
 /**
- * The FIX-DATA-001 capability: reach the PostgreSQL system of record named by `DATABASE_URL`,
- * apply and verify the approved fourteen-schema baseline, and close. No raw pool or client, no
- * general query, no transaction, repository, migration or timeout API: those belong to
- * FIX-DATA-002 and FIX-DATA-003 or to no requirement yet.
+ * The handle on the PostgreSQL system of record named by `DATABASE_URL`: the FIX-DATA-001
+ * capability (reach it, apply and verify the approved fourteen-schema baseline, close) and the
+ * FIX-DATA-003 transaction foundation (`transaction`, the only data-access entry). No raw pool,
+ * client or connection, no standalone query, no repository, migration or timeout API: migrations
+ * are reached through `pnpm db:migrate`, repositories live inside their domains, and timeouts
+ * belong to no requirement yet.
  *
  * Lifecycle: created without connecting; the first operation connects. `close()` releases every
  * connection and is idempotent; any operation after `close()` is a programming error and rejects
@@ -37,6 +40,17 @@ export interface Database {
   verifySchemas(): Promise<SchemaVerification>;
   /** Like `verifySchemas`, but rejects with `DATABASE_SCHEMA_MISSING` when any is absent. */
   assertSchemas(): Promise<void>;
+  /**
+   * Runs `fn` inside one transaction on one pooled connection (FIX-DATA-003): `BEGIN`, the
+   * transaction-local qualification setting, `fn`, then `COMMIT` when `fn` resolves and every
+   * statement succeeded, or `ROLLBACK` when `fn` rejects or any statement failed. Resolves with
+   * `fn`'s value; rejects with `fn`'s thrown value unchanged, with the remembered statement
+   * failure when `fn` swallowed one, or with `DATABASE_UNAVAILABLE`, `DATABASE_STATEMENT_FAILED`,
+   * `DATABASE_SERIALIZATION_FAILURE` or `DATABASE_COMMIT_UNKNOWN` for the transaction itself.
+   * The `Transaction` is usable only inside `fn`. No nesting, savepoint, isolation option, timeout
+   * or retry exists.
+   */
+  transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T>;
   /** Closes every connection; safe to call more than once. */
   close(): Promise<void>;
 }
@@ -120,6 +134,11 @@ export function createDatabaseWithDriver(driver: Driver, log: Logger): Database 
     async assertSchemas(): Promise<void> {
       assertOpen();
       await assertSchemas(driver, log);
+    },
+
+    async transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
+      assertOpen();
+      return runTransaction(driver, log, fn);
     },
 
     async close(): Promise<void> {

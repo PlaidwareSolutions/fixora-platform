@@ -2,7 +2,7 @@
   "name": "@fixora/platform-database",
   "version": "0.0.0",
   "private": true,
-  "description": "PostgreSQL connection, the approved logical-schema baseline and source-controlled migrations for the Fixora backend deployables (FIX-DATA-001, FIX-DATA-002). Server-only: it declares the database configuration, provisions and verifies the fourteen approved schemas, validates and applies the migration set behind pnpm db:validate and pnpm db:migrate, and wires nothing.",
+  "description": "PostgreSQL connection, the approved logical-schema baseline, source-controlled migrations and the transaction foundation for the Fixora backend deployables (FIX-DATA-001, FIX-DATA-002, FIX-DATA-003). Server-only: it declares the database configuration, provisions and verifies the fourteen approved schemas, validates and applies the migration set behind pnpm db:validate and pnpm db:migrate, runs one unit of work per transaction over plain parameterised SQL, and wires nothing.",
   "type": "module",
   "exports": {
     ".": {

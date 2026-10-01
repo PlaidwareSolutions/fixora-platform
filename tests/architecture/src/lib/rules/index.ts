@@ -3,6 +3,7 @@ import type { ArchCode, Violation } from '../violation.js';
 import { clientDatabaseImportRule } from './client-database-import.js';
 import { domainCycleRule } from './domain-cycle.js';
 import { domainExternalImportRule } from './domain-external-import.js';
+import { domainForeignSchemaReferenceRule } from './domain-foreign-schema-reference.js';
 import { domainInternalImportRule } from './domain-internal-import.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
 import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
@@ -29,6 +30,11 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_DOMAIN_EXTERNAL_IMPORT',
     title: 'no third-party module in domain source',
     run: domainExternalImportRule,
+  },
+  {
+    code: 'ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE',
+    title: 'no literal foreign-schema SQL reference in domain source',
+    run: domainForeignSchemaReferenceRule,
   },
   {
     code: 'ARCH_FOUNDATION_DOMAIN_IMPORT',

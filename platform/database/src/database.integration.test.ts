@@ -66,6 +66,7 @@ describe('FIX-DATA-001 against a real PostgreSQL', () => {
     // 2. Clean only the marked, test-owned objects so the run starts from a fresh baseline: the
     //    migration ledger a FIX-DATA-002 run may have left inside a marked platform schema, then
     //    the marked approved schemas themselves.
+    await admin.dropProbeTables(); // FIX-DATA-003 probe tables an interrupted run may have left
     await admin.dropOwnedLedger();
     await admin.dropOwned([...state.keys()]);
     outsideBefore = (await admin.allSchemaNames()).filter((n) => !isApprovedSchema(n));

@@ -1,13 +1,15 @@
 /**
- * @fixora/platform-database (FIX-DATA-001).
+ * @fixora/platform-database (FIX-DATA-001, FIX-DATA-002, FIX-DATA-003).
  *
  * The PostgreSQL system of record for the backend deployables: the `database` configuration
- * section (`DATABASE_URL`), the registry of the fourteen approved logical schemas, and a handle
- * that provisions and verifies that baseline over a replaceable driver. Server-only and
- * framework-neutral: it wires no bootstrap or endpoint and exposes no pool, client, query,
- * transaction or repository API (FIX-DATA-003 owns those). FIX-DATA-002 adds the migration
- * errors here; the migration runner and ledger are reached through the package's `db:migrate`
- * and `db:validate` scripts (`src/cli.ts`), never through this entry point.
+ * section (`DATABASE_URL`), the registry of the fourteen approved logical schemas, a handle that
+ * provisions and verifies that baseline over a replaceable driver, and, since FIX-DATA-003, the
+ * transaction foundation on that handle (`Database.transaction`, the `Transaction` handle, the
+ * query parameter model with `jsonParam`, and the transaction errors). Server-only and
+ * framework-neutral: it wires no bootstrap or endpoint and exposes no pool, client, connection,
+ * driver, standalone query, repository or fake. FIX-DATA-002's migration runner and ledger are
+ * reached through the package's `db:migrate` and `db:validate` scripts (`src/cli.ts`), never
+ * through this entry point; only their error definitions are exported here.
  */
 export { databaseSection } from './config.js';
 export type { DatabaseConfig } from './config.js';
@@ -29,3 +31,13 @@ export {
   DATABASE_MIGRATION_LOCKED,
   MIGRATION_ERRORS,
 } from './migrations/errors.js';
+export type { QueryResult, QueryRow, Transaction } from './transaction/transaction.js';
+export { jsonParam } from './transaction/params.js';
+export type { JsonParam, JsonPrimitive, JsonValue, QueryParam } from './transaction/params.js';
+export {
+  DATABASE_COMMIT_UNKNOWN,
+  DATABASE_CONSTRAINT_VIOLATION,
+  DATABASE_SERIALIZATION_FAILURE,
+  DATABASE_STATEMENT_FAILED,
+  TRANSACTION_ERRORS,
+} from './transaction/errors.js';

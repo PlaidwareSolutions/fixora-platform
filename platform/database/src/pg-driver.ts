@@ -1,17 +1,46 @@
-import { Pool } from 'pg';
+import { DatabaseError, Pool } from 'pg';
 
-import type { Driver, DriverConnection } from './driver.js';
+import { type Driver, type DriverConnection, DriverQueryError } from './driver.js';
 
 /**
  * The `pg` (node-postgres) adapter behind the internal `Driver` seam. `pg` was selected by
  * FIX-DATA-001 (approved decision S-2) as the replaceable PostgreSQL driver behind
  * `platform/database`; it is not Fixora's complete long-term query layer. Nothing else in the
- * package imports `pg`.
+ * package imports `pg` (the test-only administration under `test-support/` excepted).
  *
  * Pool construction is lazy: no connection exists until the first `connect()`. Pool sizing,
  * connection and statement timeouts are the driver's own defaults; Fixora sets no value and none
  * is policy (S-9). The connection string is handed to the pool and not retained here.
+ *
+ * Since FIX-DATA-003 (S-7) every rejection of a statement is translated into a `DriverQueryError`
+ * before it leaves the seam, so no caller ever sees a raw `pg` error: a `DatabaseError` keeps its
+ * SQLSTATE and identifiers, classified as a connection-class or a statement failure; anything
+ * else the driver throws is a transport failure and is classified as `connection`.
  */
+
+/** SQLSTATE values after which the session cannot be trusted (class 08, server shutdown, no slot). */
+const CONNECTION_SQLSTATES: ReadonlySet<string> = new Set(['57P01', '57P02', '57P03', '53300']);
+
+export function isConnectionSqlstate(sqlstate: string): boolean {
+  return sqlstate.startsWith('08') || CONNECTION_SQLSTATES.has(sqlstate);
+}
+
+/** Internal: the translation of a `pg` rejection, exported for the server-free unit test only. */
+export function toDriverQueryError(error: unknown): DriverQueryError {
+  if (error instanceof DatabaseError) {
+    const sqlstate = typeof error.code === 'string' ? error.code : undefined;
+    return new DriverQueryError({
+      kind: sqlstate !== undefined && isConnectionSqlstate(sqlstate) ? 'connection' : 'statement',
+      sqlstate,
+      constraint: error.constraint,
+      schema: error.schema,
+      table: error.table,
+      cause: error,
+    });
+  }
+  return new DriverQueryError({ kind: 'connection', cause: error });
+}
+
 export function createPgDriver(
   connectionString: string,
   onIdleError: (error: unknown) => void,
@@ -24,11 +53,22 @@ export function createPgDriver(
       const client = await pool.connect();
       return {
         async query(text, values) {
-          const result = await client.query(text, values === undefined ? undefined : [...values]);
+          let result;
+          try {
+            result = await client.query(text, values === undefined ? undefined : [...values]);
+          } catch (error) {
+            throw toDriverQueryError(error);
+          }
           // A multi-statement simple query (a migration file, FIX-DATA-002) yields one result per
-          // statement; the seam reports no rows for it, since nothing reads them.
-          const rows: unknown = Array.isArray(result) ? [] : result.rows;
-          return { rows: rows as readonly Record<string, unknown>[] };
+          // statement; the seam reports no rows and no count for it, since nothing reads them.
+          if (Array.isArray(result)) return { rows: [], rowCount: 0 };
+          const rows: unknown = result.rows;
+          const command: unknown = result.command;
+          return {
+            rows: rows as readonly Record<string, unknown>[],
+            rowCount: typeof result.rowCount === 'number' ? result.rowCount : 0,
+            ...(typeof command === 'string' ? { command } : {}),
+          };
         },
         release(discard) {
           client.release(discard === true ? true : undefined);
