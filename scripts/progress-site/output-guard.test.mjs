@@ -17,16 +17,22 @@ import {
   guardSource,
 } from './output-guard.mjs';
 
+/** Credential-shaped samples are assembled at runtime so no literal in this file matches a governed secret pattern (FIX-SEC-001). */
+const assemble = (...parts) => parts.join('');
+
 const SAMPLES = [
   ['email address', 'contact founder.person@example.test today'],
-  ['private key block', '-----BEGIN RSA PRIVATE KEY-----'],
+  ['private key block', assemble('-----BEGIN RSA ', 'PRIVATE KEY-----')],
   ['Cloudflare credential or account identifier', 'CLOUDFLARE_API_TOKEN=abc'],
   ['Cloudflare credential or account identifier', 'account_id: 0123456789abcdef'],
-  ['GitHub token', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
-  ['AWS access key', 'AKIAABCDEFGHIJKLMNOP'],
-  ['payment provider key', 'sk_live_abcdefghijklmnop'],
-  ['Slack token', 'xoxb-1234567890-abcdefghij'],
-  ['JSON web token', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnopqrstuvwxyz'],
+  ['GitHub token', assemble('ghp_', 'abcdefghijklmnopqrstuvwxyz0123456789')],
+  ['AWS access key', assemble('AKIA', 'ABCDEFGHIJKLMNOP')],
+  ['payment provider key', assemble('sk_live_', 'abcdefghijklmnop')],
+  ['Slack token', assemble('xoxb-', '1234567890-abcdefghij')],
+  [
+    'JSON web token',
+    ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'abcdefghijklmnopqrstuvwxyz'].join('.'),
+  ],
   ['bearer token', 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz'],
   ['credential assignment', 'password = hunter2hunter2'],
   ['long hexadecimal secret', 'a'.repeat(64)],

@@ -54,7 +54,42 @@ export const WORKSPACE_SCOPE = '@fixora/';
 export const WEB_CLIENT_PRESET = '@fixora/tsconfig/next.json';
 
 /**
+ * The TypeScript preset of packages that run on Node.js only (FIX-REPO-003 `node.json`): their
+ * code reaches for Node.js types and built-ins, so a browser bundle never carries it
+ * (FIX-SEC-001). A package is server-only by this evidence, never by its name.
+ */
+export const NODE_PRESET = '@fixora/tsconfig/node.json';
+
+/**
  * The database platform package (Repository & Workspace Specification section 2). Section 6 forbids
  * `client -> database`; the package itself is created by FIX-DATA-001.
  */
 export const DATABASE_PLATFORM_DIR = 'platform/database';
+
+/**
+ * The configuration platform package (FIX-PLAT-001). Its root entry is server configuration; its
+ * `public` subpath is the only configuration contract a browser may receive (FIX-SEC-001).
+ */
+export const CONFIG_PLATFORM_DIR = 'platform/config';
+export const PUBLIC_CONFIG_SUBPATH = 'public';
+
+/**
+ * Basenames, without extension, of modules Next.js loads in the browser before hydration
+ * (`instrumentation-client`), at the package root or under `src/` (FIX-SEC-001).
+ */
+export const BROWSER_ENTRY_BASENAMES: readonly string[] = Object.freeze(['instrumentation-client']);
+
+/**
+ * Directories whose modules Next.js bundles for the browser as well as the server (the Pages
+ * Router). The five clients use the App Router; these are treated as browser roots conservatively.
+ */
+export const PAGES_DIRECTORIES: readonly string[] = Object.freeze(['pages', 'src/pages']);
+
+/** The Next.js configuration module of a web client, whose `env` key inlines values at build time. */
+export const NEXT_CONFIG_BASENAME = 'next.config';
+
+/**
+ * The Next.js build-time substitution prefix that web clients must not rely on: public values are
+ * `PUBLIC_*` runtime configuration read by the server process (FIX-PLAT-001 decision S-1).
+ */
+export const BUILD_TIME_ENV_PREFIX = 'NEXT_PUBLIC_';

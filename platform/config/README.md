@@ -131,9 +131,10 @@ never contain values of any field.
 - Consumed only through its two entry points; the workspace validator and the architecture suite
   enforce the package contract. It imports no domain (`ARCH_FOUNDATION_DOMAIN_IMPORT`) and no other
   Fixora package at runtime.
-- The browser import gate (a web client must not import the server entry) belongs to
-  **FIX-SEC-001**, as recorded by the FIX-REPO-005 architecture suite. This package makes the server
-  entry unnecessary for a browser; it does not add an architecture rule.
+- The browser import gate exists (**FIX-SEC-001**): `ARCH_BROWSER_SERVER_IMPORT` of the
+  architecture suite rejects a browser-bound module of a web client that imports this package's
+  server entry; only `/public` is browser-safe. This package makes the server entry unnecessary for
+  a browser and adds no rule of its own.
 - Startup call sites belong to the process bootstraps: FIX-API-001 for `fixora-api`; the worker and
   AI-worker bootstrap gap recorded by FIX-REPO-002 is unchanged; the five Next.js servers gain their
   call with the requirement that first consumes a value.

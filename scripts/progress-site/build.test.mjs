@@ -242,7 +242,7 @@ describe('malformed, missing or unsafe input fails closed and writes nothing', (
     for (const unsafe of [
       'Contact: person@example.test',
       'CLOUDFLARE_API_TOKEN=abc',
-      'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+      ['ghp_', 'abcdefghijklmnopqrstuvwxyz0123456789'].join(''),
     ]) {
       const fixture = writeReportFixture({ append: unsafe });
       const result = generate({ root: fixture.root });

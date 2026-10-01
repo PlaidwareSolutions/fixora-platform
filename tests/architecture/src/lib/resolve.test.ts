@@ -19,7 +19,10 @@ function pkg(
     kind,
     name,
     exportsSubpaths: new Set(subpaths),
+    exportsTargets: null,
+    tsconfigPreset: null,
     webClient: false,
+    nodeOnly: false,
     dependencyNames: [],
   };
 }

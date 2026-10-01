@@ -90,6 +90,27 @@ export function baseFixtureFiles(): Record<string, string> {
   };
 }
 
+/**
+ * The configuration platform package of FIX-PLAT-001 in fixture form: a server root entry and a
+ * browser-safe `public` entry, both with the conditions-object exports shape of the real package.
+ * Not part of the base fixture; the FIX-SEC-001 browser rule tests add it.
+ */
+export function configPackageFiles(): Record<string, string> {
+  const entry = (file: string): Record<string, string> => ({
+    types: `./dist/${file}.d.ts`,
+    default: `./dist/${file}.js`,
+  });
+  return {
+    'platform/config/package.json': packageJson('@fixora/platform-config', {
+      exports: { '.': entry('index'), './public': entry('public') },
+    }),
+    'platform/config/tsconfig.json': tsconfigJson(LIBRARY_PRESET),
+    'platform/config/src/index.ts':
+      "export { publicConfig } from './public.js';\nexport const serverConfig = 'server';\n",
+    'platform/config/src/public.ts': "export const publicConfig = 'public';\n",
+  };
+}
+
 /** Writes `base` then `files` (which may override) into a fresh temporary directory and returns it. */
 export function makeFixture(
   files: FixtureFiles = {},

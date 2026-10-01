@@ -4,11 +4,19 @@
  * `src/lib/` import these modules directly.
  */
 export { DOMAIN_EXTERNAL_ALLOWLIST } from './allowlist.js';
+export {
+  type BrowserGraph,
+  type BrowserModule,
+  type BrowserRootReason,
+  browserGraph,
+  hasUseClientDirective,
+} from './browser-graph.js';
 export { findCycles } from './graph.js';
 export { type ImportForm, type ImportRef, createParseProgram, extractImports } from './imports.js';
 export { type Target, packageNameOf, resolveSpecifier } from './resolve.js';
 export { type ArchitectureRule, RULES, runRules } from './rules/index.js';
 export { type ImportEdge, type ScanResult, scanWorkspace } from './scan.js';
+export { serverOnlyPackageReason, serverOnlyReason } from './server-only.js';
 export { WORKSPACE_VALIDATOR, workspaceValidatorRule } from './validator.js';
 export {
   ARCH_CODES,

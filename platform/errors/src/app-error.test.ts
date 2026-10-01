@@ -3,6 +3,8 @@ import { describe, expect, expectTypeOf, test } from 'vitest';
 import { AppError, type ErrorBody } from './app-error.js';
 import { defineError } from './definition.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 const SCOPE_VERSION_CONFLICT = defineError({
   code: 'SCOPE_VERSION_CONFLICT',
   category: 'CONFLICT',
@@ -12,7 +14,7 @@ const SCOPE_VERSION_CONFLICT = defineError({
   owner: 'FIX-API-004',
 });
 
-const SECRET_LIKE = 'postgres://fixora:not-a-real-password@localhost:5432/fixora';
+const SECRET_LIKE = `postgres://fixora:${NOT_A_REAL_PASSWORD}@localhost:5432/fixora`;
 
 describe('AppError', () => {
   test('is an Error whose public values come from its definition alone (AC-01)', () => {

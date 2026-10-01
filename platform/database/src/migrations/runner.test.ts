@@ -17,8 +17,9 @@ import {
 import { LOCK_SQL, UNLOCK_SQL, advisoryLockKeys } from './lock.js';
 import { type MigrationRunMode, driftFindings, runMigrations } from './runner.js';
 
-const DRIVER_TEXT =
-  'ERROR: relation "platform.nope" does not exist at postgres://fixora:not-a-real-password@db.internal/fixora';
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
+const DRIVER_TEXT = `ERROR: relation "platform.nope" does not exist at postgres://fixora:${NOT_A_REAL_PASSWORD}@db.internal/fixora`;
 const identity = {
   service_name: 'fixora-api',
   service_version: 'test',

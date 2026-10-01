@@ -108,20 +108,75 @@ recognisable literal SQL reference to another domain's or the platform schema in
 (`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`, FIX-DATA-003), a
 domain imported from `platform/` or `packages/` (`ARCH_FOUNDATION_DOMAIN_IMPORT`), a web client
 importing the database package (`ARCH_CLIENT_DATABASE_IMPORT`), a relative import leaving its
-package (`ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE`), or a workspace the structural validator rejects
-(`ARCH_WORKSPACE_INVALID`). Anything the scan cannot analyse is `ARCH_SCAN_FAILED`, never a pass.
+package (`ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE`), a browser-bound module of a web client importing
+server configuration, Node-only code or a Node.js built-in (`ARCH_BROWSER_SERVER_IMPORT`,
+FIX-SEC-001) or reading `process.env` (`ARCH_BROWSER_ENV_READ`), a web client naming a
+`NEXT_PUBLIC_` key or an `env` property in `next.config` (`ARCH_CLIENT_BUILD_TIME_ENV`), or a
+workspace the structural validator rejects (`ARCH_WORKSPACE_INVALID`). Anything the scan cannot analyse is `ARCH_SCAN_FAILED`, never a pass.
 See [tests/README.md](tests/README.md) and [tests/architecture/README.md](tests/architecture/README.md).
+
+## Secrets and environment
+
+The written home of the secret and environment conventions (FIX-SEC-001). They enforce
+Architecture Constitution sections 14.6, 20.5 and 20.7, Deployment Manifest sections 9 and 10,
+Initial Deployment Specification section 29 and Repository & Workspace Specification sections 6
+and 8.
+
+- **Secrets live in runtime configuration.** A credential, token, key or connection URL exists
+  only as a Railway service variable of its environment or in an untracked local `.env` file. It
+  is never written into source, a template, a document, a test, a log line, an error or a browser
+  bundle. In server code a secret is loaded as a `SecretValue` of `@fixora/platform-config` and
+  revealed at the point of use.
+- **Templates name, never assign.** `.env.example` and `apps/*/.env.example` hold comments and
+  empty `KEY=` lines only; `pnpm secrets:scan` rejects a value or a `NEXT_PUBLIC_` key in them.
+- **Only `PUBLIC_*` values may cross to the browser**, as runtime configuration the server side of
+  a web client loads through `@fixora/platform-config/public` and delivers. `NEXT_PUBLIC_*`
+  build-time substitution and the `env` key of `next.config` are prohibited
+  (`ARCH_CLIENT_BUILD_TIME_ENV`, the template rule and `pnpm bundles:check`).
+- **Browser-bound code imports nothing server-only.** From every `'use client'` module, the
+  `instrumentation-client` entry and any `pages/` module, the architecture suite follows static
+  imports and rejects the server entry of `@fixora/platform-config`, `@fixora/platform-database`,
+  any package that extends the Node.js preset and any Node.js built-in
+  (`ARCH_BROWSER_SERVER_IMPORT`); a browser-bound module never reads `process.env`
+  (`ARCH_BROWSER_ENV_READ`). Provider and database credentials never belong in a browser bundle.
+- **Built browser output is inspected.** After `pnpm build`, `pnpm bundles:check` rejects any
+  server-only key name (`APP_ENV`, `SERVICE_NAME`, `SERVICE_VERSION`, `DATABASE_URL` and every
+  non-public key a template names), the `NEXT_PUBLIC_` prefix and credential-pattern material in
+  `apps/*/.next/static`; missing output fails closed.
+- **Tracked material is scanned.** `pnpm secrets:scan`, the second step of `pnpm lint`, scans the
+  git index against representative patterns and file-name rules (see `scripts/README.md`). A
+  clean run means that no tracked material matches the governed patterns; it never means that no
+  secret exists. Git history is not scanned, and the scanner is not a substitute for rotating a
+  credential that was ever exposed.
+- **Test fixtures never match a pattern.** A fake value names itself (`not-a-real-...`), and a
+  credential-shaped fixture is assembled at runtime from parts. There is no allowlist.
+- **Key files are never tracked.** `.gitignore` excludes `.env`, `.env.*`, `.pem`, `.key`, `.p12`
+  and `.pfx`; the scanner rejects any that reaches the index.
+- **Logging and error redaction stay where they are.** `@fixora/platform-observability`
+  (FIX-PLAT-002) redacts as defence in depth and `@fixora/platform-errors` (FIX-PLAT-003) keeps
+  `cause` off the wire; neither is permission to log or return sensitive content.
+- **Environment separation and least privilege are deployment responsibilities.** Independent
+  secrets per environment, rotation, a dedicated migration credential and database roles are
+  provisioned by the deployment requirements (FIX-DEP-001, FIX-DEP-002, FIX-DEP-003); this
+  repository documents the convention and provisions nothing.
+
+Every check is static or post-build and has documented limits: third-party packages are not
+inspected, a value passed from a server component to a client component as a prop is not seen by
+import analysis, and a key assembled at runtime is not recognised. Human review of browser-facing
+code remains required.
 
 ## Root commands
 
 | Command                             | Status          | Notes                                                                                                                                                                                                                                                                                          |
 | ----------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm install --frozen-lockfile`    | implemented     | deterministic install from the committed lockfile                                                                                                                                                                                                                                              |
-| `pnpm lint`                         | implemented     | workspace validation, root ESLint for `scripts/`, then `turbo run lint` in every package and app                                                                                                                                                                                               |
+| `pnpm lint`                         | implemented     | workspace validation, the tracked-file secret scan, root ESLint for `scripts/`, then `turbo run lint` in every package and app                                                                                                                                                                 |
 | `pnpm format` / `pnpm format:check` | implemented     | Prettier over the repository; `docs/` is excluded                                                                                                                                                                                                                                              |
 | `pnpm test`                         | implemented     | repository tooling tests, then Vitest in every package that has tests                                                                                                                                                                                                                          |
 | `pnpm workspace:validate`           | implemented     | structural validator, see `scripts/README.md`                                                                                                                                                                                                                                                  |
 | `pnpm workspace:test`               | implemented     | validator test suite                                                                                                                                                                                                                                                                           |
+| `pnpm secrets:scan`                 | implemented     | tracked-file secret scanner over the git index (FIX-SEC-001); the second step of `pnpm lint`; exit 2 when git or a tracked file cannot be read                                                                                                                                                 |
+| `pnpm bundles:check`                | implemented     | post-build inspection of every web client's `.next/static` for server-only key names, `NEXT_PUBLIC_` and credential material (FIX-SEC-001); run after `pnpm build`; missing output fails closed; not part of `pnpm lint`                                                                       |
 | `pnpm progress-site:build`          | implemented     | renders the co-founder progress report into `scripts/progress-site/dist/` (see `scripts/progress-site/README.md`)                                                                                                                                                                              |
 | `pnpm progress-site:test`           | implemented     | progress-site test suite (also part of `pnpm test`)                                                                                                                                                                                                                                            |
 | `pnpm progress-site:dry-run`        | implemented     | pinned Wrangler dry run of the assets-only progress-site Worker; deploys nothing                                                                                                                                                                                                               |

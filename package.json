@@ -16,10 +16,12 @@
   "scripts": {
     "workspace:validate": "node scripts/validate-workspace.mjs",
     "workspace:test": "node --test \"scripts/**/*.test.mjs\"",
+    "secrets:scan": "node scripts/scan-secrets.mjs",
+    "bundles:check": "node scripts/check-browser-bundles.mjs",
     "progress-site:build": "node scripts/progress-site/build.mjs",
     "progress-site:test": "node --test \"scripts/progress-site/**/*.test.mjs\"",
     "progress-site:dry-run": "wrangler deploy --dry-run --config scripts/progress-site/wrangler.jsonc",
-    "lint": "pnpm run workspace:validate && pnpm run lint:root && turbo run lint",
+    "lint": "pnpm run workspace:validate && pnpm run secrets:scan && pnpm run lint:root && turbo run lint",
     "lint:root": "eslint scripts eslint.config.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -4,7 +4,9 @@ import { AppError } from './app-error.js';
 import { defineError } from './definition.js';
 import { INTERNAL_UNEXPECTED, isAppError, toAppError } from './normalize.js';
 
-const SECRET_LIKE = 'postgres://fixora:not-a-real-password@localhost:5432/fixora';
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
+const SECRET_LIKE = `postgres://fixora:${NOT_A_REAL_PASSWORD}@localhost:5432/fixora`;
 const TOKEN_LIKE = 'not-a-real-secret-7f6e5d';
 
 const scopeConflict = defineError({

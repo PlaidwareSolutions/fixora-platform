@@ -6,6 +6,8 @@ import { type ConfigSource, isMissing, loadSections } from './load.js';
 import { SecretValue } from './secret.js';
 import { definePublicSection, defineSection } from './section.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 const database = defineSection('database', {
   DATABASE_URL: field.string({ owner: 'FIX-TEST-001' }).secret(),
   DATABASE_POOL_SIZE: field.integer({ min: 1, max: 100 }).withDefault(10),
@@ -18,7 +20,7 @@ const flags = defineSection('flags', {
 });
 
 const complete: ConfigSource = {
-  DATABASE_URL: 'postgres://fixora:not-a-real-password@localhost:5432/fixora',
+  DATABASE_URL: `postgres://fixora:${NOT_A_REAL_PASSWORD}@localhost:5432/fixora`,
   DATABASE_POOL_SIZE: '25',
   DATABASE_SCHEMA: 'platform',
   FLAG_STRICT: 'true',

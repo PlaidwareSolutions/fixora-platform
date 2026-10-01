@@ -232,4 +232,5 @@ or product policy, and nothing cut is silently dropped.
   error-tracking abstractions with their vendor adapters and `OBSERVABILITY_*` variables:
   FIX-OBS-002, which also owns `packages/observability`. Health: FIX-OBS-001. Outbox and job
   carriers: FIX-EVT-002, FIX-EVT-003, FIX-DATA-005. Audit: FIX-SEC-003. Browser import gate:
-  FIX-SEC-001.
+  FIX-SEC-001 (`ARCH_BROWSER_SERVER_IMPORT`; this package extends the Node.js preset and is
+  server-only by that evidence).

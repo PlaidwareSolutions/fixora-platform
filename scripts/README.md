@@ -79,6 +79,67 @@ Domain codes added by FIX-REPO-004 (the approved list is `APPROVED_DOMAINS` in t
 | `REPO_DOMAIN_MANIFEST_DEPENDENCY` | A manifest widens or narrows the fixed dependency vocabulary                                           |
 | `REPO_DOMAIN_EVENT_REGISTRY`      | The canonical event registry is missing or unreadable, so manifests cannot be checked                  |
 
+## secret-patterns.mjs and scan-secrets.mjs (FIX-SEC-001)
+
+`scan-secrets.mjs` scans every file in the git index (tracked and staged files, the set a commit
+would carry) against the governed secret-leakage patterns of `secret-patterns.mjs`, the
+environment-template rules and the file-name rules for environment and key files. It runs as the
+second step of `pnpm lint` and can be run directly:
+
+```text
+pnpm secrets:scan                      # human-readable; exit 0 clean, 1 findings, 2 cannot read
+node scripts/scan-secrets.mjs --json
+node scripts/scan-secrets.mjs --root <dir>
+```
+
+A finding names a path, a line number, a stable code and a pattern name. It never contains the
+matched value, the offending line or any file content. Binary files (a NUL byte within the first
+8000 bytes) are counted and skipped. The scan reads the working-tree content of every indexed path
+and fails closed when git is unavailable or a file cannot be read.
+
+| Code                             | Meaning                                                                                                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SECRET_ENV_FILE_TRACKED`        | A tracked `.env` or `.env.<suffix>` other than `.env.example`                                                                                                                   |
+| `SECRET_KEY_FILE_TRACKED`        | A tracked `.pem`, `.key`, `.p12` or `.pfx` file                                                                                                                                 |
+| `SECRET_TEMPLATE_VALUE`          | A template line that is not a comment, blank, or an empty `KEY=` assignment                                                                                                     |
+| `SECRET_TEMPLATE_BUILD_TIME_KEY` | A template names a `NEXT_PUBLIC_` key                                                                                                                                           |
+| `SECRET_PRIVATE_KEY_BLOCK`       | A private-key block header                                                                                                                                                      |
+| `SECRET_CREDENTIAL_URL`          | A `postgres`, `postgresql`, `redis`, `rediss`, `mysql`, `mongodb` or `amqp` URL whose authority carries a user name and a password (RFC 3986 user-info characters)              |
+| `SECRET_PROVIDER_TOKEN`          | AWS access key identifier, GitHub token, payment provider secret key, Slack token, Google API key, SendGrid API key, Anthropic API key, JSON web token, npm registry auth token |
+| `SECRET_SCAN_FAILED`             | git, the index or a tracked file could not be read; exit 2                                                                                                                      |
+
+The pattern set is representative, not exhaustive, and carries no allowlist or content-based
+exemption: a fixture that must look like a credential is assembled at runtime from parts (see
+`test-support/secret-samples.mjs`), and every pattern is written so that its own source text does
+not match it. A clean run supports exactly one claim: no tracked material matches the governed
+patterns. Git history is not scanned. The progress-site output guard keeps its own,
+report-specific list.
+
+## check-browser-bundles.mjs (FIX-SEC-001)
+
+Post-build inspection of the files Next.js serves to browsers. For every approved web client
+(`APPROVED_DEPLOYABLES` of kind `web` in the validator) it reads `apps/<client>/.next/static` and
+rejects:
+
+| Code                         | Meaning                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BUNDLE_SERVER_KEY`          | A server-only configuration key name appears as a whole word: the closed baseline `APP_ENV`, `SERVICE_NAME`, `SERVICE_VERSION`, `DATABASE_URL` (the runtime section of FIX-PLAT-001 and the database section of FIX-DATA-001) plus every key the root template and the client's template name, minus `PUBLIC_*` keys and `NODE_ENV` |
+| `BUNDLE_BUILD_TIME_KEY`      | The `NEXT_PUBLIC_` prefix appears                                                                                                                                                                                                                                                                                                   |
+| `BUNDLE_CREDENTIAL_MATERIAL` | A governed content pattern of `secret-patterns.mjs` matches                                                                                                                                                                                                                                                                         |
+| `BUNDLE_OUTPUT_MISSING`      | A client has no `.next/static` to inspect; exit 2, never a pass                                                                                                                                                                                                                                                                     |
+| `BUNDLE_SCAN_FAILED`         | An output file could not be read; exit 2                                                                                                                                                                                                                                                                                            |
+
+```text
+pnpm build && pnpm bundles:check       # exit 0 clean, 1 findings, 2 output missing or unreadable
+node scripts/check-browser-bundles.mjs --client apps/homeowner --json
+```
+
+Findings name a path and a key or pattern name, never file content. The command is defence in
+depth behind the static browser rules of the architecture suite and is not part of `pnpm lint`;
+FIX-DEP-006 wires it after the build in continuous integration. Only `.next/static` is read: server
+chunks under `.next/server` are not browser output, and a value a server component passes to a
+client component at request time is in no static file.
+
 ## manifest-yaml.mjs (FIX-REPO-004)
 
 Constrained, dependency-free reader for the block-style YAML subset used by the domain manifests

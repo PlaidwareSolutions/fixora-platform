@@ -17,6 +17,8 @@ import { createPgDriver } from './pg-driver.js';
 import { SCHEMA_NAMES, isApprovedSchema } from './schemas.js';
 import { TEST_MARKER, type TestAdmin, createTestAdmin } from './test-support/pg-test-admin.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 /**
  * Real PostgreSQL proof of FIX-DATA-002 (AC-01, AC-03) against the dedicated test database named
  * by `DATABASE_URL`, under the FIX-DATA-001 marker guard (S-11, S-17). Fails closed: no variable,
@@ -296,7 +298,7 @@ describe('FIX-DATA-002 migrations against a real PostgreSQL', () => {
       component: 'platform-database',
     });
     const down = createPgDriver(
-      'postgres://nobody:not-a-real-password@127.0.0.1:1/none',
+      `postgres://nobody:${NOT_A_REAL_PASSWORD}@127.0.0.1:1/none`,
       () => undefined,
     );
     try {

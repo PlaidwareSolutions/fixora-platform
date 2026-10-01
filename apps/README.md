@@ -33,8 +33,10 @@ Every deployable satisfies the workspace package contract of FIX-REPO-003 plus t
   with the `node` preset (`REPO_APP_TSCONFIG_PRESET`).
 - **Environment template.** A `.env.example` with names and comments only is committed
   (`REPO_APP_ENV_TEMPLATE_MISSING`). Variable names and their validation are owned by typed
-  configuration (`@fixora/platform-config`, FIX-PLAT-001); secret conventions by FIX-SEC-001. The
-  startup call that loads them belongs to each process bootstrap.
+  configuration (`@fixora/platform-config`, FIX-PLAT-001); secret and environment conventions by
+  FIX-SEC-001 (root `README.md`, "Secrets and environment"): a template holds comments and empty
+  assignments only, enforced by `pnpm secrets:scan`. The startup call that loads them belongs to
+  each process bootstrap.
 - **Declared dependencies only.** A deployable declares what its code imports today, nothing
   ahead of the requirement that will use it.
 
@@ -56,6 +58,7 @@ that gap is recorded in the FIX-REPO-002 implementation record.
 
 Specification section 6: apps may import domain public contracts and application facades,
 `platform/`, and `packages/`. Apps never import domain repositories or infrastructure, never touch
-a database directly, and never receive secrets in browser bundles. Business rules and
+a database directly, and never receive secrets in browser bundles (for web clients: `ARCH_BROWSER_SERVER_IMPORT`,
+`ARCH_BROWSER_ENV_READ`, `ARCH_CLIENT_BUILD_TIME_ENV` and `pnpm bundles:check`, FIX-SEC-001). Business rules and
 authoritative state stay server-side (Constitution sections 16 and 17). The 13 domains are logical
 modules inside `apps/api`, never 13 deployables.

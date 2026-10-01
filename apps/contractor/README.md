@@ -25,8 +25,10 @@ Everything below is owned by later requirements and must not be added ahead of t
 - The startup call that loads this client's configuration and its delivery to the browser. Typed
   configuration exists (`@fixora/platform-config`, FIX-PLAT-001): `.env.example` names the server
   runtime variables of the Next.js process and the `PUBLIC_*` values a browser may receive; both
-  arrive with the client requirement that first consumes a value. Browser-bundle guardrails are
-  FIX-SEC-001.
+  arrive with the client requirement that first consumes a value. Browser-bundle guardrails exist
+  (FIX-SEC-001): the architecture suite rejects a browser-bound module that imports server
+  configuration, Node-only code or `process.env`, or that names a `NEXT_PUBLIC_` key, and
+  `pnpm bundles:check` inspects the built output after `pnpm build`.
 - Health check path, deployment output mode, headers and edge configuration (FIX-OBS-001,
   FIX-DEP-001, FIX-DEP-004, FIX-SEC-002).
 

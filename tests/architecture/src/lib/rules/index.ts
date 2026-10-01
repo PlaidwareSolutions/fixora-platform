@@ -1,5 +1,7 @@
 import type { ScanResult } from '../scan.js';
 import type { ArchCode, Violation } from '../violation.js';
+import { browserEnvReadRule, clientBuildTimeEnvRule } from './browser-env.js';
+import { browserServerImportRule } from './browser-server-import.js';
 import { clientDatabaseImportRule } from './client-database-import.js';
 import { domainCycleRule } from './domain-cycle.js';
 import { domainExternalImportRule } from './domain-external-import.js';
@@ -50,6 +52,21 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE',
     title: 'no relative import leaves its package',
     run: relativeImportEscapesPackageRule,
+  },
+  {
+    code: 'ARCH_BROWSER_SERVER_IMPORT',
+    title: 'no browser-bound module of a web client imports server-only code',
+    run: browserServerImportRule,
+  },
+  {
+    code: 'ARCH_BROWSER_ENV_READ',
+    title: 'no browser-bound module of a web client reads process.env',
+    run: browserEnvReadRule,
+  },
+  {
+    code: 'ARCH_CLIENT_BUILD_TIME_ENV',
+    title: 'no web client relies on build-time environment substitution',
+    run: clientBuildTimeEnvRule,
   },
 ]);
 

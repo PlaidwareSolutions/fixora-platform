@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'vitest';
 
 import { makeFixture, packageJson, removeFixture } from './test-support/fixture.js';
-import { discoverWorkspace, exportsSubpathsOf } from './workspace.js';
+import { discoverWorkspace, exportsSubpathsOf, exportsTargetsOf } from './workspace.js';
 
 const roots: string[] = [];
 const fixture = (...args: Parameters<typeof makeFixture>): string => {
@@ -35,6 +35,29 @@ describe('discoverWorkspace', () => {
     const api = packages.find((pkg) => pkg.dir === 'apps/api');
     expect(web?.webClient).toBe(true);
     expect(api?.webClient).toBe(false);
+  });
+
+  test('the Node.js preset marks a package as server-only, by its tsconfig and nothing else', () => {
+    const { packages } = discoverWorkspace(fixture());
+    const by = (dir: string) => packages.find((pkg) => pkg.dir === dir);
+    expect(by('platform/audit')?.nodeOnly).toBe(true);
+    expect(by('platform/database')?.nodeOnly).toBe(true);
+    expect(by('apps/api')?.nodeOnly).toBe(true);
+    expect(by('apps/web')?.nodeOnly).toBe(false);
+    expect(by('packages/shared')?.nodeOnly).toBe(false);
+    expect(by('domains/alpha')?.nodeOnly).toBe(false);
+    expect(by('packages/shared')?.tsconfigPreset).toBe('@fixora/tsconfig/library.json');
+  });
+
+  test('exports targets are read per subpath for the browser graph', () => {
+    const { packages } = discoverWorkspace(fixture());
+    const alpha = packages.find((pkg) => pkg.dir === 'domains/alpha');
+    expect([...(alpha?.exportsTargets ?? [])]).toEqual([
+      ['', './dist/contracts/public.js'],
+      ['events', './dist/contracts/events.js'],
+    ]);
+    const shared = packages.find((pkg) => pkg.dir === 'packages/shared');
+    expect([...(shared?.exportsTargets ?? [])]).toEqual([['', './dist/index.js']]);
   });
 
   test('exports maps and dependency fields are read from the manifest', () => {
@@ -90,6 +113,31 @@ describe('discoverWorkspace', () => {
       'platform/audit',
       'platform/database',
     ]);
+  });
+});
+
+describe('exportsTargetsOf', () => {
+  test('reads the exports shapes this repository uses and omits what it cannot read', () => {
+    expect(exportsTargetsOf(undefined)).toBeNull();
+    expect(exportsTargetsOf(null)).toBeNull();
+    expect(exportsTargetsOf(['./a.js'])).toBeNull();
+    expect([...(exportsTargetsOf('./index.js') ?? [])]).toEqual([['', './index.js']]);
+    expect([...(exportsTargetsOf({}) ?? [])]).toEqual([]);
+    expect([
+      ...(exportsTargetsOf({
+        '.': { types: './dist/index.d.ts', default: './dist/index.js' },
+        './public': './dist/public.js',
+        './odd': { types: './dist/odd.d.ts' },
+        './wrong': 7,
+      }) ?? []),
+    ]).toEqual([
+      ['', './dist/index.js'],
+      ['public', './dist/public.js'],
+    ]);
+    expect([...(exportsTargetsOf({ import: './a.js', default: './b.js' }) ?? [])]).toEqual([
+      ['', './b.js'],
+    ]);
+    expect([...(exportsTargetsOf({ import: './a.js' }) ?? [])]).toEqual([['', './a.js']]);
   });
 });
 

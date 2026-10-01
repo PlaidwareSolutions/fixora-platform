@@ -12,9 +12,10 @@ import { type Database, createDatabase, createDatabaseWithDriver } from './datab
 import { SCHEMA_NAMES } from './schemas.js';
 import { type FakeDriverOptions, createFakeDriver } from './test-support/fake-driver.js';
 
+const NOT_A_REAL_PASSWORD = 'not-a-real-password';
+
 /** Looks like what a driver would say; must never appear in an AppError or a log record. */
-const DRIVER_TEXT =
-  'FATAL: password authentication failed for "postgres://fixora:not-a-real-password@db.internal:5432/fixora"';
+const DRIVER_TEXT = `FATAL: password authentication failed for "postgres://fixora:${NOT_A_REAL_PASSWORD}@db.internal:5432/fixora"`;
 const driverError = (): Error => new Error(DRIVER_TEXT);
 
 const identity = {
@@ -263,7 +264,7 @@ describe('the lifecycle', () => {
 });
 
 describe('createDatabase over the pg driver', () => {
-  const url = 'postgres://fixora:not-a-real-password@db.internal:5432/fixora';
+  const url = `postgres://fixora:${NOT_A_REAL_PASSWORD}@db.internal:5432/fixora`;
   const logging = (): { logger: Logger; records: () => readonly LogRecord[] } => {
     const sink = createMemorySink();
     return {
