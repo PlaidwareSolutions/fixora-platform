@@ -5,8 +5,12 @@ Client-side session handling built on the platform authentication abstraction.
 ## Status
 
 Skeleton created by FIX-REPO-003. This package proves structure and build mechanics only: it
-compiles, typechecks and lints, and its public entry point is intentionally empty. Its
-substantive API is owned by FIX-PLAT-004 (authentication provider abstraction and auth context), with the Client & Experience Architecture Standard sections 5 and 6. Do not add contracts here ahead of that requirement.
+compiles, typechecks and lints, and its public entry point is intentionally empty. FIX-PLAT-004
+delivered the server-side authentication abstraction (`@fixora/platform-auth`, server-only) and,
+by approved decision, kept this package a skeleton: no browser authentication behaviour exists.
+Its substantive API, governed by the Client & Experience Architecture Standard sections 5 and 6,
+has no owning requirement yet; one is assigned through requirements governance. Do not add
+contracts here ahead of that assignment.
 
 ## Boundaries
 

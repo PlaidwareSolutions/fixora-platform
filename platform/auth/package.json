@@ -1,0 +1,39 @@
+{
+  "name": "@fixora/platform-auth",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Replaceable authentication-provider boundary and normalised auth context for the Fixora backend deployables (FIX-PLAT-004). Server-only, provider-neutral and framework-neutral: it turns an inbound Bearer credential into a Principal through an injected AuthenticationProvider port, declares the stable authentication errors, and wires nothing. No vendor adapter, configuration, persistence or logging lives here.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

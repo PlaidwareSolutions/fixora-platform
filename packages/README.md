@@ -15,7 +15,7 @@ root task graph relies on.
 | `@fixora/shared-types`  | implemented           | FIX-REPO-003: `Brand`, JSON types, `assertNever`, `isRecord`                            |
 | `@fixora/ui`            | skeleton              | client application requirements (Client Standard section 24)                            |
 | `@fixora/design-system` | skeleton              | client application requirements (Client Standard section 24)                            |
-| `@fixora/auth-client`   | skeleton              | FIX-PLAT-004                                                                            |
+| `@fixora/auth-client`   | skeleton              | not yet assigned; FIX-PLAT-004 delivered the server side only and kept this a skeleton  |
 | `@fixora/api-client`    | skeleton              | FIX-API-002                                                                             |
 | `@fixora/event-types`   | skeleton              | FIX-EVT-001                                                                             |
 | `@fixora/validation`    | skeleton              | not yet assigned in Wave 0                                                              |
