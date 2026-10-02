@@ -42,6 +42,13 @@ lint preset.
   exists (FIX-DATA-003): the application layer of a domain module runs each command as one
   `database.transaction(...)` and passes the `Transaction` to the domain's repositories; nothing
   here opens one yet. Readiness (FIX-OBS-001) arrives with its owner.
+- Authentication of a request. The abstraction exists (`@fixora/platform-auth`, FIX-PLAT-004):
+  the bootstrap of FIX-API-001 composes one `AuthenticationProvider` adapter, and its request
+  handler calls `authenticate` with the `Authorization` header value, receives a `Principal` and
+  translates a thrown `AppError` with `toErrorResponse`; which routes admit anonymous requests is
+  its decision. No adapter exists because the identity vendor is unselected. Authorisation is
+  FIX-PLAT-005; mapping the external identity to an internal user is the Customer & Identity
+  domain's.
 - The root logger and the request context. Structured logging and correlation exist
   (`@fixora/platform-observability`, FIX-PLAT-002): the bootstrap of FIX-API-001 creates the
   logger from the loaded runtime configuration and a sink, and its request handler reads the

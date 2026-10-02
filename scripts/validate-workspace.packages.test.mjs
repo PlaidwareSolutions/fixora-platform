@@ -47,6 +47,7 @@ const CANONICAL_PACKAGES = [
   'packages/tsconfig',
   'packages/ui',
   'packages/validation',
+  'platform/auth',
   'platform/config',
   'platform/database',
   'platform/errors',

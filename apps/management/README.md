@@ -18,8 +18,10 @@ Everything below is owned by later requirements and must not be added ahead of t
 
 - Routes, screens, navigation, forms and every product journey (the client requirements for this
   application).
-- Authentication, session handling and authorization UI (FIX-PLAT-004, FIX-PLAT-005, client
-  requirements).
+- Authentication, session handling and authorization UI (FIX-PLAT-005, client requirements).
+  Browser authentication integration is not delivered by FIX-PLAT-004, which provides only the
+  server-side authentication abstraction (`@fixora/platform-auth`); it remains deferred and no
+  owner is assigned here.
 - API integration and generated contracts (`@fixora/api-client`, FIX-API-002).
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
 - The startup call that loads this client's configuration and its delivery to the browser. Typed
