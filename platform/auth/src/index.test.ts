@@ -19,30 +19,47 @@ describe('the entry points', () => {
   test('the root entry exposes exactly the public contract', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'ANONYMOUS',
+      'AUTHORIZATION_ERRORS',
+      'AUTH_AUTHORIZER_UNAVAILABLE',
       'AUTH_CREDENTIAL_EXPIRED',
       'AUTH_CREDENTIAL_INVALID',
       'AUTH_ERRORS',
+      'AUTH_FORBIDDEN',
       'AUTH_PROVIDER_UNAVAILABLE',
       'AUTH_REQUIRED',
       'BearerCredential',
+      'DENY_ALL_AUTHORIZER',
       'MAX_AUTHORIZATION_HEADER_LENGTH',
+      'MAX_PERMISSION_KEY_LENGTH',
       'MAX_PROVIDER_NAME_LENGTH',
+      'MAX_RESOURCE_ID_LENGTH',
+      'MAX_RESOURCE_TYPE_LENGTH',
       'MAX_SUBJECT_LENGTH',
       'authenticate',
       'authenticatedPrincipal',
+      'authorize',
+      'definePermission',
       'isAuthIdentity',
       'isAuthenticatedPrincipal',
       'isAuthenticationVerdict',
+      'isAuthorizationDecision',
+      'isPermissionDefinition',
       'isPrincipal',
       'parseAuthorizationHeader',
       'requireAuthenticated',
     ]);
   });
 
-  test('the testing entry exposes only the fake provider, and the root entry never does', () => {
-    expect(Object.keys(testing)).toEqual(['createFakeAuthenticationProvider']);
-    expect(entry).not.toHaveProperty('createFakeAuthenticationProvider');
+  test('the testing entry exposes only the two fakes, and the root entry never does', () => {
+    expect(Object.keys(testing).sort()).toEqual([
+      'createFakeAuthenticationProvider',
+      'createFakeAuthorizer',
+    ]);
+    for (const name of ['createFakeAuthenticationProvider', 'createFakeAuthorizer']) {
+      expect(entry).not.toHaveProperty(name);
+    }
     expect(Object.values(entry)).not.toContain(testing.createFakeAuthenticationProvider);
+    expect(Object.values(entry)).not.toContain(testing.createFakeAuthorizer);
   });
 });
 

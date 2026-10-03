@@ -46,9 +46,14 @@ lint preset.
   the bootstrap of FIX-API-001 composes one `AuthenticationProvider` adapter, and its request
   handler calls `authenticate` with the `Authorization` header value, receives a `Principal` and
   translates a thrown `AppError` with `toErrorResponse`; which routes admit anonymous requests is
-  its decision. No adapter exists because the identity vendor is unselected. Authorisation is
-  FIX-PLAT-005; mapping the external identity to an internal user is the Customer & Identity
-  domain's.
+  its decision. No adapter exists because the identity vendor is unselected. Mapping the
+  external identity to an internal user is the Customer & Identity domain's.
+- Authorisation of a request. The primitives exist (`@fixora/platform-auth`, FIX-PLAT-005): the
+  bootstrap of FIX-API-001 composes one `Authorizer` (`DENY_ALL_AUTHORIZER` until the Customer &
+  Identity domain provides an implementation), and a privileged handler awaits `authorize` with
+  the principal, its declared permission and the target resource before any mutation. Making
+  every privileged route do so, and deciding when a resource is hidden as 404, is that handler
+  composition's.
 - The root logger and the request context. Structured logging and correlation exist
   (`@fixora/platform-observability`, FIX-PLAT-002): the bootstrap of FIX-API-001 creates the
   logger from the loaded runtime configuration and a sink, and its request handler reads the
