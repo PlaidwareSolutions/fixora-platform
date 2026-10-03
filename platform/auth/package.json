@@ -2,7 +2,7 @@
   "name": "@fixora/platform-auth",
   "version": "0.0.0",
   "private": true,
-  "description": "Replaceable authentication-provider boundary and normalised auth context for the Fixora backend deployables (FIX-PLAT-004). Server-only, provider-neutral and framework-neutral: it turns an inbound Bearer credential into a Principal through an injected AuthenticationProvider port, declares the stable authentication errors, and wires nothing. No vendor adapter, configuration, persistence or logging lives here.",
+  "description": "Replaceable authentication-provider boundary, normalised auth context and deny-by-default authorisation primitives for the Fixora backend deployables (FIX-PLAT-004). Server-only, provider-neutral and framework-neutral: it turns an inbound Bearer credential into a Principal through an injected AuthenticationProvider port, authorises a declared permission deny-by-default through an injected Authorizer port (FIX-PLAT-005), declares the stable authentication and authorisation errors, and wires nothing. No vendor adapter, configuration, persistence, authorisation data or logging lives here.",
   "type": "module",
   "exports": {
     ".": {

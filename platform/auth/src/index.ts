@@ -42,3 +42,35 @@ export {
 } from './errors.js';
 export { authenticate, requireAuthenticated } from './authenticate.js';
 export type { AuthenticateDependencies, AuthenticateInput } from './authenticate.js';
+
+/*
+ * Authorisation (FIX-PLAT-005): deny-by-default, server-side primitives on top of the principal.
+ * Declared permissions, the `Authorizer` port that the Customer & Identity domain implements later,
+ * the deny-all default and `authorize`. No role, business permission or authorisation data lives
+ * here; the deterministic test authoriser is on the `./testing` entry only.
+ */
+export {
+  MAX_PERMISSION_KEY_LENGTH,
+  definePermission,
+  isPermissionDefinition,
+} from './permission.js';
+export type { PermissionDefinition } from './permission.js';
+export {
+  DENY_ALL_AUTHORIZER,
+  MAX_RESOURCE_ID_LENGTH,
+  MAX_RESOURCE_TYPE_LENGTH,
+  isAuthorizationDecision,
+} from './authorizer.js';
+export type {
+  AuthorizationDecision,
+  AuthorizationRequest,
+  AuthorizationResource,
+  Authorizer,
+} from './authorizer.js';
+export {
+  AUTHORIZATION_ERRORS,
+  AUTH_AUTHORIZER_UNAVAILABLE,
+  AUTH_FORBIDDEN,
+} from './authorization-errors.js';
+export { authorize } from './authorize.js';
+export type { AuthorizeDependencies, AuthorizeInput, AuthorizedAction } from './authorize.js';

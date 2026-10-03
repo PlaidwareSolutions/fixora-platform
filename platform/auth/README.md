@@ -1,14 +1,17 @@
 # @fixora/platform-auth
 
-The replaceable authentication-provider boundary and the normalised auth context for the Fixora
-backend deployables. Created by **FIX-PLAT-004**; the fifth package under `platform/`. Server-only,
-provider-neutral and framework-neutral: it turns an inbound credential into a `Principal` through
-an injected provider port, declares the stable authentication errors, and wires nothing.
+The replaceable authentication-provider boundary, the normalised auth context and the
+deny-by-default authorisation primitives for the Fixora backend deployables. Created by
+**FIX-PLAT-004** (authentication); **FIX-PLAT-005** added authorisation in separate modules. The
+fifth package under `platform/`. Server-only, provider-neutral and framework-neutral: it turns an
+inbound credential into a `Principal` through an injected provider port, authorises a declared
+permission through an injected `Authorizer` port, declares the stable authentication and
+authorisation errors, and wires nothing.
 
 | Item         | Value                                                                                                                                                                                                                                                                                                                  |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Directory    | `platform/auth` (Repository & Workspace Specification section 2)                                                                                                                                                                                                                                                       |
-| Entry points | `@fixora/platform-auth` (the contract) and `@fixora/platform-auth/testing` (the deterministic test provider, test-only)                                                                                                                                                                                                |
+| Entry points | `@fixora/platform-auth` (the contract) and `@fixora/platform-auth/testing` (the deterministic test provider and test authoriser, test-only)                                                                                                                                                                            |
 | Preset       | `@fixora/tsconfig/node.json`: server-only by that evidence, so the architecture suite rejects any import of either entry from browser-bound code (`ARCH_BROWSER_SERVER_IMPORT`)                                                                                                                                        |
 | Dependencies | `@fixora/platform-errors` (`defineError`, `AppError`) and `@fixora/shared-types` (`isRecord`) at runtime; no external dependency and no vendor SDK; tooling in `devDependencies` only                                                                                                                                  |
 | Authority    | Architecture Constitution sections 14, 16, 20, 23 and 33; Initial Deployment Specification sections 6, 27, 72 and 73; API & Contract Specification sections 4, 6, 7 and 12; Customer & Identity Domain Specification sections 1, 6, 11, 17 and 18; Data Architecture section 9; the FIX-PLAT-004 implementation record |
@@ -26,10 +29,14 @@ an injected provider port, declares the stable authentication errors, and wires 
   credential, an expired credential, an unavailable provider.
 - **Guards** a handler that needs an identity with `requireAuthenticated`.
 - **Offers** a deterministic test provider on a separate entry point.
+- **Authorises** (FIX-PLAT-005) a declared permission, optionally on a resource, through the
+  `Authorizer` port the bootstrap injects, deny by default: `authorize` resolves only for an
+  explicit `allow` and throws on every other path; `DENY_ALL_AUTHORIZER` is the safe default.
 
 It does not select an identity vendor, contain a provider adapter or SDK, read configuration or
 the environment, log, emit metrics, persist, cache, retry, read cookies or sessions, know an HTTP
-framework, map an external identity to a Fixora user, or authorise anything.
+framework, map an external identity to a Fixora user, hold roles, permissions or any other
+authorisation data, evaluate policy, or declare any business permission.
 
 ## Usage (the request handler of FIX-API-001)
 
@@ -165,8 +172,8 @@ All four are declared with `defineError` (owner FIX-PLAT-004) and exported indiv
 `AUTH_ERRORS` for a bootstrap's `createErrorCatalog`. The `AUTH_` spelling follows the
 capability-prefix convention of the existing `DATABASE_*` codes; the category is the declared
 property and is never read from the code text (FIX-PLAT-003 decision S-3). Malformed, unsupported
-and rejected material share one code so a client learns nothing about which. No 403 is defined:
-"authenticated but not authorised" is FIX-PLAT-005's.
+and rejected material share one code so a client learns nothing about which. The 403 for
+"authenticated but not authorised" is FIX-PLAT-005's `AUTH_FORBIDDEN` (see Authorisation).
 
 **No authentication error carries a credential, token, provider payload, raw exception, secret or
 other sensitive detail.** None has `details`. For an unavailable provider, the adapter's thrown
@@ -198,6 +205,88 @@ provider.verificationCount; // whether and how often the provider was consulted
   never to be composed into a deployable. Fixtures are self-naming strings, never realistic
   credential material, so `pnpm secrets:scan` has nothing to find (FIX-SEC-001).
 
+## Authorisation (FIX-PLAT-005)
+
+Deny-by-default, server-side authorisation primitives on top of the principal. Authentication does
+not equal authorisation (Architecture Constitution section 16): an authenticated principal grants
+nothing by itself. Fixora owns business authorisation (section 20.1) and its data, roles,
+permissions, role-permission links, memberships and access grants, belongs to the Customer &
+Identity domain; this package holds none of it and imports no domain.
+
+```ts
+import { authorize, definePermission } from '@fixora/platform-auth';
+
+// Declared once, by the domain or requirement that owns the action. None is declared here.
+export const WIDGET_UPDATE = definePermission({
+  key: 'example.widget.update',
+  owner: 'example-domain',
+  description: 'Update a widget.',
+});
+
+// In the handler or application operation, before loading an aggregate or changing anything:
+const action = await authorize(
+  { principal, permission: WIDGET_UPDATE, resource: { type: 'widget', id: widgetId } },
+  { authorizer }, // composed once by the bootstrap; DENY_ALL_AUTHORIZER until one exists
+);
+// only now: open the transaction and perform the change
+```
+
+- **`definePermission({ key, owner, description })`** declares a permission once and returns a
+  frozen definition. Keys are lowercase dotted segments, at least two, at most
+  `MAX_PERMISSION_KEY_LENGTH` (128) characters: an implementation convention, not a vocabulary.
+  `authorize` accepts only a definition `definePermission` produced (`isPermissionDefinition`),
+  never a string or a look-alike object. Permissions are finer grained than role names; which
+  roles or relationships grant one is identity-domain data.
+- **`Authorizer`** is the port: `{ name, decide(request) }`, where the request is the frozen
+  `{ principal, permission, resource? }` and the answer is exactly `{ kind: 'allow' }` or
+  `{ kind: 'deny' }`. An implementation answers only from current, authoritative, server-side
+  data, never from anything the client sent, throws on operational failure and never allows by
+  default. The Customer & Identity domain provides the implementation with its foundation work;
+  none exists yet. `isAuthorizationDecision` guards an answer.
+- **`DENY_ALL_AUTHORIZER`** denies every request: the composition for a deployable before an
+  implementation exists, so a process without one denies rather than allows.
+- **`AuthorizationResource`** `{ type, id }` names what an action targets so the implementation can
+  check the actor's relationship to it. Possession of an identifier grants nothing. Bounds:
+  `MAX_RESOURCE_TYPE_LENGTH` (64; lowercase letters, digits, `_`, `-`) and
+  `MAX_RESOURCE_ID_LENGTH` (256; non-blank, no control characters), safety bounds and not policy.
+- **`authorize({ principal, permission, resource? }, { authorizer })`** resolves **only** when the
+  authoriser explicitly allows, with a frozen `AuthorizedAction` naming the principal, the
+  permission and the resource, the "authority" an audit record can name (persisted by
+  FIX-SEC-003, not here). Every other path throws before the caller receives one.
+
+| Path                                                                                    | Result                                              |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| invalid principal, undeclared permission, invalid resource or invalid authoriser        | `TypeError` (programming error), nothing consulted  |
+| anonymous principal                                                                     | `AUTH_REQUIRED` (401), the authoriser not consulted |
+| the authoriser throws an `AppError`                                                     | that error, unchanged                               |
+| the authoriser throws anything else, or answers anything that is not exactly a decision | `AUTH_AUTHORIZER_UNAVAILABLE` (503, retryable)      |
+| `deny`                                                                                  | `AUTH_FORBIDDEN` (403)                              |
+| `allow`                                                                                 | a frozen `AuthorizedAction`                         |
+
+The primitive itself performs and controls no mutation, and nothing here can guarantee that a
+handler calls it: making every privileged route authorise is the handler composition of
+FIX-API-001. Stateless: no cache, so a revocation applies on the next call, and a replay
+authorises again (Constitution section 17.5).
+
+| Code                          | Category   | Status | Retryable | Message                                            |
+| ----------------------------- | ---------- | ------ | --------- | -------------------------------------------------- |
+| `AUTH_FORBIDDEN`              | `AUTH`     | 403    | no        | You do not have permission to perform this action. |
+| `AUTH_AUTHORIZER_UNAVAILABLE` | `INTERNAL` | 503    | yes       | Authorization could not be completed.              |
+
+Both are declared with `defineError` (owner FIX-PLAT-005) and exported individually and as
+`AUTHORIZATION_ERRORS`; `AUTH_ERRORS` is unchanged. No category is specific to authorisation, so
+the denial sits in `AUTH` and the outage follows `DATABASE_UNAVAILABLE` for an in-process
+dependency. Neither carries `details`, the permission, the resource or the principal; for the
+outage, `cause` names only the authoriser label and the class name of what was thrown. Once an
+authoriser throws something that is not an `AppError`, the primitive cannot tell a programming
+failure from an outage; both fail closed. A policy denial is FIX-PLAT-006's (`POLICY` codes), and
+hiding a resource as 404 instead of denying it is the owning handler's decision.
+
+The test authoriser, `createFakeAuthorizer({ grants })` on `@fixora/platform-auth/testing`,
+allows exactly a configured (provider, subject, permission key, resource) combination, a grant
+without a resource matching only a request without one, and denies everything else; it offers
+`setUnavailable(error)`, `setAvailable()` and `decisionCount`, and is test-only by contract.
+
 ## Bounds
 
 `MAX_PROVIDER_NAME_LENGTH` (64; letters, digits, `.`, `_`, `-`), `MAX_SUBJECT_LENGTH` (256;
@@ -227,7 +316,10 @@ internal `actor_id` enters once the identity mapping exists.
   section 33) and a material security/auth change that needs an Architecture Decision Record
   (section 31).
 - Not here, with owners: HTTP wiring, request pipeline and anonymous-route policy (FIX-API-001);
-  OpenAPI security schemes and the codes in the contract (FIX-API-002); authorisation, roles and
-  permissions (FIX-PLAT-005); policy (FIX-PLAT-006); audit and the audit `actor` (FIX-SEC-003);
+  OpenAPI security schemes and the codes in the contract (FIX-API-002); roles, permissions as
+  data, memberships, access grants and the `Authorizer` implementation (Customer & Identity,
+  FIX-ID-001); route-level enforcement that every privileged handler calls `authorize`, and 404
+  hiding (FIX-API-001 and the owning domains); step-up, recent authentication, separation of
+  duties and system principals (no owner assigned); policy (FIX-PLAT-006); audit and the audit `actor` (FIX-SEC-003);
   the identity mapping and `identity` persistence (Customer & Identity, FIX-ID-001); metrics
   (FIX-OBS-002); adapter conventions (FIX-PLAT-008).
