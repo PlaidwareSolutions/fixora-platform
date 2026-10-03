@@ -1,0 +1,40 @@
+{
+  "name": "@fixora/platform-audit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Append-oriented audit records of privileged and material changes for the Fixora backend deployables (FIX-SEC-003). Server-only and write-only: recordAuditEvent writes one row to platform.audit_events inside the caller's transaction, with the correlation of the current unit of work; it never opens a transaction, reads, updates, deletes, expires or publishes audit records, and wires nothing.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-auth": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
