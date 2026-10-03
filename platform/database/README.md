@@ -314,6 +314,15 @@ fourteen `CREATE SCHEMA IF NOT EXISTS` statements of the registry, in registry o
 else. It is idempotent, so a database that `provisionSchemas()` already prepared is left unchanged
 and the migration is simply recorded. The ledger is not created inside it.
 
+### The second migration
+
+`0002_audit-events.sql` (FIX-SEC-003) creates `platform.audit_events`, the append-oriented audit
+store of Data Architecture Specification section 14, with exactly the twelve columns that section
+and Initial Deployment Specification section 61 name, a function and two triggers that reject every
+`UPDATE`, `DELETE` and `TRUNCATE` of an audit row, and a table comment. Rows are written only by
+`@fixora/platform-audit` in the caller's transaction. Its column types decide nothing for any other
+table. The unit test of the first migration also holds the package's migration list.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
@@ -506,7 +515,10 @@ non-mutating plan, a fresh apply of `0001`, a no-op rerun with an unchanged ledg
 failing migration rolled back with no ledger row, a held lock refused with nothing changed, two
 concurrent runners with exactly one applier, drift for an edited file, a ledger ahead, a corrupted
 checksum and a ledger gap, an unreachable server, no leaks in any log line, and a cleanup that
-removes only what the suite created. No CI pipeline exists yet; FIX-DEP-006 wires a PostgreSQL
+removes only what the suite created. The audit suite of `@fixora/platform-audit` (FIX-SEC-003)
+uses the same database and marker through this package's public API only, removes the audit
+table, function and its probe table before dropping the marked schemas, and runs on its own rather
+than concurrently with these suites. No CI pipeline exists yet; FIX-DEP-006 wires a PostgreSQL
 service for `pnpm test:integration` and `pnpm db:validate` into it.
 
 ## Boundaries and hand-offs
@@ -528,8 +540,9 @@ service for `pnpm test:integration` and `pnpm db:validate` into it.
   expected-version convention is FIX-API-004's, and the internal driver seam (extended with a row
   count, a command tag and a driver-neutral statement error) is still not a public contract.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
-  under this framework: outbox FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003 and
-  FIX-EVT-004, audit FIX-SEC-003, feature flags FIX-PLAT-007, policy decisions FIX-PLAT-006.
+  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox
+  FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003 and FIX-EVT-004, feature flags
+  FIX-PLAT-007, policy decisions FIX-PLAT-006.
   Domain tables belong to the domain foundations (FIX-ID-001 first). `configuration_values` and
   `job_failures` of Initial Deployment Specification section 10 have no named Wave 0 owner
   (findings D5, M10).

@@ -119,7 +119,7 @@ describe('the command line (S-10, S-11, S-16)', () => {
     const t = io();
     expect(await runCli(['validate'], t.io)).toBe(0);
     expect(t.out).toEqual([
-      expect.stringMatching(/^db:validate OK: 1 migration \(0001\.\.0001\) in /),
+      expect.stringMatching(/^db:validate OK: 2 migrations \(0001\.\.0002\) in /),
     ]);
   });
 
