@@ -542,7 +542,9 @@ service for `pnpm test:integration` and `pnpm db:validate` into it.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
   under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox
   FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003 and FIX-EVT-004, feature flags
-  FIX-PLAT-007, policy decisions FIX-PLAT-006.
+  FIX-PLAT-007. Policy definitions, versions, scopes, conditions and decisions are Trust & Risk
+  tables in the `risk` schema (FIX-RISK-001), not `platform` tables; FIX-PLAT-006 provides the
+  evaluation mechanism only.
   Domain tables belong to the domain foundations (FIX-ID-001 first). `configuration_values` and
   `job_failures` of Initial Deployment Specification section 10 have no named Wave 0 owner
   (findings D5, M10).

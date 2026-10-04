@@ -1,0 +1,39 @@
+{
+  "name": "@fixora/platform-policy",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one platform interface for versioned business policy (FIX-PLAT-006). Server-only and data-free: a policy's logic is declared once in code and every threshold is a version parameter supplied through the PolicySource port, which the Trust & Risk domain implements from its risk tables; evaluatePolicy is pure and returns a reproducible decision record, and an unresolved founder decision fails closed. No table, persistence, lifecycle, scope resolution, cache, log, event or audit write lives here.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
