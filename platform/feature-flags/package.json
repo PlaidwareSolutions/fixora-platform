@@ -1,0 +1,38 @@
+{
+  "name": "@fixora/platform-feature-flags",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Feature flag resolution for the Fixora backend deployables (FIX-PLAT-007). Server-only release control, never authority: flags are declared once without defaults, their rollout rules arrive through the FlagSource port, and resolveFlag is pure, deterministic and off by default, with stable percentage buckets. No table, environment variable, administration, cache, log, event or audit write lives here.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
