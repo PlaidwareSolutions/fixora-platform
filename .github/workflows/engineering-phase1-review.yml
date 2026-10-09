@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.reviewed_sha }}
+          ref: main
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -40,7 +40,17 @@ jobs:
           REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           PLAN_PATH: ${{ inputs.plan_path }}
         run: |
-          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          case "$PLAN_PATH" in
+            docs/implementation/*) ;;
+            *) echo "Invalid plan path"; exit 1 ;;
+          esac
+          case "$PLAN_PATH" in
+            *..*|*\\*|*:*|*' '* ) echo "Unsafe plan path"; exit 1 ;;
+          esac
+          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          git fetch --no-tags --depth=1 origin "$REVIEWED_SHA"
+          mkdir -p "$(dirname "$PLAN_PATH")"
+          git show "$REVIEWED_SHA:$PLAN_PATH" > "$PLAN_PATH"
           node scripts/engineering-control/review-phase1.mjs "$REQUIREMENT_ID" "$REVIEWED_SHA" "$PLAN_PATH"
       - name: Publish review evidence
         if: always()
