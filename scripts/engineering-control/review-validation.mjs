@@ -2,6 +2,7 @@
 export function validateInputs(id, sha, planPath) {
   if (!/^FIX-[A-Z]+-\d{3}$/.test(id ?? '')) throw new Error('Invalid requirement ID');
   if (!/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Invalid reviewed SHA');
+  if (planPath !== `docs/implementation/${id}-plan.md`) throw new Error('Plan path does not match requirement');
   if (typeof planPath !== 'string' ||
       !/^docs\/implementation\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_.-]+)*\.md$/.test(planPath) ||
       planPath.split('/').some(p => p === '..' || p === '.')) {
