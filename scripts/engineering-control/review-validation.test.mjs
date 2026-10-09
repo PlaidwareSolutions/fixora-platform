@@ -15,6 +15,9 @@ for (const path of ['../CLAUDE.md','docs/implementation/../../CLAUDE.md',
   'docs/implementation/x\\y.md','/tmp/plan.md','docs/implementation/a:bad.md']) {
   test('rejects unsafe plan path: ' + path, () => assert.throws(() => validateInputs(id, sha, path)));
 }
+test('rejects plan path for another requirement', () => {
+  assert.throws(() => validateInputs(id, sha, 'docs/implementation/FIX-PLAT-007-plan.md'));
+});
 test('rejects invalid requirement and SHA', () => {
   assert.throws(() => validateInputs('FIX-PLAT-8', sha, plan));
   assert.throws(() => validateInputs(id, 'abc', plan));
