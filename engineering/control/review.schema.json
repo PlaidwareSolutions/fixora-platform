@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fixora Phase 1 Review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "requirement_id",
+    "phase",
+    "reviewed_sha",
+    "recommendation",
+    "summary",
+    "findings",
+    "human_decisions"
+  ],
+  "properties": {
+    "requirement_id": {
+      "type": "string",
+      "pattern": "^FIX-[A-Z]+-[0-9]{3}$"
+    },
+    "phase": {
+      "const": 1
+    },
+    "reviewed_sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "recommendation": {
+      "enum": [
+        "ready_for_human_review",
+        "changes_requested",
+        "blocked"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "source",
+          "issue",
+          "action"
+        ],
+        "properties": {
+          "severity": {
+            "enum": [
+              "critical",
+              "major",
+              "minor"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "issue": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "human_decisions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
