@@ -5,7 +5,7 @@ The first pilot reviews a Claude-produced Phase 1 plan without giving either mod
 ## Workflow
 
 1. A human starts the workflow manually and supplies a requirement ID, a **40-character commit SHA** of the requirement branch, and a plan path at that commit.
-2. GitHub checks out trusted `main` for executable review code, then retrieves the plan blob from that exact commit (not a moving branch).
+2. GitHub checks out trusted `main` for executable review code, then checks out the exact evidence commit in a separate directory (not a moving branch). The checkout action handles private-repository authentication without persisting credentials.
 3. The runner submits the pinned plan, the authoritative Wave 0 requirement file from `main`, `CLAUDE.md`, and the local review policy to the OpenAI API. Other governing specifications are **not** automatically supplied; the review is therefore preliminary.
 4. The runner writes `phase1-review.json`, checks its required structure and exact ID/SHA, and uploads it as an Actions artifact.
 5. A human reads the review, checks evidence, and decides whether to authorize Phase 2 outside this pilot.
