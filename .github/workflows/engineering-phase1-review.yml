@@ -29,6 +29,12 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Check out pinned plan evidence
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.reviewed_sha }}
+          path: plan-source
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -48,9 +54,10 @@ jobs:
             *..*|*\\*|*:*|*' '* ) echo "Unsafe plan path"; exit 1 ;;
           esac
           [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
-          git fetch --no-tags --depth=1 origin "$REVIEWED_SHA"
+          test "$(git -C plan-source rev-parse HEAD)" = "$REVIEWED_SHA"
+          test -f "plan-source/$PLAN_PATH"
           mkdir -p "$(dirname "$PLAN_PATH")"
-          git show "$REVIEWED_SHA:$PLAN_PATH" > "$PLAN_PATH"
+          cp -- "plan-source/$PLAN_PATH" "$PLAN_PATH"
           node scripts/engineering-control/review-phase1.mjs "$REQUIREMENT_ID" "$REVIEWED_SHA" "$PLAN_PATH"
       - name: Publish review evidence
         if: always()
