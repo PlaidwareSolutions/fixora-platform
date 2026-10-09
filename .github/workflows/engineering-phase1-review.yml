@@ -1,0 +1,70 @@
+name: Engineering Phase 1 Review (pilot)
+
+on:
+  workflow_dispatch:
+    inputs:
+      requirement_id:
+        description: "Requirement ID (for example FIX-PLAT-008)"
+        required: true
+        type: string
+      reviewed_sha:
+        description: "Full 40-character commit SHA containing the plan"
+        required: true
+        type: string
+      plan_path:
+        description: "Plan path at reviewed SHA"
+        required: true
+        default: "docs/implementation/FIX-PLAT-008-plan.md"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check out pinned plan evidence
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.reviewed_sha }}
+          path: plan-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Validate commit and run independent review
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_REVIEW_MODEL: gpt-5.6
+          REQUIREMENT_ID: ${{ inputs.requirement_id }}
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          PLAN_PATH: ${{ inputs.plan_path }}
+        run: |
+          case "$PLAN_PATH" in
+            docs/implementation/*) ;;
+            *) echo "Invalid plan path"; exit 1 ;;
+          esac
+          case "$PLAN_PATH" in
+            *..*|*\\*|*:*|*' '* ) echo "Unsafe plan path"; exit 1 ;;
+          esac
+          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          test "$(git -C plan-source rev-parse HEAD)" = "$REVIEWED_SHA"
+          test -f "plan-source/$PLAN_PATH"
+          test ! -L "plan-source/$PLAN_PATH"
+          mkdir -p "$(dirname "$PLAN_PATH")"
+          cp -- "plan-source/$PLAN_PATH" "$PLAN_PATH"
+          node scripts/engineering-control/review-phase1.mjs "$REQUIREMENT_ID" "$REVIEWED_SHA" "$PLAN_PATH"
+      - name: Publish review evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-review
+          path: phase1-review.json
+          if-no-files-found: ignore
+          retention-days: 30
