@@ -1,15 +1,11 @@
 #!/usr/bin/env node
 // Advisory Phase 1 reviewer. No repository writes; output is an Actions artifact.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve, relative, isAbsolute } from 'node:path';
+import { resolve, relative } from 'node:path';
+import { validateInputs, validateReview } from './review-validation.mjs';
 
 const [requirementId, reviewedSha, planPath] = process.argv.slice(2);
-if (!/^FIX-[A-Z]+-\d{3}$/.test(requirementId ?? '') || !/^[a-f0-9]{40}$/.test(reviewedSha ?? '')) {
-  throw new Error('Expected requirement ID and full 40-character reviewed SHA');
-}
-if (!planPath || isAbsolute(planPath) || planPath.split(/[\\/]/).includes('..') || !planPath.startsWith('docs/implementation/')) {
-  throw new Error('Plan must be a repository-relative docs/implementation/ path');
-}
+validateInputs(requirementId, reviewedSha, planPath);
 const root = process.cwd();
 const path = resolve(root, planPath);
 if (relative(root, path).startsWith('..')) throw new Error('Plan outside repository');
@@ -42,13 +38,7 @@ if (result.status !== 'completed') throw new Error('Review response was not comp
 const output = (result.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('');
 if (!output) throw new Error('No review text returned');
 const review = JSON.parse(output);
-if (review.requirement_id !== requirementId || review.reviewed_sha !== reviewedSha || review.phase !== 1) {
-  throw new Error('Review ID, phase or SHA mismatch');
-}
-if (!['ready_for_human_review','changes_requested','blocked'].includes(review.recommendation) ||
-    typeof review.summary !== 'string' || !Array.isArray(review.findings) || !Array.isArray(review.human_decisions)) {
-  throw new Error('Review missing required fields');
-}
+validateReview(review, requirementId, reviewedSha);
 writeFileSync('phase1-review.json', JSON.stringify(review, null, 2) + '\n');
 console.log(`Review generated for ${requirementId} at ${reviewedSha}: ${review.recommendation}`);
 console.log('Review is advisory; no human gate has been approved.');
