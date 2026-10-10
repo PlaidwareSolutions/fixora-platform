@@ -39,12 +39,19 @@ if (!response.ok) {
   // Only expose allowlisted diagnostic fields; never print raw API response bodies.
   let code = 'unknown';
   let param = 'unknown';
+  let schemaHint = 'unavailable';
   try {
     const body = await response.json();
     if (typeof body?.error?.code === 'string' && /^[a-z0-9_]{1,80}$/i.test(body.error.code)) code = body.error.code;
     if (typeof body?.error?.param === 'string' && /^[a-z0-9_.\[\]-]{1,100}$/i.test(body.error.param)) param = body.error.param;
+    // Expose only a narrow schema-related hint; never log arbitrary API messages.
+    if (code === 'invalid_json_schema' && param === 'text.format.schema' && typeof body?.error?.message === 'string') {
+      const message = body.error.message;
+      const knownKeywords = ['additionalProperties', 'required', 'unsupported', 'invalid', 'missing', 'type', 'enum', 'const', 'format', 'pattern', 'minLength', 'minimum', 'maximum', 'oneOf', 'anyOf', 'allOf', 'default'];
+      schemaHint = knownKeywords.find(word => message.toLowerCase().includes(word.toLowerCase())) || 'unavailable';
+    }
   } catch { /* Response may be non-JSON. */ }
-  throw new Error(`Review API failed: HTTP ${response.status}, code=${code}, param=${param}`);
+  throw new Error(`Review API failed: HTTP ${response.status}, code=${code}, param=${param}, schema_hint=${schemaHint}`);
 }
 const result = await response.json();
 if (result.status !== 'completed') throw new Error('Review response was not completed');
