@@ -110,7 +110,7 @@ def main():
                 env.pop("ANTHROPIC_API_KEY", None)
                 env.pop("ANTHROPIC_AUTH_TOKEN", None)
                 result = run([CLAUDE, "-p", prompt, "--max-turns", "12",
-                              "--tools", "Read,Edit,Write", "--permission-mode", "dontAsk"],
+                              "--tools", "Read,Edit,Write", "--permission-mode", "acceptEdits"],
                              cwd=wt, env=env, check=False)
                 print(f"{rid}: Claude exit={result.returncode}; stdout_chars={len(result.stdout)}; "
                       f"stderr_chars={len(result.stderr)}; stdout_hint={diagnostic_summary(result.stdout)}; "
