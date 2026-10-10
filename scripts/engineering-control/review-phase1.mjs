@@ -47,9 +47,8 @@ if (!response.ok) {
     // Expose only a narrow schema-related hint; never log arbitrary API messages.
     if (code === 'invalid_json_schema' && param === 'text.format.schema' && typeof body?.error?.message === 'string') {
       const message = body.error.message;
-      const keyword = message.match(/\\b(additionalProperties|required|unsupported|invalid|missing|type|enum|const|format|pattern|minLength|minimum|maximum|oneOf|anyOf|allOf|default)\\b/i);
-      const path = message.match(/(?:schema|context)\\s*[=:]\\s*['"]?([a-zA-Z0-9_.\\[\\]#/$-]{1,80})/i);
-      schemaHint = [keyword?.[0], path?.[1]].filter(Boolean).join(':') || 'unavailable';
+      const knownKeywords = ['additionalProperties', 'required', 'unsupported', 'invalid', 'missing', 'type', 'enum', 'const', 'format', 'pattern', 'minLength', 'minimum', 'maximum', 'oneOf', 'anyOf', 'allOf', 'default'];
+      schemaHint = knownKeywords.find(word => message.toLowerCase().includes(word.toLowerCase())) || 'unavailable';
     }
   } catch { /* Response may be non-JSON. */ }
   throw new Error(`Review API failed: HTTP ${response.status}, code=${code}, param=${param}, schema_hint=${schemaHint}`);
