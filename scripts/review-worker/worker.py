@@ -16,6 +16,18 @@ ROOT = Path(__file__).resolve().parents[2]
 STATE = Path.home() / ".local/state/fixora-review-worker/state.json"
 CLAUDE = str(Path.home() / ".local/bin/claude")
 MAX_CYCLES = 3
+
+def diagnostic_summary(output):
+    """Log only non-content metadata; Claude output may contain secrets."""
+    value = (output or "").lower()
+    if "permission" in value or "denied" in value:
+        return "permission-related message present"
+    if "max turns" in value or "max_turns" in value:
+        return "turn-limit message present"
+    if "error" in value or "failed" in value:
+        return "error-related message present"
+    return "no recognizable error marker"
+
 ID_RE = re.compile(r"^FIX-[A-Z]+-[0-9]{3}$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 PATH_RE = re.compile(r"^docs/implementation/[A-Za-z0-9._/-]+\.md$")
@@ -100,11 +112,20 @@ def main():
                 result = run([CLAUDE, "-p", prompt, "--max-turns", "12",
                               "--tools", "Read,Edit,Write", "--permission-mode", "dontAsk"],
                              cwd=wt, env=env, check=False)
+                print(f"{rid}: Claude exit={result.returncode}; stdout_chars={len(result.stdout)}; "
+                      f"stderr_chars={len(result.stderr)}; stdout_hint={diagnostic_summary(result.stdout)}; "
+                      f"stderr_hint={diagnostic_summary(result.stderr)}", flush=True)
                 if result.returncode:
-                    raise RuntimeError(f"Claude exited with status {result.returncode}")
+                    raise RuntimeError(f"Claude exited with status {result.returncode}; "
+                                       f"stderr_hint={diagnostic_summary(result.stderr)}")
                 changed = run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=wt).stdout
                 lines = [line[3:] for line in changed.splitlines()]
-                if not lines or any(name != path for name in lines):
+                if not lines:
+                    raise RuntimeError("Claude completed without editing the plan; "
+                                       f"stdout_hint={diagnostic_summary(result.stdout)}; "
+                                       f"stderr_hint={diagnostic_summary(result.stderr)}; "
+                                       "worker stopped without pushing")
+                if any(name != path for name in lines):
                     raise RuntimeError(f"Unexpected changed paths: {lines}")
                 run(["git", "diff", "--check"], cwd=wt)
                 run(["git", "add", "--", path], cwd=wt)
