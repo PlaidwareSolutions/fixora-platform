@@ -32,12 +32,12 @@ The founder has approved the **direction for Phase 1 planning only**: keep a sha
 
 **Existing scanner reuse and gaps.** The current architecture scanner's `imports.ts` recognizes static imports, exports, TypeScript import types, dynamic imports and `require`, and reports nonliteral specifiers as scan problems. `resolve.ts` recognizes workspace package names, subpaths, Node builtins, external package roots (including scoped package names) and relative paths. `workspace.ts` reads package exports and their targets; `source-files.ts` recursively scans supported source extensions. `server-only.ts` classifies Node-preset packages and `platform/database` as server-only. A new rule must resolve `.js` specifiers to `.ts` and traverse export graphs consistently with the browser graph logic; the existing simple `resolveSpecifier` output alone does **not** establish such traversal. Prove self-import, relative import, type-only, re-export and path-alias behavior with fixtures; unsupported resolution fails closed in the proposed covered scope.
 
-**Approval evidence still missing.** A complete per-file import scan with line numbers, reproducible architecture test output, exact existing dependency classifications, legacy exception owner/retirement conditions or a separate migration proposal, and approver sign-off. This section supplies partial repository evidence only. No baseline passing check is claimed.
+**Approval evidence still missing.** A complete per-file import scan with line numbers, reproducible architecture test output, exact existing dependency classifications, a precise implementation representation for the approved legacy treatment, and broader ADR sign-off. This section supplies partial repository evidence only. No baseline passing check is claimed.
 
 ## Explicitly unresolved before approval
 
 - Inventory current platform runtime third-party imports; enumerate precise scanned workspace roots and existing non-provider dependencies.
-- Inspect `platform/database` exports and every `pg` import. Decide separately between a time-bound narrow legacy exception and a migration owned by its own requirement/ADR. **No placeholder exception value or automatic retrofit.**
+- Complete the per-file `pg` import audit and specify how the narrow existing-database treatment is represented in any new scanner without weakening existing browser/server safeguards. The treatment itself is approved for planning (see decision record below); no placeholder exception value or automatic retrofit. A stricter database-root migration, if justified later, requires separately scoped approval.
 - Confirm the scanner's resolver behavior for workspace aliases, TypeScript `.js` path mapping, package exports and unsupported import expressions.
 - Assign final classification/exception approval ownership and update procedure.
 - Confirm that `platform/adapters` and the dependency governance extension are material changes requiring this ADR; explicitly approve or reject it rather than treating this proposal as policy.
@@ -56,4 +56,6 @@ The design improves mechanical detection of controller/SDK and browser/server co
 
 ## Approval record
 
-**Pending.** No approver, approval date, exception authorization, merge permission or Phase 2 authorization is asserted. This ADR draft must be reviewed and explicitly approved by the appropriate human authority before being treated as authoritative. An independent Phase 1 review remains advisory.
+**Legacy-database treatment approved for planning by the user on 2026-10-12:** Retain the existing `platform/database` package and its root export under the current server-only architecture safeguards for FIX-PLAT-008. Do not require a `./server` retrofit or change its existing public API as part of this requirement. Any stricter migration must be separately scoped, justified, reviewed and explicitly approved. This is a narrow decision about the existing database package only; it does not approve unknown SDK imports, weaken existing browser/server rules, or authorize implementing an unspecified registry exception.
+
+**Broader ADR status: Pending.** The scoped dependency-classification policy, scanner implementation details, remaining governance decisions, and overall ADR approval have not been granted. No PR merge permission or Phase 2 authorization is asserted. This ADR draft must be reviewed and explicitly approved by the appropriate human authority before being treated as authoritative. An independent Phase 1 review remains advisory.
