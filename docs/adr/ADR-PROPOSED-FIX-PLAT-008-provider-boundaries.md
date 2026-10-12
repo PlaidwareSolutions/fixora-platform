@@ -1,6 +1,6 @@
 # Proposed ADR — FIX-PLAT-008 provider SDK and server-entry boundaries
 
-- **Status:** Proposed — NOT APPROVED
+- **Status:** Proposed ADR — narrowly scoped scanner policy explicitly approved by the user on 2026-10-12; ADR PR unmerged; Phase 2 NOT APPROVED
 - **Date:** 2026-10-12
 - **Related requirement:** FIX-PLAT-008
 - **Decision authority:** Human architecture/founder approval, per Architecture Constitution §31
@@ -58,6 +58,11 @@ The design improves mechanical detection of controller/SDK and browser/server co
 
 ## Approval record
 
+**Scanner architecture policy approved by the user on 2026-10-12:** The approved scope covers all three backend deployables, the eight named existing platform packages, the proposed `platform/adapters` package when created, file-level SDK ownership and narrow reviewed non-provider dependency classification, dedicated `./server` exports for new concrete adapters, test-only import separation, and the existing `platform/database` exception that preserves its server-only public API. Approval is for the *documented architecture policy* and is not permission to build it, widen exemptions, select vendors or commence Phase 2. Exact code, new rule fixtures and any material deviation require subsequent validation and applicable approval.
+
+**Existing main baseline checks, reported by the user on 2026-10-12:** Pinned `main` SHA `de8292010eeb003f5c446c702cd220c02ba2a430`; `pnpm test:architecture` succeeded with **13 of 13** existing suite tests and 8 successful Turbo tasks; `pnpm run workspace:validate` succeeded (34 rules, 41 workspace packages, Node 24.21.0); `pnpm run secrets:scan` succeeded (789 tracked/indexed files, 11 patterns, no matches, 0 binary skipped). `git status --short` showed **only an untracked local `scripts/review-worker/__pycache__/` directory** before these commands; it is unrelated to the tracked repository baseline but should be excluded from future commits. These are user-provided command outputs, not an independently reproduced CI run. Critically, existing tests did **not** exercise the proposed architecture rules, because those rules are not implemented.
+
+
 **Legacy-database treatment approved for planning by the user on 2026-10-12:** Retain the existing `platform/database` package and its root export under the current server-only architecture safeguards for FIX-PLAT-008. Do not require a `./server` retrofit or change its existing public API as part of this requirement. Any stricter migration must be separately scoped, justified, reviewed and explicitly approved. This is a narrow decision about the existing database package only; it does not approve unknown SDK imports, weaken existing browser/server rules, or authorize implementing an unspecified registry exception.
 
-**Broader ADR status: Pending.** The scoped dependency-classification policy, scanner implementation details, remaining governance decisions, and overall ADR approval have not been granted. No PR merge permission or Phase 2 authorization is asserted. This ADR draft must be reviewed and explicitly approved by the appropriate human authority before being treated as authoritative. An independent Phase 1 review remains advisory.
+**Remaining formalization:** The scoped scanner policy is approved as recorded above; the overall ADR is still proposed and PR #45 is not merged. New implementation details, tests and any beyond-scope architectural changes remain subject to review. The requirement's Phase 2 implementation gate has not been approved. No PR merge permission or Phase 2 authorization is asserted. This ADR draft must be reviewed and explicitly approved by the appropriate human authority before being treated as authoritative. An independent Phase 1 review remains advisory.
