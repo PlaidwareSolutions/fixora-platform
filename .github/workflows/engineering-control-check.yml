@@ -26,6 +26,8 @@ jobs:
       - name: Syntax checks
         run: |
           node --check scripts/engineering-control/review-phase1.mjs
+          node --check scripts/engineering-control/review-evidence.mjs
+          node --check scripts/engineering-control/review-evidence.test.mjs
           node --check scripts/engineering-control/review-validation.mjs
           node --check scripts/engineering-control/review-validation.test.mjs
       - name: Local worker syntax checks
@@ -37,6 +39,6 @@ jobs:
           PY
           bash -n scripts/review-worker/install-macos.sh
       - name: Deterministic tests
-        run: node --test scripts/engineering-control/review-validation.test.mjs
+        run: node --test scripts/engineering-control/review-validation.test.mjs scripts/engineering-control/review-evidence.test.mjs
       - name: Review schema parses
         run: node -e "JSON.parse(require('node:fs').readFileSync('engineering/control/review.schema.json','utf8'))"
