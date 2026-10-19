@@ -25,6 +25,8 @@ describe('strict provider graph resolution', () => {
           exports: { '.': './src/index.js' },
         }),
         'packages/js-only/src/index.js': 'export const value = 1;',
+        'packages/js-only/src/index.test.ts': 'export const test = 1;',
+        'packages/js-only/test/fixtures/unsafe/src/unsafe.ts': 'export const fixture = 1;',
       }),
     ).toEqual([]);
   });

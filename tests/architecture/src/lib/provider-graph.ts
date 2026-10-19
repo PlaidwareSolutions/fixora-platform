@@ -322,7 +322,15 @@ export function providerGraph(
     }
     active.delete(path);
   };
-  const checkConfig = (pkg: WorkspacePackage): void => {
+  const checkConfig = (pkg: WorkspacePackage, requiredFile: SourceFile): void => {
+    const configPath = join(pkg.absolute, 'tsconfig.json');
+    if (
+      !existsSync(configPath) &&
+      (SCOPED_RUNTIME_PACKAGES.includes(pkg.dir) || /\.[cm]?tsx?$/.test(requiredFile.path))
+    ) {
+      fail('missing required tsconfig', { path: `${pkg.dir}/tsconfig.json` });
+      return;
+    }
     if (checkedConfigs.has(pkg)) return;
     checkedConfigs.add(pkg);
     try {
@@ -330,11 +338,6 @@ export function providerGraph(
         throw new Error('package imports aliases are unsupported');
       const path = join(pkg.absolute, 'tsconfig.json');
       if (existsSync(path)) readConfig(path, new Set());
-      else if (
-        SCOPED_RUNTIME_PACKAGES.includes(pkg.dir) ||
-        scan.files.some((file) => file.pkg === pkg && /\.[cm]?tsx?$/.test(file.path))
-      )
-        throw new Error('missing required tsconfig');
       // Native JavaScript-only tooling may have no TypeScript configuration to inherit.
       if (SCOPED_RUNTIME_PACKAGES.includes(pkg.dir)) {
         const scripts: Record<string, unknown> = { ...pkg.scripts };
@@ -359,7 +362,7 @@ export function providerGraph(
   for (const file of initial) {
     if (seen.has(file.path)) continue;
     seen.add(file.path);
-    checkConfig(file.pkg);
+    checkConfig(file.pkg, file);
     const source = program.getSourceFile(file.absolute);
     if (source === undefined) {
       fail('required file not parsed', { path: file.path });
