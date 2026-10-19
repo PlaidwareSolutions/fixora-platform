@@ -30,6 +30,13 @@ describe('governed SDK registry', () => {
     const pg = PROVIDER_SDKS[0];
     expect(pg).toBeDefined();
     if (pg === undefined) throw new Error('missing baseline');
+    expect(pg.specifiers).toEqual(['pg']);
+    expect(pg.runtimeFiles).toEqual(['platform/database/src/pg-driver.ts']);
+    expect(pg.testFiles).toEqual([
+      'platform/database/src/pg-driver.test.ts',
+      'platform/database/src/test-support/pg-test-admin.ts',
+    ]);
+    expect(pg.secretConfigFiles).toEqual(['platform/database/src/config.ts']);
     expect(sdkFor('pg/sub')).toBe(pg);
     expect(permittedSdkImport(pg, 'platform/database/src/pg-driver.ts', 'pg')).toBe(true);
     expect(permittedSdkImport(pg, 'platform/database/src/pg-driver.ts', 'pg/sub')).toBe(false);

@@ -115,8 +115,32 @@ export function validateProviderRegistry(
       continue;
     }
     if (entry.exposure.tag === 'legacy-database-root') {
-      const legacy = PROVIDER_SDKS[0];
-      if (legacy === undefined || JSON.stringify(entry) !== JSON.stringify(legacy))
+      // Independent baseline: comparing the registry entry to itself would silently permit
+      // an edit that broadened the grandfathered SDK permissions without changing the tag.
+      const current = [
+        entry.root,
+        entry.packageName,
+        entry.packageDir,
+        [...entry.specifiers].sort(),
+        [...entry.runtimeFiles].sort(),
+        [...entry.testFiles].sort(),
+        [...entry.secretConfigFiles].sort(),
+        entry.exposure,
+      ];
+      const baseline = [
+        'pg',
+        '@fixora/platform-database',
+        'platform/database',
+        ['pg'],
+        ['platform/database/src/pg-driver.ts'],
+        [
+          'platform/database/src/pg-driver.test.ts',
+          'platform/database/src/test-support/pg-test-admin.ts',
+        ],
+        ['platform/database/src/config.ts'],
+        { tag: 'legacy-database-root', baseline: '41b27493fedb4eb18d659a824d54c86a294e9d22' },
+      ];
+      if (JSON.stringify(current) !== JSON.stringify(baseline))
         fail('invalid/expanded legacy database record');
     } else if (
       JSON.stringify(exposure) !== JSON.stringify({ tag: 'server', subpath: 'server' }) ||
