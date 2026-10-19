@@ -17,9 +17,9 @@ jobs:
         env:
           POSTGRES_DB: fixora_test
           POSTGRES_USER: fixora_test
-          POSTGRES_PASSWORD: disposable_test_only
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
-          - 5432:5432
+          - '127.0.0.1:5432:5432'
         options: >-
           --health-cmd "pg_isready -U fixora_test -d fixora_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
@@ -28,7 +28,7 @@ jobs:
       NODE_ENV: test
       SERVICE_NAME: fixora-api
       SERVICE_VERSION: ci-verification
-      DATABASE_URL: postgres://fixora_test:disposable_test_only@localhost:5432/fixora_test
+      DATABASE_URL: postgres://fixora_test@localhost:5432/fixora_test
       TURBO_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v4
