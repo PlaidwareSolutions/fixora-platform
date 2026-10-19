@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       requirement_id:
-        description: "Requirement ID (for example FIX-PLAT-008)"
+        description: 'Requirement ID (for example FIX-PLAT-008)'
         required: true
         type: string
       reviewed_sha:
-        description: "Full 40-character commit SHA containing the plan"
+        description: 'Full 40-character commit SHA containing the plan'
         required: true
         type: string
       plan_path:
-        description: "Plan path at reviewed SHA"
+        description: 'Plan path at reviewed SHA'
         required: true
-        default: "docs/implementation/FIX-PLAT-008-plan.md"
+        default: 'docs/implementation/FIX-PLAT-008-plan.md'
         type: string
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
   review:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +40,13 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: '24.21.0'
+      - name: Install pinned package manager and trusted-main dependencies
+        run: |
+          npm install --global pnpm@12.6.0
+          pnpm install --frozen-lockfile
+      - name: Collect existing baseline checks on trusted main
+        run: node scripts/engineering-control/phase1-baseline.mjs "${{ github.sha }}"
       - name: Validate commit and run independent review
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -70,5 +76,7 @@ jobs:
           path: |
             phase1-review.json
             phase1-evidence.json
+            phase1-baseline.json
+            phase1-baseline-logs/
           if-no-files-found: ignore
           retention-days: 30
