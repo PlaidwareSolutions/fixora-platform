@@ -1221,3 +1221,10 @@ commit is not completion evidence. Actual implementation still needs reachabilit
 DONE requirement status. No status or count is raised to bypass the check. Regression tests cover
 planning-only, branch-only, empty/forged-merge, and genuine implementation evidence. This approval
 does not activate the worker or begin another requirement.
+
+CI resource evidence: the old TypeScript-preset compiler tests exceeded their unchanged 5-second
+test budget when ten workspace tasks competed on a small hosted runner. The unit task graph now
+runs with `--concurrency=2` (same root command/tests/assertions, no skips or raised timeout), and
+integration tasks use `--concurrency=1` to respect their existing shared-database guards. Native
+JavaScript-only tooling does not require an invented tsconfig; required TypeScript source and all
+selected runtime packages still do. Unimported tooling test fixtures do not redefine runtime config.

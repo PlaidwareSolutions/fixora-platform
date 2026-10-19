@@ -55,13 +55,13 @@ jobs:
         run: pnpm test:architecture
       - name: All unit and repository tests
         if: always()
-        run: pnpm test
+        run: pnpm test --concurrency=2
       - name: Integration tests against disposable database
         if: always()
         run: pnpm test:integration --concurrency=1
       - name: Workspace unit tests independently of repository prechecks
         if: always()
-        run: pnpm exec turbo run test
+        run: pnpm exec turbo run test --concurrency=2
       - name: Contract tests
         if: always()
         run: pnpm test:contract
