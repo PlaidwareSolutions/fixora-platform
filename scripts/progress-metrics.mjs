@@ -361,8 +361,37 @@ export function parseReportClaims(text) {
 const listValue = (value) =>
   value === 'none' || value === '' ? [] : value.split(',').map((item) => item.trim());
 
+/** A report merge cannot cite its own future SHA. Accept only report-only main descendants. */
+export function reportSnapshotIsCurrent(root, snapshot, mainSha) {
+  if (!/^[a-f0-9]{40}$/.test(snapshot ?? '') || !/^[a-f0-9]{40}$/.test(mainSha ?? '')) return false;
+  // Resolve both exact objects and ancestry; never accept a branch-only or invented snapshot.
+  if (tryGit(root, ['rev-parse', '--verify', `${snapshot}^{commit}`]) !== snapshot) return false;
+  if (tryGit(root, ['rev-parse', '--verify', `${mainSha}^{commit}`]) !== mainSha) return false;
+  if (tryGit(root, ['merge-base', '--is-ancestor', snapshot, mainSha]) === null) return false;
+  const commits = tryGit(root, ['rev-list', `${snapshot}..${mainSha}`]);
+  if (commits === null) return false;
+  for (const commit of commits.split('\n').filter(Boolean)) {
+    // Inspect every commit, including each merge parent. An endpoint diff would miss reverted
+    // code/status changes. Disable rename detection so a move cannot hide a non-report path.
+    const paths = tryGit(root, [
+      'diff-tree',
+      '--root',
+      '--no-commit-id',
+      '--name-only',
+      '--no-renames',
+      '-m',
+      '-r',
+      '-z',
+      commit,
+    ]);
+    if (paths === null || paths.split('\0').some((path) => path && path !== REPORT_PATH))
+      return false;
+  }
+  return true;
+}
+
 /** Compares the report's claims with computed metrics. Returns an array of failures. */
-export function checkReport(text, metrics) {
+export function checkReport(text, metrics, options = {}) {
   const failures = [];
   const claims = parseReportClaims(text);
   if (!claims)
@@ -379,7 +408,14 @@ export function checkReport(text, metrics) {
         message: `${key}: report says ${JSON.stringify(actual)}, evidence says ${JSON.stringify(expected)}`,
       });
   };
-  expect('PROGRESS_REPORT_STALE', 'main_sha', metrics.main.sha, claims.main_sha);
+  const snapshotIsCurrent = options.root
+    ? reportSnapshotIsCurrent(options.root, claims.main_sha, metrics.main.sha)
+    : claims.main_sha === metrics.main.sha;
+  if (!snapshotIsCurrent)
+    failures.push({
+      code: 'PROGRESS_REPORT_STALE',
+      message: 'main_sha is not current main or a verified report-only ancestor',
+    });
   expect(
     'PROGRESS_COUNT_MISMATCH',
     'catalog_total',
@@ -435,10 +471,11 @@ export function checkReport(text, metrics) {
         message: `${id} is claimed DONE but is not merged DONE on ${metrics.main.ref}`,
       });
   }
-  if (!text.includes(metrics.main.sha) && !text.includes(metrics.main.sha.slice(0, 7))) {
+  const visibleText = text.replace(/<!--[\s\S]*?-->/g, '');
+  if (!claims.main_sha || !visibleText.includes(claims.main_sha)) {
     failures.push({
       code: 'PROGRESS_REPORT_STALE',
-      message: 'report header does not cite the main commit SHA',
+      message: 'visible report header does not cite the full main snapshot SHA',
     });
   }
   const visible = `${metrics.waves[0]?.done ?? 0} / ${metrics.waves[0]?.total ?? 0}`;
@@ -497,7 +534,7 @@ export function main(argv) {
       return 1;
     }
     const failures = [
-      ...checkReport(readFileSync(reportPath, 'utf8'), metrics),
+      ...checkReport(readFileSync(reportPath, 'utf8'), metrics, { root }),
       ...metrics.discrepancies.map((d) => ({ code: d.code, message: `${d.id}: ${d.message}` })),
     ];
     for (const failure of failures)

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   LIFECYCLE,
+  REPORT_PATH,
   SEQUENCE_PATH,
   checkReport,
   classify,
@@ -22,6 +23,7 @@ import {
   parseReportClaims,
   parseRequirementStatus,
   parseSequence,
+  reportSnapshotIsCurrent,
 } from './progress-metrics.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -229,6 +231,95 @@ describe('merged-commit detection uses git ancestry', () => {
   });
 });
 
+describe('report snapshot freshness', () => {
+  function fixture(run) {
+    const root = mkdtempSync(join(tmpdir(), 'fixora-pm-snapshot-'));
+    try {
+      gitIn(root, 'init', '-q', '-b', 'main');
+      gitIn(root, 'config', 'core.autocrlf', 'false');
+      mkdirSync(dirname(join(root, REPORT_PATH)), { recursive: true });
+      writeFileSync(join(root, REPORT_PATH), 'baseline report\n');
+      writeFileSync(join(root, 'code.txt'), 'baseline code\n');
+      gitIn(root, 'add', '.');
+      gitIn(root, 'commit', '-q', '-m', 'baseline');
+      const snapshot = gitIn(root, 'rev-parse', 'HEAD');
+      const commit = (message) => {
+        gitIn(root, 'add', '.');
+        gitIn(root, 'commit', '-q', '--allow-empty', '-m', message);
+        return gitIn(root, 'rev-parse', 'HEAD');
+      };
+      run({ root, snapshot, commit });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  test('current main, report-only descendants and harmless empty commits pass', () => {
+    fixture(({ root, snapshot, commit }) => {
+      assert.equal(reportSnapshotIsCurrent(root, snapshot, snapshot), true);
+      writeFileSync(join(root, REPORT_PATH), 'updated report\n');
+      assert.equal(reportSnapshotIsCurrent(root, snapshot, commit('report update')), true);
+      assert.equal(reportSnapshotIsCurrent(root, snapshot, commit('empty')), true);
+    });
+  });
+
+  test('report-only merge passes, but a code change on a merged branch fails', () => {
+    fixture(({ root, snapshot, commit }) => {
+      gitIn(root, 'checkout', '-q', '-b', 'report');
+      writeFileSync(join(root, REPORT_PATH), 'branch report\n');
+      commit('report branch');
+      gitIn(root, 'checkout', '-q', 'main');
+      gitIn(root, 'merge', '-q', '--no-ff', '-m', 'report merge', 'report');
+      assert.equal(reportSnapshotIsCurrent(root, snapshot, gitIn(root, 'rev-parse', 'HEAD')), true);
+      gitIn(root, 'checkout', '-q', '-b', 'code');
+      writeFileSync(join(root, 'code.txt'), 'changed code\n');
+      commit('code branch');
+      gitIn(root, 'checkout', '-q', 'main');
+      gitIn(root, 'merge', '-q', '--no-ff', '-m', 'code merge', 'code');
+      assert.equal(
+        reportSnapshotIsCurrent(root, snapshot, gitIn(root, 'rev-parse', 'HEAD')),
+        false,
+      );
+    });
+  });
+
+  test('code changes and reversions fail even when endpoint trees agree', () => {
+    fixture(({ root, snapshot, commit }) => {
+      writeFileSync(join(root, 'code.txt'), 'changed code\n');
+      assert.equal(reportSnapshotIsCurrent(root, snapshot, commit('code changed')), false);
+      writeFileSync(join(root, 'code.txt'), 'baseline code\n');
+      assert.equal(reportSnapshotIsCurrent(root, snapshot, commit('code reverted')), false);
+      assert.equal(gitIn(root, 'diff', snapshot, 'HEAD'), '');
+    });
+  });
+
+  test('other documentation, requirement status and moving the report fail', () => {
+    for (const path of ['docs/notes.md', 'docs/requirements/wave-0/FIX-X-001.md']) {
+      fixture(({ root, snapshot, commit }) => {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), '**Status:** DONE\n');
+        assert.equal(reportSnapshotIsCurrent(root, snapshot, commit('other docs')), false);
+      });
+    }
+    fixture(({ root, snapshot, commit }) => {
+      gitIn(root, 'mv', REPORT_PATH, 'docs/progress/moved.md');
+      assert.equal(reportSnapshotIsCurrent(root, snapshot, commit('move report')), false);
+    });
+  });
+
+  test('unknown, abbreviated, symbolic, missing and non-ancestor snapshots fail closed', () => {
+    fixture(({ root, snapshot, commit }) => {
+      for (const invalid of [undefined, '', 'main', snapshot.slice(0, 7), 'f'.repeat(40)])
+        assert.equal(reportSnapshotIsCurrent(root, invalid, snapshot), false);
+      assert.equal(reportSnapshotIsCurrent(root, snapshot, 'f'.repeat(40)), false);
+      gitIn(root, 'checkout', '-q', '-b', 'unmerged');
+      writeFileSync(join(root, REPORT_PATH), 'unmerged report\n');
+      const branchOnly = commit('unmerged report');
+      assert.equal(reportSnapshotIsCurrent(root, branchOnly, snapshot), false);
+    });
+  });
+});
+
 describe('real repository evidence', () => {
   const metrics = compute(repoRoot);
 
@@ -331,6 +422,11 @@ describe('real repository evidence', () => {
       last_completed: metrics.lastCompleted ?? 'none',
     };
     assert.deepEqual(checkReport(report(truthful), metrics), []);
+    const hiddenSha = report(truthful).replace(
+      `As of main commit ${metrics.main.sha}`,
+      'No snapshot',
+    );
+    assert.ok(checkReport(hiddenSha, metrics).some((f) => f.code === 'PROGRESS_REPORT_STALE'));
 
     // Overstate by one: claim the next unstarted requirement as merged DONE and last completed.
     const unearned = metrics.next ?? 'FIX-NONE-000';

@@ -1299,3 +1299,38 @@ implementation branch. Completion can be recorded from fresh main only after the
 merge. The separately reserved founder-progress-report reconciliation remains a next human decision;
 its known historical staleness is not concealed or relabeled green. Do not start another requirement,
 deploy anything, or activate the Claude worker as a consequence of this implementation.
+
+### Post-merge formal completion (2026-10-19)
+
+The preceding lifecycle statements describe the implementation branch before merge; they are
+retained as historical evidence, not current status. The human separately authorized updating,
+validating and merging the formal completion and progress records. This closure branch starts
+from updated main `4d83bd1abe5e9e619a5add6728f8b8892472cec4`, the actual PR #50 squash merge.
+The tested final head is `4ecb0e8bf054c0065dfc020274315c77717361ed`; its tree and that main
+merge's tree are identical. The merge occurred at 2026-10-19 04:39:40 UTC (October 18 in Chicago).
+
+The final-head [full verification run 39200091660](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/39200091660)
+and [engineering-control run 39200091633](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/39200091633)
+both succeeded before merge. All results and coverage limits in the table above also apply to
+this final head: 147 adapter tests, 270 scanner tests, 18 architecture assertions, 1,116 workspace
+tests, 284 repository tests with one optional pre-build smoke skip, 48 PostgreSQL integration
+tests, builds and the actual five-client bundle inspection. No absent contract script is counted
+as coverage, and the optional smoke skip is covered by the subsequent real-output bundle check.
+
+All six acceptance criteria and the five Definition of Done items are satisfied. The requirement
+file now records DONE as a post-implementation-merge closure, not as feature-branch completion.
+No new contract, environment setting or migration needs an additional update. The approved ADR,
+exact legacy database exception and documented static-analysis limitations remain unchanged.
+
+Progress report: the human has authorized its reconciliation. It will be refreshed from main
+after this formal DONE record merges, so its counts are based on merged status plus reachable
+implementation evidence. Minimum supporting validation repair, recorded before editing:
+`scripts/progress-metrics.mjs`, its tests, and Operating Manual §24 will accept a pinned full
+snapshot SHA only when it is main itself or an ancestor followed exclusively by report-file
+changes (or empty commits). Any other changed path, even if later reverted, invalidates freshness.
+Unknown/non-ancestor SHAs and false counts remain failures. This removes the report's self-merge
+SHA loop without relaxing completion evidence. The subsequent report-only PR can then pass the
+default check before and after merge. No product code is changed by this closure.
+
+The Claude worker remains inactive. The next requirement, deployment, vendor integration and
+production resources are not started or authorized by this records update.
