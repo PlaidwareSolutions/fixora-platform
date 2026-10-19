@@ -1,6 +1,6 @@
 # Safer external-service connections — Phase 1 plan (FIX-PLAT-008)
 
-**Phase:** 1, planning only; revision 7, 2026-10-18 (America/Chicago).
+**Phase:** 1, planning only; revision 8, 2026-10-18 (America/Chicago).
 **Status:** Consolidated candidate for human review. Phase 2 is NOT authorized.
 **Branch:** `req/FIX-PLAT-008`.
 **Trusted current main:** `41b27493fedb4eb18d659a824d54c86a294e9d22`.
@@ -107,7 +107,23 @@ human approval record or execute tests.
 | Local outcomes are not independently verified CI       | Section 10 preserves that distinction and baseline failures; supported-toolchain verification remains a gate before implementation completion, not a fabricated green result                                                        |
 | Logging cannot guarantee emitted line if Logger throws | Section 7 now guarantees one attempt, best-effort emission, no logging retry, and preservation of the original provider failure                                                                                                     |
 
-Revision 7 needs its own full-SHA review; the result for revision 6 does not validate it.
+Revision 7 was reviewed separately below; neither earlier result validates the latest revision.
+
+### 1.3 Revision-7 independent review and API clarification
+
+Run [39192100290](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/39192100290)
+reviewed `51b86ca9a0fe63aac56fd76c7ced22fcbe46fd4f`. Both JSON artifacts were inspected
+(artifact `12160351952`). Trusted Git evidence again confirmed the exact one-file plan scope,
+current-main ancestry, plan hash and prerequisite state. Recommendation remained `blocked`:
+the collector still did not convey independently authenticated human ADR approval or check results.
+The already-given human architecture determination is recorded in section 1.1; this revision
+does not invent another approval, change the accepted scope, or alter trusted review tooling.
+
+Revision 8 also addresses its substantive API findings in section 7 and future tests in section 8:
+intentional unclassified results versus classifier faults now have an explicit deterministic
+decision table; provider/operation labels must be static capability-owned constants with no
+customer/tenant/payload data; contradictory kind/evidence states are rejected; reads strip
+`notApplied` from resulting failures and log fields. A new review must pin revision 8's fresh SHA.
 
 ## 2. Required sources and dependency audit
 
@@ -495,8 +511,8 @@ request: `notApplied: true` on a classification or on a `ProviderFailure`. The a
 evidence only from a signal the vendor documents as meaning "not applied": the connection was
 refused or failed before the request was written, or the provider answered with a documented
 refusal (a rate-limit or permanent-rejection answer). Timeout and caller abort of a mutation are
-always `outcome-unknown`; the classifier is not consulted. For `effect: 'read'` the evidence is
-irrelevant and ignored.
+always `outcome-unknown`; the classifier is not consulted. For `effect: 'read'` the wrapper
+strips evidence: the resulting `ProviderFailure.notApplied` and log `not_applied` are always false.
 
 | Mutation case                                     | What the adapter supplies                                   | Result            |
 | ------------------------------------------------- | ----------------------------------------------------------- | ----------------- |
@@ -506,7 +522,7 @@ irrelevant and ignored.
 | disconnect after send (connection reset)          | `{ kind: 'outcome-unknown' }`, or any kind without evidence | `outcome-unknown` |
 | documented provider rejection                     | `{ kind: 'rejected', notApplied: true }`                    | `rejected`        |
 | rejection without evidence                        | `{ kind: 'rejected' }`                                      | `outcome-unknown` |
-| malformed response                                | anything (a response was received after send)               | `outcome-unknown` |
+| malformed response                                | Adapter must supply `faulty` without `notApplied` evidence  | `outcome-unknown` |
 | classifier throws, returns `undefined` or invalid | -                                                           | `outcome-unknown` |
 | `ProviderFailure` thrown by `fn` without evidence | -                                                           | `outcome-unknown` |
 
@@ -527,14 +543,21 @@ export type ProviderCauseCategory =
   | 'invalid-response'
   | 'none';
 
+export type ProviderFailureState =
+  | { readonly kind: 'outcome-unknown'; readonly notApplied?: never }
+  | {
+      readonly kind: Exclude<ProviderFailureKind, 'outcome-unknown'>;
+      readonly notApplied?: true;
+    };
+
 export class ProviderFailure extends Error {
-  constructor(init: {
-    readonly provider: string;
-    readonly operation: string;
-    readonly kind: ProviderFailureKind;
-    readonly notApplied?: true;
-    readonly causeCategory?: ProviderCauseCategory;
-  });
+  constructor(
+    init: {
+      readonly provider: string;
+      readonly operation: string;
+      readonly causeCategory?: ProviderCauseCategory;
+    } & ProviderFailureState,
+  );
   readonly provider: string;
   readonly operation: string;
   readonly kind: ProviderFailureKind;
@@ -547,6 +570,18 @@ export function isProviderFailure(value: unknown): value is ProviderFailure;
 
 - Fields are frozen. `provider` and `operation` are short labels (lower-kebab or dotted tokens, at
   most 64 characters), validated with a `TypeError` for a programming mistake.
+- Labels MUST be static, low-cardinality, capability-owned code constants such as `example`
+  and `quote.create`. Never derive them from a user/tenant/account identifier, request data,
+  payload fragment, endpoint URL, secret or vendor response, even if it passes token validation.
+  The same constraint applies to constructor, wrapper and fake-control labels. Syntax validation
+  cannot establish data provenance: adapter review must inspect those constants, and privacy tests
+  must vary caller/payload data while proving the labels remain fixed and contain no such data.
+- `ProviderFailureState` permits `notApplied: true` only with `unavailable`, `rejected` or
+  `faulty`; `outcome-unknown` always has `notApplied: false` in the constructed object.
+  The constructor rejects contradictory or invalid states with a fixed `TypeError` before
+  constructing/branding a failure. Omitted evidence becomes false. Fake controls validate the
+  same state before queueing/changing mode, leaving their state unchanged on invalid input.
+  Classification results with an invalid combination are classifier failures as specified below.
 - `message` is fixed text built only from the labels and the kind, for example
   `provider "example" operation "quote.create" failed: outcome-unknown`.
 - **No thrown value is retained.** The constructor accepts no `cause`; the failure records only a
@@ -561,6 +596,8 @@ export function isProviderFailure(value: unknown): value is ProviderFailure;
 - **Re-creation on pass-through.** A genuine `ProviderFailure` thrown by `fn` is re-created by the
   wrapper from its validated fields only (labels, kind, `notApplied`, `causeCategory`), and then the
   mutation evidence rule applies; no extra own property, subclass prototype or getter survives.
+  When re-creating, false evidence is omitted from constructor input rather than passed as
+  `notApplied: false`; that boolean is a normalized output, not an accepted evidence assertion.
 
 **`invokeProvider(call, fn)`** (D-5, D-6, D-16)
 
@@ -568,8 +605,7 @@ export function isProviderFailure(value: unknown): value is ProviderFailure;
 import type { Logger } from '@fixora/platform-observability';
 
 export type ProviderEffect = 'read' | 'mutation';
-export type ProviderClassification =
-  { readonly kind: ProviderFailureKind; readonly notApplied?: true } | undefined;
+export type ProviderClassification = ProviderFailureState | undefined;
 
 export interface ProviderCall {
   readonly provider: string;
@@ -597,9 +633,15 @@ export function invokeProvider<T>(
   already-aborted caller signal fails before `fn` is called. An independent one-shot timeout/caller-abort gate settles the wrapper even if `fn` ignores the signal. The child abort is best-effort, both late fulfillment and rejection are observed without leaking unhandled rejections, and cleanup/logging run once. Mutation timeout/abort remains `outcome-unknown` without retry.
 - A value resolved by `fn` is returned unchanged; validating the response shape is the adapter's
   job.
-- A genuine `ProviderFailure` thrown by `fn` is re-created and then subject to the evidence rule.
-- Any other thrown value goes to `classify(thrown)`; a throwing classifier or a result that is not
-  a valid classification counts as `undefined` with `causeCategory: 'classifier-failed'`.
+- A genuine `ProviderFailure` thrown by `fn` bypasses the classifier and is re-created from its
+  validated fields. For a mutation, preserve its kind/evidence only when `notApplied` is true;
+  otherwise normalize to `outcome-unknown`/false. For a read, strip evidence, and normalize a
+  branded `outcome-unknown` kind to `faulty`; preserve other kinds. Preserve its validated fixed
+  cause category in both cases. Malformed-response adapters use `invalid-response`; no vendor
+  text is retained. Timeout/abort overrides this path when its settlement gate wins.
+- For any ordinary thrown value, use the classification decision table below. A synchronous
+  classifier returning `undefined` intentionally declines classification; that is valid and
+  is not a classifier malfunction. Do not invoke a missing classifier or await a classifier.
 - Read: timeout or caller abort is `unavailable`; an unclassified failure is `faulty`.
 - Mutation: the evidence rule above.
 - **Failure logging attempt**. Before rethrowing an operational failure, the wrapper makes
@@ -617,13 +659,34 @@ export function invokeProvider<T>(
 - No retry, no backoff, no metric, no global state other than the brand; the timer and the abort
   listener are always removed.
 
+**Deterministic classification and cause categories.** For an ordinary thrown value define C as
+`thrown-error` for an Error instance, otherwise `thrown-non-error`. Never retain the actual value.
+The read/mutation columns below are `(kind, notApplied, causeCategory)`. Validation of a returned
+classification includes its object shape, allowed kind/evidence and safe property access.
+An unrecognized kind, contradictory evidence, promise/thenable or throwing getter is invalid.
+
+| Classifier case                                               | Read result                                              | Mutation result                                              |
+| ------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------ |
+| No classifier                                                 | `(faulty, false, C)`                                     | `(outcome-unknown, false, C)`                                |
+| Returns `undefined`                                           | `(faulty, false, C)`                                     | `(outcome-unknown, false, C)`                                |
+| Returns invalid value/state                                   | `(faulty, false, classifier-failed)`                     | `(outcome-unknown, false, classifier-failed)`                |
+| Throws                                                        | `(faulty, false, classifier-failed)`                     | `(outcome-unknown, false, classifier-failed)`                |
+| Valid `unavailable`, `rejected` or `faulty`, without evidence | `(returned kind, false, C)`                              | `(outcome-unknown, false, C)`                                |
+| Valid `unavailable`, `rejected` or `faulty`, with evidence    | `(returned kind, false, C)`                              | `(returned kind, true, C)`                                   |
+| `outcome-unknown` without evidence                            | Invalid for a read: `(faulty, false, classifier-failed)` | `(outcome-unknown, false, C)`                                |
+| `outcome-unknown` with evidence                               | Invalid state: `(faulty, false, classifier-failed)`      | Invalid state: `(outcome-unknown, false, classifier-failed)` |
+
+Both thrown-Error and thrown-non-Error variants of every row require future tests. Valid/absent/
+declined classification preserves C; classifier malfunction alone uses `classifier-failed`.
+Wrapper timeout is `(unavailable, false, timeout)` for reads and `(outcome-unknown, false, timeout)`
+for mutations; caller abort substitutes `aborted`. Neither calls the classifier. A genuine
+branded failure follows the separate pass-through rule above, not C. Every resulting failure and
+its single logging attempt use the same normalized kind/evidence/category.
+
 **`@fixora/platform-adapters/testing`: `createFakeProviderControl()`**
 
 ```ts
-export interface FakeFault {
-  readonly kind: ProviderFailureKind;
-  readonly notApplied?: true;
-}
+export type FakeFault = ProviderFailureState;
 export interface FakeProviderCallRecord {
   readonly index: number; // 0-based, in call order
   readonly operation: string;
@@ -680,6 +743,13 @@ separate human authorization. Section 10 reports existing checks separately.
 | Regression          | Existing suite and scanner fixtures pass on supported runner; exactly one new package; applicable root build/typecheck/lint/format/secret/bundle checks                                                                                                                  |
 
 Add isolated positive/negative fixtures per rule and suite assertions that invoke each new rule.
+For the candidate API, tests must cover every classifier-table row for both thrown Error and
+non-Error inputs; invalid/throwing getters; constructor/fake-control rejection of
+`outcome-unknown` plus `notApplied: true`; unchanged fake state after rejection; read evidence
+stripping for classifier and branded pass-through; normalized evidence in logging; fixed labels
+across varying customer/payload inputs; and absence of sensitive values in failure/log outputs.
+Privacy-negative tests on the test-only adapter example must demonstrate it never derives labels
+from its inputs. They do not claim token syntax alone detects sensitive data in a valid token.
 Report new tests separately from existing counts. A test-only port-substitution example proves
 two implementations satisfy one Fixora port and callers import no SDK; no production business
 port/provider selection is needed.
