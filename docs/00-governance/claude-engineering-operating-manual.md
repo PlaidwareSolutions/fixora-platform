@@ -363,6 +363,14 @@ commit for that requirement (its subject begins with the requirement ID, section
 from `main`. Merge-commit messages are not evidence. No subjective percentages; progress is merged
 requirements over total requirements.
 
+The prefix is necessary, not sufficient: the commit must be non-merge, non-empty and change at
+least one non-documentation path. Documentation under `docs/`, Markdown/reStructuredText files,
+and standard README/CHANGELOG/CLAUDE/AGENTS/CONTRIBUTING/LICENSE documents are not implementation
+evidence by themselves. An approved Phase 1 plan must never count as completed implementation.
+The progress script reads committed paths and ancestry, not the feature branch's unmerged files
+or optimistic commit wording. A documentation-only requirement needs a separately reviewed evidence
+rule; do not invent a source change or DONE status to inflate the count.
+
 ## Branch rule
 
 The copy on `main` is the authoritative founder view of merged progress. A requirement branch may

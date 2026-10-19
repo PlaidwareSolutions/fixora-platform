@@ -13,7 +13,7 @@
  * ref (default: origin/main when it exists, otherwise main):
  *   a. the requirement file as present on main has `**Status:** DONE`; and
  *   b. an implementation commit whose subject starts with the requirement ID is reachable from
- *      main (git ancestry). Merge-commit messages are never relied upon, and a commit that exists
+ *      main (git ancestry) and changes non-documentation material. Merge-commit messages are never relied upon, and a commit that exists
  *      only on a feature branch is not reachable from main and therefore never counts.
  *
  * Exit codes: 0 ok, 1 check failures or evidence discrepancies, 2 usage or git error.
@@ -132,11 +132,19 @@ export function resolveMainRef(root, requested) {
 
 /**
  * Implementation commits for a requirement that are reachable from `ref`: subject starts with the
- * requirement ID (commit convention: requirement ID first). Merge commits never qualify because
- * their subjects start with "Merge".
+ * requirement ID (commit convention: requirement ID first), and at least one changed path is not
+ * documentation. A plan-only commit is not implementation, even when its subject has the prefix.
+ * Merge and empty commits never qualify, even with a forged requirement-prefixed subject.
  */
 export function implementationCommits(root, ref, id) {
-  const out = tryGit(root, ['log', ref, '--format=%H %s', '--fixed-strings', `--grep=${id}`]);
+  const out = tryGit(root, [
+    'log',
+    ref,
+    '--no-merges',
+    '--format=%H %s',
+    '--fixed-strings',
+    `--grep=${id}`,
+  ]);
   if (!out) return [];
   const prefix = new RegExp(`^${id}(?![\\w-])`);
   return out
@@ -146,7 +154,30 @@ export function implementationCommits(root, ref, id) {
       const [sha, ...rest] = line.split(' ');
       return { sha, subject: rest.join(' ') };
     })
-    .filter((commit) => prefix.test(commit.subject));
+    .filter((commit) => prefix.test(commit.subject))
+    .filter((commit) => {
+      // Read committed paths, never the feature branch's working tree or the English subject.
+      // Fail on a git error rather than turning missing evidence into a successful empty scan.
+      const paths = git(root, [
+        'diff-tree',
+        '--root',
+        '--no-commit-id',
+        '--name-only',
+        '-r',
+        '-z',
+        commit.sha,
+      ])
+        .split('\0')
+        .filter(Boolean);
+      return paths.some(
+        (path) =>
+          !path.startsWith('docs/') &&
+          !/\.(?:md|mdx|rst)$/i.test(path) &&
+          !/(?:^|\/)(?:README|CHANGELOG|CLAUDE|AGENTS|CONTRIBUTING|LICENSE)(?:\.[^/]*)?$/i.test(
+            path,
+          ),
+      );
+    });
 }
 
 /** Lifecycle classification from main status, working-tree status and reachable commits. */

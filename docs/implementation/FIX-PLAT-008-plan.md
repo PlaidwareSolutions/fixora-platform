@@ -1212,3 +1212,12 @@ because the existing audit/database suites share the dedicated guarded test data
 must not be disabled. A separate always-run workspace unit-test step ensures a failing repository
 precheck does not prevent the remaining package tests from actually running. Failed root checks
 remain failures. Progress-evidence repair is awaiting separate human direction.
+
+The human separately approved fixing the evidence check in this chat. Before editing, the repair
+scope is `scripts/progress-metrics.mjs`, `scripts/progress-metrics.test.mjs`, and Operating Manual
+§24's explanation of implementation evidence. A requirement-prefixed, non-merge commit must change
+something beyond documentation to count as implementation; a plan-only commit or an empty/merge
+commit is not completion evidence. Actual implementation still needs reachability from main AND a
+DONE requirement status. No status or count is raised to bypass the check. Regression tests cover
+planning-only, branch-only, empty/forged-merge, and genuine implementation evidence. This approval
+does not activate the worker or begin another requirement.
