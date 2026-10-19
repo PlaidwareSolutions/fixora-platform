@@ -1,6 +1,6 @@
 # Safer external-service connections — Phase 1 plan (FIX-PLAT-008)
 
-**Phase:** 1, planning only; revision 8, 2026-10-18 (America/Chicago).
+**Phase:** 1, planning only; revision 9, 2026-10-18 (America/Chicago).
 **Status:** Consolidated candidate for human review. Phase 2 is NOT authorized.
 **Branch:** `req/FIX-PLAT-008`.
 **Trusted current main:** `41b27493fedb4eb18d659a824d54c86a294e9d22`.
@@ -123,7 +123,18 @@ Revision 8 also addresses its substantive API findings in section 7 and future t
 intentional unclassified results versus classifier faults now have an explicit deterministic
 decision table; provider/operation labels must be static capability-owned constants with no
 customer/tenant/payload data; contradictory kind/evidence states are rejected; reads strip
-`notApplied` from resulting failures and log fields. A new review must pin revision 8's fresh SHA.
+`notApplied` from resulting failures and log fields. Later reviews must pin their own fresh SHA.
+
+### 1.4 Revision-8 independent review and call attribution
+
+Run [39192366936](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/39192366936)
+reviewed `6970b0e8c8f9294ac90fa93977baa3c3e8a4f300`; both JSON files in artifact
+`12160656738` were inspected. It again confirmed plan-only scope, current-main ancestry and
+prerequisites, while retaining the approval-evidence and independent-test-verification limitations.
+It also identified branded-failure label misattribution. Revision 9 fixes that API ambiguity:
+the current validated call labels always determine the resulting failure and log attribution;
+thrown labels are discarded even when the failure is branded. Future tests explicitly cover
+matching/mismatched labels, reads, mutations and logging. No runtime code is implemented.
 
 ## 2. Required sources and dependency audit
 
@@ -594,8 +605,10 @@ export function isProviderFailure(value: unknown): value is ProviderFailure;
   `isProviderFailure` checks the brand, never the shape, so a structurally similar object is an
   ordinary thrown value.
 - **Re-creation on pass-through.** A genuine `ProviderFailure` thrown by `fn` is re-created by the
-  wrapper from its validated fields only (labels, kind, `notApplied`, `causeCategory`), and then the
-  mutation evidence rule applies; no extra own property, subclass prototype or getter survives.
+  wrapper using the current validated `ProviderCall.provider` and `ProviderCall.operation`,
+  never the thrown failure's labels. Copy only its validated kind, evidence and fixed cause
+  category, then apply the effect/evidence normalization. Mismatched labels are deterministically
+  overwritten, not rejected. No extra own property, subclass prototype or getter survives.
   When re-creating, false evidence is omitted from constructor input rather than passed as
   `notApplied: false`; that boolean is a normalized output, not an accepted evidence assertion.
 
@@ -633,8 +646,9 @@ export function invokeProvider<T>(
   already-aborted caller signal fails before `fn` is called. An independent one-shot timeout/caller-abort gate settles the wrapper even if `fn` ignores the signal. The child abort is best-effort, both late fulfillment and rejection are observed without leaking unhandled rejections, and cleanup/logging run once. Mutation timeout/abort remains `outcome-unknown` without retry.
 - A value resolved by `fn` is returned unchanged; validating the response shape is the adapter's
   job.
-- A genuine `ProviderFailure` thrown by `fn` bypasses the classifier and is re-created from its
-  validated fields. For a mutation, preserve its kind/evidence only when `notApplied` is true;
+- A genuine `ProviderFailure` thrown by `fn` bypasses the classifier and is re-created using
+  current call labels plus its validated kind/evidence/category as described above. For a mutation,
+  preserve its kind/evidence only when `notApplied` is true;
   otherwise normalize to `outcome-unknown`/false. For a read, strip evidence, and normalize a
   branded `outcome-unknown` kind to `faulty`; preserve other kinds. Preserve its validated fixed
   cause category in both cases. Malformed-response adapters use `invalid-response`; no vendor
@@ -750,6 +764,10 @@ stripping for classifier and branded pass-through; normalized evidence in loggin
 across varying customer/payload inputs; and absence of sensitive values in failure/log outputs.
 Privacy-negative tests on the test-only adapter example must demonstrate it never derives labels
 from its inputs. They do not claim token syntax alone detects sensitive data in a valid token.
+Pass-through attribution tests must throw genuine failures with matching and mismatched provider
+and operation labels. For reads and mutations, assert the output failure message/fields and the
+single logging attempt all use the current call labels, while preserving/normalizing only the
+kind, evidence and fixed cause category as specified. No thrown label or extra field survives.
 Report new tests separately from existing counts. A test-only port-substitution example proves
 two implementations satisfy one Fixora port and callers import no SDK; no production business
 port/provider selection is needed.
