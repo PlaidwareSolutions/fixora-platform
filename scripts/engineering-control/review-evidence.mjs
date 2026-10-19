@@ -21,6 +21,15 @@ const gitBytes = (directory, ...args) =>
 const commitSha = (directory, ref) => git(directory, 'rev-parse', '--verify', ref + '^{commit}');
 const readAt = (directory, ref, file) => gitBytes(directory, 'show', ref + ':' + file);
 
+function providerPolicy(text) {
+  const start = text.search(/^1\. /m);
+  const end = text.indexOf('\n## ', start);
+  if (start < 0 || end < 0) return null;
+  const policy = text.slice(start, end);
+  const numbers = [...policy.matchAll(/^(\d)\. /gm)].map((match) => match[1]).join('');
+  return numbers === '123456' ? policy.replace(/\s+/g, ' ').trim() : null;
+}
+
 function pinnedDocument(root, sha, path, limit) {
   const entry = git(root, 'ls-tree', sha, '--', path);
   if (!entry) return null;
@@ -91,6 +100,9 @@ function governanceEvidence(root, main, requirementId, reviewedSha, planPath, pl
       record.plan.sha256 === planHash,
     adr_document: { ...adr, status: 'Accepted' },
     original_approved_adr: original,
+    normative_provider_policy_unchanged:
+      providerPolicy(original.content) !== null &&
+      providerPolicy(original.content) === providerPolicy(adr.content),
     phase2_authorized: false,
     claude_worker_activation_authorized: false,
   };
@@ -158,6 +170,24 @@ export function collectEvidence({
 
   const base = git(source, 'merge-base', trustedMainSha, reviewedSha);
   const parents = git(source, 'rev-list', '--parents', '-n', '1', reviewedSha).split(' ').slice(1);
+  const mainChanges = gitBytes(
+    trusted,
+    'diff',
+    '--name-only',
+    '-z',
+    '--no-renames',
+    base,
+    trustedMainSha,
+  )
+    .toString('utf8')
+    .split('\0')
+    .filter(Boolean);
+  const runtimeOrArchitectureChanges = mainChanges.filter(
+    (path) =>
+      /^(apps|domains|platform|packages|contracts|tests)\//.test(path) ||
+      /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|turbo\.json)$/.test(path) ||
+      /^docs\/(00-governance|02-architecture|04-domains|05-platform|06-build)\//.test(path),
+  );
   const files = gitBytes(source, 'diff', '--name-only', '-z', '--no-renames', base, reviewedSha)
     .toString('utf8')
     .split('\0')
@@ -210,6 +240,8 @@ export function collectEvidence({
     reviewed_parent_shas: parents,
     merge_base_sha: base,
     reviewed_main_is_ancestor: base === trustedMainSha,
+    trusted_main_changed_paths_since_merge_base: mainChanges,
+    runtime_or_architecture_source_changes_on_trusted_main: runtimeOrArchitectureChanges,
     changed_paths_from_merge_base: files,
     only_plan_changed: files.length > 0 && files.every((file) => file === planPath),
     plan: {

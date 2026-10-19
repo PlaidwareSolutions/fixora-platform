@@ -31,13 +31,6 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check out pinned plan evidence
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.reviewed_sha }}
-          path: plan-source
-          fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24.21.0'
@@ -47,6 +40,13 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Collect existing baseline checks on trusted main
         run: node scripts/engineering-control/phase1-baseline.mjs "${{ github.sha }}"
+      - name: Check out pinned plan evidence
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.reviewed_sha }}
+          path: plan-source
+          fetch-depth: 0
+          persist-credentials: false
       - name: Validate commit and run independent review
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
