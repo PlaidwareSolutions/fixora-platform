@@ -1170,5 +1170,36 @@ fresh evidence and review at the new SHA.
 
 ## 12. Phase 2 implementation record
 
-Not started. No implementation, new-rule fixture, rollout, migration or completion authorization
-is created by this Phase 1 work.
+Phase 2 was explicitly authorized by the human in this chat on 2026-10-18: implement the approved
+PR #47 plan, test everything, and merge the implementation if the results support it. The Claude
+worker must remain inactive. This supersedes the historical Phase 1 "not authorized" statements
+above for implementation only; it does not rewrite the original acceptance record or authorize
+worker activation, deployments, new vendors or another requirement.
+
+Implementation starts from main `590aed5960854b3aa0b35560b98c8cc12ccfc8c8` on
+`req/FIX-PLAT-008-implementation`. The accepted PR #47 head remains
+`0661ba72afc35beb85cef29c8352a490ccb4403e`. The architecture gate is unchanged: this is a
+vendor-neutral mechanism plus the approved scanner rules, with no authoritative business state,
+API, event, job, migration, policy, new service, credential or deployed resource.
+
+Reviewed minimum supporting-file adjustments, recorded before editing those files:
+
+- Add `tests/architecture/src/lib/test-support/provider-fixture.ts` to share deterministic
+  temporary provider fixtures across the new negative-rule tests. It grants no production permission.
+- Add `.github/workflows/provider-boundary-checks.yml` to run the applicable root checks under
+  pinned Node/pnpm on Linux with an ephemeral PostgreSQL service. This is verification, not a
+  deployment or local-worker trigger; permissions are read-only and no production secret is used.
+- The existing tooling-only `packages/eslint-config` exports `./index.js` and `./next.js` map
+  directly to those same scanned source files. These exact existing mappings are recorded rather
+  than treating arbitrary build layouts as safe. Unimported JSON exports of `packages/tsconfig`
+  are preset configuration, not runtime source entrypoints; loading JSON from a required source
+  graph still fails. Extended preset files are read and checked for aliases/cycles/symlinks.
+
+Verification and completion evidence will be recorded here after execution. No DONE claim is made
+on this implementation branch. The separate post-merge progress reconciliation remains a human
+decision under section 3 and Operating Manual §24; no worker or automatic next requirement starts.
+
+The first full lint run exposed an existing `no-useless-escape` error in
+`scripts/engineering-control/review-phase1.mjs` (the diagnostic-field allowlist). Minimum scope
+adjustment recorded before repair: remove only the unnecessary regex escape, preserving the
+allowlisted characters and all review/worker behavior. This is not a new review API or worker run.
