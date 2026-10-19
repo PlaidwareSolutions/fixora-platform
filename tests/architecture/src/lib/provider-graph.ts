@@ -329,8 +329,13 @@ export function providerGraph(
       if (pkg.manifestImports !== undefined)
         throw new Error('package imports aliases are unsupported');
       const path = join(pkg.absolute, 'tsconfig.json');
-      if (!existsSync(path)) throw new Error('missing required tsconfig');
-      readConfig(path, new Set());
+      if (existsSync(path)) readConfig(path, new Set());
+      else if (
+        SCOPED_RUNTIME_PACKAGES.includes(pkg.dir) ||
+        scan.files.some((file) => file.pkg === pkg && /\.[cm]?tsx?$/.test(file.path))
+      )
+        throw new Error('missing required tsconfig');
+      // Native JavaScript-only tooling may have no TypeScript configuration to inherit.
       if (SCOPED_RUNTIME_PACKAGES.includes(pkg.dir)) {
         const scripts: Record<string, unknown> = { ...pkg.scripts };
         if (pkg.bin !== undefined) scripts['manifest bin'] = pkg.bin;

@@ -18,6 +18,16 @@ const failures = (files: Record<string, string>): string[] =>
   providerGraph(scanWorkspace(fixture(files)), []).failures.map((failure) => failure.message);
 
 describe('strict provider graph resolution', () => {
+  test('native JavaScript-only tooling needs no invented tsconfig', () => {
+    expect(
+      failures({
+        'packages/js-only/package.json': packageJson('@fixora/js-only', {
+          exports: { '.': './src/index.js' },
+        }),
+        'packages/js-only/src/index.js': 'export const value = 1;',
+      }),
+    ).toEqual([]);
+  });
   test('nonstandard workspace names and self-imports resolve through actual manifest exports', () => {
     const graph = providerGraph(
       scanWorkspace(
