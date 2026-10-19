@@ -43,6 +43,10 @@ external human conversation. Normal human governance and code review remain nece
 
 The baseline runner uses only its fixed existing-check command list and fails on the wrong
 checkout or toolchain. Its report preserves failures and never certifies the proposed new rules.
+Baseline checks run before the reviewed checkout is created; the runner refuses a nested
+`plan-source` directory rather than weakening the workspace validator to ignore it. The later
+review evidence includes intervening trusted-main paths and an explicit runtime/architecture
+source-change subset, plus comparison of the original and current six-paragraph provider policy.
 Known progress-report or platform-specific failures are not silently repaired or waived by the
 review pipeline; applicable completion gates still require resolution or authorized disposition.
 

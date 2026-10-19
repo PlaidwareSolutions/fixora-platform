@@ -79,6 +79,8 @@ test('pins Git blob and merge base, and verifies declared prerequisites on main'
     const e = evidence(s);
     assert.equal(e.merge_base_sha, s.base);
     assert.equal(e.reviewed_main_is_ancestor, false);
+    assert.deepEqual(e.trusted_main_changed_paths_since_merge_base, ['docs/extra.md']);
+    assert.deepEqual(e.runtime_or_architecture_source_changes_on_trusted_main, []);
     assert.deepEqual(e.changed_paths_from_merge_base, [plan]);
     assert.equal(e.only_plan_changed, true);
     assert.equal(e.prerequisites_done_at_trusted_main, true);

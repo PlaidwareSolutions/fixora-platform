@@ -1,6 +1,6 @@
 // Existing checks on trusted main only. This collects results; it never authorizes implementation.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -45,6 +45,9 @@ export function validateBaseline(report, sha) {
 
 export function runBaseline(root, sha) {
   if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('Invalid trusted main SHA');
+  if (existsSync(resolve(root, 'plan-source'))) {
+    throw new Error('Baseline must run before the separate reviewed checkout exists');
+  }
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
   if (git('rev-parse', 'HEAD') !== sha) throw new Error('Baseline checkout SHA mismatch');
   git('diff', '--quiet', sha);

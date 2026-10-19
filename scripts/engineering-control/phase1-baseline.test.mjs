@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { BASELINE_COMMANDS, validateBaseline, runBaseline } from './phase1-baseline.mjs';
 
 const sha = 'a'.repeat(40);
@@ -45,4 +48,14 @@ test('rejects wrong SHA, wrong toolchain, missing commands and changed command a
 
 test('requires a full pinned SHA before executing any baseline command', () => {
   assert.throws(() => runBaseline('.', 'main'), /Invalid trusted main SHA/);
+});
+
+test('refuses a nested reviewed checkout before executing any baseline command', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fixora-baseline-isolation-'));
+  try {
+    mkdirSync(join(root, 'plan-source'));
+    assert.throws(() => runBaseline(root, sha), /before the separate reviewed checkout/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
