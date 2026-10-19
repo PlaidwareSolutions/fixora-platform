@@ -1,6 +1,6 @@
 # Safer external-service connections — Phase 1 plan (FIX-PLAT-008)
 
-**Phase:** 1, planning only; revision 6, 2026-10-18 (America/Chicago).
+**Phase:** 1, planning only; revision 7, 2026-10-18 (America/Chicago).
 **Status:** Consolidated candidate for human review. Phase 2 is NOT authorized.
 **Branch:** `req/FIX-PLAT-008`.
 **Trusted current main:** `41b27493fedb4eb18d659a824d54c86a294e9d22`.
@@ -48,6 +48,67 @@ for this revision. Its findings are addressed as follows:
 | Imprecise graph resolution                               | Section 6 specifies source identities, export conditions, cycles, type edges, unsupported forms and failures; section 8 lists future fixtures |
 | Baseline checks mistaken for new-rule proof              | Sections 8 and 10 explicitly separate existing results, failures and unimplemented acceptance tests                                           |
 
+### 1.1 Pinned architecture content and human acceptance record
+
+The approval authority is the human, not the model or Git merge presence alone.
+The referenced conversation records the human instruction **“approve merging PR #45 into
+`main` now”** (conversation `6ad555f8-1ec0-83ea-98eb-d07518410bc3`).
+The current human request independently calls this the **“approved architecture ADR merged via
+PR #45”** and explicitly requires preserving its three-backend/eight-platform scope and database
+treatment. These are existing human decisions; this plan does not ask automation to infer a new
+approval or ask the human to approve the same policy again.
+
+Pinned repository evidence:
+
+- Artifact: `41b27493fedb4eb18d659a824d54c86a294e9d22:docs/adr/ADR-PROPOSED-FIX-PLAT-008-provider-boundaries.md`.
+- Git blob: `641e9e96995898685f879f98ece6227886f7bd4b`.
+- GitHub PR metadata fetched directly: `number: 45`, `merged: true`, `state: closed`,
+  `merge_commit_sha: 41b27493fedb4eb18d659a824d54c86a294e9d22`,
+  `merged_at: 2026-10-19T01:25:06Z` (October 18 local time),
+  `head_sha: 6424ceb922d19f797e24a5bfd8c41166ca5c9269`.
+- Reproduce content: `git show 41b27493fedb4eb18d659a824d54c86a294e9d22:docs/adr/ADR-PROPOSED-FIX-PLAT-008-provider-boundaries.md`.
+  Reproduce metadata: `gh pr view 45 --repo PlaidwareSolutions/fixora-platform --json mergedAt,mergeCommit,state,headRefOid`.
+
+The exact six policy paragraphs from that pinned ADR follow. Their pre-merge status wording is
+retained verbatim as historical artifact text; acceptance is evidenced separately above:
+
+> 1. The reusable provider-failure, invocation and fake-control mechanism lives in `platform/adapters` as `@fixora/platform-adapters`. Concrete ports and SDK adapters stay with their capability owners; no vendor or new deployable is selected.
+> 2. A registry identifies exact provider SDK package names/subpaths, owning workspace package, approved **adapter source files** and explicitly listed test-helper roots. Permission is never granted to an entire capability package. Static, type-only, literal dynamic and CommonJS imports are checked; unsupported nonliteral cases fail closed within scanner coverage.
+> 3. Each **new** capability with a concrete provider adapter publishes it via a dedicated `./server` export, regardless of its Node.js preset. Root and `./testing` exports must not import, re-export, or transitively reach concrete adapters, SDKs or secret-bearing configuration. Browser-reachable code may not reach these server exports.
+> 4. Testing-only imports are denied from runtime code by resolved target identity, regardless of spelling: `./testing` package imports, same-package self-references, relative source paths or transitive re-exports.
+> 5. Unknown third-party runtime dependencies in the **three backend deployables** and **specifically enumerated platform-package runtime roots** fail closed unless classified as (a) a registered adapter-file-only provider SDK or (b) a reviewed non-provider library. The text-based baseline inventory and precise candidate roots are attached in [`FIX-PLAT-008-source-import-inventory.md`](./FIX-PLAT-008-source-import-inventory.md); reproduce and validate the results using the existing AST architecture suite before approving implementation. This ADR does not impose a blanket repository-wide dependency allowlist. It does not claim to examine transitive code inside published third-party packages.
+> 6. The requirement introducing each new non-provider library or SDK classification names its owner, reason, module/subpath matching and tests. Any **new** exceptions require documented ownership, justification, expiry or retirement condition, and human review. The narrowly approved pre-existing `platform/database` root remains governed by its existing server-only safeguards and must not expand without separate approval.
+
+The approved narrow scope intentionally does not create blanket third-party classification across
+all workspaces. That residual limitation is stated in section 4.3; existing domain rules remain
+active. The planned algorithm/registry details operationalize these six policies without expanding
+the human-approved boundary.
+
+**Review tooling limitation:** the current trusted collector supplies ADR paths but not their blobs,
+PR metadata or authenticated human approval history to the model. It also does not execute tests.
+These omissions can cause an advisory “approval unverified” finding even though the human has
+already supplied approval. This task does not alter trusted review tooling, falsify its evidence,
+or treat that finding as a reason to seek duplicate architecture approval or widen scope.
+
+### 1.2 Fresh revision-6 review and response
+
+Run [39191787950](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/39191787950)
+reviewed full SHA `4da856fa3b71f8f2f679419145554f9abf968458`. Both JSON files from artifact
+`12160511426` were read. The advisory recommendation was `blocked`. Trusted evidence confirmed
+main ancestry, merge base `41b27493fedb4eb18d659a824d54c86a294e9d22`, one changed plan path,
+matching plan blob/hash, READY requirement and DONE prerequisite. It did not authenticate the
+human approval record or execute tests.
+
+| Finding                                                | Revision-7 disposition                                                                                                                                                                                                              |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ADR approval/content absent from trusted review input  | Section 1.1 supplies pinned blob, exact policy text, fetched PR metadata and the existing direct human determinations; collector limitation remains disclosed, without inventing approval                                           |
+| Unknown SDK could bypass scoped detection              | Section 4.3 verifies the review's domain example is already rejected (5/5 existing fixtures); explicitly records the residual unselected-package gap accepted by the narrow architecture scope; no unauthorized universal allowlist |
+| File plan not fully enumerated                         | Section 3 now enumerates all 50 expected implementation paths and lifecycle permissions; only this plan is changed now                                                                                                              |
+| Local outcomes are not independently verified CI       | Section 10 preserves that distinction and baseline failures; supported-toolchain verification remains a gate before implementation completion, not a fabricated green result                                                        |
+| Logging cannot guarantee emitted line if Logger throws | Section 7 now guarantees one attempt, best-effort emission, no logging retry, and preservation of the original provider failure                                                                                                     |
+
+Revision 7 needs its own full-SHA review; the result for revision 6 does not validate it.
+
 ## 2. Required sources and dependency audit
 
 Read against current main: `CLAUDE.md`; Architecture Constitution (especially §§14, 20, 23,
@@ -75,18 +136,68 @@ becomes assumed success or an automatic retry.
 
 After separate Phase 2 approval, the minimum implementation would add:
 
-| Path/group                                                                                                                   | Planned change                                                                                                                                                |
-| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform/adapters/{package.json,tsconfig*.json,eslint.config.js,vitest.config.ts,README.md}`                                | Private `@fixora/platform-adapters`, Node preset, root and `./testing` exports; only workspace runtime dependency `@fixora/platform-observability`            |
-| `platform/adapters/src/{failure,invoke,index,testing}.ts` and tests                                                          | Vendor-free failure contract, bounded invocation, deterministic fault control; root never exports testing helpers                                             |
-| `tests/architecture/src/lib/provider-sdks.ts`                                                                                | Governed exact SDK registrations, including the narrow PostgreSQL baseline                                                                                    |
-| `tests/architecture/src/lib/scoped-external-imports.ts`                                                                      | Exact root constants and reviewed non-provider classifications; initial non-provider list is empty because inventory found only the registered PostgreSQL SDK |
-| Architecture graph/resolution utility and tests                                                                              | Implement section 6, reusing existing helpers only where they conform                                                                                         |
-| `rules/{provider-sdk-outside-adapter,provider-adapter-exposed,scoped-external-import,testing-entry-in-runtime}.ts` and tests | Four new rules described below                                                                                                                                |
-| Existing rule index, violation types, validator/suite and browser server-target classifier/tests                             | Wire rules and add registered server-entry identities without weakening existing checks                                                                       |
-| `tests/architecture/README.md`, `platform/README.md`                                                                         | Explain enforced scope, classification ownership, concrete-adapter convention and limitations                                                                 |
-| `scripts/validate-workspace.packages.test.mjs`                                                                               | Expect the new `platform/adapters` workspace package; no unrelated validator expansion                                                                        |
-| Requirement and implementation record                                                                                        | Update only through applicable approved lifecycle gates; READY and all completion boxes stay unchanged during Phase 1                                         |
+| Exact path                                                              | Action after explicit Phase 2 approval | Purpose                                                                                                                        |
+| ----------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `platform/adapters/package.json`                                        | add                                    | Private Node-preset package; root/testing exports and observability dependency                                                 |
+| `platform/adapters/tsconfig.json`                                       | add                                    | Extend existing Node preset                                                                                                    |
+| `platform/adapters/tsconfig.build.json`                                 | add                                    | Build source, exclude test files                                                                                               |
+| `platform/adapters/eslint.config.js`                                    | add                                    | Existing shared lint preset                                                                                                    |
+| `platform/adapters/vitest.config.ts`                                    | add                                    | Deterministic test configuration                                                                                               |
+| `platform/adapters/README.md`                                           | add                                    | Capability convention and exact public API                                                                                     |
+| `platform/adapters/src/index.ts`                                        | add                                    | Public failure/invocation exports, no testing export                                                                           |
+| `platform/adapters/src/failure.ts`                                      | add                                    | Branded sanitized failure contract                                                                                             |
+| `platform/adapters/src/failure.test.ts`                                 | add                                    | Failure/privacy tests                                                                                                          |
+| `platform/adapters/src/invoke.ts`                                       | add                                    | Bounded invocation and one logging attempt                                                                                     |
+| `platform/adapters/src/invoke.test.ts`                                  | add                                    | Invocation/timeout/ambiguity/logging tests                                                                                     |
+| `platform/adapters/src/testing.ts`                                      | add                                    | Deterministic fault-control helper                                                                                             |
+| `platform/adapters/src/testing.test.ts`                                 | add                                    | Control state and cleanup tests                                                                                                |
+| `tests/architecture/src/lib/provider-sdks.ts`                           | add                                    | Exact SDK and legacy-protected-identity registry                                                                               |
+| `tests/architecture/src/lib/provider-sdks.test.ts`                      | add                                    | Registry validation and no broad exemption                                                                                     |
+| `tests/architecture/src/lib/scoped-external-imports.ts`                 | add                                    | Literal scope roots and reviewed library records                                                                               |
+| `tests/architecture/src/lib/scoped-external-imports.test.ts`            | add                                    | Scope and classification records                                                                                               |
+| `tests/architecture/src/lib/provider-graph.ts`                          | add                                    | Section 6 strict source/exports/config/loader graph                                                                            |
+| `tests/architecture/src/lib/provider-graph.test.ts`                     | add                                    | All selected resolver/fail-closed cases                                                                                        |
+| `tests/architecture/src/lib/rules/provider-sdk-outside-adapter.ts`      | add                                    | Rule implementation                                                                                                            |
+| `tests/architecture/src/lib/rules/provider-sdk-outside-adapter.test.ts` | add                                    | Positive and deliberate-negative fixtures                                                                                      |
+| `tests/architecture/src/lib/rules/provider-adapter-exposed.ts`          | add                                    | Rule implementation                                                                                                            |
+| `tests/architecture/src/lib/rules/provider-adapter-exposed.test.ts`     | add                                    | Positive and deliberate-negative fixtures                                                                                      |
+| `tests/architecture/src/lib/rules/scoped-external-import.ts`            | add                                    | Rule implementation                                                                                                            |
+| `tests/architecture/src/lib/rules/scoped-external-import.test.ts`       | add                                    | Positive and deliberate-negative fixtures                                                                                      |
+| `tests/architecture/src/lib/rules/testing-entry-in-runtime.ts`          | add                                    | Rule implementation                                                                                                            |
+| `tests/architecture/src/lib/rules/testing-entry-in-runtime.test.ts`     | add                                    | Positive and deliberate-negative fixtures                                                                                      |
+| `tests/architecture/src/lib/source-files.test.ts`                       | add                                    | New explicit symlink/unreadable-source fixtures                                                                                |
+| `tests/architecture/src/lib/source-files.ts`                            | modify                                 | Report required-path symlinks/discovery failures                                                                               |
+| `tests/architecture/src/lib/workspace.ts`                               | modify                                 | Retain raw export/config metadata needed by strict graph                                                                       |
+| `tests/architecture/src/lib/workspace.test.ts`                          | modify                                 | Metadata and unsupported-shape fixtures                                                                                        |
+| `tests/architecture/src/lib/scan.ts`                                    | modify                                 | Carry graph inputs/discovery failures into rule evaluation                                                                     |
+| `tests/architecture/src/lib/scan.test.ts`                               | modify                                 | Required-source failure propagation                                                                                            |
+| `tests/architecture/src/lib/rules/index.ts`                             | modify                                 | Wire four new rules                                                                                                            |
+| `tests/architecture/src/lib/violation.ts`                               | modify                                 | Register four new diagnostic codes                                                                                             |
+| `tests/architecture/src/lib/violation.test.ts`                          | modify                                 | Format/count new diagnostic codes                                                                                              |
+| `tests/architecture/src/lib/index.ts`                                   | modify                                 | Expose graph/registry helpers to suite as needed                                                                               |
+| `tests/architecture/src/lib/server-only.ts`                             | modify                                 | Add registered server-export source identities                                                                                 |
+| `tests/architecture/src/lib/server-only.test.ts`                        | modify                                 | Registered identity classification                                                                                             |
+| `tests/architecture/src/lib/browser-graph.ts`                           | modify                                 | Propagate registered target identity through relative/self paths                                                               |
+| `tests/architecture/src/lib/browser-graph.test.ts`                      | modify                                 | Registered server-target reachability                                                                                          |
+| `tests/architecture/src/lib/rules/browser-server-import.ts`             | modify                                 | Reject reachable registered server identities                                                                                  |
+| `tests/architecture/src/lib/rules/browser-server-import.test.ts`        | modify                                 | Package/self/relative server-entry negatives                                                                                   |
+| `tests/architecture/src/suite/architecture.test.ts`                     | modify                                 | Invoke new rules against repository; separate counts                                                                           |
+| `tests/architecture/README.md`                                          | modify                                 | Coverage, governance and limitations                                                                                           |
+| `platform/README.md`                                                    | modify                                 | Shared mechanism and concrete capability convention                                                                            |
+| `scripts/validate-workspace.packages.test.mjs`                          | modify                                 | Expect exactly one additional package                                                                                          |
+| `pnpm-lock.yaml`                                                        | modify                                 | New workspace importer only; no new external version/library                                                                   |
+| `docs/implementation/FIX-PLAT-008-plan.md`                              | modify                                 | Later implementation/verification record after explicit Phase 2 authorization                                                  |
+| `docs/requirements/wave-0/FIX-PLAT-008.md`                              | modify                                 | Acceptance evidence/checklist only after verified implementation and human completion gate; no Phase 1 edits or premature DONE |
+
+This is the complete expected implementation path set, not a wildcard permission. If implementation
+needs another file, record and review the scope adjustment before editing it. Existing
+`tests/architecture/src/lib/validator.ts` and its test retain the current workspace-validator bridge;
+no validator rewrite is planned. Existing `imports.ts` and `resolve.ts` are reused; new strict
+loader/graph behavior lives in `provider-graph.ts`. The requirement stays READY throughout this
+Phase 1 task. Its later acceptance evidence needs successful verification and human completion
+review; DONE remains reserved for merged completion. `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`
+is not an implementation-branch edit: reconcile it only after implementation merges, through a
+separately authorized progress update under Operating Manual §24.
 
 There is no selected vendor, concrete business port/adapter, deployable wiring, HTTP/OpenAPI
 operation, event, job, schema, migration, storage object, queue, authorization rule or policy
@@ -184,6 +295,35 @@ matching and positive/negative fixtures before merge. Automation cannot approve 
 New exceptions also require ownership, justification and expiry or a concrete retirement condition.
 A material scope expansion needs an ADR; additions outside the literal selected roots need separate
 scope approval. Dependency manifests alone do not grant import permission.
+
+### 4.3 Coverage limits and existing unknown-SDK domain enforcement
+
+Unknown third-party modules in `domains/*/src/**` are already rejected by
+`ARCH_DOMAIN_EXTERNAL_IMPORT`, independently of SDK registration. Its current allowlist is empty.
+The actual rule checks every external import edge in domain source, not only recognized vendors.
+Pinned rule blob: `a18bd62b02a2fd2e62f318667b34444a08e49135` at
+`tests/architecture/src/lib/rules/domain-external-import.ts` on current main. Existing fixtures in
+`tests/architecture/src/lib/rules/domain-external-import.test.ts` import unregistered
+`some-vendor-sdk` and `@vendor/sdk/sub` and assert rejection. These **5/5 existing tests** were
+run successfully for this revision with
+`pnpm --filter @fixora/architecture-tests exec vitest run src/lib/rules/domain-external-import.test.ts`.
+This directly checks the domain example raised by review; it is not a new-rule test or scope expansion.
+
+The three backend controller/deployable roots are all included in the new classifier. However,
+unregistered SDK imports in unselected shared/client packages, non-`src` tools, or a future
+unselected runtime capability are not guaranteed to be detected by either the SDK registry or
+this new classifier. Existing browser/domain/secret rules apply where relevant, but must not
+be described as universal unknown-SDK detection. Direct HTTP calls and vendor behavior inside
+classified libraries also require review. The accepted ADR policy §5 expressly limits unknown
+classification to the selected roots; §6 governs new exceptions/classifications. The human's
+current request expressly preserves that limited scope. Broadening it to all runtime workspaces
+would require a separate human architecture decision, which this plan does not make.
+
+Future regression validation must retain the existing unregistered-domain-SDK negative fixture,
+add unknown-library negatives in every selected backend/platform root, and document that an
+unselected-package unknown import is outside this new rule. AC-03 is demonstrated by those
+enforced deliberate violations, not by claiming the residual gap is statically closed. If the
+human later elects universal detection, scope and fixtures must be revised before implementation.
 
 ## 5. Exact legacy database exception
 
@@ -462,13 +602,17 @@ export function invokeProvider<T>(
   a valid classification counts as `undefined` with `causeCategory: 'classifier-failed'`.
 - Read: timeout or caller abort is `unavailable`; an unclassified failure is `faulty`.
 - Mutation: the evidence rule above.
-- **Failure line**. Before rethrowing, the wrapper writes exactly one line through
+- **Failure logging attempt**. Before rethrowing an operational failure, the wrapper makes
+  exactly one logging attempt through
   `call.log`: fixed message `provider call failed`, level `warn` for `unavailable` and `rejected`
   and `error` for `outcome-unknown` and `faulty`, fields `provider`, `operation`,
   `provider_effect`, `provider_failure_kind`, `retryable`, `not_applied`, `cause_category` and
   `duration_ms`. The `Logger` adds `service_name`, `service_version`, `environment` and the
   ambient request or job context. No thrown value, vendor text or payload is passed to the logger.
-  A logger that throws is contained and never replaces the failure. Success writes nothing.
+  Emission is best-effort: a logger or sink failure can mean no line is emitted. A logger that
+  throws is contained, never replaces or duplicates the provider failure, and is not retried.
+  Success makes no logging attempt. Invalid call arguments fail before invocation and are
+  programming errors, not operational provider failures.
 - A `call` without a valid `log`, labels, effect or `timeoutMs` is a `TypeError` before `fn` runs.
 - No retry, no backoff, no metric, no global state other than the brand; the timer and the abort
   listener are always removed.
