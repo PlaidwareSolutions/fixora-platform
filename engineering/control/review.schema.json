@@ -1,6 +1,5 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Fixora Phase 1 Review",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,17 +13,19 @@
   ],
   "properties": {
     "requirement_id": {
-      "type": "string",
-      "pattern": "^FIX-[A-Z]+-[0-9]{3}$"
+      "type": "string"
     },
     "phase": {
-      "const": 1
+      "type": "integer",
+      "enum": [
+        1
+      ]
     },
     "reviewed_sha": {
-      "type": "string",
-      "pattern": "^[a-f0-9]{40}$"
+      "type": "string"
     },
     "recommendation": {
+      "type": "string",
       "enum": [
         "ready_for_human_review",
         "changes_requested",
@@ -32,8 +33,7 @@
       ]
     },
     "summary": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "findings": {
       "type": "array",
@@ -48,6 +48,7 @@
         ],
         "properties": {
           "severity": {
+            "type": "string",
             "enum": [
               "critical",
               "major",
