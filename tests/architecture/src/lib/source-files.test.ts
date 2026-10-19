@@ -16,6 +16,24 @@ afterAll(() => {
   for (const root of roots) removeFixture(root);
 });
 describe('required source discovery fails closed', () => {
+  test.skipIf(process.platform === 'win32')(
+    'an unenumerable package is reported rather than treated as having no manifest',
+    () => {
+      const root = fixture();
+      const path = join(root, 'platform/audit');
+      chmodSync(path, 0o000);
+      try {
+        expect(
+          scanWorkspace(root).failures.some(
+            (failure) =>
+              failure.path === 'platform/audit' && failure.message.includes('cannot be enumerated'),
+          ),
+        ).toBe(true);
+      } finally {
+        chmodSync(path, 0o755);
+      }
+    },
+  );
   test('a directory symlink is reported, never silently skipped or followed', () => {
     const root = fixture();
     symlinkSync(

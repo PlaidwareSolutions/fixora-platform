@@ -1222,9 +1222,23 @@ DONE requirement status. No status or count is raised to bypass the check. Regre
 planning-only, branch-only, empty/forged-merge, and genuine implementation evidence. This approval
 does not activate the worker or begin another requirement.
 
+The same repair preserves legitimate merged partial work: explicit IN_PROGRESS/BLOCKED status is
+not an evidence discrepancy and never contributes to DONE. A commit cannot force a completion
+claim before the remaining acceptance/merge gates. This allows truthful post-merge reconciliation
+without falsifying the requirement status merely to pass the evidence check.
+
 CI resource evidence: the old TypeScript-preset compiler tests exceeded their unchanged 5-second
 test budget when ten workspace tasks competed on a small hosted runner. The unit task graph now
 runs with `--concurrency=2` (same root command/tests/assertions, no skips or raised timeout), and
 integration tasks use `--concurrency=1` to respect their existing shared-database guards. Native
 JavaScript-only tooling does not require an invented tsconfig; required TypeScript source and all
 selected runtime packages still do. Unimported tooling test fixtures do not redefine runtime config.
+
+Final local mechanism verification: 147 adapter tests pass, including every classification-table
+row for Error/non-Error throws, rejected async classifiers without unhandled rejection, independent
+timeouts/abort races, privacy/logging and deterministic fake substitution. The repository suite has
+18 architecture assertions (the existing 13, four provider rules, and a rule-wiring assertion).
+Discovery now diagnoses unenumerable package directories rather than treating inaccessible
+manifests as absent; POSIX permission fixtures are explicitly Linux-only. Full Linux CI at the
+published implementation SHA remains the merge gate; Windows-only baseline CRLF/drive-path and
+symlink privilege failures are not represented as passing checks.

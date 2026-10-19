@@ -166,6 +166,13 @@ describe('provider invocation', () => {
       }[] = [
         { label: 'absent', kind: fallback, evidence: false, category },
         { label: 'declined', classify: () => undefined, kind: fallback, evidence: false, category },
+        {
+          label: 'rejected-promise',
+          classify: () => Promise.reject(new Error('secret async classifier')),
+          kind: fallback,
+          evidence: false,
+          category: 'classifier-failed',
+        },
         ...[
           null,
           'bad',

@@ -89,6 +89,16 @@ function fromThrown(call: ProviderCall, thrown: unknown): ProviderFailure {
   try {
     const classified = call.classify?.(thrown);
     if (classified === undefined) return failure(call, fallback, category);
+    if (classified instanceof Promise) {
+      // An async classifier is invalid and is never awaited. Observe native promise rejection
+      // so this programming mistake cannot create an unrelated unhandled-rejection failure.
+      void Promise.prototype.then.call(
+        classified,
+        () => undefined,
+        () => undefined,
+      );
+      throw new TypeError();
+    }
     const state = copyFailureState(classified);
     if (call.effect === 'read' && state.kind === 'outcome-unknown') throw new TypeError();
     return failure(call, state, category);

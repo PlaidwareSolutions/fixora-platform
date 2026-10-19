@@ -371,6 +371,10 @@ The progress script reads committed paths and ancestry, not the feature branch's
 or optimistic commit wording. A documentation-only requirement needs a separately reviewed evidence
 rule; do not invent a source change or DONE status to inflate the count.
 
+An implementation commit may also be partial: its presence never forces a requirement to DONE.
+An explicitly `IN_PROGRESS` or `BLOCKED` requirement may contain merged implementation while
+remaining incomplete. Both DONE gates above still apply before it enters the completed count.
+
 ## Branch rule
 
 The copy on `main` is the authoritative founder view of merged progress. A requirement branch may

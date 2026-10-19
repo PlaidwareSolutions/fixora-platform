@@ -211,7 +211,15 @@ export function discoverWorkspace(root: string): WorkspaceDiscovery {
         continue;
       }
       if (!entry.isDirectory() || IGNORED_DIRECTORIES.has(entry.name)) continue;
-      if (!existsSync(join(parent, entry.name, 'package.json'))) continue;
+      try {
+        if (!readdirSync(join(parent, entry.name)).includes('package.json')) continue;
+      } catch (error) {
+        problems.push({
+          path: `${directory}/${entry.name}`,
+          message: `workspace package cannot be enumerated: ${errorMessage(error)}`,
+        });
+        continue;
+      }
       const pkg = readPackage(root, `${directory}/${entry.name}`, kind, problems);
       if (pkg !== null) packages.push(pkg);
     }

@@ -253,7 +253,13 @@ export function compute(root, options = {}) {
         message: `status DONE on ${main.ref} but no implementation commit is reachable`,
       });
     }
-    if (mainStatus && mainStatus !== 'DONE' && mergedCommits.length > 0) {
+    // A real implementation commit may be partial. Never infer DONE from its existence alone.
+    // An explicitly in-progress/blocked requirement can truthfully contain merged implementation.
+    if (
+      mainStatus &&
+      !['DONE', 'IN_PROGRESS', 'BLOCKED'].includes(mainStatus) &&
+      mergedCommits.length > 0
+    ) {
       discrepancies.push({
         code: 'MERGED_COMMIT_WITHOUT_DONE_STATUS',
         id,

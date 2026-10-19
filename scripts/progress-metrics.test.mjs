@@ -135,6 +135,32 @@ describe('lifecycle classification', () => {
 });
 
 describe('merged-commit detection uses git ancestry', () => {
+  test('merged partial work may remain in progress without being counted DONE', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fixora-pm-partial-'));
+    try {
+      gitIn(root, 'init', '-q', '-b', 'main');
+      mkdirSync(join(root, 'docs', '06-build'), { recursive: true });
+      mkdirSync(join(root, 'docs', 'requirements', 'wave-0'), { recursive: true });
+      mkdirSync(join(root, 'src'));
+      writeFileSync(
+        join(root, 'docs', '06-build', 'master-requirements-catalog.yaml'),
+        'requirements:\n- id: FIX-X-001\n  title: Fixture\n  wave: 0\n',
+      );
+      writeFileSync(
+        join(root, 'docs', 'requirements', 'wave-0', 'FIX-X-001.md'),
+        '**Status:** IN_PROGRESS\n',
+      );
+      writeFileSync(join(root, 'src', 'value.ts'), 'export const value = 1;');
+      gitIn(root, 'add', '.');
+      gitIn(root, 'commit', '-q', '-m', 'FIX-X-001 partial implementation');
+      const metrics = compute(root, { main: 'main' });
+      assert.deepEqual(metrics.discrepancies, []);
+      assert.deepEqual(metrics.done, []);
+      assert.deepEqual(metrics.inProgress, ['FIX-X-001']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
   test('plan-only and empty commits do not masquerade as implementation; genuine source changes do', () => {
     const root = mkdtempSync(join(tmpdir(), 'fixora-pm-evidence-'));
     try {

@@ -1,6 +1,7 @@
 # FIX-PLAT-008 - Provider adapter conventions
 
-**Status:** IN_PROGRESS  
+**Status:** IN_PROGRESS
+
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 18 of 41  
 **Priority:** P0  
