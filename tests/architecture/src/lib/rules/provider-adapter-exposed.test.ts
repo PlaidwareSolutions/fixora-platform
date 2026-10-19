@@ -147,7 +147,7 @@ describe('the legacy database exemption is an exact tuple, not a broad SDK/root 
   test('unchanged public signature and seven-edge protected graph pass; comments/bodies may change', () => {
     const result = scan({
       ...legacyFiles(),
-      'platform/database/src/index.ts': `// harmless comment\n${legacyRoot}`,
+      'platform/database/src/index.ts': `// harmless comment\nconst harmless = 1; void harmless;\n${legacyRoot}`,
       'platform/database/src/schemas.ts': 'export const differentBody = 2;',
     });
     expect(providerSdkOutsideAdapterRule(result)).toEqual([]);

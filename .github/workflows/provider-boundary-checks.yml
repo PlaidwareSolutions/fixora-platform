@@ -58,7 +58,10 @@ jobs:
         run: pnpm test
       - name: Integration tests against disposable database
         if: always()
-        run: pnpm test:integration
+        run: pnpm test:integration --concurrency=1
+      - name: Workspace unit tests independently of repository prechecks
+        if: always()
+        run: pnpm exec turbo run test
       - name: Contract tests
         if: always()
         run: pnpm test:contract

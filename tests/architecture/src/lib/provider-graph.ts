@@ -474,8 +474,16 @@ export function describeProviderTrail(
 export function exportSignature(source: ts.SourceFile): readonly string[] {
   return source.statements
     .flatMap((statement) => {
+      if (!ts.isExportDeclaration(statement)) {
+        const exported =
+          ts.isExportAssignment(statement) ||
+          (ts.canHaveModifiers(statement) &&
+            ts
+              .getModifiers(statement)
+              ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true);
+        return exported ? [`unsupported:${statement.getText(source)}`] : [];
+      }
       if (
-        !ts.isExportDeclaration(statement) ||
         statement.moduleSpecifier === undefined ||
         !ts.isStringLiteral(statement.moduleSpecifier) ||
         statement.exportClause === undefined ||

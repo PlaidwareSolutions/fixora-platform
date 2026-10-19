@@ -1203,3 +1203,12 @@ The first full lint run exposed an existing `no-useless-escape` error in
 `scripts/engineering-control/review-phase1.mjs` (the diagnostic-field allowlist). Minimum scope
 adjustment recorded before repair: remove only the unnecessary regex escape, preserving the
 allowlisted characters and all review/worker behavior. This is not a new review API or worker run.
+
+Full Linux CI exposed three additional pre-existing formatting failures. Minimum mechanical scope
+adjustment, recorded before repair: format `engineering/control/review.schema.json`,
+`scripts/engineering-control/review-validation.mjs`, and its `.test.mjs`. No validation/schema
+semantics or approval powers change. The verification workflow also serializes integration tasks
+because the existing audit/database suites share the dedicated guarded test database; their guards
+must not be disabled. A separate always-run workspace unit-test step ensures a failing repository
+precheck does not prevent the remaining package tests from actually running. Failed root checks
+remain failures. Progress-evidence repair is awaiting separate human direction.
