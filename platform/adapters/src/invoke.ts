@@ -1,4 +1,4 @@
-import type { Logger } from '@fixora/platform-observability';
+import { isLogLevel, type Logger } from '@fixora/platform-observability';
 
 import {
   assertProviderLabel,
@@ -35,6 +35,7 @@ function validate(call: unknown, fn: unknown): ProviderCall {
       (snapshot.signal !== undefined && !(snapshot.signal instanceof AbortSignal)) ||
       typeof snapshot.log !== 'object' ||
       snapshot.log === null ||
+      !isLogLevel((snapshot.log as Record<string, unknown>).level) ||
       !['debug', 'info', 'warn', 'error', 'child', 'isEnabled'].every(
         (key) => typeof (snapshot.log as Record<string, unknown>)[key] === 'function',
       )
@@ -116,7 +117,13 @@ export async function invokeProvider<T>(
       settled = true;
       cleanup();
       // Win the gate before notifying cooperative providers, whose rejection may be synchronous.
-      if (abortChild) child.abort();
+      if (abortChild) {
+        try {
+          child.abort();
+        } catch {
+          /* Cancellation is best-effort; the settlement gate already won. */
+        }
+      }
       try {
         call.log[error.kind === 'unavailable' || error.kind === 'rejected' ? 'warn' : 'error'](
           'provider call failed',

@@ -38,6 +38,14 @@ export function assertProviderLabel(value: unknown): asserts value is string {
 
 /** Copies only the two allowed fields. Safe access/thenable failures are programming errors. */
 export function copyFailureState(value: unknown): ProviderFailureState {
+  try {
+    return readFailureState(value);
+  } catch {
+    throw new TypeError('invalid provider failure state');
+  }
+}
+
+function readFailureState(value: unknown): ProviderFailureState {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new TypeError('invalid provider failure state');
   }

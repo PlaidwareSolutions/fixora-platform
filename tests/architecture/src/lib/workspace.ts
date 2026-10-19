@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -186,6 +186,10 @@ export function discoverWorkspace(root: string): WorkspaceDiscovery {
   for (const [directory, kind] of Object.entries(WORKSPACE_DIRECTORIES)) {
     const parent = join(root, directory);
     if (!existsSync(parent)) continue;
+    if (lstatSync(parent).isSymbolicLink()) {
+      problems.push({ path: directory, message: 'workspace root symlink is unsupported' });
+      continue;
+    }
     let entries;
     try {
       entries = readdirSync(parent, { withFileTypes: true }).sort((left, right) =>

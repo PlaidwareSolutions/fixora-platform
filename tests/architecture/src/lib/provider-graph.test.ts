@@ -18,6 +18,26 @@ const failures = (files: Record<string, string>): string[] =>
   providerGraph(scanWorkspace(fixture(files)), []).failures.map((failure) => failure.message);
 
 describe('strict provider graph resolution', () => {
+  test('nonstandard workspace names and self-imports resolve through actual manifest exports', () => {
+    const graph = providerGraph(
+      scanWorkspace(
+        fixture({
+          'packages/other/package.json': packageJson('local-package', {
+            exports: { '.': './dist/index.js', './testing': './dist/testing.js' },
+          }),
+          'packages/other/tsconfig.json': '{}',
+          'packages/other/src/index.ts': "export * from 'local-package/testing';",
+          'packages/other/src/testing.ts': 'export const fake = 1;',
+          'apps/api/src/local.ts': "import 'local-package';",
+        }),
+      ),
+      [],
+    );
+    expect(graph.failures).toEqual([]);
+    expect(graph.outgoing.get('packages/other/src/index.ts')?.[0]?.targets[0]?.path).toBe(
+      'packages/other/src/testing.ts',
+    );
+  });
   test('clean graph, type branches and cycles terminate', () => {
     const graph = providerGraph(
       scanWorkspace(
@@ -159,6 +179,8 @@ describe('strict provider graph resolution', () => {
     "const load = require; load('pg');",
     "const { require: load } = module; load('pg');",
     "require['resolve']('pg');",
+    "globalThis['require']('pg');",
+    "loader['createRequire']('pg');",
     "import { createRequire as load } from 'node:module';",
     'const load = createRequire(import.meta.url);',
     "eval('anything');",

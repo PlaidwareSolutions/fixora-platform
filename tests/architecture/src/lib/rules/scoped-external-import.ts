@@ -20,6 +20,12 @@ export function scopedExternalImportRule(
       graph.testingOnly.has(edge.file.path)
     )
       return [];
+    if (
+      (graph.outgoing.get(edge.file.path) ?? []).some(
+        (resolved) => resolved.edge === edge && resolved.targets.length > 0,
+      )
+    )
+      return [];
     const sdk = sdkFor(edge.ref.specifier);
     if (sdk !== undefined && permittedSdkImport(sdk, edge.file.path, edge.ref.specifier)) return [];
     if (

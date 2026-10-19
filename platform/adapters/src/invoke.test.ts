@@ -40,6 +40,66 @@ afterEach(() => {
 });
 
 describe('provider invocation', () => {
+  test('a missing or invalid Logger level fails before invoking', async () => {
+    const { call } = setup();
+    const fn = vi.fn(() => Promise.resolve(1));
+    await expect(
+      invokeProvider(
+        { ...call, log: { ...call.log, level: 'invalid' } } as unknown as ProviderCall,
+        fn,
+      ),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(fn).not.toHaveBeenCalled();
+  });
+  test('a revoked proxy thrown by a provider remains an ordinary sanitized failure', async () => {
+    const proxy = Proxy.revocable({}, {});
+    proxy.revoke();
+    await expect(
+      invokeProvider(setup().call, () => Promise.reject(proxy.proxy)),
+    ).rejects.toMatchObject({ kind: 'faulty', causeCategory: 'thrown-non-error' });
+  });
+  test('settlement wins before cooperative abort rejection, with one logging attempt', async () => {
+    vi.useFakeTimers();
+    const { call, warn, error } = setup('mutation');
+    const classify = vi.fn();
+    const caught = invokeProvider(
+      { ...call, classify },
+      (signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              reject(new Error('private abort reaction'));
+            },
+            { once: true },
+          );
+        }),
+    ).catch((value: unknown) => value);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await caught).toMatchObject({ kind: 'outcome-unknown', causeCategory: 'timeout' });
+    expect(classify).not.toHaveBeenCalled();
+    expect(warn.mock.calls.length + error.mock.calls.length).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  test('provider success at the deadline and later abort cannot settle twice', async () => {
+    vi.useFakeTimers();
+    const { call, warn, error } = setup();
+    const caller = new AbortController();
+    const caught = invokeProvider(
+      { ...call, signal: caller.signal },
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve('late');
+          }, 100);
+        }),
+    ).catch((value: unknown) => value);
+    await vi.advanceTimersByTimeAsync(100);
+    caller.abort();
+    expect(await caught).toMatchObject({ causeCategory: 'timeout' });
+    expect(warn.mock.calls.length + error.mock.calls.length).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
   test('success is unchanged and silent; no outstanding timer/listener', async () => {
     vi.useFakeTimers();
     const { call, warn, error } = setup();

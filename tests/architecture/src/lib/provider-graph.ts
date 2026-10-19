@@ -3,6 +3,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node
 import ts from 'typescript';
 
 import { SOURCE_EXTENSIONS } from './constants.js';
+import { packageNameOf } from './resolve.js';
 import { createParseProgram } from './imports.js';
 import { PROVIDER_SDKS } from './provider-sdks.js';
 import type { ProviderSdkRegistration } from './provider-sdks.js';
@@ -124,6 +125,12 @@ export function unsupportedLoaders(
     )
       add(node);
     if (
+      ts.isElementAccessExpression(node) &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      ['require', 'createRequire'].includes(node.argumentExpression.text)
+    )
+      add(node);
+    if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
       ['eval', 'Function'].includes(node.expression.text)
@@ -170,6 +177,12 @@ export function providerGraph(
     failures.push(violation('ARCH_SCAN_FAILED', `provider graph: ${message}`, location));
   };
   const files = new Map(scan.files.map((file) => [file.absolute, file]));
+  const packageNames = new Set<string>();
+  for (const pkg of scan.packages) {
+    if (packageNames.has(pkg.name))
+      fail('ambiguous duplicate workspace manifest name', { path: `${pkg.dir}/package.json` });
+    packageNames.add(pkg.name);
+  }
   const byPath = new Map(scan.files.map((file) => [file.path, file]));
   const casePaths = new Map<string, string>();
   for (const file of scan.files) {
@@ -316,7 +329,8 @@ export function providerGraph(
       if (pkg.manifestImports !== undefined)
         throw new Error('package imports aliases are unsupported');
       const path = join(pkg.absolute, 'tsconfig.json');
-      if (existsSync(path)) readConfig(path, new Set());
+      if (!existsSync(path)) throw new Error('missing required tsconfig');
+      readConfig(path, new Set());
       if (SCOPED_RUNTIME_PACKAGES.includes(pkg.dir)) {
         const scripts: Record<string, unknown> = { ...pkg.scripts };
         if (pkg.bin !== undefined) scripts['manifest bin'] = pkg.bin;
@@ -383,7 +397,12 @@ export function providerGraph(
             throw new Error('module path escapes repository');
           targets = [strictSource(target.absolute, files)];
         } else if (target.kind === 'workspace') targets = entry(target.pkg, target.subpath);
-        else if (target.kind === 'unknown-workspace') throw new Error('unknown workspace package');
+        else if (target.kind === 'external') {
+          const owner = scan.packages.find((pkg) => pkg.name === packageNameOf(ref.specifier));
+          if (owner !== undefined)
+            targets = entry(owner, ref.specifier.slice(owner.name.length).replace(/^\//, ''));
+        } else if (target.kind === 'unknown-workspace')
+          throw new Error('unknown workspace package');
       } catch (error) {
         fail(error instanceof Error ? error.message : 'required edge cannot be followed', {
           path: file.path,

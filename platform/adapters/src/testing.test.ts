@@ -9,6 +9,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('deterministic fake control', () => {
+  test('a hostile fault getter throws a fixed TypeError without changing mode', async () => {
+    const control = createFakeProviderControl({ provider: 'example' });
+    const fault = {
+      get kind() {
+        throw new Error('private payload');
+      },
+    } as unknown as FakeFault;
+    expect(() => {
+      control.failAlways(fault);
+    }).toThrow('invalid provider failure state');
+    expect(() => {
+      control.failNext(fault);
+    }).toThrow(TypeError);
+    await expect(control.run('read', signal(), () => 1)).resolves.toBe(1);
+  });
   test('FIFO overrides mode; succeed retains queue; reset clears queue/mode/history', async () => {
     const control = createFakeProviderControl({ provider: 'example' });
     control.failAlways({ kind: 'faulty' });
