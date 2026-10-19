@@ -410,6 +410,16 @@ begins**, on a branch created from the updated `main`:
 
 This is an explicit governance step, not automation; no CI or bot performs it.
 
+The header and claims block pin the full 40-character main snapshot used for reconciliation,
+not the future report merge's own SHA. The checker accepts that snapshot at current main or as
+an ancestor only when every intervening commit changes exclusively
+`docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` (empty commits are harmless). Any other changed
+path, including a change later reverted, requires a fresh reconciliation. Unknown or non-ancestor
+SHAs fail closed. Counts, lifecycle and reachable implementation evidence are still checked
+against current main, and the visible header must cite the snapshot. This narrow report-only
+exception avoids an endless self-merge freshness loop; it grants no implementation or worker
+authority and does not treat arbitrary documentation changes as harmless.
+
 ## Change log discipline
 
 The change log records meaningful milestones (merges, roadmap changes, blockers, founder decisions,
