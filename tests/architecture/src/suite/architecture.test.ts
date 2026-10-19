@@ -17,6 +17,23 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 
 describe('FIX-REPO-005 architecture dependency tests', () => {
   const scan = scanWorkspace(repoRoot);
+  test('four provider rules are registered separately from the existing architecture checks', () => {
+    expect(
+      RULES.filter((rule) =>
+        [
+          'ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER',
+          'ARCH_SCOPED_EXTERNAL_IMPORT',
+          'ARCH_PROVIDER_ADAPTER_EXPOSED',
+          'ARCH_TESTING_ENTRY_IN_RUNTIME',
+        ].includes(rule.code),
+      ).map((rule) => rule.code),
+    ).toEqual([
+      'ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER',
+      'ARCH_SCOPED_EXTERNAL_IMPORT',
+      'ARCH_PROVIDER_ADAPTER_EXPOSED',
+      'ARCH_TESTING_ENTRY_IN_RUNTIME',
+    ]);
+  });
 
   test('ARCH_SCAN_FAILED: every workspace source file is parsed and every import is analysable', () => {
     expect(scan.failures.map(formatViolation)).toEqual([]);

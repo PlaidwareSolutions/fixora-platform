@@ -1170,5 +1170,132 @@ fresh evidence and review at the new SHA.
 
 ## 12. Phase 2 implementation record
 
-Not started. No implementation, new-rule fixture, rollout, migration or completion authorization
-is created by this Phase 1 work.
+Phase 2 was explicitly authorized by the human in this chat on 2026-10-18: implement the approved
+PR #47 plan, test everything, and merge the implementation if the results support it. The Claude
+worker must remain inactive. This supersedes the historical Phase 1 "not authorized" statements
+above for implementation only; it does not rewrite the original acceptance record or authorize
+worker activation, deployments, new vendors or another requirement.
+
+Implementation starts from main `590aed5960854b3aa0b35560b98c8cc12ccfc8c8` on
+`req/FIX-PLAT-008-implementation`. The accepted PR #47 head remains
+`0661ba72afc35beb85cef29c8352a490ccb4403e`. The architecture gate is unchanged: this is a
+vendor-neutral mechanism plus the approved scanner rules, with no authoritative business state,
+API, event, job, migration, policy, new service, credential or deployed resource.
+
+Reviewed minimum supporting-file adjustments, recorded before editing those files:
+
+- Add `tests/architecture/src/lib/test-support/provider-fixture.ts` to share deterministic
+  temporary provider fixtures across the new negative-rule tests. It grants no production permission.
+- Add `.github/workflows/provider-boundary-checks.yml` to run the applicable root checks under
+  pinned Node/pnpm on Linux with an ephemeral PostgreSQL service. This is verification, not a
+  deployment or local-worker trigger; permissions are read-only and no production secret is used.
+- The existing tooling-only `packages/eslint-config` exports `./index.js` and `./next.js` map
+  directly to those same scanned source files. These exact existing mappings are recorded rather
+  than treating arbitrary build layouts as safe. Unimported JSON exports of `packages/tsconfig`
+  are preset configuration, not runtime source entrypoints; loading JSON from a required source
+  graph still fails. Extended preset files are read and checked for aliases/cycles/symlinks.
+
+Verification and completion evidence will be recorded here after execution. No DONE claim is made
+on this implementation branch. The separate post-merge progress reconciliation remains a human
+decision under section 3 and Operating Manual §24; no worker or automatic next requirement starts.
+
+The first full lint run exposed an existing `no-useless-escape` error in
+`scripts/engineering-control/review-phase1.mjs` (the diagnostic-field allowlist). Minimum scope
+adjustment recorded before repair: remove only the unnecessary regex escape, preserving the
+allowlisted characters and all review/worker behavior. This is not a new review API or worker run.
+
+Full Linux CI exposed three additional pre-existing formatting failures. Minimum mechanical scope
+adjustment, recorded before repair: format `engineering/control/review.schema.json`,
+`scripts/engineering-control/review-validation.mjs`, and its `.test.mjs`. No validation/schema
+semantics or approval powers change. The verification workflow also serializes integration tasks
+because the existing audit/database suites share the dedicated guarded test database; their guards
+must not be disabled. A separate always-run workspace unit-test step ensures a failing repository
+precheck does not prevent the remaining package tests from actually running. Failed root checks
+remain failures. Progress-evidence repair is awaiting separate human direction.
+
+The human separately approved fixing the evidence check in this chat. Before editing, the repair
+scope is `scripts/progress-metrics.mjs`, `scripts/progress-metrics.test.mjs`, and Operating Manual
+§24's explanation of implementation evidence. A requirement-prefixed, non-merge commit must change
+something beyond documentation to count as implementation; a plan-only commit or an empty/merge
+commit is not completion evidence. Actual implementation still needs reachability from main AND a
+DONE requirement status. No status or count is raised to bypass the check. Regression tests cover
+planning-only, branch-only, empty/forged-merge, and genuine implementation evidence. This approval
+does not activate the worker or begin another requirement.
+
+The same repair preserves legitimate merged partial work: explicit IN_PROGRESS/BLOCKED status is
+not an evidence discrepancy and never contributes to DONE. A commit cannot force a completion
+claim before the remaining acceptance/merge gates. This allows truthful post-merge reconciliation
+without falsifying the requirement status merely to pass the evidence check.
+
+CI resource evidence: the old TypeScript-preset compiler tests exceeded their unchanged 5-second
+test budget when ten workspace tasks competed on a small hosted runner. The unit task graph now
+runs with `--concurrency=2` (same root command/tests/assertions, no skips or raised timeout), and
+integration tasks use `--concurrency=1` to respect their existing shared-database guards. Native
+JavaScript-only tooling does not require an invented tsconfig; required TypeScript source and all
+selected runtime packages still do. Unimported tooling test fixtures do not redefine runtime config.
+
+Final local mechanism verification: 147 adapter tests pass, including every classification-table
+row for Error/non-Error throws, rejected async classifiers without unhandled rejection, independent
+timeouts/abort races, privacy/logging and deterministic fake substitution. The repository suite has
+18 architecture assertions (the existing 13, four provider rules, and a rule-wiring assertion).
+Discovery now diagnoses unenumerable package directories rather than treating inaccessible
+manifests as absent; POSIX permission fixtures are explicitly Linux-only. Full Linux CI at the
+published implementation SHA remains the merge gate; Windows-only baseline CRLF/drive-path and
+symlink privilege failures are not represented as passing checks.
+
+### Phase 2 verification and completion report (2026-10-19)
+
+Implementation is in [PR #50](https://github.com/PlaidwareSolutions/fixora-platform/pull/50).
+The complete Linux run for source head `ee690a288890aa753a1b626e8ec4056ef4d83189` is
+[run 39198294997](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/39198294997),
+with Node 24.21.0 and pinned pnpm 12.6.0. All job steps succeeded. The subsequent final-review
+change makes the legacy SDK permission tuple independent of the editable registry; its focused
+registry/repository assertions and lint passed, and the final published PR head must pass the
+same full workflow before merge. This record does not substitute an older green SHA for head checks.
+
+| Applicable verification | Result at the full source run |
+| --- | --- |
+| `pnpm lint` | PASS; workspace/security/root/package checks, 42 workspaces, 34 structural rules |
+| `pnpm format:check` | PASS on Linux; no broad formatter rewrite of governed docs |
+| `pnpm typecheck` | PASS across the workspace |
+| `pnpm test:architecture` | PASS, 18 repository assertions; existing and new-rule tests remain distinct |
+| `pnpm test --concurrency=2` | PASS; repository scripts 284 passed / 1 optional pre-build smoke skipped; workspace suites 1,116 passed, including adapters 147 and scanner 270 |
+| `pnpm test:integration --concurrency=1` | PASS, database 41 and audit 7, against disposable runner-local PostgreSQL; guards unchanged |
+| independent workspace test task graph, concurrency 2 | PASS; same suites, cache replay not counted as extra unique coverage |
+| `pnpm test:contract` | Exit 0, but no contract test tasks currently exist; not claimed as new contract coverage |
+| `pnpm db:validate` | PASS; existing migration files/ledger contract unchanged |
+| `pnpm build` | PASS, all eight deployables and applicable workspace packages |
+| `pnpm bundles:check` | PASS, actual built output of all five clients, 45 files; covers the earlier optional pre-build smoke skip |
+| engineering-control checks | PASS; syntax/schema/deterministic review tests only, never worker activation |
+
+Root `contracts:validate` and `events:validate` scripts do not exist. They are not fabricated as
+passing checks. No HTTP/event/schema change or new UI/cross-process deployment makes additional
+contract/E2E work applicable here. The new helper is proven by deterministic unit/failure tests;
+the existing infrastructure suites were run as regression coverage, not misrepresented as tests
+of a newly selected external provider.
+
+Acceptance mapping: AC-01 is the capability-owned test-port substitution example; AC-02 is the
+repository suite with unchanged domain/browser rules; AC-03 is the new positive/negative fixture
+matrix, including exact SDK permissions, every selected classifier root, exports/aliases/loaders,
+testing closures, protected legacy edges and permission/discovery failures. AC-04 is the complete
+CI table plus final-head checks. AC-05 is the private package/exports, only a new lockfile importer,
+README/convention updates and staged/all-tracked secret scanning. AC-06 is this report and PR diff.
+
+Files are the planned helper/scanner/rule/test/documentation paths plus the explicitly recorded
+minimum verification/evidence adjustments. No database source/public export/driver or local
+Claude-worker file changed. No migration, API, event, job, runtime environment key, production
+resource, vendor choice or business threshold was introduced. Logs contain only normalized fixed
+fields; the existing Logger adds service/environment/version/correlation context. Timeout and
+abort never convert mutation ambiguity to success, and nothing retries automatically.
+
+No new architecture decision is hidden: the approved ADR and limited scanner coverage remain the
+authority. Unknown external libraries outside the named roots, concealed loaders/HTTP behavior,
+label provenance, concrete response validation and evidence for not-applied outcomes remain
+documented human-review responsibilities. No independent Phase 2 review is claimed; the Phase 1
+pilot is not misused to approve a multi-file implementation. The human authorized conditional merge.
+
+Lifecycle: verified implementation awaiting final-head checks and merge; no DONE claim on this
+implementation branch. Completion can be recorded from fresh main only after the implementation
+merge. The separately reserved founder-progress-report reconciliation remains a next human decision;
+its known historical staleness is not concealed or relabeled green. Do not start another requirement,
+deploy anything, or activate the Claude worker as a consequence of this implementation.

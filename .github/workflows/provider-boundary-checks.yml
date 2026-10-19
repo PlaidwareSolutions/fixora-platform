@@ -1,0 +1,76 @@
+name: Provider boundary implementation checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: fixora_test
+          POSTGRES_USER: fixora_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U fixora_test -d fixora_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_ENV: development
+      NODE_ENV: test
+      SERVICE_NAME: fixora-api
+      SERVICE_VERSION: ci-verification
+      DATABASE_URL: postgres://fixora_test@localhost:5432/fixora_test
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+      - name: Install pinned package manager
+        run: npm install --global pnpm@12.6.0
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint and security checks
+        run: pnpm lint
+      - name: Formatting
+        if: always()
+        run: pnpm format:check
+      - name: Type checking
+        if: always()
+        run: pnpm typecheck
+      - name: Architecture rules
+        if: always()
+        run: pnpm test:architecture
+      - name: All unit and repository tests
+        if: always()
+        run: pnpm test --concurrency=2
+      - name: Integration tests against disposable database
+        if: always()
+        run: pnpm test:integration --concurrency=1
+      - name: Workspace unit tests independently of repository prechecks
+        if: always()
+        run: pnpm exec turbo run test --concurrency=2
+      - name: Contract tests
+        if: always()
+        run: pnpm test:contract
+      - name: Build all packages and deployables
+        if: always()
+        run: pnpm build
+      - name: Validate migration files
+        if: always()
+        run: pnpm db:validate
+      - name: Check browser bundles
+        if: always()
+        run: pnpm bundles:check

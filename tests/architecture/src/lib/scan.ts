@@ -46,7 +46,11 @@ export function scanWorkspace(rootInput: string): ScanResult {
     fail('no domain package found under domains/; there is nothing to enforce');
   }
 
-  const files = packages.flatMap((pkg) => listSourceFiles(root, pkg));
+  const files = packages.flatMap((pkg) =>
+    listSourceFiles(root, pkg, (path, message) => {
+      fail(message, { path });
+    }),
+  );
   if (files.length === 0) {
     fail('no source file found in any workspace package; there is nothing to enforce');
   }

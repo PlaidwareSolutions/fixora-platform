@@ -106,3 +106,13 @@ rules:
   unmatched rule all resolve off with an explicit reason. No flag store, write command, client
   delivery, event, audit, cache, log or error code exists here; the store and its ownership are
   open (FIX-PLAT-007).
+
+# External-service boundaries
+
+`platform/adapters` supplies the vendor-neutral, server-only invocation/failure mechanism and
+deterministic test controls. Capability-owned ports use Fixora types; new concrete adapters and
+their secret configuration require dedicated `./server` exports, with fakes on `./testing`.
+Exact SDK file/specifier registrations and human-reviewed library classifications are enforced
+by the architecture suite. No provider, operational retry policy or new deployed service is chosen.
+The existing database root is preserved under its exact legacy record, not migrated or retrofitted.
+See `platform/adapters/README.md` and `tests/architecture/README.md` for the contracts and limitations.

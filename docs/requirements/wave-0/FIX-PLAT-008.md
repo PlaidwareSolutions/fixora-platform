@@ -1,6 +1,7 @@
 # FIX-PLAT-008 - Provider adapter conventions
 
-**Status:** READY  
+**Status:** IN_PROGRESS
+
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 18 of 41  
 **Priority:** P0  
@@ -122,12 +123,24 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [ ] AC-01: A provider can be substituted without domain/controller SDK coupling.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+- [x] AC-01: A provider can be substituted without domain/controller SDK coupling.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-04: Applicable root CI/build checks are green.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+
+### Phase 2 acceptance evidence
+
+See the implementation/verification report in `docs/implementation/FIX-PLAT-008-plan.md` §12 and
+PR #50. Full source run 39198294997 at `ee690a288890aa753a1b626e8ec4056ef4d83189` passed all
+applicable root checks on pinned Node/pnpm: 147 adapter tests, 270 scanner tests, 18 architecture
+assertions, existing workspace suites, 48 real PostgreSQL integration tests, builds and browser
+bundle checks. Final PR-head checks must also pass before merge. Contract validation scripts absent
+from this repository are disclosed, not treated as passing coverage. The existing database and
+Claude worker remain unchanged; no vendor, deployment, new business port, schema or retry policy
+is selected. Status remains IN_PROGRESS until actual implementation merge and a fresh-main
+completion record; branch verification is not merged completion.
 
 ## Test Requirements
 

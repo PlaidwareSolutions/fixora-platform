@@ -9,6 +9,10 @@ import { domainForeignSchemaReferenceRule } from './domain-foreign-schema-refere
 import { domainInternalImportRule } from './domain-internal-import.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
 import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
+import { providerSdkOutsideAdapterRule } from './provider-sdk-outside-adapter.js';
+import { providerAdapterExposedRule } from './provider-adapter-exposed.js';
+import { scopedExternalImportRule } from './scoped-external-import.js';
+import { testingEntryInRuntimeRule } from './testing-entry-in-runtime.js';
 
 export interface ArchitectureRule {
   readonly code: ArchCode;
@@ -18,6 +22,26 @@ export interface ArchitectureRule {
 
 /** The import-level rules, in reporting order. `ARCH_WORKSPACE_INVALID` runs separately (validator bridge). */
 export const RULES: readonly ArchitectureRule[] = Object.freeze([
+  {
+    code: 'ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER',
+    title: 'SDKs occur only in exact registered files',
+    run: providerSdkOutsideAdapterRule,
+  },
+  {
+    code: 'ARCH_SCOPED_EXTERNAL_IMPORT',
+    title: 'selected runtime roots classify every external import',
+    run: scopedExternalImportRule,
+  },
+  {
+    code: 'ARCH_PROVIDER_ADAPTER_EXPOSED',
+    title: 'safe exports never expose concrete adapters',
+    run: providerAdapterExposedRule,
+  },
+  {
+    code: 'ARCH_TESTING_ENTRY_IN_RUNTIME',
+    title: 'runtime code never reaches testing-only identities',
+    run: testingEntryInRuntimeRule,
+  },
   {
     code: 'ARCH_DOMAIN_INTERNAL_IMPORT',
     title: 'no domain internal is imported from outside its owner',

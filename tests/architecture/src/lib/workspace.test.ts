@@ -14,6 +14,34 @@ afterAll(() => {
 });
 
 describe('discoverWorkspace', () => {
+  test('retains the full exports conditions and runtime metadata without collapsing branches', () => {
+    const exports = {
+      '.': {
+        types: './dist/index.d.ts',
+        default: './dist/index.js',
+        node: { require: './dist/node.cjs' },
+      },
+    };
+    const imports = { '#private': './src/private.ts' };
+    const scripts = { start: 'node dist/index.js' };
+    const root = fixture({
+      'packages/shared/package.json': packageJson('@fixora/shared', {
+        exports,
+        imports,
+        scripts,
+        bin: './dist/cli.js',
+      }),
+    });
+    const pkg = discoverWorkspace(root).packages.find(
+      (candidate) => candidate.dir === 'packages/shared',
+    );
+    expect(pkg).toMatchObject({
+      rawExports: exports,
+      manifestImports: imports,
+      scripts,
+      bin: './dist/cli.js',
+    });
+  });
   test('finds every package one level below the workspace directories, in a fixed order', () => {
     const { packages, problems } = discoverWorkspace(fixture());
     expect(problems).toEqual([]);

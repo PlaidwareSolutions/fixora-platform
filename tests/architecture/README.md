@@ -112,3 +112,54 @@ A violation prints as `CODE [path:line] "specifier": message`.
 an entry only in the requirement that needs it, with a comment naming that requirement and stating
 why the module is a library and not a provider SDK. Provider SDKs are never added; they belong
 behind platform adapters (Constitution section 14).
+
+## Provider boundaries (FIX-PLAT-008)
+
+Four additional rules run beside—not instead of—the existing domain, browser, schema and workspace
+rules. `pnpm test:architecture` runs the repository suite; `pnpm --filter @fixora/architecture-tests test`
+runs scanner unit tests and deliberate-negative temporary fixtures. Existing rules' historical test
+counts do not count as new-rule verification.
+
+| Code                                | Scope                                                                                                                           |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER` | All scanned workspace source, including tests/configs/types: exact registered SDK file/literal pairs only                       |
+| `ARCH_SCOPED_EXTERNAL_IMPORT`       | Non-test runtime source in three backends, eight named platform packages and `platform/adapters`: classify each external import |
+| `ARCH_PROVIDER_ADAPTER_EXPOSED`     | Registered owner exports: concrete SDK/adapter/registered secret identities stay behind dedicated `./server`                    |
+| `ARCH_TESTING_ENTRY_IN_RUNTIME`     | Workspace runtime source/export/manifest entry graphs cannot reach test/helper/testing-entry identities                         |
+
+The selected roots are literal in `scoped-external-imports.ts`, not `platform/*`. Known SDK ownership
+is global across scanned source; unknown classification is not. The existing domain rule independently
+rejects all unclassified external domain imports. Unknown SDKs in unselected shared/client/future
+packages or non-src tools are an accepted coverage gap. HTTP calls and vendor behavior hidden inside
+libraries require review; external library internals are not scanned.
+
+The initial SDK registry is only `pg`, only literal `pg`, owned by the existing database adapter:
+`platform/database/src/pg-driver.ts`, its exact `.test.ts`, and `src/test-support/pg-test-admin.ts`.
+Subpaths, sibling tests and another runtime file are forbidden. The database remains Node-only with
+its original root exports, public names/type/value/source signature and seven protected SDK/config
+edges pinned to the approved baseline. This sole tagged exception affects only the new exposure rule;
+it exempts no browser/client/testing/ownership check, and cannot authorize another root or vendor.
+
+New registrations require introducing requirement, accountable owner, reason, exact specifiers/files,
+server export and secret-config identities; no glob or directory grant. Library classifications start
+empty. Duplicate/overlapping/malformed records fail with `ARCH_SCAN_FAILED`. A human architecture
+reviewer—not automation—must approve new classifications/exceptions, with retirement condition for
+exceptions. This implementation chooses no new provider/library.
+
+The strict graph preserves source line, literal and import form, follows type edges, literal dynamic
+imports/requires, self/cross-workspace exports and cycles. All supported export conditions are unioned,
+not first-match. Explicit TS targets, emitted JS-to-source and bare/index mappings require exactly one
+source. Wildcards, custom conditions, arrays, escapes, missing/ambiguous targets, aliases (including
+inherited tsconfig paths/baseUrl), package imports, visible unsupported loaders/dynamic execution,
+assets/JSON/URLs/query/hash targets and symlink/unreadable required paths fail closed. Error witnesses
+name the root and intermediate edges. Non-src runtime exports/scripts of selected packages require
+review. Existing tool scripts and the exact existing ESLint direct-source exports are documented in
+the implementation record. JSON preset exports are configuration, but cannot be imported by a required
+source graph. Visible-loader inspection is syntax-based, not whole-program dataflow.
+
+Testing-only status uses the testing export closure C and runtime closure R: explicit tests/helpers
+and testing entries are always test-only; C minus R inherits that status; C intersection R remains
+runtime and keeps classification. Entering an explicit test identity is a violation, never a way to
+remove a path from R. Browser roots and browser type erasure are unchanged; registered server export,
+adapter and secret-config identities are additional browser-forbidden targets, including relative
+paths. No generated output, dependencies or deployment/worker process is executed by the scanner.

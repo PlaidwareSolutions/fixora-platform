@@ -8,6 +8,8 @@ import { serverOnlyReason } from './server-only.js';
 import type { SourceFile } from './source-files.js';
 import { type Violation, violation } from './violation.js';
 import type { WorkspacePackage } from './workspace.js';
+import { PROVIDER_SDKS } from './provider-sdks.js';
+import type { ProviderSdkRegistration } from './provider-sdks.js';
 
 /**
  * The browser-bound modules of a web client (FIX-SEC-001): a static, conservative model of what
@@ -162,7 +164,11 @@ export function resolveWorkspaceEntry(
 }
 
 /** The browser-bound modules of one web client, with the edges that leave them. */
-export function browserGraph(scan: ScanResult, pkg: WorkspacePackage): BrowserGraph {
+export function browserGraph(
+  scan: ScanResult,
+  pkg: WorkspacePackage,
+  registry: readonly ProviderSdkRegistration[] = PROVIDER_SDKS,
+): BrowserGraph {
   const failures: Violation[] = [];
   const files = new Map(scan.files.map((file) => [file.absolute, file] as const));
   const edgesByPath = new Map<string, ImportEdge[]>();
@@ -225,7 +231,7 @@ export function browserGraph(scan: ScanResult, pkg: WorkspacePackage): BrowserGr
         if (resolved.kind === 'module') enqueue(module, resolved.file);
         else if (resolved.kind === 'unresolved') failed(edge, resolved.reason);
       } else if (target.kind === 'workspace') {
-        if (serverOnlyReason(edge) !== null) continue; // reported by the rule, never walked
+        if (serverOnlyReason(edge, registry) !== null) continue; // reported by the rule, never walked
         const resolved = resolveWorkspaceEntry(target.pkg, target.subpath, files);
         if (resolved.kind === 'module') enqueue(module, resolved.file);
         else if (resolved.kind === 'unresolved') failed(edge, resolved.reason);

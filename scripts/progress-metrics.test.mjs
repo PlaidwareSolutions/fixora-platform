@@ -135,6 +135,61 @@ describe('lifecycle classification', () => {
 });
 
 describe('merged-commit detection uses git ancestry', () => {
+  test('merged partial work may remain in progress without being counted DONE', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fixora-pm-partial-'));
+    try {
+      gitIn(root, 'init', '-q', '-b', 'main');
+      mkdirSync(join(root, 'docs', '06-build'), { recursive: true });
+      mkdirSync(join(root, 'docs', 'requirements', 'wave-0'), { recursive: true });
+      mkdirSync(join(root, 'src'));
+      writeFileSync(
+        join(root, 'docs', '06-build', 'master-requirements-catalog.yaml'),
+        'requirements:\n- id: FIX-X-001\n  title: Fixture\n  wave: 0\n',
+      );
+      writeFileSync(
+        join(root, 'docs', 'requirements', 'wave-0', 'FIX-X-001.md'),
+        '**Status:** IN_PROGRESS\n',
+      );
+      writeFileSync(join(root, 'src', 'value.ts'), 'export const value = 1;');
+      gitIn(root, 'add', '.');
+      gitIn(root, 'commit', '-q', '-m', 'FIX-X-001 partial implementation');
+      const metrics = compute(root, { main: 'main' });
+      assert.deepEqual(metrics.discrepancies, []);
+      assert.deepEqual(metrics.done, []);
+      assert.deepEqual(metrics.inProgress, ['FIX-X-001']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test('plan-only and empty commits do not masquerade as implementation; genuine source changes do', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fixora-pm-evidence-'));
+    try {
+      gitIn(root, 'init', '-q', '-b', 'main');
+      mkdirSync(join(root, 'docs', 'implementation'), { recursive: true });
+      writeFileSync(join(root, 'docs', 'implementation', 'FIX-X-001-plan.md'), 'approved plan');
+      gitIn(root, 'add', '.');
+      gitIn(root, 'commit', '-q', '-m', 'FIX-X-001 phase 1 plan');
+      gitIn(root, 'commit', '-q', '--allow-empty', '-m', 'FIX-X-001 empty claimed implementation');
+      assert.deepEqual(implementationCommits(root, 'main', 'FIX-X-001'), []);
+      mkdirSync(join(root, 'src'));
+      writeFileSync(join(root, 'src', 'index.ts'), 'export const value = 1;');
+      gitIn(root, 'add', '.');
+      gitIn(root, 'commit', '-q', '-m', 'FIX-X-001 actual implementation');
+      assert.equal(implementationCommits(root, 'main', 'FIX-X-001').length, 1);
+      gitIn(root, 'checkout', '-q', '-b', 'other');
+      writeFileSync(join(root, 'src', 'other.ts'), 'export const other = 2;');
+      gitIn(root, 'add', '.');
+      gitIn(root, 'commit', '-q', '-m', 'unrelated source');
+      gitIn(root, 'checkout', '-q', 'main');
+      gitIn(root, 'merge', '-q', '--no-ff', '-m', 'FIX-X-001 forged merge subject', 'other');
+      assert.deepEqual(
+        implementationCommits(root, 'main', 'FIX-X-001').map((commit) => commit.subject),
+        ['FIX-X-001 actual implementation'],
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
   const tmp = mkdtempSync(join(tmpdir(), 'fixora-pm-'));
   after(() => rmSync(tmp, { recursive: true, force: true }));
 
