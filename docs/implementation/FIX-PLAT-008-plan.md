@@ -1,280 +1,349 @@
-# FIX-PLAT-008 - Implementation Record
+# Safer external-service connections — Phase 1 plan (FIX-PLAT-008)
 
-**Requirement:** FIX-PLAT-008 - Provider adapter conventions
-**Wave / Sequence:** 0 - Platform Foundation / 18 of 41
-**Branch:** `req/FIX-PLAT-008` (created from `main` commit `7f1b45a9d9d51118ee16c0fcf6f1c3cc95064426`, equal to `origin/main`)
-**Phase:** 1 (plan before code)
-**Status:** PHASE 1 PLAN REVISED (revision 2), awaiting human review. The requirement record stays
-READY; nothing is implemented, no test is added or changed, and the co-founder progress report is
-untouched.
+**Phase:** 1, planning only; revision 6, 2026-10-18 (America/Chicago).
+**Status:** Consolidated candidate for human review. Phase 2 is NOT authorized.
+**Branch:** `req/FIX-PLAT-008`.
+**Trusted current main:** `41b27493fedb4eb18d659a824d54c86a294e9d22`.
+**Requirement:** `docs/requirements/wave-0/FIX-PLAT-008.md`, READY, Wave 0 item 18/41.
+**Deliverable in this PR:** this plan and its embedded evidence only. No enforcement code,
+new-rule fixtures, runtime package, database migration, worker activation or requirement completion.
 
-This record exists because the Repository & Workspace Specification section 11 places
-implementation plans at `docs/implementation/<requirement-id>-plan.md`. It does not override
-architecture authority. The Master Requirements Catalog is not modified. Section 1 is the Phase 1
-plan; section 2 will hold the Phase 2 implementation record after approval. Unlike earlier
-requirements, this Phase 1 plan is committed and pushed on its own so that it can be reviewed at a
-pinned commit by the engineering control pilot (`engineering/control/README.md`); that review is
-advisory and human approval remains the only gate to Phase 2.
+## 1. Authority, history and review disposition
 
-**Revision history**
+The architecture decision in [PR #45](https://github.com/PlaidwareSolutions/fixora-platform/pull/45)
+was explicitly approved for merge by the human and merged at
+`41b27493fedb4eb18d659a824d54c86a294e9d22`. Its repository artifact is
+`docs/adr/ADR-PROPOSED-FIX-PLAT-008-provider-boundaries.md`.
+GitHub metadata independently confirms `merged: true` and that merge SHA.
+The historical filename and its pre-merge “Proposed/unmerged” wording remain in the merged
+snapshot; they describe the earlier review state. The human merge decision establishes acceptance
+of its recorded architecture policy, not permission to implement it. This plan does not edit that
+approved snapshot or reinterpret approval as Phase 2 authorization.
 
-| Revision | Date       | Commit                                                         | Change                                                                                                                                                                                                                                                                                       |
-| -------- | ---------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1        | 2026-10-09 | `dbc0581c6aec1fe7a088aa7af2047d079ce946e8` (parent `7f1b45a`) | first Phase 1 plan; independently reviewed at this commit: `changes_requested`                                                                                                                                                                                                               |
-| 2        | 2026-10-10 | not yet committed                                              | answers the nine review findings (section 1.23): file-level adapter registration, mutation evidence rule, no timeout ceiling, failure logging with service identity, server-only adapter entries and browser enforcement, external-import rule narrowed to backend deployables, exact fake contract, fixed cause category and branded pass-through; reviewer decisions added as D-16 to D-19 |
+The selected policy is one shared `platform/adapters` mechanism, capability-owned concrete
+adapters, exact file-scoped SDK permissions, narrow unknown-library classification in three
+backend deployables and eight named platform packages, dedicated `./server` exports for every
+new concrete-adapter capability, and preservation of the existing server-only database root.
 
-The review is untrusted, advisory feedback: each finding was checked against the authoritative
-sources before it changed the plan, and no governance, approval gate or unresolved human decision
-is changed by this revision.
+This revision replaces all competing instructions in revisions 1–5, rather than appending another
+override. Historical plans remain available in Git. Relevant records:
 
-## 1. Proposed Plan (Phase 1; consolidated revision 5, 2026-10-12 — human approval pending)
+| Record                             | Pinned identity                                                                                                           | Meaning                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Initial branch baseline            | `7f1b45a9d9d51118ee16c0fcf6f1c3cc95064426`                                                                                | Original divergence from main                                                              |
+| First plan                         | `dbc0581c6aec1fe7a088aa7af2047d079ce946e8`                                                                                | Initial independent review requested changes                                               |
+| Previous reviewed plan             | `8fbdf5677c4f4e91edc77b0e1c4444f13f9d0e14`; parent `6d2eadb5aacda0b84f093cb23623f5f0d812652f`                             | Revision 5; plan-only changes                                                              |
+| Latest previous independent review | [run 39184434579](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/39184434579), artifact `12157288425` | JSON recommendation `blocked`; trusted main was `822857e0751dff49b96f1ec2852a7fe8f3966f21` |
+| Approved architecture              | PR #45 merge above                                                                                                        | Resolves the missing-authoritative-ADR blocker                                             |
+| Main incorporated into plan branch | merge commit `e31378449dc6bc1658868f933881b135930c1575`                                                                   | Preserves old plan history, incorporates current main without rewriting remote history     |
 
-### 1.1 Understanding
+The previous review's `phase1-review.json` and `phase1-evidence.json` were downloaded and read
+for this revision. Its findings are addressed as follows:
 
-Give Fixora one convention for putting every external provider (identity, storage, payments, AI,
-messaging, maps, partners) behind a Fixora-owned port, so that business code never depends on a
-vendor SDK, a provider can be replaced or faked without rewriting callers, and a provider failure
-is never mistaken for success. The sources agree on the principles and leave the mechanics open:
+| Finding                                                  | Resolution/evidence in this plan                                                                                                              |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| No approved ADR on trusted main                          | PR #45 is merged; authority and stale snapshot wording distinguished above                                                                    |
+| Conflicting scope, allowlist and PostgreSQL descriptions | Sections 4–7 specify one policy; no empty unconditional runtime allowlist, whole-package permission or pending database placeholder           |
+| Stale inventory and divergent branch                     | Current-main AST inventory and base comparisons in section 10; main merged into branch                                                        |
+| Imprecise graph resolution                               | Section 6 specifies source identities, export conditions, cycles, type edges, unsupported forms and failures; section 8 lists future fixtures |
+| Baseline checks mistaken for new-rule proof              | Sections 8 and 10 explicitly separate existing results, failures and unimplemented acceptance tests                                           |
 
-- **Vendor SDKs only in adapters.** "Provider SDKs MUST NOT be imported into domain entities,
-  aggregates, or domain policy"; "Provider calls SHOULD be made through adapters/ports"; "Provider
-  replacement SHOULD NOT require rewriting core domain logic" (Architecture Constitution section
-  14); "Provider-specific integrations MUST be behind adapters"; "Fixora business logic MUST depend
-  on Fixora interfaces, not vendor SDKs" (Day-4 Target Architecture section 3.9); allowed
-  `platform adapter -> vendor SDK`, forbidden `controller -> provider SDK` (Repository & Workspace
-  Specification section 6); "Claude must not put provider SDK calls directly inside controller or
-  domain classes" (Initial Deployment Specification section 42).
-- **It must be enforced automatically.** CI must reject "Vendor SDK imports outside adapters"
-  (Workspace Specification section 14); "No direct provider SDK use outside adapter packages"
-  (Initial Deployment Specification section 35); "no provider SDKs in domain/application layers
-  where prohibited" (Constitution section 30). Today only domains are covered
-  (`ARCH_DOMAIN_EXTERNAL_IMPORT`); `tests/architecture/README.md` lists "provider SDKs in
-  applications and controllers" as not covered, with FIX-PLAT-008 named.
-- **Secrets and server code stay out of the browser.** "Secrets never enter source control/browser
-  bundles" (requirement invariant); `client -> secret` forbidden (Workspace Specification section
-  6); the browser import gate of FIX-SEC-001 (`ARCH_BROWSER_SERVER_IMPORT`).
-- **Deterministic fakes are required.** "External providers should have sandbox/fake adapters. The
-  system should support deterministic fake providers for: AI, payments, messaging, maps/routing,
-  identity events" (Initial Deployment Specification section 33); "Provider adapters have
-  deterministic test implementations" and "No production business feature depends on direct vendor
-  SDK code" (section 73, items 18 and 19).
-- **Failure is never success.** "Ambiguous external outcomes MUST remain ambiguous until
-  reconciled" (Constitution section 23); "Fixora MUST NOT silently convert provider timeout or
-  malformed output into a valid AI result" (section 11.9); "Retries should be explicit", with
-  retryable examples "Temporary provider timeout / Rate limit / Network failure" and non-retryable
-  "Invalid payload ... Permanent provider rejection" (Initial Deployment Specification section 51);
-  "Provider/network ambiguity never becomes assumed success" (Ecosystem Domain Specification
-  section 17).
-- **Failures must be diagnosable.** "Include structured failure information and
-  service/environment/version context" and "Unrecoverable foundation failures must be
-  observable/diagnosable" (requirement, Observability and Ops Fallback); "A capability logs through
-  a `Logger` it is given" (`platform/README.md`, FIX-PLAT-002).
-- **Values are not given.** No source defines a timeout, retry count, backoff or circuit-breaker
-  value, minimum or maximum; "Default timeout" and "Provider endpoint" are configuration (Day-4
-  section 37.1), and the provider vendors themselves are unresolved (Constitution section 33; Day-4
-  section 69: "These MUST remain configurable and adapter-driven until approved").
+## 2. Required sources and dependency audit
 
-FIX-PLAT-008 therefore delivers conventions plus the minimum mechanism that makes them checkable:
-(1) a small, vendor-free, server-only package `@fixora/platform-adapters` with a provider failure
-classification, a branded `ProviderFailure` error, a bounded `invokeProvider` call wrapper that has
-no default timeout, never retries, never narrows an ambiguous mutation without evidence and writes
-one sanitised failure line through the caller's `Logger`, and a deterministic fault-control helper
-for fakes on a test-only entry; (2) architecture rules that confine each provider SDK to the
-registered adapter files of one package, keep those files reachable only through a server-only
-entry, reject any unallowlisted third-party module in the runtime source of the three backend
-deployables (the "controller" boundary), and reject a test-only entry imported by runtime code; and
-(3) the written convention. No vendor is selected, no concrete adapter or port for a business
-capability is created, and nothing is configured or deployed.
+Read against current main: `CLAUDE.md`; Architecture Constitution (especially §§14, 20, 23,
+29–32); `docs/04-domains/13-ecosystem.md`; the requirement and
+`docs/prompts/wave-0/FIX-PLAT-008.md`; the merged ADR and its historical inventory;
+Repository & Workspace Specification; Engineering Operating Manual; relevant provider-isolation,
+configuration, failure and fake-provider sections of the Day-4 and Initial Deployment specifications.
+Implementation details were checked against the actual package manifests and exports, database
+root/driver/test helpers, observability Logger, architecture `imports.ts`, `resolve.ts`,
+`browser-graph.ts`, `workspace.ts`, `source-files.ts`, `server-only.ts`, rule wiring, scanner tests,
+workspace validator and review-evidence collector.
 
-### 1.2 Sources read
+The declared prerequisite is `FIX-REPO-003`. Both its requirement record on current main and
+the prior trusted evidence mark it DONE. Requirement and execution sequence agree on that dependency.
+The existing architecture suite and browser/secret rules, and the observability Logger, are
+existing foundations reused by the candidate. No dependency status or catalog row is changed.
+Downstream HTTP, storage, identity, AI, payment, messaging and other capability requirements own
+their concrete adapters, business ports, approved providers, timeouts and rollout choices.
 
-`CLAUDE.md`; Architecture Constitution (sections 3, 9 to 11, 14, 15, 20, 22, 23, 29, 30, 33);
-Claude Build System Reference (sections 6, 12 to 14, 17, 18); Claude Engineering Operating Manual
-(sections 3, 4, 6, 7, 10, 12, 16, 18, 19, 24); Repository & Workspace Specification (sections 2 to
-6, 8, 11, 14, 15); Initial Deployment Specification (sections 4, 6, 10, 11, 15, 16, 18, 25 to 27,
-29 to 33, 35, 40 to 46, 50, 51, 57, 58, 64 to 67, 69, 72, 73); Day-4 Target Architecture (sections
-3.9, 3.10, 5, 7.12, 15.3, 18, 24, 28, 29, 33, 34, 37, 38, 40, 43, 44, 47, 55, 69, 71) and its
-source of truth; Ecosystem Domain Specification (all sections; required reading); API & Contract
-Specification (sections 6 to 8, 12, 18, 22, 23, 28, 30, 32); Data Architecture (sections 3, 5, 8,
-9, 21, 28, 29, 31); Canonical Event Catalog (sections 8, 10, 11, 18, 20, 23, 27); Railway +
-Cloudflare Deployment Manifest (sections 1, 3, 7 to 11, 17); Client & Experience Standard
-(sections 5, 8, 19, 30); `docs/adr/README.md` (no ADR exists); the requirement, its prompt, the
-execution sequence and manifest, the catalog rows for FIX-PLAT-008, FIX-API-005 and FIX-DATA-004;
-the FIX-REPO-005, FIX-PLAT-004 and FIX-PLAT-007 implementation records; the progress report and its
-Appendix C; `platform/README.md`; the sources and READMEs of `@fixora/platform-auth`,
-`@fixora/platform-database` (`package.json`, `pg-driver.ts`, `driver.ts`), `@fixora/platform-errors`,
-`@fixora/platform-observability`, `@fixora/platform-policy`, `@fixora/platform-feature-flags`;
-`tests/architecture` (rules, `allowlist.ts`, `resolve.ts`, README, the FIX-SEC-001 browser walk);
-`scripts/validate-workspace.mjs` and its package-list test; `engineering/control/*`. Revision 2
-re-read the requirement, `platform/README.md`, `platform/observability/README.md`,
-`tests/architecture/README.md`, `platform/database/package.json` and the header of
-`platform/database/src/pg-driver.ts`.
+## 3. Objective, scope and planned files
 
-### 1.3 Baseline verification (2026-10-09, revision 1)
+A capability's business callers use a Fixora-owned port and deterministic fake. Only its registered
+adapter files depend on a vendor SDK. Provider failure is explicit; a timeout of a mutation never
+becomes assumed success or an automatic retry.
 
-| Check                                       | Result                                                                                                                                                                       |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `git checkout main && git pull --ff-only`   | fast-forwarded 19 commits (pull request #37, engineering control pilot tooling; no requirement change)                                                                       |
-| `git rev-parse HEAD` / `origin/main`        | both `7f1b45a9d9d51118ee16c0fcf6f1c3cc95064426` (merge of pull request #37)                                                                                                  |
-| working tree                                | clean; branch `req/FIX-PLAT-008` created                                                                                                                                     |
-| `node scripts/progress-metrics.mjs`         | catalog 208; DONE 17, IN PROGRESS 0, NOT STARTED 191, BLOCKED 0; last completed FIX-PLAT-007; next FIX-PLAT-008                                                              |
-| `node scripts/progress-metrics.mjs --check` | exit 1 with exactly the two inherited `PROGRESS_REPORT_STALE` findings (report cites `d64e9c1`, `main` is `7f1b45a`); the known reconciliation loop, not repaired on a branch |
+After separate Phase 2 approval, the minimum implementation would add:
 
-These results were observed by the author of revision 1. Revision 2 was prepared without running
-any command, so none of them is re-verified here and the reviewer could not verify them from the
-supplied evidence; section 1.22 lists the verification a human performs before approval.
+| Path/group                                                                                                                   | Planned change                                                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform/adapters/{package.json,tsconfig*.json,eslint.config.js,vitest.config.ts,README.md}`                                | Private `@fixora/platform-adapters`, Node preset, root and `./testing` exports; only workspace runtime dependency `@fixora/platform-observability`            |
+| `platform/adapters/src/{failure,invoke,index,testing}.ts` and tests                                                          | Vendor-free failure contract, bounded invocation, deterministic fault control; root never exports testing helpers                                             |
+| `tests/architecture/src/lib/provider-sdks.ts`                                                                                | Governed exact SDK registrations, including the narrow PostgreSQL baseline                                                                                    |
+| `tests/architecture/src/lib/scoped-external-imports.ts`                                                                      | Exact root constants and reviewed non-provider classifications; initial non-provider list is empty because inventory found only the registered PostgreSQL SDK |
+| Architecture graph/resolution utility and tests                                                                              | Implement section 6, reusing existing helpers only where they conform                                                                                         |
+| `rules/{provider-sdk-outside-adapter,provider-adapter-exposed,scoped-external-import,testing-entry-in-runtime}.ts` and tests | Four new rules described below                                                                                                                                |
+| Existing rule index, violation types, validator/suite and browser server-target classifier/tests                             | Wire rules and add registered server-entry identities without weakening existing checks                                                                       |
+| `tests/architecture/README.md`, `platform/README.md`                                                                         | Explain enforced scope, classification ownership, concrete-adapter convention and limitations                                                                 |
+| `scripts/validate-workspace.packages.test.mjs`                                                                               | Expect the new `platform/adapters` workspace package; no unrelated validator expansion                                                                        |
+| Requirement and implementation record                                                                                        | Update only through applicable approved lifecycle gates; READY and all completion boxes stay unchanged during Phase 1                                         |
 
-### 1.4 The authoritative requirement (`docs/requirements/wave-0/FIX-PLAT-008.md`)
+There is no selected vendor, concrete business port/adapter, deployable wiring, HTTP/OpenAPI
+operation, event, job, schema, migration, storage object, queue, authorization rule or policy
+threshold. No environment variable, Railway/Cloudflare resource or deployment changes.
+The database API and package exports remain unchanged. Existing auth/observability fakes and
+unrelated findings are not retrofitted. Progress reporting continues to mean merged completion;
+this branch does not mark the requirement DONE.
 
-| Field              | Value                                                                                                                                                                                                                                                                                    |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status             | READY                                                                                                                                                                                                                                                                                    |
-| Wave / sequence    | 0; 18 of 41; P0                                                                                                                                                                                                                                                                          |
-| Owner              | `platform/adapters`                                                                                                                                                                                                                                                                      |
-| Dependencies       | FIX-REPO-003 (requirement, sequence and manifest agree; DONE per the progress report, to be re-verified per section 1.22)                                                                                                                                                                |
-| Required reading   | Architecture Constitution, Ecosystem Domain Specification                                                                                                                                                                                                                                |
-| Business objective | "Define provider adapter conventions and test fakes."                                                                                                                                                                                                                                    |
-| Rules              | "If a library/vendor is not fixed, prefer an interface and test fake"; "External dependency unavailable: surface explicit failure; never convert ambiguity to success"; "Infrastructure lifecycle states must be explicit when retry/failure exists"; "Vendor SDKs stay behind adapters" |
-| Observability      | "Include structured failure information and service/environment/version context. Async work exposes backlog/retry/failure visibility."                                                                                                                                                 |
-| Acceptance         | AC-01 a provider can be substituted without domain/controller SDK coupling; AC-02 Constitution satisfied; AC-03 a deliberate violation/failure is caught by automated validation/test; AC-04 applicable root checks green; AC-05 config/contracts/manifests/docs updated, no committed secret; AC-06 completion report |
-| Definition of Done | acceptance criteria pass; applicable checks pass; contracts/manifests/environment examples current; security, observability and failure behaviour explicit; no hidden decision                                                                                                         |
-| Out of scope       | Wave 1+ journeys; production Railway; thirteen microservices; unapproved infrastructure; final commercial/risk thresholds                                                                                                                                                                |
+## 4. Exact scanner boundaries and governed registrations (future implementation)
 
-### 1.5 Discrepancy table
+### 4.1 Distinct checks, without a repository-wide unknown-library allowlist
 
-| #   | Topic                       | Source A                                                                                                                    | Source B                                                                                                                                                                                                  | Proposed interpretation                                                                                                                                                                                                                                                                     | Human approval          |
-| --- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| 1   | Package location            | Requirement owner `platform/adapters`                                                                                       | Workspace Specification 2 and Initial Deployment Specification 4 list no `adapters/` directory; capabilities live in `platform/ai`, `payments`, `notifications`, ...                                      | a small shared package at `platform/adapters` for the cross-provider mechanism; every concrete port and adapter stays in its capability's package (AD-2)                                                                                                                                   | **yes (D-1, D-15)**     |
-| 2   | Scope of the SDK ban        | Constitution 14.1: domain entities, aggregates, policy; 14.2 "SHOULD"                                                       | Day-4 3.9 "MUST be behind adapters"; Workspace 6 forbids `controller -> provider SDK`; Workspace 14 and Initial Deployment 35: "outside adapter(s)"                                                         | a provider SDK is imported only by the registered adapter files of one package; no other file of any package, including the rest of that package, imports it (AD-3)                                                                                                                       | **yes (D-10)**          |
-| 3   | "Adapter package" undefined | Initial Deployment 35 "adapter packages"; Workspace 14 "adapters"                                                           | No source defines which packages or files are adapters                                                                                                                                                    | a governed registry maps each provider SDK to explicit adapter files in one package and to that package's server-only entries; `pg` -> `platform/database/src/pg-driver.ts` is the only entry today (AD-3)                                                                               | **yes (D-10, D-18)**    |
-| 4   | Timeouts and retries        | Ecosystem 16, Initial Deployment 18: jobs define timeout, backoff, maximum attempts; Day-4 33.1 retry/circuit breaker SHOULD | No numeric value anywhere; Day-4 37.1: "Default timeout" is configuration; Initial Deployment 51 "Retries should be explicit"                                                                              | the wrapper takes a required timeout with no default and no policy maximum; it never retries; retry and backoff belong to the caller or job contract (FIX-DATA-005); no circuit breaker (AD-4, AD-5)                                                                                       | **yes (D-5, D-6)**      |
-| 5   | Provider error codes        | API & Contract 6 and Initial Deployment 50: `PROVIDER_*` and `INTEGRATION_*` categories                                     | No source says which applies when; `platform/errors` README: provider codes are defined by "the requirements that own those behaviours"; a test fixture names `PROVIDER_TIMEOUT` owned by FIX-PLAT-008 | no `AppError` code; each capability translates a `ProviderFailure` into its own codes, as `AUTH_PROVIDER_UNAVAILABLE` already does (AD-6)                                                                                                                                                 | **yes (D-7)**           |
-| 6   | Where fakes live            | Initial Deployment 33 and 73 require deterministic fakes                                                                    | No location or naming convention; `@fixora/test-utils` exists; precedent: `./testing` entry of the package that owns the port (auth, policy, flags); observability exports its memory sink from the root | fakes live on the `./testing` entry of the port's package, and runtime code may not import a `./testing` entry (AD-7)                                                                                                                                                                     | **yes (D-9, D-11)**     |
-| 7   | Catalog metadata            | Catalog: owner `platform`, deps `-`                                                                                         | Requirement: `platform/adapters`, FIX-REPO-003                                                                                                                                                            | follow the requirement; the catalog rows are extended (AD-1)                                                                                                                                                                                                                              | no (precedent)          |
-| 8   | Who records a failure       | Requirement Observability: structured failure information with service/environment/version context                         | Initial Deployment 45 provider latency and error metrics (FIX-OBS-002); `platform/README.md`: a capability logs through a `Logger` it is given                                                           | `invokeProvider` requires the caller's `Logger` and writes one sanitised line per failure; the logger supplies service, environment and version; metrics stay with FIX-OBS-002 (AD-11)                                                                                                    | **yes (D-16)**          |
-| 9   | Reach of external-import governance | Workspace 6 forbids exactly `controller -> provider SDK`                                                            | Revision 1 proposed governing every third-party runtime import of all applications and platform packages                                                                                                 | govern third-party imports only in the runtime source of the three backend deployables, the controller boundary; web clients and platform packages are covered by the SDK registry and the browser rules, not by an allowlist (AD-12)                                                     | **yes (D-17)**          |
+1. **Known SDK ownership:** inspect all supported source files discovered in every workspace
+   package, including tests and tool configuration, for imports of a registered SDK. Generated
+   output/dependency trees remain excluded as in the existing scanner. Type-only imports count.
+   This detects a known SDK outside its permitted files anywhere in the scanned workspace.
+2. **Unknown external classification:** inspect non-test runtime source under exactly
+   `apps/api/src/**`, `apps/worker/src/**`, `apps/ai-worker/src/**` and
+   `platform/{audit,auth,config,database,errors,feature-flags,observability,policy}/src/**`.
+   Add `platform/adapters/src/**` when that approved package is created.
+   This list is literal, not `platform/*`. No other future package silently joins.
+3. **Adapter exposure:** for every registered SDK owner, inspect all its nonserver export
+   entry graphs, through other workspace packages as well as local files.
+4. **Testing isolation:** inspect runtime source/export/entry graphs throughout the existing
+   scanned workspace for reachability of testing-only identities. Conventional test contexts
+   are exempt as importers, never a way to exempt runtime reachability.
+5. **Browser/server:** retain existing browser roots, type-erasure policy and server targets;
+   add every new registered `./server` identity. The adapters mechanism is itself server-only
+   by Node preset; it has no concrete SDK and does not need an invented `./server` entry.
 
-### 1.6 Current-state inventory
+Supported source extensions are `.ts .tsx .mts .cts .js .jsx .mjs .cjs`. Existing ignored
+directories are `node_modules .git .turbo dist build coverage .next`.
+A symlink in a covered source/export path, unreadable file or unenumerable required directory
+must report `ARCH_SCAN_FAILED`, not silently disappear.
 
-| Area                                    | State                                                                                                                                                                                                                                                                         |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform/adapters/`                    | does not exist; `platform/README.md` has no `adapters/` row; its `ai/`, `payments/`, `notifications/`, `realtime/`, `geospatial/` row reads "FIX-PLAT-008 conventions, then the owning requirements"                                                                        |
-| Runtime third-party dependencies        | `next`, `react`, `react-dom` in the five web clients; `pg` in `platform/database`; tooling only in `packages/eslint-config` and `packages/test-utils`; `apps/api`, `apps/worker`, `apps/ai-worker`, domains and all other packages have none                               |
-| Existing adapter                        | `platform/database/src/pg-driver.ts`, the only vendor adapter: behind the internal `Driver` seam, translates every vendor error into `DriverQueryError` with fixed text and the original on `cause`; its header states "Nothing else in the package imports `pg` (the test-only administration under `test-support/` excepted)"; the package extends the Node.js preset and exports only `.` |
-| Existing ports                          | `AuthenticationProvider` (`verify` throws on operational failure; "owns its own expiry check, timeout and retry policy (adapter conventions: FIX-PLAT-008)"), `Authorizer`, `PolicySource`, `FlagSource`, `LogSink`                                                          |
-| Existing fakes                          | `./testing` entries of auth, policy and feature-flags (deterministic, frozen, `setUnavailable`, call counts); observability `createMemorySink` on the root entry                                                                                                              |
-| Logging                                 | `@fixora/platform-observability` (server-only, Node.js preset): every line carries `service_name`, `service_version`, `environment` from the process identity plus the ambient unit-of-work context; a log call never throws; it emits no metric                            |
-| Architecture suite                      | 12 `ARCH_*` codes; only `ARCH_DOMAIN_EXTERNAL_IMPORT` inspects third-party imports, and only under `domains/*/src`; `ARCH_BROWSER_SERVER_IMPORT` walks the static graph from browser roots into workspace packages and judges server-only targets by evidence; the scan covers every source file including tests and tool configuration |
-| Errors                                  | categories include `PROVIDER` and `INTEGRATION`; the only provider code is `AUTH_PROVIDER_UNAVAILABLE` (503, retryable)                                                                                                                                                      |
-| Configuration and environment templates | no provider section or variable; Deployment Manifest 7 names `AUTH_PROVIDER_*`, `R2_*`, `PAYMENT_PROVIDER_*`, `AI_PROVIDER_*`, `EMAIL_PROVIDER_*`, `SMS_PROVIDER_*`, `MAPS_PROVIDER_*` and says "Exact variable names are defined in typed config during Wave 0"            |
+Exclude `*.test.*`, `*.spec.*`, `src/test-support/**`, and testing-only targets from the new
+runtime-library classifier. Dedicated `tests/**` workspaces and test-runner configuration are
+test/tool contexts. Other configurations outside `src` are outside that classifier but remain in
+known-SDK scanning and existing checks. Non-`src` runtime exports or executable manifest scripts
+of a selected package must be reported for owner review (`ARCH_SCAN_FAILED` until separately
+approved), never silently omitted. Existing scripts resolving to `src` via `dist` are covered,
+including database `src/cli.ts`. Shell/tool commands such as `tsc`, `vitest`, `eslint` are not
+application entrypoints; an unrecognised executable entry is a review failure, not guessed safe.
 
-### 1.7 Requirement dependency audit
+Exclusion is based on resolved identity. A runtime import of a test/helper is always a violation,
+even when its filename or `./testing` subpath is hidden by re-exports. Compute the closure of
+testing export targets; only modules used exclusively by testing may inherit testing-only status.
+Shared port/type/validation modules used by runtime remain runtime and retain classification checks.
+The entry file behind `./testing` is always testing-only.
 
-| Kind             | Value                                                                                                                                                                                                                         | Status                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Declared         | FIX-REPO-003 (workspace package contract, presets, test utilities)                                                                                                                                                            | DONE per the progress report; re-verified per section 1.22 |
-| Implied, tooling | FIX-REPO-005 architecture suite (extended here), FIX-SEC-001 browser rules (server-only target set extended, D-18)                                                                                                            | DONE per the progress report                               |
-| Implied, runtime | FIX-PLAT-002 `@fixora/platform-observability`, for the `Logger` type the wrapper writes through (D-16); no other workspace package                                                                                            | DONE per the progress report                               |
-| Downstream       | FIX-API-005 (inbound webhook framework) and FIX-DATA-004 (R2) declare FIX-PLAT-008; the AI, payment, notification and geospatial capabilities, FIX-OBS-002 (provider metrics) and the Ecosystem domain follow the convention; FIX-API-001 adds its HTTP framework to the backend allowlist (D-17) | not started                                                |
+To make this deterministic: let C be the workspace-source closure of `./testing` targets.
+Runtime seeds are non-test `src` files outside C, all non-testing public export targets,
+registered runtime adapters/config files and runtime manifest/backend entries. Walk their closure R.
+Testing-only identities are explicit test files/helpers, the testing entry targets, and files in
+C minus R. Shared files in C intersection R are runtime. A runtime path entering an explicit
+testing entry/helper/test remains an error; it is never removed from R to conceal the violation.
+In cycles, compute closures to a fixed point with a visited set before applying these labels.
 
-### 1.8 Ownership and architecture analysis
+For source in the selected runtime roots, every bare external import (including a type-only import)
+must be either a registered SDK used from its exact permitted adapter file, or a reviewed
+non-provider classification. Node built-ins are identified by Node's `isBuiltin` including bare
+and `node:` spellings. Workspace packages are resolved, not treated as automatically safe
+external leaves. Third-party implementation internals in `node_modules` are not traversed.
 
-| Question                                | Answer                                                                                                                                                                                                                                                         |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning package                          | new `@fixora/platform-adapters` at `platform/adapters` (D-1)                                                                                                                                                                                                   |
-| Who owns a port                         | the capability that needs the provider: `platform/storage`, `platform/ai`, `platform/payments`, `platform/notifications`, `platform/geospatial`, `platform/auth` (Initial Deployment Specification 6 and 41 to 44); never this package                         |
-| Who owns an adapter                     | the same capability package; only its registered adapter files import the vendor SDK, and only its server-only entry exposes them (D-10, D-18)                                                                                                                |
-| May import it                           | server-side code only: capability adapters and backend handlers or domain application layers that need `isProviderFailure` to branch on a failure                                                                                                            |
-| It must not import                      | any domain, any vendor SDK, any platform package other than `@fixora/platform-observability` (no `platform-errors`, no `platform-config`)                                                                                                                     |
-| Browser                                 | server-only (Node.js preset, D-2): no browser code calls a provider, so `ARCH_BROWSER_SERVER_IMPORT` rejects any browser-bound import of the package by existing evidence; it holds no secret and no vendor code                                            |
-| Capability entry layout                 | `.` port, Fixora types and failure translation (no SDK, no adapter, no server configuration); `./testing` the fake; a server-only entry (the whole package when it extends the Node.js preset, otherwise a registered `./server` subpath) for the concrete adapter and its configuration section (D-18) |
-| Speculative abstractions not introduced | a provider registry or discovery, a generic `Provider<T>` base class, retry/backoff helpers, a circuit breaker, health or degradation state, provider metrics, a webhook framework, any concrete port, any vendor adapter                                     |
+### 4.2 Registrations and classification ownership
 
-### 1.9 Findings and hand-off audit
+An SDK entry names its package root, exact allowed literal module specifiers, one owning workspace
+package, exact repository-relative runtime adapter files, exact permitted test files/helpers,
+server export identities for new concrete adapters, introducing requirement, owner and reason.
+No path globs or whole-directory test permission. Package-root matching detects `pg` and
+`pg/...` (or `@scope/name` and subpaths); authorization then checks the exact approved specifier
+and file pair. An unlisted SDK subpath fails, even in an otherwise permitted file.
 
-Inherited owners are copied verbatim from Appendix C of the progress report; nothing is reassigned
-or resolved in Phase 1. New findings take no owner unless a source names one.
+Initial SDK entry:
 
-| ID    | Finding                                                                                                                                                                                                                                                                         | Current owner                                                                                                 | FIX-PLAT-008 responsibility                                                                                                       |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| AD-1  | Catalog: owner `platform`, deps `-` (extends the catalog rows)                                                                                                                                                                                                                  | Requirements governance                                                                                       | recorded                                                                                                                          |
-| AD-2  | No approved layout contains `platform/adapters`; the requirement names it as the owner                                                                                                                                                                                          | none                                                                                                          | D-1, D-15                                                                                                                         |
-| AD-3  | "Adapter package" is never defined, and the reach of the SDK ban differs across five documents                                                                                                                                                                                 | none                                                                                                          | D-10 (file-level registry), D-18 (server-only entries)                                                                            |
-| AD-4  | No source defines a timeout, retry, backoff or circuit-breaker value, default or maximum                                                                                                                                                                                       | none                                                                                                          | no value is chosen; the wrapper requires a timeout from configuration and validates only the timer's representable range         |
-| AD-5  | Integration health and degradation (`DEGRADED`, `PartnerHealthCheck`) belong to Ecosystem (Wave 10); no owner for platform-provider health or circuit breaking                                                                                                                | none                                                                                                          | not delivered                                                                                                                     |
-| AD-6  | `PROVIDER_*` and `INTEGRATION_*` categories coexist with no rule for which applies                                                                                                                                                                                              | none                                                                                                          | no code defined (D-7)                                                                                                             |
-| AD-7  | Fakes have no location or naming convention, and observability exports its memory sink from the root entry, unlike auth, policy and flags                                                                                                                                      | none                                                                                                          | convention written (D-9); observability not changed                                                                               |
-| AD-8  | An Ecosystem partner adapter cannot live in the domain (no third-party imports) and a platform adapter cannot implement a domain port (no platform-to-domain import), so where partner-specific adapters live is unresolved                                                      | none                                                                                                          | recorded; the convention describes the platform-port route only                                                                   |
-| AD-9  | AI interface names differ (Day-4 18: `VisionModel`, `AnalyzeRepairEvidence`; Initial Deployment 42: `VisionProvider`, `AnalyzeDiagnosticEvidence`)                                                                                                                               | none                                                                                                          | recorded; no AI port created                                                                                                      |
-| AD-10 | Webhook routes differ (`/webhooks/payments/*` against `/webhooks/payments/{provider}`), and only `commerce.provider_events` stores provider events                                                                                                                             | none                                                                                                          | recorded for FIX-API-005                                                                                                          |
-| AD-11 | Provider latency and error metrics (Initial Deployment 45) have no Wave 0 mechanism                                                                                                                                                                                             | none                                                                                                          | every failure is logged with service identity (D-16); no metric emitted; aggregation stays with FIX-OBS-002                        |
-| AD-12 | An SDK that is not yet registered cannot be recognised by name, so an unregistered SDK imported by a non-adapter file of a platform package is invisible to the registry rule; only the backend deployables are allowlist-governed (D-17)                                       | none                                                                                                          | recorded; registration is part of the requirement that introduces an SDK; human review remains required                          |
-| AD-13 | "Every vendor call goes through `invokeProvider`" and "a mutation is classified `not-applied` only on vendor-documented evidence" are conventions no static rule can prove                                                                                                     | none                                                                                                          | recorded; enforced by review and by each adapter's failure-path tests                                                             |
-| A-9   | Once an authentication adapter throws, `@fixora/platform-auth` cannot distinguish an adapter programming failure from a genuine provider outage                                                                                                                                 | None assigned by FIX-PLAT-004                                                                                 | the `faulty` kind makes the distinction expressible; `platform/auth` is not changed, so the finding stays open                     |
-| A-12  | No source defines a timeout or retry bound for a provider verification call                                                                                                                                                                                                    | None recorded by FIX-PLAT-004                                                                                 | not resolved (AD-4); the convention requires each adapter to take its timeout from configuration                                  |
-| A-8   | No identity provider is selected, so no provider adapter and no authentication configuration exist                                                                                                                                                                             | Founders and the Architecture Decision Record process, as recorded by finding A-8; no owning requirement named | none; no vendor selected                                                                                                          |
-| Z-9   | `authorize` cannot tell a programming failure from an outage once an `Authorizer` throws                                                                                                                                                                                       | None assigned by FIX-PLAT-005                                                                                 | not changed                                                                                                                       |
-| R6    | Workspace Specification 6 names neither `platform -> packages` nor `platform -> platform`; `pg` is the first `platform -> third-party` edge, allowed as `platform adapter -> vendor SDK`                                                                                      | Specification governance                                                                                      | `pg` becomes the first registry entry; this package adds one `platform -> platform` edge (to observability), as `platform/database` already has |
+| Field                                    | Exact value                                                                                                                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Package root / allowed literal specifier | `pg` / `pg` only                                                                                                                                                               |
+| Owner                                    | `@fixora/platform-database` at `platform/database`                                                                                                                             |
+| Runtime adapter file                     | `platform/database/src/pg-driver.ts`                                                                                                                                           |
+| Test file                                | `platform/database/src/pg-driver.test.ts`                                                                                                                                      |
+| Test helper file                         | `platform/database/src/test-support/pg-test-admin.ts`                                                                                                                          |
+| Server entry                             | No fabricated `./server`; the legacy tuple in section 5 applies                                                                                                                |
+| Original integration / governance        | Database foundation (`FIX-DATA-001`); preservation per approved PR #45; changes owned by database capability and introducing requirement, subject to human architecture review |
 
-### 1.10 Scope
+No other file may directly import PostgreSQL. In particular, a second database runtime file,
+unlisted test, helper directory sibling, controller, domain or client fails
+`ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER`. A test exclusion never grants SDK permission.
 
-**In scope**
+A non-provider entry names exact module specifiers/subpaths, permitted selected source roots,
+introducing requirement, accountable capability/requirement owner and reason that it is not an
+external-service SDK. No wildcard `any library` entry. New SDK/non-provider entries are reviewed
+in the introducing requirement's PR; a human architecture reviewer validates the classification,
+matching and positive/negative fixtures before merge. Automation cannot approve its own entry.
+New exceptions also require ownership, justification and expiry or a concrete retirement condition.
+A material scope expansion needs an ADR; additions outside the literal selected roots need separate
+scope approval. Dependency manifests alone do not grant import permission.
 
-- `@fixora/platform-adapters`: the `ProviderFailureKind` classification, the branded
-  `ProviderFailure`, `isProviderFailure`, `invokeProvider` with its mutation evidence rule and
-  failure logging, and the deterministic `createFakeProviderControl` on a test-only entry (AC-01,
-  AC-03).
-- Four architecture rules with fixtures, one extension of the server-only target set of
-  `ARCH_BROWSER_SERVER_IMPORT`, the governed provider-SDK registry and the backend-deployable
-  library allowlist, which starts empty (AC-01, AC-03).
-- The written convention: the package README, `platform/README.md`, `tests/architecture/README.md`
-  and the root README row (AC-05).
-- An AC-01 substitution test: a test-only port with two adapters over two stand-in "vendor" modules,
-  consumer code unchanged, plus the fake.
-- The workspace snapshot line and the lockfile importer.
+## 5. Exact legacy database exception
 
-**Out of scope**
+Preserve `@fixora/platform-database`'s existing server-only `.` export and public API.
+Do not migrate it, retrofit `invokeProvider`, add `./server`, relocate imports or change its
+failure behavior. The sole grandfathering exemption applies to the new
+`ARCH_PROVIDER_ADAPTER_EXPOSED` rule for that one root identity.
 
-- Any concrete port (storage, AI, payments, notifications, geospatial, realtime) or vendor adapter,
-  and any vendor selection.
-- Configuration sections or environment variables; retries, backoff, circuit breakers, health,
-  degradation, metrics; the inbound webhook framework (FIX-API-005); partner integration (Ecosystem).
-- Third-party dependency governance for web clients, platform packages or shared packages (D-17).
-- Changes to `platform/auth`, `platform/database`, `platform/observability` or any other package's
-  behaviour.
+Pinned baseline:
 
-### 1.11 Design: files
+| Item                   | Baseline                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main                   | `41b27493fedb4eb18d659a824d54c86a294e9d22`                                                                                                  |
+| Manifest blob          | `aa581ff8bce7d91813ea666e0686867178631de8`                                                                                                  |
+| Root source blob       | `da5b29d3bfef40bd6dcb6f908c04aace687acc0e`                                                                                                  |
+| Exports shape          | Only `.`; `types: ./dist/index.d.ts`, `default: ./dist/index.js`                                                                            |
+| Mapped root            | `platform/database/src/index.ts`                                                                                                            |
+| SDK-facing edges       | Both value and type `index.ts -> ./database.js` re-exports; value `database.ts -> ./pg-driver.js` import; value `pg-driver.ts -> pg` import |
+| Direct SDK permissions | Exactly the three file/specifier pairs in section 4.2                                                                                       |
 
-| Path                                                                                                                                                                                    | Action | Purpose                                                                                                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `platform/adapters/package.json`, `tsconfig*.json`, `eslint.config.js`, `vitest.config.ts`, `README.md`                                                                                 | create | `@fixora/platform-adapters`, Node.js preset (D-2); entries `.` and `./testing`; one runtime dependency, `@fixora/platform-observability` (D-16)                                                  |
-| `platform/adapters/src/failure.ts`                                                                                                                                                      | create | `ProviderFailureKind`, `ProviderFailure`, the module-private brand, `isProviderFailure`, label validation, cause categories                                                                       |
-| `platform/adapters/src/invoke.ts`                                                                                                                                                       | create | `invokeProvider`, the mutation evidence rule, the failure line                                                                                                                                   |
-| `platform/adapters/src/index.ts`, `src/testing.ts`                                                                                                                                      | create | root entry; test-only `createFakeProviderControl`                                                                                                                                                |
-| `platform/adapters/src/*.test.ts`                                                                                                                                                       | create | section 1.15                                                                                                                                                                                     |
-| `tests/architecture/src/lib/provider-sdks.ts`                                                                                                                                           | create | `PROVIDER_SDK_REGISTRY` (`pg` -> `platform/database`, adapter file `src/pg-driver.ts`, explicitly permitted test file `src/pg-driver.test.ts` and test helper `src/test-support/pg-test-admin.ts`; the database root retains its already-approved existing server-only treatment and does not migrate under FIX-PLAT-008) and narrowly scoped reviewed non-provider dependency classifications |
-| `tests/architecture/src/lib/rules/provider-sdk-outside-adapter.ts`, `provider-adapter-exposed.ts`, `scoped-external-import.ts`, `testing-entry-in-runtime.ts` and their tests          | create | the four rules (D-10, D-11, D-17, D-18)                                                                                                                                                          |
-| `tests/architecture/src/lib/rules/browser-server-import.ts` (or the module that holds the FIX-SEC-001 server-only target set) and its tests                                            | modify | registered server entries become server-only targets (D-18); no other change to the walk                                                                                                         |
-| `tests/architecture/src/lib/violation.ts`, `rules/index.ts`, their tests                                                                                                                | modify | four new codes (12 to 16)                                                                                                                                                                        |
-| `tests/architecture/README.md`                                                                                                                                                          | modify | rule rows; the browser target list; the "Not covered here" sentence that names FIX-PLAT-008 is corrected; "Adding to the allowlist" gains the registry and backend-allowlist procedure          |
-| `scripts/validate-workspace.packages.test.mjs`                                                                                                                                          | modify | one line, `'platform/adapters'`, before `'platform/audit'` (D-12)                                                                                                                               |
-| `pnpm-lock.yaml`                                                                                                                                                                        | modify | the new importer only                                                                                                                                                                            |
-| `platform/README.md`, `README.md`                                                                                                                                                       | modify | the `adapters/` row and the rewritten "Adapters are the only place for vendor SDKs" contract bullet; the layout row                                                                             |
-| `docs/requirements/wave-0/FIX-PLAT-008.md`, this record                                                                                                                                 | modify | lifecycle (D-14); the record                                                                                                                                                                     |
+The existing scanner's extracted graph confirms exactly those four edges (the index has separate
+value and type re-exports) on a path from the database root to PostgreSQL. `cli.ts` reaches the
+driver internally but is not a package export or a new root exception.
 
-The exact file name of the FIX-SEC-001 browser rule is confirmed in Phase 2 by reading
-`tests/architecture/src/lib/rules/`; only its server-only target set changes.
+Represent the exception as a distinct tagged legacy record with that package/root, mapped source,
+baseline export signature and exact SDK-reaching edge set; not a bogus server-entry string.
+Compare the current export signature (exported names, type/value status and source targets,
+ignoring comments/formatting) against the pinned root source. Compare manifest export keys/targets
+and the complete set of root-reachable paths/edges that can reach any registered SDK or registered
+secret-bearing configuration. Only the recorded database configuration exposure and PostgreSQL
+path are grandfathered. The existing `databaseSection` is already exported by `./config.js`;
+the baseline source pins that existing configuration exposure, not permission for a new secret
+export. Register `platform/database/src/config.ts` as the exact legacy secret-configuration
+identity. Its additional baseline paths are value and type `index.ts -> ./config.js`
+re-exports and type-only `database.ts -> ./config.js`. Along with the four SDK-facing edges
+above, these are the complete seven-edge graph to the two protected targets. Compare that
+configuration-reaching graph to the pinned baseline too.
 
-### 1.12 Design: public API
+Additional root exports, changed export targets, another SDK-reaching route or SDK,
+new secret-bearing configuration exposure, a new direct SDK importer, unresolvable graph or loss of
+server-only classification must fail the appropriate new rule (or `ARCH_SCAN_FAILED` if unknown).
+A narrowing/removal requires review of the legacy record rather than auto-expanding it.
+Ordinary body/comment changes that preserve the recorded public signature and graph are not a
+migration. The exception is reviewed on every database export/graph change; retirement requires
+a separately approved migration. It exempts no other package's root and no direct SDK ownership,
+runtime/testing or browser rule. `ARCH_CLIENT_DATABASE_IMPORT` and
+`ARCH_BROWSER_SERVER_IMPORT` continue to reject browser/client access.
 
-**`ProviderFailureKind`** (D-3)
+For each new concrete-adapter capability, a dedicated registered `./server` export is mandatory
+even with a Node preset. Its `.` and `./testing` graphs cannot reach any concrete adapter, SDK
+or registered secret-bearing provider configuration. The registry identifies these configuration
+source files explicitly; it cannot statically infer all secrets in arbitrary code. Existing
+configuration/browser/secret enforcement remains mandatory.
 
-| Kind              | Meaning                                                                                                                                                       | `retryable` | Source                                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------- |
-| `unavailable`     | the provider could not answer now: timeout of a read, network failure, rate limit, provider-side outage; for a mutation, only with `not-applied` evidence    | true        | Initial Deployment 51 retryable examples                                              |
-| `rejected`        | the provider answered and permanently refused the request; for a mutation, only with `not-applied` evidence                                                   | false       | Initial Deployment 51 "Permanent provider rejection"                                  |
-| `outcome-unknown` | a mutation may or may not have taken effect; the default for every mutation failure without `not-applied` evidence                                            | false       | Constitution 23 "Ambiguous external outcomes MUST remain ambiguous until reconciled" |
-| `faulty`          | the adapter or its configuration is wrong, or a read was answered outside the provider's contract (malformed output); for a mutation, only with `not-applied` evidence | false       | Constitution 11.9; Appendix C finding A-9                                             |
+## 6. Import-graph resolution contract (future implementation)
+
+The existing `resolveSpecifier` classifies imports; it does not itself resolve files or prove the
+new rules. Existing browser helpers choose a first matching source/condition and treat unknown
+extensions as assets. Reuse their tested mappings where appropriate, but add the stricter behavior
+below for the new graphs. Do not claim it already exists.
+
+1. Discover packages by actual manifest name and canonical repository path. Use a complete source
+   index of the existing scanner's supported workspace files. Preserve original file, line,
+   import form and literal specifier in diagnostics; normalize separators to POSIX for identities.
+   Reject path escape, case-only ambiguity, symlink aliases and missing source targets.
+2. Parse with the existing TypeScript AST importer: static/bare imports, re-exports including
+   `export *`, import-equals, import types, literal dynamic `import()` and direct `require()`.
+   Mixed value/type imports conservatively count as value unless the complete declaration is
+   type-only. SDK ownership, adapter exposure and testing isolation follow type-only edges too;
+   the existing browser walk continues to erase type-only edges. Literal dynamic and require
+   edges are followed even if conditional or in a function never called.
+3. Resolve same-package self-imports by manifest name and exports exactly as cross-package imports.
+   `@fixora/pkg` selects `.`; `@fixora/pkg/testing` selects `./testing`.
+   Do not permit unpublished deep imports. Unknown workspace name, missing/unexported subpath
+   or export without a resolvable source is `ARCH_SCAN_FAILED`. Relative paths into another
+   package are resolved for reachability and still rejected by existing package-boundary rules.
+4. Relative source mapping: explicit TS extensions select that exact source; emitted `.js`
+   maps to `.ts/.tsx/.js/.jsx`, `.jsx` to `.tsx/.jsx`, `.mjs` to `.mts/.mjs`,
+   `.cjs` to `.cts/.cjs`. Extensionless paths consider all eight supported extensions and
+   then `index` variants. Require exactly one candidate, otherwise fail; do not pick the first
+   in an ambiguous set. Normalize `.` and `..` before lookup.
+5. Exports support exact subpath maps, a string root, or nested objects using only
+   `types/import/require/default/node/browser` conditions. Conservatively union all non-null
+   targets of recognized branches, preserving type/value status; never choose only `default`
+   and miss an alternate target. Reject mixed condition/subpath maps, wildcard keys/targets,
+   arrays, custom conditions, malformed targets or branches outside the package.
+   A null branch grants no access; an imported entry with no usable target fails.
+   Map repository convention `./dist/x.js` to `src/x.ts` using step 4; map paired
+   `./dist/x.d.ts`, `.d.mts`, `.d.cts` type targets to `src/x.ts`, `.mts`, `.cts`.
+   Direct `./src/` targets resolve as written. Other build layouts need an explicitly
+   reviewed mapping; generated output existence is not a substitute for source resolution.
+6. Resolve every graph edge recursively, including re-export barrels and cross-package paths.
+   Maintain a visited canonical-file set per entry/root and retain predecessor edges for a
+   violation witness. Cycles terminate; an edge to a visited node is not an error or a reason
+   to drop its outgoing edges. A cycle containing a forbidden target still fails. Domain-cycle
+   enforcement continues independently. Compute shared testing/runtime identities as in 4.1.
+7. Bare third-party imports are graph leaves labeled by package root and exact specifier.
+   Built-ins are separate leaves. Known SDK permission is checked at the importing source file;
+   non-provider classification is checked only for the selected runtime roots. Unapproved
+   `#imports`, TypeScript `paths/baseUrl`, bundler aliases, custom conditions or package
+   `imports` mappings in a package/config needed for these graphs are unsupported and
+   `ARCH_SCAN_FAILED`; do not misclassify them as ordinary safe external libraries.
+   Read extended tsconfig files with cycle detection to detect inherited aliases; an unreadable
+   required config is a failure. Existing workspace presets without aliases remain supported.
+8. JSON, CSS, images, WASM, native addons, URL imports, query/hash module suffixes and other
+   non-source module targets are unsupported for a required new graph: fail, do not inherit
+   the browser helper's generic “asset, stop walking” behavior. This intentionally bounds the
+   promise to the enumerated source system. A later supported asset mapping needs reviewed
+   fixtures and a documented policy; ordinary compiler/dependency checks remain required.
+9. Nonliteral `import()/require()`, syntax errors or unparsed files fail closed. The new parser
+   must also reject visible unsupported loader forms: `require.resolve`, `module.require`,
+   `createRequire` use/import, aliases or computed property access to these loader functions,
+   and direct `eval`/`new Function` execution in covered/required graph files. It does not attempt
+   whole-program JavaScript dataflow or prove detection of deliberately concealed/custom
+   loaders, direct HTTP clients or SDK behavior hidden inside external libraries. Those are
+   explicit code-review limitations, not passing static guarantees.
+10. Validate registry and scope before rule evaluation. Duplicate/overlapping SDK and library
+    classifications, missing package/file/export/owner, out-of-package file identity,
+    invalid legacy tag, unauthorized wildcard, unresolvable required target or unsupported
+    syntax yields `ARCH_SCAN_FAILED` with nonzero exit, not an empty/partial successful scan.
+
+Future diagnostic codes:
+
+| Code                                | Trigger                                                                                            |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER` | Registered SDK imported outside an exact permitted file/specifier pair                             |
+| `ARCH_SCOPED_EXTERNAL_IMPORT`       | Unclassified external import in the selected runtime source roots                                  |
+| `ARCH_PROVIDER_ADAPTER_EXPOSED`     | Nonserver export reaches adapter/SDK/provider-secret configuration, except exact database baseline |
+| `ARCH_TESTING_ENTRY_IN_RUNTIME`     | Runtime graph reaches a test-only identity by any supported spelling                               |
+| `ARCH_SCAN_FAILED`                  | Required scope, registry, parse or resolution cannot be established                                |
+| Existing browser/client codes       | Remain active; registered server exports added as targets                                          |
+
+A failure reports root-to-target witness locations and rule code, never secret values. Run all
+applicable rules after a parseable violation; any scan failure still makes the overall result fail.
+
+## 7. Runtime mechanism and capability convention (candidate API)
+
+This section retains the earlier plan's selected API, with the bounded timeout clarification.
+It is a proposal awaiting human acceptance of the consolidated plan, not an already implemented
+or separately approved public API.
+
+Concrete ports use Fixora types in their owning capability. Concrete adapters and secret
+configuration are on `./server`, fakes on `./testing`, safe contracts on `.`.
+The bootstrap injects one configured adapter and Logger; no runtime service locator or default
+provider. Vendor identifiers remain integration metadata. Capabilities translate failures into
+their own stable error codes; this shared package adds no generic AppError code.
+Provider endpoints/credentials/timeouts use the existing typed configuration mechanism,
+with secret fields and no direct environment reads. Every new adapter call uses the wrapper;
+this convention and evidence for mutation outcomes require human review and adapter tests,
+not an overstated import-scanner proof. The grandfathered database is not retrofitted.
+Retries, idempotency, webhooks, reconciliation, metrics and circuit breakers remain with their
+owning future requirements. The wrapper never retries, sleeps between attempts or opens circuits.
+**`ProviderFailureKind`**
+
+| Kind              | Meaning                                                                                                                                                                | `retryable` | Source                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------ |
+| `unavailable`     | the provider could not answer now: timeout of a read, network failure, rate limit, provider-side outage; for a mutation, only with `not-applied` evidence              | true        | Initial Deployment 51 retryable examples                                             |
+| `rejected`        | the provider answered and permanently refused the request; for a mutation, only with `not-applied` evidence                                                            | false       | Initial Deployment 51 "Permanent provider rejection"                                 |
+| `outcome-unknown` | a mutation may or may not have taken effect; the default for every mutation failure without `not-applied` evidence                                                     | false       | Constitution 23 "Ambiguous external outcomes MUST remain ambiguous until reconciled" |
+| `faulty`          | the adapter or its configuration is wrong, or a read was answered outside the provider's contract (malformed output); for a mutation, only with `not-applied` evidence | false       | Constitution 11.9; Appendix C finding A-9                                            |
 
 `retryable` is derived from the kind and is advice to the caller; nothing in the package retries.
 `outcome-unknown` is not retryable because a blind retry can duplicate an effect: the caller
@@ -289,23 +358,23 @@ refusal (a rate-limit or permanent-rejection answer). Timeout and caller abort o
 always `outcome-unknown`; the classifier is not consulted. For `effect: 'read'` the evidence is
 irrelevant and ignored.
 
-| Mutation case                                     | What the adapter supplies                               | Result            |
-| ------------------------------------------------- | ------------------------------------------------------- | ----------------- |
-| timeout                                           | nothing (classifier not consulted)                      | `outcome-unknown` |
-| caller abort                                      | nothing (classifier not consulted)                      | `outcome-unknown` |
-| disconnect before send (connection refused)      | `{ kind: 'unavailable', notApplied: true }`             | `unavailable`     |
+| Mutation case                                     | What the adapter supplies                                   | Result            |
+| ------------------------------------------------- | ----------------------------------------------------------- | ----------------- |
+| timeout                                           | nothing (classifier not consulted)                          | `outcome-unknown` |
+| caller abort                                      | nothing (classifier not consulted)                          | `outcome-unknown` |
+| disconnect before send (connection refused)       | `{ kind: 'unavailable', notApplied: true }`                 | `unavailable`     |
 | disconnect after send (connection reset)          | `{ kind: 'outcome-unknown' }`, or any kind without evidence | `outcome-unknown` |
-| documented provider rejection                     | `{ kind: 'rejected', notApplied: true }`                | `rejected`        |
-| rejection without evidence                        | `{ kind: 'rejected' }`                                  | `outcome-unknown` |
-| malformed response                                | anything (a response was received after send)           | `outcome-unknown` |
-| classifier throws, returns `undefined` or invalid | -                                                       | `outcome-unknown` |
-| `ProviderFailure` thrown by `fn` without evidence | -                                                       | `outcome-unknown` |
+| documented provider rejection                     | `{ kind: 'rejected', notApplied: true }`                    | `rejected`        |
+| rejection without evidence                        | `{ kind: 'rejected' }`                                      | `outcome-unknown` |
+| malformed response                                | anything (a response was received after send)               | `outcome-unknown` |
+| classifier throws, returns `undefined` or invalid | -                                                           | `outcome-unknown` |
+| `ProviderFailure` thrown by `fn` without evidence | -                                                           | `outcome-unknown` |
 
 A malformed response to a mutation cannot carry `not-applied` evidence, so the wrapper treats any
 `faulty` classification of a mutation without evidence as `outcome-unknown`, and the convention
 tells adapters to report malformed mutation responses that way.
 
-**`ProviderFailure extends Error`** (D-4)
+**`ProviderFailure extends Error`**
 
 ```ts
 export type ProviderFailureKind = 'unavailable' | 'rejected' | 'outcome-unknown' | 'faulty';
@@ -360,8 +429,7 @@ import type { Logger } from '@fixora/platform-observability';
 
 export type ProviderEffect = 'read' | 'mutation';
 export type ProviderClassification =
-  | { readonly kind: ProviderFailureKind; readonly notApplied?: true }
-  | undefined;
+  { readonly kind: ProviderFailureKind; readonly notApplied?: true } | undefined;
 
 export interface ProviderCall {
   readonly provider: string;
@@ -384,7 +452,7 @@ export function invokeProvider<T>(
   largest delay the platform timer honours (Node.js fires a larger delay after 1 millisecond); that
   is a runtime representability limit of `setTimeout`, not an operational ceiling, and no policy
   maximum or minimum is introduced. Any operational maximum comes from approved typed
-  configuration or a separately approved decision (D-5).
+  configuration or a separately approved decision.
 - `fn` receives an `AbortSignal` that aborts on timeout or on the caller's `signal`; an
   already-aborted caller signal fails before `fn` is called. An independent one-shot timeout/caller-abort gate settles the wrapper even if `fn` ignores the signal. The child abort is best-effort, both late fulfillment and rejection are observed without leaking unhandled rejections, and cleanup/logging run once. Mutation timeout/abort remains `outcome-unknown` without retry.
 - A value resolved by `fn` is returned unchanged; validating the response shape is the adapter's
@@ -394,7 +462,7 @@ export function invokeProvider<T>(
   a valid classification counts as `undefined` with `causeCategory: 'classifier-failed'`.
 - Read: timeout or caller abort is `unavailable`; an unclassified failure is `faulty`.
 - Mutation: the evidence rule above.
-- **Failure line** (D-16). Before rethrowing, the wrapper writes exactly one line through
+- **Failure line**. Before rethrowing, the wrapper writes exactly one line through
   `call.log`: fixed message `provider call failed`, level `warn` for `unavailable` and `rejected`
   and `error` for `outcome-unknown` and `faulty`, fields `provider`, `operation`,
   `provider_effect`, `provider_failure_kind`, `retryable`, `not_applied`, `cause_category` and
@@ -405,7 +473,7 @@ export function invokeProvider<T>(
 - No retry, no backoff, no metric, no global state other than the brand; the timer and the abort
   listener are always removed.
 
-**`@fixora/platform-adapters/testing`: `createFakeProviderControl()`** (D-9)
+**`@fixora/platform-adapters/testing`: `createFakeProviderControl()`**
 
 ```ts
 export interface FakeFault {
@@ -447,269 +515,428 @@ So a fake built on the control and called through `invokeProvider` receives the 
 and a hung call is turned into the wrapper's timeout or abort outcome with fake timers rather than
 real waits. No network, clock, randomness, environment or persistence.
 
-### 1.13 Design: the convention (written into the README)
+## 8. Validation acceptance matrix — FUTURE tests
 
-1. **Port.** A capability that needs an external provider declares a port in its own package, named
-   for the Fixora use case rather than the vendor, taking and returning Fixora types only. External
-   provider identifiers are returned as integration metadata, never as internal identity
-   (Constitution 14.3).
-2. **Entries.** A new capability exposes ports and safe contracts on `.`, test helpers on `./testing`, and every concrete adapter and secret-bearing configuration **only** on a dedicated registered `./server` export, regardless of Node.js preset. No nonserver export reaches the adapter or SDK. Existing `platform/database` must be inventoried and handled by a separately approved migration or narrowly governed exception, not silently rewritten.
-3. **Adapter.** The vendor SDK is imported only by the adapter files registered for it in
-   `tests/architecture/src/lib/provider-sdks.ts`, and its test-only helpers only under the
-   registered test roots; registering an SDK, its files and its server entry is part of the
-   requirement that introduces it, with a comment naming that requirement. Every vendor call goes
-   through `invokeProvider` with a timeout from configuration and the injected `Logger`, and every
-   vendor failure leaves the adapter as a `ProviderFailure`.
-4. **Mutations.** An adapter marks a mutation failure `notApplied` only on a vendor-documented
-   "not applied" signal; everything else stays `outcome-unknown` until reconciled.
-5. **Errors.** The capability translates a `ProviderFailure` into its own `AppError` codes in the
-   `PROVIDER` or `INTEGRATION` category; raw vendor errors never cross the port.
-6. **Observability.** The deployable's bootstrap gives the adapter its `Logger` (or a `child` with
-   the capability's bindings); `invokeProvider` records each failure once with service,
-   environment and version context. Callers do not log the raw thrown value; a caller that logs
-   its translated `AppError` uses `describeError`.
-7. **Configuration.** Provider endpoints, credentials and timeouts are a configuration section of
-   the capability on its server-only entry, named for its category (Initial Deployment 30;
-   Deployment Manifest 7), with credentials as secret fields; nothing is read from `process.env`
-   directly and no value is committed.
-8. **Composition.** The deployable's bootstrap creates one adapter and injects it; there is no
-   registry, default instance or discovery.
-9. **Fake.** Every port ships a deterministic fake on its package's `./testing` entry that can
-   produce every failure kind, with and without `notApplied`; runtime code never imports a
-   `./testing` entry.
-10. **Retries, idempotency and webhooks** belong to the caller, job contract, idempotency platform
-    and inbound webhook framework (FIX-DATA-005, FIX-EVT-004, FIX-API-003, FIX-API-005), never to
-    the adapter.
+No new API/rule test in this table exists yet. These are acceptance criteria for Phase 2 after
+separate human authorization. Section 10 reports existing checks separately.
 
-### 1.14 Design: architecture rules (D-10, D-11, D-17, D-18)
+| Area                | Required positive and deliberate negative cases                                                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Failure privacy     | Four kinds; derived retryability; immutability; invalid labels/kinds; no raw cause/message/constructor/payload; brand versus lookalike; sanitized branded pass-through                                                                                                   |
+| Mutation ambiguity  | Timeout/abort; before-send evidence; after-send reset; rejection with/without evidence; malformed mutation response; invalid/throwing classifier; branded failure without evidence; none silently succeeds or retries                                                    |
+| Invocation          | Positive/invalid/fractional/nonfinite/zero/out-of-timer-range timeout; missing Logger; already-aborted signal; synchronous throw; unchanged success; hung provider ignores abort; late resolve/reject; timer/listener cleanup; one settlement                            |
+| Logging             | One sanitized Logger call per operational failure; correct level/fields; service/environment/version and ambient context using memory sink; throwing logger contained; no raw vendor text or success log                                                                 |
+| Fake control        | Every kind/evidence; FIFO versus mode; succeed preserves queue; reset clears state; immutable snapshots; already-aborted call recorded without queue consumption; hang/abort; settled listeners removed; no network/real delays                                          |
+| SDK ownership       | Static, bare, type-only/mixed, import-equals, export-from, import-type, literal dynamic/require; bare/scoped/subpaths; exact adapter/test/helper pass; other owning-package files, unlisted test/helper, controller/domain/client/other package fail                     |
+| Classification      | Each of three backend and eight platform roots, new adapters root; approved SDK/non-provider pass; unknown external/type import fails; tests excluded only from this classifier; unrelated roots retain existing and known-SDK checks                                    |
+| Testing isolation   | Package/self/relative/emitted-JS/re-export/dynamic/require/type edges; testing-exclusive closure; shared dependency retains runtime classification; runtime/testing cycles; importing a fake never grants exemption                                                      |
+| New adapter entries | Library and Node-preset capability require dedicated `./server`; correct server passes; root/testing reaches adapter/SDK/registered secret-config fails; inspect all export conditions                                                                                   |
+| Database exception  | Unchanged fixture passes; exact three pg pairs pass; second importer/subpath/helper sibling, changed root target, expanded export, new SDK/config path, alternate-condition bypass or lost server-only status fails; browser/client access still fails; no API migration |
+| Resolver            | All section 6 mappings; self/cross-package, re-exports/cycles/witnesses; missing/ambiguous/escaping targets, aliases/inherited aliases, unknown workspace name, unsupported exports/assets/loaders/nonliteral imports fail `ARCH_SCAN_FAILED`                            |
+| Regression          | Existing suite and scanner fixtures pass on supported runner; exactly one new package; applicable root build/typecheck/lint/format/secret/bundle checks                                                                                                                  |
 
-**Registry** (`provider-sdks.ts`). Each entry names: the SDK module; the one owning package; its
-adapter files (explicit runtime source paths, no globs); its test roots (directories whose test
-files may import the SDK); its dedicated `./server` export subpaths for new concrete adapters regardless of Node.js preset; and the requirement that
-added it. Today:
-`pg` is already a dependency of `platform/database`, but **no valid registry entry or exception is selected yet**. Inventory actual imports, exports and test helpers before approving either a migration or a narrowly governed exception. Never implement a placeholder server entry as a registry value.
-Before any Phase 2 approval, inventory every `pg` import in `platform/database`: a co-located test file that
-imports `pg` is listed explicitly with a comment; if any runtime file other than `pg-driver.ts`
-imports `pg`, Phase 2 stops and reports, because fixing it would change `platform/database`.
+Add isolated positive/negative fixtures per rule and suite assertions that invoke each new rule.
+Report new tests separately from existing counts. A test-only port-substitution example proves
+two implementations satisfy one Fixora port and callers import no SDK; no production business
+port/provider selection is needed.
 
-| Code                                | Rule                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER` | a registered SDK module (matched by package name, scoped names and subpaths included; static, type-only, dynamic `import()` and `require`) is imported by any file other than the entry's adapter files and the test files under its test roots, in any package, including other files of the owning package, web clients, domains and tool configuration |
-| `ARCH_PROVIDER_ADAPTER_EXPOSED`     | following the in-package static import graph (the FIX-SEC-001 walk, `.js` specifiers standing for `.ts` sources) from each exports target of the owning package that is not a registered server entry, the walk reaches an adapter file or the SDK module                                                                                            |
-| `ARCH_SCOPED_EXTERNAL_IMPORT`       | backend deployable runtime source and precisely inventoried platform runtime source roots may import a third-party module only when it is a registered adapter-only SDK or a reviewed non-provider library; the exact roots/legacy treatment need approved ADR                                                                                                                                         |
-| `ARCH_TESTING_ENTRY_IN_RUNTIME`     | non-test runtime source and public runtime export graphs cannot reach testing-only helpers via cross-package, self-reference, relative import or transitive re-export
-| `ARCH_BROWSER_SERVER_IMPORT` (extended) | the server-only targets gain every registered `./server` subpath; the walk, roots, exemptions and existing targets are unchanged. `@fixora/platform-adapters` and `platform/database` are already targets by the Node.js-preset evidence                                                                                                         |
+Before eventual implementation completion, run applicable root commands: `pnpm lint`,
+`pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture`, `pnpm test`,
+`pnpm test:integration`, `pnpm test:contract`, `pnpm db:validate`, `pnpm build`,
+`pnpm bundles:check`. Report missing integration infrastructure explicitly.
+`contracts:validate` and `events:validate` do not exist in current root scripts; do not fabricate
+results. Record exact SHA, command, environment, exit code and artifact/output.
 
-**Narrow dependency classification proposal** (D-17; scope and ADR remain pending): the three backend deployables plus inventoried runtime source roots in specifically named platform packages require each newly encountered third-party module to be either a registered adapter-file-only SDK or a reviewed non-provider library with owner, requirement and reason. Unknown modules fail closed. An existing-dependency inventory must precede an initial allowlist; an empty allowlist is not presumed valid. This is not a repository-wide policy and the exact roots and ADR treatment require human approval.
+## 9. Decision ledger and architecture gate
 
-**Backend allowlist governance** (D-17). Owner: the requirement that needs the module, as for the
-domain allowlist. Procedure: add an entry in that requirement with a comment naming it and stating
-why the module is a library and not a provider SDK; provider SDKs go behind a registered adapter
-instead. Matching: by package name, scoped names as `@scope/name`, every subpath included.
-Imports: static, type-only, dynamic `import()` with a literal specifier and `require`; a
-non-literal specifier is already `ARCH_SCAN_FAILED`. Transitive imports inside third-party packages
-are not inspected (the suite's existing limit); a workspace package imported by an app is judged by
-its own rules. Test files and tool configuration are out of scope. No exceptions mechanism beyond
-the allowlist itself. Expected first entrant: FIX-API-001's HTTP framework.
+One selected candidate per item; earlier alternatives remain in Git, not in implementation instructions.
 
-Fail-closed: an unreadable registry, an entry naming a package, adapter file, test root or exports
-subpath that does not exist, a server entry that does not exist in the exports map, or two entries
-for one module are `ARCH_SCAN_FAILED`. The scoped external-import check makes
-`controller -> provider SDK` detectable before a vendor is named: existing dependencies must first be inventoried, then any new provider SDK introduced into those roots is rejected until located behind a registered adapter. A web client importing an SDK directly is rejected by
-`ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER` once the SDK is registered, and by human review and
-`pnpm bundles:check` before then (AD-12). Current state passes all rules (inventory in section
-1.6), subject to the Phase 2 `pg` inventory.
+| Earlier item | Consolidated disposition                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| D-1 / D-15   | Shared adapters package placement covered by approved PR #45; no deployable                                                 |
+| D-2          | Candidate Node-preset mechanism with observability dependency                                                               |
+| D-3 / D-4    | Candidate four kinds, evidence and branded/sanitized failure API                                                            |
+| D-5 / D-6    | Required representable timeout; independent settlement; no retry/backoff/circuit breaker                                    |
+| D-7 / D-8    | No shared AppError code; capability translation and written convention                                                      |
+| D-9          | Candidate deterministic control on `./testing`                                                                              |
+| D-10 / D-17  | Approved architecture: exact SDK files, three backend/eight platform roots; candidate resolution/governance in sections 4–6 |
+| D-11         | Approved isolation direction; candidate identity graph and fixtures                                                         |
+| D-12         | Add one package expectation only after Phase 2 approval                                                                     |
+| D-13 / D-18  | Approved database preservation; exact candidate exception; dedicated `./server` for new adapters                            |
+| D-14         | READY now; later completion/merge gates; no branch-only DONE claim                                                          |
+| D-16         | Candidate required Logger with one sanitized failure call                                                                   |
+| D-19         | Fresh evidence below; review fresh full SHA, then explicit human Phase 2 decision                                           |
 
-### 1.15 Test matrix
+Architecture policy is approved. API and detailed scanner algorithm remain selected proposals
+for human acceptance of this consolidated plan. Earlier recommendations were not blanket-approved.
+Plan acceptance, documentation merge, Phase 2 implementation and worker activation are separate
+actions; no AI review authorizes them.
 
-| Evidence                       | Proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `substitution.test.ts`         | **AC-01**: a test-only port with two adapters over two stand-in vendor modules and the fake; the same consumer code produces the same Fixora result with each and the same `ProviderFailure` kinds on failure; the consumer imports neither stand-in module                                                                                                                                                                                                                                                                                                                           |
-| `invoke.test.ts`               | **AC-03 failure paths**: read timeout and abort (`unavailable`); mutation timeout and abort (`outcome-unknown`, classifier not called); mutation disconnect before send with evidence (`unavailable`); disconnect after send (`outcome-unknown`); provider rejection with and without evidence; malformed response for a read (`faulty`) and a mutation (`outcome-unknown`); classifier throwing, returning `undefined` or an invalid shape; a `ProviderFailure` from `fn` with and without evidence; evidence ignored for reads; already-aborted caller signal; the timer and listener are removed; the abort signal reaches `fn`; no retry (one call); `timeoutMs` of 0, negative, fractional, `NaN`, above `2_147_483_647`, and `2_147_483_647` accepted; invalid labels, effect or `log` are `TypeError` |
-| `invoke.log.test.ts`           | **Observability**: with `createLogger` of `@fixora/platform-observability` and its memory sink, each failure writes exactly one line at the specified level carrying `service_name`, `service_version`, `environment`, the ambient context and the eight fields; success writes none; a throwing logger does not replace the failure; credential-shaped vendor text assembled at runtime appears in no line                                                                                                                                                                         |
-| `failure.test.ts`              | kinds, derived `retryable` and `notApplied`; frozen fields; fixed message; no `cause`; a thrown value with a custom constructor name, a hostile `name` or message, and credential-shaped text leaves only a fixed `causeCategory`; a structurally identical lookalike with extra sensitive fields fails `isProviderFailure` and is classified, not passed through; a subclass or extra own property of a genuine failure does not survive pass-through                                                                                                                              |
-| `testing.test.ts`              | the fake control: queue before mode, FIFO; `failNext`/`hangNext` consumed once; `failAlways`/`hangAlways` persistent; `succeed` keeps the queue; `reset`; `produce` never called on fault or hang; hang rejects once with `signal.reason` on abort; already-aborted signal consumes nothing; separately test an SDK ignoring abort, late fulfillment/rejection, a single failure log, cleanup, and no unhandled rejection; `calls` frozen and a new array per read; every kind with and without `notApplied`                                                                                                                                                                                                      |
-| `index.test.ts`                | exports; only runtime dependency `@fixora/platform-observability`; Node.js preset                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Architecture rule tests        | **AC-03 deliberate violations** by fixture: `pg` from a domain, an application, a web client and another platform package; `pg` from a non-adapter runtime file of the owning package; `pg` from an unlisted test file of the owning package; the registered adapter file and test root pass; a library-preset fixture capability whose `.` or `./testing` entry reaches its adapter file or the SDK fails, and its registered `./server` passes; a `'use client'` module importing that `./server`, or `@fixora/platform-adapters`, fails `ARCH_BROWSER_SERVER_IMPORT`; an unallowlisted module from `apps/api` source by static, type-only, dynamic and `require` import, scoped and subpath forms, fails, and an allowlisted one and a test file pass; cross-package, same-package, relative and transitive testing-helper imports in runtime source fail; registry errors are `ARCH_SCAN_FAILED` |
-| `pnpm test:architecture`       | the augmented architecture suite must pass after implementation; neither rule count nor passing status is claimed here                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Integration, contract, E2E     | not applicable: no real infrastructure boundary, contract or deployable is introduced                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Planning item                  | Boundary                                                                                              |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Owner                          | Shared mechanism: platform; concrete port/adapter/fake/codes: introducing capability                  |
+| Aggregate/state/data/migration | None; no authoritative entity or persisted infrastructure state                                       |
+| HTTP/events/jobs/auth/policy   | None introduced; business authority stays unchanged                                                   |
+| Idempotency/concurrency        | No retry; preserve ambiguity; callers own dedupe/reconciliation                                       |
+| Audit/observability            | No audit write; injected Logger; metrics deferred                                                     |
+| Security/privacy               | Fixed metadata, no raw vendor value/cause; server/testing identities                                  |
+| Ops fallback                   | Explicit failure; future owning workflow defines reconciliation/Ops escalation                        |
+| Deployment/config/client       | Nothing wired/deployed; no secrets/environment examples changed                                       |
+| Constitution                   | Vendor isolation §14, privacy §20, ambiguity §23, checks §§29–30; no domain/distributed-system change |
 
-AC/DoD mapping: AC-01 `substitution.test.ts` and the rules; AC-02 section 1.20 and the suite; AC-03
-the failure tests, the rule fixtures and one removed live probe (a vendor-named module temporarily
-imported in `apps/api` fails `pnpm test:architecture`); AC-04 the root checks; AC-05 the READMEs, no
-configuration, contract or manifest affected, no secret; AC-06 section 2; DoD observability
-`invoke.log.test.ts`.
+## 10. Fresh Phase 1 evidence (2026-10-18, America/Chicago)
 
-### 1.16 Security, privacy, observability and failure analysis
+### 10.1 Baseline and compatibility
 
-| Risk                                         | Control                                                                                                                                                                                       |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Vendor SDK leaking into business code        | file-level registry, backend allowlist, fail-closed; other files of the owning package cannot import the SDK                                                                                 |
-| Vendor SDK or secret in a browser bundle     | adapters only behind server-only entries (`ARCH_PROVIDER_ADAPTER_EXPOSED`); registered `./server` entries and this package are browser server-only targets; `pnpm bundles:check` as defence in depth |
-| Provider failure read as success             | every failure is a `ProviderFailure`; malformed read output is `faulty`                                                                                                                       |
-| Ambiguous mutation narrowed by a guess       | the mutation evidence rule: without explicit `notApplied` evidence every mutation failure is `outcome-unknown`; timeout and abort never consult the classifier                               |
-| Duplicate effects through retries            | no retry in the wrapper; `outcome-unknown` is not retryable                                                                                                                                   |
-| Vendor text, payload or credential in errors | fixed message; no `cause`; a fixed cause category chosen by the wrapper, never a class or constructor name; branded pass-through re-created from validated fields; tested with credential-shaped samples assembled at runtime (FIX-SEC-001) |
-| Failure invisible to operators               | one structured line per failure through the injected `Logger`, carrying service, environment, version and the request or job context; no raw thrown value logged                            |
-| Hung calls                                   | required timeout; the wrapper settles independently of cooperative cancellation, aborts the child signal best-effort, consumes late promise results/rejections, and clears timers/listeners                                                                                                                                   |
-| Test fake in production                      | `ARCH_TESTING_ENTRY_IN_RUNTIME`                                                                                                                                                               |
-| Secrets                                      | none introduced; credentials are configuration secrets of the capability that needs them, on its server-only entry                                                                           |
+Evidence was generated in an isolated checkout, preserving the user's existing checkout and
+read-only project sources. Baseline checks ran with HEAD detached at current main
+`41b27493fedb4eb18d659a824d54c86a294e9d22` before editing this plan.
+The branch then returned to the merge commit incorporating that main.
 
-Why deferring provider metrics does not defer diagnostic visibility: the requirement asks for
-structured failure information with service, environment and version context, which the failure
-line delivers for every provider failure from the first adapter onward. Metrics (Initial
-Deployment 45) aggregate that information into rates and latencies and need the metrics
-abstraction FIX-OBS-002 owns; they add no fact the line does not carry. Async backlog and retry
-visibility does not apply: the package starts no async work.
+Git comparisons found **no changes** in the following relevant paths between either original
+`7f1b45a9d9d51118ee16c0fcf6f1c3cc95064426` or historical inventory
+`de8292010eeb003f5c446c702cd220c02ba2a430` and current main:
 
-### 1.17 Change impact
+`apps/{api,worker,ai-worker}`, `platform`, `tests/architecture`, `packages/tsconfig`,
+`docs/00-governance`, `docs/02-architecture`, `docs/04-domains/13-ecosystem.md`,
+`docs/05-platform`, `docs/06-build`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`.
 
-New workspace package (lockfile importer, workspace snapshot line, one `platform -> platform`
-dependency); four architecture rules and one extended browser target set; READMEs. No migration,
-table, configuration section, environment variable, endpoint, event, job, Turbo change, CI change,
-Railway or Cloudflare change, and no dependency added to the catalog. FIX-API-001 will need a
-backend allowlist entry for its HTTP framework (D-17). Progress report untouched on the branch.
+Main's changes since the historical inventory are review tooling/workflows and the two merged
+ADR/evidence documents. The 164-file inventory was also freshly reproduced with the current AST
+importer below. The old ADR inventory stays historical; this section is current evidence.
 
-### 1.18 Expected untouched paths
+`git merge-base origin/main HEAD` returns current main above. Against it, only this plan changes.
+No source, manifest, lockfile, requirement, progress record, workflow or worker changes in the PR.
+The fetched old plan head was `8fbdf5677c4f4e91edc77b0e1c4444f13f9d0e14`.
+Incorporation is a normal merge, not a force push. Recheck main before publication/review;
+later relevant changes require refreshed comparisons/checks.
 
-Every other package's source and tests; `platform/auth/**`; `platform/database/**` (the `pg`
-adapter is registered, not moved); `platform/observability/**`; `domains/**`; `contracts/**`;
-`apps/**`; `turbo.json`; `pnpm-workspace.yaml`; root `package.json`; every `.env.example`;
-`docs/progress/**`; `docs/06-build/**`; `docs/execution/**`; `docs/adr/**`; `engineering/**`;
-`.github/**`.
+### 10.2 Commands and observed results on current main
 
-### 1.19 Decision ledger: approved direction and pending decisions
+| Check                                                 | Observed result / limitation                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frozen dependency installation                        | Lockfile unchanged; 259 packages. Wrapper pnpm 11.25.0 differs from pinned packageManager 12.6.0. Repository-provisioned Node 24.21.0 used by `pnpm` commands; host Node is 24.19.0. Toolchain difference disclosed, not asserted equivalent                                           |
+| `pnpm test:architecture`                              | PASS: existing 13/13 suite tests, 8 successful Turbo tasks, 3 cached builds. First sandbox attempt failed before tests with Windows temp-file EPERM; outside-sandbox rerun passed                                                                                                      |
+| `pnpm run workspace:validate`                         | PASS, exit 0: 34 rules, 41 packages, Node 24.21.0                                                                                                                                                                                                                                      |
+| `pnpm run secrets:scan`                               | PASS, exit 0: 793 indexed files, 11 patterns, 0 binary skipped, no matches                                                                                                                                                                                                             |
+| `pnpm --filter @fixora/architecture-tests build`      | PASS: existing TypeScript utility build                                                                                                                                                                                                                                                |
+| `pnpm --filter @fixora/architecture-tests test`       | FAIL, exit 1: 106 passed / 1 failed; 17 passing files / 1 failed. Existing `src/lib/resolve.test.ts:43` uses `join('/', 'repo')`; Windows expects drive-less path but resolver returns a drive-qualified path and null containing package. Predates this plan; no resolver/test change |
+| `pnpm exec node scripts/progress-metrics.mjs --check` | FAIL, exit 1: `PROGRESS_CLAIMS_BLOCK_MISSING`, no `<!-- progress-metrics -->` claims block. Actual current result, not older “two stale findings” assumption; no report repair                                                                                                         |
+| Existing AST importer, selected trees                 | PASS: 164 files, zero syntax/nonliteral parse problems; complete identities below                                                                                                                                                                                                      |
+| Existing workspace scanner/browser mapping helpers    | 345 source files, zero scanner failures; no selected-tree unresolved edges; database root-to-pg edges match section 5. Inspection with existing helpers, not new graph enforcement                                                                                                     |
 
-| #    | Decision                                                                                                                                                                                                                                                                                                                                                       | Recommendation                                                                                                                                                                                                                              |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D-1  | **Location and ownership.** (a) new `platform/adapters` (`@fixora/platform-adapters`) for the cross-provider mechanism, every concrete port and adapter staying in its capability package; (b) no runtime package: conventions in documentation plus the architecture rules only; (c) put the mechanism in `packages/`                                       | (a): the requirement names it, and the mechanism needs one home that every capability can use; whether the layout addition needs an ADR is D-15                                                                                           |
-| D-2  | **Preset.** (a) Node.js preset, server-only, one runtime dependency on `@fixora/platform-observability`; (b) library preset, browser-safe, no dependency (revision 1)                                                                                                                                                                                          | (a), changed in revision 2: no browser code calls a provider, server-only status makes the existing browser rule reject a browser import, and the failure line needs the server-only `Logger` (D-16)                                     |
-| D-3  | Four failure kinds `unavailable`, `rejected`, `outcome-unknown`, `faulty`, with `retryable` derived (true only for `unavailable`), and the mutation evidence rule: a mutation failure is anything other than `outcome-unknown` only with explicit vendor-documented `notApplied` evidence                                                                         | approve; each kind maps to a quoted source, and the evidence rule keeps Constitution 23 ambiguity unless the adapter can prove no effect                                                                                                 |
-| D-4  | `ProviderFailure` carries labels, kind, `notApplied` and a fixed cause category only; no `cause`; fixed message; brand-checked, re-created on pass-through                                                                                                                                                                                                      | approve (tightens the FIX-PLAT-004 precedent: no class name is kept)                                                                                                                                                                      |
-| D-5  | `invokeProvider` requires `timeoutMs` with no default and **no operational ceiling**; validation limited to a positive safe integer within the timer's representable range (`2_147_483_647`); timeout, abort and unclassified outcomes map by effect as in section 1.12                                                                                      | approve: no value is invented; an operational maximum, if wanted, comes from approved typed configuration or a separate decision                                                                                                          |
-| D-6  | No retry, backoff or circuit breaker anywhere in the package                                                                                                                                                                                                                                                                                                   | approve: retries are explicit and owned by callers and job contracts                                                                                                                                                                      |
-| D-7  | No `AppError` code; capabilities translate a `ProviderFailure` into their own codes. Alternative: generic `PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `PROVIDER_OUTCOME_UNKNOWN`, `PROVIDER_FAULTY` owned by FIX-PLAT-008                                                                                                                                    | no code: provider codes belong to "the requirements that own those behaviours" (`platform/errors` README); the test fixture named `PROVIDER_TIMEOUT` is unaffected                                                                         |
-| D-8  | The convention of section 1.13 is written into the package and platform READMEs                                                                                                                                                                                                                                                                               | approve                                                                                                                                                                                                                                     |
-| D-9  | Fakes on the `./testing` entry of the port's package; `createFakeProviderControl` with the exact contract of section 1.12 shipped to make fakes consistent. Alternative: document only, no helper                                                                                                                                                            | ship the helper; it is small and makes "every failure kind" testable                                                                                                                                                                      |
-| D-10 | `ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER` with a governed **file-level** registry (`pg` -> `platform/database/src/pg-driver.ts`, explicit test file `src/pg-driver.test.ts` and test helper `src/test-support/pg-test-admin.ts`); entries added only by the requirement that needs them, with a comment naming it                                                                                                                  | approve: the strictest reading of the SDK ban at the adapter-file boundary, fail-closed, and green today subject to the Phase 2 `pg` inventory                                                                                            |
-| D-11 | `ARCH_TESTING_ENTRY_IN_RUNTIME`. Alternative: leave "test-only by contract"                                                                                                                                                                                                                                                                                    | approve: it turns an existing promise into a check                                                                                                                                                                                        |
-| D-12 | Add `'platform/adapters'` to `scripts/validate-workspace.packages.test.mjs`                                                                                                                                                                                                                                                                                    | approve (precedent; the FIX-PLAT-004 lesson)                                                                                                                                                                                              |
-| D-13 | No retrofit of `platform/auth`, `platform/database` or `platform/observability`; findings A-9, A-12 and Z-9 stay open                                                                                                                                                                                                                                         | approve: retrofits belong to the first concrete adapter                                                                                                                                                                                   |
-| D-14 | Lifecycle: READY through Phases 1 to 3; DONE and the boxes only after Phase 4 approval, in the ID-first commit `FIX-PLAT-008 implement provider adapter conventions`; progress report untouched                                                                                                                                                              | approve (precedent)                                                                                                                                                                                                                         |
-| D-15 | **ADR:** material platform runtime dependency classification and server-entry policies are proposed in a separate ADR; its status stays **Proposed** until explicitly reviewed and approved. | ADR disposition required before Phase 2; no architecture approval is inferred from planning direction. |
-| D-16 | **Failure recording.** (a) `invokeProvider` requires the caller's `Logger` and writes one sanitised line per failure, levels as in section 1.12, service/environment/version supplied by the logger; (b) no logging in the package: the convention requires the capability to log each translated failure, tested per capability; (c) defer to FIX-OBS-002 | (a): it puts the requirement's diagnostic obligation in the one place every provider call passes, uses the existing observability abstraction, and is tested here; provider metrics stay with FIX-OBS-002                               |
-| D-17 | **Scoped dependency classification proposal:** backend deployables and enumerated platform runtime roots; SDK usage permitted only in registered adapter files, with reviewed non-provider library classifications. Inventory existing dependencies before selecting actual roots and exemptions. | Narrow direction accepted for planning; exact scope, owner and ADR pending. |
-| D-18 | **Dedicated `./server` entry for each new concrete provider adapter**, irrespective of Node.js preset; root and testing exports remain isolated. Existing `platform/database` is unchanged until an exception or migration is separately approved. | Direction accepted for planning, but legacy treatment and ADR remain pending. |
-| D-19 | **Pre-approval verification.** The checks of section 1.22 are performed by a human before Phase 2 is authorised                                                                                                                                                                                                                                              | approve; Phase 2 does not start until they are recorded                                                                                                                                                                                   |
+No global claim of passing CI, full build, all unit tests or new-rule readiness. The Windows fixture
+and progress-check failures remain baseline issues. Before implementation completion, the
+verification owner must obtain a supported-runner result or separately reviewed fix for applicable
+baseline failures and use pinned pnpm. No test changes are included in Phase 1.
 
-### 1.20 Architecture gate (prompt Phase 1 items)
+Final document checks also passed on the consolidated branch: workspace validation (34 rules,
+41 packages), staged-file secret scan (794 indexed files, 11 patterns, no matches),
+`git diff --check` and `git diff --cached --check`. Because the repository normally ignores
+`docs/` for formatting, this plan was explicitly formatted and checked with
+`node node_modules/prettier/bin/prettier.cjs --check --ignore-path NUL docs/implementation/FIX-PLAT-008-plan.md`.
+The embedded reproduction snippet was executed verbatim on the current-main merge tree and
+returned 164 files and the same source-manifest hash below. Only this plan is staged/changed
+against current main; source compatibility comparisons return no other path differences.
 
-| Item                    | Answer                                                                                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Files/packages          | section 1.11                                                                                                                                                                                            |
-| Owner/boundary          | `platform/adapters` for the mechanism; each capability owns its port, adapter, server entry, fake and codes                                                                                            |
-| Data/migrations         | none                                                                                                                                                                                                    |
-| HTTP/OpenAPI            | none                                                                                                                                                                                                    |
-| Events/jobs             | none                                                                                                                                                                                                    |
-| Auth/authz/policy       | none consumed or affected                                                                                                                                                                               |
-| Idempotency/concurrency | the wrapper never retries; a mutation failure is `outcome-unknown` and not retryable unless the adapter proves no effect; idempotency keys stay with FIX-EVT-004 and FIX-API-003                      |
-| Audit/observability     | no audit write; one structured failure line per provider failure through the injected `Logger`, with service/environment/version and request or job context; no metric (FIX-OBS-002)                  |
-| Browser/server boundary | the package is server-only; adapters and provider configuration only behind server-only entries; browser rule extended (D-2, D-18)                                                                      |
-| Failure behaviour       | section 1.12; never success on failure; ambiguity preserved for mutations; bounded by a required timeout                                                                                               |
-| Tests                   | section 1.15                                                                                                                                                                                            |
-| Environment/deployment  | none                                                                                                                                                                                                    |
-| ADR/open decisions      | ADR determination pending for material changes (D-15/D-17/D-18); D-1 to D-19 require explicit human disposition                                                                                                                                                                              |
-| Constitution check      | 3 and 30 (platform-owned, no domain import, architecture tests), 10 and 23 (no duplicate effects, ambiguity preserved), 11.6 and 11.9, 14 (vendor isolation), 20 (secrets, logging), 33 (no vendor chosen) |
+The prior user-reported passes at `de82920` are historical. The fresh 13/13 result is independently
+reproduced locally at current main, not GitHub CI. Neither tests proposed rules, which do not exist.
 
-### 1.21 Phase 1 validation
+### 10.3 Source inventory method and reproduction
 
-**Revision 1 (2026-10-09).** Only this record was created. Before commit: `git diff --check` was
-empty; `pnpm exec prettier --check` passed on this file; the secret scanner's content patterns
-found nothing in it; the requirement record stayed READY; the progress report was untouched. The
-record was committed on `req/FIX-PLAT-008` as `FIX-PLAT-008 phase 1 plan` (`dbc0581`) and pushed
-for pinned review; no pull request was opened and no implementation was begun.
+Enumerate Git-tracked supported source in all eleven existing selected `src` trees.
+Use existing `createParseProgram/extractImports`, reject parse problems, record Git blob identities.
+Counts: 82 runtime candidates, 3 dedicated testing entries, 76 tests, 3 helpers.
+Only direct runtime third-party import is `pg-driver.ts:1 -> pg`. Other pg importers:
+`pg-driver.test.ts:1` and `test-support/pg-test-admin.ts:1`. Remaining external modules are
+`vitest` in tests. Node built-ins are separate. All three backend `main.ts` files remain
+`export {}` skeletons. No unregistered runtime library found; vendor internals not inspected.
 
-**Revision 2 drafting note (2026-10-10; historical, superseded by 1.24).** Only this record was edited; no command was run while preparing it,
-so none of the checks below has been run yet. Before revision 2 is committed and pushed for
-re-review, the operator runs and records: `git diff --check` empty; `git diff --name-only` lists
-only `docs/implementation/FIX-PLAT-008-plan.md`; `pnpm exec prettier --check` on this file (table
-alignment in this revision was not formatter-checked and may need `prettier --write`); the secret
-scanner on this file; the requirement record still READY; the progress report untouched.
+After checking out the pinned main and installing pinned tools, run this read-only snippet via
+`pnpm exec node --input-type=module` from repository root. It uses the existing AST extractor
+and implements no new enforcement rule:
 
-### 1.22 Pre-approval verification (for the human approver, D-19)
+```js
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { isBuiltin } from 'node:module';
+import { createHash } from 'node:crypto';
+import { createParseProgram, extractImports } from './tests/architecture/src/lib/imports.ts';
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const sha = git('rev-parse', 'HEAD');
+const roots = [
+  'apps/api',
+  'apps/worker',
+  'apps/ai-worker',
+  ...[
+    'audit',
+    'auth',
+    'config',
+    'database',
+    'errors',
+    'feature-flags',
+    'observability',
+    'policy',
+  ].map((x) => 'platform/' + x),
+];
+const paths = git('ls-tree', '-r', '--name-only', sha, '--', ...roots.map((x) => x + '/src'))
+  .split('\n')
+  .filter((x) => /\.(?:[cm]?[jt]sx?)$/.test(x));
+const program = createParseProgram(paths.map((x) => resolve(x)));
+const rows = paths.map((path) => {
+  const file = program.getSourceFile(resolve(path));
+  if (!file) throw new Error('Missing source: ' + path);
+  const parsed = extractImports(program, file);
+  if (parsed.problems.length) throw new Error(JSON.stringify({ path, problems: parsed.problems }));
+  return {
+    path,
+    blob: git('rev-parse', sha + ':' + path),
+    imports: parsed.imports,
+    external: parsed.imports.filter(
+      (x) =>
+        !x.specifier.startsWith('.') &&
+        !x.specifier.startsWith('@fixora/') &&
+        !isBuiltin(x.specifier),
+    ),
+  };
+});
+console.log(
+  JSON.stringify(
+    {
+      sha,
+      files: rows,
+      source_manifest_sha256: createHash('sha256')
+        .update(rows.map((x) => x.path + ' ' + x.blob).join('\n') + '\n')
+        .digest('hex'),
+    },
+    null,
+    2,
+  ),
+);
+```
 
-The reviewer could not verify repository state from the supplied evidence, and revision 2 did not
-run commands. Before Phase 2 is authorised, record the output of:
+Verify a clean source diff first: the parser reads checkout bytes while table identities are Git
+blobs. Source-manifest SHA-256 (sorted Git path, space, blob SHA, LF per record):
+`98acee79cfb3b365d77f87524ae874be5dd6e3d2fb5863a3ee056df7afc9a81d`.
+The plan cannot safely contain its own future commit SHA; review dispatch pins it externally.
 
-| Check                                                                                       | Expected                                                                                                       |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `git rev-parse dbc0581^`                                                                    | `7f1b45a9d9d51118ee16c0fcf6f1c3cc95064426`                                                                     |
-| `git diff --name-status 7f1b45a dbc0581`                                                    | only `A docs/implementation/FIX-PLAT-008-plan.md`                                                              |
-| the same for the revision 2 commit against `dbc0581`                                        | only `M docs/implementation/FIX-PLAT-008-plan.md`                                                              |
-| `git merge-base --is-ancestor 7f1b45a origin/main` and whether `main` has moved since       | ancestor; if `main` moved, the baseline of section 1.3 is re-run                                               |
-| FIX-REPO-003 status in the progress report and its requirement record                       | DONE (merged to `main`), or its public contract explicitly frozen (requirement precondition)                  |
-| `node scripts/progress-metrics.mjs --check`                                                 | only the two inherited `PROGRESS_REPORT_STALE` findings                                                        |
+### 10.4 Manifest inventory at current main
 
-Command output is kept as review evidence with no secret, token or credential in it.
+All eleven manifests were read. Runtime fields include dependencies, optionalDependencies and
+peerDependencies. Dev/tool dependencies confer no runtime permission. Exports and imports are
+separate evidence.
 
-### 1.23 Revision 2: review findings and responses
+| Manifest                              | Git blob SHA                               | Runtime dependencies                                                                         | Exports keys     |
+| ------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- | ---------------- |
+| `apps/api/package.json`               | `85a4ac3098d52bf7185a0674ad3c9f2d8464a0ad` | none                                                                                         | none             |
+| `apps/worker/package.json`            | `859d78593315d233f32014a83b3bef7b80c6ea8b` | none                                                                                         | none             |
+| `apps/ai-worker/package.json`         | `cc7c15bb8dcd31fc7df8cf113356aeab59f4da8c` | none                                                                                         | none             |
+| `platform/audit/package.json`         | `7f6f1f6603c433f024a433412e75c3df62149a3c` | `@fixora/platform-database`, `@fixora/platform-observability`, `@fixora/shared-types`        | `.`              |
+| `platform/auth/package.json`          | `39ab829e45344fc0d0b10de0b3bc5030ae4a6f50` | `@fixora/platform-errors`, `@fixora/shared-types`                                            | `.`, `./testing` |
+| `platform/config/package.json`        | `8989655f13d2c3f0c6dc367c4b15f5b6754b56fb` | none                                                                                         | `.`, `./public`  |
+| `platform/database/package.json`      | `aa581ff8bce7d91813ea666e0686867178631de8` | `@fixora/platform-config`, `@fixora/platform-errors`, `@fixora/platform-observability`, `pg` | `.`              |
+| `platform/errors/package.json`        | `33beb1f0f5bfbb09e21e5898bc6368a6a1222fd4` | `@fixora/shared-types`                                                                       | `.`              |
+| `platform/feature-flags/package.json` | `a7f323101d235b1558e5c900fb2534e66329cb08` | `@fixora/shared-types`                                                                       | `.`, `./testing` |
+| `platform/observability/package.json` | `5c8c535e6dffd6cd9f6b4614d245c1c4d47d46c8` | `@fixora/platform-config`, `@fixora/platform-errors`, `@fixora/shared-types`                 | `.`              |
+| `platform/policy/package.json`        | `869b43b294f65425e2b9bbdea62ac2f7aebbb21f` | `@fixora/platform-errors`, `@fixora/shared-types`                                            | `.`, `./testing` |
 
-| # | Severity | Finding (summarised)                                                     | Response in this plan                                                                                                                                                       |
-| - | -------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 | major    | SDK permission granted to a whole package, not adapter files             | registry names explicit adapter files and test roots; fixtures for a non-adapter file and an unlisted test file of the owning package (1.14, 1.15; D-10)                   |
-| 2 | major    | a classifier can narrow an ambiguous mutation to retryable               | mutation evidence rule with `notApplied`; timeout and abort never consult the classifier; the reviewer's six cases plus pass-through tested (1.12, 1.15; D-3)               |
-| 3 | major    | an unsupported upper timeout bound                                       | removed; only the timer's representable range is validated (1.12; D-5)                                                                                                      |
-| 4 | major    | service/environment/version context unassigned                          | `invokeProvider` writes one sanitised line through the required `Logger`, which supplies the identity; tested with the observability memory sink; metrics rationale (1.12, 1.16; D-16) |
-| 5 | major    | no server-only adapter entries or browser enforcement                    | entry layout `.`/`./testing`/server-only; `ARCH_PROVIDER_ADAPTER_EXPOSED`; browser target set extended; package made server-only (1.8, 1.13, 1.14; D-2, D-18)             |
-| 6 | major    | repository-wide third-party allowlist exceeds the minimum                | narrowed to the three backend deployables, empty allowlist, governance specified; repository-wide option kept only as an alternative needing an architecture decision (1.14; D-17) |
-| 7 | minor    | fake contract underspecified                                             | exact signatures and state transitions, signal propagation, queue versus mode, reset, immutability, post-abort behaviour (1.12, 1.15)                                       |
-| 8 | minor    | class names and structural guards may leak                               | fixed cause category, no `cause`; brand check; re-creation on pass-through; lookalike and custom-constructor tests (1.12, 1.15; D-4)                                        |
-| 9 | minor    | reviewed commit, base, diff and prerequisite unverifiable                | revision history records `dbc0581` over `7f1b45a`; section 1.22 lists the verification; revision 2 states that no command was run (1.3, 1.21, 1.22; D-19)                   |
+### 10.5 Complete per-file current-main inventory
 
+`runtime` means a classification candidate, not proven execution. `testing` is the export target;
+shared dependencies stay runtime. `helper` is excluded from classification but subject to exact
+SDK permissions and runtime isolation. The table shows only direct third-party specifiers;
+workspace and built-in edges were parsed but omitted. All 164 source blobs are identified.
 
-### 1.24 Review history (2026-10-10)
+| Source path                                             | Class   | Git blob SHA                               | Direct third-party modules |
+| ------------------------------------------------------- | ------- | ------------------------------------------ | -------------------------- |
+| `apps/ai-worker/src/main.ts`                            | runtime | `3460bc919435313f0c8fecdaf5d519413c95a565` | none                       |
+| `apps/api/src/main.ts`                                  | runtime | `d09110f1cb3bd808d97020d6bc84161b3684d7a6` | none                       |
+| `apps/worker/src/main.ts`                               | runtime | `7aa763169bd86c3492fa3f4d72c5741fd1092aab` | none                       |
+| `platform/audit/src/audit.integration.test.ts`          | test    | `ca74e05d3681965f968a5e15dac45bc774e448c5` | `vitest`                   |
+| `platform/audit/src/index.test.ts`                      | test    | `2f7b87d78dc7e4d110d9bbc8efc84dbc471f8402` | `vitest`                   |
+| `platform/audit/src/index.ts`                           | runtime | `7b76622346e0161159226b722009544173773e26` | none                       |
+| `platform/audit/src/record.test.ts`                     | test    | `ae2f1d09fbb3496c02592f8f2e5bc1f560034140` | `vitest`                   |
+| `platform/audit/src/record.ts`                          | runtime | `7ec34344eac55e5f5e3959003295e1068e9e8f6c` | none                       |
+| `platform/audit/src/test-support/audit-test-admin.ts`   | helper  | `d6d9d13b38262d5da410436904d342ab7e4b8756` | none                       |
+| `platform/auth/src/authenticate.test.ts`                | test    | `18514d704c27c33dc7823e45e23b8b8d85a95ecc` | `vitest`                   |
+| `platform/auth/src/authenticate.ts`                     | runtime | `6f1985e3e416df71a77ffc26c81e079c36d8861a` | none                       |
+| `platform/auth/src/authorization-errors.test.ts`        | test    | `dde25c5394b6db387fad4d40acf7f1442f832164` | `vitest`                   |
+| `platform/auth/src/authorization-errors.ts`             | runtime | `fd6a00c2baa64b2a7c7708a867b9005d377dabbb` | none                       |
+| `platform/auth/src/authorize.test.ts`                   | test    | `41564ab62ac729e4d936975d34659c3f332ed0a2` | `vitest`                   |
+| `platform/auth/src/authorize.ts`                        | runtime | `a76cd3786730dc0cfcd707e356966f4032e848ee` | none                       |
+| `platform/auth/src/authorizer.test.ts`                  | test    | `e98fc5c6285f590c466c5536da52ea9a415dc24b` | `vitest`                   |
+| `platform/auth/src/authorizer.ts`                       | runtime | `7a6814dda120b283294690b185d46c94dbcf8c2d` | none                       |
+| `platform/auth/src/credential.test.ts`                  | test    | `484668ce89c3aaf6320113effc9e208998b110af` | `vitest`                   |
+| `platform/auth/src/credential.ts`                       | runtime | `b2cb2ea3dffbb8d9ce784efd7e259352759193ec` | none                       |
+| `platform/auth/src/errors.test.ts`                      | test    | `812a0cb6eac60d1e6bb3e2aa00873d712cebb88f` | `vitest`                   |
+| `platform/auth/src/errors.ts`                           | runtime | `d94ec71b58bd13dbd1ef54e64f08412656f2b544` | none                       |
+| `platform/auth/src/index.test.ts`                       | test    | `74db50265b7d93cf24cb1c84b9a6ef8c3814a7fa` | `vitest`                   |
+| `platform/auth/src/index.ts`                            | runtime | `992be8cee9a90fecfe4ce7c85198224d9dd9a8b6` | none                       |
+| `platform/auth/src/permission.test.ts`                  | test    | `75cd4a1ac2677e9ae2cd8725e671d67adeacb7fa` | `vitest`                   |
+| `platform/auth/src/permission.ts`                       | runtime | `f007660ba1fcb72a4c0f6b6afb5befeebd25ecfe` | none                       |
+| `platform/auth/src/principal.test.ts`                   | test    | `0bc6a22a6693e83da36726c5d3c208f62503152b` | `vitest`                   |
+| `platform/auth/src/principal.ts`                        | runtime | `b0ff3ed5b557c662bb65649b5f5a6e7480a0bc28` | none                       |
+| `platform/auth/src/provider.test.ts`                    | test    | `5bed11060c3d0daea588ef06509306debc80fa3f` | `vitest`                   |
+| `platform/auth/src/provider.ts`                         | runtime | `95d19c0574d2ea94ef7a115ab012351890c5bab1` | none                       |
+| `platform/auth/src/testing.test.ts`                     | test    | `267287b7e5fb210728716cbf9de235ce70c2a8b3` | `vitest`                   |
+| `platform/auth/src/testing.ts`                          | testing | `06fc44bf3549228e5c35c798d46db8832a102576` | none                       |
+| `platform/config/src/environments.ts`                   | runtime | `57bee2799991b8280521aa2db8f8972594a07df7` | none                       |
+| `platform/config/src/error.test.ts`                     | test    | `80080d3896f7341733cfbd3d25deb55d2da0154a` | `vitest`                   |
+| `platform/config/src/error.ts`                          | runtime | `ab543c27064b4553dcd461ee3c6f0a29eb08e269` | none                       |
+| `platform/config/src/fields.test.ts`                    | test    | `3da180bb61ced0ab231a74d2fe4715cfd92f645e` | `vitest`                   |
+| `platform/config/src/fields.ts`                         | runtime | `925a945977a7f504b66b8d750a1c1531545dea00` | none                       |
+| `platform/config/src/index.ts`                          | runtime | `4fe4d9319a15564178c3fb03b15fbb962e1ae7b2` | none                       |
+| `platform/config/src/load.test.ts`                      | test    | `69da8d4c908bf334581a49c0fbce5073febcfe56` | `vitest`                   |
+| `platform/config/src/load.ts`                           | runtime | `9344bf9efe5c7195b465a6b323821ba4bedb191c` | none                       |
+| `platform/config/src/public-loader.ts`                  | runtime | `bd75d9999721c6ebef05136a3568a2960c64808a` | none                       |
+| `platform/config/src/public.test.ts`                    | test    | `4e1312f51f0e775953fc519a07b3ab649131475d` | `vitest`                   |
+| `platform/config/src/public.ts`                         | runtime | `6ca90452377403a8f298688724791a01c3d61253` | none                       |
+| `platform/config/src/secret.test.ts`                    | test    | `86fda6a0e2b8aecc872f3a08f92470f335150e80` | `vitest`                   |
+| `platform/config/src/secret.ts`                         | runtime | `fdf957a48f2efa145ee0318458e8c120caafff65` | none                       |
+| `platform/config/src/section.test.ts`                   | test    | `49be8e5c6036a285c0c02808a5bcb6acfd242d00` | `vitest`                   |
+| `platform/config/src/section.ts`                        | runtime | `07ac27fd378e273954c01dcd0e2ce52991c5109f` | none                       |
+| `platform/config/src/sections/public-runtime.ts`        | runtime | `35f97f02df0700bec38fb88f391b7be396a79550` | none                       |
+| `platform/config/src/sections/runtime.test.ts`          | test    | `9fda3014c204efa053386f7fe4097c75b6dc5bd2` | `vitest`                   |
+| `platform/config/src/sections/runtime.ts`               | runtime | `3ed5c4718dddd579641eb6856139a450874904fd` | none                       |
+| `platform/config/src/server.test.ts`                    | test    | `30aabb98d17487e00956d931f517c0dc20a54bab` | `vitest`                   |
+| `platform/config/src/server.ts`                         | runtime | `b30f5f1bebd5a9c72e8f23483f60c1366ad059c8` | none                       |
+| `platform/config/src/summary.ts`                        | runtime | `7c3ed7efe4fc5d95f59d961bf6bca4b945fa34a4` | none                       |
+| `platform/database/src/cli.test.ts`                     | test    | `f597cd441e7abdb0617db9b7f83415ea06a85cfd` | `vitest`                   |
+| `platform/database/src/cli.ts`                          | runtime | `33544e6ef301814a50a746257f5cf116469e76b2` | none                       |
+| `platform/database/src/config.test.ts`                  | test    | `2b231c93e7beb9531e09efdef14c0358adcaa629` | `vitest`                   |
+| `platform/database/src/config.ts`                       | runtime | `d141471421ef2f1f93048ebe896faa496e91debc` | none                       |
+| `platform/database/src/database.integration.test.ts`    | test    | `215aec3122c7d1a4102afd4c958e68fb2b911864` | `vitest`                   |
+| `platform/database/src/database.test.ts`                | test    | `bbf9badd1bf22898dcb4131e23c0552213ed72e1` | `vitest`                   |
+| `platform/database/src/database.ts`                     | runtime | `0a9900a0086376fbe4b5842ff814cb99da96a061` | none                       |
+| `platform/database/src/driver.ts`                       | runtime | `46fdaa3f12ca88fe7ebdcd44f7ed3497c28cec77` | none                       |
+| `platform/database/src/errors.test.ts`                  | test    | `f6b2ab838a626a839b0f2c0e54c25e22541b04ef` | `vitest`                   |
+| `platform/database/src/errors.ts`                       | runtime | `29d0cc16f37385e809f59d824c5812d2f19362fa` | none                       |
+| `platform/database/src/index.test.ts`                   | test    | `c2361a2884a2914b909f1f55293c47921a6149c4` | `vitest`                   |
+| `platform/database/src/index.ts`                        | runtime | `da5b29d3bfef40bd6dcb6f908c04aace687acc0e` | none                       |
+| `platform/database/src/migrations.integration.test.ts`  | test    | `363c21dddc6013a06f98b42e1d54b60fb2e2f34d` | `vitest`                   |
+| `platform/database/src/migrations/baseline.test.ts`     | test    | `49eff6853cfffb8f304bec7ab214cc262ba54d9d` | `vitest`                   |
+| `platform/database/src/migrations/errors.test.ts`       | test    | `64817aa7e13b1b1d73fcb0e6507e2f3d85cb37a9` | `vitest`                   |
+| `platform/database/src/migrations/errors.ts`            | runtime | `3c092061fcca0c91b4b31d7f2c36ed29b6b8a0da` | none                       |
+| `platform/database/src/migrations/files.test.ts`        | test    | `52834407f659d3ef567c48152230bb99ecb6bd6f` | `vitest`                   |
+| `platform/database/src/migrations/files.ts`             | runtime | `e8c633e5c199118466cc80c7be9edfb76d69426c` | none                       |
+| `platform/database/src/migrations/findings.ts`          | runtime | `a94380b8dcf25ffb604c590d2fbea6b1639cb2b6` | none                       |
+| `platform/database/src/migrations/ledger.test.ts`       | test    | `53bdcaeb336c091d35f46a5987b3b935b17bed0a` | `vitest`                   |
+| `platform/database/src/migrations/ledger.ts`            | runtime | `81b6d6221ddf089e9b87bee4c984c1d4611d49b1` | none                       |
+| `platform/database/src/migrations/lock.test.ts`         | test    | `0f2f62e1f2ceee707248dfb901d340fb73d46457` | `vitest`                   |
+| `platform/database/src/migrations/lock.ts`              | runtime | `8a0cdd75352cf675aac9eb2740b4d8b2e8114d5e` | none                       |
+| `platform/database/src/migrations/runner.test.ts`       | test    | `d16bb41740f2189508a78be761baec46caa82e7a` | `vitest`                   |
+| `platform/database/src/migrations/runner.ts`            | runtime | `b4c286585cd226b25b1204632db09aa2e824ec3b` | none                       |
+| `platform/database/src/migrations/sql-scan.test.ts`     | test    | `3a464c2af4d8e59ef4db9047f9c2cba77b8cb981` | `vitest`                   |
+| `platform/database/src/migrations/sql-scan.ts`          | runtime | `190dc1d0f7455414ef3acbefb9dfd9c6bf84d0c6` | none                       |
+| `platform/database/src/migrations/validate.test.ts`     | test    | `21c97f90bddad28bd98ce5395d8ab165ff010306` | `vitest`                   |
+| `platform/database/src/migrations/validate.ts`          | runtime | `3ea5b7ef64e094e9901a9add4bfc3f721c582cbf` | none                       |
+| `platform/database/src/pg-driver.test.ts`               | test    | `c0220a65ff468b66bd2c82f94dd6fa17c92373e1` | `pg`, `vitest`             |
+| `platform/database/src/pg-driver.ts`                    | runtime | `69b477798c67843b10ce3a059295dca50ff82291` | `pg`                       |
+| `platform/database/src/provision.test.ts`               | test    | `9b86111e3a8549186b7fa62b8cffcc22fbff4829` | `vitest`                   |
+| `platform/database/src/provision.ts`                    | runtime | `071c4bde60589acd1eeb9b82718dc98ad71f0af5` | none                       |
+| `platform/database/src/schemas.test.ts`                 | test    | `f17b92cc4941ba2eaec5e41bade4146c12ed5183` | `vitest`                   |
+| `platform/database/src/schemas.ts`                      | runtime | `2406324a75fa1cf36b7b183e0fb0f031af46114f` | none                       |
+| `platform/database/src/test-support/fake-driver.ts`     | helper  | `2bda0cbe355aa7fcc2f9398f7a33d5c433d6225a` | none                       |
+| `platform/database/src/test-support/pg-test-admin.ts`   | helper  | `e34125fc354501ab51016fac936dfc8248763254` | `pg`                       |
+| `platform/database/src/timing.ts`                       | runtime | `fd76e13f48043774b2523cd169b92c58958a5633` | none                       |
+| `platform/database/src/transaction.integration.test.ts` | test    | `0fafd94896d0099c2e0163868e3c1c5b6a5038e1` | `vitest`                   |
+| `platform/database/src/transaction/errors.test.ts`      | test    | `0088813963198c3fc1b983c30baaf39d95c2731a` | `vitest`                   |
+| `platform/database/src/transaction/errors.ts`           | runtime | `2646b0c19000d38e84e76c4097ecd364cedcfc26` | none                       |
+| `platform/database/src/transaction/normalize.test.ts`   | test    | `b322ee386a25a418ef024dc9386a606541d05410` | `vitest`                   |
+| `platform/database/src/transaction/normalize.ts`        | runtime | `007c0d0258de0364e73dfc63fb62424cb0071b4f` | none                       |
+| `platform/database/src/transaction/params.test.ts`      | test    | `ae0acc9c6b2d94d86890c1cf24ac45f903726736` | `vitest`                   |
+| `platform/database/src/transaction/params.ts`           | runtime | `6fa7d2f770a3292d1007631bc4dbebc6fb051e63` | none                       |
+| `platform/database/src/transaction/transaction.test.ts` | test    | `c9ac473f6db2b871980e4db6792c4da5c10da3f9` | `vitest`                   |
+| `platform/database/src/transaction/transaction.ts`      | runtime | `f13a0f75325cca22f51c6f8d16488f40600bfb2c` | none                       |
+| `platform/database/src/verify.ts`                       | runtime | `d3133496401678cb238434d851309aa032ebfd60` | none                       |
+| `platform/errors/src/app-error.test.ts`                 | test    | `524775655ef9c9e7f15bed4127f02760253126ed` | `vitest`                   |
+| `platform/errors/src/app-error.ts`                      | runtime | `97d71c522f261e429754b274080b85e212672542` | none                       |
+| `platform/errors/src/catalog.test.ts`                   | test    | `1b694db9d300c7dddac26938235db488cfbbdba4` | `vitest`                   |
+| `platform/errors/src/catalog.ts`                        | runtime | `f7be4672d1247b88b2c2fe6a28ded9b75573cbb4` | none                       |
+| `platform/errors/src/definition.test.ts`                | test    | `1607da577a837adb9d1c7710c310f4b1ad6f66c7` | `vitest`                   |
+| `platform/errors/src/definition.ts`                     | runtime | `a120d7588089f61f7f93d79a0c1e5b51de91362f` | none                       |
+| `platform/errors/src/http.test.ts`                      | test    | `fa55f54b061c97315492c00c6a568deb3149c549` | `vitest`                   |
+| `platform/errors/src/http.ts`                           | runtime | `8ce98a78b8ec49ec2d0eb25420ace807b0b00d8a` | none                       |
+| `platform/errors/src/index.test.ts`                     | test    | `d87d52f7bc3aff1ec7f8bb53eb4e82d8b76d3a8f` | `vitest`                   |
+| `platform/errors/src/index.ts`                          | runtime | `cb1fb57481956b7057f2d496956ab6e39ed8d5e0` | none                       |
+| `platform/errors/src/normalize.test.ts`                 | test    | `05ed7c7fa3aee0f2d3fa0c1eb1a3480436a821d2` | `vitest`                   |
+| `platform/errors/src/normalize.ts`                      | runtime | `858037a17ab75da18361ba180104d1f900360c2b` | none                       |
+| `platform/errors/src/taxonomy.test.ts`                  | test    | `860cb8a72c28160f80a6a8924a414278bc1efb56` | `vitest`                   |
+| `platform/errors/src/taxonomy.ts`                       | runtime | `00f38e8b7c07643257be146a7a7348c775c89476` | none                       |
+| `platform/feature-flags/src/definition.test.ts`         | test    | `2a03c2d803d69ea007041bf67470ab51dee404f3` | `vitest`                   |
+| `platform/feature-flags/src/definition.ts`              | runtime | `983fe0afae823b5c7923bcd74e839cebbe4bbd87` | none                       |
+| `platform/feature-flags/src/index.test.ts`              | test    | `198dfbb83cb3fcbcfa0ea1fd57aef2a8a976c3df` | `vitest`                   |
+| `platform/feature-flags/src/index.ts`                   | runtime | `ab513a9e954218b93cc372323ac44ab170079254` | none                       |
+| `platform/feature-flags/src/resolve.test.ts`            | test    | `e28f921640d5072dd8636df4e642a98b7da7b354` | `vitest`                   |
+| `platform/feature-flags/src/resolve.ts`                 | runtime | `6bb1eaea67196745d5f0c98df76b1894d446cece` | none                       |
+| `platform/feature-flags/src/source.ts`                  | runtime | `2cea0ce66d28a3bfc6aebd24824abb18d7ead626` | none                       |
+| `platform/feature-flags/src/state.test.ts`              | test    | `8ef588a1e79f0bd153f9273b5bac2bba15b8b982` | `vitest`                   |
+| `platform/feature-flags/src/state.ts`                   | runtime | `73988463da3e2cb11072f6438c5764787d981166` | none                       |
+| `platform/feature-flags/src/testing.test.ts`            | test    | `5165671c6baffbc53dd3048ad4c2974bee2d6741` | `vitest`                   |
+| `platform/feature-flags/src/testing.ts`                 | testing | `c389c6c2a2664db869516fd65c1b7c1cdec17f30` | none                       |
+| `platform/observability/src/async-context.test.ts`      | test    | `f0bfe6785a9feb27e8d0bdda6ac664515eef5263` | `vitest`                   |
+| `platform/observability/src/async-context.ts`           | runtime | `182df1191b017167c8e2e370da48596abad62f21` | none                       |
+| `platform/observability/src/config-summary.test.ts`     | test    | `f139e4b1f6ff62c98dcd6bc3c5e7dc8c597c664e` | `vitest`                   |
+| `platform/observability/src/config-summary.ts`          | runtime | `87cdb5799b511964756cf1a547eae993788d5ab5` | none                       |
+| `platform/observability/src/context.test.ts`            | test    | `827b8bfaea839da909535f81ac321f6661708101` | `vitest`                   |
+| `platform/observability/src/context.ts`                 | runtime | `e65dbeda1a10d0f1f6c1487355683154504c1104` | none                       |
+| `platform/observability/src/describe-error.test.ts`     | test    | `a14270173ef3ab4a34cd22609ff4109e552f6291` | `vitest`                   |
+| `platform/observability/src/describe-error.ts`          | runtime | `4ad9a766155cd15ee6d3e05ee3553ae57845666d` | none                       |
+| `platform/observability/src/flow.test.ts`               | test    | `f02e796f2b9c696426c39def33e00839a0b63a5c` | `vitest`                   |
+| `platform/observability/src/http.test.ts`               | test    | `76d7fae2c89bf4f030d55305053165f02dd4b076` | `vitest`                   |
+| `platform/observability/src/http.ts`                    | runtime | `138f3f37f4129eab7f90b886c1c4b7161f822f1a` | none                       |
+| `platform/observability/src/identity.test.ts`           | test    | `8681041df1c51e7cadd2677b6f971b03940aadb6` | `vitest`                   |
+| `platform/observability/src/identity.ts`                | runtime | `479530bf74dd17e66b87f74b6f2cb8c30f841bbb` | none                       |
+| `platform/observability/src/index.test.ts`              | test    | `67e89d1cddf80d7a35eb2339d591cdfb6a8a8ad3` | `vitest`                   |
+| `platform/observability/src/index.ts`                   | runtime | `ba0c9b7f81ca442b2bd853b41aca11e2612470ec` | none                       |
+| `platform/observability/src/levels.test.ts`             | test    | `e5aab854468c3f738cce1ab3c946c98f5bc5cccf` | `vitest`                   |
+| `platform/observability/src/levels.ts`                  | runtime | `706caec5257103212a67eb3e6125f753bd64d6b6` | none                       |
+| `platform/observability/src/logger.test.ts`             | test    | `af1a6704bff01b9370a0753346f33539adf6ddf9` | `vitest`                   |
+| `platform/observability/src/logger.ts`                  | runtime | `158c97715e8f664485559ad9791377bb3b25833c` | none                       |
+| `platform/observability/src/normalize.test.ts`          | test    | `aace8cd9efae9eca996433168af110383c44a877` | `vitest`                   |
+| `platform/observability/src/normalize.ts`               | runtime | `0095d1645c12c3dcbe94ff26475f1b4b9b0fb705` | none                       |
+| `platform/observability/src/record.test.ts`             | test    | `fb483d75645e01b53e5b792c5b90cb3b53860640` | `vitest`                   |
+| `platform/observability/src/record.ts`                  | runtime | `e5c240c61e4a15a6f3991206de9d51be5a746e1c` | none                       |
+| `platform/observability/src/sinks.test.ts`              | test    | `b1630f09f422640f2f48e3f867bc3da6dbf2e702` | `vitest`                   |
+| `platform/observability/src/sinks.ts`                   | runtime | `3a4358ef0bd609cf9a9d5ab8a1ca4372d4bd3c4c` | none                       |
+| `platform/policy/src/definition.test.ts`                | test    | `9089ede3414a12567d8f5dc5fb6a5c36ab63c7dc` | `vitest`                   |
+| `platform/policy/src/definition.ts`                     | runtime | `62e625a06fadc348c2a8d1786b3f60dc05527455` | none                       |
+| `platform/policy/src/errors.test.ts`                    | test    | `eaba3f1c5a0c0c7bd4502f544e3dd716ab777ecf` | `vitest`                   |
+| `platform/policy/src/errors.ts`                         | runtime | `8fe01e18a9fab1cdca918a29b76f0796ad31a1c6` | none                       |
+| `platform/policy/src/evaluate.test.ts`                  | test    | `89f2dcadf2da7db818dc9d978fcc7a3b386ca1d0` | `vitest`                   |
+| `platform/policy/src/evaluate.ts`                       | runtime | `d981531cf2236acb0e7f0aae18eca96a5757883d` | none                       |
+| `platform/policy/src/index.test.ts`                     | test    | `2dcc7f7c68776c52407a17f7256986943b034a4d` | `vitest`                   |
+| `platform/policy/src/index.ts`                          | runtime | `abd11c7f97afdb157236d037e29c2897c90cc85f` | none                       |
+| `platform/policy/src/json.ts`                           | runtime | `ea6bd57bcbfd14095ac8bbeee1aa8b21e05a37ab` | none                       |
+| `platform/policy/src/source.ts`                         | runtime | `1afed9b8e86028cac70c2bb545658051adfaf85f` | none                       |
+| `platform/policy/src/testing.test.ts`                   | test    | `d173b6c26bcee56fc97606ee9daa1d1aac4535e6` | `vitest`                   |
+| `platform/policy/src/testing.ts`                        | testing | `1d042d36cf10781a8770d199ff1a0e23692e47bc` | none                       |
+| `platform/policy/src/version.test.ts`                   | test    | `99a87d9d720edc116ead9e0589e5ecbb39015f97` | `vitest`                   |
+| `platform/policy/src/version.ts`                        | runtime | `087960da8b628315a7f16fb6e3e91446422a114e` | none                       |
 
-Revision 3 at `3faf7a223c58147d369dd473cc8bb48832ee97d8` received a `blocked` advisory independent review in GitHub Actions run `38069355430`. Its overlapping alternative design has been consolidated into sections 1.11–1.20, not approved as an implementation instruction. GitHub commit metadata verifies parentage `3faf7a2 <- 3f0fbd6 <- dbc0581 <- 7f1b45a` and plan-only file changes; it does not verify clean local trees, current merge base, test results, or compatibility. The FIX-REPO-003 requirement and progress report on `main` mark the prerequisite DONE (PR #2). No Phase 2 work occurred.
+## 11. Publication, independent review and next human decision
 
-### 1.25 Consolidated Phase 1 decision boundary (2026-10-10)
+Before publication: format this file, check whitespace and exact changed-path scope, run workspace
+and staged-file secret validation, verify READY/prerequisite/main ancestry and record remote main.
+Publish a normal fast-forward update of the requirement branch and open a plan-only PR to main.
+Do not merge it.
 
-**Approved direction for planning only:** retain `@fixora/platform-adapters`; avoid repository-wide dependency governance; use file-level SDK restrictions and narrowly defined backend/platform runtime dependency classification; require dedicated `./server` entries for *new* concrete adapters; leave existing `platform/database` unchanged pending separately approved exception or migration. The blocked review must not be sent into the automated Claude loop. This approval does **not** authorize Phase 2, approve an ADR, or dispose of D-1 through D-19.
+Manually dispatch `engineering-phase1-review.yml` on `main` with `requirement_id=FIX-PLAT-008`,
+`reviewed_sha=<fresh full 40-character published plan commit>` and this plan path.
+Never dispatch a placeholder. Trusted-main code reviews the plan; reviewed-branch code is not
+executed. Read both `phase1-evidence.json` and `phase1-review.json`. Verify SHA, trusted main,
+parentage/merge base, exact plan hash, one-path diff, requirement/prerequisite state and findings.
+The collector does not run tests or prove ADR acceptance merely by listing its path; GitHub merge
+metadata and explicit human approval are separate evidence above. The pilot receives this plan,
+but does not automatically retrieve every linked source. All recommendations remain advisory.
 
-**Pending explicit human decisions:** exact platform scan roots, existing dependency inventory and classification ownership; ADR requirement for material changes; how to handle `platform/database` and its current `pg` imports/exports; remaining D-1 through D-19; and verification of the pinned diff and CI evidence. No fabricated approval or unsupported pass claim is permitted.
+Next human decision: accept or amend this consolidated plan and candidate API/scanner contract,
+considering fresh review findings and disclosed baseline failures. Documentation merge and
+explicit Phase 2 authorization remain separate decisions. The local Claude worker stays inactive;
+a blocked review never enters its automatic loop. A changed plan or relevant main change needs
+fresh evidence and review at the new SHA.
 
-**One proposed contract:** sections 1.11–1.16 express the implementation candidate; section 1.19 is a decision ledger, not a second source of implementation instructions. Historical options (whole-package SDK permission, root-as-server exports, broad or empty unconditional allowlists, cooperative-abort-only timeout, and subpath-only testing isolation) are not selected. The independent review recommendation remains advisory even if later `ready_for_human_review`.
+## 12. Phase 2 implementation record
 
-**Validation status:** this record update has not executed local format, architecture, security, progress or build checks. A new review must pin the new commit SHA externally in its dispatch/artifact; a file cannot safely contain its own future commit SHA.
-
-### 1.26 Source-verified dependency and existing database evidence (2026-10-12)
-
-This is **Phase 1 evidence**, not implementation authorization. The proposed architecture decision is recorded separately as **Proposed** in PR #45, `docs/adr/ADR-PROPOSED-FIX-PLAT-008-provider-boundaries.md`, and must not be presented as approved.
-
-- Inspected `main` manifests for `platform/{audit,auth,config,database,errors,feature-flags,observability,policy}`: the only declared non-workspace runtime dependency among those eight is `pg` in `platform/database`. Tooling/dev dependencies do not count as runtime imports. The three backend deployable entry files contain only `export {}` skeletons, without imports. This does not substitute for a source-wide import audit.
-- Existing `platform/database` has **only a package root export**. `src/index.ts` re-exports `createDatabase` from `database.ts`, which imports `createPgDriver` from `pg-driver.ts`, which directly imports `pg`. Confirmed additional direct `pg` imports are in `pg-driver.test.ts` and `test-support/pg-test-admin.ts`. Thus strict root/adapter separation is incompatible with today's database root; no automatic change or registry placeholder is authorized. The user approved retaining the existing package under its current server-only safeguards for this requirement on 2026-10-12; complete inventory is still required to specify how new scanner rules will honor that narrow baseline without weakening existing checks.
-- Candidate precise scan roots for human evaluation: non-test `src/**` in `apps/{api,worker,ai-worker}` and eight named `platform/*` packages above, with the proposed `platform/adapters` root only after package approval; outside these new rule roots the existing domain, browser and security enforcement remains authoritative. The exception/test exclusions and import-resolution gaps are documented in the proposed ADR; they are **not yet approved**.
-- Current scanner components `imports.ts`, `resolve.ts`, `workspace.ts`, `source-files.ts`, `server-only.ts` offer import extraction, external/workspace classification, export-map discovery, recursive file traversal and server-only classification. They do not, without additional graph resolution, prove every required self-import, relative, `.js`-to-`.ts` or transitive fake reachability case. Add fixtures before claiming coverage.
-
-**Before further independent review:** attach a fully reproducible per-file dependency scan and actual check results, resolve the pending D-15/D-17/D-18 ownership and scoped-enforcement details through human ADR review (the narrow existing-database treatment was approved for planning on 2026-10-12), then pin the plan SHA. The original blocked result remains outside the automatic Claude loop. No Phase 2 work is authorized.
-
-### 1.27 Human decision recorded: existing database treatment (2026-10-12)
-
-The user **approved keeping existing `platform/database` under the current server-only architecture rules for FIX-PLAT-008**. This requirement must not automatically migrate its package-root export to `./server`, retrofit the `pg` adapter, or change its public API. Any stricter migration requires separate documented justification, scope and express human approval. Continue to enforce existing browser/server rules. The exact treatment in proposed new SDK/import scanning still requires a complete baseline inventory and technical specification; no catch-all exception is authorized. This approves **only the legacy database treatment**, not the broader proposed ADR, D-1 through D-19 as a whole, a merge, or Phase 2 implementation. The local Claude review LaunchAgent stays stopped; the earlier blocked review must not be automatically recycled.
-
-### 1.28 Pinned source import inventory and precise candidate enforcement (2026-10-12)
-
-The evidence in proposed ADR PR #45 is recorded in `docs/adr/FIX-PLAT-008-source-import-inventory.md`, pinned to `main` commit `de8292010eeb003f5c446c702cd220c02ba2a430`. GitHub's recursive tree was complete (not truncated). All **164** tracked TS/JS source blobs in the proposed backend/platform scope were examined with text-based literal-import extraction: **82** non-test runtime candidates, **three** test-only `src/testing.ts` exports, **76** unit/integration test files and **three** `src/test-support` helpers. Only direct third-party runtime package import observed: `pg` at `platform/database/src/pg-driver.ts:1`. The other direct `pg` imports are `src/pg-driver.test.ts:1` and `src/test-support/pg-test-admin.ts:1`. Other observed non-workspace imports are `vitest` in tests and Node.js built-ins. The three backend entrypoints contain no imports. This is not a local compiler/AST or passing-CI result; unresolved loader forms and other limitations require validation before implementation.
-
-**Candidate exact new rule scope (subject to broader ADR approval):** non-test, non-`./testing`-export sources under `apps/{api,worker,ai-worker}/src/**` and `platform/{audit,auth,config,database,errors,feature-flags,observability,policy}/src/**`, plus `platform/adapters/src/**` when approved and created. New unknown external imports require registry ownership as SDK adapter files or explicit reviewed non-provider classification. Do not introduce a global third-party allowlist. Exact co-located `pg` test file and test helper are listed, not permission to import `pg` from arbitrary database package files.
-
-**Legacy database representation (narrow human decision already given):** the existing `@fixora/platform-database` root `.` remains server-only, including its pinned `src/index.ts → database.ts → pg-driver.ts → pg` dependency chain, and its API remains unchanged. Any proposed root-is-safe reachability rule must grandfather only this exact existing root-to-driver path; any additional SDK import, expanded exports or browser reachability remains forbidden. Do not implement a placeholder `serverEntries` string or broad wildcard bypass. Separate approval is needed for any future migration or broader exception.
-
-**Next evidence gate:** On a checkout pinned to the reviewed SHA, run the actual AST architecture tests, workspace validation, formatting and security scans; preserve command outputs and verify the reviewed plan commit, exact parent and file diff. The existing GitHub blob scan does not assert any of those results. The proposed ADR remains unapproved and no Phase 2 implementation is authorized. The blocked review is not to be fed to the local Claude automation.
-
-### 1.29 Approved scanner-policy direction and validated existing baseline (2026-10-12)
-
-**Human architectural direction, explicitly approved 2026-10-12:** the user approved the narrowly scoped scanner policy documented in proposed ADR PR #45: coverage of the three backend deployables and the eight named existing platform packages (plus the proposed adapters package when created), exact file-level SDK permissions, reviewed non-provider library classifications, mandatory dedicated `./server` entries for **new** concrete adapters, and preservation of the existing `platform/database` root under current server-only rules. The precise proposed source inventory is in `docs/adr/FIX-PLAT-008-source-import-inventory.md` on the PR #45 branch, pinned to `main` SHA `de8292010eeb003f5c446c702cd220c02ba2a430`. This policy approval does not approve coding, merging the ADR PR, or Phase 2.
-
-**User-provided reproducible baseline evidence:** on `main` at the pinned SHA `de8292010eeb003f5c446c702cd220c02ba2a430`, `pnpm test:architecture` passed the existing **13 architecture suite tests** (8 successful Turbo tasks; 7 build tasks from cache), `pnpm run workspace:validate` returned `FIX-REPO-001 OK` (34 rules, 41 packages, Node v24.21.0), and `pnpm run secrets:scan` returned `FIX-SEC-001 OK` (789 indexed tracked files, 11 patterns, 0 matches, 0 binary skipped). The initial `git status --short` showed one **untracked local Python cache** at `scripts/review-worker/__pycache__/`; no tracked modification was shown. This is evidence supplied by the user, not an independently generated CI artifact. The proposed new import/classification, `./server` exposure, and transitive testing-isolation rules **do not yet exist**; the baseline tests cannot validate them.
-
-**Remaining gate:** proposed ADR #45 remains open and should undergo final review and explicit merge authorization. The independent Phase 1 review must be re-run on this updated plan's exact pinned SHA, with its evidence and advisory recommendation inspected. No blocked review is fed directly to Claude; keep the local LaunchAgent stopped until a separate safety decision. **Phase 2 remains not authorized.**
+Not started. No implementation, new-rule fixture, rollout, migration or completion authorization
+is created by this Phase 1 work.
