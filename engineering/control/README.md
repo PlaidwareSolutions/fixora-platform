@@ -51,3 +51,5 @@ Known progress-report or platform-specific failures are not silently repaired or
 review pipeline; applicable completion gates still require resolution or authorized disposition.
 
 The JSON review remains advisory. Only the existing human approval gate can authorize implementation. The macOS Claude worker stays disabled for blocked reviews.
+
+Amended by founder decision `docs/00-governance/automation-risk-policy.md`: the pilot's review still authorizes nothing, and its human acceptance records stay human-only (the controller never writes them). For work engineered through `fixora-automation`, implementation of LOW RISK work is authorized by that standing founder decision after independent Codex review; HIGH RISK work still requires explicit founder approval.

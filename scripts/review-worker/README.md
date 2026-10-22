@@ -2,6 +2,8 @@
 
 Automates **Phase 1 plan revisions only** using the locally authenticated Claude Code CLI on macOS. It polls successful `Engineering Phase 1 Review (pilot)` workflow runs, downloads the `phase1-review` artifact, and acts only on `changes_requested`. It verifies that the reviewed SHA equals the current `req/<requirement-id>` branch head, edits only `docs/implementation/<requirement-id>-plan.md` in an isolated worktree, pushes the revision, and dispatches another independent OpenAI review. It stops after three revision cycles per requirement. **No Phase 2 work or approval is automated.**
 
+That statement describes this macOS worker pilot only. `fixora-automation` operates under the founder decision `docs/00-governance/automation-risk-policy.md`.
+
 ## Prerequisites
 
 - macOS logged-in user session; computer awake and online
