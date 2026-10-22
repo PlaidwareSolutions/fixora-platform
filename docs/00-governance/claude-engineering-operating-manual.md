@@ -408,7 +408,10 @@ begins**, on a branch created from the updated `main`:
 6. record the authoritative `main` commit SHA and the date in the report header;
 7. confirm with `node scripts/progress-metrics.mjs --check`.
 
-This is an explicit governance step, not automation; no CI or bot performs it.
+This is an explicit governance step, not automation; no CI or bot performs it. Under the founder
+decision `docs/00-governance/automation-risk-policy.md`, the `fixora-automation` controller may
+perform it, following these same steps and the same freshness rule, checked mechanically against
+repository evidence and reviewed independently before it merges. No CI job performs it.
 
 The header and claims block pin the full 40-character main snapshot used for reconciliation,
 not the future report merge's own SHA. The checker accepts that snapshot at current main or as

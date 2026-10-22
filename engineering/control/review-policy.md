@@ -8,6 +8,8 @@ This pilot performs an independent **Phase 1 plan review** on a requirement bran
 
 The review is advisory. **Human approval remains mandatory** before Phase 2. No AI output can approve its own work, mark a requirement DONE, or merge a PR.
 
+Amended by founder decision `docs/00-governance/automation-risk-policy.md`: the paragraph above governs this pilot, whose output never authorizes anything. For work engineered through `fixora-automation`, Phase 2 authorization, DONE authorization and merging of LOW RISK work are granted by that standing founder decision and carried out by the controller after independent Codex review; HIGH RISK work still requires explicit founder approval. The engineer's own output still never approves itself.
+
 ## Review criteria
 
 1. Identify the requirement, phase, base SHA, and source evidence; reject mismatches.
