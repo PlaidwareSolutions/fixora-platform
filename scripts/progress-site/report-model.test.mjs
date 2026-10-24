@@ -29,7 +29,8 @@ const repoRoot = resolve(here, '..', '..');
 const codes = (result) => result.findings.map((finding) => finding.code);
 
 describe('the authoritative report satisfies the model', () => {
-  const text = readFileSync(join(repoRoot, REPORT_PATH), 'utf8');
+  // The build reads the report with its newlines normalised; a CRLF checkout must parse the same.
+  const text = readFileSync(join(repoRoot, REPORT_PATH), 'utf8').replace(/\r\n?/g, '\n');
   const result = parseReport(text);
 
   test('parses with zero findings and a complete model', () => {

@@ -4,8 +4,10 @@
 **Wave / Sequence:** 0 - Platform Foundation / 20 of 41
 **Branch:** `req/FIX-EVT-002` (worktree at `691c232`, "Merge pull request #56 from
 PlaidwareSolutions/req/FIX-EVT-001"; the controller records the full trusted-main SHA)
-**Status:** PHASE 1 PLAN (revision 1), awaiting independent review. Not approved, not implemented.
-The requirement record stays READY and the co-founder progress report is untouched.
+**Status:** PHASE 2 IMPLEMENTED (plan revision 1 approved as git blob
+`3e1dd0be7bc81c0de066cb6c47a05adf86a04917`, commit `4316a7e2666f`), awaiting independent review and
+Phase 3 verification by the controller. The requirement record stays READY and the co-founder
+progress report is untouched.
 
 This record exists because the Repository & Workspace Specification section 11 places
 implementation plans at `docs/implementation/<requirement-id>-plan.md`. It does not override
@@ -18,6 +20,7 @@ verification and completion report.
 | Revision | Date | Change |
 | --- | --- | --- |
 | 1 | 2026-10-23 | Initial Phase 1 plan |
+| - | 2026-10-23 | Phase 2 implementation record (section 2); correction round 1 (section 2.7) |
 
 ## 1. Proposed Plan (Phase 1, 2026-10-23, revision 1)
 
@@ -606,7 +609,121 @@ progress metrics. Nothing was staged, committed or pushed.
 
 ## 2. Phase 2 - implementation record
 
-Pending Phase 2 authorisation.
+Implemented 2026-10-23 on `req/FIX-EVT-002`, following the approved plan (section 1) in the
+sequence contracts/types -> data -> domain -> application -> adapters -> API -> jobs/events ->
+client -> tests -> docs. Of those layers only data (migration `0003`), the platform package, tests
+and docs apply: there is no domain, API, job, client, contract or manifest change. Nothing was
+staged, committed or pushed; the controller does all git work. The command results below are the
+engineer's local runs and are not evidence; the controller re-runs every check.
+
+### 2.1 What was implemented
+
+| Path | What |
+| --- | --- |
+| `platform/database/migrations/0003_outbox-events.sql` | exactly section 1.13: `platform.outbox_events` (the fifteen Data Architecture 12 columns plus `actor_type`, `actor_id`; `uuid`/`timestamptz`/`jsonb`; no default for `id` or `recorded_at`; the two type-integrity `CHECK`s), the four indexes (`outbox_events_unpublished_idx` partial on `recorded_at WHERE published_at IS NULL`, `_aggregate_idx`, `_type_time_idx (event_type, recorded_at)`, `_correlation_idx`), `platform.outbox_events_event_immutable()` and the `BEFORE UPDATE` trigger `outbox_events_reject_event_change` over the fourteen event columns (fixed message, no value), a table comment and comments on `id` and the three dispatch columns. `CREATE`/`COMMENT` only; `db:validate` accepts it |
+| `platform/outbox/` (`@fixora/platform-outbox`) | package scaffolding as `platform/audit` and `platform/events` (Node.js preset; unit, contract and integration Vitest configs; scripts `build`, `typecheck`, `lint`, `test`, `test:contract`, `test:integration`); runtime dependencies exactly the five of section 1.12; no third-party runtime dependency |
+| `src/append.ts` | `createOutbox({ validator, now?, generateId? })` (frozen, `TypeError` on bad options) and `append(tx, input)` in the section 1.14 order: `tx` and an exact eleven-key plain-object input (unknown and missing keys named, never silently dropped), valid `occurred_at`; the unit-of-work context (refused without one, never minted); `now()` must be a valid `Date`; the candidate envelope with lower-cased identifiers and `toISOString()` instants; `assertValidEvent` (fail closed, `EVENT_CONTRACT_VIOLATION`); one `INSERT_OUTBOX_EVENT_SQL` statement of the validated frozen copy (`jsonParam` for payload and metadata); `rowCount` must be 1 |
+| `src/backlog.ts` | `readOutboxBacklog(tx)` and `OUTBOX_BACKLOG_SQL` (section 1.15): `bigint` count text converted with a safe-integer check, `min(recorded_at)` as `Date` or `null`, read-only |
+| `src/index.ts` | the root entry: `createOutbox`, `INSERT_OUTBOX_EVENT_SQL`, `readOutboxBacklog`, `OUTBOX_BACKLOG_SQL` and the types `Outbox`, `OutboxEventInput`, `OutboxOptions`, `OutboxBacklog` |
+| `src/append.test.ts`, `backlog.test.ts`, `migration.test.ts`, `index.test.ts` | unit tests of section 1.20 (23 tests) |
+| `src/contract/outbox.contract.test.ts` | the real-tree contract test of section 1.20 (3 tests): both `CONSENT_GRANTED` v1 canonical examples appended and equal after normalisation; PENDING `CONSENT_WITHDRAWN`, `event_version: 2` and a wrong producer refused with zero statements |
+| `src/outbox.integration.test.ts`, `src/test-support/outbox-test-admin.ts` | the real-PostgreSQL suite of section 1.20 (9 tests) and its marker-guarded administration (FIX-SEC-003 pattern; probe table `identity.evt002_probe_state`; leftovers dropped before setup and after the run; never `CASCADE`) |
+| `platform/database/src/migrations/baseline.test.ts` | pinned migration list gains `[3, '0003_outbox-events.sql']` |
+| `scripts/validate-workspace.packages.test.mjs` | canonical package list gains `'platform/outbox'` |
+| `pnpm-lock.yaml` | the `platform/outbox` importer only (all `link:` workspace packages and existing catalog versions; no new resolution) |
+| `platform/outbox/README.md`, `platform/README.md`, `platform/database/README.md`, `platform/events/README.md`, `domains/README.md`, `README.md`, `tests/README.md` | the documentation updates of section 1.12 |
+
+### 2.2 Deviations from the plan
+
+| # | Deviation | Reason |
+| --- | --- | --- |
+| P2-1 | `platform/database/src/cli.test.ts` modified (outside the section 1.12 path set): the test "validate on the package's own directory passes" now expects `3 migrations (0001..0003)` | it pins the package's own migration range and fails with any new migration; a one-line consequence of `0003`, same nature as the planned `baseline.test.ts` change |
+| P2-2 | `tests/README.md`: the `contract/` row also names the outbox contract suite, besides the planned `integration/` row | the row said the events suite was the only contract suite, which `src/contract/outbox.contract.test.ts` makes stale |
+| P2-3 | `platform/database/README.md`: the usage example `outbox.record(tx, event)` now reads `outbox.append(tx, event)` | matches the implemented API; same file as planned |
+| P2-4 | `migration.test.ts` normalises CRLF to LF before reading `0003` | Windows checkouts with `core.autocrlf=true` (this worktree) hold CRLF working copies; the drift guard must read the same text on every platform. Git stores LF |
+| P2-5 | Additional negative cases beyond the section 1.20 list: a missing `payload` key, a non-plain input (an array; an object whose keys are only inherited), a non-integer version, a blank `actor_type`, a non-UUID `market_id`/`generateId()`, a `Date` inside the payload; in the integration suite also an unknown version, a wrong producer, a missing context and an `UPDATE` of `id` | stronger AC-03 coverage of the same planned behaviour; no behaviour was added |
+
+No other deviation. No escalation trigger of section 1.0.2 occurred: no dependency, envelope,
+registry, payload-schema, HTTP, environment, CI, deployment, governance or threshold change, and
+no destructive or non-transactional statement.
+
+### 2.3 Engineer's local validation (not evidence; Windows worktree, Node.js, pnpm 12.6.0)
+
+| Command | Local result |
+| --- | --- |
+| `pnpm install` | importer added; `Already up to date`, nothing downloaded |
+| `pnpm --filter @fixora/platform-outbox test` | 4 files, 23 tests passed |
+| `pnpm --filter @fixora/platform-outbox test:contract` | 1 file, 3 tests passed |
+| `pnpm --filter @fixora/platform-outbox typecheck`, `lint`, `build` | clean |
+| `pnpm --filter @fixora/platform-outbox test:integration` | **not run against a database**: no `DATABASE_URL` in this session; the suite failed closed with its explicit `DATABASE_URL must name the dedicated integration-test database` error, as designed. AC-01 evidence must come from the controller's CI run (section 1.20, "Integration evidence") |
+| `pnpm db:validate` | `db:validate OK: 3 migrations (0001..0003) in migrations` |
+| `pnpm test:architecture` | 19 tests passed |
+| `pnpm lint` (workspace validator, `secrets:scan`, root and all package lint) | 53 tasks successful |
+| `pnpm events:validate` | successful (contracts unchanged) |
+| `pnpm typecheck`, `pnpm build` | 51 and 42 tasks successful |
+| `node --test scripts/validate-workspace.packages.test.mjs` | 15 tests passed |
+| `prettier --check` on every changed and new file; `git diff --check` | clean |
+| `pnpm --filter @fixora/platform-database test` | initially 338 passed, 2 failed on this CRLF worktree (`baseline.test.ts` `0001` header; `schemas.test.ts` manifest pattern). The controller's checks run on the same worktree, so these were fixed in correction round 1 (section 2.7), not left as pre-existing |
+| `pnpm workspace:test` | initially the `scripts/progress-site` report tests failed for the same CRLF reason (`SITE_CLAIMS_BLOCK_MISSING`); fixed in correction round 1 (section 2.7) |
+| `pnpm test:integration`, `pnpm format:check` (whole tree), `pnpm bundles:check`, `node scripts/progress-metrics.mjs` | not run by the engineer; the controller's (section 1.21) |
+| `pnpm contracts:validate` | does not exist (FIX-API-002); not run, not a pass |
+
+### 2.4 Fail-open probes (section 1.20)
+
+Each probe edited one file, ran `pnpm --filter @fixora/platform-outbox test`, and restored the file
+from its original bytes; the SHA-256 after restoring equalled the SHA-256 before.
+
+| Probe | Mutation | Unit suite | Restored SHA-256 |
+| --- | --- | --- | --- |
+| 1 | `assertValidEvent` call replaced by the unvalidated candidate | failed (caught) | `append.ts` `69f0ab09d685e73b515cf4f406c6cae556b23ff6158d9a8b3a51ea671bf54f22` |
+| 2 | a statement sent before validation | failed (caught) | same, byte-identical |
+| 3 | `producer` fixed to the fixture owner instead of the input | failed (caught) | same, byte-identical |
+| 4 | a correlation minted when the context is absent | failed (caught) | same, byte-identical |
+| 5 | `payload_json` removed from the trigger's immutable list (`NEW` row) | failed (caught) | `0003_outbox-events.sql` `b188161d9cc5f13e175430a02946657d6ea6ed7016a940827b097deea763d201` |
+
+The SHA-256 values are of this Windows worktree's working files after Prettier; the controller's
+LF checkout may hash differently. The probe script lived outside the repository and was not added.
+
+### 2.5 Acceptance criteria to evidence
+
+| Criterion | Implemented evidence (verification is Phase 3) |
+| --- | --- |
+| AC-01 | `outbox.integration.test.ts`: commit together; rollback when the state side fails after the append (thrown and swallowed); rollback when the outbox insert fails (duplicate `id`, thrown and swallowed); concurrency. Unit: one statement through the caller's `tx`, none before validation; no `Database` or transaction of its own (`index.test.ts`). **Needs the controller-recorded CI integration run** |
+| AC-02 | architecture suite green locally; `index.test.ts` dependency and source assertions; section 1.19 unchanged |
+| AC-03 | `append.test.ts` refusals (zero statements, `EVENT_CONTRACT_VIOLATION` without values); contract-suite refusals; `migration.test.ts` drift guard; integration contract-violation rollback and trigger rejection; the five probes |
+| AC-04 | Phase 3, controller |
+| AC-05 | migration `0003`, package and six README updates, workspace package list, lockfile importer; no configuration, environment template, OpenAPI, event contract or manifest affected; `secrets:scan` clean in `pnpm lint` |
+| AC-06 | section 3, after verification |
+
+### 2.6 Open decisions after Phase 2
+
+None new. The non-blocking open items of section 1.24 are unchanged.
+
+### 2.7 Correction round 1 (2026-10-23)
+
+The controller's required checks `affected lint/typecheck/test` (`@fixora/platform-database#test`,
+2 failures) and `workspace:test` (5 `scripts/progress-site` failures) failed; no review finding
+was supplied for this round. Cause: the worktree has `core.autocrlf=true`, so 820 tracked files
+are checked out as CRLF (`git ls-files --eol`: `i/lf w/crlf`), and four tests read tracked files
+and match `\n`-only patterns. The production code already normalises (`checksumOf` in
+`platform/database/src/migrations/files.ts`, `normalizeNewlines` in
+`scripts/progress-site/build.mjs`); only the tests did not. `platform-database#test` entered the
+affected set because this requirement touches the package.
+
+| # | File | Fix |
+| --- | --- | --- |
+| C1-1 | `platform/database/src/migrations/baseline.test.ts` | the `0001` header assertion normalises `\r\n` to `\n` first, as `checksumOf` does |
+| C1-2 | `platform/database/src/schemas.test.ts` | each `domains/*/manifest.yaml` is normalised before the `owns.schema` pattern |
+| C1-3 | `scripts/progress-site/report-model.test.mjs`, `scripts/progress-site/build.test.mjs` | the report is normalised (`/\r\n?/g`, the idiom already used in `build.test.mjs`) before `parseReport`, as `build.mjs` does |
+
+Test-only, newline-only changes: no assertion was weakened, no production code, contract,
+migration or dependency changed. `migration.test.ts` of this package already normalised (P2-4).
+Re-run locally after the fix: `pnpm exec turbo run lint typecheck test --filter=...[4316a7e]`
+24 of 24 tasks successful; `pnpm run workspace:test` 292 tests, 0 failed.
+
+Open item (non-blocking, not decided here): a repository `.gitattributes` (`* text=auto eol=lf`)
+would remove the CRLF class of local failures at the source; it is a repository-wide change
+outside FIX-EVT-002 and is left for a separate decision.
 
 ## 3. Phase 3 - verification and completion report
 

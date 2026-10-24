@@ -56,6 +56,7 @@ const CANONICAL_PACKAGES = [
   'platform/events',
   'platform/feature-flags',
   'platform/observability',
+  'platform/outbox',
   'platform/policy',
   'tests/architecture',
 ];

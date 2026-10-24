@@ -77,8 +77,11 @@ contracts (no `addSchema`, `addFormat`, `addKeyword` or `compile` is exposed); A
 - Imports `@fixora/event-types`, `@fixora/platform-errors`, `@fixora/shared-types` and `ajv` only:
   no domain, database, auth, policy, config, observability or vendor SDK. No logging.
 - No outbox, dispatcher, consumer inbox, table, migration, endpoint, environment variable or job
-  (FIX-EVT-002 to FIX-EVT-004). Whether the outbox validates at runtime, and how the
-  `fixora-api` and `fixora-worker` processes locate the contract files, is FIX-EVT-002's.
+  (FIX-EVT-002 to FIX-EVT-004). The outbox (`@fixora/platform-outbox`, FIX-EVT-002) validates
+  every append at runtime with an injected `EventValidator` and fails closed. How the
+  `fixora-api` and `fixora-worker` processes locate the contract files at runtime is for their
+  bootstraps (FIX-API-001 and the worker bootstrap owner) and deployment packaging (FIX-EVT-002
+  finding OB-7).
 - Correlation: the envelope requires UUID `correlation_id` and UUID-or-null `causation_id`.
   `@fixora/platform-observability` generates UUIDs but accepts wider supplied inbound identifiers;
   how those are treated is FIX-API-001's (hand-off H-1). This package does not import it.

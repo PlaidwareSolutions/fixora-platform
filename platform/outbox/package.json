@@ -1,0 +1,42 @@
+{
+  "name": "@fixora/platform-outbox",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Transactional outbox persistence for the Fixora backend deployables (FIX-EVT-002). Server-only: Outbox.append builds a canonical envelope v1 event from the caller's input and the current unit of work, validates it against the registered contracts of @fixora/platform-events (fail closed), and inserts one row into platform.outbox_events inside the caller's transaction; readOutboxBacklog reports the unpublished backlog. It never opens a transaction, dispatches, claims, retries, marks published, deletes or wires anything.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/event-types": "workspace:*",
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

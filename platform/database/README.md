@@ -78,7 +78,7 @@ const version = await database.transaction(async (tx) => {
     [workOrderId, 'SCHEDULED', expectedVersion],
   );
   if (updated.rowCount === 0) throw new AppError(WORK_ORDER_VERSION_CONFLICT); // rolls back
-  await outbox.record(tx, event); // a platform package writes its own row in the same transaction
+  await outbox.append(tx, event); // a platform package writes its own row in the same transaction
   return updated.rows[0]?.version;
 });
 
@@ -323,6 +323,18 @@ and Initial Deployment Specification section 61 name, a function and two trigger
 `@fixora/platform-audit` in the caller's transaction. Its column types decide nothing for any other
 table. The unit test of the first migration also holds the package's migration list.
 
+### The third migration
+
+`0003_outbox-events.sql` (FIX-EVT-002) creates `platform.outbox_events`, the transactional outbox
+of Data Architecture Specification section 12 and Initial Deployment Specification section 13:
+every column of the documented minimum plus `actor_type` and `actor_id` (required by envelope v1),
+the four specified indexes (unpublished by recorded time, aggregate, event type and recorded time,
+correlation), a function and trigger that reject any `UPDATE` changing an event column while
+leaving `published_at`, `attempt_count` and `last_error` writable for the dispatcher (FIX-EVT-003),
+and table and column comments. `id` holds the envelope `event_id`. Rows are inserted only by
+`@fixora/platform-outbox` in the owning domain's transaction. Its column types decide nothing for
+any other table.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
@@ -518,7 +530,9 @@ checksum and a ledger gap, an unreachable server, no leaks in any log line, and 
 removes only what the suite created. The audit suite of `@fixora/platform-audit` (FIX-SEC-003)
 uses the same database and marker through this package's public API only, removes the audit
 table, function and its probe table before dropping the marked schemas, and runs on its own rather
-than concurrently with these suites. No CI pipeline exists yet; FIX-DEP-006 wires a PostgreSQL
+than concurrently with these suites. The outbox suite of `@fixora/platform-outbox` (FIX-EVT-002)
+does the same with the outbox table, its function and its probe table, and also removes the
+leftovers of an interrupted outbox run before it starts. No CI pipeline exists yet; FIX-DEP-006 wires a PostgreSQL
 service for `pnpm test:integration` and `pnpm db:validate` into it.
 
 ## Boundaries and hand-offs
@@ -541,7 +555,7 @@ service for `pnpm test:integration` and `pnpm db:validate` into it.
   count, a command tag and a driver-neutral statement error) is still not a public contract.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
   under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox
-  FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003 and FIX-EVT-004, feature flags
+  FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`) and FIX-EVT-003, idempotency FIX-API-003 and FIX-EVT-004, feature flags
   FIX-PLAT-007. Policy definitions, versions, scopes, conditions and decisions are Trust & Risk
   tables in the `risk` schema (FIX-RISK-001), not `platform` tables; FIX-PLAT-006 provides the
   evaluation mechanism only.

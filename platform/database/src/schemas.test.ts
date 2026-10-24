@@ -13,7 +13,11 @@ function manifestSchemas(): Map<string, string> {
   const result = new Map<string, string>();
   for (const dir of readdirSync(domainsDir, { withFileTypes: true })) {
     if (!dir.isDirectory()) continue;
-    const manifest = readFileSync(join(domainsDir, dir.name, 'manifest.yaml'), 'utf8');
+    // Newlines normalised so a CRLF checkout matches the same pattern.
+    const manifest = readFileSync(join(domainsDir, dir.name, 'manifest.yaml'), 'utf8').replaceAll(
+      '\r\n',
+      '\n',
+    );
     const match = /^owns:\n(?:\s+#[^\n]*\n)*\s+schema:\s*([a-z_]+)\s*$/m.exec(manifest);
     if (match?.[1] === undefined) throw new Error(`no owns.schema in ${dir.name}/manifest.yaml`);
     result.set(dir.name, match[1]);

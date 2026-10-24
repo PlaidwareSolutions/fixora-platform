@@ -15,10 +15,12 @@ describe('0001_approved-schema-baseline.sql', () => {
     const set = await validateMigrationSet();
     expect(set.ok).toBe(true);
     expect(set.findings).toEqual([]);
-    // 0002 is the platform.audit_events table of FIX-SEC-003; later platform tables follow.
+    // 0002 is the platform.audit_events table of FIX-SEC-003, 0003 the platform.outbox_events
+    // table of FIX-EVT-002; later platform tables follow.
     expect(set.migrations.map((m) => [m.version, m.fileName])).toEqual([
       [1, '0001_approved-schema-baseline.sql'],
       [2, '0002_audit-events.sql'],
+      [3, '0003_outbox-events.sql'],
     ]);
   });
 
@@ -36,9 +38,10 @@ describe('0001_approved-schema-baseline.sql', () => {
   test('declares the platform owner in its header and records a stable checksum', async () => {
     const [file] = (await validateMigrationSet()).migrations;
     expect(
-      file?.content.startsWith(
-        '-- 0001_approved-schema-baseline.sql (FIX-DATA-002)\n-- owner: platform\n',
-      ),
+      // Newlines normalised as checksumOf does, so a CRLF checkout reads the same header.
+      file?.content
+        .replaceAll('\r\n', '\n')
+        .startsWith('-- 0001_approved-schema-baseline.sql (FIX-DATA-002)\n-- owner: platform\n'),
     ).toBe(true);
     expect(file?.checksum).toBe(checksumOf(file?.content ?? ''));
     expect(file?.checksum).toMatch(/^[0-9a-f]{64}$/);

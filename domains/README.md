@@ -152,7 +152,9 @@ convention is:
 - a repository names every table with its own schema (`identity.users`, never an unqualified
   name, which fails inside a transaction) and never another domain's or the `platform` schema;
   outbox, audit, idempotency and flag rows are written by the platform packages that own them,
-  which take the same `Transaction` (FIX-EVT-002, FIX-SEC-003, FIX-API-003, FIX-PLAT-007);
+  which take the same `Transaction` (FIX-EVT-002, FIX-SEC-003, FIX-API-003, FIX-PLAT-007): an
+  event is recorded with `outbox.append(tx, ...)` of `@fixora/platform-outbox`, an audit record
+  with `recordAuditEvent(tx, ...)` of `@fixora/platform-audit`;
 - a domain's public contract (`contracts/public.ts`) never accepts or returns a `Transaction`: a
   transaction stays inside one domain plus the platform rows (Data Architecture section 11), and
   another domain is reached through its public interface or a canonical event;

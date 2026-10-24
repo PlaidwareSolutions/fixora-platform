@@ -76,7 +76,8 @@ describe('the authoritative report builds', () => {
 });
 
 describe('the page carries the report content and navigation', () => {
-  const { model } = parseReport(readFileSync(reportPath, 'utf8'));
+  // The build reads the report with its newlines normalised; a CRLF checkout must parse the same.
+  const { model } = parseReport(readFileSync(reportPath, 'utf8').replace(/\r\n?/g, '\n'));
   const html = generate().files['index.html'];
 
   test('title, identity, evidence commit and claims-derived figures appear', () => {
