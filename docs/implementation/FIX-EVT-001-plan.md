@@ -5,14 +5,19 @@
 **Branch:** `req/FIX-EVT-001` (worktree; refreshed by the controller to `a3676cf`, "Merge pull request
 #55 from PlaidwareSolutions/docs/reconcile-after-automation-risk-policy"; the controller records the
 full trusted-main SHA)
-**Status:** PHASE 1 PLAN, REVISION 4. The binding founder decisions **D3** (2026-10-22) and **D4**
-(2026-10-23) are applied throughout (section 1.0.1). The naming, envelope and registration
-questions are closed by D3; the dependency question (former OD-1) is closed by D4, which authorizes
-Ajv **8.20.0**, pinned exactly, for `@fixora/platform-events` only. No founder decision remains
-open. D4 separately authorizes Phase 2 for the HIGH RISK categories of section 1.0.4, within the
-reviewed revision 3 scope, once the controller completes its review and approval checks. The
-requirement record stays READY; nothing is implemented yet, no test is added or changed, and the
-co-founder progress report is untouched.
+**Status:** PHASE 3 VERIFICATION RECORDED (section 3); **not DONE, not merge-ready**. Phase 1 plan
+revision 4 (section 1) applies the binding founder decisions **D3** (2026-10-22) and **D4**
+(2026-10-23); Phase 2 (section 2) applies **D5** (2026-10-23); Phase 3 applies **D6** (2026-10-23).
+Founder decisions applied are mapped in section 1.0.1. Of the controller's local checks, every
+required check passed, including the root `events:validate`, except `test:integration`, which
+fails identically on the base commit (founder disposition, local environment only, section 3.6).
+D6 makes final acceptance depend on real PostgreSQL integration tests passing in GitHub Actions
+and on the Linux symlink-capable CI run. Those conditions are the evidence gates E-1 to E-5 of
+section 3.14. E-5 (the controller's root `events:validate`) is now PASS on its exit status;
+E-1 to E-4 have no controller-recorded PASS. The Phase 3 verification corrections are recorded in
+sections 2.11 and 2.12. D5 and D6 are applied as binding, non-waivable gates; they are **not yet
+satisfied**, and only the controller can satisfy them (section 3.15 lists the exact controller
+actions). The requirement record stays READY and the co-founder progress report is untouched.
 
 This record exists because the Repository & Workspace Specification section 11 places
 implementation plans at `docs/implementation/<requirement-id>-plan.md`. It does not override
@@ -35,9 +40,11 @@ approval.
 
 #### 1.0.1 Founder decisions applied
 
-D3 and D4 are the founder's final answers. D3 replaces the earlier, truncated D1 and D2 decisions;
-D1 and D2 are not applied separately. D3 and D4 rank first in the `CLAUDE.md` authority order. The
-tables map each part of each decision to the exact plan change.
+D3, D4, D5 and D6 are the founder's final answers. D3 replaces the earlier, truncated D1 and D2
+decisions; D1 and D2 are not applied separately. D3 to D6 rank first in the `CLAUDE.md`
+authority order. The tables map each part of each decision to the exact plan change. D5
+(2026-10-23) answers OD-2, which arose in Phase 2. D6 (2026-10-23) sets the final-acceptance
+condition used in Phase 3. Neither changes the design, scope or acceptance of this requirement.
 
 | Decision part | Decision (summary of the founder's text) | Plan change |
 | --- | --- | --- |
@@ -49,7 +56,10 @@ tables map each part of each decision to the exact plan change.
 | D3 / FD-14 | Retention may remain a governed placeholder | `retention_class: 'unresolved:FD-14'` in every registered entry, enforced by the registry schema; FD-14 stays OPEN |
 | D3 / governance | No unapproved material architecture change; Phase 2 approval follows the current governance policy | Section 1.0.4 (HIGH RISK categories, now authorized by D4 / Phase 2); section 1.17 (ADR assessment) |
 | D4 / OD-1 Ajv dependency | APPROVED: Ajv **8.20.0** as the JSON Schema evaluator for `@fixora/platform-events` only; pinned exactly; the schema draft of the reviewed plan; strict validation and appropriate security safeguards; no dynamic loading or compiling of untrusted remote schemas; record licensing, compatibility, security review and actual validation test results | Section 1.11: `pnpm-workspace.yaml` catalog entry `ajv: 8.20.0` (exact, no range) and `@fixora/platform-events` as its only direct user. Section 1.13.5: JSON Schema 2020-12 through `ajv/dist/2020`, `strict: true`, the full option set and safeguards, schemas compiled only from reviewed repository files at load, no `loadSchema`, no remote `$ref`, no `$data`. Sections 1.13.5, 1.18 and 1.19: the dependency evidence (license of `ajv` and every transitive package, Node.js/TypeScript/ESM compatibility, advisory and install-script review, actual test results) recorded in sections 2 and 3. Section 1.21: OD-1 moved to resolved decisions; the in-repository subset-evaluator alternative is deleted |
+| D5 / OD-2 portability correction | APPROVE A NARROW PORTABILITY CORRECTION of the existing `workspace:test` symlink test so it works reliably on Windows without weakening the security assertion: keep real proof that prohibited symlinks are rejected; the real symlink rejection must run and pass in symlink-capable CI; a Windows adaptation keeps meaningful assertions (a skip is not a pass); do not remove, disable or waive the required check; incomplete CI evidence is no permission to merge; keep the correction separate in scope from the event-contract implementation, with independent review and testing; no broader governance or security change | Section 2.10 item C-6: one file, `scripts/engineering-control/review-evidence.test.mjs`. A real file symbolic link is always attempted first. On Linux CI (`ubuntu-latest`) that is the only path: the fallback is reachable only when `process.platform === 'win32'` and the error is `EPERM`, so any other symlink failure fails the test. Only a Windows `EPERM` falls back to a real NTFS directory junction. The test asserts that the link exists (`lstat().isSymbolicLink()`) and asserts the exact `Plan must be a regular file` rejection. Nothing is skipped, and `review-evidence.mjs` is unchanged. C-6 is recorded as a separate scope item for separate review (2.10). Requirement 2 (a real file-symlink pass in symlink-capable CI) and requirement 5 (no merge on incomplete CI evidence) are gates E-2 and E-3 of section 3.14. Section 1.21: OD-2 moved to resolved decisions. **Application status:** applied in full as plan requirements; requirement 2 (passing real-symlink CI) is **unsatisfied** until the controller records E-2 and E-3 as PASS (section 3.15), and requirement 5 is applied as the consequence: no DONE and no merge while either is unmet |
+| D5 / the two Codex major findings | Reject asynchronous Ajv schemas and validators before use; reject linked root contract files before reading their contents and keep sensitive YAML contents out of errors; no exception for either; normal implementation, review and verification continue; no DONE or merge unless every quality and security gate is satisfied; no deployment | Section 2.10 items C-4 and C-5; safeguards added to section 1.13.5 and section 1.20 |
 | D4 / Phase 2 implementation | SEPARATELY APPROVED: implement FIX-EVT-001 under reviewed plan revision 3 (blob `0ec2c232dc31501300c0708e3c8b9d7a063fd03c`) incorporating D3 and the Ajv authorization, after the controller's review and approval checks; routine implementation details and ordinary corrections need no further founder authorization; any new material architecture change, additional dependency, change of requirement intent or new high-risk decision is escalated; implementation only, no production deployment, no bypass of quality gates | Section 1.0.4: Phase 2 authorized for the four named HIGH RISK categories; independent Codex implementation review, verification, AC checks and risk-based approvals continue; merge follows the Automation Risk Policy. Revision 4 changes nothing in the revision 3 design, scope or file set beyond applying D4 (revision history), so the authorized scope is unchanged. Section 1.21: escalation triggers listed. No deployment step anywhere in the plan |
+| D6 / final acceptance | Approved as reviewed: final acceptance of the HIGH RISK implementation comes after the Phase 3 checks and a passing symlink-capable CI run, and the D5 portability correction stays separately scoped | Section 3: the Phase 3 results are recorded exactly as the controller reported them, and final acceptance, DONE and merge are recorded as conditional on (a) real PostgreSQL integration tests passing in GitHub Actions and (b) `scripts/engineering-control/review-evidence.test.mjs` passing through its real file-symlink path on Linux CI (sections 3.6, 3.11). C-6 stays listed as scope B (sections 2.10, 3.3). The local `test:integration` disposition covers only the local Windows environment and waives no production test failure (section 3.6). Section 3.14 is the evidence gate for D5 requirements 2 and 5 and for D6. It names the GitHub Actions workflows, jobs and steps that produce the evidence: `provider-boundary-checks.yml` job `verify` (`ubuntu-latest`, `postgres:17` service), and `engineering-control-check.yml` job `validate` (`ubuntu-latest`, triggered by scope B's path). It also names the exact pass condition for each piece of evidence, including the `link kind: file symbolic link` diagnostic, and the fields the controller records (run ID, tested commit, results). Until every row of section 3.14 reads PASS from a controller-recorded run, AC-04 and the DoD stay unmet, and FIX-EVT-001 is neither accepted, DONE nor merged. **Application status:** applied in full; the acceptance condition D6 sets is **unsatisfied** because gates E-1 to E-4 have no controller-recorded PASS (E-5 is PASS on its exit status, section 3.14). Final acceptance is therefore withheld, which is what D6 requires; section 3.15 lists the controller actions that satisfy it |
 
 Where D3 overrides a higher-ranked source than the Catalog, the source is named here and reconciled
 in section 1.16; D3 is applied everywhere else.
@@ -86,7 +96,8 @@ Codex review of revision 2 (disposed in revision 3, kept for traceability):
 
 #### 1.0.3 Open items
 
-No open founder decision remains (OD-1 is resolved by D4).
+No open founder decision remains: OD-1 is resolved by D4, and OD-2 (added in Phase 2 correction
+round 2, concerning the controller host's engineering-control test) is resolved by D5.
 
 | ID | Item | Blocks |
 | --- | --- | --- |
@@ -512,6 +523,16 @@ the package's declared dependencies are exactly those of section 1.11.
   remote and cross-file references never reach Ajv; Ajv receives no network-capable loader;
 - `$id` is checked against the expected `urn:fixora:events:...` value before compilation, so an
   `http(s)` identifier cannot be introduced;
+- validation is synchronous only (D5): `$async` anywhere in a schema is rejected before
+  compilation, a compiled validator marked `$async` is refused by `compileSchema` and by
+  `sealEventContracts`, and every validator call accepts only a literal `true` (a returned promise
+  is failure and its outcome is consumed, so no unhandled rejection can arise);
+- inputs are never read through a link (D5): the catalog file, `registry.yaml`, both root schemas
+  and every file below the contracts root are checked with `lstat` before they are opened, opened
+  with `O_NOFOLLOW` where the platform has it, and the opened handle must be the checked file
+  (device and inode), so a linked or swapped-in file is refused unread;
+- YAML diagnostics name the line and the rule only and never echo a key, value or line of the
+  input (D5), so file contents cannot reach findings, `EventContractsError` or CLI output;
 - the Ajv instance is private to the frozen `EventContracts`; no API exposes `addSchema`,
   `addKeyword`, `addFormat` or `compile`;
 - payload schema `pattern` keywords are reviewed contract content; the contracts in this
@@ -645,7 +666,7 @@ Day-4 13.1 already lists the decided fields and is not edited. `docs/05-platform
 | Environment / deployment | none |
 | Tests | section 1.18 |
 | ADR | **No ADR proposed.** No event has been published or consumed, so no public contract breaks (Operating Manual 5 "breaking public contract strategy" is not triggered); the actor shape adopts Day-4 13.1 and the names adopt the existing machine-readable registry, so the edits bring lower-ranked documents into line with higher-ranked sources and a founder decision; the two-level registry stages registration inside Catalog 24's own registry location; JSON Schema is the approved contract format (Workspace Specification 3); no deployable, database, queue or ownership change. If the reviewer disagrees, that is an unresolved disagreement for the founder (Automation Risk Policy 4), not an engineer decision |
-| Open decisions | no open founder decision (OD-1 resolved by D4); non-blocking O-1 to O-6 (section 1.21) |
+| Open decisions | no open founder decision (OD-1 resolved by D4; OD-2, added in Phase 2 and concerning controller-host tooling only, resolved by D5); non-blocking O-1 to O-6 (section 1.21) |
 | Constitution check | 3 and 30 (no domain import; unregistered contracts rejected); 6 (versioned contracts; no global ordering or exactly-once assumed); 7.1 (no new store); 14 (no vendor SDK; library recorded); 20.7 (issues never echo values); 23 (fail closed); 31 (contract choices made by the founder, D3); 33 (FD-14 not decided) |
 
 ### 1.18 Tests, CI evidence and AC/DoD mapping
@@ -715,7 +736,8 @@ that does not exist is reported as such; no result is assumed.
 | Risk | Control |
 | --- | --- |
 | Sensitive payload content in errors or logs | issues carry code, pointer and keyword only; generic `AppError` message; no logging in the library |
-| Schema-driven code execution or fetch | schemas are reviewed repository files compiled once at load; Ajv strict mode and meta-schema validation; no `loadSchema`, no `$data`, no remote or cross-file `$ref`, URN `$id` only; no API accepts a schema at runtime; files read only under the given roots (section 1.13.5) |
+| Schema-driven code execution or fetch | schemas are reviewed repository files compiled once at load; Ajv strict mode and meta-schema validation; no `loadSchema`, no `$data`, no remote or cross-file `$ref`, URN `$id` only, no `$async` and no asynchronous validator (D5); no API accepts a schema at runtime; files read only under the given roots, never through a link (D5; section 1.13.5) |
+| File contents in diagnostics | YAML subset diagnostics carry the line and rule only (D5); JSON parse failures say "not valid JSON"; a linked input is refused before it is opened, so its contents never reach a finding |
 | Malformed or hostile input | the validator never throws; deep copy on success; `__proto__` and proxies tested |
 | Silent version reinterpretation | exact `(event_type, version)` lookup; `EVENT_VERSION_UNSUPPORTED` |
 | Publishing an event without a payload contract | PENDING events fail with `EVENT_TYPE_PENDING` |
@@ -735,6 +757,7 @@ None.
 
 | # | Decision | Resolution |
 | --- | --- | --- |
+| OD-2 | Treatment of the required `workspace:test` check `scripts/engineering-control/review-evidence.test.mjs` "rejects plan tampering and symlinks" on a controller host that cannot create symlinks | **D5 (2026-10-23): a narrow portability correction**, preserving the security assertion, running the real symlink rejection in symlink-capable CI, no skip, no waiver, separate in scope with independent review; applied in section 2.10 (C-6) |
 | OD-1 | New third-party dependency `ajv` for `@fixora/platform-events` | **D4 (2026-10-23): APPROVED**, Ajv 8.20.0, pinned exactly, JSON Schema 2020-12, strict validation and security safeguards, no dynamic remote schemas; applied in sections 1.11, 1.13.5, 1.18, 1.19, 1.20. `yaml` and `ajv-formats` stay out of the plan (YAML subset port; two formats registered in code) |
 | Phase 2 | Authorization of implementation | **D4 (2026-10-23): APPROVED** within the reviewed scope; section 1.0.4 |
 
@@ -774,3 +797,571 @@ revision 4 additionally read the Automation Risk Policy section 4 and the root `
 Node.js engine range. The controller records `git
 status`, `pnpm format:check` (`docs/` is Prettier-ignored), `pnpm secrets:scan` and progress-metric
 results. Nothing is staged, committed or pushed by this session.
+
+## 2. Phase 2 - implementation record (2026-10-23)
+
+Implemented on `req/FIX-EVT-001` under the approved plan (revision 4, committed as `8422c73`),
+founder decisions D3 and D4, in the order contracts/types, mechanism, tests, docs. No outbox,
+dispatcher, inbox, table, migration, endpoint, environment variable, job or deployment step was
+added. The requirement record and the progress report are untouched. Nothing was staged,
+committed or pushed by this session; all results below are as run in this session on Windows 11,
+Node.js v24.20.0 (the repository pins 24.21.0; see 2.6) and pnpm 12.6.0, and the controller re-runs
+every check.
+
+### 2.1 What was implemented
+
+| Area | Files | Plan section |
+| --- | --- | --- |
+| Contracts tree | `contracts/events/README.md`, `registry.yaml` (one entry, `CONSENT_GRANTED` v1), `registry.schema.json`, `envelope.v1.schema.json`, `customer-identity/consent_granted.v1.schema.json`, `customer-identity/consent_granted.v1.examples.json` (two canonical envelopes); `contracts/README.md` | 1.12, 1.13, 1.14 |
+| Envelope types | `packages/event-types/src/index.ts` (`EventEnvelope`, `EventMetadata`), `README.md` | 1.13.4 |
+| `@fixora/platform-events` | `platform/events/` package files; `src/yaml-subset.ts`, `catalog.ts`, `registry.ts`, `schema.ts` (the only Ajv import), `check.ts` (the pure tree check), `load.ts` (disk reader), `validate.ts` (validator, sealing, `assertValidEvent`), `errors.ts`, `cli.ts`, `index.ts`, `testing.ts`; `README.md` with the dependency record | 1.11 to 1.15 |
+| Dependency (D4) | `pnpm-workspace.yaml` catalog `ajv: 8.20.0` with a comment naming FIX-EVT-001, D4 and the only user; `pnpm-lock.yaml` | 1.11, 1.13.5 |
+| Root command, Turbo | `package.json` `events:validate`; `turbo.json` `events:validate` (`dependsOn: ["build"]`, `cache: false`), `test:contract` `cache: false` | 1.11 |
+| Architecture suite | `tests/architecture/src/lib/rules/event-contracts.ts` and `.test.ts`, `rules/index.ts` (comment), `violation.ts` / `violation.test.ts` (`ARCH_EVENT_CONTRACTS_INVALID`), `suite/architecture.test.ts`, `package.json` (`@fixora/platform-events` devDependency), `README.md` | 1.11, 1.18 |
+| Workspace validator | `scripts/validate-workspace.mjs` (`EVENT_REGISTRY_PATH` comment, `events:validate` in `REQUIRED_ROOT_SCRIPTS`), `validate-workspace.test.mjs` (missing `events:validate` fails), `validate-workspace.domains.test.mjs` (manifests stay on the documentation catalog), `validate-workspace.packages.test.mjs` (canonical package list gains `platform/events`) | 1.11 |
+| Reconciliation | R-1 to R-3 `docs/05-platform/canonical-event-catalog.md` sections 3, 4, 24; R-4 `docs/02-architecture/initial-deployment-specification.md` section 14; R-5 `docs/02-architecture/revised-roadmap.md` section 4.3; R-6 `platform/observability/src/flow.test.ts` literal | 1.16 |
+| Documentation | `domains/README.md`, `platform/README.md` (package row and a package-contract bullet), `packages/README.md`, `tests/README.md`, `README.md` (command table) | 1.11 |
+
+Untouched, as planned: `docs/05-platform/canonical-event-registry.yaml`, every domain manifest and
+`src/**`, `platform/observability` source, `.github/**`, every `.env.example`, the requirement
+record, `docs/progress/**`, `docs/adr/**`.
+
+### 2.2 Deviations and implementation details (none changes scope, design intent or acceptance)
+
+| # | Item | Reason |
+| --- | --- | --- |
+| P2-1 | Added finding code `EVT_INPUT_UNREADABLE` (catalog, registry, root schema, contracts or domains directory cannot be read) | Section 1.15 requires CLI exit 2 for "unreadable input"; a distinct code is how the CLI and the architecture bridge tell it apart from content findings (exit 1). Listed in `EVENT_CONTRACT_FINDING_CODES` |
+| P2-2 | `EventContracts`, the private validator table and `sealEventContracts` live in `validate.ts`; the pure tree check is `buildEventContracts` in `check.ts`, the disk reader in `load.ts` | Keeps to the planned file set (no extra module) |
+| P2-3 | `./testing` exports `createFixtureEventContracts` plus `createFixtureContractTree` and `buildEventContracts` | Lets producer tests (and this package's tests) mutate an in-memory tree and see the same findings as `loadEventContracts`. Test-only entry; runtime code cannot reach it (`ARCH_TESTING_ENTRY_IN_RUNTIME` passes) |
+| P2-4 | A canonical example must be an instance of its own registry entry (`event_type` and version), not only a valid event | Stricter reading of Catalog 24 "canonical examples"; an example of another registered event is `EVT_EXAMPLE_INVALID` |
+| P2-5 | The orphan rule runs only when the registry passed its schema; files named by a schema-valid entry that fails a cross-check are not also reported as orphans; a catalog or root schema that cannot be read is reported once, not again as a schema problem | Avoids duplicate, misleading findings; every failure still fails closed |
+| P2-6 | `assertValidEvent` puts the value-free issues on `cause`, not on client-visible `details` | `AppError.details` is client-visible (FIX-PLAT-003); an INTERNAL producer defect must not expose internals to clients. The public body is the fixed message |
+| P2-7 | The YAML port stores keys with `Object.defineProperty`, so a `__proto__` key is an own data property | Prototype safety; every subset case of `scripts/manifest-yaml.test.mjs` is replayed unchanged and passes |
+| P2-8 | The validator copies the candidate without invoking getters: accessor properties, functions, symbols, `undefined` values, non-finite numbers, class instances (`Date`, `Map`), cycles and depth over 64 are `EVENT_ENVELOPE_INVALID` with keyword `json` | Section 1.15 "never throws (non-objects, proxies, `__proto__` keys included)" and 1.20 hostile input |
+| P2-9 | `date-time` accepts RFC 3339 `T`/`t`, `Z`/`z`, fractions, offsets, valid calendar dates, and a leap second only at 23:59 UTC; `uuid` is 8-4-4-4-12 hexadecimal, no `urn:uuid:` prefix or braces | Concrete reading of section 1.13.1 formats |
+| P2-10 | README files anywhere in `contracts/events` are documentation; any other unclaimed file there (any extension) is `EVT_SCHEMA_UNREGISTERED` | Fail closed on unknown contract files |
+| P2-11 | Root `pnpm events:validate` runs through Turbo with `dependsOn: ["build"]`, which builds the whole workspace first (the same behaviour as `db:validate`) | Existing Turbo convention; the package script itself is `node dist/cli.js validate` |
+| P2-12 | `ARCH_EVENT_CONTRACTS_INVALID` is a command-line bridge run beside `RULES` (like `ARCH_WORKSPACE_INVALID`), not an entry of `RULES` | It invokes the checker rather than reading the import scan |
+
+No new dependency beyond `ajv@8.20.0` and its own lockfile-resolved transitive set; no material
+architecture change; no change to requirement intent. No escalation trigger of section 1.21 fired.
+
+### 2.3 Dependency evidence (D4), from the installed tree
+
+| Evidence | Result |
+| --- | --- |
+| Resolved version | `ajv@8.20.0`, integrity `sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==` (`pnpm-lock.yaml`). `pnpm why ajv -r`: `ajv@8.20.0` is used only by `@fixora/platform-events` (dependencies); the unrelated `ajv@6.15.0` stays transitive through eslint |
+| Transitive set added to the lockfile | `fast-uri@3.1.9`, `json-schema-traverse@1.0.0`, `require-from-string@2.0.2`; `fast-deep-equal@3.1.3` was already present. Exactly `ajv@8.20.0`'s declared dependencies; nothing else |
+| Licenses (`package.json` `license` and a LICENSE file in each) | `ajv` MIT; `fast-uri` BSD-3-Clause; `json-schema-traverse` MIT; `require-from-string` MIT; `fast-deep-equal` MIT. All permissive OSI licenses |
+| Install scripts | none of `preinstall`/`install`/`postinstall` in any of the five packages (`ajv` has a `prepublish` script, which runs only when publishing ajv itself, not on install); `pnpm install` added 4 packages and no build-script approval was requested |
+| Compatibility | no `engines` constraint in `ajv`, `fast-uri`, `json-schema-traverse`, `fast-deep-equal`; `require-from-string` `node >=0.10.0`; compatible with `>=24.21.0 <25`. `ajv` has no `exports` map; `import { Ajv2020 } from 'ajv/dist/2020.js'` resolves under the Node.js preset (`nodenext`); package build, `pnpm typecheck` (50/50) and `pnpm lint` (52/52) pass |
+| Security review | `pnpm audit --prod --json`: 21 advisories, all in `next`, `vite`, `@vitest/mocker`, `sharp`, `source-map-js`, `zod` (pre-existing, unrelated); none in `ajv`, `fast-uri`, `json-schema-traverse`, `require-from-string` or `fast-deep-equal` |
+| Configuration and safeguards | asserted by `schema.test.ts`: `Ajv2020`, `strict`, `allowUnionTypes`, `allErrors`, `validateSchema`, `validateFormats`, `$data: false`, `addUsedSchema: false`, `unicodeRegExp`, no `loadSchema`, formats exactly `uuid` and `date-time`; remote, cross-file and relative `$ref`, `$dynamicRef`, nested `$id` and a non-URN `$id` rejected before compilation; Ajv `params`/`data`/`message` never in issues |
+
+### 2.4 Test results as run in this session
+
+| Command | Result |
+| --- | --- |
+| `pnpm exec turbo run test --filter=@fixora/platform-events` | 11 files, 149 tests passed |
+| `pnpm exec turbo run test:contract --filter=@fixora/platform-events` (the real tree, AC-01) | 1 file, 15 tests passed: 161 catalog identities equal to the Catalog section 11 table row for row; 13 owner segments; contracts registry a valid subset (161 cataloged, 1 registered, 160 pending); both canonical examples valid; the nine real-example negatives fail with their stated codes |
+| `pnpm --filter @fixora/platform-events run events:validate` | `events:validate OK: 161 cataloged, 1 registered, 160 pending`, exit 0. Root `pnpm events:validate`: 42 of 42 Turbo tasks successful |
+| `pnpm run test:architecture` | 19 of 19 passed, including `ARCH_EVENT_CONTRACTS_INVALID` and `ARCH_TESTING_ENTRY_IN_RUNTIME` |
+| `@fixora/architecture-tests` unit tests (`src/lib`) | 271 passed, 3 skipped, 1 failed: `resolve.test.ts` "relative paths resolve ..." (see 2.6, untouched file). The 5 new `event-contracts.test.ts` tests pass: real repository clean, unchanged real-tree copy clean, orphan schema reported, registry entry absent from the catalog reported, scan failures |
+| `node --test` on `validate-workspace*.test.mjs` and `manifest-yaml.test.mjs` | 90 passed |
+| `pnpm run lint` | 52 of 52 tasks (workspace validator, `secrets:scan` over the git index, root and package ESLint) |
+| `pnpm run typecheck` | 50 of 50 |
+| build | 42 of 42 (the `events:validate` task graph builds every workspace) |
+| `pnpm run bundles:check` | OK, 5 web clients, 45 files |
+| `pnpm run db:validate` | 42 of 42 successful (unchanged) |
+| `prettier --check` on every new or modified file outside `docs/` | all formatted |
+| Secret patterns on the 65 new or modified files (the exported `scanPath`/`scanContent` of `scripts/scan-secrets.mjs`, because `secrets:scan` reads only the git index and new files are not staged) | 0 findings |
+| `pnpm contracts:validate` | does not exist (FIX-API-002) |
+| `pnpm test:integration` | not run (needs `DATABASE_URL`; no new integration suite) |
+
+Fail-open probes (section 1.18): each defect applied, both suites run, the file restored and
+proven byte-identical by SHA-256 (all `true`):
+
+| Probe | Unit suite | Contract suite |
+| --- | --- | --- |
+| accept an unregistered `event_type` | 2 failed | 1 failed |
+| accept a PENDING `event_type` | 1 failed | 1 failed |
+| fall back to another version | 1 failed | 1 failed |
+| skip the subset check | 3 failed | passed |
+| skip the orphan-schema check | 3 failed | passed |
+| accept the nested actor (envelope top level opened) | 24 failed | load fails, all skipped (exit 1) |
+| turn off Ajv `strict` | 3 failed | passed |
+| skip the pre-compilation `$ref` check | 6 failed | passed |
+
+Every probe is caught. The probe runner was a temporary script in the git-ignored `.turbo/`
+directory; this session's permissions did not allow deleting it, so
+`.turbo/fix-evt-001-fail-open-probes.cjs` remains there (ignored, not part of any commit).
+
+### 2.5 Acceptance-criteria mapping, as implemented
+
+| Criterion | Evidence |
+| --- | --- |
+| AC-01 | `platform/events/src/contract/repository.contract.test.ts` under `pnpm test:contract` (already a PR workflow step): real canonical examples pass, real-example negatives rejected; `pnpm events:validate`. Interpretation per section 1.18 (D3): PENDING identities are not claimed as validated |
+| AC-02 | `pnpm test:architecture` 19/19 with the new rule; `index.test.ts` dependency and preset assertions; no domain import, no vendor SDK, no new store |
+| AC-03 | real-tree negatives, fixture negatives (`catalog`, `registry`, `check`, `schema`, `envelope`, `validate`, `load`, `cli` tests), naming negatives, the architecture fixtures, the 8 fail-open probes |
+| AC-04 | section 2.4; final root checks are the controller's |
+| AC-05 | contracts tree, root command, Turbo tasks, catalog pin with its review, READMEs, the authorized reconciliation; no environment change; no secret |
+| AC-06 | section 3 (Phase 3) |
+
+### 2.6 Observations for the controller (environment, not changed by this work)
+
+These failures occur in files this change does not touch and come from this Windows checkout
+(`core.autocrlf`, drive-letter paths) or from repository content outside scope. Correction round
+1 (2.8) resolved the line-ending and `resolve.test.ts` items for the required checks; the symlink
+item remains:
+
+- `pnpm format:check` reports 593 files: the working copy has CRLF line endings and Prettier
+  expects LF. Every file this change created or modified passes `prettier --check`.
+- `platform/database` `schemas.test.ts` and `migrations/baseline.test.ts` (regexes expect `\n`
+  against CRLF files).
+- `tests/architecture/src/lib/resolve.test.ts` (expects `\repo` where Windows resolves `C:\repo`).
+- `scripts/progress-site` `report-model.test.mjs` / `build.test.mjs` ("report has no
+  `<!-- progress-metrics -->` claims block") and engineering-control "rejects plan tampering and
+  symlinks".
+- `@fixora/eslint-config` tests failed once under the parallel Turbo run and passed when rerun
+  alone (5 of 5).
+- Local Node.js is v24.20.0; the repository pins 24.21.0 (`devEngines` `onFail: download`).
+
+### 2.7 Open decisions
+
+No open founder decision. OD-2 (section 1.21, added in correction round 2: the controller-host
+treatment of the engineering-control symlink test) is resolved by D5 and applied in section 2.10.
+Non-blocking items O-1 to O-6 and hand-offs H-1 to H-4 stand as in
+sections 1.13.3 and 1.21. No ADR is needed (section 1.17). Risk classification stays HIGH RISK
+(section 1.0.4): DONE and merge follow the Automation Risk Policy for HIGH RISK work.
+
+Non-blocking engineering hand-off H-5 (outside this requirement, recorded per section 2.8): the
+repository has no `.gitattributes`, so a Windows checkout with `core.autocrlf=true` writes CRLF
+working files and LF-assuming tests of other requirements fail (2.6). A repository-wide line-ending
+policy (for example `* text=auto eol=lf`) is a separate repository-configuration change for its own
+requirement; it is not made here.
+
+### 2.8 Correction round 1 (controller checks)
+
+The controller reported `affected lint/typecheck/test` failing in `@fixora/platform-database`
+(`schemas.test.ts`, `migrations/baseline.test.ts`) and `workspace:test` failing in
+`scripts/progress-site` (`report-model.test.mjs`, `build.test.mjs`). No review finding was
+reported. Diagnosis, as run in this worktree:
+
+- Every failing test reads only files this branch does not touch. `git ls-files --eol` shows them
+  as `i/lf w/crlf`: the index holds LF, and this worktree was checked out with `core.autocrlf=true`.
+  The tests match `\n` (`/^owns:\n/`, the `-- owner: platform\n` header,
+  `parseReportClaims` `/progress-metrics\n/`). Parsing the same files with CRLF converted to LF
+  succeeds (`commerce` schema found, claims block parsed). The cause is the checkout, not this
+  change.
+
+Corrections:
+
+| # | Change | Effect |
+| --- | --- | --- |
+| C-1 | Rewrote the 766 tracked working files that were `i/lf w/crlf` back to LF, byte-identical to their committed blobs. No source edit: `git diff --shortstat` is unchanged by it (the same 27 modified files before and after). `git status` lists the rewritten files as stat-dirty only (the index still records the CRLF size); staging them stores the identical blob, so no commit content changes. This session's permissions did not allow `git add` to refresh those index entries | `platform-database` (341/341) and `scripts/progress-site` tests pass |
+| C-2 | `tests/architecture/src/lib/resolve.test.ts`: the fixture root is `resolve('/', 'repo')` instead of `join('/', 'repo')`, so it carries the drive letter on Windows exactly as `resolveSpecifier` (which uses `resolve`) produces. Test-only, one line plus a comment; no rule or production change | After C-1 the Turbo input hashes changed and `@fixora/architecture-tests#test` stopped replaying a cached pass; its `resolve.test.ts` failure (2.6, a drive-letter mismatch on win32 only) then failed the required check. It now passes on Windows and is unchanged on POSIX |
+
+Results after the corrections, in this worktree:
+
+| Command | Result |
+| --- | --- |
+| `pnpm exec turbo run lint typecheck test --filter=...[8422c732a691c620578500b4c78331434685c5fa]` | 108 of 108 tasks successful (also run with `--force`, before C-2: only `resolve.test.ts` failed) |
+| `pnpm run workspace:test` | 292 tests, 291 passed, 1 failed: `scripts/engineering-control/review-evidence.test.mjs` "rejects plan tampering and symlinks", `EPERM` from `symlinkSync`. Creating symlinks on Windows needs Developer Mode or elevation. The file is the controller's review-evidence tooling, untouched by this branch, and the assertion is a security check, so it is neither skipped nor weakened here |
+| `prettier --check tests/architecture/src/lib/resolve.test.ts` | formatted |
+
+The temporary probe runner `.turbo/fix-evt-001-fail-open-probes.cjs` (2.4) is still present.
+This session's permissions again did not allow deleting it; it is git-ignored and not part of any
+commit.
+
+### 2.9 Correction round 2 (controller checks)
+
+The controller reported one failing required check, `workspace:test`: 292 tests, 291 passed, 1
+failed, `scripts/engineering-control/review-evidence.test.mjs` "rejects plan tampering and
+symlinks", `EPERM` from `symlinkSync` at line 114. No review finding was reported. `install`,
+`affected lint/typecheck/test` and `diff-check` pass.
+
+Diagnosis, as run in this worktree:
+
+| Check | Result |
+| --- | --- |
+| `git diff --ignore-cr-at-eol --stat main -- scripts/engineering-control/` | empty: the test and `review-evidence.mjs` are identical to `main` |
+| `git ls-files --eol scripts/engineering-control/` | `i/lf w/lf` for every file: not a line-ending effect |
+| `node --test scripts/engineering-control/review-evidence.test.mjs` | 10 of 11 passed; the same test fails with the same `EPERM` before any code under test runs (the plan-tampering assertion before it passes) |
+| A standalone `fs.symlinkSync` probe in a fresh `os.tmpdir()` directory, no repository code | `EPERM`: this host cannot create symlinks at all |
+
+The failure is caused by the controller host, not by this change: the same unchanged files fail
+identically on this host whatever the branch. The fix is not made here. Editing the test would
+change the automation's review-evidence tooling, which the Automation Risk Policy section 4
+classifies HIGH RISK ("CI protections ... and the automation's own trust boundaries") and which
+is outside FIX-EVT-001 scope; skipping or weakening its symlink assertion would also weaken a
+security check. The decision is recorded as OD-2 (section 1.21) with the options, and 2.7 is
+updated. No file outside this plan changed in this round.
+
+### 2.10 Implementation-review correction (Codex review; founder decision D5)
+
+The independent implementation review (Codex) recommended **blocked** on two engineer-correctable
+major findings and the failing required `workspace:test` check (OD-2). Founder decision D5
+(2026-10-23) resolves OD-2 with a narrow portability correction and grants no exception for either
+finding. Corrections, in two separate scopes:
+
+**Scope A - FIX-EVT-001 event-contract implementation (`platform/events` only).**
+
+| # | Finding | Change | Regression evidence |
+| --- | --- | --- | --- |
+| C-4 | [major] Asynchronous Ajv schemas were accepted by the synchronous validator: a payload schema with `"$async": true` let a payload missing a required field pass `validateEvent`, `assertValidEvent` and canonical-example validation, then raised unhandled rejections | `schema.ts`: `preflightSchema` rejects `$async` anywhere in a schema (`EVT_SCHEMA_INVALID` at its pointer), before Ajv sees it; `compileSchema` refuses a compiled validator marked `$async` (`isAsyncValidator`); new `runValidator` treats only a literal `true` as success and consumes a returned promise's outcome. `validate.ts`: `sealEventContracts` throws `TypeError` for an asynchronous envelope or payload validator; envelope and payload checks use `runValidator`, and a failure with no mapped Ajv error still yields an issue (keyword `schema`), so a failure can never pass with an empty issue list. `registry.ts`: the registry-shape check uses `runValidator` likewise | `check.test.ts`: a payload schema with root `$async` and an example missing the required `thing_id` cannot load (exactly the `#/$async` finding), with no unhandled rejection; nested `$async` in a payload and root `$async` in the envelope are refused. `schema.test.ts`: preflight rejects root and nested `$async`; `compileSchema` refuses an async schema even without preflight; `runValidator` returns `false` for an async validator on valid and invalid data with no unhandled rejection. `validate.test.ts`: `sealEventContracts` refuses an async envelope and an async payload validator |
+| C-5 | [major] `load.ts` read `registry.yaml` and both root schemas before checking for links; linked content was parsed and could reach `EventContractsError` and CLI findings through YAML diagnostics | `load.ts`: new `readRegularFile` checks the path with `lstat` before opening, refuses a link or non-regular file unread, opens with `O_NOFOLLOW` where available, and requires the opened handle to be the checked file (device and inode), so a link swapped in after the check is also refused unread. Used for the catalog, the three root contract files and every file below the contracts root. A linked root contract file is `EVT_SCHEMA_INVALID` "symbolic links are not followed below the contracts root" (reported once: the walk now skips the three root names); a linked catalog is `EVT_INPUT_UNREADABLE`. `yaml-subset.ts`: every diagnostic names the line and rule only; the echoed line bodies, keys and escape characters are removed (only the refused reserved character of the fixed set remains). The accepted and rejected inputs are unchanged | New `load.links.test.ts` (wraps `node:fs/promises` `lstat`/`open`, because file symlinks need a privilege on Windows): for each of `registry.yaml`, `registry.schema.json` and `envelope.v1.schema.json` holding a synthetic marker, the path is never opened, exactly one finding is reported, and the marker is absent from findings, the error message and both text and `--json` CLI output (exit 1); a linked catalog is refused unopened; a file swapped between check and open is refused; a linked payload schema is refused unopened; unlinked inputs still load. `yaml-subset.test.ts`: eleven malformed inputs carrying a marker keep their line numbers and never echo it |
+
+**Scope B - D5 portability correction (separate scope: engineering-control tooling test only).**
+
+| # | Change | D5 requirement |
+| --- | --- | --- |
+| C-6 | `scripts/engineering-control/review-evidence.test.mjs` "rejects plan tampering and symlinks": the plan path is replaced by a real link through `linkInPlace`, which always tries a file symbolic link first and, only when `symlinkSync` throws `EPERM` on `win32`, creates a real NTFS directory junction (a reparse point, creatable without privilege). The test then asserts the link exists (`lstat().isSymbolicLink()`, so it cannot pass vacuously) and the exact rejection `Error: Plan must be a regular file`; it reports which link kind ran with `t.diagnostic`. `review-evidence.mjs` is unchanged; no test is skipped | 1, 3: a real link is always created and rejected; no skip. 2: CI runs `pnpm test` (which includes `workspace:test`) on `ubuntu-latest` (`provider-boundary-checks.yml`), where `symlinkSync` succeeds, so the original file-symlink rejection runs there unchanged. 4, 7: the required check, its command and the security control are unchanged. 5: the Linux CI result is still required evidence before merge. 6: confined to one test file outside `platform/events`; the controller should present it as a separate commit for separate independent review |
+
+Results as run in this worktree (Windows 11, Node.js v24.20.0):
+
+| Command | Result |
+| --- | --- |
+| `pnpm --filter @fixora/platform-events test` | 12 files, 163 tests passed |
+| `pnpm --filter @fixora/platform-events test:contract` | 1 file, 15 tests passed |
+| `node platform/events/dist/cli.js validate` (real tree) | `events:validate OK: 161 cataloged, 1 registered, 160 pending` |
+| `pnpm run workspace:test` | 292 tests, 292 passed, 0 failed, 0 skipped; "rejects plan tampering and symlinks" passed via the junction path (`link kind: directory junction (unprivileged Windows host)`) |
+| `pnpm run lint` | 52 of 52 tasks |
+| `pnpm run typecheck` | 50 of 50 |
+| `pnpm exec turbo run test` | 24 of 24 tasks |
+| `pnpm run test:architecture` | 19 of 19 |
+| `pnpm run events:validate` | 42 of 42 tasks |
+| `pnpm run format:check` | all files formatted |
+| `git diff --check` | clean |
+
+The file-symlink branch of C-6 cannot run on this host (it is exactly the `EPERM` case); its
+pass on symlink-capable CI is evidence the controller must still obtain. No dependency, public
+API, architecture, scope or acceptance change; no escalation trigger of section 1.21 fired.
+Changed files: `platform/events/src/schema.ts`, `validate.ts`, `registry.ts`, `load.ts`,
+`yaml-subset.ts`, their tests, the new `load.links.test.ts`, the safeguards paragraph of
+`platform/events/README.md` (scope A);
+`scripts/engineering-control/review-evidence.test.mjs` (scope B); this record (sections 1.0.1,
+1.0.3, 1.13.5, 1.17, 1.20, 1.21, 2.7, 2.10).
+
+### 2.11 Phase 3 verification correction, round 1 (Codex review; D5, D6)
+
+The independent review of the Phase 3 report (Codex) recommended **changes_requested**: three
+major findings about missing verification evidence, and one minor inventory error. The
+controller's check table matches section 3.6. Every required check passed except
+`test:integration`, which is pre-existing and under the local-only founder disposition. No code,
+contract, test, dependency or `.github/**` file changed in this round. Only this record changed.
+
+| Finding | Severity | Disposition |
+| --- | --- | --- |
+| No passing GitHub Actions evidence for AC-01, AC-04 and the DoD; the real PostgreSQL integration tests required by D6 and the `test:integration` disposition are not shown | major | This session cannot run CI. Producing that evidence is the controller's job, because the session may not commit, push or use `gh`. D6 is now an explicit gate: section 3.14 rows E-1 (PR workflow `verify`, including `Integration tests against disposable database` against the workflow's `postgres:17` service and `Contract tests` on the real tree) and E-4 (record of run ID, tested commit and tree). Sections 3.7 and 3.12 reference those rows. AC-01, AC-04 and the DoD stay **not met** until E-1 and E-4 are PASS |
+| No Linux evidence for the real file-symlink branch of C-6 (D5 requirements 2 and 5) | major | Gate E-2 (the same `verify` job's `All unit and repository tests` step, whose `pnpm test` runs `workspace:test`) and gate E-3 (`engineering-control-check.yml` job `validate`, which runs `review-evidence.test.mjs` directly on `ubuntu-latest`, because scope B changes `scripts/engineering-control/**`). Each passes only if "rejects plan tampering and symlinks" passes **and** the log shows `link kind: file symbolic link`. A `directory junction` diagnostic, a skip or a missing diagnostic fails the gate. The test code already enforces this: on Linux, a `symlinkSync` failure is rethrown rather than falling back (section 1.0.1, D5 row). DONE and merge stay withheld until E-2 and E-3 are PASS |
+| The controller did not run the root `pnpm events:validate` | major | Gate E-5: the controller runs `pnpm events:validate` on the reviewed tree and records the result in section 3.6. The PR workflow has no `events:validate` step. Adding one would change `.github/**`, which is outside this requirement's scope and classed as HIGH RISK under the Automation Risk Policy (CI protections). So E-5 is a controller-run check, not a CI step. This session ran it on the reviewed tree as engineering evidence only (below). That run does not replace the controller's |
+| Section 3.3 lists `scripts/test-support/workspace-fixture.mjs` as changed, but it is unchanged | minor | Fixed: section 3.3 now identifies it as an unchanged supporting fixture |
+
+Engineering-session evidence for this round (Windows 11; **not** a controller result):
+
+| Command | Result |
+| --- | --- |
+| `pnpm events:validate` | exit 0; Turbo `42 successful, 42 total`; `@fixora/platform-events:events:validate` (cache bypass, force executing) printed `events:validate OK: 161 cataloged, 1 registered, 160 pending` |
+
+The other commands planned for this round were denied by the session's permission policy and
+were not run: a direct `node --test scripts/engineering-control/review-evidence.test.mjs` run,
+`node --version`, and `git rev-parse HEAD` / `git write-tree` to identify the tested tree.
+Because the tree identity was not recorded, the controller must record it under E-4. No result
+is claimed for those commands. On this host the direct test run could only have taken the
+junction path anyway (section 2.10).
+
+No escalation trigger fired. Closing these findings requires no scope or architecture change,
+so no open founder decision is added (section 1.21).
+
+### 2.12 Phase 3 verification correction, round 2 (Codex review; D5, D6)
+
+The independent review of round 1 (Codex) recommended **changes_requested**. It found the round 1
+changes accurate, minimal and in scope, and said no new founder decision is needed. It kept the
+three major findings open because the evidence they ask for is still missing, and it reported
+D5 and D6 as not applied because that evidence is outstanding. The controller's check table is
+unchanged from section 3.6.
+
+All three findings ask for evidence that only the controller can produce: GitHub Actions runs
+and a controller-run command. This session may not commit, push or use `gh`, so it cannot start
+or read a workflow run. It also cannot produce a controller result. Producing an engineering-side
+substitute and calling it evidence would break D5 requirement 5 ("do not treat incomplete CI
+evidence as permission to merge") and the D6 condition. So this round makes no claim of
+satisfaction. It applies D5 and D6 at the points the reviewer checks, and gives the controller an
+exact action list.
+
+| Finding | Severity | Disposition in round 2 |
+| --- | --- | --- |
+| No passing GitHub Actions evidence (real PostgreSQL integration, real-tree contract tests; AC-01, AC-04, D6) | major | **Open: controller action.** Section 3.15 actions A-1 and A-4 (run `provider-boundary-checks.yml` job `verify` on the PR commit containing the reviewed tree; record the run URL, commit SHA, tree identity and per-step results under E-1 and E-4). AC-01, AC-04 and the DoD stay **not met** |
+| No passing Linux file-symlink evidence (D5 requirements 2, 5 and 6; D6) | major | **Open: controller action.** Section 3.15 actions A-2, A-3 and A-4 (the `All unit and repository tests` step of `verify` and the `engineering-control-check.yml` job `validate`, each showing "rejects plan tampering and symlinks" passing with `link kind: file symbolic link`). The separate scope-B review stays required (A-6) |
+| The controller has not run the root `pnpm events:validate` | major | **Open: controller action.** Section 3.15 action A-5. This session ran it again on the current tree (below), as engineering evidence only, not as the controller result |
+| D5 and D6 not applied | decision | Applied concretely: the D5 and D6 rows of section 1.0.1 now state each decision's application status. Each decision is a binding gate, currently **unsatisfied**, and its consequence (no acceptance, no DONE, no merge) is in force. Satisfaction is section 3.15. No conflict with a higher-authority source was found |
+
+Engineering-session evidence for this round (Windows 11; **not** a controller result, so it does
+not satisfy E-5):
+
+| Command | Result |
+| --- | --- |
+| `pnpm events:validate` | exit 0; Turbo `42 successful, 42 total` (41 cached); `@fixora/platform-events:events:validate` "cache bypass, force executing" printed `events:validate OK: 161 cataloged, 1 registered, 160 pending` |
+
+The session's permission policy denied a combined command that would have recorded
+`node --version`, `git rev-parse HEAD` and `git write-tree`. Tree identity is therefore still left
+to the controller (A-4). This round changes no code, contract, test, dependency, workflow or
+`.github/**` file. Only this record changed: the status header, the D5 and D6 rows of section
+1.0.1, this section, and the new section 3.15. No escalation trigger fired, and no open founder
+decision was added.
+
+## 3. Phase 3 - verification and completion report (2026-10-23)
+
+This section uses the Operating Manual section 20 format. Every check result below is the
+controller's result for this branch, quoted exactly; this section does not re-run or reinterpret
+any of them. Phase 2 results (section 2) were run by this engineering session, are labelled as
+such, and do not replace a controller check. Durations are as the controller reported them; this
+record does not infer from them whether a task was replayed from cache.
+
+### 3.1 Requirement
+
+FIX-EVT-001 - Canonical event registry and schema validation (Wave 0, sequence 19 of 41, P0, owner
+`events`). Risk classification: HIGH RISK (section 1.0.4). The plan is revision 4 (commit
+`8422c73`). The founder decisions applied are D3, D4, D5 and D6 (section 1.0.1).
+
+### 3.2 Implemented
+
+- The two-level registry required by D3: the documentation catalog
+  (`docs/05-platform/canonical-event-registry.yaml`, 161 identities, unchanged) is validated in
+  full, and the schema-backed contracts registry (`contracts/events/registry.yaml`) holds one
+  REGISTERED event, `CONSENT_GRANTED` v1. The other 160 identities are PENDING, and each is
+  rejected at validation with `EVENT_TYPE_PENDING`.
+- Envelope v1 (`contracts/events/envelope.v1.schema.json`): flat `actor_type`/`actor_id`, a
+  closed top level, `market_id` as a UUID or `null`, `correlation_id` as a required UUID,
+  `causation_id` as a UUID or `null`, and closed `metadata {producer, schema}`. The matching
+  `EventEnvelope`/`EventMetadata` types are in `@fixora/event-types`.
+- `@fixora/platform-events`: server-only loading, checking and validation of both registry levels,
+  the `EVENT_CONTRACT_VIOLATION` error, the CLI `validate`, and a `./testing` entry. Ajv 8.20.0 is
+  the only new direct dependency (D4) and is imported only by `schema.ts`.
+- Root command `events:validate` with its Turbo task, plus the `ARCH_EVENT_CONTRACTS_INVALID`
+  architecture rule.
+- The specification reconciliation R-1 to R-6 authorized by D3 (section 1.16).
+- Fixes for the Codex implementation-review findings (D5): C-4 rejects asynchronous Ajv schemas and
+  validators, and C-5 refuses linked inputs before reading them and keeps YAML contents out of
+  diagnostics (section 2.10, scope A).
+- Separately scoped (D5, D6): C-6, the portability correction to the engineering-control symlink
+  test (section 2.10, scope B).
+
+No outbox, dispatcher, inbox, table, migration, endpoint, environment variable, job or deployment
+step was added.
+
+### 3.3 Files changed
+
+Scope A (FIX-EVT-001 event-contract implementation):
+
+| Area | Paths |
+| --- | --- |
+| Contracts | `contracts/events/README.md`, `registry.yaml`, `registry.schema.json`, `envelope.v1.schema.json`, `customer-identity/consent_granted.v1.schema.json`, `customer-identity/consent_granted.v1.examples.json`; `contracts/README.md` |
+| Types | `packages/event-types/src/index.ts`, `packages/event-types/README.md` |
+| Package | `platform/events/` (`package.json`, `tsconfig.json`, `tsconfig.build.json`, `eslint.config.js`, `vitest.config.ts`, `vitest.contract.config.ts`, `README.md`, `src/**` including `src/contract/repository.contract.test.ts`, `src/load.links.test.ts` and `src/test-support/fixtures.ts`) |
+| Dependency | `pnpm-workspace.yaml` (`ajv: 8.20.0`), `pnpm-lock.yaml` |
+| Root / Turbo | `package.json`, `turbo.json` |
+| Architecture suite | `tests/architecture/src/lib/rules/event-contracts.ts`, `event-contracts.test.ts`, `rules/index.ts`, `src/lib/violation.ts`, `violation.test.ts`, `src/suite/architecture.test.ts`, `package.json`, `README.md`; `src/lib/resolve.test.ts` (C-2, test-only Windows path fix) |
+| Workspace validator | `scripts/validate-workspace.mjs`, `scripts/validate-workspace.test.mjs`, `validate-workspace.domains.test.mjs`, `validate-workspace.packages.test.mjs` (the tests use the unchanged supporting fixture `scripts/test-support/workspace-fixture.mjs`, which this branch does not modify) |
+| Reconciliation | `docs/05-platform/canonical-event-catalog.md` (sections 3, 4, 24), `docs/02-architecture/initial-deployment-specification.md` (section 14), `docs/02-architecture/revised-roadmap.md` (section 4.3), `platform/observability/src/flow.test.ts` (one literal) |
+| Documentation | `README.md`, `domains/README.md`, `platform/README.md`, `packages/README.md`, `tests/README.md`, this record |
+
+Scope B (D5 portability correction; reviewed separately): `scripts/engineering-control/review-evidence.test.mjs`.
+
+As planned, these were not changed: `docs/05-platform/canonical-event-registry.yaml`, every
+`domains/*/manifest.yaml` and domain `src/**`, `platform/observability` source, `.github/**`,
+every `.env.example`, the requirement record, `docs/progress/**`, `docs/adr/**`, and
+`scripts/engineering-control/review-evidence.mjs`. Correction C-1 (section 2.8) rewrote working
+files to LF to match their committed blobs. It is a working-copy normalization, not a content
+change.
+
+### 3.4 Migrations
+
+None. `db:validate` PASS (section 3.6), as expected with no schema or migration change.
+
+### 3.5 Contracts/events
+
+- New contracts: envelope v1; the contracts-registry format (`registry.schema.json`); the
+  `CONSENT_GRANTED` v1 payload schema and its two canonical examples.
+- No canonical identity was added, renamed or removed. All 161 catalog identities satisfy the
+  naming rule of section 1.12.1 (D3 / D-3).
+- No event is published or consumed by any deployable yet. Publication paths belong to
+  FIX-EVT-002 to FIX-EVT-004.
+- `retention_class` is `unresolved:FD-14`, a governed placeholder (D3).
+
+### 3.6 Tests run/results (controller, Phase 3)
+
+| Check | Result | Required | Detail |
+| --- | --- | --- | --- |
+| `install` | PASS | yes | exit 0, 0s |
+| `format:check` | PASS | yes | exit 0, 8s |
+| `lint` | PASS | yes | exit 0, 18s |
+| `typecheck` | PASS | yes | exit 0, 0s |
+| `test:architecture` | PASS | yes | exit 0, 5s |
+| `test` | PASS | yes | exit 0, 17s |
+| `test:integration` | FAIL | yes | exit 1, 3s; also fails on the base commit (pre-existing); founder disposition below |
+| `test:contract` | PASS | yes | exit 0, 1s |
+| `db:validate` | PASS | yes | exit 0, 0s |
+| `build` | PASS | yes | exit 0, 0s |
+| `bundles:check` | PASS | yes | exit 0, 0s |
+| `test:e2e` | PASS | no | exit 0, 0s |
+| `events:validate` | PASS | yes | exit 0, 0s |
+| `diff-check` | PASS | yes | exit 0, 0s |
+
+This table replaces the controller's earlier Phase 3 run, which had different durations and no
+`events:validate` row. Every result above is from the current run.
+
+**`events:validate`:** the controller ran the root command and it exited 0. The CLI exits
+non-zero when any catalog, registry, schema or example check fails (`platform/events/src/cli.ts`).
+The controller's report gives the exit status and duration but does not quote the summary line, so
+this record does not claim the printed counts from that run. The counts (161 cataloged, 1
+registered, 160 pending) are asserted on the real tree by `repository.contract.test.ts`, which runs
+inside `test:contract` (PASS).
+
+**`test:integration` founder disposition (quoted):** "Local Windows runner has no configured
+PostgreSQL test database. The same check fails on the original base commit. This disposition
+applies ONLY to the local environment. Require successful real PostgreSQL integration tests in
+GitHub Actions and passing Linux symlink security evidence before merging. No production test
+failure is waived." This branch adds no integration suite (section 1.18). The disposition does not
+make the check pass. Under it, a GitHub Actions run with real PostgreSQL integration tests must
+pass before merge. That run has not been recorded here.
+
+**Not run by the controller in Phase 3, so no Phase 3 result is claimed:**
+
+- `pnpm contracts:validate`, which does not exist (FIX-API-002);
+- `node scripts/progress-metrics.mjs` and `--check`;
+- the D4 dependency-review commands (`pnpm why ajv`, `pnpm audit --prod`, the license and
+  install-script listing). Their Phase 2 results are in section 2.3. Phase 3 relies on the
+  controller's `install` PASS against the committed lockfile, which pins `ajv@8.20.0` by integrity
+  hash, and these commands were not re-run;
+- the Linux symlink-capable CI run of `review-evidence.test.mjs` (D5, D6). The controller's
+  Windows `test` PASS includes `workspace:test`, and C-6 can only take its junction path on that
+  host (section 2.10). The real file-symlink path still has to pass on `ubuntu-latest`.
+
+**Secrets:** `pnpm lint` includes `secrets:scan` over the git index (section 1.19) and passed.
+Section 2.4 records a separate secret-pattern scan of the new and modified files (Phase 2) with 0
+findings.
+
+### 3.7 Acceptance criteria and Definition of Done
+
+| Item | Evidence | Status |
+| --- | --- | --- |
+| AC-01 registered event/envelope examples validate in CI | `test:contract` PASS: `repository.contract.test.ts` loads the real tree, both `CONSENT_GRANTED` canonical examples validate, and the nine real-example negatives fail with their stated codes. `test:architecture` PASS: the real tree passes `ARCH_EVENT_CONTRACTS_INVALID`. Both are steps of the PR workflow `provider-boundary-checks.yml`. Interpretation per D3 (section 1.18): PENDING identities are not claimed as validated | **not met yet**: passes locally; AC-01 requires CI, so it needs gates E-1 and E-4 (section 3.14) |
+| AC-02 Constitution satisfied | section 1.17; `test:architecture` PASS (new rule, `ARCH_TESTING_ENTRY_IN_RUNTIME`, browser/server and provider-boundary rules); `lint` PASS (workspace validator); `index.test.ts` dependency and preset assertions within `test` PASS | met |
+| AC-03 a deliberate violation is caught | real-tree negatives (`test:contract` PASS); fixture and naming negatives, C-4/C-5 regressions (`test` PASS); `ARCH_EVENT_CONTRACTS_INVALID` fixtures (`test` PASS); the eight fail-open probes, all caught (Phase 2, section 2.4) | met |
+| AC-04 root checks green | section 3.6: every required check PASS, including the root `events:validate` (gate E-5 PASS on exit status), except `test:integration`, which fails on the base commit and is under a local-only founder disposition | **not met yet**: needs gates E-1 to E-4 (section 3.14): the GitHub Actions run with real PostgreSQL integration tests and the Linux file-symlink evidence (D5, D6), with the run recorded |
+| AC-05 config/contracts/manifests/docs updated, no secret | section 3.3; `format:check`, `lint` (`secrets:scan`), `diff-check` PASS; manifests unchanged and still validated against the catalog (`lint` PASS); no environment or `.env.example` change | met |
+| AC-06 completion report | this section | met |
+| DoD: acceptance criteria pass | the rows above | not yet (AC-01, AC-04) |
+| DoD: applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass | section 3.6 | not yet: all pass locally except integration; needs gates E-1 to E-4 (section 3.14) |
+| DoD: contracts/manifests/environment examples are current | AC-05 row | met |
+| DoD: security, observability and failure behavior explicit | sections 1.13.5, 1.17, 1.20, 2.10, 3.8 | met |
+| DoD: no hidden architecture/commercial decision | section 1.21 (no open founder decision; O-1 to O-6 recorded); FD-14 placeholder; section 3.9 | met |
+| Operating Manual 23 | AC, architecture checks, contracts/docs, fail-closed behavior, observability (stable result codes; no runtime logging introduced), no hidden blocking decision | met except AC-01 and AC-04 (section 3.14) |
+
+### 3.8 Deployment/config changes
+
+None. No deployable, environment variable, `.env.example`, Railway, R2 or `.github/**` change. The
+workspace config changes are the `pnpm-workspace.yaml` catalog pin `ajv: 8.20.0`, the root
+`events:validate` script and the `turbo.json` tasks (`events:validate`; `test:contract` with
+`cache: false`). Merging does not authorize deployment (D4, D5).
+
+### 3.9 Security/observability
+
+- Validation fails closed. Issues carry `{code, path, keyword}` only, never values. Ajv `params`,
+  `data` and `message` are discarded.
+- Schemas compile only from reviewed files under the contracts root: strict JSON Schema 2020-12,
+  no `loadSchema`, no `$data`, no remote or cross-file `$ref`, URN `$id` only, and no `$async`
+  (C-4).
+- Inputs are refused if linked or swapped before they are read. YAML diagnostics never echo input
+  (C-5).
+- Supply chain (section 2.3): `ajv@8.20.0` with its integrity hash; transitive packages
+  `fast-uri`, `json-schema-traverse`, `require-from-string` and `fast-deep-equal`, all MIT or
+  BSD-3-Clause; no install scripts; no advisories against them (Phase 2).
+- Observability: the library adds no logging. The stable result codes are for FIX-EVT-002 and
+  FIX-OBS-003. The correlation hand-offs H-1 to H-4 are in section 1.13.3. `platform/observability`
+  source is unchanged.
+- Scope B (C-6) keeps the real symlink rejection assertion. Nothing is skipped and
+  `review-evidence.mjs` is unchanged.
+
+### 3.10 Open decisions
+
+No open founder decision: D3 to D6 resolved every founder question raised for this requirement.
+Non-blocking open items O-1 to O-6 (section 1.21) stand.
+
+### 3.11 ADRs created/needed
+
+None created. None needed (section 1.17): the changes bring lower-ranked documents into line with
+Day-4 13.1, the existing registry and founder decision D3, and no published contract breaks.
+
+### 3.12 Known follow-ups
+
+Required before final acceptance, DONE and merge (D5, D6, and the `test:integration`
+disposition):
+
+- gates E-1 to E-4 of section 3.14, every one PASS: the PR workflow with real PostgreSQL
+  integration tests and real-tree contract tests (E-1); the Linux file-symlink path of
+  `scripts/engineering-control/review-evidence.test.mjs` "rejects plan tampering and symlinks",
+  shown by `link kind: file symbolic link` (E-2, E-3); the run and tested commit recorded (E-4).
+  E-5, the controller's root `pnpm events:validate`, is PASS on its exit status (section 3.6). It
+  must still pass on the final reviewed tree if that tree changes;
+- an independent Codex review of scope A, and a separate independent review of scope B (C-6);
+- founder approval under the Automation Risk Policy for HIGH RISK work.
+
+Non-blocking:
+
+- hand-offs H-1 to H-4 (section 1.13.3) and H-5 (repository line-ending policy, section 2.7);
+- F-6, the `(constant, version)` key for the first v2; F-10, runtime location of the contracts;
+  F-11, a secret-like property-name lint; F-12, generated payload types;
+- `.turbo/fix-evt-001-fail-open-probes.cjs`, which this session could not delete (git-ignored and
+  not committed; section 2.4).
+
+### 3.13 Progress report
+
+Progress report: not affected on this branch (reconciled after merge per section 24).
+
+### 3.14 Final-acceptance evidence gate (D5 requirements 2 and 5; D6; `test:integration` disposition)
+
+D6 makes final acceptance of this HIGH RISK implementation conditional on the Phase 3 checks and
+a passing symlink-capable CI run. The `test:integration` disposition requires real PostgreSQL
+integration tests to pass in GitHub Actions. D5 requires the real file-symlink rejection to pass
+in symlink-capable CI, and forbids merging on incomplete CI evidence. Each gate below is applied
+as stated. **Only a PASS recorded by the controller from an actual run satisfies a gate.** A
+gate that has not run, has failed, has been skipped or has been cancelled counts as unmet. Each
+gate must be evaluated on the commit that contains the reviewed tree. When a gate is satisfied,
+the controller fills in its Result column. This session records only the results the controller
+has reported: E-5 below, from the controller's Phase 3 run (section 3.6). Every other gate stays
+"not yet run".
+
+| Gate | Where it runs | Pass condition | Result |
+| --- | --- | --- | --- |
+| E-1 | `.github/workflows/provider-boundary-checks.yml`, job `verify` (`ubuntu-latest`, service `postgres:17` with `DATABASE_URL=postgres://fixora_test@localhost:5432/fixora_test`), on the pull request for `req/FIX-EVT-001` | The job concludes `success`, with every step passing: in particular `Integration tests against disposable database` (`pnpm test:integration --concurrency=1`, against the real PostgreSQL service), `Contract tests` (`pnpm test:contract`, which includes the real-tree `repository.contract.test.ts`: both `CONSENT_GRANTED` examples valid, the nine real-example negatives rejected), `Architecture rules` (`ARCH_EVENT_CONTRACTS_INVALID` on the real tree), `All unit and repository tests`, `Lint and security checks`, `Formatting`, `Type checking`, `Build all packages and deployables`, `Validate migration files`, `Check browser bundles` | not yet run |
+| E-2 | Same job, step `All unit and repository tests` (`pnpm test`, which runs `workspace:test` = `node --test "scripts/**/*.test.mjs"`) | "rejects plan tampering and symlinks" passes and the step log contains `link kind: file symbolic link`. A `link kind: directory junction` line, a skip, or a missing diagnostic means FAIL | not yet run |
+| E-3 | `.github/workflows/engineering-control-check.yml`, job `validate` (`ubuntu-latest`). It is triggered because scope B changes `scripts/engineering-control/**`, and runs `node --test ... scripts/engineering-control/review-evidence.test.mjs ...` | The job concludes `success`, "rejects plan tampering and symlinks" passes and the log contains `link kind: file symbolic link`. This is the separately scoped C-6 evidence (D5 requirement 6) | not yet run |
+| E-4 | Controller record | For E-1 to E-3: the workflow run ID or URL, the tested commit SHA (containing the reviewed tree), the job conclusion and the per-step results, quoted as reported | not yet recorded |
+| E-5 | Controller, on the reviewed tree | `pnpm events:validate` exits 0 and prints `events:validate OK: 161 cataloged, 1 registered, 160 pending`; the result is added to section 3.6 | **PASS on exit status**: controller Phase 3, exit 0, 0s (section 3.6). The controller's report does not quote the summary line, so the printed counts from this run are not claimed. The same counts are asserted on the real tree by `repository.contract.test.ts` in `test:contract` (PASS) |
+
+Until every gate is PASS, the following stay as they are: AC-01 and AC-04 not met, the DoD not
+met, the requirement record READY, FIX-EVT-001 not DONE, and no merge. Even when every gate is
+PASS, DONE and merge still need the independent reviews of scope A and scope B and founder
+approval under the Automation Risk Policy for HIGH RISK work (section 3.12). None of this
+authorizes deployment. If any gate fails, the failure is fixed within scope or escalated. It is
+never waived by this record.
+
+### 3.15 Controller actions required to satisfy D5 and D6 (round 2)
+
+The engineering session cannot perform these actions (no commit, push or `gh`). Each one is
+owned by the controller. Until the controller records them, the gates of section 3.14 stay unmet.
+
+| Action | Controller step | Records into |
+| --- | --- | --- |
+| A-1 | Commit the reviewed tree, push `req/FIX-EVT-001` and open or update its pull request so `provider-boundary-checks.yml` job `verify` runs; wait for it to finish | E-1: conclusion `success` and the per-step results, including `Integration tests against disposable database` (real `postgres:17`) and `Contract tests` (real-tree `repository.contract.test.ts`) |
+| A-2 | From the same `verify` run, read the `All unit and repository tests` step log | E-2: "rejects plan tampering and symlinks" passes and the log contains `link kind: file symbolic link` |
+| A-3 | Confirm `engineering-control-check.yml` job `validate` ran on the same commit (it is triggered because `scripts/engineering-control/**` changed), and read its log | E-3: conclusion `success`, the same test passes, `link kind: file symbolic link` present |
+| A-4 | For A-1 to A-3, record the run URLs or IDs, the tested commit SHA, its tree SHA (to show it is the reviewed tree) and the job conclusions, quoted as reported | E-4 |
+| A-5 | On the reviewed tree, run the root `pnpm events:validate` | **Done** in the controller's Phase 3 run: exit 0 (E-5, section 3.6). Repeat it if the reviewed tree changes before merge |
+| A-6 | Obtain the independent scope-A review and the separate scope-B (C-6) review, then founder approval for HIGH RISK work under the Automation Risk Policy | section 3.12 |
+
+If any action yields FAIL, a skip, a cancellation or a `link kind: directory junction`
+diagnostic, the gate is unmet. The failure then returns to the engineer for an in-scope fix, or
+is escalated to the founder. Merging never authorizes deployment.

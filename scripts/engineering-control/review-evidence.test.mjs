@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { lstatSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -106,13 +106,34 @@ test('rejects mismatched checkout SHAs', () =>
     assert.throws(() => evidence({ ...s, reviewed: s.main }), /Reviewed checkout SHA mismatch/);
     assert.throws(() => evidence({ ...s, main: s.base }), /Trusted checkout SHA mismatch/);
   }));
-test('rejects plan tampering and symlinks', () =>
+/**
+ * Replaces `path` with a real link to `fileTarget` (relative). A file symbolic link is always tried
+ * first, so symlink-capable hosts (CI) exercise exactly that. Only where Windows refuses an
+ * unprivileged symbolic link (EPERM) is a junction to `directoryTarget` used instead: also a real
+ * link (a reparse point that lstat reports as a symbolic link), so the rejection is still proven,
+ * never skipped.
+ */
+function linkInPlace(t, path, fileTarget, directoryTarget) {
+  try {
+    symlinkSync(fileTarget, path);
+    t.diagnostic('link kind: file symbolic link');
+    return;
+  } catch (error) {
+    if (process.platform !== 'win32' || error?.code !== 'EPERM') throw error;
+  }
+  symlinkSync(directoryTarget, path, 'junction');
+  t.diagnostic('link kind: directory junction (unprivileged Windows host)');
+}
+
+test('rejects plan tampering and symlinks', (t) =>
   fixture((s) => {
     put(s.source, plan, '# Tampered\n');
     assert.throws(() => evidence(s), /differs from pinned Git blob/);
-    rmSync(join(s.source, plan));
-    symlinkSync('../../CLAUDE.md', join(s.source, plan));
-    assert.throws(() => evidence(s), /regular file/);
+    const planFile = join(s.source, plan);
+    rmSync(planFile);
+    linkInPlace(t, planFile, '../../CLAUDE.md', join(s.source, 'docs', 'adr'));
+    assert.equal(lstatSync(planFile).isSymbolicLink(), true, 'the plan path must be a real link');
+    assert.throws(() => evidence(s), /^Error: Plan must be a regular file$/);
   }));
 test('does not invent prerequisite readiness', () =>
   fixture((s) => {

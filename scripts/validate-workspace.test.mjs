@@ -198,6 +198,22 @@ describe('FIX-REPO-001 workspace validator', () => {
     assert.ok(codes(result).includes('REPO_ROOT_SCRIPT_MISSING'));
   });
 
+  test('the events:validate root command (FIX-EVT-001) is part of the contract', () => {
+    const result = validateWorkspace(
+      fixture((root) =>
+        editJson(root, 'package.json', (json) => {
+          delete json.scripts['events:validate'];
+        }),
+      ),
+    );
+    assert.deepEqual(
+      result.findings.map((finding) => `${finding.code} ${finding.message}`),
+      [
+        'REPO_ROOT_SCRIPT_MISSING root script "events:validate" from the root command contract is missing',
+      ],
+    );
+  });
+
   test('a root script delegating to an undefined turbo task is rejected', () => {
     const result = validateWorkspace(
       fixture((root) =>

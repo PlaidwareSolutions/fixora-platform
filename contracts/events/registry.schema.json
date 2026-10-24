@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:registry:v1",
+  "title": "Fixora contracts registry v1",
+  "description": "Shape of contracts/events/registry.yaml (FIX-EVT-001; Canonical Event Catalog section 24; founder decision D3). Every entry is a REGISTERED event with all eight Catalog 24 fields; @fixora/platform-events cross-checks each entry against the documentation catalog, its payload schema and its canonical examples.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "events"],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_type",
+          "constant",
+          "owner",
+          "version",
+          "schema_path",
+          "description",
+          "pii_classification",
+          "retention_class"
+        ],
+        "properties": {
+          "event_type": {
+            "type": "string",
+            "pattern": "^fixora\\.[a-z][a-z0-9]*(_[a-z0-9]+)*\\.[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+          },
+          "constant": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$"
+          },
+          "owner": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "schema_path": {
+            "description": "<owner>/<constant in lower case>.v<version>.schema.json, relative to contracts/events.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(_[a-z0-9]+)*\\.v[1-9][0-9]*\\.schema\\.json$"
+          },
+          "description": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "pii_classification": {
+            "description": "Data Architecture section 9 classification of the event's content.",
+            "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED"]
+          },
+          "retention_class": {
+            "description": "Governed placeholder while founder decision FD-14 (retention) is open.",
+            "const": "unresolved:FD-14"
+          }
+        }
+      }
+    }
+  }
+}

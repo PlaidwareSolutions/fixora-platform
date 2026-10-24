@@ -67,7 +67,9 @@ describe('AC-01: correlation context across HTTP and async boundaries', () => {
       });
       // 3. Committing the transaction stores the pair on the outbox row (Data Architecture 12).
       const stored = continueCorrelation(request, { causation_id: request.request_id });
-      api.info('outbox row written', { event_type: 'fixora.service.scope_change_approved' });
+      api.info('outbox row written', {
+        event_type: 'fixora.service_execution.scope_change_approved',
+      });
       expect(correlationHeaders(request)).toEqual({
         'x-request-id': 'req-1',
         'x-correlation-id': 'journey-abc',

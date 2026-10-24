@@ -20,7 +20,11 @@ export interface ArchitectureRule {
   readonly run: (scan: ScanResult) => Violation[];
 }
 
-/** The import-level rules, in reporting order. `ARCH_WORKSPACE_INVALID` runs separately (validator bridge). */
+/**
+ * The import-level rules, in reporting order. `ARCH_WORKSPACE_INVALID` (validator bridge) and
+ * `ARCH_EVENT_CONTRACTS_INVALID` (event contract checker bridge, `./event-contracts.js`) run
+ * separately because they invoke command-line checkers instead of reading the scan.
+ */
 export const RULES: readonly ArchitectureRule[] = Object.freeze([
   {
     code: 'ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER',

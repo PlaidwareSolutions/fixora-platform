@@ -28,7 +28,12 @@
       "passThroughEnv": ["DATABASE_URL"]
     },
     "test:contract": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    "events:validate": {
+      "dependsOn": ["build"],
+      "cache": false
     },
     "test:e2e": {
       "dependsOn": ["^build"],

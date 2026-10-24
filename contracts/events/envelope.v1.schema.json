@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:envelope:v1",
+  "title": "Fixora canonical event envelope v1",
+  "description": "The one wire format of every canonical event (FIX-EVT-001; founder decision D3). Flat actor fields per Day-4 Target Architecture 13.1. The top level is closed: any other field, including a nested actor object, needs envelope v2. The payload is checked separately against the payload schema registered for (event_type, event_version) in contracts/events/registry.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "aggregate_type",
+    "aggregate_id",
+    "occurred_at",
+    "recorded_at",
+    "actor_type",
+    "actor_id",
+    "market_id",
+    "correlation_id",
+    "causation_id",
+    "payload",
+    "metadata"
+  ],
+  "properties": {
+    "event_id": {
+      "description": "Unique identity of this event; consumers deduplicate on it.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_type": {
+      "description": "fixora.<owning domain directory with - replaced by _>.<constant in lower case>, exactly as listed in docs/05-platform/canonical-event-registry.yaml.",
+      "type": "string",
+      "pattern": "^fixora\\.[a-z][a-z0-9]*(_[a-z0-9]+)*\\.[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+    },
+    "event_version": {
+      "description": "Payload contract version; starts at 1 and is never reinterpreted as another version.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "aggregate_type": {
+      "description": "The aggregate the fact is about, for example WorkOrder. No vocabulary is defined here.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "aggregate_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurred_at": {
+      "description": "When the business fact happened (RFC 3339 date-time with an offset).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "recorded_at": {
+      "description": "When the producer recorded the event (RFC 3339 date-time with an offset).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "actor_type": {
+      "description": "Kind of actor that caused the fact. The vocabulary is not yet defined (open item O-1).",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "actor_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "market_id": {
+      "description": "The market of a market-scoped event; null only when the event genuinely has no market context.",
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "correlation_id": {
+      "description": "The end-to-end business journey; copied from the unit-of-work context, never null.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "causation_id": {
+      "description": "The command or event that directly caused this event; null when the direct cause is not known.",
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "payload": {
+      "description": "The business facts, validated against the registered payload schema.",
+      "type": "object"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["producer", "schema"],
+      "properties": {
+        "producer": {
+          "description": "The owning domain directory; must equal the registry owner.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+        },
+        "schema": {
+          "description": "<event_type>.v<event_version>.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

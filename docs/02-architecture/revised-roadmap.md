@@ -200,12 +200,10 @@ business events.
 Examples:
 
 ``` text
-fixora.property.created.v1
-fixora.diagnostic.analysis.completed.v1
-fixora.marketplace.job.accepted.v1
-fixora.service.scope.changed.v1
-fixora.commerce.payment.captured.v1
-fixora.home.equipment.replaced.v1
+fixora.home_intelligence.property_created
+fixora.diagnosis_ai.ai_analysis_completed
+fixora.marketplace_fulfillment.job_accepted
+fixora.commerce.payment_captured
 ```
 
 A common event envelope should contain:
@@ -219,8 +217,10 @@ aggregate_type
 aggregate_id
 
 occurred_at
+recorded_at
 
-actor
+actor_type
+actor_id
 market_id
 
 correlation_id

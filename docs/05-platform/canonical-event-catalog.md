@@ -42,26 +42,26 @@ Those are commands.
 ```json
 {
   "event_id": "uuid",
-  "event_type": "fixora.service.scope_change_approved",
+  "event_type": "fixora.service_execution.scope_change_approved",
   "event_version": 1,
   "aggregate_type": "WorkOrder",
   "aggregate_id": "uuid",
   "occurred_at": "ISO-8601",
   "recorded_at": "ISO-8601",
-  "actor": {
-    "type": "homeowner",
-    "id": "uuid"
-  },
+  "actor_type": "homeowner",
+  "actor_id": "uuid",
   "market_id": "uuid|null",
   "correlation_id": "uuid",
   "causation_id": "uuid|null",
   "payload": {},
   "metadata": {
     "producer": "service-execution",
-    "schema": "fixora.service.scope_change_approved.v1"
+    "schema": "fixora.service_execution.scope_change_approved.v1"
   }
 }
 ```
+
+The normative schema of this envelope is `contracts/events/envelope.v1.schema.json` (FIX-EVT-001, founder decision D3).
 
 # 4. Event Naming
 
@@ -71,12 +71,14 @@ Machine event type:
 fixora.<domain>.<past_tense_fact>
 ```
 
+`<domain>` is the owning domain slug with `-` replaced by `_`; `<past_tense_fact>` is the event constant in lower case.
+
 Examples:
 
 ```text
-fixora.identity.consent_granted
-fixora.fulfillment.technician_assigned
-fixora.service.work_completed
+fixora.customer_identity.consent_granted
+fixora.marketplace_fulfillment.technician_assigned
+fixora.service_execution.work_completed
 fixora.commerce.payment_captured
 ```
 
@@ -441,6 +443,8 @@ description
 pii_classification
 retention_class
 ```
+
+The documentation catalog `docs/05-platform/canonical-event-registry.yaml` lists every canonical identity. `contracts/events/registry.yaml` lists the REGISTERED events, each with all fields above, a payload schema, canonical examples and tests. A cataloged event without them is PENDING: it is not validated as a business contract and is not publishable. `retention_class` is `unresolved:FD-14` until FD-14 is decided. (FIX-EVT-001, founder decision D3.)
 
 # 25. Schema Validation
 

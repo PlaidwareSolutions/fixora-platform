@@ -990,21 +990,22 @@ Every canonical event should conform to:
 ```json
 {
   "event_id": "uuid",
-  "event_type": "fixora.service.work_completed",
+  "event_type": "fixora.service_execution.work_completed",
   "event_version": 1,
   "aggregate_type": "WorkOrder",
   "aggregate_id": "uuid",
   "occurred_at": "ISO-8601",
   "recorded_at": "ISO-8601",
-  "actor": {
-    "type": "technician",
-    "id": "uuid"
-  },
-  "market_id": "uuid",
+  "actor_type": "technician",
+  "actor_id": "uuid",
+  "market_id": "uuid|null",
   "correlation_id": "uuid",
   "causation_id": "uuid|null",
   "payload": {},
-  "metadata": {}
+  "metadata": {
+    "producer": "service-execution",
+    "schema": "fixora.service_execution.work_completed.v1"
+  }
 }
 ```
 
