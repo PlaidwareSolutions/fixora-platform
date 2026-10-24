@@ -14,6 +14,7 @@
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-events": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",

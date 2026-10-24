@@ -57,6 +57,7 @@ package or no source file at all are `ARCH_SCAN_FAILED`, never a pass.
 | `ARCH_BROWSER_ENV_READ`                | A browser-bound module of a web client never reads `process.env` (FIX-SEC-001)                                                                                                                                      | Deployment Manifest 9; FIX-PLAT-001 decision S-1                                                           |
 | `ARCH_CLIENT_BUILD_TIME_ENV`           | No source file of a web client names a `NEXT_PUBLIC_` key and its `next.config` declares no `env` property (FIX-SEC-001)                                                                                            | Deployment Manifest 9; FIX-PLAT-001 decision S-1                                                           |
 | `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                                                                         | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                                    |
+| `ARCH_EVENT_CONTRACTS_INVALID`         | The FIX-EVT-001 event contract checker (`platform/events/dist/cli.js validate --json`) passes: no unregistered event contract file, registered events a subset of the catalog, schemas and canonical examples valid | Constitution 30; Workspace Spec 14; Canonical Event Catalog 24 and 25                                      |
 | `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                                                                                 | Constitution 23; Operating Manual 18                                                                       |
 
 A violation prints as `CODE [path:line] "specifier": message`.
@@ -66,10 +67,13 @@ A violation prints as `CODE [path:line] "specifier": message`.
 - The structural validation of FIX-REPO-001 to FIX-REPO-004 stays in `scripts/validate-workspace.mjs`
   and runs first under `pnpm lint`; this suite invokes it and never duplicates its rules.
 - The generic deep-import rule (`@fixora/*/src` and `/dist`) stays in `@fixora/eslint-config`.
+- The event contract rules stay in `@fixora/platform-events` (FIX-EVT-001); this suite invokes its
+  command-line checker, as it invokes the workspace validator, and maps its findings to
+  `ARCH_EVENT_CONTRACTS_INVALID`. `@fixora/platform-events` is a devDependency so `^build` builds
+  the checker first.
 - Not covered here, with owners: provider SDKs in applications and controllers (FIX-PLAT-008
-  adapter conventions, FIX-API-001), unregistered event schemas (FIX-EVT-001), CI wiring
-  (FIX-DEP-006), SQL issued by applications, platform or shared packages against a domain schema
-  (unowned; recorded by FIX-DATA-003 as finding T6).
+  adapter conventions, FIX-API-001), CI wiring (FIX-DEP-006), SQL issued by applications, platform
+  or shared packages against a domain schema (unowned; recorded by FIX-DATA-003 as finding T6).
 - The three browser rules (FIX-SEC-001) are a static, conservative model of what Next.js ships to
   the browser, not a model of its bundler. Roots are the modules whose directive prologue says
   `'use client'`, the `instrumentation-client` entry at the package root or under `src/`, and every

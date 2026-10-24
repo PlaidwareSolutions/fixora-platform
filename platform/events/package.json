@@ -1,0 +1,43 @@
+{
+  "name": "@fixora/platform-events",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Canonical event registry and schema validation (FIX-EVT-001). Server-only: loads the documentation catalog of every canonical event identity and the schema-backed contracts registry in contracts/events, checks both levels, compiles the reviewed JSON Schema 2020-12 contracts once with Ajv, and validates candidate events against envelope v1 and their registered payload schema behind pnpm events:validate. No outbox, dispatch, consumer, table, endpoint or log lives here.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "events:validate": "node dist/cli.js validate"
+  },
+  "dependencies": {
+    "@fixora/event-types": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*",
+    "ajv": "catalog:"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

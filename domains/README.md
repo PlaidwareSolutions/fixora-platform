@@ -97,10 +97,12 @@ field comes from.
 | `consistency`, `failure_mode`, `data_classification`, `manual_fallback`, `future_extraction` | verbatim statements; no classification level is assigned                                     | specification sections 4 and 9, 17, 18, 20, 23             |
 | `observability.domain`                                                                       | log context label                                                                            | specification section 19                                   |
 
-Manifests are written in the block-style YAML subset read by `scripts/manifest-yaml.mjs`. The
-registry they are checked against is `docs/05-platform/canonical-event-registry.yaml` until
-FIX-EVT-001 creates `contracts/events/registry.yaml` and repoints `EVENT_REGISTRY_PATH` in the
-validator.
+Manifests are written in the block-style YAML subset read by `scripts/manifest-yaml.mjs`. They are
+checked against `docs/05-platform/canonical-event-registry.yaml`, the documentation catalog of
+every canonical identity (level 1 of the two-level registry, FIX-EVT-001 under founder decision
+D3). `contracts/events/registry.yaml` (level 2) lists only the schema-backed REGISTERED events; a
+manifest may publish a PENDING identity, but an event of that type fails validation until its
+owning domain registers a payload schema (see `contracts/events/README.md`).
 
 ## Cross-domain dependencies
 

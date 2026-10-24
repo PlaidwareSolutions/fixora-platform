@@ -406,6 +406,14 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
     assert.deepEqual(codes(unreadable), ['REPO_DOMAIN_EVENT_REGISTRY']);
   });
 
+  test('manifests are checked against the documentation catalog, not the contracts registry (FIX-EVT-001 D3)', () => {
+    assert.equal(EVENT_REGISTRY_PATH, 'docs/05-platform/canonical-event-registry.yaml');
+    // A manifest may publish a cataloged event that has no schema-backed registration (PENDING);
+    // the fixture workspace has no contracts/events tree at all and still passes.
+    const result = validateWorkspace(fixture());
+    assert.deepEqual(codes(result), []);
+  });
+
   test('the command line exits 1 and names the code for a domain violation', () => {
     const root = fixture((base) =>
       editJson(base, 'domains/commerce/package.json', (json) => {

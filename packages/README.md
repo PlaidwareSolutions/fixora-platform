@@ -17,7 +17,7 @@ root task graph relies on.
 | `@fixora/design-system` | skeleton              | client application requirements (Client Standard section 24)                            |
 | `@fixora/auth-client`   | skeleton              | not yet assigned; FIX-PLAT-004 delivered the server side only and kept this a skeleton  |
 | `@fixora/api-client`    | skeleton              | FIX-API-002                                                                             |
-| `@fixora/event-types`   | skeleton              | FIX-EVT-001                                                                             |
+| `@fixora/event-types`   | implemented           | FIX-EVT-001: envelope v1 types `EventEnvelope`, `EventMetadata` (type-only)             |
 | `@fixora/validation`    | skeleton              | not yet assigned in Wave 0                                                              |
 | `@fixora/observability` | skeleton              | FIX-OBS-002                                                                             |
 

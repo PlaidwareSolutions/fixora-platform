@@ -60,8 +60,9 @@ export const REQUIRED_ROOT_FILES = Object.freeze([
 /**
  * Root command contract (specification section 9) restricted to the commands FIX-REPO-001
  * implements plus those later requirements have delivered: `db:migrate` and `db:validate`
- * (FIX-DATA-002), `secrets:scan` and `bundles:check` (FIX-SEC-001). Commands still owned by later
- * requirements (contracts:validate, events:validate) are added to this list by those requirements.
+ * (FIX-DATA-002), `secrets:scan` and `bundles:check` (FIX-SEC-001), `events:validate`
+ * (FIX-EVT-001). `contracts:validate` is still owned by FIX-API-002 and is added to this list by
+ * that requirement.
  */
 export const REQUIRED_ROOT_SCRIPTS = Object.freeze([
   'lint',
@@ -82,6 +83,7 @@ export const REQUIRED_ROOT_SCRIPTS = Object.freeze([
   'workspace:test',
   'secrets:scan',
   'bundles:check',
+  'events:validate',
 ]);
 
 export const REQUIRED_PNPM_SETTINGS = Object.freeze({
@@ -261,8 +263,11 @@ export const DOMAIN_FORBIDDEN_DEPENDENCIES = Object.freeze([
 export const DOMAIN_MANIFEST_VERSION = 1;
 
 /**
- * Canonical event registry the manifests are checked against. Transitional: FIX-EVT-001 creates
- * `contracts/events/registry.yaml` and repoints this constant.
+ * Canonical event registry the manifests are checked against: the documentation catalog, which
+ * lists every canonical identity (level 1 of the two-level registry, FIX-EVT-001 under founder
+ * decision D3). It is the permanent identity source for manifests, not transitional; a manifest may
+ * publish a PENDING identity. `contracts/events/registry.yaml` (level 2) lists only the
+ * schema-backed REGISTERED events and is checked by `pnpm events:validate`.
  */
 export const EVENT_REGISTRY_PATH = 'docs/05-platform/canonical-event-registry.yaml';
 
