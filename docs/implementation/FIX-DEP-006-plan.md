@@ -1,0 +1,100 @@
+# FIX-DEP-006 - Implementation Record
+
+**Requirement:** `docs/requirements/wave-0/FIX-DEP-006.md` (CI pipeline and protected main branch; Wave 0, sequence 35 of 41, P0; owner `ci`; dependencies FIX-REPO-001 and FIX-REPO-005, both DONE).
+**Pulled forward** from sequence position 35 to run alongside FIX-PLAT-008 by product-owner decision of 2026-10-31 (handover decision 6, recorded on pull request #63): no automated check runs on pull requests today and `main` is unprotected.
+**Branch and PR:** `req/FIX-DEP-006-ci-pipeline`, from `main` `4af752ad943a4278d50d1cf0589e34399a53a475`.
+
+## 1. Phase 1 plan (2026-10-31)
+
+### 1.1 Understanding
+
+Every pull request must run the repository's own checks automatically, and a failing check must block the merge. The checks already exist as root commands (Repository and Workspace Specification section 9); the Initial Deployment Specification section 34 lists the pipeline every pull request should run, and its section 35 names the architecture suite as the gate, which `pnpm test:architecture` already is (FIX-REPO-005). What is missing is the workflow that runs the commands on every pull request and on `main`, and the branch protection that makes the resulting status required. The PWA manifest and offline-sync checks of section 34 have no root command yet (no client requirement has created them); `test:contract` and `test:e2e` resolve to no task yet. They are recorded here, not invented, and join the gate when their owning requirements create them.
+
+Authority read: Architecture Constitution sections 27, 28, 30 and 34; Initial Deployment Specification sections 34 to 36; Repository and Workspace Specification sections 9, 12 and 14; Operating Manual sections 13 and 23; `engineering/control/README.md` for the existing path-filtered workflow.
+
+### 1.2 Decisions
+
+| ID | Decision | Outcome |
+| --- | --- | --- |
+| D1 | One sequential job or a matrix | **One job, sequential**, in the order `install, lint, format:check, typecheck, test:architecture, test, build, bundles:check, db:validate, test:integration`. One status to require (`checks`), simplest to read, within free-tier minutes. Split only if a run exceeds roughly fifteen minutes |
+| D2 | Integration suites in CI | **Yes.** A `postgres:16` service container (the version the FIX-DATA records tested against) with trust authentication, reachable only inside the job; `DATABASE_URL` names it with no password. The database suites and migration checks therefore run on every pull request, closing finding SEC-13 of FIX-SEC-001. No repository secret is read; one Turborepo task at a time, because the suites share that database (FIX-SEC-003 S-11 / D-11) |
+| D3 | Branch protection | **Owner action; AC-01 is not met until it exists.** It requires the GitHub plan upgrade (handover decision 6). Once available: require the `checks` status, require a pull request before merging, forbid force pushes and deletions, require conversation resolution; configured in GitHub and recorded in section 2. Until then the requirement stays `IN_PROGRESS (implemented; awaiting branch protection)` and is never marked DONE on process alone |
+| D4 | The existing `engineering-control-check.yml` | **Kept.** It covers planning documents and engineering-control tooling on a path filter and does not overlap with the root checks |
+| D5 | Deliberate-failure proof (AC-03) | A deterministic root check, `scripts/check-ci-workflow.mjs`, with tests under `pnpm test`: it reads the workflow and fails on a missing or reordered command, an unfrozen install, a foreign run step, `continue-on-error`, a write permission, a persisted checkout credential, a secret, a password or a missing trigger. Plus, once protection exists, one deliberately failing pull request whose merge is blocked, recorded by its API state and then closed |
+| D6 | Third-party actions | Only `actions/checkout@v4`, `actions/setup-node@v4` and `pnpm/action-setup@v4`, as the existing workflows already use the first two; pnpm's version comes from `packageManager`, Node's from `.nvmrc` |
+
+### 1.3 Scope
+
+**In:** `.github/workflows/ci.yml`; `scripts/check-ci-workflow.mjs` and its test (run by `pnpm test` through `workspace:test`); the README root-commands note; this record; the requirement status. **Out:** deployment, Railway, Cloudflare, remote caches, any change to a root command or a package, any change to the OpenAI review workflow or the engineering-control check.
+
+### 1.4 Design
+
+The workflow runs on `pull_request` and on `push` to `main`, with `permissions: contents: read`, one concurrency group per ref with cancellation, telemetry off, a 25-minute timeout, a non-persisting checkout, a frozen install, then the ten root commands in order; the integration step alone receives `DATABASE_URL`. Any failing step fails the job and the `checks` status; nothing continues on error. The file reads no secret and contains no credential: the service uses `POSTGRES_HOST_AUTH_METHOD: trust` and the URL carries only a user and a database name.
+
+### 1.5 Tests
+
+`scripts/check-ci-workflow.test.mjs`: the real workflow produces no finding and its `pnpm` steps equal the required list; eleven deliberately weakened variants each produce the expected finding code; an unreadable path is an error, never a pass. The workflow itself is exercised by GitHub on this pull request.
+
+### 1.6 Architecture gate
+
+No entity, table, event, endpoint, policy, vendor or secret. The gate enforces existing rules; it decides none. No ADR trigger of Constitution section 31.
+
+### 1.7 Risks
+
+| Risk | Handling |
+| --- | --- |
+| The gate is green but not required, so a merge can still bypass it | D3: explicit, honest status until protection exists; the operating model keeps merges human until then |
+| `main` is red today (PR #60 failures), so the first runs fail | Expected and desirable: the gate reports what the local run already shows; PR #64 returns `main` to green |
+| A future root command is forgotten | `REQUIRED_COMMANDS` in the checker is the contract; adding a command means updating the list and the workflow together, which the test enforces |
+| CI minutes or a slow run | One job, pnpm store cache through `setup-node`, Turborepo local cache per run; split if over fifteen minutes |
+
+## 2. Phase 2 implementation record (2026-10-31)
+
+Implemented on `req/FIX-DEP-006-ci-pipeline` from `main` `4af752a`, pull request #65. Verification ran on macOS with pnpm 12.6.0 and the pinned Node v24.21.0, and on GitHub by the workflow itself.
+
+### 2.1 Files
+
+| Path | Change |
+| --- | --- |
+| `.github/workflows/ci.yml` | new: the gate (section 1.4) |
+| `scripts/check-ci-workflow.mjs`, `scripts/check-ci-workflow.test.mjs` | new: the shape check and its 6 tests, run by `pnpm test` through `workspace:test` |
+| `README.md` | new "Continuous integration" section |
+| `packages/eslint-config/vitest.config.js` | new: 60-second test timeout for the ESLint fixture suite (minimum supporting work, see section 2.2) |
+| `packages/tsconfig/vitest.config.js` | new: 60-second test timeout for the preset compile fixtures (minimum supporting work, see section 2.2) |
+| `docs/requirements/wave-0/FIX-DEP-006.md` | status `IN_PROGRESS (implemented; awaiting branch protection for AC-01)` |
+| this record | sections 1 and 2 |
+
+Untouched: every package, every root command, `turbo.json`, `pnpm-workspace.yaml`, the lockfile, `engineering-control-check.yml`, `engineering-phase1-review.yml`, the progress report (PR #64 rewrites it; the post-merge reconciliation records this requirement).
+
+### 2.2 Commands and results
+
+| Command | Result |
+| --- | --- |
+| `node scripts/check-ci-workflow.mjs` | OK: 10 root commands in order, read-only permissions, no credential |
+| `node --test scripts/check-ci-workflow.test.mjs` | 6 of 6 |
+| `pnpm workspace:test` | 284 of 285; the one failure is the inherited `progress-metrics` real-repository test that PR #64 fixes |
+| `pnpm exec eslint scripts/check-ci-workflow.mjs scripts/check-ci-workflow.test.mjs` | clean; root `pnpm lint` still carries the two inherited ESLint errors of PR #60 |
+| `node scripts/scan-secrets.mjs` (after staging, since it reads the git index) | OK |
+| `node scripts/engineering-control/check-planning-docs.mjs` | Planning docs OK |
+| Prettier on the changed files | clean |
+| GitHub Actions run 41178045066 on the first commit of PR #65 | containers initialised (PostgreSQL service healthy), checkout, `pnpm/action-setup`, `setup-node`, frozen install all succeeded; `pnpm lint` failed: **the secret scanner found a connection URL with a password in `scripts/check-ci-workflow.test.mjs`** (a test fixture written as one literal; the local scan had passed only because the file was not yet in the git index). The gate caught a real defect in its own pull request on its first run. Fixed in the follow-up commit by composing the fixture from parts; the inherited ESLint errors remain until PR #64 merges |
+| GitHub Actions run 41178655157 on the branch rebased onto `main` `e423c56` (PRs #64 and #61 merged) | `pnpm lint`, `format:check`, `typecheck` and `test:architecture` passed; `pnpm test` failed in the progress-metrics evidence suite with "no usable main ref among: origin/main, main": `actions/checkout` checks out the pull request's merge commit shallowly, without `origin/main`, which that suite reads by design (Operating Manual section 24). Fixed by `fetch-depth: 0` on the checkout, as the Phase 1 review workflow already does. A gate that fails closed when it cannot see `main` is the intended behaviour; the fix gives it the view |
+| GitHub Actions run 41179041687 on `fcec59e` | `pnpm lint`, `format:check`, `typecheck` and `test:architecture` passed; `pnpm test` failed because the first fixture test of `@fixora/eslint-config` took 6.7 seconds on the shared runner under Turborepo's parallel tasks and exceeded Vitest's five-second default (1.1 seconds locally). Minimum supporting fix: `packages/eslint-config/vitest.config.js` sets a 60-second test and hook timeout for that package, whose tests run the real ESLint engine with type-checked rules. No test logic changed |
+| GitHub Actions run 41179423762 on `cbb92b4` | the same stages passed; `pnpm test` failed because the Next.js preset test of `@fixora/tsconfig`, which compiles a fixture with the real TypeScript compiler and DOM libraries, took 5.5 seconds on the runner and exceeded the five-second default. Same minimum fix: `packages/tsconfig/vitest.config.js` with a 60-second timeout. These two packages are the only ones whose tests run a compiler or lint engine on fixtures; every other suite is in-process unit tests |
+| GitHub Actions run 41179787723 on `e1811f9` | every stage through `pnpm db:validate` passed, the first time the gate reached the integration step; `pnpm test:integration` failed in the audit suite with "A database statement failed": Turborepo ran the database and audit integration suites in parallel against the one shared test database, whose schemas each suite drops and recreates, the hazard FIX-SEC-003 recorded as finding S-11 and answered with decision D-11 (run the audit suite separately). Fix: the step runs `pnpm test:integration --concurrency=1`; the checker's required command list and the README say so |
+| GitHub Actions run 41180225291 on `496a67e` | **all stages passed**: frozen install, `lint`, `format:check`, `typecheck`, `test:architecture`, `test`, `build`, `bundles:check`, `db:validate`, and `test:integration --concurrency=1` with 41 database and 7 audit integration tests against the PostgreSQL 16 service. The gate is green end to end on a pull request for the first time |
+
+### 2.3 Acceptance criteria
+
+| AC | Status | Evidence |
+| --- | --- | --- |
+| AC-01 a failed required gate blocks merge | **not yet met** | needs branch protection (owner's GitHub plan upgrade, decision 6); the workflow fails correctly today, but nothing makes the status required |
+| AC-02 Constitution | met | no entity, vendor, secret or decision introduced; read-only token |
+| AC-03 deliberate failure caught | met | 11 weakened workflow variants fail the shape check; the gate's own runs caught a credential-shaped fixture, a shallow checkout, two timeouts and the shared-database concurrency hazard before any of them could reach `main` |
+| AC-04 root checks green | met | run 41180225291 on `496a67e`: every root check green on the pull request, including the integration suites against a real PostgreSQL |
+| AC-05 config, docs, no secret | met | README section, this record, `pnpm secrets:scan` OK, no secret read by the workflow |
+| AC-06 completion report | met | this section |
+
+### 2.4 Lifecycle and follow-ups
+
+Requirement `IN_PROGRESS`; it is closed to DONE by a follow-up commit once branch protection exists and one deliberately failing pull request is shown blocked. The owner's actions: merge PR #64, then PR #61 and this PR (each rebased), and upgrade the GitHub plan. Lesson recorded for the operating model: run `pnpm secrets:scan` after `git add`, since it scans the index, not the working tree.

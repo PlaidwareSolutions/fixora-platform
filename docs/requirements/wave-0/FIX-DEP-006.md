@@ -1,6 +1,6 @@
 # FIX-DEP-006 - CI pipeline and protected main branch
 
-**Status:** READY  
+**Status:** IN_PROGRESS (implemented on `req/FIX-DEP-006-ci-pipeline`; awaiting branch protection for AC-01)  
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 35 of 41  
 **Priority:** P0  

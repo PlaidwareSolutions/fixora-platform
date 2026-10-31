@@ -1,0 +1,122 @@
+/**
+ * FIX-DEP-006: the CI workflow satisfies its contract, and a deliberately weakened workflow does
+ * not (AC-03).
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+
+import {
+  REQUIRED_COMMANDS,
+  WORKFLOW_PATH,
+  checkWorkflow,
+  main,
+  runCommands,
+} from './check-ci-workflow.mjs';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const workflow = readFileSync(join(repoRoot, WORKFLOW_PATH), 'utf8');
+const codes = (text) => checkWorkflow(text).map((finding) => finding.code);
+// Composed from parts so that no tracked line is itself a connection URL with a password; the
+// repository's secret scanner (`pnpm secrets:scan`) reads the git index and would, rightly, refuse it.
+const WITH_PASSWORD = ['postgres://fixora', 'hunter2@localhost:5432/fixora_test'].join(':');
+
+describe('the CI workflow', () => {
+  test('satisfies the contract: triggers, read-only token, frozen install, ordered commands, no credential', () => {
+    assert.deepEqual(checkWorkflow(workflow), []);
+    assert.deepEqual(
+      runCommands(workflow).filter((command) => command.startsWith('pnpm ')),
+      [...REQUIRED_COMMANDS],
+    );
+    assert.equal(main([]), 0);
+  });
+
+  test('the required list starts with a frozen install and ends with the integration suite', () => {
+    assert.equal(REQUIRED_COMMANDS[0], 'pnpm install --frozen-lockfile');
+    assert.equal(REQUIRED_COMMANDS.at(-1), 'pnpm test:integration --concurrency=1');
+    assert.ok(REQUIRED_COMMANDS.includes('pnpm test:architecture'), 'the architecture gate runs');
+  });
+});
+
+describe('a weakened workflow is caught (AC-03)', () => {
+  test('a missing or reordered command', () => {
+    const without = workflow.replace('      - run: pnpm test:architecture\n', '');
+    assert.ok(codes(without).includes('CI_COMMANDS_MISMATCH'));
+    const reordered = workflow
+      .replace('      - run: pnpm lint\n', '')
+      .replace('      - run: pnpm build\n', '      - run: pnpm build\n      - run: pnpm lint\n');
+    assert.ok(codes(reordered).includes('CI_COMMANDS_MISMATCH'));
+  });
+
+  test('an unfrozen install, a foreign step or a tolerated failure', () => {
+    assert.ok(
+      codes(workflow.replace('pnpm install --frozen-lockfile', 'pnpm install')).includes(
+        'CI_COMMANDS_MISMATCH',
+      ),
+    );
+    assert.ok(
+      codes(
+        workflow.replace(
+          '      - run: pnpm lint\n',
+          '      - run: pnpm lint\n      - run: curl https://example.com\n',
+        ),
+      ).includes('CI_FOREIGN_RUN_STEP'),
+    );
+    assert.ok(
+      codes(
+        workflow.replace(
+          '      - run: pnpm lint\n',
+          '      - run: pnpm lint\n        continue-on-error: true\n',
+        ),
+      ).includes('CI_CONTINUE_ON_ERROR'),
+    );
+  });
+
+  test('a write permission, a secret, a password or a missing trigger', () => {
+    assert.ok(
+      codes(workflow.replace('contents: read', 'contents: write')).includes(
+        'CI_PERMISSIONS_NOT_READ_ONLY',
+      ),
+    );
+    assert.ok(
+      codes(workflow.replace('  pull_request:\n', '')).includes('CI_TRIGGER_PULL_REQUEST_MISSING'),
+    );
+    assert.ok(
+      codes(workflow.replace('      - main\n', '      - develop\n')).includes(
+        'CI_TRIGGER_PUSH_MAIN_MISSING',
+      ),
+    );
+    assert.ok(
+      codes(workflow.replace('persist-credentials: false', 'persist-credentials: true')).includes(
+        'CI_CHECKOUT_PERSISTS_CREDENTIALS',
+      ),
+    );
+    assert.ok(
+      codes(
+        workflow.replace(
+          'DATABASE_URL: postgres://fixora@localhost:5432/fixora_test',
+          'DATABASE_URL: ${{ secrets.DATABASE_URL }}',
+        ),
+      ).includes('CI_READS_SECRET'),
+    );
+    assert.ok(
+      codes(
+        workflow.replace(
+          'DATABASE_URL: postgres://fixora@localhost:5432/fixora_test',
+          `DATABASE_URL: ${WITH_PASSWORD}`,
+        ),
+      ).includes('CI_DATABASE_URL_MISSING_OR_CREDENTIALED'),
+    );
+    assert.ok(
+      codes(
+        workflow.replace('POSTGRES_HOST_AUTH_METHOD: trust', 'POSTGRES_PASSWORD: hunter2'),
+      ).includes('CI_DATABASE_CREDENTIAL'),
+    );
+  });
+
+  test('an unreadable path is an error, not a pass', () => {
+    assert.equal(main(['.github/workflows/does-not-exist.yml']), 2);
+  });
+});

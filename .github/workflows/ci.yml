@@ -1,0 +1,79 @@
+# FIX-DEP-006 - the repository's own checks on every pull request and on main.
+#
+# One sequential job runs the root commands of the Repository & Workspace Specification (section 9)
+# in the order the Initial Deployment Specification (section 34) lists them. Any failing step fails
+# the job and the `checks` status; nothing is allowed to continue on error. The job reads no
+# secret: the PostgreSQL service is a throwaway container with trust authentication, reachable only
+# inside the job, so the integration suites of @fixora/platform-database run against a real
+# database without any credential in this file or in the repository.
+#
+# `scripts/check-ci-workflow.mjs` validates this file's shape (run by `pnpm test`); the contract it
+# enforces is the list of required commands below, their order, read-only permissions and a frozen
+# install. Branch protection that makes the `checks` status required is configured in GitHub,
+# outside this file (FIX-DEP-006 implementation record).
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+  DO_NOT_TRACK: '1'
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixora
+          POSTGRES_DB: fixora_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixora -d fixora_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # Full history and every branch: the progress-metrics evidence tests read origin/main and
+          # commit ancestry (Operating Manual section 24), which a shallow checkout does not have.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test:architecture
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm bundles:check
+      - run: pnpm db:validate
+      # One task at a time: the database and audit integration suites share the one test database
+      # and drop the schemas they own (FIX-SEC-003 finding S-11, decision D-11); in parallel they
+      # break each other's statements.
+      - run: pnpm test:integration --concurrency=1
+        env:
+          DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
