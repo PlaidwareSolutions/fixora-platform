@@ -35,6 +35,7 @@ Lower-level sources may not silently override higher-level sources.
 ## Process
 Read the detailed requirement and required architecture sources, then the matching Claude prompt. Produce Phase 1 plan before editing. Implement only that requirement and minimum supporting work. Validate, test, update contracts/manifests/docs, and provide completion evidence.
 
+Delivery workflow: `docs/00-governance/claude-led-engineering-operating-model.md` (supplements the Operating Manual; commit and push at every delivery point; update and republish the progress report at every requirement delivery).
 Current phase: Wave 0 - Platform Foundation.
 Execution order: `docs/execution/wave-0/execution-sequence.md`
 Progress report: keep `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` current per Operating Manual section 24. DONE there means merged to `main`; a feature branch never marks itself DONE.

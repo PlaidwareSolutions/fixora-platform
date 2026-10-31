@@ -1,0 +1,87 @@
+# Wave 0 consolidated development backlog
+
+**Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
+
+**As of `main`:** `4af752ad943a4278d50d1cf0589e34399a53a475`, 2026-10-31. Progress: 17 / 41 DONE.
+**Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
+
+Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
+
+```bash
+node -e '
+const fs=require("fs");const dir="docs/requirements/wave-0/";const st={};
+for(const f of fs.readdirSync(dir)){const m=fs.readFileSync(dir+f,"utf8").match(/\*\*Status:\*\*\s*(\w+)/);st[f.slice(0,-3)]=m?m[1]:"?";}
+for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","utf8").split("\n")){
+ const c=l.split("|").map(s=>s.trim().replace(/`/g,""));if(!/^\d+$/.test(c[1]))continue;
+ const d=c[4]==="-"?[]:c[4].split(",").map(s=>s.trim());const u=d.filter(x=>st[x]!=="DONE");
+ console.log(c[1],c[2],st[c[2]],st[c[2]]==="DONE"?"done":u.length?"blocked by "+u.join(","):"ELIGIBLE");}'
+```
+
+## Eligible now (dependencies all DONE)
+
+| Seq | ID | Title | Recommended order | Blocking decision |
+| --- | --- | --- | --- | --- |
+| 18 | FIX-PLAT-008 | Provider adapter conventions | first (cycle 1) | handover decisions 1 and 3 (D0, scope) |
+| 35 | FIX-DEP-006 | CI pipeline and protected main branch | in parallel with cycle 1 if pulled forward | handover decision 6 (GitHub plan, parallel run) |
+| 19 | FIX-EVT-001 | Canonical event registry and schema validation | next after FIX-PLAT-008 | none |
+| 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | per sequence | none |
+| 24 | FIX-API-001 | API server and /api/v1 routing foundation | per sequence | none |
+| 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | per sequence | none |
+
+Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claude-code-handover-assessment.md`.
+
+## Full backlog
+
+| Seq | ID | Title | Owner | Status | Dependencies | Readiness | Plan | Implementation | Tests / CI evidence | Blocking decision | Next action |
+| ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 01 | FIX-REPO-001 | Initialize pnpm/Turborepo monorepo | repository | DONE | - | done | on `main` | merged | PR #1, 2026-09-27 | none | none |
+| 02 | FIX-REPO-003 | Create shared packages and TypeScript configuration | repository | DONE | FIX-REPO-001 | done | on `main` | merged | PR #2, 2026-09-27 | none | none |
+| 03 | FIX-REPO-002 | Create eight deployable app workspaces | repository | DONE | FIX-REPO-001, FIX-REPO-003 | done | on `main` | merged | PR #5, 2026-09-28 | none | none |
+| 04 | FIX-REPO-004 | Implement domain package skeletons and manifests | repository | DONE | FIX-REPO-001, FIX-REPO-003 | done | on `main` | merged | PR #8 (status closed via PR #9), 2026-09-28 | none | none |
+| 05 | FIX-REPO-005 | Implement architecture dependency tests | repository | DONE | FIX-REPO-004 | done | on `main` | merged | PR #11, 2026-09-28 | none | none |
+| 06 | FIX-PLAT-001 | Typed configuration and environment validation | platform/config | DONE | FIX-REPO-003 | done | on `main` | merged | PR #13, 2026-09-29 | none | none |
+| 07 | FIX-PLAT-003 | Stable error taxonomy and error middleware | platform/errors | DONE | FIX-REPO-003 | done | on `main` | merged | PR #15, 2026-09-29 | none | none |
+| 08 | FIX-PLAT-002 | Structured logging and correlation context | platform/observability | DONE | FIX-PLAT-001, FIX-PLAT-003 | done | on `main` | merged | PR #17, 2026-09-29 | none | none |
+| 09 | FIX-DATA-001 | Provision PostgreSQL and logical schemas | data | DONE | FIX-PLAT-001 | done | on `main` | merged | PR #19, 2026-09-29 | none | none |
+| 10 | FIX-DATA-002 | Migration framework and validation | data | DONE | FIX-DATA-001 | done | on `main` | merged | PR #21, 2026-09-30 | none | none |
+| 11 | FIX-DATA-003 | Repository transaction foundation | data | DONE | FIX-DATA-002, FIX-REPO-004 | done | on `main` | merged | PR #23, 2026-09-30 | none | none |
+| 12 | FIX-SEC-001 | Secret management and browser-bundle guardrails | security | DONE | FIX-PLAT-001 | done | on `main` | merged | PR #25, 2026-10-01 | none | none |
+| 13 | FIX-PLAT-004 | Authentication provider abstraction and auth context | platform/auth | DONE | FIX-PLAT-001, FIX-PLAT-003 | done | on `main` | merged | PR #27, 2026-10-02 | none | none |
+| 14 | FIX-PLAT-005 | Authorization/permission framework | platform/authz | DONE | FIX-PLAT-004 | done | on `main` | merged | PR #29, 2026-10-03 | none | none |
+| 15 | FIX-SEC-003 | Audit event foundation | audit | DONE | FIX-DATA-003, FIX-PLAT-004 | done | on `main` | merged | PR #31, 2026-10-03 | none | none |
+| 16 | FIX-PLAT-006 | Policy engine foundation | platform/policy | DONE | FIX-DATA-003, FIX-SEC-003 | done | on `main` | merged | PR #33, 2026-10-04 | none | none |
+| 17 | FIX-PLAT-007 | Feature flag foundation | platform/flags | DONE | FIX-PLAT-001 | done | on `main` | merged | PR #35, 2026-10-08 | none | none |
+| 18 | FIX-PLAT-008 | Provider adapter conventions | platform/adapters | READY | FIX-REPO-003 | ELIGIBLE | Revision 4 in draft PR #61; Revision 5 proposed (handover 7.4) | not started; historical implementation `4d83bd1` rolled back by PR #59 | none on `main` | decisions 1 (D0) and 3 (scope and gate) | write Revision 5 on the PR #61 branch, record decisions, implement |
+| 19 | FIX-EVT-001 | Canonical event registry and schema validation | events | READY | FIX-REPO-003 | ELIGIBLE | none on `main`; historical plan rolled back | not started; historical implementation `de8e738` rolled back | none on `main` | none | plan after FIX-PLAT-008 (historical branch `req/FIX-EVT-001` is reference only) |
+| 20 | FIX-EVT-002 | Transactional outbox | events | READY | FIX-DATA-003, FIX-EVT-001 | blocked by FIX-EVT-001 | none | not started | none | none | wait |
+| 21 | FIX-EVT-004 | Consumer idempotency/dedupe foundation | events | READY | FIX-DATA-003, FIX-EVT-001 | blocked by FIX-EVT-001 | none | not started | none | none | wait |
+| 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | redis | READY | FIX-PLAT-001 | ELIGIBLE | none | not started | none | none | plan when reached in sequence |
+| 23 | FIX-EVT-003 | Outbox dispatcher and retry visibility | events | READY | FIX-EVT-002, FIX-EVT-004, FIX-DATA-005 | blocked by FIX-EVT-002, FIX-EVT-004, FIX-DATA-005 | none | not started | none | none | wait |
+| 24 | FIX-API-001 | API server and /api/v1 routing foundation | api | READY | FIX-PLAT-001, FIX-PLAT-002, FIX-PLAT-003, FIX-PLAT-004 | ELIGIBLE | none | not started | none | none | plan when reached; also owns the controller-to-SDK architecture rule |
+| 25 | FIX-API-002 | OpenAPI contract pipeline | api | READY | FIX-API-001 | blocked by FIX-API-001 | none | not started | none | none | wait |
+| 26 | FIX-API-003 | Idempotency middleware/store | api | READY | FIX-API-001, FIX-DATA-003 | blocked by FIX-API-001 | none | not started | none | none | wait |
+| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | api | READY | FIX-API-001, FIX-DATA-003 | blocked by FIX-API-001 | none | not started | none | none | wait |
+| 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | api | READY | FIX-API-001, FIX-PLAT-008, FIX-DATA-003 | blocked by FIX-API-001, FIX-PLAT-008 | none | not started | none | none | wait |
+| 29 | FIX-API-006 | SSE foundation for selected status streams | api/realtime | READY | FIX-API-001, FIX-PLAT-005 | blocked by FIX-API-001 | none | not started | none | none | wait |
+| 30 | FIX-DATA-004 | R2 private object metadata and signed access | storage | READY | FIX-PLAT-001, FIX-PLAT-008 | blocked by FIX-PLAT-008 | none | not started | none | PR #62 disposition becomes relevant here (first concrete adapter) | wait |
+| 31 | FIX-OBS-001 | Health/live/readiness endpoints | observability | READY | FIX-API-001, FIX-DATA-001, FIX-DATA-005 | blocked by FIX-API-001, FIX-DATA-005 | none | not started | none | none | wait |
+| 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | observability | READY | FIX-PLAT-002 | ELIGIBLE | none | not started | none | none | plan when reached in sequence |
+| 33 | FIX-OBS-003 | Business workflow health metrics foundation | observability | READY | FIX-OBS-002, FIX-EVT-003 | blocked by FIX-OBS-002, FIX-EVT-003 | none | not started | none | none | wait |
+| 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | security/edge | READY | FIX-API-001 | blocked by FIX-API-001 | none | not started | none | none | wait |
+| 35 | FIX-DEP-006 | CI pipeline and protected main branch | ci | READY | FIX-REPO-001, FIX-REPO-005 | ELIGIBLE | none | not started; today no root CI runs on PRs and `main` is unprotected | none | decision 6 (GitHub plan upgrade for branch protection; pull forward) | plan and implement in parallel with FIX-PLAT-008 if approved |
+| 36 | FIX-DEP-001 | Create Railway Development project and ten resources | deployment | READY | FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001, FIX-DATA-005 | blocked by FIX-DATA-005 | none | not started | none | external spend (Railway) needs owner approval | wait |
+| 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | deployment/edge | READY | FIX-DEP-001, FIX-SEC-002 | blocked by FIX-DEP-001, FIX-SEC-002 | none | not started | none | none | wait |
+| 38 | FIX-DEP-005 | Configure environment-isolated private R2 | deployment/storage | READY | FIX-DEP-001, FIX-DATA-004 | blocked by FIX-DEP-001, FIX-DATA-004 | none | not started | none | none | wait |
+| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | deployment | READY | FIX-DEP-001, FIX-DEP-005 | blocked by FIX-DEP-001, FIX-DEP-005 | none | not started | none | external spend | wait |
+| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | cd | READY | FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | blocked by FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | none | not started | none | none | wait |
+| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | recovery | READY | FIX-DEP-002, FIX-DATA-002 | blocked by FIX-DEP-002 | none | not started | none | none | wait |
+
+## Work outside the numbered sequence
+
+| Item | State on 2026-10-31 | Next action |
+| --- | --- | --- |
+| Main hygiene (cycle 0) | `pnpm lint`, `format:check`, `test` red on `main` from PR #60 and the rollback; progress report header stale | `docs/reconcile-after-rollback` PR (handover decision 7) |
+| Proposed ADR-0001, PR #62 | draft, Proposed, not accepted | park pending decision 2 |
+| OpenAI Phase 1 review workflow | present, manual dispatch | optional audit for ADRs and material changes (decision 5) |
+| Local review worker | launchd agent loaded and polling every 10 minutes | boot out, then retire `scripts/review-worker` by PR (decision 4) |
+| Progress website | derived from the report on `main`; rebuilt by Cloudflare Workers Builds on merge | republish by merging each reconciliation PR; see operating model section 7 |
