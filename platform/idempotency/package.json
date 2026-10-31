@@ -1,0 +1,41 @@
+{
+  "name": "@fixora/platform-idempotency",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Consumer idempotency and dedupe foundation for the Fixora backend deployables (FIX-EVT-004): consumeOnce records a processed event in platform.idempotency_records inside the consumer's own transaction, so a redelivered event applies no second effect. Server-only. It dispatches nothing, opens no transaction and holds no database handle; HTTP idempotency is FIX-API-003.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/event-types": "workspace:*",
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

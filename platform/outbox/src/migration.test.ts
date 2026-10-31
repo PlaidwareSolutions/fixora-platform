@@ -1,14 +1,14 @@
+import { migrationSql } from '@fixora/platform-database/testing';
 import { describe, expect, test } from 'vitest';
 
 import { INSERT_OUTBOX_EVENT_SQL } from './sql.js';
-import { outboxMigrationSql } from './test-support/outbox-test-admin.js';
 
 /**
  * Static checks of migration 0003 (the real-database behaviour is in the integration suite, and
  * `pnpm db:validate` applies the FIX-DATA-002 statement rules to the file in CI).
  */
 describe('migration 0003_outbox-events.sql', () => {
-  const sql = outboxMigrationSql();
+  const sql = migrationSql('0003_outbox-events.sql');
 
   test('creates platform.outbox_events with the fifteen specified columns plus the two actor fields', () => {
     const table = /CREATE TABLE platform\.outbox_events \(([\s\S]*?)\n\);/.exec(sql)?.[1] ?? '';

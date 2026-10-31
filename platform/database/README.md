@@ -329,6 +329,12 @@ Data Architecture Specification section 12: the fifteen specified columns plus t
 column while leaving `published_at`, `attempt_count` and `last_error` to the dispatcher
 (FIX-EVT-003). Rows are written only by `@fixora/platform-outbox` inside the caller's transaction.
 
+`0004_idempotency-records.sql` (FIX-EVT-004) creates `platform.idempotency_records`, the idempotency
+table of Data Architecture Specification section 13: its nine columns, a primary key over the
+operation namespace and the key, a `status` check and a partial index on `expires_at`; no trigger.
+Event consumers write processed-event markers to it through `@fixora/platform-idempotency`; the
+externally retried HTTP operations are FIX-API-003.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
@@ -527,6 +533,20 @@ table, function and its probe table before dropping the marked schemas, and runs
 than concurrently with these suites. No CI pipeline exists yet; FIX-DEP-006 wires a PostgreSQL
 service for `pnpm test:integration` and `pnpm db:validate` into it.
 
+### The `./testing` entry (FIX-EVT-004)
+
+`@fixora/platform-database/testing` is the one implementation of that guarded test administration
+for every package whose integration suite needs the dedicated database, so no suite copies it
+again: `createDatabaseTestAdmin(database, { migrations, probeTables, tables, functions })` returns
+`assertDedicated`, `setUp` (provision the fourteen schemas, mark them, apply the given migration
+SQL in order, create the declared probe tables), `tearDown` (drop the probe tables, the declared
+tables and functions, a leftover ledger, then the marked schemas; the marker is asserted before
+every drop, never `CASCADE`, only declared objects) and `rows`; `migrationSql(fileName)` reads a
+migration this package owns. Names must be `<approved schema>.<name>` in lower case. The entry is
+test-only by contract: the shared lint preset refuses it outside test files. It uses only this
+package's public API, never the driver. The audit, outbox and idempotency suites all use it; `setUp` and `tearDown` refuse before
+touching anything when an existing approved schema lacks the marker.
+
 ## Boundaries and hand-offs
 
 - Consumed only through its entry point; the workspace validator and the architecture suite
@@ -546,8 +566,8 @@ service for `pnpm test:integration` and `pnpm db:validate` into it.
   expected-version convention is FIX-API-004's, and the internal driver seam (extended with a row
   count, a command tag and a driver-neutral statement error) is still not a public contract.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
-  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), the rest
-  FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003 and FIX-EVT-004, feature flags
+  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), idempotency FIX-EVT-004 (delivered as `0004`, `platform.idempotency_records`), the rest
+  FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003, feature flags
   FIX-PLAT-007. Policy definitions, versions, scopes, conditions and decisions are Trust & Risk
   tables in the `risk` schema (FIX-RISK-001), not `platform` tables; FIX-PLAT-006 provides the
   evaluation mechanism only.

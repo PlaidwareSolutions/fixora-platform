@@ -49,6 +49,82 @@ Unit (recording fake transaction): the exact statement and parameters; the handl
 
 Target under about 1,300 lines including the migration, the shared test administration and tests. Risks: a concurrent duplicate waits on the first transaction's lock until it finishes (correct, documented); the new testing entry of `@fixora/platform-database` is a public test-only surface, kept small and refused outside test files by the shared lint preset; the migration must stay within the forms `db:validate` recognises (checked locally and in CI).
 
-## 2. Phase 2 implementation record
+## 2. Phase 2 implementation record (2026-10-31)
 
-Appended after the implementation is verified.
+Implemented on `req/FIX-EVT-004-consumer-dedupe` from `main` `08c1cda` (after the FIX-EVT-002 reconciliation, PR #73), in the same pull request (#75) as the plan, with the section 1.2 decisions adopted under the delegated-decision rule; no owner objection was raised on the pull request. Verification ran on macOS with pnpm 12.6.0 and the pinned Node v24.21.0 against a local PostgreSQL 16 with the dedicated database `fixora_test`, and on GitHub by the CI gate.
+
+### 2.1 Files created
+
+| Path | Purpose |
+| --- | --- |
+| `platform/database/migrations/0004_idempotency-records.sql` | D2: `platform.idempotency_records` with the nine Data Architecture section 13 columns in the section's order (`idempotency_key` first), `PRIMARY KEY (operation, idempotency_key)`, the `status` check, `created_at` defaulted, `expires_at` nullable with a partial index, a table comment; no trigger, no foreign key. Every statement is in a form `db:validate` recognises |
+| `platform/database/src/testing.ts`, `src/testing.test.ts` | D5: the new test-only entry `@fixora/platform-database/testing`: `createDatabaseTestAdmin(database, { migrations, probeTables, tables, functions })`, `migrationSql(fileName)`, `TEST_MARKER`. `setUp` and `tearDown` refuse before touching anything when any existing approved schema lacks the marker (review finding, section 2.5); drops only the declared objects, never `CASCADE`, probe tables then tables then functions then a leftover ledger then the schemas. 7 unit tests over a fake `Database` |
+| `platform/idempotency/package.json`, `tsconfig.json`, `tsconfig.build.json`, `eslint.config.js`, `vitest.config.ts`, `vitest.integration.config.ts`, `turbo.json` | `@fixora/platform-idempotency` (D1), Node.js preset, one entry; runtime dependencies `@fixora/platform-database`, `@fixora/shared-types`, `@fixora/event-types`; development dependencies for the tests (`@fixora/platform-outbox` for its recording fake transaction, `platform-config`, `platform-errors`, `platform-observability`); the package `turbo.json` hashes migration 0004 into the `test` task |
+| `src/sql.ts` | the table name, the `event-consumer:` namespace prefix, the claim statement (`INSERT ... ON CONFLICT (operation, idempotency_key) DO NOTHING`) and the release statement (`DELETE` of one marker); both internal |
+| `src/consume.ts` | D3: `consumeOnce(tx, { consumer, event }, handle)`, `consumerOperation`, `isConsumerName`, the name grammar (at least two dot-separated segments, each starting with a letter; at most 100 characters) and its bound. Programming errors are `TypeError`s before any statement; the claim decides `applied` or `duplicate`; on a first delivery the handler runs with the caller's transaction; a handler that throws has its marker released before the error propagates (review finding) |
+| `src/index.ts` | the public contract: `consumeOnce`, `consumerOperation`, `isConsumerName`, `CONSUMER_NAME_PATTERN`, `MAX_CONSUMER_NAME_LENGTH`, `CONSUMER_OPERATION_PREFIX`, `IDEMPOTENCY_TABLE` and the types |
+| `src/consume.test.ts`, `migration.test.ts`, `index.test.ts` | 13 unit tests (section 2.4) |
+| `src/consume.integration.test.ts` | 8 tests against the real database (section 2.4), through the shared administration |
+| `platform/idempotency/README.md` | usage, how it works (including the READ COMMITTED assumption), failure behaviour, the table, tests, bounds |
+
+### 2.2 Files modified
+
+| Path | Change |
+| --- | --- |
+| `platform/database/package.json`, `README.md` | the `./testing` entry; the migration 0004 paragraph; the testing-entry section; the platform-table note (FIX-EVT-004 delivered, FIX-API-003 remaining) |
+| `platform/database/src/cli.test.ts`, `src/migrations/baseline.test.ts` | the migration set is now four files (`0001..0004`); no source change in the database package itself |
+| `platform/audit/src/audit.integration.test.ts`, `platform/outbox/src/outbox.integration.test.ts`, `platform/outbox/src/migration.test.ts` | the two suites use the shared administration (`createDatabaseTestAdmin` with their migration, probe table, table and trigger function; `migrationSql`); behaviour unchanged, 7 and 7 tests still passing |
+| `platform/audit/src/test-support/audit-test-admin.ts`, `platform/outbox/src/test-support/outbox-test-admin.ts` | deleted (133 and 139 lines): the copies the FIX-EVT-002 reviewers flagged, replaced by the one implementation (D5, brought forward from a follow-up into this pull request on the reviewers' finding) |
+| `platform/README.md` | the `idempotency/` row and a "Consumers through `@fixora/platform-idempotency`" bullet |
+| `tests/README.md`, `README.md` | the integration-suite row names the idempotency suite; the layout row names FIX-EVT-004 |
+| `scripts/validate-workspace.packages.test.mjs` | one line, `'platform/idempotency'` |
+| `.github/workflows/ci.yml` | the comment on the serialised integration step names the idempotency suite; no step changed |
+| `pnpm-lock.yaml` | the `platform/idempotency` importer; no external dependency |
+| `docs/requirements/wave-0/FIX-EVT-004.md` | status DONE; six acceptance criteria and five Definition-of-Done boxes ticked, in the implementation commit |
+| `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` | this requirement's own rows only: IN PROGRESS, implemented on this branch and awaiting merge (Operating Manual section 24 branch rule); the claims block's `awaiting_merge` |
+| this record | section 2 |
+
+Untouched: every domain, every deployable, `@fixora/platform-outbox` and `@fixora/platform-events` source, `@fixora/platform-database` source other than the new entry, every environment template; no configuration key, no new error code, no log line, no ADR.
+
+### 2.3 Size
+
+1,458 insertions and 330 deletions in 35 files: 156 lines of package source (consumer 114, statements 17, entry 25), 200 of the shared test administration, 724 of tests (148 and 61 and 19 unit, 309 integration, 187 for the administration), 35 of migration and 85 of package configuration, about 1,200 in all against the plan's target of about 1,300; the package README (105), the lockfile (46) and the documentation changes add the rest; 272 lines of duplicated test administration are removed from the audit and outbox packages (32 added for their new wiring).
+
+### 2.4 Tests
+
+`@fixora/platform-idempotency` unit suite: 3 files, 13 tests, all passing, over the recording fake transaction of `@fixora/platform-outbox/testing`.
+
+- `consume.test.ts` 8: the name grammar (two dot-separated letter-initial segments accepted up to 100 characters; `a`, `growth.-`, `growth.1x`, mixed case, empty segments, 101 characters and non-strings refused; `consumerOperation` and its refusal); a first delivery sends the claim with the namespaced operation and the event id, runs the handler with the caller's transaction and returns its result frozen; a duplicate runs no handler and is frozen; the event id is lower-cased; a failed handler releases the marker and the failure propagates unchanged; a release that itself fails (an aborted transaction) still propagates the handler's failure; a database failure propagates unchanged and an unexpected row count is a defect; programming errors (bad transaction, bad or too long name, missing event, non-uuid id, handler not a function) before any statement.
+- `migration.test.ts` 4: the nine columns in the specification's order with the composite primary key, the status check and the defaulted `created_at`; the expiry index and the comment, no trigger; no destructive or transaction-control statement, `platform` only; the claim statement names the table and only the marker columns.
+- `index.test.ts` 1: the exact export surface.
+
+`@fixora/platform-database` `testing.test.ts` 7: `migrationSql` reads a migration by file name and refuses anything else; option validation (unapproved schema, malformed name, duplicate, empty columns or migration, bad database); `assertDedicated` refuses an unmarked schema; `setUp` refuses an unmarked schema before marking or creating anything; `setUp` checks, provisions, marks all fourteen schemas, applies the migrations in order and creates the probe tables; `tearDown` drops only the declared objects that exist, in order, never with `CASCADE`, then the marked schemas; `tearDown` refuses an unmarked object or schema before any drop.
+
+`consume.integration.test.ts` 8 (AC-01, AC-03), against the real PostgreSQL: a first delivery applies one effect and records the marker (`completed`, the other columns null, `created_at` set) and a redelivery applies nothing and reports `duplicate`; a failed handler rolls the marker back with its effect and the next delivery applies exactly once; two concurrent deliveries produce exactly one effect, the second proven still pending on the row lock before the first commits; when the first concurrent delivery rolls back the waiting one applies, still one effect; two consumers of one event each apply once; a caller that swallows a failed handler and commits stores no false marker and the next delivery applies; a database failure inside the handler propagates as `DATABASE_STATEMENT_FAILED` with nothing stored; the table refuses an unknown status and a second marker for the same key (`DATABASE_CONSTRAINT_VIOLATION`). `pnpm db:validate` accepts migration 0004 (the static gate).
+
+### 2.5 Review
+
+- `/code-review` (medium): nine findings. Applied: `setUp` marked schemas without first checking the database was dedicated (now refuses first, with a unit test); the name grammar accepted a dotless name, so two domains' handlers could share a namespace (now at least one dot, letter-initial segments); `consumeOnce` rebuilt the operation string instead of calling `consumerOperation`; a marker written as `completed` before the handler ran would survive a consumer loop that caught the handler's error and committed, losing the event silently (the marker is now released before the error propagates; the transaction foundation offers no savepoint, so the release is a plain `DELETE` in the same transaction, which fails harmlessly when the transaction is already aborted and therefore uncommittable); the AC-03 integration test depended on an earlier test's marker (now creates its own); `tearDown` re-implemented `assertDedicated` and kept dead per-object guards (one guard now); the database README listed FIX-EVT-004 as both delivered and pending; the four copies of the marker-guard administration (the audit and outbox copies are now replaced by the shared entry; the database package's own `pg-test-admin` keeps its ledger and lock probes and is internal). Recorded rather than changed: consumer markers carry no `expires_at`, so the table grows by one row per consumer and event and the partial index cannot reach them; the retention of a marker is bounded by how long the dispatcher may redeliver, which FIX-EVT-003 decides, so it is an open decision in 2.7, stated in the migration and the README instead of a guessed retention period.
+- Independent fresh-context reviewer (adversarial; re-ran every check including all four integration suites one at a time and verified the database empty afterwards; probed `setUp` with a fake foreign database; probed `migrationSql` from the built output): verdict request changes on three items, all applied: the unguarded `setUp`, the order-dependent AC-03 test, and this record being absent while AC-06 was ticked. Recommendations applied: the concurrency tests now assert the second delivery is still pending before the first is released (so the lock wait is proven, not assumed); the grammar; the single schema snapshot documented; the READ COMMITTED assumption stated in the README; a missing comma; the column order aligned with Data Architecture section 13. Nits left as recorded: the build configuration excludes a `test-support` folder the package does not have (harmless template inheritance); the requirement record reads DONE on the branch, as the FIX-EVT-001 and FIX-EVT-002 precedents did, which the reconciliation resolves. Found sound: the `INSERT ... ON CONFLICT DO NOTHING` semantics under READ COMMITTED with the second transaction blocking then conflicting or proceeding; no path runs the handler on a duplicate; the lower-cased key matches the outbox's stored uuid; the grammar is linear and excludes `:` so the namespace prefix cannot collide; the `/testing` entry is refused outside test files; no FIX-EVT-003 or FIX-API-003 behaviour present; no hidden decision beyond D1 to D6; no secret or payload value in errors or logs.
+
+### 2.6 Commands executed and results
+
+| Command | Result |
+| --- | --- |
+| `pnpm install` | passed; the `platform/idempotency` importer only |
+| `pnpm exec turbo run typecheck lint test --filter=@fixora/platform-database --filter=@fixora/platform-idempotency --filter=@fixora/platform-outbox --filter=@fixora/platform-audit` | passed; database 348 of 348 (21 files), idempotency 13 of 13, outbox 20 of 20, audit 12 of 12 |
+| `DATABASE_URL=... pnpm --filter @fixora/platform-idempotency test:integration` | passed; 8 of 8 against PostgreSQL 16 |
+| Root `pnpm lint`, `format:check`, `typecheck`, `test:architecture`, `test`, `build`, `bundles:check`, `db:validate`, `events:validate` | all nine passed on the final head (lint: validator 34 rules, 45 workspace packages; secret scan OK; `db:validate OK: 4 migrations (0001..0004)`). One earlier run of `lint` and `test` failed only because the two deleted administration files were still in the git index when the secret scanner ran; staging the deletions resolved it |
+| `DATABASE_URL=... pnpm test:integration --concurrency=1` | passed: database 3 files (41 tests), audit 1 (7), outbox 1 (7), idempotency 1 (8), one task at a time as CI runs them; the database holds only `public` afterwards (reviewer verified) |
+| `node scripts/progress-metrics.mjs --check` | `PROGRESS_REPORT_STALE` and `PROGRESS_NEXT_MISMATCH` only, as on every requirement branch; both clear at the section 24 reconciliation after the merge |
+| `pnpm exec prettier --check .`; `node scripts/scan-secrets.mjs` after staging; `pnpm progress-site:build`; `node scripts/engineering-control/check-planning-docs.mjs` | clean; OK; OK; Planning docs OK |
+| GitHub Actions `CI` on pull request #75 | the run on the final head is linked from the pull request's checks and is a precondition of the merge under the delegated-merge rule |
+
+### 2.7 Lifecycle, open decisions and follow-ups
+
+- Requirement record: DONE with 11 of 11 boxes ticked in this commit; founder-facing DONE arrives at merge, followed by the section 24 reconciliation.
+- ADR: none created or needed; no section 31 trigger (section 1.2).
+- Decisions revised during review, within the delegated boundary: D3 (the name grammar requires at least one dot; a failed handler releases its marker), D5 (the audit and outbox suites moved to the shared administration in this pull request rather than as a follow-up), D2 (column order as the specification lists it).
+- Open decision, recorded for FIX-EVT-003: how long a processed-event marker must outlive the last possible redelivery (the dispatcher's retry and dead-letter horizon). Until it is decided the markers carry no `expires_at` and the table grows by one row per consumer and event; no retention period is invented here.
+- Constraint for the first consumer with an external side effect (a message sent, a vendor called): it needs a claim-then-complete protocol with a lease for crashed consumers, which this foundation does not define (D4).
+- Follow-ups: FIX-API-003 adds the HTTP idempotency middleware and store to this package and table (`in_progress` and `failed` statuses, `request_hash`, `result_reference`, `response_snapshot_or_hash`, `expires_at`); FIX-EVT-003's dispatcher calls `consumeOnce` around each consumer and counts the `duplicate` outcomes for FIX-OBS-003; the recording fake transaction could move from `@fixora/platform-outbox/testing` to `@fixora/platform-database/testing` when either entry is next touched; the first domain consumer arrives with the first domain requirement that reacts to a registered event.

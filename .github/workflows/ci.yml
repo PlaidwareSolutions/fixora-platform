@@ -71,9 +71,9 @@ jobs:
       - run: pnpm build
       - run: pnpm bundles:check
       - run: pnpm db:validate
-      # One task at a time: the database, audit and outbox integration suites share the one test
-      # database and drop the schemas they own (FIX-SEC-003 finding S-11, decision D-11); in parallel
-      # they break each other's statements.
+      # One task at a time: the database, audit, outbox and idempotency integration suites share the
+      # one test database and drop the schemas they own (FIX-SEC-003 finding S-11, decision D-11); in
+      # parallel they break each other's statements.
       - run: pnpm test:integration --concurrency=1
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
