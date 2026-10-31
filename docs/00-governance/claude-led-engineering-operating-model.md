@@ -1,7 +1,7 @@
 # FIXORA
 # Claude-Led Engineering Operating Model
 
-**Status:** Proposed (2026-10-31). Takes effect only when the product owner records approval; until then the existing process stands.
+**Status:** Accepted 2026-10-31. The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
 **Relationship to authority:** this document **supplements** the Claude Engineering Operating Manual (`claude-engineering-operating-manual.md`) and sits below it in the `CLAUDE.md` hierarchy. It adds a delivery workflow; it never overrides the Architecture Constitution, the Operating Manual, the Repository and Workspace Specification, requirement files or the execution sequence. Where this document and the Operating Manual differ, the Operating Manual wins and this document is corrected.
 **Purpose:** let Claude Code own routine engineering end to end, in VS Code, with the product owner approving only material decisions and merges.
 
