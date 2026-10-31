@@ -13,6 +13,15 @@ Fixora rules in this package stay at the **package boundary**:
 
 - `no-restricted-imports` rejects deep imports into another Fixora package's `src/` or `dist/`.
   Packages are consumed through their public entry point only.
+- `no-restricted-imports` and `no-restricted-syntax` together reject any import of a Fixora
+  package's `/testing` entry (`@fixora/platform-auth/testing`, `@fixora/platform-adapters/testing`)
+  from production code, whether static, dynamic `import()` or `require()`. Those entries carry
+  deterministic fakes and are test-only by contract (FIX-PLAT-004, FIX-PLAT-008). Static analysis
+  cannot see a specifier assembled at runtime. Exempt: `*.test.*` and `*.spec.*` files, any
+  `__tests__/` directory, a package's top-level `test/`, `tests/` and `test-support/` directories
+  and its `src/test-support/` directory, `vitest.config.*`, and a package that spreads the exported
+  `testOnly` config because it exists to support tests (`packages/test-utils`). A nested
+  `src/tests/` folder is production code and stays covered.
 - `no-console` is an error in packages. Repository scripts opt out locally because console output
   is their interface. Platform logging arrives with FIX-PLAT-002.
 - `consistent-type-imports` and `no-import-type-side-effects` keep type-only imports explicit,
@@ -56,5 +65,7 @@ export default [
 ```
 
 Tests in `test/` run the real ESLint engine against fixtures: clean code passes, deep imports
-fail, console output plus explicit `any` fail, a clean React component passes the `next` preset,
-and a conditionally called hook plus a raw `<img>` are reported by it.
+fail, a `/testing` entry imported from production code fails (statically and through a dynamic
+`import()`) while the same import from a test directory passes, console output plus explicit `any`
+fail, a clean React component passes the `next` preset, and a conditionally called hook plus a raw
+`<img>` are reported by it.
