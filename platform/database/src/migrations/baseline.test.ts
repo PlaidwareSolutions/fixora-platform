@@ -15,10 +15,12 @@ describe('0001_approved-schema-baseline.sql', () => {
     const set = await validateMigrationSet();
     expect(set.ok).toBe(true);
     expect(set.findings).toEqual([]);
-    // 0002 is the platform.audit_events table of FIX-SEC-003; later platform tables follow.
+    // 0002 is the platform.audit_events table of FIX-SEC-003, 0003 the platform.outbox_events table
+    // of FIX-EVT-002; later platform tables follow.
     expect(set.migrations.map((m) => [m.version, m.fileName])).toEqual([
       [1, '0001_approved-schema-baseline.sql'],
       [2, '0002_audit-events.sql'],
+      [3, '0003_outbox-events.sql'],
     ]);
   });
 
