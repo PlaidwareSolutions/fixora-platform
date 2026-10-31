@@ -1,7 +1,7 @@
 # FIXORA
 # Claude-Led Engineering Operating Model
 
-**Status:** Accepted 2026-10-31; amended 2026-10-31 (delegated merges, section 2 step 8 and section 6). The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
+**Status:** Accepted 2026-10-31; amended 2026-10-31 (delegated merges, section 2 step 8 and section 6); amended 2026-10-31 (plan decisions delegated, section 2 steps 3 and 8, sections 6 and 9). The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
 **Relationship to authority:** this document **supplements** the Claude Engineering Operating Manual (`claude-engineering-operating-manual.md`) and sits below it in the `CLAUDE.md` hierarchy. It adds a delivery workflow; it never overrides the Architecture Constitution, the Operating Manual, the Repository and Workspace Specification, requirement files or the execution sequence. Where this document and the Operating Manual differ, the Operating Manual wins and this document is corrected.
 **Purpose:** let Claude Code own routine engineering end to end, in VS Code, with the product owner approving only material decisions and merges.
 
@@ -19,18 +19,18 @@ A Claude subagent is not an external model. Deterministic tests, CI and human de
 # 2. Lifecycle of one requirement
 
 ```text
-select -> dependency check -> plan (short) -> owner records decisions -> implement -> tests
--> independent review -> PR ready -> CI -> owner merges -> reconcile and publish progress -> next
+select -> dependency check -> plan (short, decisions recorded) -> implement -> tests
+-> independent review -> PR ready -> CI -> merge -> reconcile and publish progress -> next
 ```
 
 1. **Select.** Take the lowest-sequence requirement whose dependencies are all DONE on `main` (see `docs/execution/wave-0/backlog.md`). Running a second eligible requirement in parallel is allowed when the two touch disjoint packages and no shared contract is undecided; the owner approves any deviation from sequence order.
-2. **Plan.** Create `req/<ID>-<short-title>` from `main`. Write `docs/implementation/<ID>-plan.md` using the Operating Manual section 3 checklist, kept proportional to the requirement (a foundation package plan should fit in about 100 to 150 lines). The plan ends with a numbered decision list: each item states the recommended option, alternatives and what approval permits. Open a **draft PR** immediately.
-3. **Gate.** The owner records decisions as a PR comment: `Approved D1-Dn at <plan commit SHA>` or specific changes. That comment is the Phase 2 authorization. No other signal (a green check, a review recommendation, silence) authorizes implementation.
+2. **Plan.** Create `req/<ID>-<short-title>` from `main`. Write `docs/implementation/<ID>-plan.md` using the Operating Manual section 3 checklist, kept proportional to the requirement (a foundation package plan should fit in about 100 to 150 lines). The plan ends with a numbered decision list: each item states the recommended option, the alternatives and what adopting it permits. Open a **draft PR** immediately.
+3. **Decisions.** Since 2026-10-31 the owner no longer approves each plan (owner decision in the Claude Code session of that day, recorded on PR #74; before it, the owner's `Approved D1-Dn` comment was the Phase 2 authorization). The engineering lead adopts the recommended option of every decision in the plan, records that adoption in the plan's decision table and in the PR body, and proceeds to implementation at once, provided every decision stays inside the delegated boundary of section 6: it selects no vendor, invents no founder, legal or commercial threshold, meets no ADR trigger (Constitution section 31), and changes no sequence order, domain ownership, deployable, infrastructure, spend or security control. A decision outside that boundary is recorded as an open owner decision in the plan and the PR, the part of the work that depends on it stops, and the rest proceeds. The plan PR remains the place where the owner may object or redirect at any time; an objection reopens the decision, and the affected work is revised before merge or, if already merged, by a follow-up PR.
 4. **Implement** only the approved scope on the same branch, tests alongside code, commit subjects starting with the requirement ID (Workspace Specification section 13). Material surprises stop the affected part and go back to the PR as a new decision.
 5. **Verify** with every applicable root command (section 4) at the final commit. Record skipped or infrastructure-dependent checks explicitly. **Commit and push at every delivery point** (plan written, implementation verified, reconciliation done): delivered work never sits only on the local machine. Pushes go to the requirement, reconciliation or tooling branch, never to `main`.
 6. **Review** per section 3. Resolve findings or record why not.
 7. **Ready.** Convert the PR from draft with the body template in section 5. The branch updates the progress report **only for its own requirement**, to `IN PROGRESS` or `IMPLEMENTED / AWAITING MERGE`, naming the branch (Operating Manual section 24, branch rule).
-8. **Merge.** Since 2026-10-31 the engineering lead merges a routine PR itself (owner instruction), with a merge commit and branch deletion, when all of the following hold: the CI gate is green on the exact head commit; the review stack of section 3 is recorded in the PR body; the PR is within an approved scope (a requirement whose plan decisions the owner recorded, a reconciliation, or routine tooling). A PR that accepts an ADR, changes a governance document beyond recording a decision, changes the execution sequence, or touches infrastructure or spend is merged only after the owner's explicit approval on that PR.
+8. **Merge.** Since 2026-10-31 the engineering lead merges a routine PR itself (owner instruction), with a merge commit and branch deletion, when all of the following hold: the CI gate is green on the exact head commit; the review stack of section 3 is recorded in the PR body; the PR is within a delegated scope (a requirement whose plan decisions are recorded under step 3, a reconciliation, or routine tooling). A PR that accepts an ADR, changes a governance document beyond recording a decision, changes the execution sequence, or touches infrastructure or spend is merged only after the owner's explicit approval on that PR.
 9. **Reconcile and publish** per section 7, before the next requirement starts.
 
 # 3. Review stack per PR
@@ -79,7 +79,7 @@ The implementation PR never sets its own requirement to `DONE`; the reconciliati
 
 # 6. Permission boundaries
 
-**Delegated to the engineering lead:** reading the repository and GitHub; planning; creating branches; writing plans and implementation records; implementing within an approved requirement scope; running local checks; fixing tests and CI; reviews; committing and pushing to non-`main` branches at every delivery point; opening and updating draft PRs; progress-report updates under section 24 rules; preparing deployment configuration for review.
+**Delegated to the engineering lead:** reading the repository and GitHub; planning; adopting the recommended option of each plan decision that stays inside this delegated boundary (section 2 step 3); creating branches; writing plans and implementation records; implementing within a requirement scope so decided; running local checks; fixing tests and CI; reviews; committing and pushing to non-`main` branches at every delivery point; opening and updating draft PRs; progress-report updates under section 24 rules; preparing deployment configuration for review.
 
 **Reserved to the owner:** merging a PR that accepts an ADR, changes a governance document beyond recording a decision, or changes the execution sequence (routine PRs are merged by the engineering lead under section 2 step 8); accepting an ADR or materially changing architecture; adding a deployable, database, queue or major technology; changing domain ownership or sequence order; founder, legal, commercial or safety policy; production credentials, deployments and destructive data operations; deleting branches or history; disabling controls or bypassing checks; external spend; starting or stopping unattended automation (including the local review worker); anything listed in Operating Manual sections 5, 6 and 22.
 
@@ -113,7 +113,7 @@ A new session restores state from the repository in this order, in under five mi
 
 1. `git fetch origin --prune`; `git log --oneline -5 origin/main`; `gh pr list --state open`.
 2. The progress report header and section 2 (current and next requirement, blockers).
-3. `docs/execution/wave-0/backlog.md` for eligibility, and the open PR's plan decision list and approval comment for the current requirement.
+3. `docs/execution/wave-0/backlog.md` for eligibility, and the open PR's plan decision list for the current requirement (adopted by the engineering lead under section 2 step 3, or, for plans before 2026-10-31, the owner's approval comment).
 4. `node scripts/progress-metrics.mjs --check` to confirm the report and `main` agree.
 
 No state lives only in a conversation. Claude's auto-memory holds pointers and preferences, never facts the repository already records.
