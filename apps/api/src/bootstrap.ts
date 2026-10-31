@@ -13,7 +13,7 @@ import { apiSection, apiSettingsFrom } from './config.js';
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
-import { apiRootRoute } from './routes/api-root.js';
+import { apiRoutes } from './routes/index.js';
 
 export interface ApiBootstrapOptions {
   /** The environment the process reads its configuration from; `process.env` in production. */
@@ -84,7 +84,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger.info('fixora-api stopped before listening: the stop signal arrived during start-up');
       return;
     }
-    const router = createRouter([apiRootRoute(identity)]);
+    const router = createRouter(apiRoutes(identity));
     const server = createApiServer({
       router,
       logger,

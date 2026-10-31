@@ -35,6 +35,8 @@
     "dev": "turbo run dev",
     "db:migrate": "turbo run db:migrate",
     "db:validate": "turbo run db:validate",
+    "contracts:validate": "turbo run contracts:validate",
+    "contracts:generate": "turbo run contracts:generate",
     "events:validate": "turbo run events:validate"
   },
   "devDependencies": {

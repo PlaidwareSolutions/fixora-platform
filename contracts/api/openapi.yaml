@@ -1,0 +1,166 @@
+# The OpenAPI contract of the Fixora API (API & Contract Specification section 24; FIX-API-002).
+# Validated by `pnpm contracts:validate` (@fixora/platform-api-contract): syntax, the structural
+# subset the pipeline reads, path grammar, unique operation ids, explicit security on every
+# operation, the standard error envelope on every error response, local references, DTO naming, the
+# generated artefacts under contracts/generated/api kept current, and no breaking change against the
+# last accepted contract on main. Every operation is added by the requirement that adds its route;
+# the API's contract test keeps this document and the running router equal.
+openapi: 3.1.0
+info:
+  title: Fixora API
+  version: 1.0.0
+  description: >-
+    The transactional and query API of Fixora (the fixora-api deployable), versioned under /api/v1.
+    Every response carries the request and correlation identifiers in its meta block; every error
+    is the standard envelope with a stable machine-readable code; the body code, not the status,
+    is authoritative for client behaviour.
+paths:
+  /api/v1:
+    get:
+      operationId: getApiRoot
+      summary: The API identity
+      description: >-
+        Answers the service name and the API version in the standard envelope. Anonymous; it
+        proves the versioned prefix, the identifiers and the envelope end to end (FIX-API-001).
+      security: []
+      responses:
+        '200':
+          description: The API identity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ApiIdentityResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        A bearer credential verified by the one authentication provider the API composes
+        (FIX-PLAT-004). Presented material is verified or refused; it never degrades to anonymous.
+  schemas:
+    ResponseMeta:
+      description: The identifiers of the request (API & Contract Specification sections 4 and 5).
+      type: object
+      required: [request_id, correlation_id]
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+          format: uuid
+    ErrorBody:
+      description: The error block of the standard envelope (section 6; `@fixora/platform-errors`).
+      type: object
+      required: [code, message, retryable]
+      additionalProperties: false
+      properties:
+        code:
+          description: A stable machine-readable code; the contract clients act on.
+          type: string
+          pattern: '^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$'
+        message:
+          description: Fixed presentation text; never parsed by a client.
+          type: string
+        retryable:
+          type: boolean
+        details:
+          description: Client-visible structured data of the occurrence, with stable keys.
+          type: object
+    ErrorEnvelope:
+      description: The standard error envelope (section 6).
+      type: object
+      required: [error, meta]
+      additionalProperties: false
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    ApiIdentityResponse:
+      description: The identity the API root answers.
+      type: object
+      required: [service_name, api_version]
+      additionalProperties: false
+      properties:
+        service_name:
+          type: string
+        api_version:
+          type: string
+          const: v1
+  responses:
+    BadRequest:
+      description: The request is malformed or fails validation (VALIDATION codes).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Authentication is required or the presented credential was refused (AUTH codes).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: The authenticated principal may not perform the action (AUTH and POLICY codes).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: No resource exists at this path, or it is intentionally hidden (NOT_FOUND codes).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: A version, state or idempotency conflict (CONFLICT codes).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    UnprocessableEntity:
+      description: A semantically invalid transition (VALIDATION and POLICY codes).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    TooManyRequests:
+      description: The caller is rate limited.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    InternalError:
+      description: An unexpected failure (INTERNAL_UNEXPECTED); nothing of its cause is disclosed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    BadGateway:
+      description: A provider or integration answered in a way the API cannot use.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ServiceUnavailable:
+      description: A provider or dependency is temporarily unavailable, or the request outlived its deadline; retryable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'

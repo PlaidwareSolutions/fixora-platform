@@ -111,7 +111,9 @@ are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_
   it (an ADR then). Nothing here depends on that decision.
 - Health endpoints (`/health/live`, `/health/ready`) and their readiness probes: FIX-OBS-001, which
   mounts them on this router and may expose the build identifier there.
-- The OpenAPI document and its validation (FIX-API-002), the idempotency middleware (FIX-API-003),
+- The OpenAPI document itself: it lives in `contracts/api/openapi.yaml` (FIX-API-002) and
+  `src/api.contract.test.ts` keeps it equal to the routes `src/routes/index.ts` composes. The
+  idempotency middleware (FIX-API-003),
   the version-conflict standard (FIX-API-004), the webhook framework (FIX-API-005, which needs a
   bounded raw-bytes body mode for signature checks that `RouteBody` does not offer yet), SSE
   (FIX-API-006, which needs a streaming exception to the request deadline), rate limiting, WAF and
@@ -134,6 +136,9 @@ a declared and a streamed oversize and the connection kept usable, error transla
 internals, the deadline for a handler and for a stalled body, 204, HEAD, a non-origin request
 target, requests the parser refuses, a client that disconnects, and the server lifecycle including
 a shutdown that converges once the in-flight request finishes.
+`pnpm --filter @fixora/api test:contract` (also under `pnpm test`) compares every route of
+`src/routes/index.ts` with the operations of `contracts/api/openapi.yaml`: same method, path and
+operation id, authenticated exactly when the operation names the bearer scheme (FIX-API-002).
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap
 against the dedicated test database on `PORT=0`, the root route, an unknown route and a credentialed
 request probed over HTTP, a clean stop on the signal, a stop signal during start-up, and no secret
