@@ -59,6 +59,7 @@ Implemented on `req/FIX-DEP-006-ci-pipeline` from `main` `4af752a`, pull request
 | `.github/workflows/ci.yml` | new: the gate (section 1.4) |
 | `scripts/check-ci-workflow.mjs`, `scripts/check-ci-workflow.test.mjs` | new: the shape check and its 6 tests, run by `pnpm test` through `workspace:test` |
 | `README.md` | new "Continuous integration" section |
+| `packages/eslint-config/vitest.config.js` | new: 60-second test timeout for the ESLint fixture suite (minimum supporting work, see section 2.2) |
 | `docs/requirements/wave-0/FIX-DEP-006.md` | status `IN_PROGRESS (implemented; awaiting branch protection for AC-01)` |
 | this record | sections 1 and 2 |
 
@@ -77,6 +78,7 @@ Untouched: every package, every root command, `turbo.json`, `pnpm-workspace.yaml
 | Prettier on the changed files | clean |
 | GitHub Actions run 41178045066 on the first commit of PR #65 | containers initialised (PostgreSQL service healthy), checkout, `pnpm/action-setup`, `setup-node`, frozen install all succeeded; `pnpm lint` failed: **the secret scanner found a connection URL with a password in `scripts/check-ci-workflow.test.mjs`** (a test fixture written as one literal; the local scan had passed only because the file was not yet in the git index). The gate caught a real defect in its own pull request on its first run. Fixed in the follow-up commit by composing the fixture from parts; the inherited ESLint errors remain until PR #64 merges |
 | GitHub Actions run 41178655157 on the branch rebased onto `main` `e423c56` (PRs #64 and #61 merged) | `pnpm lint`, `format:check`, `typecheck` and `test:architecture` passed; `pnpm test` failed in the progress-metrics evidence suite with "no usable main ref among: origin/main, main": `actions/checkout` checks out the pull request's merge commit shallowly, without `origin/main`, which that suite reads by design (Operating Manual section 24). Fixed by `fetch-depth: 0` on the checkout, as the Phase 1 review workflow already does. A gate that fails closed when it cannot see `main` is the intended behaviour; the fix gives it the view |
+| GitHub Actions run 41179041687 on `fcec59e` | `pnpm lint`, `format:check`, `typecheck` and `test:architecture` passed; `pnpm test` failed because the first fixture test of `@fixora/eslint-config` took 6.7 seconds on the shared runner under Turborepo's parallel tasks and exceeded Vitest's five-second default (1.1 seconds locally). Minimum supporting fix: `packages/eslint-config/vitest.config.js` sets a 60-second test and hook timeout for that package, whose tests run the real ESLint engine with type-checked rules. No test logic changed |
 
 ### 2.3 Acceptance criteria
 
