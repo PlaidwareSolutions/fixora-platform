@@ -55,7 +55,7 @@ pnpm secrets:scan and pnpm bundles:check (already part of lint and the architect
 node scripts/progress-metrics.mjs --check    pnpm progress-site:build
 ```
 
-A result is claimed only when the command ran on the commit named in the PR. A command that does not exist yet is reported as such.
+A result is claimed only when the command ran on the commit named in the PR. A command that does not exist yet is reported as such. `pnpm secrets:scan` (inside `pnpm lint`) reads the git index, not the working tree: stage new files before the final local run, or the scan passes on a file CI will refuse (learned on the first CI run of FIX-DEP-006).
 
 # 5. Pull request body template
 
