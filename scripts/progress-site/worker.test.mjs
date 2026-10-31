@@ -1,0 +1,241 @@
+/**
+ * Tests for the Worker: the built page is composed with the live section for `/` only, every
+ * failure serves the untouched page or an "unavailable" note inside the section, the edge
+ * headers survive composition, GitHub is read at most once per TTL per isolate, and the token
+ * never reaches the page.
+ */
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { FIXTURE_SHA, writeReportFixture } from '../test-support/progress-report-fixture.mjs';
+import {
+  FIXTURE_TOKEN,
+  HANDLER_TITLE,
+  NOW_MS,
+  assetHeaders,
+  fakeAssets,
+  fakeClock,
+  fakeGitHub,
+  fixturePayloads,
+} from '../test-support/github-fixture.mjs';
+import { generate } from './build.mjs';
+import { createMemo } from './live-memo.mjs';
+import { LIVE_PLACEHOLDER_NOTE, locateLiveSlot } from './live-slot.mjs';
+import { guardOutput } from './output-guard.mjs';
+import worker, { DROPPED_HEADERS, copyAssetHeaders, createHandler } from './worker.mjs';
+
+const built = generate({ root: writeReportFixture().root });
+assert.deepEqual(built.findings, []);
+const files = built.files;
+const page = files['index.html'];
+const slot = locateLiveSlot(page);
+const outsideSlot = (html) => {
+  const where = locateLiveSlot(html);
+  return html.slice(0, where.start) + html.slice(where.end);
+};
+
+function setup({
+  html = page,
+  fail = {},
+  payloads = fixturePayloads({ evidenceSha: FIXTURE_SHA }),
+  token = FIXTURE_TOKEN,
+  assets,
+  ttlMs,
+} = {}) {
+  const clock = fakeClock(NOW_MS);
+  const github = fakeGitHub({ payloads, fail });
+  const handler = createHandler({ fetchImpl: github.fetchImpl, now: clock.now, ttlMs });
+  const env = { ASSETS: assets ?? fakeAssets({ html }) };
+  if (token !== null) env.GITHUB_TOKEN = token;
+  const request = (path = '/', init = {}) => new Request(`https://progress.invalid${path}`, init);
+  return { handler, env, github, clock, request };
+}
+
+describe('the Worker composes the page', () => {
+  test('replaces the placeholder with the live section and keeps the rest of the page', async () => {
+    const { handler, env, request, github } = setup();
+    const response = await handler(request(), env);
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    assert.ok(body.includes('aria-labelledby="live-freshness-heading"'));
+    assert.ok(body.includes('aria-labelledby="live-feed-heading"'));
+    assert.ok(body.includes('id="at-a-glance"'));
+    assert.ok(body.trimEnd().endsWith('</html>'));
+    assert.ok(!body.includes(LIVE_PLACEHOLDER_NOTE));
+    assert.equal(outsideSlot(body), outsideSlot(page));
+    assert.equal(locateLiveSlot(body).evidenceSha, FIXTURE_SHA);
+    assert.ok(!body.includes(FIXTURE_TOKEN));
+    assert.equal(github.calls.length, 5 + 2 * 3);
+    assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
+  });
+
+  test('copies the asset headers except the ones describing the original body', async () => {
+    const { handler, env, request } = setup();
+    const response = await handler(request(), env);
+    const expected = assetHeaders();
+    for (const [name, value] of expected) {
+      assert.equal(response.headers.get(name), value, name);
+    }
+    assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+    for (const name of DROPPED_HEADERS) assert.equal(response.headers.get(name), null, name);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const copy = copyAssetHeaders(new Headers({ etag: '"x"', 'content-length': '5', a: 'b' }));
+    assert.deepEqual([...copy], [['a', 'b']]);
+  });
+
+  test('passes every other path, method and non-page response straight through', async () => {
+    const { handler, env, request, github } = setup();
+    const css = await handler(request('/site.css'), env);
+    assert.equal(await css.text(), 'body{}');
+    const missing = await handler(request('/nope'), env);
+    assert.equal(missing.status, 404);
+    const post = await handler(request('/', { method: 'POST' }), env);
+    assert.equal(await post.text(), page);
+    const head = await handler(request('/', { method: 'HEAD' }), env);
+    assert.equal(head.status, 200);
+    assert.equal(github.calls.length, 0);
+
+    const broken = setup({ assets: fakeAssets({ html: page, status: 500 }) });
+    const error = await broken.handler(broken.request(), broken.env);
+    assert.equal(error.status, 500);
+    const notHtml = setup({ assets: fakeAssets({ html: page, contentType: 'text/plain' }) });
+    const plain = await notHtml.handler(notHtml.request(), notHtml.env);
+    assert.equal(await plain.text(), page);
+    assert.equal(broken.github.calls.length + notHtml.github.calls.length, 0);
+  });
+
+  test('serves the untouched page when the placeholder is missing or anything throws', async () => {
+    const noSlot = page.slice(0, slot.start) + page.slice(slot.end);
+    const { handler, env, request, github } = setup({ html: noSlot });
+    const body = await (await handler(request(), env)).text();
+    assert.equal(body, noSlot);
+    assert.equal(github.calls.length, 0);
+
+    const exploding = {
+      async fetch() {
+        const fallback = new Response(page, {
+          headers: assetHeaders({ 'content-type': 'text/html' }),
+        });
+        return {
+          status: 200,
+          headers: fallback.headers,
+          clone: () => fallback,
+          text: async () => {
+            throw new Error('boom');
+          },
+        };
+      },
+    };
+    const thrown = setup({ assets: exploding });
+    const served = await thrown.handler(thrown.request(), thrown.env);
+    assert.equal(await served.text(), page);
+  });
+});
+
+describe('the live section degrades inside the page', () => {
+  test('reports a missing token without calling GitHub', async () => {
+    for (const token of [null, '', '   ']) {
+      const { handler, env, request, github } = setup({ token });
+      const body = await (await handler(request(), env)).text();
+      assert.ok(body.includes('<code>LIVE_TOKEN_MISSING</code>'));
+      assert.equal(outsideSlot(body), outsideSlot(page));
+      assert.equal(github.calls.length, 0);
+      assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
+    }
+  });
+
+  test('reports GitHub failures with their codes and still serves the page', async () => {
+    const cases = [
+      [{ '*': { status: 403 } }, 'LIVE_GITHUB_HTTP_403'],
+      [
+        { '*': { status: 403, headers: { 'x-ratelimit-remaining': '0' } } },
+        'LIVE_GITHUB_RATE_LIMITED',
+      ],
+      [{ '*': { status: 500 } }, 'LIVE_GITHUB_HTTP_500'],
+      [{ '*': 'network' }, 'LIVE_GITHUB_NETWORK'],
+      [{ '*': 'timeout' }, 'LIVE_GITHUB_TIMEOUT'],
+    ];
+    for (const [fail, code] of cases) {
+      const { handler, env, request } = setup({ fail });
+      const response = await handler(request(), env);
+      assert.equal(response.status, 200);
+      const body = await response.text();
+      assert.ok(body.includes(`<code>${code}</code>`), code);
+      assert.ok(body.includes('id="at-a-glance"'));
+      assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
+    }
+  });
+
+  test('falls back to an unavailable note when the rendered fragment fails the guard', async () => {
+    const payloads = fixturePayloads({ evidenceSha: FIXTURE_SHA });
+    payloads['/pulls?state=open&sort=updated&direction=desc&per_page=10'][0].title = HANDLER_TITLE;
+    const { handler, env, request } = setup({ payloads });
+    const body = await (await handler(request(), env)).text();
+    assert.ok(body.includes('<code>LIVE_FRAGMENT_REJECTED</code>'));
+    assert.ok(!body.includes('onerror'));
+    assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
+  });
+});
+
+describe('the memo', () => {
+  test('reads GitHub once per TTL per isolate, shares in-flight loads and remembers failures', async () => {
+    const { handler, env, request, github, clock } = setup();
+    await Promise.all([handler(request(), env), handler(request(), env)]);
+    const cold = github.calls.length;
+    assert.equal(cold, 11);
+    await handler(request(), env);
+    assert.equal(github.calls.length, cold);
+    clock.advance(59_000);
+    await handler(request(), env);
+    assert.equal(github.calls.length, cold);
+    clock.advance(2_000);
+    const body = await (await handler(request(), env)).text();
+    assert.equal(github.calls.length, cold * 2);
+    assert.ok(body.includes('>just now</time>') || body.includes('Fetched <time'));
+
+    const failing = setup({ fail: { '*': 'network' } });
+    await failing.handler(failing.request(), failing.env);
+    const first = failing.github.calls.length;
+    await failing.handler(failing.request(), failing.env);
+    assert.equal(failing.github.calls.length, first);
+  });
+
+  test('createMemo caches values and thrown codes until the clock passes the TTL', async () => {
+    const clock = fakeClock(0);
+    const memo = createMemo({ ttlMs: 100, now: clock.now });
+    let loads = 0;
+    const loader = async () => {
+      loads += 1;
+      return { loads };
+    };
+    assert.deepEqual(await memo.get('k', loader), { loads: 1 });
+    assert.deepEqual(await memo.get('k', loader), { loads: 1 });
+    assert.deepEqual(await memo.get('other', loader), { loads: 2 });
+    clock.advance(101);
+    assert.deepEqual(await memo.get('other', loader), { loads: 3 });
+    const error = Object.assign(new Error('x'), { code: 'LIVE_GITHUB_HTTP_500' });
+    assert.deepEqual(
+      await memo.get('e', async () => {
+        throw error;
+      }),
+      { error: 'LIVE_GITHUB_HTTP_500' },
+    );
+    assert.deepEqual(await memo.get('e', loader), { error: 'LIVE_GITHUB_HTTP_500' });
+    assert.deepEqual(
+      await memo.get('plain', async () => {
+        throw new Error('x');
+      }),
+      { error: 'LIVE_INTERNAL' },
+    );
+    assert.deepEqual(memo.peek(), { key: 'plain', expiresAt: 201 });
+    assert.throws(() => createMemo({}), TypeError);
+  });
+});
+
+describe('the module entry', () => {
+  test('exports a fetch handler bound to the real clock and fetch', () => {
+    assert.equal(typeof worker.fetch, 'function');
+    assert.throws(() => createHandler({}), TypeError);
+    assert.throws(() => createHandler({ fetchImpl: () => null }), TypeError);
+  });
+});

@@ -2,12 +2,14 @@
  * Page assembly for the progress site (governance tooling, see README.md).
  *
  * Turns the report model into one static, script-free HTML document: masthead with the report
- * identity, an "at a glance" strip read from the claims block, the section navigation, and every
- * level-2 section of the report in document order. All substantive text comes from the report;
- * the only site-authored text is chrome (labels, the derived-view notice, the footer). Table
- * cells whose column is a status or progress column gain a badge or a progress bar; the text is
- * always kept, so colour never carries meaning alone.
+ * identity, the live-activity placeholder the deployed Worker fills in, an "at a glance" strip
+ * read from the claims block, the section navigation, and every level-2 section of the report in
+ * document order. All substantive text comes from the report; the only site-authored text is
+ * chrome (labels, the derived-view notice, the footer). Table cells whose column is a status or
+ * progress column gain a badge or a progress bar; the text is always kept, so colour never
+ * carries meaning alone.
  */
+import { LIVE_ID, renderLiveSlot } from './live-slot.mjs';
 import { escapeHtml, renderInline, renderToken } from './markdown.mjs';
 import { ALLOWED_LINK_TAGS } from './output-guard.mjs';
 import { REPORT_PATH, plainText } from './report-model.mjs';
@@ -172,6 +174,7 @@ function sectionLabel(section) {
 
 function renderNav(model) {
   const items = [
+    `<li><a href="#${LIVE_ID}">Live activity</a></li>`,
     `<li><a href="#${GLANCE_ID}">At a glance</a></li>`,
     ...model.sections.map((section) => {
       const label = sectionLabel(section);
@@ -180,7 +183,7 @@ function renderNav(model) {
     }),
   ];
   return [
-    '<nav class="toc" aria-label="Report sections">',
+    '<nav class="toc" aria-label="Page sections">',
     '<details class="toc-panel" open>',
     '<summary>Contents</summary>',
     '<ol class="toc-list">',
@@ -270,6 +273,7 @@ export function renderSite(model) {
     '<div class="layout">',
     renderNav(model),
     '<main id="main" class="content">',
+    renderLiveSlot(model.claims.mainSha),
     renderGlance(model.claims),
     renderPreamble(model),
     ...model.sections.map((section) => renderSection(section)),

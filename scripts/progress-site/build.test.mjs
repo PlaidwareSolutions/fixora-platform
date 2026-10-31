@@ -16,9 +16,11 @@ import { fileURLToPath } from 'node:url';
 import { makeReport, writeReportFixture } from '../test-support/progress-report-fixture.mjs';
 import { APPROVED_DEPLOYABLES, validateWorkspace } from '../validate-workspace.mjs';
 import { STATIC_FILES, generate, writeOutput } from './build.mjs';
+import { LIVE_ID, LIVE_PLACEHOLDER_NOTE, locateLiveSlot } from './live-slot.mjs';
 import { EXPECTED_OUTPUT_FILES, REQUIRED_RESPONSE_HEADERS } from './output-guard.mjs';
 import { CONTENT_SECURITY_POLICY, GLANCE_ID, SITE_TITLE } from './render.mjs';
 import { REPORT_PATH, parseReport } from './report-model.mjs';
+import { REPOSITORY_URL } from './repository.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..');
@@ -113,7 +115,7 @@ describe('the page carries the report content and navigation', () => {
       assert.ok(html.includes(`<li><a href="#${section.id}">`), section.id);
     }
     assert.ok(html.includes(`<li><a href="#${GLANCE_ID}">At a glance</a></li>`));
-    assert.ok(html.includes('<nav class="toc" aria-label="Report sections">'));
+    assert.ok(html.includes('<nav class="toc" aria-label="Page sections">'));
     assert.ok(html.includes('<a class="skip-link" href="#main">'));
     assert.ok(html.includes('<main id="main"'));
   });
@@ -148,7 +150,32 @@ describe('the page carries the report content and navigation', () => {
     assert.equal(html.match(/<link\b/g)?.length, 1);
     assert.ok(html.includes('<link rel="stylesheet" href="./site.css">'));
     assert.ok(!/<script\b/i.test(html));
-    assert.ok(!/https?:\/\//i.test(html));
+    for (const url of html.match(/https?:\/\/[^\s"'<>)]*/gi) ?? []) {
+      assert.ok(url.startsWith(`${REPOSITORY_URL}/`), url);
+    }
+    for (const anchor of html.match(/<a\b[^>]*href="https[^>]*>/gi) ?? []) {
+      assert.match(anchor, /\srel="noopener"/, anchor);
+      assert.ok(!/\starget=/i.test(anchor), anchor);
+    }
+  });
+
+  test('the live-activity placeholder is emitted once, first in main, with the evidence commit', () => {
+    const open = `<section class="live" id="${LIVE_ID}"`;
+    assert.equal(html.split(open).length, 2);
+    assert.ok(html.includes(`data-evidence-sha="${model.claims.mainSha}"`));
+    assert.ok(html.includes(`<h2 id="${LIVE_ID}-heading">Live activity</h2>`));
+    assert.ok(html.includes(`<p class="live-note">${LIVE_PLACEHOLDER_NOTE}</p>`));
+    const main = html.indexOf('<main id="main"');
+    assert.ok(main > 0 && main < html.indexOf(open));
+    assert.ok(html.indexOf(open) < html.indexOf(`id="${GLANCE_ID}"`));
+    const toc = html.slice(html.indexOf('<ol class="toc-list">'));
+    assert.ok(
+      toc.startsWith(`<ol class="toc-list">\n<li><a href="#${LIVE_ID}">Live activity</a></li>`),
+    );
+    const slot = locateLiveSlot(html);
+    assert.equal(slot.evidenceSha, model.claims.mainSha);
+    assert.ok(html.slice(slot.start, slot.end).endsWith('</section>'));
+    assert.ok(!html.slice(slot.start, slot.end).includes('<section class="glance"'));
   });
 });
 
@@ -301,10 +328,12 @@ describe('determinism and purity', () => {
   test('build sources never consult the clock, randomness, git, the network or the environment', () => {
     const sources = [
       'build.mjs',
+      'live-slot.mjs',
       'markdown.mjs',
       'output-guard.mjs',
       'render.mjs',
       'report-model.mjs',
+      'repository.mjs',
     ];
     const forbidden = [
       /\bnew Date\b/,
@@ -329,6 +358,33 @@ describe('determinism and purity', () => {
     const model = readFileSync(join(here, 'report-model.mjs'), 'utf8');
     assert.match(model, /import \{ parseReportClaims \} from '\.\.\/progress-metrics\.mjs';/);
     assert.equal(model.match(/progress-metrics\.mjs/g).length, 2);
+  });
+
+  test('build sources never import the Worker or its live-activity modules', () => {
+    const buildSources = [
+      'build.mjs',
+      'live-slot.mjs',
+      'markdown.mjs',
+      'output-guard.mjs',
+      'render.mjs',
+      'report-model.mjs',
+      'repository.mjs',
+    ];
+    for (const name of buildSources) {
+      const source = readFileSync(join(here, name), 'utf8');
+      assert.ok(!/from '\.\/(?:worker|live-(?:github|model|render|memo))\.mjs'/.test(source), name);
+    }
+    for (const name of [
+      'worker.mjs',
+      'live-github.mjs',
+      'live-model.mjs',
+      'live-render.mjs',
+      'live-memo.mjs',
+    ]) {
+      const source = readFileSync(join(here, name), 'utf8');
+      assert.ok(!/\bprocess\.env\b|node:|child_process/.test(source), name);
+    }
+    assert.match(readFileSync(join(here, 'worker.mjs'), 'utf8'), /from '\.\/output-guard\.mjs'/);
   });
 
   test('output is independent of the working directory', () => {
@@ -361,6 +417,7 @@ describe('security files', () => {
     assert.match(headers, /Cache-Control: no-store\n/);
     assert.match(headers, /X-Frame-Options: DENY\n/);
     assert.ok(!/unsafe-inline|unsafe-eval|https?:/.test(headers));
+    assert.equal(headers.split('\n').filter((line) => /^ {2}[A-Za-z-]+: /.test(line)).length, 7);
   });
 
   test('site.css and 404.html are copied verbatim and contain no external references', () => {
@@ -381,10 +438,11 @@ describe('security files', () => {
 describe('Wrangler configuration', () => {
   const config = JSON.parse(stripJsonc(readFileSync(join(here, 'wrangler.jsonc'), 'utf8')));
 
-  test('is an assets-only Worker with only the necessary keys', () => {
+  test('is a Worker with static assets whose script runs for the page only', () => {
     assert.deepEqual(Object.keys(config).sort(), [
       'assets',
       'compatibility_date',
+      'main',
       'name',
       'preview_urls',
       'send_metrics',
@@ -392,15 +450,21 @@ describe('Wrangler configuration', () => {
     ]);
     assert.equal(config.name, 'fixora-progress-site');
     assert.match(config.compatibility_date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(config.main, './worker.mjs');
+    assert.ok(existsSync(join(here, 'worker.mjs')));
     assert.deepEqual(config.assets, {
       directory: './dist',
+      binding: 'ASSETS',
       html_handling: 'auto-trailing-slash',
       not_found_handling: '404-page',
+      run_worker_first: ['/'],
     });
-    assert.equal('main' in config, false);
+    for (const pattern of config.assets.run_worker_first) {
+      assert.equal(pattern, '/', 'only the page itself may run through the Worker');
+    }
   });
 
-  test('carries no account identifier, routes, variables, bindings or secrets', () => {
+  test('carries no account identifier, routes, variables, other bindings or secrets', () => {
     const forbidden = [
       'account_id',
       'route',
@@ -425,10 +489,9 @@ describe('Wrangler configuration', () => {
       'dispatch_namespaces',
     ];
     for (const key of forbidden) assert.equal(key in config, false, key);
-    assert.equal('binding' in config.assets, false);
-    assert.equal('run_worker_first' in config.assets, false);
+    assert.equal(config.assets.binding, 'ASSETS');
     assert.ok(
-      !/account_id|CLOUDFLARE_|@|https?:\/\//.test(
+      !/account_id|CLOUDFLARE_|github_pat|gh[pousr]_|Bearer|@|https?:\/\//.test(
         readFileSync(join(here, 'wrangler.jsonc'), 'utf8'),
       ),
     );

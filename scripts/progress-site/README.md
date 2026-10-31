@@ -11,7 +11,10 @@ docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md   (authoritative, on main)
 scripts/progress-site/dist/                       (generated, git-ignored, never edited)
         │  Cloudflare Workers Builds + pinned wrangler
         ▼
-Cloudflare Workers Static Assets  ──  Cloudflare Access  ──  approved co-founder browser
+Cloudflare Worker (worker.mjs, serves "/" only)   reads GitHub with a read-only token,
+        │  over Workers Static Assets               caches 60 s, fills "Live activity"
+        ▼
+Cloudflare Access  ──  approved co-founder browser
 ```
 
 ## Source of truth
@@ -30,14 +33,18 @@ Consequences:
 - If the report changes, the site changes on the next build; nobody edits HTML.
 - If the renderer cannot present something safely, the build fails and the Markdown stays the
   reference. The site never approximates the report.
+- The "Live activity" section is GitHub fact (open pull requests, CI results, recent commits, and
+  whether `main` has moved past the report's evidence commit), read at request time by the
+  deployment's Worker. It is labelled non-authoritative, never shows a requirement lifecycle
+  status, changes no claim, and the page is served unchanged whenever it cannot be produced.
 
 ## Commands
 
-| Command                      | What it does                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- |
-| `pnpm progress-site:build`   | Renders the report into `scripts/progress-site/dist/` (`--out`, `--root`, `--report`, `--json`) |
-| `pnpm progress-site:test`    | Runs this directory's test suite with Node's built-in runner (also part of `pnpm test`)         |
-| `pnpm progress-site:dry-run` | `wrangler deploy --dry-run` with the pinned Wrangler; validates the config, deploys nothing     |
+| Command                      | What it does                                                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `pnpm progress-site:build`   | Renders the report into `scripts/progress-site/dist/` (`--out`, `--root`, `--report`, `--json`)                   |
+| `pnpm progress-site:test`    | Runs this directory's test suite with Node's built-in runner (also part of `pnpm test`)                           |
+| `pnpm progress-site:dry-run` | `wrangler deploy --dry-run` with the pinned Wrangler; bundles `worker.mjs`, validates the config, deploys nothing |
 
 The build needs only Node.js (22 or later; the repository pins 24.21.0) and reads exactly one input
 file. It uses no third-party package, no git command, no environment variable, no network request
@@ -53,6 +60,16 @@ excluded from ESLint, Prettier and the workspace validator the same way. Do not 
 repository; it is regenerated on every build.
 
 ## What the page contains
+
+A "Live activity" section comes first in the page and in the contents list. The build writes only
+a placeholder for it (a heading, a note and the report's evidence commit as a data attribute); the
+deployed Worker replaces the placeholder with four panels read from GitHub: **report freshness**
+(whether `main` matches the evidence commit or is N commits ahead, so a pending reconciliation is
+visible), **CI on main** (the latest workflow run on `main`), **in-flight work** (open pull
+requests with their requirement ID, branch, draft flag, latest review, CI result and last commit)
+and **recent activity** (the last fifteen merges, commits, pull-request events and CI runs, newest
+first). Every item links into the Fixora repository and nothing else. Nothing in the section is a
+requirement lifecycle status, and the note above it says so.
 
 Masthead with the report title and its "Report identity" rows (last updated, authoritative view,
 evidence commit, evidence); an "at a glance" strip (Wave 0 progress, overall progress, completed
@@ -118,6 +135,27 @@ The build deliberately does **not** run `progress-metrics --check`: that check c
 with the current tip of `main` and is expected to fail between a merge and the next reconciliation
 (report Appendix C), which must not stop the site from publishing the report as it stands.
 
+### Runtime codes (shown inside the "Live activity" section)
+
+The Worker never fails the page. When it cannot produce live facts, the section shows one line
+with a stable code and the report below is unaffected. Only the HTTP status is ever dynamic; no
+response body or token text is shown.
+
+| Code                                            | Cause                                                              | Fix                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `LIVE_TOKEN_MISSING`                            | the `GITHUB_TOKEN` secret is not set on the Worker                 | add the secret in the Cloudflare dashboard (see Workers Builds below) |
+| `LIVE_GITHUB_HTTP_401`                          | the token expired or was revoked                                   | create a new fine-grained token and replace the secret                |
+| `LIVE_GITHUB_HTTP_403`, `LIVE_GITHUB_HTTP_404`  | the token lacks a permission or cannot see the repository          | check the token's repository access and read permissions              |
+| `LIVE_GITHUB_RATE_LIMITED`                      | the token's hourly request budget is exhausted                     | wait; the Worker asks GitHub at most once a minute per isolate        |
+| `LIVE_GITHUB_TIMEOUT`, `LIVE_GITHUB_NETWORK`    | GitHub did not answer in time or at all                            | transient; reload after a minute                                      |
+| `LIVE_GITHUB_INVALID_JSON`, `LIVE_GITHUB_SHAPE` | GitHub answered with something the Worker does not understand      | transient or an API change; check the Worker against the REST version |
+| `LIVE_EVIDENCE_SHA_UNKNOWN`                     | the report's evidence commit is not on GitHub (rewritten history)  | reconcile the report against the current `main`                       |
+| `LIVE_FRAGMENT_REJECTED`                        | the rendered section failed the output guard (hostile GitHub text) | inspect recent pull-request titles, branch names and commit subjects  |
+| `LIVE_INTERNAL`                                 | an unexpected failure inside the Worker                            | check the Worker logs in the Cloudflare dashboard                     |
+
+A section showing the build's placeholder text ("This copy was served without it") means the Worker
+did not run for the request: check `run_worker_first` in `wrangler.jsonc` and the deploy logs.
+
 ## Security and privacy
 
 The site will sit behind Cloudflare Access, but the repository assumes the output could be exposed
@@ -127,13 +165,24 @@ by mistake:
 - An input guard refuses email addresses, private keys, Cloudflare, GitHub, AWS, payment and chat
   tokens, bearer tokens, credential assignments and long hexadecimal strings in the report.
 - An output guard refuses scripts, frames, forms, media, inline styles and event handlers,
-  absolute or protocol-relative URLs, meta refresh, comments and any `<link>` other than the local
-  stylesheet; CSS may not `@import` or `url()`.
+  protocol-relative URLs, numeric character references, meta refresh, comments and any `<link>`
+  other than the local stylesheet; CSS may not `@import` or `url()`. The only absolute URLs
+  allowed are links into `https://github.com/PlaidwareSolutions/fixora-platform/` (pull requests,
+  commits, branches, workflow runs, requirement files); every `href` must point at the page, the
+  site or that repository. The constant lives in `repository.mjs` and is never read from git or
+  the environment. Links carry `rel="noopener"` and the page sends no referrer.
 - The page carries `noindex, nofollow, noarchive` and a Content Security Policy in a meta tag; the
   `_headers` file repeats the policy at the edge with `frame-ancestors 'none'`, `nosniff`,
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Robots-Tag` and
   `Cache-Control: no-store`. The build fails if a required header line disappears.
 - No cookies, forms, analytics, telemetry, external fonts, stylesheets, scripts or assets.
+- The Worker runs for `/` only and composes the page on the server; there is still no client-side
+  JavaScript. The GitHub token is a Cloudflare secret, never in the repository, the configuration
+  or the page; it travels only in the `Authorization` header to `api.github.com`. Everything
+  GitHub returns is untrusted: text is stripped of control characters, bounded and HTML-escaped,
+  links are rebuilt from validated identifiers (GitHub's own `html_url` values are ignored), and
+  the rendered section must pass the same output guard as the built page before it is injected.
+  Any failure serves the untouched page.
 - **No authentication is built into the site and none may be added.** Cloudflare Access owns
   authentication and authorisation; a hostname, identity provider and policy are attached in the
   Cloudflare dashboard after the repository change is merged, and they never appear here.
@@ -143,17 +192,24 @@ returns: verify response headers after deployment (see below).
 
 ## Cloudflare target: Workers Static Assets
 
-`wrangler.jsonc` describes an **assets-only Worker** named `fixora-progress-site`: no `main`
-script, no bindings, no variables, no secrets, no account identifier, no routes, no domain. It sets
-`workers_dev: false` and `preview_urls: false`, so a deploy exposes nothing until a hostname and
-Cloudflare Access are attached deliberately. A Worker script would only be justified by a need
-static assets cannot meet; none exists, and adding one requires human review.
+`wrangler.jsonc` describes a **Worker with static assets** named `fixora-progress-site`: the script
+`worker.mjs` runs for `/` only (`assets.run_worker_first: ["/"]`) and reads the built page through
+the `ASSETS` binding; `/site.css`, the not-found page and every unknown path are answered by the
+asset layer without the script. There are no variables, no other bindings, no account identifier,
+no routes and no domain in the file; the one secret, `GITHUB_TOKEN`, is set in the Cloudflare
+dashboard and never named here. It sets `workers_dev: false` and `preview_urls: false`, so a deploy
+exposes nothing until a hostname and Cloudflare Access are attached deliberately. The Worker
+exists for the one need static assets cannot meet, live GitHub facts, and was added under owner
+review on 2026-10-31; any further Worker behaviour requires the same review.
 
 Wrangler is pinned in the pnpm catalog (`pnpm-workspace.yaml`) and declared as a root
 `devDependency`, so local dry runs and the Cloudflare deploy use the same reviewed version instead
 of whatever `npx wrangler` resolves to on the day. Its transitive dependencies `esbuild` and
-`workerd` ship post-install scripts that the assets-only flow does not need; `allowBuilds` marks
-them disallowed, so `pnpm install` runs no third-party install scripts.
+`workerd` ship post-install scripts; `allowBuilds` marks them disallowed, so `pnpm install` runs no
+third-party install scripts. `esbuild` still bundles `worker.mjs` without its script because the
+platform binary ships as an optional dependency, and `workerd` is needed only for a local
+`wrangler dev`, which nothing here relies on: the Worker is tested with an injected fetch, clock
+and assets binding under Node's test runner.
 
 ### Eventual Workers Builds configuration (applied manually after merge)
 
@@ -167,6 +223,15 @@ them disallowed, so `pnpm install` runs no third-party install scripts.
 | Build watch paths, include | `docs/progress/*`, `scripts/progress-site/*`, `scripts/progress-metrics.mjs`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` |
 | Build variable             | `NODE_VERSION` = the version in `.nvmrc` (the repository is `engineStrict`)                                                           |
 | Non-production branches    | no deploy                                                                                                                             |
+
+**Worker secret.** The live section needs one secret on the Worker, `GITHUB_TOKEN`: a GitHub
+fine-grained personal access token whose resource owner is `PlaidwareSolutions`, whose repository
+access is `fixora-platform` only, and whose repository permissions are read-only **Actions**,
+**Contents**, **Metadata** and **Pull requests**, nothing else. The owner creates it and adds it in
+the Cloudflare dashboard (Workers & Pages, `fixora-progress-site`, Settings, Variables and Secrets,
+type Secret). Secrets persist across `wrangler deploy`; no `vars` exist. Until the secret is set
+the section reads `LIVE_TOKEN_MISSING` and the rest of the page is unaffected. Note the token's
+expiry date: an expired token shows as `LIVE_GITHUB_HTTP_401`.
 
 Workers Builds installs dependencies with pnpm from the lockfile; the `packageManager` field and
 `.npmrc` make pnpm switch itself to the pinned version. After the first successful deploy, attach
@@ -183,6 +248,8 @@ place.
    attention (see failure codes) and the previous deployment stays live.
 4. Approved co-founders open the protected hostname and see the new report. Nothing is cached
    (`Cache-Control: no-store`).
+5. On every view of `/` the Worker fills the "Live activity" section from GitHub, refreshing its
+   facts at most once a minute per isolate; the page's own content never changes between builds.
 
 ### Post-deployment verification (every deploy that changes headers or configuration)
 
@@ -192,6 +259,16 @@ place.
   `X-Frame-Options`, `Referrer-Policy`, `X-Robots-Tag` and `Cache-Control` as in `_headers`.
 - An unknown path returns the generated not-found page with status 404.
 - The page shows the report's "Last updated" date and evidence commit for the merged report.
+- The "Live activity" section is first in the page and in the contents list, shows its four
+  panels and the "Fetched N s ago" note, and its freshness panel agrees with GitHub (compare the
+  masthead's evidence commit with the tip of `main`). Before the secret exists it shows
+  `LIVE_TOKEN_MISSING` and nothing else changes.
+- `/site.css` returns the stylesheet, `/index.html` redirects to `/`, and an unknown path still
+  returns the not-found page with status 404.
+- The page source contains no `<script`, no token-shaped string, no email address, and every
+  `https://` link starts with `https://github.com/PlaidwareSolutions/fixora-platform/`.
+- A reload within a minute shows the same GitHub facts with updated relative times; after a minute
+  new facts appear.
 
 ## Troubleshooting
 
@@ -207,6 +284,9 @@ place.
 | a report merge did not rebuild the site                     | check the build watch paths and the production branch in Workers Builds                       |
 | the not-found page is unstyled when opened locally          | expected: it references `/site.css` by absolute path for deep URLs on the deployed site       |
 | dark mode looks wrong                                       | the palette follows `prefers-color-scheme`; both palettes are defined in `site.css`           |
+| the "Live activity" section shows a `LIVE_*` code           | see the runtime codes table above                                                             |
+| the "Live activity" section shows the placeholder note      | the Worker did not run for `/`: check `run_worker_first` in `wrangler.jsonc` and deploy logs  |
+| the live section lags GitHub by a minute                    | expected: facts are refreshed at most once a minute per isolate                               |
 
 ## Files
 
@@ -216,7 +296,14 @@ place.
 | `report-model.mjs`    | structural model of the report and its stable failure codes                    |
 | `markdown.mjs`        | the report Markdown renderer                                                   |
 | `render.mjs`          | page assembly: masthead, at-a-glance strip, navigation, sections, badges, bars |
-| `output-guard.mjs`    | fail-closed input and output guard                                             |
+| `output-guard.mjs`    | fail-closed input and output guard, shared with the Worker at request time     |
+| `repository.mjs`      | the repository URL constant and the validated link builders                    |
+| `live-slot.mjs`       | the live-activity placeholder the build writes and the Worker replaces         |
+| `worker.mjs`          | the Worker entry: composes `/`, serves the untouched page on any failure       |
+| `live-github.mjs`     | GitHub REST client and snapshot fetcher (Worker only)                          |
+| `live-model.mjs`      | snapshot to view model: text cleaning, CI and review mapping, the feed         |
+| `live-render.mjs`     | view model to the injected HTML fragment (Worker only)                         |
+| `live-memo.mjs`       | one-minute memo with in-flight sharing and negative caching                    |
 | `site.css`, `static/` | the stylesheet, the not-found page and the response headers file               |
-| `wrangler.jsonc`      | assets-only Worker configuration                                               |
-| `*.test.mjs`          | tests (`pnpm progress-site:test`); fixture in `scripts/test-support/`          |
+| `wrangler.jsonc`      | Worker and static assets configuration                                         |
+| `*.test.mjs`          | tests (`pnpm progress-site:test`); fixtures in `scripts/test-support/`         |

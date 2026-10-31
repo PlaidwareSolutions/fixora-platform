@@ -428,6 +428,101 @@ caption {
   font-size: 0.8125rem;
 }
 
+/* Live activity: the deployed Worker fills this section; the build writes a placeholder. */
+.live {
+  margin-bottom: 40px;
+}
+
+.live-note {
+  color: var(--ink-2);
+}
+
+.live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.live-panel h3 {
+  margin: 0 0 6px;
+}
+
+.live-panel-wide {
+  grid-column: 1 / -1;
+}
+
+.live-value {
+  font-size: 1.125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tile .live-meta,
+.tile .live-empty,
+.tile .live-unavailable {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.live-unavailable {
+  color: var(--ink-2);
+}
+
+.live-list,
+.live-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.live-item {
+  padding: 10px 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.live-item:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.live-item-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.live-feed li {
+  padding: 6px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.live-feed li:first-child {
+  border-top: 0;
+}
+
+.live-feed time {
+  display: inline-block;
+  min-width: 6.5rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.live-kind {
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.live-sha {
+  font-size: 0.85em;
+}
+
 /* Progress bars: the fill is the accent, the track a lighter step of the same ramp. */
 progress.bar {
   appearance: none;
@@ -633,6 +728,27 @@ td {
   --badge-color: var(--status-open);
 }
 
+/* CI and review badges for the live section. They are never requirement lifecycle statuses. */
+.badge-pass {
+  --badge-color: var(--status-done);
+}
+
+.badge-fail {
+  --badge-color: var(--status-blocked);
+}
+
+.badge-running {
+  --badge-color: var(--status-progress);
+}
+
+.badge-queued,
+.badge-cancelled,
+.badge-neutral,
+.badge-none,
+.badge-draft {
+  --badge-color: var(--status-neutral);
+}
+
 /* Footer */
 .site-footer {
   padding: 24px var(--gutter) 40px;
@@ -661,6 +777,7 @@ td {
 
   .skip-link,
   .toc,
+  .live,
   .back-to-top {
     display: none;
   }

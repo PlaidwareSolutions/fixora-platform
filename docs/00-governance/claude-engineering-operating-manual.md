@@ -411,3 +411,16 @@ derived presentation only: the Markdown report on `main` remains the single sour
 generated output is never committed or maintained by hand, and publishing changes no requirement
 lifecycle state or count. Authentication and authorisation belong to the deployment and access
 layer, never to the report or its renderer.
+
+Since 2026-10-31 (owner decision) the published page also carries a "Live activity" section: open
+pull requests, CI results, recent commits, and whether `main` has moved past the report's evidence
+commit, read from GitHub at request time by the site's Worker with a read-only token held by the
+deployment. That section is derived and non-authoritative: it shows GitHub facts only, never a
+requirement lifecycle status, and it does not alter the rule that DONE means merged to `main` and
+recorded in this report. Between a merge and its reconciliation it is expected to read "main is N
+commits ahead of the report"; after the reconciliation merge is published it reads "Report matches
+main". The website may also derive visual summaries (a sequence board, a delivery timeline) only
+from this report's own tables and claims block; every plotted value traces to a report row and the
+build fails rather than approximates. Section 3 therefore keeps a `merged via pull request #N on
+YYYY-MM-DD` evidence entry for every DONE requirement of the current wave, and section 10 keeps
+the complete sequence table.
