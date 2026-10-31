@@ -1,0 +1,136 @@
+# FIXORA
+# Claude-Led Engineering Operating Model
+
+**Status:** Proposed (2026-10-31). Takes effect only when the product owner records approval; until then the existing process stands.
+**Relationship to authority:** this document **supplements** the Claude Engineering Operating Manual (`claude-engineering-operating-manual.md`) and sits below it in the `CLAUDE.md` hierarchy. It adds a delivery workflow; it never overrides the Architecture Constitution, the Operating Manual, the Repository and Workspace Specification, requirement files or the execution sequence. Where this document and the Operating Manual differ, the Operating Manual wins and this document is corrected.
+**Purpose:** let Claude Code own routine engineering end to end, in VS Code, with the product owner approving only material decisions and merges.
+
+# 1. Roles
+
+| Role | Held by | Decides |
+| --- | --- | --- |
+| Product owner | the founder | strategy, business, legal, commercial, founder-register decisions, ADR acceptance, sequence changes, infrastructure and spend, merges to `main`, anything in section 6 |
+| Engineering lead | Claude Code, the primary session | requirement selection within the sequence, plans, implementation, tests, reviews, PRs, progress records, escalation |
+| Independent reviewer | a fresh-context Claude subagent per PR, plus the repository's deterministic checks | findings only; never approves its own or the implementer's work |
+| Optional external auditor | the OpenAI Phase 1 review workflow, owner-dispatched | advisory findings on ADRs and material architecture changes only |
+
+A Claude subagent is not an external model. Deterministic tests, CI and human decisions remain separate controls.
+
+# 2. Lifecycle of one requirement
+
+```text
+select -> dependency check -> plan (short) -> owner records decisions -> implement -> tests
+-> independent review -> PR ready -> CI -> owner merges -> reconcile and publish progress -> next
+```
+
+1. **Select.** Take the lowest-sequence requirement whose dependencies are all DONE on `main` (see `docs/execution/wave-0/backlog.md`). Running a second eligible requirement in parallel is allowed when the two touch disjoint packages and no shared contract is undecided; the owner approves any deviation from sequence order.
+2. **Plan.** Create `req/<ID>-<short-title>` from `main`. Write `docs/implementation/<ID>-plan.md` using the Operating Manual section 3 checklist, kept proportional to the requirement (a foundation package plan should fit in about 100 to 150 lines). The plan ends with a numbered decision list: each item states the recommended option, alternatives and what approval permits. Open a **draft PR** immediately.
+3. **Gate.** The owner records decisions as a PR comment: `Approved D1-Dn at <plan commit SHA>` or specific changes. That comment is the Phase 2 authorization. No other signal (a green check, a review recommendation, silence) authorizes implementation.
+4. **Implement** only the approved scope on the same branch, tests alongside code, commit subjects starting with the requirement ID (Workspace Specification section 13). Material surprises stop the affected part and go back to the PR as a new decision.
+5. **Verify** with every applicable root command (section 4) at the final commit. Record skipped or infrastructure-dependent checks explicitly. **Commit and push at every delivery point** (plan written, implementation verified, reconciliation done): delivered work never sits only on the local machine. Pushes go to the requirement, reconciliation or tooling branch, never to `main`.
+6. **Review** per section 3. Resolve findings or record why not.
+7. **Ready.** Convert the PR from draft with the body template in section 5. The branch updates the progress report **only for its own requirement**, to `IN PROGRESS` or `IMPLEMENTED / AWAITING MERGE`, naming the branch (Operating Manual section 24, branch rule).
+8. **Merge** by the owner.
+9. **Reconcile and publish** per section 7, before the next requirement starts.
+
+# 3. Review stack per PR
+
+| Check | When | Who |
+| --- | --- | --- |
+| Full root checks, output pasted in the PR body | every PR | engineering lead |
+| Fresh-context reviewer subagent given the requirement file, the relevant Constitution sections and the diff, asked for architecture compliance, acceptance criteria, failure paths, security, data ownership, test quality, missing negatives and scope creep | every code PR | independent reviewer |
+| `/code-review` | every code PR | engineering lead |
+| `/security-review` | any PR touching auth, secrets, configuration, data access, deployment or external calls | engineering lead |
+| CI on the PR | every PR once FIX-DEP-006 exists; until then the local run is the evidence | repository |
+| OpenAI Phase 1 review | only for ADRs and material architecture changes, when the owner dispatches it | optional auditor |
+
+# 4. Commands that count as evidence
+
+```text
+pnpm lint            pnpm format:check      pnpm typecheck
+pnpm test:architecture   pnpm test           pnpm build
+pnpm test:integration (needs DATABASE_URL)   pnpm db:validate (needs DATABASE_URL)
+pnpm test:contract / pnpm test:e2e (when a package defines them)
+pnpm secrets:scan and pnpm bundles:check (already part of lint and the architecture suite)
+node scripts/progress-metrics.mjs --check    pnpm progress-site:build
+```
+
+A result is claimed only when the command ran on the commit named in the PR. A command that does not exist yet is reported as such.
+
+# 5. Pull request body template
+
+```text
+Requirement: FIX-XXX-NNN <title>            Phase: plan | implementation | reconciliation
+Summary:
+Files changed:
+Architecture impact:                        (none | describe; ADR needed yes/no and why)
+Decisions recorded:                         (D1..Dn, approval comment link)
+Checks run at <commit SHA>:                 (one line per command, PASS/FAIL/not applicable with reason)
+Independent review:                         (reviewer findings and resolution)
+Security implications:
+ADR status:                                 (accepted ADRs relied on; proposed ADRs, none assumed)
+Unresolved decisions:
+Known limitations:
+Deployment / configuration considerations:
+Progress report:                            updated for this requirement | not affected (reason)
+```
+
+The implementation PR never sets its own requirement to `DONE`; the reconciliation PR does, after merge.
+
+# 6. Permission boundaries
+
+**Delegated to the engineering lead:** reading the repository and GitHub; planning; creating branches; writing plans and implementation records; implementing within an approved requirement scope; running local checks; fixing tests and CI; reviews; committing and pushing to non-`main` branches at every delivery point; opening and updating draft PRs; progress-report updates under section 24 rules; preparing deployment configuration for review.
+
+**Reserved to the owner:** merging to `main`; accepting an ADR or materially changing architecture; adding a deployable, database, queue or major technology; changing domain ownership or sequence order; founder, legal, commercial or safety policy; production credentials, deployments and destructive data operations; deleting branches or history; disabling controls or bypassing checks; external spend; starting or stopping unattended automation (including the local review worker); anything listed in Operating Manual sections 5, 6 and 22.
+
+Local Claude Code permissions must not pre-approve `gh pr merge`; the merge stays a human action.
+
+# 7. Progress reporting and publication: mandatory at every delivery
+
+The Fixora Development Plan and Progress Report (`docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`) is updated and republished **every time a requirement is delivered**. This is part of the requirement's Definition of Done, not an afterthought.
+
+1. **On the requirement branch** (implementation PR): set the requirement's own row to `IN PROGRESS` when implementation starts and to `IMPLEMENTED / AWAITING MERGE` when the PR is ready, naming the branch. Nothing else in the report changes on a feature branch.
+2. **Immediately after the merge**, before any other requirement's implementation begins, create `docs/reconcile-after-<ID>` from the updated `main` and follow Operating Manual section 24 step by step: update local `main`; run `node scripts/progress-metrics.mjs`; set the requirement to `DONE` in the dashboard, Wave detail and requirement tables; update Last Completed, Current Requirement and Next Requirement; update counts, the claims block and the change log; record the `main` commit SHA and the date in the header; confirm with `node scripts/progress-metrics.mjs --check`.
+3. **Build the site locally** with `pnpm progress-site:build`. The renderer fails closed on Markdown it does not support, so a failing build means the report must be fixed before the PR is opened.
+4. Commit and push the reconciliation branch, then open the reconciliation PR with the template in section 5 and the `--check` and build output in the body. The owner merges it.
+5. **Publication happens on merge:** Cloudflare Workers Builds rebuilds `fixora-progress-site` from `main` (`pnpm progress-site:build`, then `wrangler deploy` with `scripts/progress-site/wrangler.jsonc`). The engineering lead confirms the published page shows the new `main` SHA in its masthead and records that in the completion report line `Progress report: updated and published`. If the automatic build is not configured or fails, the engineering lead says so in the completion report and asks the owner to trigger or fix the deployment; the requirement is not reported as delivered until the report on `main` is current.
+
+Also update `docs/execution/wave-0/backlog.md` in the same reconciliation PR (status, evidence, next action).
+
+The report remains a derived management view: it never changes architecture, requirements, sequencing or policy, and it is never edited to look better.
+
+# 8. Branches and pull requests
+
+- `main` is the only long-lived branch. Everything else is `req/<ID>-<short-title>`, `adr/ADR-NNNN-<short-title>`, `docs/reconcile-after-<ID>` or `tooling/<short-title>`, created from current `main` and deleted after merge by the owner.
+- One requirement per PR. Plan and implementation share one PR and one branch. Unrelated changes never share a PR.
+- Historical branches from before the 2026-10-31 rollback are reference material; nothing is cherry-picked from them without the owner's approval.
+- The bare branch name `req/FIX-PLAT-008` is not used while the local review worker remains loaded (it watches that name).
+- Protect `main` with required checks as soon as the GitHub plan allows it (FIX-DEP-006). Until then, protection is this process.
+
+# 9. Recovery after an interrupted session
+
+A new session restores state from the repository in this order, in under five minutes:
+
+1. `git fetch origin --prune`; `git log --oneline -5 origin/main`; `gh pr list --state open`.
+2. The progress report header and section 2 (current and next requirement, blockers).
+3. `docs/execution/wave-0/backlog.md` for eligibility, and the open PR's plan decision list and approval comment for the current requirement.
+4. `node scripts/progress-metrics.mjs --check` to confirm the report and `main` agree.
+
+No state lives only in a conversation. Claude's auto-memory holds pointers and preferences, never facts the repository already records.
+
+# 10. Subagents
+
+Use a subagent when it buys independence or parallelism: the fresh-context reviewer, a security review, an exploration of an unfamiliar area, or a second eligible requirement in disjoint packages. Do not use subagents for routine edits. Two agents never define the same contract, schema, endpoint or event; freeze the shared contract first or give one agent ownership (Operating Manual section 21).
+
+# 11. Transition from the previous workflow
+
+| Component | Disposition under this model |
+| --- | --- |
+| OpenAI Phase 1 review workflow (`.github/workflows/engineering-phase1-review.yml`) | kept, optional, owner-dispatched for ADRs and material architecture changes; a retirement PR is proposed after two Claude-led requirement cycles have merged cleanly |
+| Pinned Git evidence collector and planning-document validator (`scripts/engineering-control/`) | kept; the planning-document check keeps running on `docs/implementation/**` and `docs/adr/**` |
+| Local review worker (`scripts/review-worker/`, launchd agent `com.fixora.phase1-review-worker`) | boot out with the owner's approval; remove the scripts and the CI syntax step in a controlled retirement PR; never reactivated by this model |
+| Cross-model plan revision loops | replaced by the decision list in the plan PR and the section 3 review stack |
+
+# 12. Adoption
+
+The owner approves this model by comment on its PR. On approval the status line above changes to `Accepted <date>` in a follow-up commit, and `CLAUDE.md` gains one line pointing here under Process. Material changes to this document go through the same PR-and-approval path.
