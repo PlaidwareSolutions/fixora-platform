@@ -47,28 +47,38 @@ The business objective is *provider adapter conventions and test fakes*, enablin
 
 No test is run or claimed green by this documentation-only branch. The successful PR #60 CI validates tooling, not the future FIX-PLAT-008 implementation.
 
-## 3. Bounded mechanism package, ownership and deferred enforcement
+## 3. Proposed bounded package and **explicit architecture-authority gate**
 
-**Proposed Phase 2 scope requiring separate human approval:** One vendor-neutral `@fixora/platform-adapters` workspace under the existing `platform/*` convention. It contains typed call outcomes, a pure failure-shape validator, documentation, and a deterministic test-only fake. It must declare **no runtime provider SDK dependency** and perform no network or environment access. Owning capability interfaces retain explicit, named operations; the platform package does not invent a universal service method or mutable provider registry.
+This Phase 1 document **proposes but does not approve** a shared `@fixora/platform-adapters` package under `platform/adapters`. A central, closed seven-kind failure taxonomy, common result union and shared validation behavior may materially constrain later capabilities. **Before any Phase 2 implementation, the human architecture authority must make and record one of two explicit decisions:**
 
-- The Ecosystem domain retains its integration entities, credential references, external identifiers, webhooks and entitlements; no records are added or transferred here.
-- Domains/controllers consume Fixora capability interfaces rather than vendor SDKs. No actual SDK, concrete provider, handler or business API is created by this requirement's narrowed slice.
-- The package root `"."` provides only production-safe value types and the validator; `"./testing"` provides a fake factory and test-state inspection. Root must never re-export testing. Tests/checks validate the entrypoint split and no accidental production dependency on the test-only subpath. The existing `@fixora/platform-auth/testing` is a *candidate precedent for manual source verification*, not proof of a new architecture rule.
-- The currently existing `@fixora/platform-database` root API and `pg` driver remain untouched.
-- No new deployable, database, migration, queue, R2 resource, vendor dependency, event, domain state, configuration threshold or retry policy is introduced.
+- **ADR required:** the proposed shared runtime contracts are material architecture. Prepare a **separate ADR covering the actual runtime package, seven-kind failure taxonomy, retryability/ambiguity semantics and validator** (not PR #62, which only addresses SDK imports and server entrypoints); obtain explicit human acceptance and merge that ADR **before authorizing Phase 2**. If the adopted ADR changes the contract, update this plan and obtain a new independent review.
+- **ADR not required:** the authority expressly decides these are conventions delegated to Wave 0 `FIX-PLAT-008` within the existing Architecture Constitution and Build System Reference, records the decision identity, rationale and reviewed SHA in PR #61, and explicitly approves the exact bounded contract before Phase 2. The planner and reviewer cannot make this decision by inference.
 
-**Explicit exclusion:** The `ARCH_PROVIDER_SDK_BOUNDARY` scanner, its imports registry, root-to-`./server` conventions for future concrete adapter packages, and `pg` exception policy are **out of this bounded Phase 2 proposal**. They belong to a **separate follow-up architecture-enforcement change** gated by (1) explicit approval and merge of a relevant ADR, (2) a complete SHA-pinned static import inventory, and (3) independent Phase 1 review and human Phase 2 authorization for that follow-up. Keeping PR #62 proposed does not approve the scanner. FIX-PLAT-008 can offer a negative failure/validation test for AC-03 without asserting a complete repo-wide SDK guard.
+If neither path is completed, the **entire shared-contract implementation is blocked**. A successful OpenAI recommendation or green planning CI is **not** an architecture-authority decision.
 
-## 4. Concrete proposed port and validation contracts — not yet approved
+### Narrow proposed implementation scope, only after the preceding gate
 
-Expected provider outcomes use a *single returned result* shape. Concrete SDK boundaries catch and sanitize expected provider failures; they must not mix returned failure values with thrown `AppError` in the port. An owning operation may map a returned failure to its separately governed capability `AppError`. **Internal programmer errors, fake script errors and invalid internally constructed failure shapes throw sanitized defects** and are not interpreted as provider rejection or success.
+- A vendor-neutral `@fixora/platform-adapters` package, with capability-owned named port methods; no new shared concrete provider registry, business domain, provider SDK or runtime I/O. The Ecosystem domain retains all integrations, credential references, external identifiers and webhook history.
+- Package `"."` exports production-safe types and a pure validator; `"./testing"` exports the deterministic fake factory. Separate exports **do not** prevent production code from importing `./testing`: the **specific bounded production-source scan and root-dependency build check in section 9F** will be mandatory for this implementation, independent of the deferred SDK scanner.
+- No new deployables, schemas, migrations, events, queues, real providers, configuration/timeout thresholds or changes to the existing `@fixora/platform-database` root, `pg` driver or prior accepted architecture.
+- The exact file-scoped **provider-SDK** scanner (`ARCH_PROVIDER_SDK_BOUNDARY`), concrete adapter `./server` conventions, and `pg` grandfathering policy remain **separately governed** under Proposed [PR #62](https://github.com/PlaidwareSolutions/fixora-platform/pull/62) and a future independently reviewed enforcement requirement. Do not adopt that policy in this bounded PR.
 
-### Production entry: `@fixora/platform-adapters`
+**Stop condition:** An unresolved shared-taxonomy ADR decision blocks Phase 2 even if source-interface/test details below appear complete.
+
+## 4. Proposed typed outcomes, strict validator and fully specified fake contract
+
+**Architecture decision pending section 3.** The types below are an *illustrative candidate*, not currently authorized platform architecture. A caller sees one `ProviderCallResult` return on expected provider outcomes; the future concrete owner catches and sanitizes provider SDK exceptions. Unexpected internal defects throw a **fixed-message internal error**, never a "confirmed provider rejection".
+
+### Production-safe root `@fixora/platform-adapters`
 
 ```ts
+// Purely structural; does not depend on DOM AbortSignal or @types/node.
+export interface ProviderCancellation {
+  readonly aborted: boolean;
+}
 export interface ProviderCallContext {
   readonly correlationId: string;
-  readonly signal: AbortSignal;
+  readonly cancellation: ProviderCancellation;
 }
 
 export type ProviderFailure =
@@ -84,39 +94,43 @@ export type ProviderCallResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly failure: ProviderFailure };
 
-// Example contract owned by a future capability; NOT a mandated global port.
+// The owning capability names its method; there is no global execute() port.
 export interface ExampleCapabilityPort<Input, Output> {
   performCapabilityOperation(
     input: Input,
     context: ProviderCallContext,
   ): Promise<ProviderCallResult<Output>>;
 }
-
-// Pure runtime shape validator; may be used when a concrete adapter
-// has constructed a normalized ProviderFailure.
 export function validateProviderFailure(value: unknown): ProviderFailure;
 export class InvalidProviderFailureShape extends Error {}
 ```
 
-**Exact validator contract:** `validateProviderFailure` accepts only a plain, non-null, non-array record with exactly three **own data properties** (`kind`, `retryable`, `ambiguous`): no extra keys, accessors/getters, symbol keys, inherited custom properties, or proxy-driven uninspectable values. `kind` must match one of the seven listed literals and both flags must match that kind's values exactly. On success it returns a **new, frozen, canonical three-key object**; the input reference is not retained. For non-record input, unknown kind, missing/extra keys, contradictory flags or introspection errors it throws `InvalidProviderFailureShape` with **one fixed, non-sensitive message and no raw input, `cause`, provider exception or dynamic diagnostic fields**. It does *not* validate arbitrary provider SDK payloads, actual transport semantics or business results; those belong to concrete owning capabilities. The validator is invoked **only after** provider error mapping constructs the narrow normalized data; no raw SDK object should be passed to it. Invalid internal normalization is a fail-closed programming defect, not a retryable provider rejection.
+**Verified preset compatibility:** At trusted main `4af752ad943a4278d50d1cf0589e34399a53a475`, `packages/tsconfig/base.json` has `lib: ["es2024"]`, and `packages/tsconfig/library.json` extends that base while declaring `types: []`. These presets do **not** explicitly load the DOM `AbortSignal` definition. Therefore use the structural `ProviderCancellation` above from the outset: no DOM/Node type is needed. A real `AbortSignal` with an `aborted` boolean can be passed structurally by a consumer, but this **conventions-only** contract does **not** promise listener registration or cancellation of in-flight network I/O. Real provider ports may require capability-specific cancellation extensions, which require their own approval. **Pre-implementation gate:** compile this exact structural contract with `pnpm --filter @fixora/platform-adapters typecheck` using the real library preset; if it fails, stop and revise rather than adding DOM or Node types implicitly.
 
-**Outcome invariants:**
+**Runtime validator contract:** `validateProviderFailure` accepts only a non-null plain object, with precisely the three own *data* string keys `kind`, `retryable` and `ambiguous`, no accessors, symbol keys, extra keys or custom prototypes. The kind must be one of seven literal values; flags must match its exact combination below. Return a **fresh frozen canonical object** with only those keys, never the original. Invalid input, proxies throwing during introspection, unknown kinds, getters and contradictory flags all throw `InvalidProviderFailureShape` with one fixed non-sensitive message, no raw object, no cause and no dynamic fields. The validator accepts already-normalized adapter error records **only**, not raw provider SDK payloads.
 
-| Kind | retryable | ambiguous | When allowed |
+| Kind | retryable | ambiguous | Evidence |
 | --- | --- | --- | --- |
-| `unavailable` | true | false | Verified no dispatch to provider |
-| `rate_limited` | true | false | Explicit provider non-acceptance; if unclear, unknown outcome |
-| `rejected` | false | false | Confirmed terminal rejection/no application |
-| `cancelled` | false | false | Cancellation observed **before** dispatch |
-| `timeout` | false | true | Deadline exceeded after possible dispatch; completion unproven |
-| `invalid_response` | false | true | Remote result cannot be safely interpreted |
-| `unknown_outcome` | false | true | Connection loss after dispatch, in-flight abort or uncertain settlement |
+| `unavailable` | true | false | Proven provider not dispatched |
+| `rate_limited` | true | false | Explicit non-acceptance; if uncertain use unknown |
+| `rejected` | false | false | Confirmed terminal rejection |
+| `cancelled` | false | false | Cancellation before dispatch |
+| `timeout` | false | true | Provider may have acted |
+| `invalid_response` | false | true | Remote outcome not safely interpretable |
+| `unknown_outcome` | false | true | In-flight cancellation, connectivity loss or other unproven result |
 
-A `retryable` flag is informational *eligibility*, not authorization for automatic retries: the owning operation must independently prove idempotency and approved policy. Do not synthesize success for an ambiguous failure. `AbortSignal` support under the library TS preset must be checked before implementation.
+Retryable is only an *eligibility hint*: owner idempotency, policy and reconciliation remain authoritative. Ambiguous cases **never** imply success, a confirmed failure, or automatic retry.
 
-### Testing entry: `@fixora/platform-adapters/testing`
+### Test-only entry `@fixora/platform-adapters/testing`
 
 ```ts
+// Proposed test-script data contract. The factory only supports JSON-safe
+// fixture results (objects, arrays, strings, finite numbers, booleans, null).
+export type TestJson =
+  | null | string | number | boolean
+  | readonly TestJson[]
+  | { readonly [key: string]: TestJson };
+
 export interface FakeCallMetadata {
   readonly ordinal: number;
   readonly outcome: 'success' | 'failure';
@@ -125,47 +139,37 @@ export interface FakeSnapshot {
   readonly invocationCount: number;
   readonly calls: readonly FakeCallMetadata[];
 }
-export interface FakeScriptOptions<Input, Output> {
+export interface FakeScriptOptions<Input, Output extends TestJson> {
   readonly outcomes: readonly ProviderCallResult<Output>[];
   readonly assertInput?: (input: Readonly<Input>, ordinal: number) => void;
 }
-export interface ScriptedFake<Input, Output> {
+export interface ScriptedFake<Input, Output extends TestJson> {
   invoke(input: Input, context: ProviderCallContext): Promise<ProviderCallResult<Output>>;
   snapshot(): FakeSnapshot;
   reset(): void;
 }
-export function createScriptedFake<Input, Output>(
+export function createScriptedFake<Input, Output extends TestJson>(
   options: FakeScriptOptions<Input, Output>,
 ): ScriptedFake<Input, Output>;
+export class InvalidFakeScript extends Error {}
 export class FakeScriptExhausted extends Error {}
+export class FakeReentrancy extends Error {}
 ```
 
-**Precise fake lifecycle:**
+**Ownership and exact behavior:**
 
-1. Construct with an **ordered, finite** array of normalized **fixture-owned outputs**, not any request values. Empty array is valid and the first invoke fails `FakeScriptExhausted`. No script entry automatically repeats or wraps.
-2. `invoke` is a *synchronous reservation step returning an already-settled Promise* of the next scripted result: it performs no timer, `await`, IO, SDK call or background action. Every successful reservation increments an ordinal from 1 and appends **only** `{ordinal,outcome}` to metadata. The scripted result objects remain owned by the test fixture; the fake never stores or derives the request or context values.
-3. Before reserving a step, detect exhaustion and **throw `FakeScriptExhausted` synchronously**, with a constant message and no caller data; exhaustion does not increment metadata or consume anything. If a synchronous `assertInput` callback is installed, invoke it **before** incrementing/reserving the step. If it throws, propagate that test assertion exception *unchanged* to the test harness; **no outcome is consumed, no call is counted**, and it is not normalized into a provider error. The fake itself never stores callback arguments or result.
-4. Concurrent invocations consume scripts by *synchronous method entry / reservation order*, **not** eventual Promise settlement order. There is no yield between checking the step, calling a synchronous assertion and consuming it. `Promise.all([fake.invoke(a), fake.invoke(b)])` therefore maps `a` to script entry 1 and `b` to entry 2. No asynchronous callbacks accepted; no real transport or in-flight work is simulated.
-5. `snapshot()` returns a defensively copied, deeply frozen metadata object and array (ordinal and enum only), with no reference to requests, correlation IDs, credentials, headers, payloads, SDK errors, or arbitrary assertion text. The internal scripted *responses* are provided by the test fixture and must themselves be synthetic and non-sensitive; they are not exported by `snapshot` or logged.
-6. `reset()` synchronously sets the cursor and metadata count to zero, allowing a **deliberate replay** of the original finite script. It **does not** change or copy script inputs, mutate returned results or resume any network activity. Without explicit reset, exhaustion persists. Separate factory instances have independent cursors.
-7. The factory's generic `invoke` is **only a test helper**; it is not a required production `execute` port. A capability-specific test adapter maps its named method to `invoke`:
+1. **Construction:** Defensively **copy the sequence and each result recursively** into a private immutable script. Accept only finite, acyclic, plain JSON-safe data with finite numbers and no getters, custom prototypes, symbols, holes, `undefined`, functions, BigInt or exotic objects; for failures, run `validateProviderFailure`. Reject an unsupported/cyclic/malformed script at factory creation with **fixed-message `InvalidFakeScript`**, without echoing values/exception text. Freeze cloned nested values. The original fixture array, success values and failure objects are never retained. Changing the caller's original array or result objects after construction cannot change the fake.
+2. **Call entry and callback:** `invoke` is a **non-`async` method** that reserves a step synchronously and returns `Promise.resolve(freshResult)`; it does not perform I/O, timers or yield. If `assertInput` is present, set an internal `assertionActive` guard **before** calling it; check the requested ordinal without consuming a step. The callback must be synchronous. It can assert on the supplied input but is test-owned; it must not return a Promise. An async callback or thenable return is rejected with fixed-message `InvalidFakeScript`. During the callback, *all* reentrant `invoke`, `reset` and `snapshot` calls throw **fixed-message `FakeReentrancy` before any state change**. Guard is cleared in `finally`.
+3. **Callback failures:** If a synchronous callback throws, propagate the **test-owned assertion exception** to the harness without changing cursor/metadata. If a nested call throws `FakeReentrancy` and the callback lets it escape, outer invoke likewise consumes nothing. If the callback catches it, outer invoke proceeds once as normal; the nested attempt never consumes. Callback references may themselves close over test data: the **fake does not store the input or callback arguments**, but cannot guarantee user-authored callbacks do not retain them.
+4. **Step reservation and ordering:** After the callback returns normally, clone the immutable stored outcome again to a **fresh caller-owned result**, then atomically advance cursor and record only `{ordinal,outcome}`. Synchronous entry/reservation order determines the script mapping. `Promise.all([fake.invoke(a), fake.invoke(b)])` maps `a` to step 1, `b` to step 2; Promise settlement order is irrelevant. If cloning unexpectedly fails, fail closed with `InvalidFakeScript` and consume nothing.
+5. **Mutation isolation:** Returned success values and failure objects are fresh deep copies, never shared with the private script or other invocations. **Returned values are mutable JSON copies owned by the caller**; mutating them cannot affect later invocations, retained metadata, or reset replay. The private script and its array are frozen. No JS object identity/equality is guaranteed across runs, only deep value equality of valid scripts.
+6. **Exhaustion:** A finite script has no implicit repeat or wrapping; an empty script exhausts on its first call. When no entry remains, throw **synchronous fixed-message `FakeScriptExhausted`**, leaving metadata unchanged. Error precedence: reentrancy check first, then exhaustion, then callback. The exhaustion check has no sensitive diagnostic fields.
+7. **Reset:** Outside a callback, `reset()` synchronously zeros cursor and the metadata record; subsequent calls replay deep-equal **fresh** results from the immutable original private script, even if prior caller outputs or the original fixture array were mutated. A separate instance maintains a separate cursor. `snapshot()` returns a defensive, deeply frozen object/array with only ordinal and enum outcome; no request, context, output, script, exception or sensitive value.
+8. **Scope:** `createScriptedFake` is a test utility, *not* a required production provider method. A capability-specific test port delegates its named method to `fake.invoke`. Capabilities requiring binary, cyclic, Date, class or other non-JSON outputs use their own dedicated test doubles, **not** a silent unsafe clone fallback.
 
-```ts
-const fake = createScriptedFake<MyInput, MyOutput>({
-  outcomes: [{ ok: true, value: exampleOutput }],
-  assertInput: (input, ordinal) => {
-    if (ordinal !== 1 || input.kind !== 'expected') throw new Error('fixture assertion failed');
-  },
-});
-const port: ExampleCapabilityPort<MyInput, MyOutput> = {
-  performCapabilityOperation: (input, context) => fake.invoke(input, context),
-};
-const result = await port.performCapabilityOperation(exampleInput, exampleContext);
-```
+**Privacy tests:** use conspicuous non-secret sentinel inputs and an outcome fixture; confirm fake snapshots and error messages never include input, correlation ID, URL, header or token-like sentinel. Return values themselves naturally contain the **test-authored output**; secrecy assertions apply to what the fake **retains or logs**, not to a caller's intentionally returned test value.
 
-The factory will not guarantee that a *test-owned callback* avoids storing its argument: tests must verify and constrain callbacks. The fake itself retains no input reference. Its printed/serialized state must not expose sentinel values from sensitive mock input. `FakeScriptExhausted` and `InvalidProviderFailureShape` are fixed-message internal defects and never silently returned as provider failures.
-
-**No production root re-export** of `ScriptedFake`, `FakeScriptOptions`, `createScriptedFake` or `FakeSnapshot`. Tests must show a client or production import of the testing entry is not accidentally pulled into the compiled production entry. Avoid claiming an existing provider-SDK scanner enforces that policy until the separately approved enforcement work exists.
+**Export truth:** A separate `"./testing"` export is an **entrypoint, not access control**. The bounded repository-wide *testing-subpath import check* described in section 9F must reject production-source imports and transitive production-root references. It does not implement the deferred provider SDK import policy.
 
 ## 5. Caller responsibilities, safe failures and data handling
 
@@ -196,22 +200,20 @@ The current conventions-only requirement still supplies *relevant automated nega
 
 The scanner follow-up has its own deliverables and acceptance criteria, and must not be silently marked DONE by this conventions-only implementation.
 
-## 7. Bounded Phase 2 file plan — after approval only
+## 7. Proposed bounded implementation file list — after approval only
 
-| File or area | Proposed action |
+| File or area | Planned action |
 | --- | --- |
-| `platform/adapters/package.json`, `tsconfig*.json` and ESLint config | One private workspace package, no vendor runtime packages, closed `"."` and `"./testing"` exports |
-| `platform/adapters/src/index.ts`, `failure.ts`, `validate-failure.ts` | Production result/failure types and pure strict validator with fixed `InvalidProviderFailureShape` |
-| `platform/adapters/src/testing.ts` and internal scripted fake implementation | Separate test-only factory; no production root re-export |
-| `platform/adapters/src/*.test.ts` and package test fixtures | Failure-shape, script exhaustion, callback propagation, concurrency order, reset, data non-retention, substitution and export-boundary tests |
-| `platform/adapters/README.md` and `platform/README.md` | Contract, ownership, privacy, deferred scanner reference and no live providers |
-| `pnpm-lock.yaml` and workspace validation files if actually required | Machine-generated/validated changes for newly added package; do not invent lockfile diffs |
-| `docs/implementation/FIX-PLAT-008-plan.md` | Implementation/test evidence after human approval; no fictitious test claims |
-| `docs/requirements/wave-0/FIX-PLAT-008.md` | Status only after approved Phase 2 and proven acceptance criteria |
+| `platform/adapters/package.json`, `tsconfig*.json` and ESLint config | Private workspace package, no vendor SDK; closed production `"."` and test `"./testing"` exports; library preset |
+| `platform/adapters/src/index.ts`, `failure.ts`, `validate-failure.ts` | Production-safe types, structural cancellation, pure three-key failure validator |
+| `platform/adapters/src/testing.ts` and `src/scripted-fake.ts` | Test-only finite scripted fake, defensive JSON clone, reentrancy guard, copies and metadata |
+| `platform/adapters/src/*.test.ts`, `src/testing-boundary.test.ts` and fixture files | Tests of copy/return-mutation/replay, reentrancy, asynchronous assertion refusal, throw/no-consumption, non-retention and focused testing-import guard |
+| `platform/adapters/README.md`, `platform/README.md` | Precise scope, architecture authority decision, fake limitations, SDK enforcement deferred |
+| `pnpm-lock.yaml` and workspace validator artifacts, only if necessary | Controlled workspace updates without fabricating machine-generated files |
+| `docs/implementation/FIX-PLAT-008-plan.md` | Exact implementation/test evidence after human scope authorization |
+| `docs/requirements/wave-0/FIX-PLAT-008.md` | Update status only when the scoped approved implementation passes ACs |
 
-**Explicitly excluded:** `tests/architecture/src/lib/rules/provider-sdk-boundary.ts`, provider SDK allowlists, runtime/test import classifiers, `./server` provider entries, edits to `platform/database`, changes to existing architecture rule registries or `pg` exception lists, application handlers, domains, migrations, real vendor packages and worker automation. A separate authorized follow-up owns those files.
-
-Do not change any file on this list as part of the **Phase 1 planning-only branch**.
+**Not in this implementation:** `ARCH_PROVIDER_SDK_BOUNDARY`, any source-classification SDK allowlist, general provider import scanner, `./server` concrete vendor entries, `pg` exception alterations, migration, domain/app code, provider selection, background worker activation or any Phase 2 work before the human/ADR decision.
 
 ## 8. Data, HTTP, events, policy and lifecycle
 
@@ -230,77 +232,88 @@ Do not change any file on this list as part of the **Phase 1 planning-only branc
 | Deployment/secrets | No new env variable or Railway/Cloudflare resource; later concrete adapter uses platform config and server secret injection |
 | Failure/Ops fallback | Fake/contract models failures explicitly; concrete owning workflow decides reconciliation/escalation |
 
-## 9. Negative tests and verification plan — none run by this Phase 1 PR
+## 9. Planned test matrix and precise bounded verification — no tests claimed run yet
 
-**A. Contract substitutability (AC-01):** Define one capability-owned named operation and two implementations (scripted fake and a second test stub) satisfying the same TypeScript interface. Run an unchanged caller against both. Verify no SDK dependency, raw provider object or unauthorized shared contract escapes. Test type-level refusal of contradictory failure flags.
+**A. Substitution and types (AC-01):** A capability-owned named port is substituted with a scripted fake and a second independent stub without changing a consumer. Test the single `ProviderCallResult` transport, closed seven-kind failure union, confirmed/ambiguous outcome invariants and structural `ProviderCancellation` against the real library TypeScript preset; do not add DOM or Node types by assumption.
 
-**B. Validation (AC-03):** Table-drive `validateProviderFailure(unknown)` for seven valid canonical records and invalid cases: non-object, `null`, array, unknown kind, missing field, conflicting booleans, string booleans, unknown/extra string key, symbol key, accessor/getter, inherited exotic prototype and uninspectable values. Valid output is frozen, has exactly three keys and is a fresh object. All invalid cases throw fixed `InvalidProviderFailureShape` without untrusted text, raw value or `cause`. This validator only checks *already-normalized failures*, never raw SDK payloads.
+**B. Runtime validator (AC-03):** All seven valid failure combinations produce a fresh frozen exactly-three-key record. Reject missing/extra fields, symbols, accessors, exotic prototype, null, arrays, wrong kind/flags, values throwing on introspection, untrusted keys and raw SDK-shaped objects; all failures yield fixed-message `InvalidProviderFailureShape` without leaking input or `cause`.
 
-**C. Script determinism:** Given a two-step script, invocations 1 and 2 return the specified normalized results in method-entry order (including `Promise.all` usage). Invocation 3 fails synchronously with fixed `FakeScriptExhausted` and does not advance the count or repeat entry 2. A new instance is independent. `reset()` returns to entry 1, clears counters and never mutates original script values. Empty script fails on first use. No implicit wrapping or asynchronous assertion callback.
+**C. Ownership and mutation:** The factory snapshots both outcome sequence **and each outcome tree** at construction; mutating the caller-owned array/object afterward has no effect. Every call returns a fresh deep copy; modifying a returned object cannot modify subsequent calls or reset replay. Identical script results have deep-equal values but distinct references; no cross-call response reference sharing. Invalid JSON, cyclic/exotic fixture values and async callbacks are rejected with a fixed non-sensitive `InvalidFakeScript`. Fixture values are synthetic, not credentials.
 
-**D. Assertion behavior and privacy:** A synchronous `assertInput` callback can assert against a provided synthetic request, but a thrown callback exception propagates to the testing harness **without consuming any step**, changing metadata, or being mistaken for a provider failure. Use recognizable **non-secret sentinels** shaped like headers, identifiers, payloads and tokens; after invocation, `snapshot()` and serialized fake/failure state must contain no sentinel, request reference, context or provider error. Mutating a snapshot must not affect internal state; snapshots are deep-frozen and copied. Test callback itself is test-owned and not granted an automatic retention guarantee.
+**D. Script lifecycle and synchronous reentrancy:** Finite two-step script returns steps 1 and 2 in method-entry order, independent of Promise settlement; third call throws `FakeScriptExhausted` synchronously, no increment. Empty script immediately exhausts. `reset()` zeroes cursor/calls and replays deep-equal fresh results. Callback thrown exception consumes nothing. A callback that re-enters `invoke`/`reset`/`snapshot` receives fixed-message `FakeReentrancy`, leaves state untouched; if propagated, outer invocation consumes nothing; if caught, outer consumes its one reserved step after callback. Verify no asynchronous callback/thenable or detached callback activity is allowed. Independent instances are isolated.
 
-**E. Failure semantics:** Each kind maps to its exact boolean flags. A fake can deterministically return pre-dispatch `cancelled` and in-flight `unknown_outcome` cases; never marks either as `ok:true` without explicit scripted success. No automatic retry, cancellation simulation by network or settlement assumptions are introduced. Future real transport behavior belongs to the owning adapter.
+**E. Privacy and error leaks:** Non-secret sentinel requests including fabricated token/header/correlation-like fields never appear in `snapshot()`, serialized state, fixed-message errors or logs; snapshots remain defensive and deeply frozen after caller mutation attempts. Only ordinal and success/failure enum are recorded. A test-owned assertion callback may itself retain its own inputs; factory promises do not extend to user code.
 
-**F. Test-only export boundary:** Verify `@fixora/platform-adapters` root exposes no `ScriptedFake`, `createScriptedFake` or `FakeSnapshot`. Verify `./testing` is importable only from test fixtures in this bounded implementation; inspect compiled root dependency graph/bundles for test-only imports. No claim that a new global AST guard automatically enforces this until the future scanner follow-up. Existing baseline architecture tests must remain green.
+**F. Bounded automated testing-subpath import guard (NOT SDK scanner):**
+- Implement a test-time-only **TypeScript AST check inside the new `@fixora/platform-adapters` package test suite** (e.g. `platform/adapters/src/testing-boundary.test.ts`) and ensure its `vitest run` command is invoked by root `pnpm test` and CI. Use `typescript` in dev dependencies, **not** a new production dependency. Do **not** edit `tests/architecture` global SDK rules.
+- At the implementation SHA, recursively discover all `apps/*/src`, `domains/*/src`, `platform/*/src`, `packages/*/src` and `contracts/*/src` production TypeScript/JavaScript modules. Exclude only clearly marked test fixtures (`*.test.*`, `*.spec.*`, `__tests__`, `test-support`) and the new package's `src/testing.ts` and `src/scripted-fake.ts` as explicit **test-implementation** exceptions. Any unreadable file or parse error fails the check.
+- Parse static imports, re-exports, `import type`, `require`, literal `import()` using the TypeScript AST. Reject any **production** source import of `@fixora/platform-adapters/testing`, deep/direct import into `platform/adapters/src/testing.ts` or `src/scripted-fake.ts`, and any relative path resolving into these targets. For unresolved computed imports or a resolver ambiguity that might access the forbidden target, fail closed rather than silently granting permission. A direct import of package `"."` that statically re-exports testing is also forbidden.
+- In addition, inspect the compiled production `dist/index.js` and `dist/index.d.ts` and their resolvable local import/re-export graph: neither may import or export `testing`/`scripted-fake` or pull in a test-only transitive. The build/source graph is analyzed at the exact implementation SHA; do not claim that package `exports` alone enforces access.
+- Run *negative test fixtures* that deliberately import `@fixora/platform-adapters/testing` from a production source and from a relative/deep path, and a positive case where a real `*.test.ts` imports the testing subpath. Ensure the negative cases fail and the test context is not falsely blocked.
+- The check has **narrow ownership**: it protects this package's test subpath within current workspace source and compiled root. It does *not* establish repository-wide SDK isolation, full Node runtime module-resolution correctness or a persistent generalized architecture registry. Any later platform SDK rule remains separately gated under PR #62 / a new follow-up.
 
-**G. CI/implementation evidence:** Run applicable `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture`, `pnpm test`, `pnpm test:integration`, `pnpm test:contract`, `pnpm test:e2e`, `pnpm db:validate`, `pnpm build`, `pnpm secrets:scan` and `pnpm bundles:check` against the exact future implementation SHA; record passes, failures, missing scripts, skipped infrastructure tests and expected failure fixtures individually. CI on another SHA is **not** proof this code works.
+**G. Exact-SHA verification (AC-02, AC-04, AC-05):** Run `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture`, `pnpm test`, `pnpm test:integration`, `pnpm test:contract`, `pnpm test:e2e`, `pnpm db:validate`, `pnpm build`, `pnpm secrets:scan` and `pnpm bundles:check` where applicable. Record actual command results, omissions and missing infrastructure explicitly; attach CI linked to exact implementation commit. Confirm no new provider SDK dependencies, credentials, migration, queue, deployable or domain ownership change.
 
-**H. Separate enforcement follow-up only:** Full import inventory, file-scoped SDK allowlist, `pg` grandfathering, production-to-`./testing` scanner rule, `./server` conventions and new `ARCH_PROVIDER_SDK_BOUNDARY` positives/negatives belong exclusively to a future ADR-approved, separately reviewed work item. They are not listed as FIX-PLAT-008 Phase 2 completion proof.
+**H. Separate follow-up only:** SDK scanner/registry, `./server` convention and legacy `pg` exceptions **must not** be counted as FIX-PLAT-008 Phase 2 implemented or tested. They need distinct ADR/human decisions, complete SHA-pinned import inventory, independent review and implementation permission.
 
-No implementations, test executions or CI results are claimed in this document.
+Planning CI on this Markdown-only PR **does not** establish any test in A–G passed.
 
-## 10. Phase sequencing and reversible gates
+## 10. Review sequence and required authorization
 
-1. **Phase 1 (this PR):** independent OpenAI review of the plan's latest pinned SHA; human review of contracts, test fake and the narrowed implementation scope. The Git evidence artifact proves plan provenance, not source inventory completeness.
-2. **Current human scope decision:** explicitly authorize, revise or reject the bounded vendor-neutral adapter/testing/validator mechanism. The separate PR #62 remains **Proposed**. Its SDK scanner and `./server` policies are excluded from the bounded authorization and can be decided independently.
-3. **Phase 2 — NOT AUTHORIZED:** only after successful independent plan review and explicit human approval may Claude (under separate operational controls) implement the bounded code/tests listed in section 7. No automatic restart of local worker; no unapproved application or provider imports.
-4. **Phase 3:** run/test and attach exact-SHA CI results; validate negative cases and acceptance criteria before any status change.
-5. **Phase 4:** human-approved completion record. Separately track the future architecture-enforcement requirement/ADR and import audit; do not represent it as implemented by FIX-PLAT-008.
+1. **This Phase 1 PR:** OpenAI independently reviews the exact pinned plan commit and trusted Git evidence. Green workflow indicates a completed review, not approval.
+2. **Architecture-authority decision mandatory:** Resolve section 3's **shared runtime contract ADR question**. If material, prepare, approve and merge a separate shared-runtime-contract ADR **before Phase 2**, then revise/review this plan if contract semantics change. If delegated to Wave 0, record the explicit no-ADR rationale and human approval in PR #61. Neither this assistant nor the OpenAI recommendation decides architecture acceptance.
+3. **Human contract decision:** Approve or request changes to the exact types, cancellation fallback, immutable private script / cloned returns, reentrancy behavior, and the bounded test-import check. Record reviewed commit SHA and permitted files.
+4. **Phase 2 — NOT AUTHORIZED:** Only after the preceding gates and explicit human permission may the bounded implementation begin. The local Claude worker remains stopped unless separately instructed; human approval of a plan does not itself start software.
+5. **Independent future policy:** PR #62 is only a proposed *provider SDK boundary* ADR. Any general SDK scanner is a separate tracked work item requiring an accepted ADR, full current import inventory and its own independent review and Phase 2 approval.
+6. **Post-implementation:** Execute CI and test matrix against implementation SHA, then produce a human-reviewed completion record; preserve intentionally rolled-back historical artifacts.
 
-## 11. Risks, controls and stop conditions
+## 11. Risks and fail-closed controls
 
-| Risk | Control |
+| Risk | Hold point or test |
 | --- | --- |
-| Rolled-back ADR treated as authoritative | Active main only; PR #62 remains Proposed until separately decided |
-| Scanner policy secretly enters this requirement | No scanner source/registry edits in bounded file list; separate follow-up with ADR + full inventory + new review |
-| Fake retains request secrets | Metadata-only snapshots, synthetic fixtures, callback exception path, non-retention negative tests |
-| Fake scheduling gives nondeterministic results | Synchronous reservation, no await/network, explicit exhaustion and reset tests |
-| Invalid failure silently passes | Exact three-key validator returning frozen sanitized object; fixed-message defect on invalid shape |
-| Ambiguous provider outcome becomes false success | Closed flags; no retry authority conferred by types |
-| Review claims more evidence than supplied | Git provenance separately attested; manual source reading not approval evidence; future CI reports exact SHA |
-| Testing helper accidentally shipped to production | Separate `./testing` export, root export checks, compiled dependency inspection |
-| Phase 2 starts from green docs CI | Human approval gate and separate worker authorization; neither is implied here |
+| Shared runtime taxonomy silently establishes material architecture | Mandatory recorded authority determination; new separate ADR if required before Phase 2 |
+| Prior rollback undone indirectly | Base only on active main; PR #62 stays Proposed; no old code/ADR restoration |
+| Mutable fixture array/value changes reset replay | Deep-copy entire JSON-safe script at factory creation; freeze private copy and return fresh clones |
+| Reentrant synchronous callback consumes wrong step | Guard all public fake operations while callback active; fixed-message `FakeReentrancy` |
+| Callback failure unexpectedly shifts cursor | No reservation until successful synchronous assertion; test failure/no-consumption |
+| `./testing` imports from production falsely assumed forbidden by exports map | Bounded AST scan and compiled-root dependency check with deliberately failing fixtures |
+| Browser `AbortSignal` type unavailable under TS preset | Use structural `ProviderCancellation` and compile against pinned `es2024` / empty-types library preset |
+| Secrets or raw error objects retained | Metadata-only snapshots, non-secret sentinels, fixed-message test defects, no raw provider objects |
+| Vendor SDK scanner in the wrong scope | Keep generalized rule and PR #62 separate; no implementation before ADR + inventory |
+| Green planning CI mistaken for Phase 2 approval | Human decision with SHA and scoped files; no local worker activation |
 
-## 12. Human decisions — explicit, separate and unresolved
+## 12. Human decisions — explicit and unresolved
 
-**D1 (this bounded Phase 2):** Approve or revise one vendor-neutral `@fixora/platform-adapters` mechanism with capability-owned named ports; no shared concrete provider registry and no vendor selection?
+**D0 — Architecture authority (MANDATORY before Phase 2):** Is the proposed shared `@fixora/platform-adapters` runtime package, closed seven-kind `ProviderFailure` taxonomy, `ProviderCallResult` return contract and three-key validation shape a **material architectural decision** under the Constitution? If **yes**, separately propose, accept and merge an ADR explicitly covering **these** shared runtime semantics, then reconsider this plan. PR #62 does **not** cover them. If **no**, record the authority, decision identifier, rationale for Wave 0-delegated convention, and reviewed plan SHA. A general "looks good" is insufficient.
 
-**D2 (this bounded Phase 2):** Approve the single `ProviderCallResult` contract, the strict three-property `validateProviderFailure` validator, fail-closed internal exceptions, and the fixed ambiguous/retryable outcomes in section 4?
+**D1 — Runtime contract:** Approve the proposed normalized result/flags and structural `ProviderCancellation` with only `aborted` under the actual `es2024` library preset; real provider cancellation extension remains capability-owned.
 
-**D3 (this bounded Phase 2):** Approve the exact `createScriptedFake` API and lifecycle: finite outcomes, no replay without explicit reset, method-entry reservation order under concurrency, synchronous assertion callback errors that do not consume a step, metadata-only snapshots and synthetic outputs?
+**D2 — Fake contract:** Approve JSON-safe synthetic outcomes, defensive script deep-copy/freeze on construction, cloned mutable results per invoke, deep-equal replay after reset, synchronous method-entry reservation, fixed exhaustion/invalid-script/reentrancy defects, guard against reentrant public operations, and callback-failure no-consumption.
 
-**D4 (test completeness):** Are two substitutable test port implementations, contract/validator negative tests, privacy checks and the existing architecture suite sufficient for the **conventions-only** FIX-PLAT-008 acceptance criteria, without a real provider integration? Proposed answer: yes; no real vendor is selected.
+**D3 — Bounded enforcement:** Approve a **test-time-only** whole-workspace production-source AST check specifically for imports of `@fixora/platform-adapters/testing` and direct/deep relative test-helper paths, plus compiled root dependency-graph checks. Do not represent this as a full SDK scanner or a general permanent allowlist.
 
-**D5 (separate architecture follow-up):** Keep new concrete `./server` export conventions, exact provider-SDK scanner boundaries, import allowlists, and `pg` exceptions *out of this Phase 2*. Decide PR #62 and commission a separate source-SHA-pinned import inventory, independent Phase 1 review and human phase gate for that enforcement. The proposal is **not** an approval.
+**D4 — Acceptance approach:** Do two substitutable test port implementations, failure-validation negatives, fake behavior/privacy checks, the bounded testing-import guard and existing architecture tests suffice for **conventions-only** FIX-PLAT-008 without selecting a real vendor? Proposed yes. Exact implementation tests and CI still required later.
 
-**D6 (source verification):** Human reviewers must inspect the actual pinned files cited in section 1 before relying on their content; plan provenance alone does not prove source claims or import coverage.
+**D5 — Separate future architecture:** PR #62 `Proposed` governs only SDK placement/`./server` and `pg` exception ideas, not D0. Decide its acceptance and future full import inventory separately; never treat it as implicitly accepted by PR #61.
 
-No approval is implied by a draft PR, a green document check, a `ready_for_human_review` recommendation, or the presence of this decision list. If a contract or ownership question is unresolved, revise the plan before authorizing its affected implementation.
+**D6 — Source proof:** Verify pinned TypeScript config files and other source claims using trusted SHA, not just provenance JSON. Material changes to these requirements cause an additional review.
+
+None of these decisions is made by this plan; **Phase 2 remains unauthorized**.
 
 ## 13. Phase 1 exit checklist
 
-- [x] Requirement and declared FIX-REPO-003 dependency recorded against the pinned baseline.
-- [x] Old rollback state distinguished from current main; PR #62 remains a separate Proposed ADR.
-- [x] Narrow Phase 2 scope excludes the unapproved SDK scanner and provider server-entry policy.
-- [x] Test-only factory and finite script lifecycle specified; privacy, callback, concurrency, exhaustion and reset behavior defined.
-- [x] Validator API, strict runtime shape, sanitized fixed-message failures and negative tests specified.
-- [x] Source-content browsing demoted to unverified contextual notes, not evidence from `phase1-evidence.json`.
-- [x] Review run #41171141691's four findings mapped to explicit plan revisions.
-- [ ] A fresh independent OpenAI Phase 1 review verifies **this new exact SHA** with Git provenance evidence.
-- [ ] Human reviews current source content, the revised bounded contracts and D1–D4.
-- [ ] Human explicitly approves or rejects a *bounded* Phase 2; no worker activation implied.
-- [ ] Separate SDK architecture-enforcement ADR, inventory and follow-up independently decided (not a prerequisite for the narrow port-only slice, but mandatory before any SDK scanner implementation).
+- [x] FIX-PLAT-008 requirement and FIX-REPO-003 dependency preserved against pinned main.
+- [x] Original rollback respected; PR #62 not treated as accepted.
+- [x] Shared runtime taxonomy materiality explicitly escalated as **D0**, with either a separate accepted ADR or recorded no-ADR rationale required.
+- [x] Fake script array and result trees copied, private frozen, returned results fresh and reset replay deep-equal; reentrancy and assertion failures specified.
+- [x] `./testing` recognized as an entrypoint, not access control; bounded AST/compiled-root import tests described, separated from full provider SDK policy.
+- [x] Actual `es2024`/`types: []` library preset verified; structural cancellation chosen instead of direct DOM `AbortSignal` dependency.
+- [x] Prior Revision 3 [review #41171833374](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/41171833374)'s three major and one minor findings addressed as plan revisions, **not** claimed implementation.
+- [ ] Fresh independent review of **this exact Revision 4 commit** with pinned Git evidence.
+- [ ] Human architecture-authority D0 determined, and an accepted runtime-contract ADR merged if required.
+- [ ] Human D1–D4 decision recorded for exact reviewed SHA and bounded scope.
+- [ ] Human expressly authorizes Phase 2 and worker activation separately.
+- [ ] Full SDK inventory / PR #62 enforcement decisions resolved as a separate future workstream (not a prerequisite to drafting the narrowed plan).
 
-**No runtime implementation, approval, worker activation or production change has occurred.**
+**No code changes, tests, ADR approval or Phase 2 authorization are claimed.**
 
