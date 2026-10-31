@@ -54,6 +54,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Full history and every branch: the progress-metrics evidence tests read origin/main and
+          # commit ancestry (Operating Manual section 24), which a shallow checkout does not have.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
