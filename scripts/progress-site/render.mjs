@@ -12,6 +12,15 @@
 import { LIVE_ID, renderLiveSlot } from './live-slot.mjs';
 import { escapeHtml, renderInline, renderToken } from './markdown.mjs';
 import { ALLOWED_LINK_TAGS } from './output-guard.mjs';
+import {
+  STATUS_CLASSES,
+  externalLink,
+  linkCommitSpans,
+  linkPullRequests,
+  renderDeliveryTimeline,
+  renderSequenceBoard,
+} from './render-visuals.mjs';
+import { commitUrl } from './repository.mjs';
 import { REPORT_PATH, plainText } from './report-model.mjs';
 
 export const SITE_TITLE = 'Fixora Development Progress';
@@ -20,13 +29,6 @@ export const GLANCE_ID = 'at-a-glance';
 export const CONTENT_SECURITY_POLICY =
   "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'";
 
-const STATUS_CLASSES = Object.freeze({
-  DONE: 'done',
-  'IN PROGRESS': 'in-progress',
-  'NOT STARTED': 'not-started',
-  BLOCKED: 'blocked',
-  OPEN: 'open',
-});
 const STATUS_PATTERN = /^(DONE|IN PROGRESS|NOT STARTED|BLOCKED|OPEN)(?![A-Za-z])([\s\S]*)$/;
 const PROGRESS_PATTERN = /^(\d+)\s*\/\s*(\d+)(?![\d/])([\s\S]*)$/;
 
@@ -35,7 +37,10 @@ function meter(value, max, extraClass = '') {
   return `<progress class="${classes}" value="${value}" max="${max}" aria-label="${value} of ${max}"></progress>`;
 }
 
-/** Table-cell hook: badges in status columns, bars in progress columns, otherwise unchanged. */
+/**
+ * Table-cell hook: badges in status columns, bars in progress columns, pull-request links in
+ * evidence and change-log entry columns, otherwise unchanged.
+ */
 export function decorateCell({ text, html, header, line }) {
   const column = plainText(header).toLowerCase();
   const value = text.trim();
@@ -57,6 +62,7 @@ export function decorateCell({ text, html, header, line }) {
       }
     }
   }
+  if (/\bevidence\b|\bentry\b/.test(column)) return linkPullRequests(html);
   return html;
 }
 
@@ -77,7 +83,8 @@ function tile({ label, value, hint, bar = '', extra = '', hero = false }) {
     .join('\n');
 }
 
-function renderGlance(claims) {
+function renderGlance(model) {
+  const { claims, visuals } = model;
   const wave0Total = claims.waveTotals[0];
   const implementing = [...claims.inProgress, ...claims.awaitingMerge];
   const tiles = [
@@ -133,24 +140,36 @@ function renderGlance(claims) {
     }),
     tile({
       label: 'Evidence commit',
-      value: `<code>${escapeHtml(claims.mainSha.slice(0, 7))}</code>`,
+      value: externalLink(
+        commitUrl(claims.mainSha),
+        `<code>${escapeHtml(claims.mainSha.slice(0, 7))}</code>`,
+      ),
       hint: 'The main commit whose evidence this report describes',
     }),
   ];
+  const figures = [
+    visuals?.board ? renderSequenceBoard(visuals.board, claims) : '',
+    visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : '',
+  ].filter(Boolean);
   return [
     `<section class="glance" id="${GLANCE_ID}" aria-labelledby="${GLANCE_ID}-heading">`,
     `<h2 id="${GLANCE_ID}-heading">At a glance</h2>`,
-    '<p class="glance-note">Figures are read from the report’s machine-readable evidence block. Progress is merged requirements over total requirements; nothing here is estimated.</p>',
+    '<p class="glance-note">Figures are read from the report’s machine-readable evidence block and its own tables. Progress is merged requirements over total requirements; nothing here is estimated.</p>',
     '<div class="tiles">',
     ...tiles,
     '</div>',
+    ...figures,
     '</section>',
   ].join('\n');
 }
 
 function renderMasthead(model) {
   const identity = model.identity
-    .map((row) => `<div><dt>${escapeHtml(row.label)}</dt><dd>${row.html}</dd></div>`)
+    .map((row) => {
+      const value =
+        row.label.toLowerCase() === 'as of main commit' ? linkCommitSpans(row.html) : row.html;
+      return `<div><dt>${escapeHtml(row.label)}</dt><dd>${value}</dd></div>`;
+    })
     .join('\n');
   return [
     '<header class="masthead">',
@@ -205,7 +224,7 @@ function renderPreamble(model) {
 function renderSnapshot(table) {
   const cards = table.rows.map(
     (row) =>
-      `<div class="card"><dt>${renderInline(row.cells[0], row.line)}</dt><dd>${renderInline(row.cells[1], row.line)}</dd></div>`,
+      `<div class="card"><dt>${renderInline(row.cells[0], row.line)}</dt><dd>${linkPullRequests(renderInline(row.cells[1], row.line))}</dd></div>`,
   );
   return `<dl class="cards">\n${cards.join('\n')}\n</dl>`;
 }
@@ -274,7 +293,7 @@ export function renderSite(model) {
     renderNav(model),
     '<main id="main" class="content">',
     renderLiveSlot(model.claims.mainSha),
-    renderGlance(model.claims),
+    renderGlance(model),
     renderPreamble(model),
     ...model.sections.map((section) => renderSection(section)),
     '</main>',

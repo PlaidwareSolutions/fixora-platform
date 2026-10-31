@@ -833,3 +833,189 @@ td {
     border: 1px solid #000;
   }
 }
+
+/* Derived visuals: the sequence board and the delivery timeline (render-visuals.mjs) */
+.board-figure,
+.timeline-figure {
+  margin: 28px 0 0;
+}
+
+.board-figure h3,
+.timeline-figure h3 {
+  font-size: 1.0625rem;
+  margin: 0 0 10px;
+}
+
+.board-figure figcaption,
+.timeline-figure figcaption {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  margin-top: 10px;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.board-item {
+  --board-color: var(--status-neutral);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-left: 4px solid var(--board-color);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.board-done {
+  --board-color: var(--status-done);
+}
+
+.board-in-progress {
+  --board-color: var(--status-progress);
+}
+
+.board-not-started {
+  --board-color: var(--status-neutral);
+}
+
+.board-blocked {
+  --board-color: var(--status-blocked);
+}
+
+.board-next {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.board-id {
+  color: inherit;
+  text-decoration: none;
+}
+
+.board-id:hover,
+.board-id:focus-visible {
+  text-decoration: underline;
+}
+
+.board-seq {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-flag {
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.board-flag-next {
+  color: var(--accent-ink);
+}
+
+/* The timeline is one series, so it has no legend: the accent carries the line, text stays ink. */
+.timeline {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+.timeline-area {
+  fill: var(--accent);
+  fill-opacity: 0.1;
+  stroke: none;
+}
+
+.timeline-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.timeline-axis,
+.timeline-grid {
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+
+.timeline-label {
+  fill: var(--ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-label-final {
+  fill: var(--ink);
+  font-weight: 600;
+}
+
+.timeline-point {
+  fill: var(--accent);
+  stroke: var(--page);
+  stroke-width: 2;
+}
+
+.timeline-hit {
+  fill: transparent;
+}
+
+td a,
+.identity a,
+.cards a,
+.tile-value a {
+  color: var(--accent-ink);
+}
+
+@media print {
+  .board-item {
+    border-color: #999;
+    outline: none;
+    break-inside: avoid;
+  }
+
+  .timeline-line {
+    stroke: #000;
+  }
+
+  .timeline-point {
+    fill: #000;
+    stroke: #fff;
+  }
+
+  .timeline-area {
+    fill: none;
+  }
+
+  .timeline-axis,
+  .timeline-grid {
+    stroke: #999;
+  }
+
+  .timeline-label,
+  .timeline-label-final {
+    fill: #000;
+  }
+
+  td a[rel='noopener']::after {
+    content: ' (' attr(href) ')';
+    font-size: 0.8em;
+  }
+}

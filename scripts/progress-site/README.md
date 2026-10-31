@@ -81,6 +81,19 @@ founder decisions, risks and blockers, metrics, change log and appendices. A con
 links every section. Status cells (`DONE`, `IN PROGRESS`, `NOT STARTED`, `BLOCKED`, `OPEN`) become
 badges that keep their text; progress cells of the form `n / m` gain a bar.
 
+The "at a glance" strip ends with two figures derived from the report's own tables at build time.
+The **execution sequence board** lists every requirement of the current wave in order, from the
+`Seq | Requirement | Title | Status` table of the Current Wave Detail section (the wave number is
+read from that heading), with its status badge, a link to its requirement file and the claims
+block's `next` requirement flagged. The **delivery timeline** is an inline SVG step chart of
+cumulative merges: for every DONE row of the current wave in the Recent and Upcoming Requirements
+table, the date in `merged via pull request #N on YYYY-MM-DD` is the merge date; same-day merges
+form one step; the x-axis runs from the first merge to the "Last updated" date and the y-axis from
+0 to the wave total. Each step carries a hover title and a visually hidden list repeats every step
+in text. Every plotted value traces to a report row and is cross-checked against the claims block,
+and the build fails rather than approximates. Mentions of `pull request #N` in evidence,
+change-log and snapshot cells, and the evidence commit, link to the repository.
+
 Accessibility: semantic landmarks, a skip link, one heading hierarchy, keyboard-reachable
 navigation and table regions, captions and scoped column headers on every table, visible focus,
 system fonts, a dark palette through `prefers-color-scheme`, a print stylesheet, and no client-side
@@ -112,28 +125,43 @@ with a test for the new construct and for its failure mode.
 The build writes nothing unless every check passes. Findings print as
 `progress-site FAIL <CODE> [line N] message`; exit code 1 means findings, 2 means a usage error.
 
-| Code                          | Cause                                                                               | Fix                                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `SITE_REPORT_MISSING`         | the report is not at `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`              | restore the report or pass `--report`                                               |
-| `SITE_UNSUPPORTED_MARKDOWN`   | a construct outside the renderer grammar                                            | rewrite the line, or extend the renderer with tests                                 |
-| `SITE_TABLE_MALFORMED`        | a pipe table with inconsistent cells or a bad delimiter row                         | fix the table at the reported line                                                  |
-| `SITE_TITLE_MISSING`          | the report does not start with a `#` title                                          | keep the level-1 title first                                                        |
-| `SITE_STRUCTURE_INVALID`      | a second `#` title, a sub-heading before any section, a duplicated required section | keep one title and one instance of each section                                     |
-| `SITE_CLAIMS_BLOCK_MISSING`   | no `<!-- progress-metrics -->` block                                                | keep the claims block (Operating Manual section 24)                                 |
-| `SITE_CLAIMS_KEY_MISSING`     | a required claims key is absent                                                     | restore the key                                                                     |
-| `SITE_CLAIMS_VALUE_INVALID`   | a claims value is malformed or internally inconsistent                              | reconcile the report with `node scripts/progress-metrics.mjs`                       |
-| `SITE_SECTION_MISSING`        | a level-2 section the site relies on was renamed or removed                         | restore the heading, or update `REPORT_SECTIONS` in `report-model.mjs` deliberately |
-| `SITE_IDENTITY_TABLE_MISSING` | the "Report identity" table is missing or not two columns                           | restore the table                                                                   |
-| `SITE_IDENTITY_ROW_MISSING`   | a required identity row is missing                                                  | restore the row                                                                     |
-| `SITE_SNAPSHOT_TABLE_MISSING` | the snapshot section has no two-column table                                        | restore the `Item / Value` table                                                    |
-| `SITE_SOURCE_UNSAFE`          | the report contains an email address or a credential-like string                    | remove it from the report; the site never publishes it                              |
-| `SITE_OUTPUT_UNSAFE`          | generated output would load or run something, or lost a header                      | fix the renderer, stylesheet or `static/` file                                      |
-| `SITE_STATIC_FILE_MISSING`    | `site.css`, `static/404.html` or `static/_headers` is missing                       | restore the file                                                                    |
-| `SITE_OUTPUT_DIR_UNSAFE`      | the output directory holds files this build does not own                            | use an empty directory or the default `dist/`                                       |
+| Code                          | Cause                                                                                                            | Fix                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `SITE_REPORT_MISSING`         | the report is not at `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`                                           | restore the report or pass `--report`                                               |
+| `SITE_UNSUPPORTED_MARKDOWN`   | a construct outside the renderer grammar                                                                         | rewrite the line, or extend the renderer with tests                                 |
+| `SITE_TABLE_MALFORMED`        | a pipe table with inconsistent cells or a bad delimiter row                                                      | fix the table at the reported line                                                  |
+| `SITE_TITLE_MISSING`          | the report does not start with a `#` title                                                                       | keep the level-1 title first                                                        |
+| `SITE_STRUCTURE_INVALID`      | a second `#` title, a sub-heading before any section, a duplicated required section                              | keep one title and one instance of each section                                     |
+| `SITE_CLAIMS_BLOCK_MISSING`   | no `<!-- progress-metrics -->` block                                                                             | keep the claims block (Operating Manual section 24)                                 |
+| `SITE_CLAIMS_KEY_MISSING`     | a required claims key is absent                                                                                  | restore the key                                                                     |
+| `SITE_CLAIMS_VALUE_INVALID`   | a claims value is malformed or internally inconsistent                                                           | reconcile the report with `node scripts/progress-metrics.mjs`                       |
+| `SITE_SECTION_MISSING`        | a level-2 section the site relies on was renamed or removed                                                      | restore the heading, or update `REPORT_SECTIONS` in `report-model.mjs` deliberately |
+| `SITE_IDENTITY_TABLE_MISSING` | the "Report identity" table is missing or not two columns                                                        | restore the table                                                                   |
+| `SITE_IDENTITY_ROW_MISSING`   | a required identity row is missing                                                                               | restore the row                                                                     |
+| `SITE_SNAPSHOT_TABLE_MISSING` | the snapshot section has no two-column table                                                                     | restore the `Item / Value` table                                                    |
+| `SITE_BOARD_TABLE_MISSING`    | the Current Wave Detail heading names no wave, or the section has no Seq/Requirement/Status table                | restore the heading and the sequence table                                          |
+| `SITE_BOARD_ROW_INVALID`      | a sequence row lacks a numeric Seq, a requirement ID or one of the four statuses                                 | fix the row at the reported line                                                    |
+| `SITE_BOARD_SEQUENCE_INVALID` | sequence numbers are not 1..N in order, or a requirement ID repeats                                              | renumber or deduplicate the rows                                                    |
+| `SITE_BOARD_CLAIMS_MISMATCH`  | the sequence table disagrees with the claims block (count, DONE, IN PROGRESS, BLOCKED)                           | reconcile the table and the claims block with `node scripts/progress-metrics.mjs`   |
+| `SITE_TIMELINE_TABLE_MISSING` | the Recent and Upcoming Requirements section has no Requirement/Wave/Status/Evidence table                       | restore the table                                                                   |
+| `SITE_EVIDENCE_DATE_MISSING`  | a DONE row of the current wave has no `merged via pull request #N on YYYY-MM-DD`                                 | add the merge date to the Evidence cell                                             |
+| `SITE_EVIDENCE_DATE_INVALID`  | a merge date is not a calendar date or is after "Last updated", a row names two, or "Last updated" is not a date | fix the date at the reported line                                                   |
+| `SITE_TIMELINE_INCOMPLETE`    | the DONE rows of the recent table do not match the sequence table and the claims block                           | list every DONE requirement of the wave exactly once                                |
+| `SITE_SOURCE_UNSAFE`          | the report contains an email address or a credential-like string                                                 | remove it from the report; the site never publishes it                              |
+| `SITE_OUTPUT_UNSAFE`          | generated output would load or run something, or lost a header                                                   | fix the renderer, stylesheet or `static/` file                                      |
+| `SITE_STATIC_FILE_MISSING`    | `site.css`, `static/404.html` or `static/_headers` is missing                                                    | restore the file                                                                    |
+| `SITE_OUTPUT_DIR_UNSAFE`      | the output directory holds files this build does not own                                                         | use an empty directory or the default `dist/`                                       |
 
 The build deliberately does **not** run `progress-metrics --check`: that check compares the report
 with the current tip of `main` and is expected to fail between a merge and the next reconciliation
 (report Appendix C), which must not stop the site from publishing the report as it stands.
+
+The derived visuals add two structural requirements on top of the sections above, recorded in
+Operating Manual section 24: the Recent and Upcoming Requirements section must list every DONE
+requirement of the current wave with a `merged via pull request #N on YYYY-MM-DD` evidence entry
+dated on or before "Last updated", and the Current Wave Detail section must keep the complete
+`Seq | Requirement | Title | Status` table for the wave named in its heading, in order, with the
+four statuses only.
 
 ### Runtime codes (shown inside the "Live activity" section)
 
@@ -227,11 +255,23 @@ and assets binding under Node's test runner.
 **Worker secret.** The live section needs one secret on the Worker, `GITHUB_TOKEN`: a GitHub
 fine-grained personal access token whose resource owner is `PlaidwareSolutions`, whose repository
 access is `fixora-platform` only, and whose repository permissions are read-only **Actions**,
-**Contents**, **Metadata** and **Pull requests**, nothing else. The owner creates it and adds it in
-the Cloudflare dashboard (Workers & Pages, `fixora-progress-site`, Settings, Variables and Secrets,
-type Secret). Secrets persist across `wrangler deploy`; no `vars` exist. Until the secret is set
-the section reads `LIVE_TOKEN_MISSING` and the rest of the page is unaffected. Note the token's
-expiry date: an expired token shows as `LIVE_GITHUB_HTTP_401`.
+**Contents**, **Metadata** and **Pull requests**, nothing else. The owner creates it and sets it
+with the pinned Wrangler from the repository root, after a one-time `pnpm exec wrangler login`:
+
+```text
+pnpm exec wrangler secret put GITHUB_TOKEN --config scripts/progress-site/wrangler.jsonc
+```
+
+Wrangler prompts for the value, stores it as a write-only runtime secret and rolls out a new
+deployment; the value never appears on screen or in the repository. The dashboard route (Workers &
+Pages, `fixora-progress-site`, Settings, **Runtime** variables and secrets, type Secret) is
+equivalent when it is offered; it may wrongly report "a Worker that only has static assets" while
+its metadata lags behind the first deployment that carried `worker.mjs`. The **Builds** section
+has its own "Variables and secrets" box: that is the build environment, not the Worker, and the
+token must never go there (it would be stored and shown in plain text). Secrets persist across
+`wrangler deploy`; no `vars` exist. Until the secret is set the section reads
+`LIVE_TOKEN_MISSING` and the rest of the page is unaffected. Note the token's expiry date: an
+expired token shows as `LIVE_GITHUB_HTTP_401`.
 
 Workers Builds installs dependencies with pnpm from the lockfile; the `packageManager` field and
 `.npmrc` make pnpm switch itself to the pinned version. After the first successful deploy, attach
@@ -290,20 +330,22 @@ place.
 
 ## Files
 
-| File                  | Role                                                                           |
-| --------------------- | ------------------------------------------------------------------------------ |
-| `build.mjs`           | command-line entry: read, validate, render, guard, write                       |
-| `report-model.mjs`    | structural model of the report and its stable failure codes                    |
-| `markdown.mjs`        | the report Markdown renderer                                                   |
-| `render.mjs`          | page assembly: masthead, at-a-glance strip, navigation, sections, badges, bars |
-| `output-guard.mjs`    | fail-closed input and output guard, shared with the Worker at request time     |
-| `repository.mjs`      | the repository URL constant and the validated link builders                    |
-| `live-slot.mjs`       | the live-activity placeholder the build writes and the Worker replaces         |
-| `worker.mjs`          | the Worker entry: composes `/`, serves the untouched page on any failure       |
-| `live-github.mjs`     | GitHub REST client and snapshot fetcher (Worker only)                          |
-| `live-model.mjs`      | snapshot to view model: text cleaning, CI and review mapping, the feed         |
-| `live-render.mjs`     | view model to the injected HTML fragment (Worker only)                         |
-| `live-memo.mjs`       | one-minute memo with in-flight sharing and negative caching                    |
-| `site.css`, `static/` | the stylesheet, the not-found page and the response headers file               |
-| `wrangler.jsonc`      | Worker and static assets configuration                                         |
-| `*.test.mjs`          | tests (`pnpm progress-site:test`); fixtures in `scripts/test-support/`         |
+| File                  | Role                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `build.mjs`           | command-line entry: read, validate, render, guard, write                                                |
+| `report-model.mjs`    | structural model of the report and its stable failure codes                                             |
+| `markdown.mjs`        | the report Markdown renderer                                                                            |
+| `render.mjs`          | page assembly: masthead, at-a-glance strip, navigation, sections, badges, bars, links                   |
+| `derive.mjs`          | the sequence board and the delivery timeline derived from the report's tables, with their failure codes |
+| `render-visuals.mjs`  | board and timeline markup (inline SVG) and the repository link helpers                                  |
+| `output-guard.mjs`    | fail-closed input and output guard, shared with the Worker at request time                              |
+| `repository.mjs`      | the repository URL constant and the validated link builders                                             |
+| `live-slot.mjs`       | the live-activity placeholder the build writes and the Worker replaces                                  |
+| `worker.mjs`          | the Worker entry: composes `/`, serves the untouched page on any failure                                |
+| `live-github.mjs`     | GitHub REST client and snapshot fetcher (Worker only)                                                   |
+| `live-model.mjs`      | snapshot to view model: text cleaning, CI and review mapping, the feed                                  |
+| `live-render.mjs`     | view model to the injected HTML fragment (Worker only)                                                  |
+| `live-memo.mjs`       | one-minute memo with in-flight sharing and negative caching                                             |
+| `site.css`, `static/` | the stylesheet, the not-found page and the response headers file                                        |
+| `wrangler.jsonc`      | Worker and static assets configuration                                                                  |
+| `*.test.mjs`          | tests (`pnpm progress-site:test`); fixtures in `scripts/test-support/`                                  |

@@ -60,6 +60,31 @@ describe('the authoritative report satisfies the model', () => {
     const lastUpdated = result.model.identity.find((row) => row.label === 'Last updated');
     assert.match(lastUpdated.text, /^\d{4}-\d{2}-\d{2}$/);
   });
+
+  test('the derived visuals trace to the report tables and the claims block', () => {
+    const { board, timeline } = result.model.visuals;
+    const { claims } = result.model;
+    assert.equal(board.wave, 0);
+    assert.equal(board.items.length, claims.waveTotals[0]);
+    assert.equal(board.total, claims.waveTotals[0]);
+    assert.equal(board.counts.DONE, claims.wave0Done);
+    assert.ok(board.items.every((item, index) => item.order === index + 1));
+    assert.ok(board.items.every((item) => item.title.length > 0));
+    assert.equal(timeline.wave, 0);
+    assert.equal(timeline.total, claims.waveTotals[0]);
+    assert.equal(timeline.final, claims.wave0Done);
+    assert.equal(timeline.merges.length, claims.wave0Done);
+    assert.equal(
+      timeline.end,
+      result.model.identity.find((row) => row.label === 'Last updated').text,
+    );
+    assert.ok(timeline.steps.length >= 1);
+    assert.ok(
+      timeline.merges.every((merge) => merge.date >= timeline.start && merge.date <= timeline.end),
+    );
+    assert.equal(timeline.steps.at(-1).cumulative, timeline.final);
+    assert.ok(timeline.spanDays >= 0);
+  });
 });
 
 describe('the fixture mirrors the real structure', () => {
@@ -87,6 +112,44 @@ describe('the fixture mirrors the real structure', () => {
       ],
     );
     assert.deepEqual(result.model.sections.at(-1).id, 'appendix-a-glossary-and-vocabulary-map');
+  });
+
+  test('derives the board and the timeline from the fixture tables', () => {
+    const { visuals } = parseReport(makeReport()).model;
+    assert.deepEqual(
+      visuals.board.items.map((item) => [item.seq, item.id, item.status]),
+      [
+        ['01', 'FIX-REPO-001', 'DONE'],
+        ['02', 'FIX-REPO-003', 'DONE'],
+        ['03', 'FIX-REPO-002', 'NOT STARTED'],
+        ['04', 'FIX-REPO-004', 'NOT STARTED'],
+      ],
+    );
+    assert.deepEqual(visuals.board.counts, {
+      DONE: 2,
+      'IN PROGRESS': 0,
+      'NOT STARTED': 2,
+      BLOCKED: 0,
+    });
+    assert.equal(visuals.board.total, 4);
+    assert.equal(visuals.board.items[0].title, 'Initialize the monorepo');
+    assert.deepEqual(visuals.timeline.steps, [
+      { date: '2026-09-27', merged: 1, cumulative: 1, ids: ['FIX-REPO-001'] },
+      { date: '2026-09-28', merged: 1, cumulative: 2, ids: ['FIX-REPO-003'] },
+    ]);
+    assert.deepEqual(
+      visuals.timeline.merges.map((merge) => [merge.id, merge.pullRequest, merge.date]),
+      [
+        ['FIX-REPO-001', 1, '2026-09-27'],
+        ['FIX-REPO-003', 2, '2026-09-28'],
+      ],
+    );
+    assert.ok(visuals.timeline.merges.every((merge) => typeof merge.line === 'number'));
+    assert.equal(visuals.timeline.start, '2026-09-27');
+    assert.equal(visuals.timeline.end, '2026-09-28');
+    assert.equal(visuals.timeline.final, 2);
+    assert.equal(visuals.timeline.total, 4);
+    assert.equal(visuals.timeline.spanDays, 1);
   });
 
   test('helpers strip inline markers and slugify deterministically', () => {
@@ -178,5 +241,169 @@ describe('structural rules fail closed with stable codes', () => {
     expectCodes(text, ['SITE_TABLE_MALFORMED'], (result) => {
       assert.equal(result.findings[0].line, text.split('\n').length - 1);
     });
+  });
+});
+
+describe('derived visuals fail closed with stable codes', () => {
+  const recent = (...rows) =>
+    [
+      '## 3. Recent and Upcoming Requirements',
+      '',
+      '| Requirement | What it delivers | Wave | Status | Evidence |',
+      '|---|---|---|---|---|',
+      ...rows,
+    ].join('\n');
+  const ROW_001 =
+    '| FIX-REPO-001 | The single code repository | 0 | DONE | merged via pull request #1 on 2026-09-27; implementation record on `main` |';
+  const ROW_003 =
+    '| FIX-REPO-003 | Shared packages | 0 | DONE | merged via pull request #2 on 2026-09-28; implementation record on `main` |';
+  const ROW_002 =
+    '| FIX-REPO-002 | The eight deployable applications | 0 | NOT STARTED | sequence position 03 |';
+  const waveDetail = (rows, heading = '## 10. Current Wave Detail: Wave 0, Platform Foundation') =>
+    [heading, '', '| Seq | Requirement | Title | Status |', '|---:|---|---|---|', ...rows].join(
+      '\n',
+    );
+  const SEQUENCE = [
+    '| 01 | FIX-REPO-001 | Initialize the monorepo | DONE |',
+    '| 02 | FIX-REPO-003 | Create shared packages | DONE |',
+    '| 03 | FIX-REPO-002 | Create eight deployable app workspaces | NOT STARTED |',
+    '| 04 | FIX-REPO-004 | Domain package skeletons | NOT STARTED |',
+  ];
+  const expectCodes = (options, expected, extra) => {
+    const result = parseReport(makeReport(options));
+    assert.equal(result.model, null, 'model must be null whenever there are findings');
+    for (const code of expected)
+      assert.ok(codes(result).includes(code), `${code} in ${codes(result)}`);
+    extra?.(result);
+  };
+  const lineOf = (options, needle) =>
+    makeReport(options)
+      .split('\n')
+      .findIndex((line) => line.includes(needle)) + 1;
+
+  test('a DONE row without a dated merge', () => {
+    const options = {
+      sections: {
+        recent: recent(
+          '| FIX-REPO-001 | The single code repository | 0 | DONE | implementation record on `main` |',
+          ROW_003,
+          ROW_002,
+        ),
+      },
+    };
+    expectCodes(options, ['SITE_EVIDENCE_DATE_MISSING'], (result) => {
+      const finding = result.findings.find((entry) => entry.code === 'SITE_EVIDENCE_DATE_MISSING');
+      assert.ok(finding.message.includes('FIX-REPO-001'));
+      assert.equal(finding.line, lineOf(options, 'implementation record on `main` |'));
+    });
+  });
+
+  test('an impossible, future or ambiguous merge date', () => {
+    const invalid = ROW_001.replace('2026-09-27', '2026-02-30');
+    expectCodes({ sections: { recent: recent(invalid, ROW_003, ROW_002) } }, [
+      'SITE_EVIDENCE_DATE_INVALID',
+    ]);
+    const future = ROW_001.replace('2026-09-27', '2026-09-29');
+    expectCodes({ sections: { recent: recent(future, ROW_003, ROW_002) } }, [
+      'SITE_EVIDENCE_DATE_INVALID',
+    ]);
+    const twice = ROW_001.replace(
+      'implementation record',
+      'merged via pull request #9 on 2026-09-28; implementation record',
+    );
+    expectCodes({ sections: { recent: recent(twice, ROW_003, ROW_002) } }, [
+      'SITE_EVIDENCE_DATE_INVALID',
+    ]);
+    expectCodes(
+      {
+        identity:
+          '| Report identity | |\n|---|---|\n| Last updated | October 2026 |\n| Authoritative view | x |\n| As of `main` commit | `' +
+          FIXTURE_SHA +
+          '` |\n| Evidence | x |',
+      },
+      ['SITE_EVIDENCE_DATE_INVALID'],
+    );
+  });
+
+  test('a DONE requirement missing from, or unexpected in, the recent table', () => {
+    expectCodes(
+      { sections: { recent: recent(ROW_001, ROW_002) } },
+      ['SITE_TIMELINE_INCOMPLETE'],
+      (result) => {
+        const finding = result.findings.find((entry) => entry.code === 'SITE_TIMELINE_INCOMPLETE');
+        assert.ok(finding.message.includes('missing [FIX-REPO-003]'));
+      },
+    );
+    const stranger = ROW_003.replace(/FIX-REPO-003/g, 'FIX-REPO-009');
+    expectCodes({ sections: { recent: recent(ROW_001, ROW_003, stranger, ROW_002) } }, [
+      'SITE_TIMELINE_INCOMPLETE',
+    ]);
+    expectCodes({ sections: { recent: recent(ROW_001, ROW_003, ROW_003, ROW_002) } }, [
+      'SITE_TIMELINE_INCOMPLETE',
+    ]);
+  });
+
+  test('a non-DONE row with a dated pull request is ignored, same-day merges share a step', () => {
+    const dated002 = ROW_002.replace(
+      'sequence position 03',
+      'merged via pull request #9 on 2026-09-28 with status IN_PROGRESS on `main`',
+    );
+    const result = parseReport(
+      makeReport({ sections: { recent: recent(ROW_001, ROW_003, dated002) } }),
+    );
+    assert.deepEqual(result.findings, []);
+    assert.equal(result.model.visuals.timeline.final, 2);
+    const sameDay = ROW_001.replace('2026-09-27', '2026-09-28');
+    const merged = parseReport(
+      makeReport({ sections: { recent: recent(sameDay, ROW_003, ROW_002) } }),
+    );
+    assert.deepEqual(merged.findings, []);
+    assert.deepEqual(merged.model.visuals.timeline.steps, [
+      { date: '2026-09-28', merged: 2, cumulative: 2, ids: ['FIX-REPO-001', 'FIX-REPO-003'] },
+    ]);
+    assert.equal(merged.model.visuals.timeline.spanDays, 0);
+  });
+
+  test('a sequence table that disagrees with the claims block or itself', () => {
+    expectCodes({ sections: { waveDetail: waveDetail(SEQUENCE.slice(0, 3)) } }, [
+      'SITE_BOARD_CLAIMS_MISMATCH',
+    ]);
+    const demoted = [...SEQUENCE];
+    demoted[1] = demoted[1].replace('| DONE |', '| NOT STARTED |');
+    expectCodes({ sections: { waveDetail: waveDetail(demoted) } }, ['SITE_BOARD_CLAIMS_MISMATCH']);
+    const promoted = [...SEQUENCE];
+    promoted[2] = promoted[2].replace('| NOT STARTED |', '| IN PROGRESS |');
+    expectCodes({ sections: { waveDetail: waveDetail(promoted) } }, ['SITE_BOARD_CLAIMS_MISMATCH']);
+    const gap = [...SEQUENCE];
+    gap[3] = gap[3].replace('| 04 |', '| 05 |');
+    expectCodes({ sections: { waveDetail: waveDetail(gap) } }, ['SITE_BOARD_SEQUENCE_INVALID']);
+    const duplicate = [...SEQUENCE];
+    duplicate[3] = duplicate[3].replace('FIX-REPO-004', 'FIX-REPO-002');
+    expectCodes({ sections: { waveDetail: waveDetail(duplicate) } }, [
+      'SITE_BOARD_SEQUENCE_INVALID',
+    ]);
+    const qualified = [...SEQUENCE];
+    qualified[0] = qualified[0].replace('| DONE |', '| DONE, baseline |');
+    expectCodes({ sections: { waveDetail: waveDetail(qualified) } }, ['SITE_BOARD_ROW_INVALID']);
+    expectCodes(
+      {
+        sections: {
+          waveDetail: waveDetail(SEQUENCE, '## 10. Current Wave Detail: Platform Foundation'),
+        },
+      },
+      ['SITE_BOARD_TABLE_MISSING'],
+    );
+    expectCodes(
+      {
+        sections: {
+          waveDetail: '## 10. Current Wave Detail: Wave 0, Platform Foundation\n\nNo table.',
+        },
+      },
+      ['SITE_BOARD_TABLE_MISSING'],
+    );
+    expectCodes({ sections: { recent: '## 3. Recent and Upcoming Requirements\n\nNo table.' } }, [
+      'SITE_TIMELINE_TABLE_MISSING',
+    ]);
+    expectCodes({ sections: { recent: null } }, ['SITE_SECTION_MISSING']);
   });
 });
