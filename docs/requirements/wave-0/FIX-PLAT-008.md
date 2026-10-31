@@ -1,7 +1,6 @@
 # FIX-PLAT-008 - Provider adapter conventions
 
-**Status:** DONE
-
+**Status:** READY  
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 18 of 41  
 **Priority:** P0  
@@ -123,30 +122,12 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [x] AC-01: A provider can be substituted without domain/controller SDK coupling.
-- [x] AC-02: Architecture Constitution remains satisfied.
-- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [x] AC-04: Applicable root CI/build checks are green.
-- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
-
-### Phase 2 acceptance evidence
-
-See the implementation/verification report in `docs/implementation/FIX-PLAT-008-plan.md` §12 and
-PR #50, merged as `4d83bd1abe5e9e619a5add6728f8b8892472cec4` on 2026-10-19 UTC
-(2026-10-18 America/Chicago). Final-head run
-[39200091660](https://github.com/PlaidwareSolutions/fixora-platform/actions/runs/39200091660)
-at `4ecb0e8bf054c0065dfc020274315c77717361ed` passed all
-applicable root checks on pinned Node/pnpm: 147 adapter tests, 270 scanner tests, 18 architecture
-assertions, existing workspace suites, 48 real PostgreSQL integration tests, builds and browser
-bundle checks. Engineering-control run 39200091633 also passed at that same final head.
-The merged main tree equals the tested final-head tree. Contract validation scripts absent
-from this repository are disclosed, not treated as passing coverage. The existing database and
-Claude worker remain unchanged; no vendor, deployment, new business port, schema or retry policy
-is selected. This formal completion record is prepared from updated main after the actual
-implementation merge, under the human's separate completion/progress authorization. The original
-implementation branch did not claim merged completion. The progress report is reconciled from
-main after this DONE record merges; no next requirement or Claude worker is authorized to start.
+- [ ] AC-01: A provider can be substituted without domain/controller SDK coupling.
+- [ ] AC-02: Architecture Constitution remains satisfied.
+- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [ ] AC-04: Applicable root CI/build checks are green.
+- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements
 
@@ -170,8 +151,8 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 
 ## Definition of Done
 
-- [x] Acceptance criteria pass.
-- [x] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
-- [x] Contracts/manifests/environment examples are current.
-- [x] Security, observability and failure behavior are explicit.
-- [x] No hidden architecture/commercial decision was introduced.
+- [ ] Acceptance criteria pass.
+- [ ] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
+- [ ] Contracts/manifests/environment examples are current.
+- [ ] Security, observability and failure behavior are explicit.
+- [ ] No hidden architecture/commercial decision was introduced.

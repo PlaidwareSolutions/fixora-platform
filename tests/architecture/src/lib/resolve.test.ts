@@ -1,12 +1,11 @@
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 import { packageNameOf, resolveSpecifier } from './resolve.js';
 import type { SourceFile } from './source-files.js';
 import type { WorkspacePackage } from './workspace.js';
 
-// resolve, like resolveSpecifier, so the fixture root carries the drive letter on Windows.
-const root = resolve('/', 'repo');
+const root = join('/', 'repo');
 
 function pkg(
   dir: string,

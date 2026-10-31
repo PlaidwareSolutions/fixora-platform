@@ -363,18 +363,6 @@ commit for that requirement (its subject begins with the requirement ID, section
 from `main`. Merge-commit messages are not evidence. No subjective percentages; progress is merged
 requirements over total requirements.
 
-The prefix is necessary, not sufficient: the commit must be non-merge, non-empty and change at
-least one non-documentation path. Documentation under `docs/`, Markdown/reStructuredText files,
-and standard README/CHANGELOG/CLAUDE/AGENTS/CONTRIBUTING/LICENSE documents are not implementation
-evidence by themselves. An approved Phase 1 plan must never count as completed implementation.
-The progress script reads committed paths and ancestry, not the feature branch's unmerged files
-or optimistic commit wording. A documentation-only requirement needs a separately reviewed evidence
-rule; do not invent a source change or DONE status to inflate the count.
-
-An implementation commit may also be partial: its presence never forces a requirement to DONE.
-An explicitly `IN_PROGRESS` or `BLOCKED` requirement may contain merged implementation while
-remaining incomplete. Both DONE gates above still apply before it enters the completed count.
-
 ## Branch rule
 
 The copy on `main` is the authoritative founder view of merged progress. A requirement branch may
@@ -408,20 +396,7 @@ begins**, on a branch created from the updated `main`:
 6. record the authoritative `main` commit SHA and the date in the report header;
 7. confirm with `node scripts/progress-metrics.mjs --check`.
 
-This is an explicit governance step, not automation; no CI or bot performs it. Under the founder
-decision `docs/00-governance/automation-risk-policy.md`, the `fixora-automation` controller may
-perform it, following these same steps and the same freshness rule, checked mechanically against
-repository evidence and reviewed independently before it merges. No CI job performs it.
-
-The header and claims block pin the full 40-character main snapshot used for reconciliation,
-not the future report merge's own SHA. The checker accepts that snapshot at current main or as
-an ancestor only when every intervening commit changes exclusively
-`docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` (empty commits are harmless). Any other changed
-path, including a change later reverted, requires a fresh reconciliation. Unknown or non-ancestor
-SHAs fail closed. Counts, lifecycle and reachable implementation evidence are still checked
-against current main, and the visible header must cite the snapshot. This narrow report-only
-exception avoids an endless self-merge freshness loop; it grants no implementation or worker
-authority and does not treat arbitrary documentation changes as harmless.
+This is an explicit governance step, not automation; no CI or bot performs it.
 
 ## Change log discipline
 

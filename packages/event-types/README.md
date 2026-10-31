@@ -4,23 +4,14 @@ TypeScript types for canonical event envelopes and registered events.
 
 ## Status
 
-Created by FIX-REPO-003; the public API is defined by FIX-EVT-001 (canonical event registry and
-schema validation):
-
-| Export          | Meaning                                                                                       |
-| --------------- | --------------------------------------------------------------------------------------------- |
-| `EventEnvelope` | Envelope v1: fourteen always-present keys, flat `actor_type` / `actor_id`, generic `payload`  |
-| `EventMetadata` | The closed `metadata` object: `producer` (owning domain directory) and `schema` (`<type>.vN`) |
-
-The normative contract is `contracts/events/envelope.v1.schema.json`; these types mirror it, and a
-test in `@fixora/platform-events` keeps their keys equal to the schema's. Types do not validate:
-producers validate events with `@fixora/platform-events` (server-only). No per-event payload types
-are generated here.
+Skeleton created by FIX-REPO-003. This package proves structure and build mechanics only: it
+compiles, typechecks and lints, and its public entry point is intentionally empty. Its
+substantive API is owned by FIX-EVT-001 (canonical event registry and schema validation). Do not add contracts here ahead of that requirement.
 
 ## Boundaries
 
-- Browser-safe and type-only: compiled with `@fixora/tsconfig/library.json`, which excludes Node.js
-  globals.
+- Browser-safe by default: compiled with `@fixora/tsconfig/library.json`, which excludes Node.js
+  globals. Switch to `node.json` only if the owning requirement makes this a server-only package.
 - Consumed only through its public entry point (`@fixora/event-types`); deep imports into `src/` or
   `dist/` are rejected by `@fixora/eslint-config`.
 - No vendor SDK imports. Provider integrations live behind adapters under `platform/`
