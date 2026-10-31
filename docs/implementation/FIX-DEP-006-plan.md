@@ -82,6 +82,7 @@ Untouched: every package, every root command, `turbo.json`, `pnpm-workspace.yaml
 | GitHub Actions run 41179041687 on `fcec59e` | `pnpm lint`, `format:check`, `typecheck` and `test:architecture` passed; `pnpm test` failed because the first fixture test of `@fixora/eslint-config` took 6.7 seconds on the shared runner under Turborepo's parallel tasks and exceeded Vitest's five-second default (1.1 seconds locally). Minimum supporting fix: `packages/eslint-config/vitest.config.js` sets a 60-second test and hook timeout for that package, whose tests run the real ESLint engine with type-checked rules. No test logic changed |
 | GitHub Actions run 41179423762 on `cbb92b4` | the same stages passed; `pnpm test` failed because the Next.js preset test of `@fixora/tsconfig`, which compiles a fixture with the real TypeScript compiler and DOM libraries, took 5.5 seconds on the runner and exceeded the five-second default. Same minimum fix: `packages/tsconfig/vitest.config.js` with a 60-second timeout. These two packages are the only ones whose tests run a compiler or lint engine on fixtures; every other suite is in-process unit tests |
 | GitHub Actions run 41179787723 on `e1811f9` | every stage through `pnpm db:validate` passed, the first time the gate reached the integration step; `pnpm test:integration` failed in the audit suite with "A database statement failed": Turborepo ran the database and audit integration suites in parallel against the one shared test database, whose schemas each suite drops and recreates, the hazard FIX-SEC-003 recorded as finding S-11 and answered with decision D-11 (run the audit suite separately). Fix: the step runs `pnpm test:integration --concurrency=1`; the checker's required command list and the README say so |
+| GitHub Actions run 41180225291 on `496a67e` | **all stages passed**: frozen install, `lint`, `format:check`, `typecheck`, `test:architecture`, `test`, `build`, `bundles:check`, `db:validate`, and `test:integration --concurrency=1` with 41 database and 7 audit integration tests against the PostgreSQL 16 service. The gate is green end to end on a pull request for the first time |
 
 ### 2.3 Acceptance criteria
 
@@ -89,8 +90,8 @@ Untouched: every package, every root command, `turbo.json`, `pnpm-workspace.yaml
 | --- | --- | --- |
 | AC-01 a failed required gate blocks merge | **not yet met** | needs branch protection (owner's GitHub plan upgrade, decision 6); the workflow fails correctly today, but nothing makes the status required |
 | AC-02 Constitution | met | no entity, vendor, secret or decision introduced; read-only token |
-| AC-03 deliberate failure caught | met | 11 weakened workflow variants fail the shape check; the first real run caught a credential-shaped fixture |
-| AC-04 root checks green | partially | the new scripts and checks are green; three root checks are red on this base for the inherited PR #60 reasons, proven green with PR #64 merged (FIX-PLAT-008 record, section 2.6) |
+| AC-03 deliberate failure caught | met | 11 weakened workflow variants fail the shape check; the gate's own runs caught a credential-shaped fixture, a shallow checkout, two timeouts and the shared-database concurrency hazard before any of them could reach `main` |
+| AC-04 root checks green | met | run 41180225291 on `496a67e`: every root check green on the pull request, including the integration suites against a real PostgreSQL |
 | AC-05 config, docs, no secret | met | README section, this record, `pnpm secrets:scan` OK, no secret read by the workflow |
 | AC-06 completion report | met | this section |
 
