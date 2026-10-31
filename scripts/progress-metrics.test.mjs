@@ -18,6 +18,7 @@ import {
   compute,
   dashboardStatus,
   implementationCommits,
+  mergedWithoutClosure,
   parseCatalog,
   parseReportClaims,
   parseRequirementStatus,
@@ -133,6 +134,18 @@ describe('lifecycle classification', () => {
     assert.equal(dashboardStatus(LIFECYCLE.IN_PROGRESS), 'IN PROGRESS');
     assert.equal(dashboardStatus(LIFECYCLE.NOT_STARTED), 'NOT STARTED');
     assert.equal(dashboardStatus(LIFECYCLE.DONE), 'DONE');
+  });
+});
+
+describe('a merged commit without closure', () => {
+  test('is a discrepancy for READY, never for DONE, IN_PROGRESS or BLOCKED, and never without a commit', () => {
+    assert.equal(mergedWithoutClosure('READY', 1), true);
+    assert.equal(mergedWithoutClosure('PLANNED', 2), true);
+    assert.equal(mergedWithoutClosure('DONE', 1), false);
+    assert.equal(mergedWithoutClosure('IN_PROGRESS', 1), false);
+    assert.equal(mergedWithoutClosure('BLOCKED', 1), false);
+    assert.equal(mergedWithoutClosure('READY', 0), false);
+    assert.equal(mergedWithoutClosure(null, 1), false);
   });
 });
 
