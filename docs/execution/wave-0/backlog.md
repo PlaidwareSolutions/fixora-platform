@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `8e3e70913a7ac4e949f436dc3f535f4364d48f22`, 2026-10-31. Progress: 23 / 41 DONE, 1 IN PROGRESS.
+**As of `main`:** `d05bdd827f8fe7ea94ea9c49c6cab434c6f3c5ed`, 2026-10-31. Progress: 24 / 41 DONE, 1 IN PROGRESS.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -22,7 +22,14 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | eligible since FIX-PLAT-008 merged; per sequence | PR #62 disposition becomes relevant here |
-| 24 | FIX-API-001 | API server and /api/v1 routing foundation | next (sequence); its four dependencies are DONE | none |
+| 25 | FIX-API-002 | OpenAPI contract pipeline | next (sequence); FIX-API-001 is DONE | none |
+| 26 | FIX-API-003 | Idempotency middleware/store | per sequence | none |
+| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | per sequence | none |
+| 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | per sequence | PR #62 disposition becomes relevant (first webhook controller) |
+| 29 | FIX-API-006 | SSE foundation for selected status streams | per sequence | none |
+| 31 | FIX-OBS-001 | Health/live/readiness endpoints | per sequence | none |
+| 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | per sequence | none |
+| 36 | FIX-DEP-001 | Create Railway Development project and ten resources | per sequence | external spend (Railway) needs owner approval |
 | 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | per sequence | none |
 
 Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claude-code-handover-assessment.md`.
@@ -54,19 +61,19 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 21 | FIX-EVT-004 | Consumer idempotency/dedupe foundation | events | DONE | FIX-DATA-003, FIX-EVT-001 | done | plan and completion record on `main` | merged | PR #75, 2026-10-31 (implementation commit `c4d09a1`); 13 package tests, 8 integration tests, independent review recorded; CI gate green | none | none |
 | 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | redis | DONE | FIX-PLAT-001 | done | plan and completion record on `main` | merged | PR #77, 2026-10-31 (implementation commit `f8baeab`); 17 package tests, 5 integration tests against Redis, independent review recorded; CI gate green | none | none |
 | 23 | FIX-EVT-003 | Outbox dispatcher and retry visibility | events | DONE | FIX-EVT-002, FIX-EVT-004, FIX-DATA-005 | done | plan and completion record on `main` | merged | PR #79, 2026-10-31 (implementation commit `7ce1e2c`); 22 new package tests, 6 integration tests, independent review recorded; CI gate green | none | none |
-| 24 | FIX-API-001 | API server and /api/v1 routing foundation | api | READY | FIX-PLAT-001, FIX-PLAT-002, FIX-PLAT-003, FIX-PLAT-004 | ELIGIBLE | none | not started | none | none | plan next (first execution cycle after this reconciliation); also owns the controller-to-SDK architecture rule and must mint a uuid correlation for a non-uuid inbound one |
-| 25 | FIX-API-002 | OpenAPI contract pipeline | api | READY | FIX-API-001 | blocked by FIX-API-001 | none | not started | none | none | wait |
-| 26 | FIX-API-003 | Idempotency middleware/store | api | READY | FIX-API-001, FIX-DATA-003 | blocked by FIX-API-001 | none | not started | none | none | wait |
-| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | api | READY | FIX-API-001, FIX-DATA-003 | blocked by FIX-API-001 | none | not started | none | none | wait |
-| 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | api | READY | FIX-API-001, FIX-PLAT-008, FIX-DATA-003 | blocked by FIX-API-001 | none | not started | none | none | wait |
-| 29 | FIX-API-006 | SSE foundation for selected status streams | api/realtime | READY | FIX-API-001, FIX-PLAT-005 | blocked by FIX-API-001 | none | not started | none | none | wait |
+| 24 | FIX-API-001 | API server and /api/v1 routing foundation | api | DONE | FIX-PLAT-001, FIX-PLAT-002, FIX-PLAT-003, FIX-PLAT-004 | done | plan and completion record on `main` | merged | PR #83, 2026-10-31 (implementation commits `f144983`, `7042568`); 52 package tests, 11 rule fixture tests, 1 smoke test against the database, three reviews recorded; CI gate green | D2, the API framework, recorded open for the owner (recommendation: none; node:http foundation) | none |
+| 25 | FIX-API-002 | OpenAPI contract pipeline | api | READY | FIX-API-001 | ELIGIBLE | none | not started | none | none | plan next (first execution cycle after this reconciliation); names the `operationId`s FIX-API-001 declared |
+| 26 | FIX-API-003 | Idempotency middleware/store | api | READY | FIX-API-001, FIX-DATA-003 | ELIGIBLE | none | not started | none | none | plan when reached in sequence |
+| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | api | READY | FIX-API-001, FIX-DATA-003 | ELIGIBLE | none | not started | none | none | plan when reached in sequence |
+| 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | api | READY | FIX-API-001, FIX-PLAT-008, FIX-DATA-003 | ELIGIBLE | none | not started | none | PR #62 disposition becomes relevant (first webhook controller) | plan when reached in sequence; mounts under `/webhooks`, which the router reserves |
+| 29 | FIX-API-006 | SSE foundation for selected status streams | api/realtime | READY | FIX-API-001, FIX-PLAT-005 | ELIGIBLE | none | not started | none | none | plan when reached in sequence; the request deadline of FIX-API-001 needs a streaming exception |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | storage | READY | FIX-PLAT-001, FIX-PLAT-008 | ELIGIBLE | none | not started | none | PR #62 disposition becomes relevant here (first concrete adapter) | plan when reached in sequence |
-| 31 | FIX-OBS-001 | Health/live/readiness endpoints | observability | READY | FIX-API-001, FIX-DATA-001, FIX-DATA-005 | blocked by FIX-API-001, FIX-DATA-005 | none | not started | none | none | wait |
+| 31 | FIX-OBS-001 | Health/live/readiness endpoints | observability | READY | FIX-API-001, FIX-DATA-001, FIX-DATA-005 | ELIGIBLE | none | not started | none | none | plan when reached in sequence; mounts under `/health`, which the router reserves |
 | 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | observability | READY | FIX-PLAT-002 | ELIGIBLE | none | not started | none | none | plan when reached in sequence |
 | 33 | FIX-OBS-003 | Business workflow health metrics foundation | observability | READY | FIX-OBS-002, FIX-EVT-003 | blocked by FIX-OBS-002 | none | not started | none | none | wait |
-| 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | security/edge | READY | FIX-API-001 | blocked by FIX-API-001 | none | not started | none | none | wait |
+| 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | security/edge | READY | FIX-API-001 | ELIGIBLE | none | not started | none | none | plan when reached in sequence |
 | 35 | FIX-DEP-006 | CI pipeline and protected main branch | ci | IN_PROGRESS | FIX-REPO-001, FIX-REPO-005 | in progress (pulled forward) | on `main` | merged (PR #65, 2026-10-31); CI runs on every pull request | run 41180225291 green end to end, including 48 integration tests | branch protection needs the GitHub plan upgrade (owner) | configure protection, require `checks`, prove with a failing PR, close to DONE |
-| 36 | FIX-DEP-001 | Create Railway Development project and ten resources | deployment | READY | FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001, FIX-DATA-005 | blocked by FIX-DATA-005 | none | not started | none | external spend (Railway) needs owner approval | wait |
+| 36 | FIX-DEP-001 | Create Railway Development project and ten resources | deployment | READY | FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001, FIX-DATA-005 | ELIGIBLE | none | not started | none | external spend (Railway) needs owner approval | plan when reached in sequence; needs the Railway account and the owner's spend approval |
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | deployment/edge | READY | FIX-DEP-001, FIX-SEC-002 | blocked by FIX-DEP-001, FIX-SEC-002 | none | not started | none | none | wait |
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | deployment/storage | READY | FIX-DEP-001, FIX-DATA-004 | blocked by FIX-DEP-001, FIX-DATA-004 | none | not started | none | none | wait |
 | 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | deployment | READY | FIX-DEP-001, FIX-DEP-005 | blocked by FIX-DEP-001, FIX-DEP-005 | none | not started | none | external spend | wait |
