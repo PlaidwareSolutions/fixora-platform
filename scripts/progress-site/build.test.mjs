@@ -13,7 +13,11 @@ import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
-import { makeReport, writeReportFixture } from '../test-support/progress-report-fixture.mjs';
+import {
+  FIXTURE_SHA,
+  makeReport,
+  writeReportFixture,
+} from '../test-support/progress-report-fixture.mjs';
 import { APPROVED_DEPLOYABLES, validateWorkspace } from '../validate-workspace.mjs';
 import { STATIC_FILES, generate, writeOutput } from './build.mjs';
 import { LIVE_ID, LIVE_PLACEHOLDER_NOTE, locateLiveSlot } from './live-slot.mjs';
@@ -177,6 +181,44 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.slice(slot.start, slot.end).endsWith('</section>'));
     assert.ok(!html.slice(slot.start, slot.end).includes('<section class="glance"'));
   });
+
+  test('the sequence board, the delivery timeline and repository links render from the report', () => {
+    const { board, timeline } = model.visuals;
+    const glance = html.slice(
+      html.indexOf(`id="${GLANCE_ID}"`),
+      html.indexOf('<div class="preamble">'),
+    );
+    assert.ok(glance.includes(`<figure class="board-figure" id="wave-${board.wave}-board"`));
+    assert.ok(glance.includes('<figure class="timeline-figure" id="delivery-timeline"'));
+    assert.equal(html.match(/<li class="board-item/g).length, board.items.length);
+    assert.ok(html.includes('<svg class="timeline" viewBox="0 0 480 240" role="img"'));
+    assert.ok(html.includes(`>${timeline.final} of ${timeline.total}</text>`));
+    assert.ok(
+      html.includes(
+        `<figcaption>${timeline.final} of ${timeline.total} merged by ${timeline.end},`,
+      ),
+    );
+    assert.equal(html.match(/<rect class="timeline-hit"/g).length, timeline.steps.length);
+    if (model.claims.next && board.items.some((item) => item.id === model.claims.next)) {
+      assert.equal(html.match(/aria-current="step"/g).length, 1);
+    }
+    const commit = `<a href="${REPOSITORY_URL}/commit/${model.claims.mainSha}" rel="noopener">`;
+    assert.ok(html.includes(`${commit}<code>${model.claims.mainSha}</code></a>`));
+    assert.ok(html.includes(`${commit}<code>${model.claims.mainSha.slice(0, 7)}</code></a>`));
+    for (const merge of timeline.merges) {
+      assert.ok(
+        html.includes(
+          `<a href="${REPOSITORY_URL}/pull/${merge.pullRequest}" rel="noopener">pull request #${merge.pullRequest}</a>`,
+        ),
+        merge.id,
+      );
+    }
+    assert.ok(
+      html.includes(
+        `${REPOSITORY_URL}/blob/main/docs/requirements/wave-${board.wave}/${board.items[0].id}.md`,
+      ),
+    );
+  });
 });
 
 describe('presentation rules, proven on a fixture', () => {
@@ -222,6 +264,22 @@ describe('presentation rules, proven on a fixture', () => {
     assert.ok(!snapshot.includes('<table>'));
     assert.ok(html.includes('<dl class="identity">'));
     assert.ok(html.includes('<dt>As of main commit</dt>'));
+    assert.ok(
+      html.includes(
+        `<dd><a href="${REPOSITORY_URL}/commit/${FIXTURE_SHA}" rel="noopener"><code>${FIXTURE_SHA}</code></a></dd>`,
+      ),
+    );
+    assert.ok(
+      snapshot.includes(`<a href="${REPOSITORY_URL}/pull/2" rel="noopener">pull request #2</a>`),
+    );
+    assert.ok(
+      html.includes(
+        `<td>merged via <a href="${REPOSITORY_URL}/pull/1" rel="noopener">pull request #1</a> on 2026-09-27; implementation record on <code>main</code></td>`,
+      ),
+    );
+    assert.ok(
+      html.includes('<li class="board-item board-not-started board-next" aria-current="step"'),
+    );
   });
 
   test('report text is HTML-escaped and inline formatting is preserved', () => {
@@ -328,10 +386,12 @@ describe('determinism and purity', () => {
   test('build sources never consult the clock, randomness, git, the network or the environment', () => {
     const sources = [
       'build.mjs',
+      'derive.mjs',
       'live-slot.mjs',
       'markdown.mjs',
       'output-guard.mjs',
       'render.mjs',
+      'render-visuals.mjs',
       'report-model.mjs',
       'repository.mjs',
     ];
@@ -363,10 +423,12 @@ describe('determinism and purity', () => {
   test('build sources never import the Worker or its live-activity modules', () => {
     const buildSources = [
       'build.mjs',
+      'derive.mjs',
       'live-slot.mjs',
       'markdown.mjs',
       'output-guard.mjs',
       'render.mjs',
+      'render-visuals.mjs',
       'report-model.mjs',
       'repository.mjs',
     ];

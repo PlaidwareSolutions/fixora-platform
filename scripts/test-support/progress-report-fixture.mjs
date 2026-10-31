@@ -71,7 +71,8 @@ export const FIXTURE_SECTIONS = Object.freeze({
     '',
     '| Requirement | What it delivers | Wave | Status | Evidence |',
     '|---|---|---|---|---|',
-    '| FIX-REPO-001 | The single code repository | 0 | DONE | merged via pull request #1 |',
+    '| FIX-REPO-001 | The single code repository | 0 | DONE | merged via pull request #1 on 2026-09-27; implementation record on `main` |',
+    '| FIX-REPO-003 | Shared packages | 0 | DONE | merged via pull request #2 on 2026-09-28; implementation record on `main` |',
     '| FIX-REPO-002 | The eight deployable applications | 0 | NOT STARTED | sequence position 03 |',
   ].join('\n'),
   roadmap: [
@@ -90,6 +91,7 @@ export const FIXTURE_SECTIONS = Object.freeze({
     '| 01 | FIX-REPO-001 | Initialize the monorepo | DONE |',
     '| 02 | FIX-REPO-003 | Create shared packages | DONE |',
     '| 03 | FIX-REPO-002 | Create eight deployable app workspaces | NOT STARTED |',
+    '| 04 | FIX-REPO-004 | Domain package skeletons | NOT STARTED |',
   ].join('\n'),
   completed: [
     '## 11. Completed Work',

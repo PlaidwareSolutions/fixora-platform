@@ -3,11 +3,13 @@
  *
  * Reads docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md into the shape the site needs: the
  * title, the "Report identity" table, the machine-readable claims block (parsed by the same
- * function progress-metrics.mjs uses, so there is one claims format), and the level-2 sections
- * in document order. It validates only what the site relies on and fails closed with stable
- * SITE_* codes; nothing here reads git, the environment or the network.
+ * function progress-metrics.mjs uses, so there is one claims format), the level-2 sections in
+ * document order, and the derived visuals (derive.mjs) read from the report's own tables. It
+ * validates only what the site relies on and fails closed with stable SITE_* codes; nothing
+ * here reads git, the environment or the network.
  */
 import { parseReportClaims } from '../progress-metrics.mjs';
+import { deriveVisuals } from './derive.mjs';
 import { MarkdownError, renderInline, tokenize } from './markdown.mjs';
 
 export const REPORT_PATH = 'docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md';
@@ -44,6 +46,7 @@ export const REPORT_SECTIONS = Object.freeze(
   [
     { key: 'dashboard', title: 'Executive Development Dashboard' },
     { key: 'snapshot', title: 'Current Development Snapshot' },
+    { key: 'recent', title: 'Recent and Upcoming Requirements' },
     { key: 'roadmap', title: 'Full Development Roadmap', prefix: true },
     { key: 'waveDetail', title: 'Current Wave Detail', prefix: true },
     { key: 'completed', title: 'Completed Work' },
@@ -319,9 +322,12 @@ export function parseReport(text) {
     }
   }
 
+  const visuals =
+    claims && identity.length > 0 ? deriveVisuals({ claims, identity, sections }, fail) : null;
+
   if (findings.length > 0) return { model: null, findings };
   return {
-    model: { title, identity, identityToken, claims, preamble, sections },
+    model: { title, identity, identityToken, claims, preamble, sections, visuals },
     findings,
   };
 }
