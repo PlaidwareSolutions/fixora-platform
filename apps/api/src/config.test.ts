@@ -17,35 +17,52 @@ const complete = {
 };
 
 describe('the api configuration section', () => {
-  test('declares exactly three required integer settings owned by FIX-API-001, none defaulted, none secret', () => {
+  test('declares three required integer settings and one defaulted log level, all owned by FIX-API-001, none secret', () => {
     expect(apiSection.name).toBe('api');
     expect(Object.keys(apiSection.fields)).toEqual([
       'PORT',
       'API_BODY_LIMIT_BYTES',
       'API_REQUEST_TIMEOUT_MS',
+      'API_LOG_LEVEL',
     ]);
+    for (const key of ['PORT', 'API_BODY_LIMIT_BYTES', 'API_REQUEST_TIMEOUT_MS'] as const) {
+      const spec = apiSection.fields[key].spec;
+      expect(spec.kind).toBe('integer');
+      expect(spec.presence).toBe('required');
+      expect(spec.defaultValue).toBeUndefined();
+    }
+    const level = apiSection.fields.API_LOG_LEVEL.spec;
+    expect([level.kind, level.presence, level.defaultValue]).toEqual(['enum', 'default', 'info']);
     for (const field of Object.values(apiSection.fields)) {
-      expect(field.spec.kind).toBe('integer');
-      expect(field.spec.presence).toBe('required');
       expect(field.spec.secret).toBe(false);
-      expect(field.spec.defaultValue).toBeUndefined();
       expect(field.spec.owner).toBe('FIX-API-001');
     }
   });
 
-  test('loads beside the runtime section and maps to the frozen server settings', () => {
+  test('loads beside the runtime section and maps to the frozen server settings, the log level defaulting to info', () => {
     const { config } = loadServerConfig({ source: complete, sections: [apiSection] });
     const settings = apiSettingsFrom(config.api);
-    expect(settings).toEqual({ port: 0, bodyLimitBytes: 1024, requestTimeoutMs: 100 });
+    expect(settings).toEqual({
+      port: 0,
+      bodyLimitBytes: 1024,
+      requestTimeoutMs: 100,
+      logLevel: 'info',
+    });
     expect(Object.isFrozen(settings)).toBe(true);
-    const bounds = loadServerConfig({
-      source: { ...complete, PORT: '65535', API_BODY_LIMIT_BYTES: '1048576' },
+    const explicit = loadServerConfig({
+      source: {
+        ...complete,
+        PORT: '65535',
+        API_BODY_LIMIT_BYTES: '1048576',
+        API_LOG_LEVEL: 'debug',
+      },
       sections: [apiSection],
     });
-    expect(bounds.config.api.PORT).toBe(65535);
+    expect(explicit.config.api.PORT).toBe(65535);
+    expect(apiSettingsFrom(explicit.config.api).logLevel).toBe('debug');
   });
 
-  test('refuses a missing, non-integer or out-of-range setting at start-up, naming the key', () => {
+  test('refuses a missing, non-integer, out-of-range or unknown-level setting at start-up, naming the key', () => {
     const withoutPort = Object.fromEntries(
       Object.entries(complete).filter(([key]) => key !== 'PORT'),
     );
@@ -56,6 +73,7 @@ describe('the api configuration section', () => {
       'PORT fraction': { ...complete, PORT: '80.5' },
       API_BODY_LIMIT_BYTES: { ...complete, API_BODY_LIMIT_BYTES: '1023' },
       API_REQUEST_TIMEOUT_MS: { ...complete, API_REQUEST_TIMEOUT_MS: '99' },
+      API_LOG_LEVEL: { ...complete, API_LOG_LEVEL: 'verbose' },
     };
     for (const [label, source] of Object.entries(bad)) {
       const key = label.split(' ')[0] ?? label;

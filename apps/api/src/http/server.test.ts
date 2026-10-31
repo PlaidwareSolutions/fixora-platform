@@ -1,5 +1,4 @@
-import { request as httpRequest } from 'node:http';
-import { createConnection } from 'node:net';
+import { type Socket, createConnection } from 'node:net';
 
 import { type AuthenticationProvider, DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import {
@@ -23,7 +22,8 @@ import { type ApiServer, createApiServer } from './server.js';
 
 /**
  * The pipeline end to end over `node:http` (FIX-API-001, decision D9): an in-process server on an
- * ephemeral port, real requests, the FIX-PLAT-004 test provider, a memory sink for the log line.
+ * ephemeral port, real requests through `fetch` and raw sockets, the FIX-PLAT-004 test provider, a
+ * memory sink for the log line.
  */
 const TEST_CONFLICT = defineError({
   code: 'TEST_THING_CONFLICT',
@@ -52,6 +52,17 @@ const sequence = (): (() => string) => {
   };
 };
 const json = (response: Response): Promise<unknown> => response.json();
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** The slow route tells a test when its handler has started, so a test never relies on a fixed delay. */
+let slowStarted: (() => void) | undefined;
+const whenSlowStarts = (): Promise<void> =>
+  new Promise((resolve) => {
+    slowStarted = resolve;
+  });
 
 const routes: RouteDefinition[] = [
   defineRoute({
@@ -101,6 +112,14 @@ const routes: RouteDefinition[] = [
       Promise.resolve({ data: { body: request.body === undefined ? 'ignored' : 'read' } }),
   }),
   defineRoute({
+    method: 'POST',
+    path: '/api/v1/echo',
+    operationId: 'echo',
+    auth: 'anonymous',
+    body: 'json',
+    handle: (request) => Promise.resolve({ data: { received: request.body as JsonValue } }),
+  }),
+  defineRoute({
     method: 'GET',
     path: '/api/v1/conflict',
     operationId: 'conflict',
@@ -124,15 +143,25 @@ const routes: RouteDefinition[] = [
   }),
   defineRoute({
     method: 'GET',
+    path: '/api/v1/hostile',
+    operationId: 'hostile',
+    auth: 'anonymous',
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a value String() cannot convert is the case under test
+    handle: () => Promise.reject(Object.create(null) as never),
+  }),
+  defineRoute({
+    method: 'GET',
     path: '/api/v1/slow',
     operationId: 'slow',
     auth: 'anonymous',
-    handle: () =>
-      new Promise((resolve) => {
+    handle: () => {
+      slowStarted?.();
+      return new Promise((resolve) => {
         setTimeout(() => {
           resolve({ data: 'late' });
         }, 300);
-      }),
+      });
+    },
   }),
   defineRoute({
     method: 'GET',
@@ -187,46 +216,43 @@ async function start(
   };
 }
 
-function chunkedPost(
-  port: number,
-  path: string,
-  chunks: readonly string[],
-  headers: Record<string, string>,
-): Promise<{ status: number; body: string }> {
+/** A raw client socket, so a test controls framing, pipelining and disconnects byte by byte. */
+function connect(port: number): Promise<Socket> {
   return new Promise((resolve, reject) => {
-    const request = httpRequest(
-      {
-        host: '127.0.0.1',
-        port,
-        path,
-        method: 'POST',
-        headers: { ...headers, 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
-      },
-      (response) => {
-        let body = '';
-        response.setEncoding('utf8');
-        response.on('data', (chunk: string) => {
-          body += chunk;
-        });
-        response.on('end', () => {
-          resolve({ status: response.statusCode ?? 0, body });
-        });
-      },
-    );
-    request.on('error', reject);
-    let index = 0;
-    const writeNext = (): void => {
-      const chunk = chunks[index];
-      index += 1;
-      if (chunk === undefined) {
-        request.end();
-        return;
-      }
-      request.write(chunk, writeNext);
-    };
-    writeNext();
+    const socket = createConnection({ host: '127.0.0.1', port }, () => {
+      socket.on('error', () => undefined); // a reset after we are done is not a test failure
+      resolve(socket);
+    });
+    socket.once('error', reject);
   });
 }
+/** Everything the server sends within `ms`. */
+function collectFor(socket: Socket, ms: number): Promise<string> {
+  return new Promise((resolve) => {
+    let data = '';
+    const onData = (piece: Buffer | string): void => {
+      data += String(piece);
+    };
+    socket.on('data', onData);
+    setTimeout(() => {
+      socket.off('data', onData);
+      resolve(data);
+    }, ms);
+  });
+}
+const statuses = (answer: string): string[] =>
+  [...answer.matchAll(/HTTP\/1\.1 (\d{3})/g)].map((m) => m[1] ?? '');
+const chunk = (text: string): string => `${text.length.toString(16)}\r\n${text}\r\n`;
+const head = (lines: readonly string[]): string => `${lines.join('\r\n')}\r\n\r\n`;
+const authJsonPost = (extra: readonly string[]): string =>
+  head([
+    'POST /api/v1/things HTTP/1.1',
+    'Host: localhost',
+    'Authorization: Bearer valid-token',
+    'Content-Type: application/json',
+    ...extra,
+  ]);
+const GET_THING = head(['GET /api/v1/things/1 HTTP/1.1', 'Host: localhost']);
 
 describe('the API server end to end', () => {
   test('answers a matched route with the envelope, generated identifiers echoed, the ambient context, JSON and no-store; logs one line with the route pattern and the well-formed client fields', async () => {
@@ -270,7 +296,7 @@ describe('the API server end to end', () => {
     expect(JSON.stringify(h.sink.records)).not.toContain('a%20b');
   });
 
-  test('accepts uuid identifiers lower-cased, replaces a non-uuid one and logs the replacement by name only', async () => {
+  test('accepts uuid identifiers lower-cased, replaces a non-uuid one and logs the replacement by header name only', async () => {
     const h = await start({ level: 'debug' });
     const response = await fetch(`${h.base}/api/v1/things/1`, {
       headers: {
@@ -285,29 +311,34 @@ describe('the API server end to end', () => {
     );
     expect(replaced).toMatchObject({
       level: 'debug',
-      replaced: ['correlation_id'],
+      replaced: ['x-correlation-id'],
       request_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     });
     expect(JSON.stringify(h.sink.records)).not.toContain('trace-abc');
   });
 
-  test('answers an unknown path with API_ROUTE_NOT_FOUND and a wrong method with API_METHOD_NOT_ALLOWED, identifiers echoed, logging the bounded path only when nothing matched', async () => {
+  test('answers an unknown path with API_ROUTE_NOT_FOUND (identifiers echoed, path logged by shape only) and a wrong method, OPTIONS included, with API_METHOD_NOT_ALLOWED (route pattern logged)', async () => {
     const h = await start();
-    const missing = await fetch(`${h.base}/api/v1/nope/${'x'.repeat(200)}`);
+    const missing = await fetch(`${h.base}/api/v1/nope/${'x'.repeat(200)}`, {
+      headers: {
+        'x-request-id': 'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB',
+        'x-correlation-id': id(9),
+      },
+    });
     expect(missing.status).toBe(404);
-    expect(missing.headers.get('x-request-id')).toMatch(UUID);
+    expect(missing.headers.get('x-request-id')).toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    expect(missing.headers.get('x-correlation-id')).toBe(id(9));
     expect(await json(missing)).toEqual({
       error: {
         code: 'API_ROUTE_NOT_FOUND',
         message: 'No resource exists at this path.',
         retryable: false,
       },
-      meta: {
-        request_id: missing.headers.get('x-request-id'),
-        correlation_id: missing.headers.get('x-correlation-id'),
-      },
+      meta: { request_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', correlation_id: id(9) },
     });
-    const wrong = await fetch(`${h.base}/api/v1/things/1`, { method: 'PATCH' });
+    const wrong = await fetch(`${h.base}/api/v1/things/4b7c9f2e-1111-4111-8111-111111111111`, {
+      method: 'PATCH',
+    });
     expect(wrong.status).toBe(400);
     expect(await json(wrong)).toMatchObject({
       error: {
@@ -316,26 +347,31 @@ describe('the API server end to end', () => {
         details: { allowed: ['GET', 'DELETE'] },
       },
     });
-    const head = await fetch(`${h.base}/api/v1/things/1`, { method: 'HEAD' });
-    expect(head.status).toBe(400);
-    expect(head.headers.get('x-request-id')).toMatch(UUID);
+    const options = await fetch(`${h.base}/api/v1/things/1`, { method: 'OPTIONS' });
+    expect(options.status).toBe(400);
+    expect(options.headers.get('x-request-id')).toMatch(UUID);
+    expect(await json(options)).toMatchObject({ error: { code: 'API_METHOD_NOT_ALLOWED' } });
     const [notFound, notAllowed] = h.requestLines();
     expect(notFound).toMatchObject({
       level: 'info',
       status: 404,
       error_code: 'API_ROUTE_NOT_FOUND',
       method: 'GET',
+      path: '/api/v1/*/*',
     });
-    expect((notFound?.path as string).length).toBe(128);
     expect(notFound?.operation_id).toBeUndefined();
     expect(notAllowed).toMatchObject({
       level: 'info',
       status: 400,
       error_code: 'API_METHOD_NOT_ALLOWED',
       method: 'PATCH',
-      path: '/api/v1/things/1',
+      route: '/api/v1/things/:id',
     });
-    expect(notAllowed?.operation_id).toBeUndefined(); // no one route owns a path that several routes share
+    expect(notAllowed?.path).toBeUndefined();
+    expect(notAllowed?.operation_id).toBeUndefined();
+    const text = JSON.stringify(h.sink.records);
+    expect(text).not.toContain('xxxx');
+    expect(text).not.toContain('4b7c9f2e');
   });
 
   test('authenticates every request with the composed provider: anonymous allowed, missing credential refused on an authenticated route, presented material verified, expired, invalid or unavailable, never degraded', async () => {
@@ -417,7 +453,7 @@ describe('the API server end to end', () => {
     expect(h.requestLines().at(-1)?.auth).toBeUndefined();
   });
 
-  test('reads a JSON body under the limit and refuses the wrong media type, an empty, malformed or oversized body, declared or streamed; a route without a body ignores one', async () => {
+  test('reads a JSON body under the limit and refuses the wrong media type, an empty, malformed or declared-oversized body; a route without a body ignores one', async () => {
     const h = await start();
     const post = (
       headers: Record<string, string>,
@@ -466,19 +502,11 @@ describe('the API server end to end', () => {
       details: { limit_bytes: 1024 },
     });
 
-    const streamed = await chunkedPost(
-      h.port,
-      '/api/v1/things',
-      [`{"pad":"${'y'.repeat(600)}`, 'y'.repeat(600), '"}'],
-      { authorization: 'Bearer valid-token' },
-    );
-    expect(streamed.status).toBe(400);
-    expect(JSON.parse(streamed.body)).toMatchObject({
-      error: { code: 'API_BODY_TOO_LARGE', details: { limit_bytes: 1024 } },
-    });
-
     const ok = await post({ 'content-type': 'application/json; charset=UTF-8' }, '{"name":"ok"}');
     expect(ok.status).toBe(201);
+    expect(ok.headers.get('connection')).toBe('keep-alive');
+    const tolerated = await post({ 'content-type': 'application/json;' }, '{"name":"ok"}');
+    expect(tolerated.status).toBe(201);
     const ignored = await post(
       { 'content-type': 'application/json' },
       '{"ignored":true}',
@@ -486,10 +514,39 @@ describe('the API server end to end', () => {
     );
     expect(await json(ignored)).toMatchObject({ data: { body: 'ignored' } });
     expect(h.requestLines().every((line) => line.operation_id !== undefined)).toBe(true);
-    expect(JSON.stringify(h.sink.records)).not.toContain('yyyy');
+    expect(JSON.stringify(h.sink.records)).not.toContain('xxxx');
   });
 
-  test('translates any thrown value into the standard envelope: an AppError with its details, a TypeError, a string and an unserialisable result as INTERNAL_UNEXPECTED without their internals', async () => {
+  test('enforces the body limit while the body streams, drains the refused remainder and keeps the connection usable for the next request', async () => {
+    const h = await start();
+    const socket = await connect(h.port);
+    socket.write(
+      authJsonPost(['Transfer-Encoding: chunked']) +
+        chunk('z'.repeat(700)) +
+        chunk('z'.repeat(700)),
+    );
+    const early = await collectFor(socket, 600); // the body is still open: no terminating chunk was sent
+    expect(statuses(early)).toEqual(['400']);
+    expect(early).toContain('API_BODY_TOO_LARGE');
+    expect(early.toLowerCase()).toContain('connection: keep-alive');
+    socket.write(chunk('z'.repeat(10)) + '0\r\n\r\n' + GET_THING);
+    const later = await collectFor(socket, 600);
+    expect(statuses(later)).toEqual(['200']);
+    socket.destroy();
+    expect(h.requestLines().map((line) => line.status)).toEqual([400, 200]);
+  });
+
+  test('a declared oversize is refused before a byte is read and the connection stays framed for a pipelined request', async () => {
+    const h = await start();
+    const socket = await connect(h.port);
+    socket.write(authJsonPost(['Content-Length: 2000']) + 'y'.repeat(2000) + GET_THING);
+    const answer = await collectFor(socket, 800);
+    socket.destroy();
+    expect(statuses(answer)).toEqual(['400', '200']);
+    expect(answer).toContain('API_BODY_TOO_LARGE');
+  });
+
+  test('translates any thrown value into the standard envelope: an AppError with its details, a TypeError, a string, a value String() cannot convert and an unserialisable result as INTERNAL_UNEXPECTED without their internals', async () => {
     const h = await start();
     const conflict = await fetch(`${h.base}/api/v1/conflict`);
     expect(conflict.status).toBe(409);
@@ -505,7 +562,12 @@ describe('the API server end to end', () => {
         correlation_id: conflict.headers.get('x-correlation-id'),
       },
     });
-    for (const path of ['/api/v1/crash', '/api/v1/odd', '/api/v1/unserialisable']) {
+    for (const path of [
+      '/api/v1/crash',
+      '/api/v1/odd',
+      '/api/v1/hostile',
+      '/api/v1/unserialisable',
+    ]) {
       const response = await fetch(`${h.base}${path}`);
       expect(response.status, path).toBe(500);
       expect(await json(response)).toMatchObject({
@@ -540,7 +602,7 @@ describe('the API server end to end', () => {
     expect(await json(response)).toMatchObject({
       error: { code: 'API_REQUEST_TIMEOUT', retryable: true },
     });
-    await new Promise((resolve) => setTimeout(resolve, 350)); // the handler's late result settles here
+    await sleep(350); // the handler's late result settles here
     expect(h.requestLines()).toHaveLength(1);
     expect(h.requestLines()[0]).toMatchObject({
       level: 'warn',
@@ -548,6 +610,20 @@ describe('the API server end to end', () => {
       error_code: 'API_REQUEST_TIMEOUT',
       operation_id: 'slow',
     });
+  });
+
+  test('a body that stalls past the deadline is answered API_REQUEST_TIMEOUT and drained once it arrives, so the connection stays usable', async () => {
+    const h = await start({ settings: { requestTimeoutMs: 100 } });
+    const socket = await connect(h.port);
+    socket.write(authJsonPost(['Transfer-Encoding: chunked']) + chunk('{"a":'));
+    const early = await collectFor(socket, 500);
+    expect(statuses(early)).toEqual(['503']);
+    expect(early).toContain('API_REQUEST_TIMEOUT');
+    socket.write(chunk('1}') + '0\r\n\r\n' + GET_THING);
+    const later = await collectFor(socket, 500);
+    expect(statuses(later)).toEqual(['200']);
+    socket.destroy();
+    expect(h.requestLines().map((line) => line.status)).toEqual([503, 200]);
   });
 
   test('answers 204 with no body and the echoed headers', async () => {
@@ -568,39 +644,91 @@ describe('the API server end to end', () => {
     });
   });
 
-  test('refuses a request the parser cannot read with the protocol 400 and logs the parser code only', async () => {
+  test('HEAD is answered by the GET route without a body and logged as HEAD', async () => {
     const h = await start();
-    const answer = await new Promise<string>((resolve, reject) => {
-      let data = '';
-      const socket = createConnection({ host: '127.0.0.1', port: h.port }, () => {
-        socket.write('GARBAGE\r\n\r\n');
-      });
-      socket.setEncoding('utf8');
-      socket.on('data', (chunk: string) => {
-        data += chunk;
-      });
-      socket.on('close', () => {
-        resolve(data);
-      });
-      socket.on('error', reject);
+    const get = await fetch(`${h.base}/api/v1/things/1`);
+    const headResponse = await fetch(`${h.base}/api/v1/things/1`, { method: 'HEAD' });
+    expect(headResponse.status).toBe(200);
+    expect(headResponse.headers.get('content-length')).toBe(get.headers.get('content-length'));
+    expect(headResponse.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(await headResponse.text()).toBe('');
+    expect(h.requestLines().at(-1)).toMatchObject({
+      method: 'HEAD',
+      operation_id: 'getThing',
+      status: 200,
     });
-    expect(answer.startsWith('HTTP/1.1 400 Bad Request')).toBe(true);
-    const refused = h.sink.records.find(
+  });
+
+  test('a request-target that is not the origin form matches no route and is logged as unroutable, never rewritten', async () => {
+    const h = await start();
+    const socket = await connect(h.port);
+    socket.write(head(['GET //evil.example/api/v1/things/1 HTTP/1.1', 'Host: localhost']));
+    const answer = await collectFor(socket, 500);
+    socket.destroy();
+    expect(statuses(answer)).toEqual(['404']);
+    expect(h.requestLines()[0]).toMatchObject({ status: 404, path: '(unroutable)' });
+    expect(JSON.stringify(h.sink.records)).not.toContain('evil.example');
+  });
+
+  test('refuses a request the parser cannot read with the parser status (400 malformed, 431 header overflow) and logs the parser code only', async () => {
+    const h = await start();
+    const garbage = await connect(h.port);
+    garbage.write('GARBAGE\r\n\r\n');
+    const refused = await collectFor(garbage, 400);
+    garbage.destroy();
+    expect(refused.startsWith('HTTP/1.1 400 Bad Request')).toBe(true);
+    const overflow = await connect(h.port);
+    overflow.write(
+      `GET /api/v1 HTTP/1.1\r\nHost: localhost\r\nX-Big: ${'a'.repeat(20000)}\r\n\r\n`,
+    );
+    const tooLarge = await collectFor(overflow, 400);
+    overflow.destroy();
+    expect(tooLarge.startsWith('HTTP/1.1 431 ')).toBe(true);
+    const lines = h.sink.records.filter(
       (record) => record.message === 'malformed http request refused',
     );
-    expect(refused).toMatchObject({ level: 'warn' });
-    expect(refused?.reason).toMatch(/^HPE_/);
+    expect(lines.map((record) => record.reason)).toEqual([
+      'HPE_INVALID_METHOD',
+      'HPE_HEADER_OVERFLOW',
+    ]);
+    expect(lines.every((record) => record.level === 'warn')).toBe(true);
     expect(JSON.stringify(h.sink.records)).not.toContain('GARBAGE');
+    expect(JSON.stringify(h.sink.records)).not.toContain('aaaa');
     expect(h.requestLines()).toHaveLength(0);
   });
 
-  test('listens once, finishes an in-flight request on close, then refuses connections; a second close is a no-op', async () => {
+  test('a client that leaves mid-handler or mid-body is logged as disconnected at information level, never as a server failure', async () => {
+    const h = await start();
+    const started = whenSlowStarts();
+    const handlerSocket = await connect(h.port);
+    handlerSocket.write(head(['GET /api/v1/slow HTTP/1.1', 'Host: localhost']));
+    await started;
+    handlerSocket.destroy();
+    const bodySocket = await connect(h.port);
+    bodySocket.write(authJsonPost(['Content-Length: 100']) + '{"partial":');
+    await sleep(50);
+    bodySocket.destroy();
+    await sleep(450);
+    const lines = h.requestLines();
+    expect(lines).toHaveLength(2);
+    const midHandler = lines.find((line) => line.operation_id === 'slow');
+    const midBody = lines.find((line) => line.operation_id === 'createThing');
+    expect(midHandler).toMatchObject({ level: 'info', client_disconnected: true });
+    expect(midBody).toMatchObject({ level: 'info', status: 0, client_disconnected: true });
+    expect(midBody?.error_code).toBeUndefined();
+    expect(h.sink.records.some((record) => record.level === 'error')).toBe(false);
+  });
+
+  test('listens once; close converges as soon as the in-flight request finishes, well before the grace cutoff; a second close is a no-op; connections are then refused', async () => {
     const h = await start();
     await expect(h.server.listen(0)).rejects.toThrow(TypeError);
     expect(h.server.listening).toBe(true);
+    const started = whenSlowStarts();
     const inFlight = fetch(`${h.base}/api/v1/slow`);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    await h.server.close(1500);
+    await started;
+    const closingAt = performance.now();
+    await h.server.close(5000);
+    expect(performance.now() - closingAt).toBeLessThan(1500); // the handler takes 300 ms; the grace is 5 s
     expect(h.server.listening).toBe(false);
     const response = await inFlight;
     expect(response.status).toBe(200);

@@ -1,11 +1,14 @@
 import { type SectionValues, defineSection, field } from '@fixora/platform-config';
+import { LOG_LEVELS, type LogLevel } from '@fixora/platform-observability';
 
 const OWNER = 'FIX-API-001';
 
 /**
  * The `api` configuration category (FIX-API-001, decision D6): the three operational settings of
- * the HTTP process, each required with no default, composed by `fixora-api` only. None is a
- * founder, legal or commercial threshold; each environment states its own values.
+ * the HTTP process, each required with no default, and the minimum log level, which defaults to
+ * `info` so the debug diagnostics of the pipeline can be switched on per environment (the FIX-PLAT-002
+ * hand-off to the bootstrap owner). Composed by `fixora-api` only. None is a founder, legal or
+ * commercial threshold; each environment states its own values.
  */
 export const apiSection = defineSection('api', {
   PORT: field.integer({
@@ -23,9 +26,15 @@ export const apiSection = defineSection('api', {
   API_REQUEST_TIMEOUT_MS: field.integer({
     min: 100,
     description:
-      'Upper bound on reading and handling one request, in milliseconds; a slower request is answered with a timeout',
+      'Upper bound on authenticating, reading the body and handling one request, in milliseconds; a slower request is answered with a timeout',
     owner: OWNER,
   }),
+  API_LOG_LEVEL: field
+    .enum(LOG_LEVELS, {
+      description: 'Minimum level the API process logs; debug shows the identifier replacements',
+      owner: OWNER,
+    })
+    .withDefault('info'),
 });
 
 export type ApiConfig = SectionValues<typeof apiSection.fields>;
@@ -35,6 +44,7 @@ export interface ApiSettings {
   readonly port: number;
   readonly bodyLimitBytes: number;
   readonly requestTimeoutMs: number;
+  readonly logLevel: LogLevel;
 }
 
 /** The server's settings from the loaded section; the section's bounds are the one validation. */
@@ -43,6 +53,7 @@ export function apiSettingsFrom(config: ApiConfig): ApiSettings {
     port: config.PORT,
     bodyLimitBytes: config.API_BODY_LIMIT_BYTES,
     requestTimeoutMs: config.API_REQUEST_TIMEOUT_MS,
+    logLevel: config.API_LOG_LEVEL,
   };
   return Object.freeze(settings);
 }

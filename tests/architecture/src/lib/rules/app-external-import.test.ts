@@ -62,36 +62,54 @@ describe('ARCH_APP_EXTERNAL_IMPORT', () => {
     ).toEqual([]);
   });
 
-  test('a test file under src/ may import the test runner', () => {
+  test('a test file under src/ may import the test runner, because the deployable builds leave it out of dist', () => {
     expect(
       run({
         'apps/api/src/http/server.test.ts': testRunnerFile,
-        'apps/api/src/http/server.spec.ts': testRunnerFile,
         'apps/api/src/bootstrap.integration.test.ts': testRunnerFile,
+        'apps/api/src/http/server.test.mts': testRunnerFile,
       }),
     ).toEqual([]);
   });
 
-  test('test support under src/ may import the test runner', () => {
+  test('a spec file, a __tests__ or a test-support directory is not exempt: the builds compile and ship them', () => {
     expect(
       run({
+        'apps/api/src/http/server.spec.ts': testRunnerFile,
         'apps/api/src/test-support/fake-clock.ts':
           "import { vi } from 'vitest';\nexport const clock = vi;\n",
         'apps/api/src/http/__tests__/helpers.ts':
           "import { expect } from 'vitest';\nexport const check = expect;\n",
       }),
-    ).toEqual([]);
+    ).toEqual([
+      `ARCH_APP_EXTERNAL_IMPORT [apps/api/src/http/__tests__/helpers.ts:1] "vitest": ${message('vitest')}`,
+      `ARCH_APP_EXTERNAL_IMPORT [apps/api/src/http/server.spec.ts:1] "vitest": ${message('vitest')}`,
+      `ARCH_APP_EXTERNAL_IMPORT [apps/api/src/test-support/fake-clock.ts:1] "vitest": ${message('vitest')}`,
+    ]);
   });
 
-  test('a test-looking directory or basename exempts nothing else', () => {
-    expect(isTestFile('http/server.test.ts')).toBe(true);
-    expect(isTestFile('http/server.spec.mts')).toBe(true);
-    expect(isTestFile('test-support/fake.ts')).toBe(true);
-    expect(isTestFile('http/__tests__/helpers.ts')).toBe(true);
-    expect(isTestFile('http/server.ts')).toBe(false);
-    expect(isTestFile('http/testing.ts')).toBe(false);
-    expect(isTestFile('http/test-support.ts')).toBe(false);
-    expect(isTestFile('http/latest.ts')).toBe(false);
+  test('isTestFile exempts exactly a *.test.<source extension> basename', () => {
+    for (const exempt of [
+      'http/server.test.ts',
+      'http/server.test.mts',
+      'bootstrap.integration.test.ts',
+      'a/b/c.test.js',
+    ]) {
+      expect(isTestFile(exempt), exempt).toBe(true);
+    }
+    for (const covered of [
+      'http/server.spec.ts',
+      'test-support/fake.ts',
+      'http/__tests__/helpers.ts',
+      'http/client.test.helpers.ts',
+      'http/server.test.json',
+      'http/server.ts',
+      'http/testing.ts',
+      'http/test-support.ts',
+      'http/latest.ts',
+    ]) {
+      expect(isTestFile(covered), covered).toBe(false);
+    }
   });
 
   test("a web client's third-party import is not this rule's concern", () => {

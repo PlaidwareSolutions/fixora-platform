@@ -11,6 +11,8 @@ describe('isJsonMediaType', () => {
       'application/json; charset="utf-8"',
       'application/json; charset=utf8',
       ' application/json ',
+      'application/json;',
+      'application/json; charset=utf-8;',
     ]) {
       expect(isJsonMediaType(ok), ok).toBe(true);
     }

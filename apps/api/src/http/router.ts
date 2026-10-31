@@ -15,7 +15,10 @@ export function isHttpMethod(value: unknown): value is HttpMethod {
 /** Whether an anonymous principal may use the route; `authenticated` runs `requireAuthenticated`. */
 export type RouteAuth = 'anonymous' | 'authenticated';
 
-/** Whether the pipeline reads and parses a JSON body for the handler. */
+/**
+ * Whether the pipeline reads and parses a JSON body for the handler. A bounded raw-bytes mode, which
+ * a webhook signature check needs, arrives with FIX-API-005.
+ */
 export type RouteBody = 'none' | 'json';
 
 /** The versioned prefix of the transactional API (API & Contract Specification section 2). */
@@ -31,7 +34,7 @@ export const UNVERSIONED_PREFIXES = Object.freeze(['/health', '/webhooks'] as co
 /** What a handler receives: the request as the pipeline established it, nothing of the framework. */
 export interface ApiRequest {
   readonly method: HttpMethod;
-  /** The request path as sent, without the query string. */
+  /** The request path without the query string. */
   readonly path: string;
   /** The `:param` captures of the route, percent-decoded. */
   readonly params: Readonly<Record<string, string>>;
@@ -40,7 +43,10 @@ export interface ApiRequest {
   readonly context: RequestContext;
   /** Anonymous or authenticated; on an `authenticated` route always the latter. */
   readonly principal: Principal;
-  /** The one authoriser the bootstrap composed, for `authorize` in a privileged handler. */
+  /**
+   * The one authoriser the bootstrap composed. A handler that mutates awaits `authorize` with it
+   * before anything changes; no rule enforces that yet (FIX-PLAT-005 finding Z-8, recorded open).
+   */
   readonly authorizer: Authorizer;
   /** The parsed JSON body on a `json` route; `undefined` otherwise. The handler validates its shape. */
   readonly body: unknown;
@@ -164,13 +170,24 @@ export type RouteMatch =
       readonly route: RouteDefinition;
       readonly params: Readonly<Record<string, string>>;
     }
-  | { readonly kind: 'method-not-allowed'; readonly allowed: readonly HttpMethod[] }
+  | {
+      readonly kind: 'method-not-allowed';
+      readonly allowed: readonly HttpMethod[];
+      /** The pattern of the most specific route the path matched, for the log line. */
+      readonly pattern: string;
+    }
   | { readonly kind: 'not-found' };
 
 export interface Router {
   readonly routes: readonly RouteDefinition[];
   /** Matches a request method and path (no query string). Never throws. */
   match(method: string, path: string): RouteMatch;
+  /**
+   * The path with every segment that is not a literal of some declared route replaced by `*`, so an
+   * unmatched request can be logged by its shape and never by the identifiers or tokens it carried.
+   * An unroutable path (not absolute, empty segment, too long) is `(unroutable)`.
+   */
+  shape(path: string): string;
 }
 
 interface CompiledRoute {
@@ -178,10 +195,13 @@ interface CompiledRoute {
   readonly segments: readonly Segment[];
 }
 
+const UNROUTABLE = '(unroutable)';
+
 /** `/a/b/` and `/a/b` are the same resource; `//` and an over-long path match nothing. */
 function requestSegments(path: string): string[] | null {
   if (!path.startsWith('/') || path.length > MAX_PATH_LENGTH) return null;
-  const trimmed = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+  if (path === '/') return [];
+  const trimmed = path.endsWith('/') ? path.slice(0, -1) : path;
   const segments = trimmed.slice(1).split('/');
   return segments.some((segment) => segment === '') ? null : segments;
 }
@@ -226,14 +246,31 @@ function shapeOf(segments: readonly Segment[]): string {
 }
 
 /**
+ * Orders candidates so that, position by position, a literal segment is tried before a parameter:
+ * `/users/me` answers before `/users/:id` whatever the registration order, so a routing outcome never
+ * depends on how a module listed its routes. Routes of equal specificity keep their order.
+ */
+function compareSpecificity(left: CompiledRoute, right: CompiledRoute): number {
+  const length = Math.min(left.segments.length, right.segments.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = left.segments[index]?.kind;
+    const b = right.segments[index]?.kind;
+    if (a !== b) return a === 'literal' ? -1 : 1;
+  }
+  return left.segments.length - right.segments.length;
+}
+
+/**
  * Composes routes into one matcher. Two routes with the same `operationId`, or the same method and
- * path shape, are a programming error and refused here, before the server exists.
+ * path shape, are a programming error and refused here, before the server exists. Matching tries
+ * the most specific pattern first (`compareSpecificity`); `routes` keeps the declaration order.
  */
 export function createRouter(routes: readonly RouteDefinition[]): Router {
   if (!Array.isArray(routes)) throw new TypeError('createRouter: routes must be an array');
   const compiled: CompiledRoute[] = [];
   const operationIds = new Set<string>();
   const shapes = new Set<string>();
+  const literals = new Set<string>();
   for (const candidate of routes as readonly unknown[]) {
     if (!isRouteDefinition(candidate)) {
       throw new TypeError('createRouter: every route must come from defineRoute');
@@ -249,27 +286,39 @@ export function createRouter(routes: readonly RouteDefinition[]): Router {
     }
     operationIds.add(route.operationId);
     shapes.add(shape);
+    for (const segment of segments) if (segment.kind === 'literal') literals.add(segment.value);
     compiled.push({ route, segments });
   }
   const frozen = Object.freeze(compiled.map((c) => c.route));
+  compiled.sort(compareSpecificity); // a stable sort: equal specificity keeps the declaration order
   return Object.freeze({
     routes: frozen,
     match(method: string, path: string): RouteMatch {
       const segments = requestSegments(path);
       if (segments === null) return { kind: 'not-found' };
       const allowed = new Set<HttpMethod>();
+      let pattern: string | undefined;
       for (const candidate of compiled) {
         const params = matchSegments(candidate, segments);
         if (params === null) continue;
-        if (candidate.route.method === method)
+        if (candidate.route.method === method) {
           return { kind: 'matched', route: candidate.route, params };
+        }
         allowed.add(candidate.route.method);
+        pattern ??= candidate.route.path;
       }
-      if (allowed.size === 0) return { kind: 'not-found' };
+      if (allowed.size === 0 || pattern === undefined) return { kind: 'not-found' };
       return {
         kind: 'method-not-allowed',
         allowed: Object.freeze(HTTP_METHODS.filter((m) => allowed.has(m))),
+        pattern,
       };
+    },
+    shape(path: string): string {
+      const segments = requestSegments(path);
+      if (segments === null) return UNROUTABLE;
+      if (segments.length === 0) return '/';
+      return `/${segments.map((segment) => (literals.has(segment) ? segment : '*')).join('/')}`;
     },
   });
 }

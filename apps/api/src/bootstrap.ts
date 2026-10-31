@@ -5,6 +5,7 @@ import {
   type LogSink,
   createLogger,
   createStdoutSink,
+  describeError,
   serviceIdentityFrom,
 } from '@fixora/platform-observability';
 
@@ -39,6 +40,14 @@ function aborted(signal: AbortSignal): Promise<void> {
   });
 }
 
+/** The stable, value-free facts of a start-up failure's cause (a driver code such as `ECONNREFUSED`), when it has one. */
+function causeCode(error: unknown): string | undefined {
+  const cause: unknown = error instanceof Error ? error.cause : undefined;
+  if (!(cause instanceof Error)) return undefined;
+  const code: unknown = (cause as { code?: unknown }).code;
+  return typeof code === 'string' ? code : cause.name;
+}
+
 /**
  * The `fixora-api` process (FIX-API-001, decisions D1, D5 and D6): load and validate the
  * configuration (runtime, database, api), create the logger, the database handle (asserting the
@@ -46,7 +55,9 @@ function aborted(signal: AbortSignal): Promise<void> {
  * the API root, and the server with the unselected authentication provider and the deny-all
  * authoriser; listen until the signal aborts; then stop accepting, give in-flight requests the
  * request deadline, close the remaining connections and the database. A configuration error throws
- * before anything is opened; nothing here reads a secret except the database adapter that needs it.
+ * before anything is opened; a stop signal during start-up ends the process without listening; a
+ * start-up failure is logged as one, with its cause's code and never a value. Nothing here reads a
+ * secret except the database adapter that needs it.
  */
 export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
@@ -55,12 +66,27 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   });
   const settings = apiSettingsFrom(config.api);
   const identity = serviceIdentityFrom(config.runtime);
-  const logger = createLogger({ identity, sink: options.sink ?? createStdoutSink() });
+  const logger = createLogger({
+    identity,
+    sink: options.sink ?? createStdoutSink(),
+    level: settings.logLevel,
+  });
   const database = createDatabase({ config: config.database, logger });
+  let started = false;
   try {
-    await database.assertSchemas();
+    const verification = database.assertSchemas();
+    verification.catch(() => undefined); // its failure is reported through the race below, or not at all once aborted
+    const verified = await Promise.race([
+      verification.then(() => true),
+      aborted(options.signal).then(() => false),
+    ]);
+    if (!verified) {
+      logger.info('fixora-api stopped before listening: the stop signal arrived during start-up');
+      return;
+    }
+    const router = createRouter([apiRootRoute(identity)]);
     const server = createApiServer({
-      router: createRouter([apiRootRoute(identity)]),
+      router,
       logger,
       provider: UNSELECTED_PROVIDER,
       authorizer: DENY_ALL_AUTHORIZER,
@@ -70,14 +96,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       },
     });
     const address = await server.listen(settings.port);
+    started = true;
     try {
       logger.info('fixora-api started: listening', {
+        address: address.address,
         port: address.port,
         body_limit_bytes: settings.bodyLimitBytes,
         request_timeout_ms: settings.requestTimeoutMs,
+        log_level: settings.logLevel,
         auth_provider: UNSELECTED_PROVIDER.name,
         authorizer: DENY_ALL_AUTHORIZER.name,
-        routes: server.listening ? 1 : 0,
+        routes: router.routes.length,
       });
       logger.warn(
         'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',
@@ -88,8 +117,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     } finally {
       await server.close(settings.requestTimeoutMs);
     }
+  } catch (error) {
+    if (!started) {
+      const code = causeCode(error);
+      logger.error('fixora-api failed to start', {
+        ...describeError(error),
+        ...(code === undefined ? {} : { cause_code: code }),
+      });
+    }
+    throw error;
   } finally {
     await database.close();
-    logger.info('fixora-api stopped');
+    if (started) logger.info('fixora-api stopped');
   }
 }

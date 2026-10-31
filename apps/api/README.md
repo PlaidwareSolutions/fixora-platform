@@ -16,10 +16,14 @@ the HTTP server, `/api/v1` routing, the request context and the middleware every
 bootstrap loads and validates the configuration through `@fixora/platform-config` (the `runtime`,
 `database` and `api` sections; a missing or malformed variable refuses to start with the standard
 findings on standard error, never a value), creates the root logger from the runtime identity with
-a standard-output sink, the database handle (asserting the fourteen-schema baseline and creating no
-structure; migrations run before this process as a separate step), the router and the server, listens
-on `PORT` until the signal aborts, then stops accepting connections, gives in-flight requests the
-request deadline, closes the remaining connections and the database.
+a standard-output sink at `API_LOG_LEVEL`, the database handle (asserting the fourteen-schema
+baseline and creating no structure; migrations run before this process as a separate step), the
+router and the server, listens on `PORT` until the signal aborts, then stops accepting connections,
+closes each connection as its response finishes, waits at most the request deadline for the rest,
+closes them and the database. A stop signal that arrives during start-up ends the process without
+listening; a start-up failure is logged as one with the stable code of its cause (a driver code such
+as `ECONNREFUSED`), never a value, and the entry point says whether the process failed to start or
+failed while stopping.
 
 Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
 
@@ -31,13 +35,18 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
 2. **Client headers.** `x-fixora-client`, `x-fixora-client-version` and `x-fixora-build-id` are read
    under a strict grammar for the request log line only; an ill-formed value is dropped. They never
    influence authentication, authorisation or a business decision.
-3. **Routing.** A route is declared once with `defineRoute({ method, path, operationId, auth, body?, handle })`
+3. **Routing.** The request target must be the origin form (`/path?query`) or a proxy's absolute
+   form; anything else (a scheme-relative `//host/path`, a backslash) matches no route and is never
+   rewritten. A route is declared once with `defineRoute({ method, path, operationId, auth, body?, handle })`
    (`src/http/router.ts`): GET, POST, PUT, PATCH or DELETE; an absolute pattern with `:param`
    segments under `/api/v1`, or under `/health` (FIX-OBS-001) or `/webhooks` (FIX-API-005), the two
    namespaces the Initial Deployment Specification places outside the versioned API; a stable
    `operationId` the OpenAPI document (FIX-API-002) will carry; `anonymous` or `authenticated`; a
-   `json` body or none. An unknown path is `API_ROUTE_NOT_FOUND` (404); a known path with another
-   method is `API_METHOD_NOT_ALLOWED` (400, `details.allowed`).
+   `json` body or none. A literal segment is matched before a parameter at the same position, so
+   `/users/me` and `/users/:id` coexist whatever their registration order. `HEAD` is answered by the
+   `GET` route of the same path without the body. An unknown path is `API_ROUTE_NOT_FOUND` (404); a
+   known path with another method, `OPTIONS` included until a requirement owns cross-origin policy,
+   is `API_METHOD_NOT_ALLOWED` (400, `details.allowed`).
 4. **Authentication.** Every request runs `authenticate` of `@fixora/platform-auth` with the raw
    `Authorization` header and the one provider the bootstrap composed: no credential is anonymous,
    presented material is verified or refused and never degrades to anonymous; an `authenticated`
@@ -46,38 +55,46 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    provider** (`src/http/authentication.ts`): it verifies nothing, so every presented credential is
    refused as `AUTH_PROVIDER_UNAVAILABLE` (503, retryable) and the start-up log says so. The
    authoriser composed is `DENY_ALL_AUTHORIZER` (FIX-PLAT-005), on the request for a privileged
-   handler to pass to `authorize`.
-5. **Body.** On a `json` route the body must be `application/json` (UTF-8), is bounded by
-   `API_BODY_LIMIT_BYTES` while it streams (a declared or an actual size over the limit is
+   handler to pass to `authorize`; no rule yet enforces that a mutating handler does (FIX-PLAT-005
+   finding Z-8, recorded open).
+5. **Body.** On a `json` route the body must be `application/json` (UTF-8; no other parameter), is
+   bounded by `API_BODY_LIMIT_BYTES` while it streams (a declared or an actual size over the limit is
    `API_BODY_TOO_LARGE`), and must be a JSON document (`API_BODY_INVALID_JSON`, with the reason).
-   The parsed value reaches the handler as `unknown`; validating its shape is the handler's.
+   The parsed value reaches the handler as `unknown`; validating its shape is the handler's. A
+   refused or cut-short body is read out and discarded, as Node does for a body nobody read, so the
+   connection stays correctly framed for its next request; a client that leaves mid-body gets no
+   answer and is logged as disconnected.
 6. **Handler under the deadline.** The handler receives a typed request (method, path, params,
    query, header getter, context, principal, authoriser, body, abort signal) and returns
-   `{ status?, data }` or `{ status: 204 }`. Reading the body and running the handler share the
-   `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT` (503,
-   retryable) and the handler's late result is discarded.
+   `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
+   share the `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT`
+   (503, retryable) and the handler's late result is discarded.
 7. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
    Specification section 5); any thrown value is translated by `toErrorResponse` of
    `@fixora/platform-errors` into `{ error, meta }` with the taxonomy status (section 6); an
    unexpected throw is `INTERNAL_UNEXPECTED` without its internals. Every response carries
    `Cache-Control: no-store`.
-8. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern, never
-   the raw path; an unmatched request logs its path, bounded), `status`, `duration_ms`, `error_code`
-   and the error block on failure, `auth`, `auth_provider` and `auth_subject` for an authenticated
-   request, the three client fields when well-formed. Never the `Authorization` header, never a body.
+8. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
+   wrong-method request logs the pattern of the route its path matched; an unmatched request logs
+   only the shape of its path, `/api/v1/*/*`, never the path), `status` (0 when the client had gone),
+   `duration_ms`, `error_code` and the error block on failure, `auth`, `auth_provider` and
+   `auth_subject` for an authenticated request, the three client fields when well-formed,
+   `client_disconnected` when the client left first. Never the `Authorization` header, never a body.
    Level: `error` for an unexpected or non-retryable server failure, `warn` for a retryable one, `info`
-   otherwise.
+   otherwise. A request Node's parser refuses before any route exists (malformed, headers over the
+   bound, stalled past the headers timeout) is answered with the parser's own status (400, 431, 408)
+   and logged with the parser code only.
 
-The one route today is `GET /api/v1` (`src/routes/api-root.ts`), the API identity: service name,
-version, environment and `api_version`. It proves the versioned prefix and the pipeline end to end.
-Every business endpoint belongs to a domain module (API & Contract Specification section 33), which
-mounts its `defineRoute` definitions under its namespace (Initial Deployment Specification section 26)
-when its requirement arrives.
+The one route today is `GET /api/v1` (`src/routes/api-root.ts`), the API identity: the service
+name and `api_version`, and nothing else to an anonymous caller. It proves the versioned prefix and
+the pipeline end to end. Every business endpoint belongs to a domain module (API & Contract
+Specification section 33), which mounts its `defineRoute` definitions under its namespace (Initial
+Deployment Specification section 26) when its requirement arrives.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
-`API_REQUEST_TIMEOUT_MS`, all required, none defaulted; `REDIS_URL` is listed for the first API
-requirement that composes Redis). Real values live in Railway service configuration per environment
-and in an untracked `.env` locally.
+`API_REQUEST_TIMEOUT_MS`, all required and undefaulted; `API_LOG_LEVEL`, defaulting to `info`;
+`REDIS_URL` is listed for the first API requirement that composes Redis). Real values live in
+Railway service configuration per environment and in an untracked `.env` locally.
 
 ## Errors this deployable owns
 
@@ -93,27 +110,34 @@ are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_
   request and response abstraction above, so a framework, if ever selected, becomes an adapter under
   it (an ADR then). Nothing here depends on that decision.
 - Health endpoints (`/health/live`, `/health/ready`) and their readiness probes: FIX-OBS-001, which
-  mounts them on this router.
+  mounts them on this router and may expose the build identifier there.
 - The OpenAPI document and its validation (FIX-API-002), the idempotency middleware (FIX-API-003),
-  the version-conflict standard (FIX-API-004), the webhook framework (FIX-API-005), SSE (FIX-API-006),
-  rate limiting, WAF and Turnstile (FIX-SEC-002), CORS policy (its owner), Redis in the API (the first
-  requirement that needs it composes `redisSection`).
+  the version-conflict standard (FIX-API-004), the webhook framework (FIX-API-005, which needs a
+  bounded raw-bytes body mode for signature checks that `RouteBody` does not offer yet), SSE
+  (FIX-API-006, which needs a streaming exception to the request deadline), rate limiting, WAF and
+  Turnstile (FIX-SEC-002), Redis in the API (the first requirement that needs it composes
+  `redisSection`).
+- Cross-origin policy. No requirement owns CORS (API & Contract Specification section 28 asks for
+  it "where relevant"); until one does, `OPTIONS` is a method the router does not know.
 - The 13 domain modules and any business endpoint; the mapping of a provider identity to an internal
   actor (`actor_id` in the log arrives with the Customer & Identity domain).
 
 ## Tests
 
 `pnpm --filter @fixora/api test` runs the unit suites: the configuration section, the error
-definitions, the identifier policy, the client-header grammar, the router, the media-type grammar,
-the request log fields and levels, the bootstrap's refusal of an incomplete configuration, and the
-pipeline end to end over `node:http` on an ephemeral port with the FIX-PLAT-004 test provider:
-identifiers and envelopes, unknown path and wrong method, every authentication outcome including the
-unselected provider, the body reader with a declared and a streamed oversize, error translation
-without internals, the deadline, 204, a request the parser refuses, and the server lifecycle.
+definitions, the identifier policy, the client-header grammar, the router (matching, specificity,
+path shapes), the media-type grammar, the request log fields and levels, the root route, the
+bootstrap's refusal of an incomplete configuration, and the pipeline end to end over `node:http` on
+an ephemeral port with the FIX-PLAT-004 test provider: identifiers and envelopes, unknown path and
+wrong method, every authentication outcome including the unselected provider, the body reader with
+a declared and a streamed oversize and the connection kept usable, error translation without
+internals, the deadline for a handler and for a stalled body, 204, HEAD, a non-origin request
+target, requests the parser refuses, a client that disconnects, and the server lifecycle including
+a shutdown that converges once the in-flight request finishes.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap
 against the dedicated test database on `PORT=0`, the root route, an unknown route and a credentialed
-request probed over HTTP, a clean stop on the signal, and no secret in any log record. CI runs it
-with the other integration suites one task at a time.
+request probed over HTTP, a clean stop on the signal, a stop signal during start-up, and no secret
+in any log record. CI runs it with the other integration suites one task at a time.
 
 ## Boundaries
 

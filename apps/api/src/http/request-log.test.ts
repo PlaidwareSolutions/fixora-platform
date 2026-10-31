@@ -3,7 +3,7 @@ import { AppError, INTERNAL_UNEXPECTED } from '@fixora/platform-errors';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
-import { API_REQUEST_TIMEOUT, API_ROUTE_NOT_FOUND } from './errors.js';
+import { API_METHOD_NOT_ALLOWED, API_REQUEST_TIMEOUT, API_ROUTE_NOT_FOUND } from './errors.js';
 import { type RequestLogInput, logRequest, requestLogFields } from './request-log.js';
 import { defineRoute } from './router.js';
 
@@ -18,7 +18,8 @@ const identity = { provider: 'fake', subject: 'user-1' };
 const input: RequestLogInput = {
   method: 'GET',
   route,
-  path: '/api/v1/things/4b7c9f2e-1111-4111-8111-111111111111',
+  pattern: undefined,
+  pathShape: '/api/v1/things/*',
   status: 200,
   durationMs: 12,
   principal: authenticatedPrincipal(identity),
@@ -28,7 +29,7 @@ const input: RequestLogInput = {
 };
 
 describe('requestLogFields', () => {
-  test('a matched request logs the operation, the route pattern, the verified identity and the client fields, never the raw path', () => {
+  test('a matched request logs the operation, the route pattern, the verified identity and the client fields, never a path', () => {
     expect(requestLogFields(input)).toEqual({
       method: 'GET',
       status: 200,
@@ -41,33 +42,50 @@ describe('requestLogFields', () => {
       auth_provider: 'fake',
       auth_subject: 'user-1',
     });
-    expect(JSON.stringify(requestLogFields(input))).not.toContain('4b7c9f2e');
+    expect(requestLogFields(input).path).toBeUndefined();
   });
 
-  test('an unmatched request logs its path, bounded, and no operation; an anonymous one logs no identity', () => {
-    const fields = requestLogFields({
+  test('a wrong-method request logs the pattern of the route its path matched; an unmatched request logs only the path shape', () => {
+    const wrongMethod = requestLogFields({
+      ...input,
+      method: 'PATCH',
+      route: undefined,
+      pattern: '/api/v1/things/:id',
+      status: 400,
+      principal: undefined,
+      error: new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: ['GET'] } }),
+    });
+    expect(wrongMethod).toMatchObject({
+      route: '/api/v1/things/:id',
+      error_code: 'API_METHOD_NOT_ALLOWED',
+    });
+    expect(wrongMethod.operation_id).toBeUndefined();
+    expect(wrongMethod.path).toBeUndefined();
+    expect(wrongMethod.auth).toBeUndefined();
+    const unmatched = requestLogFields({
       ...input,
       route: undefined,
-      path: `/api/v1/${'z'.repeat(300)}`,
+      pathShape: '/api/v1/*/*',
       status: 404,
       principal: ANONYMOUS,
       client: {},
       error: new AppError(API_ROUTE_NOT_FOUND),
     });
-    expect(fields.operation_id).toBeUndefined();
-    expect(fields.route).toBeUndefined();
-    expect((fields.path as string).length).toBe(128);
-    expect(fields.auth).toBe('anonymous');
-    expect(fields.auth_subject).toBeUndefined();
-    expect(fields.error_code).toBe('API_ROUTE_NOT_FOUND');
-    expect(fields.error).toMatchObject({
+    expect(unmatched).toMatchObject({
+      path: '/api/v1/*/*',
+      auth: 'anonymous',
+      error_code: 'API_ROUTE_NOT_FOUND',
+    });
+    expect(unmatched.route).toBeUndefined();
+    expect(unmatched.auth_subject).toBeUndefined();
+    expect(unmatched.error).toMatchObject({
       code: 'API_ROUTE_NOT_FOUND',
       category: 'NOT_FOUND',
       status: 404,
     });
   });
 
-  test('a failure before authentication logs no principal; a disconnected client is marked', () => {
+  test('a failure before authentication logs no principal; a disconnected client is marked and its internals never appear', () => {
     const fields = requestLogFields({
       ...input,
       principal: undefined,
@@ -89,17 +107,20 @@ describe('logRequest', () => {
     sink,
   });
 
-  test('writes one "api request" line per request at a level set by the outcome', () => {
+  test('writes one "api request" line per request at a level set by the outcome; an abandoned request (status 0) is information', () => {
     logRequest(logger, input);
     logRequest(logger, { ...input, status: 404, error: new AppError(API_ROUTE_NOT_FOUND) });
     logRequest(logger, { ...input, status: 503, error: new AppError(API_REQUEST_TIMEOUT) });
     logRequest(logger, { ...input, status: 500, error: new AppError(INTERNAL_UNEXPECTED) });
+    logRequest(logger, { ...input, status: 0, clientDisconnected: true });
     expect(sink.records.map((record) => [record.message, record.level, record.status])).toEqual([
       ['api request', 'info', 200],
       ['api request', 'info', 404],
       ['api request', 'warn', 503],
       ['api request', 'error', 500],
+      ['api request', 'info', 0],
     ]);
     expect(sink.records[0]).toMatchObject({ service_name: 'fixora-api', operation_id: 'getThing' });
+    expect(sink.records[4]).toMatchObject({ client_disconnected: true });
   });
 });

@@ -5,15 +5,16 @@ import { type LogFields, type Logger, describeError } from '@fixora/platform-obs
 import type { ClientFields } from './client-headers.js';
 import type { RouteDefinition } from './router.js';
 
-/** The request path is logged only when no route matched, and never beyond this many characters. */
-const MAX_LOGGED_PATH_LENGTH = 128;
-
 export interface RequestLogInput {
+  /** The method as sent (`HEAD` stays `HEAD` although the `GET` route answered). */
   readonly method: string;
-  /** The matched route; absent when none matched. */
+  /** The matched route; absent when none matched the method. */
   readonly route: RouteDefinition | undefined;
-  /** The request path without its query string. */
-  readonly path: string;
+  /** The pattern of the route whose path matched when the method did not; absent otherwise. */
+  readonly pattern: string | undefined;
+  /** The shape of an unmatched path (`/api/v1/*`), never the path itself; used only without a route or pattern. */
+  readonly pathShape: string;
+  /** The status written; 0 when nothing could be written because the client had gone. */
   readonly status: number;
   readonly durationMs: number;
   /** The principal once authentication ran; absent when the request failed before or during it. */
@@ -29,11 +30,13 @@ export interface RequestLogInput {
  * The fields of the one request log line (FIX-API-001, decision D3; API & Contract Specification
  * section 29 and Initial Deployment Specification section 46; FIX-PLAT-002 finding V7). The request
  * and correlation identifiers come from the ambient context the logger merges in, so they are not
- * repeated here. The route pattern is logged, never the raw path with its identifiers, except that an
- * unmatched request logs its path, bounded, so a misrouted client can be diagnosed. The verified
- * identity is logged as integration metadata (`auth_provider`, `auth_subject`); `actor_id`, the
- * internal identifier, arrives when the Customer & Identity domain maps it. Never a header value
- * beyond the three client fields, never the `Authorization` header, never a body.
+ * repeated here. A matched route logs its operation and pattern; a path that matched a route with
+ * another method logs that route's pattern; an unmatched request logs only the shape of its path,
+ * so no identifier or token a client put in a path ever enters the log. The verified identity is
+ * logged as integration metadata (`auth_provider`, `auth_subject`); `actor_id`, the internal
+ * identifier, arrives when the Customer & Identity domain maps it. Never a header value beyond the
+ * three client fields, never the `Authorization` header, never a body. A status of 0 means the
+ * client disconnected before anything could be written.
  */
 export function requestLogFields(input: RequestLogInput): LogFields {
   const fields: Record<string, LogFields[string]> = {
@@ -42,11 +45,13 @@ export function requestLogFields(input: RequestLogInput): LogFields {
     duration_ms: input.durationMs,
     ...input.client,
   };
-  if (input.route === undefined) {
-    fields.path = input.path.slice(0, MAX_LOGGED_PATH_LENGTH);
-  } else {
+  if (input.route !== undefined) {
     fields.operation_id = input.route.operationId;
     fields.route = input.route.path;
+  } else if (input.pattern !== undefined) {
+    fields.route = input.pattern;
+  } else {
+    fields.path = input.pathShape;
   }
   if (input.principal !== undefined) {
     fields.auth = input.principal.kind;
@@ -63,7 +68,7 @@ export function requestLogFields(input: RequestLogInput): LogFields {
 /**
  * One line per request. Level: an unexpected or non-retryable server failure is an error; a
  * retryable server failure (a degraded dependency, a deadline) is a warning; everything else,
- * client errors included, is information.
+ * client errors and abandoned requests included, is information.
  */
 export function logRequest(logger: Logger, input: RequestLogInput): void {
   const fields = requestLogFields(input);

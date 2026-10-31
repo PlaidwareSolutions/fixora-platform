@@ -25,6 +25,17 @@ function required(name: 'DATABASE_URL'): string {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const json = (response: Response): Promise<unknown> => response.json();
+const source = (version: string): Record<string, string> => ({
+  APP_ENV: 'development',
+  NODE_ENV: 'test',
+  SERVICE_NAME: 'fixora-api',
+  SERVICE_VERSION: version,
+  DATABASE_URL: required('DATABASE_URL'),
+  PORT: '0',
+  API_BODY_LIMIT_BYTES: '65536',
+  API_REQUEST_TIMEOUT_MS: '5000',
+});
 
 describe('fixora-api bootstrap against the real database', () => {
   const sink = createMemorySink();
@@ -62,16 +73,7 @@ describe('fixora-api bootstrap against the real database', () => {
       listening = resolve;
     });
     const run = startApi({
-      source: {
-        APP_ENV: 'development',
-        NODE_ENV: 'test',
-        SERVICE_NAME: 'fixora-api',
-        SERVICE_VERSION: 'smoke-1',
-        DATABASE_URL: required('DATABASE_URL'),
-        PORT: '0',
-        API_BODY_LIMIT_BYTES: '65536',
-        API_REQUEST_TIMEOUT_MS: '5000',
-      },
+      source: source('smoke-1'),
       signal: controller.signal,
       sink,
       onListening: (address) => {
@@ -79,56 +81,82 @@ describe('fixora-api bootstrap against the real database', () => {
         listening();
       },
     });
-    await Promise.race([ready, run]);
-    expect(bound).toBeDefined();
-    expect(bound?.port).toBeGreaterThan(0);
-    const base = `http://127.0.0.1:${String(bound?.port ?? 0)}`;
+    let base: string | undefined;
+    try {
+      await Promise.race([ready, run]);
+      expect(bound).toBeDefined();
+      expect(bound?.port).toBeGreaterThan(0);
+      base = `http://127.0.0.1:${String(bound?.port ?? 0)}`;
 
-    const root = await fetch(`${base}/api/v1`, {
-      headers: { 'x-correlation-id': 'CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC' },
-    });
-    expect(root.status).toBe(200);
-    expect(root.headers.get('content-type')).toBe('application/json; charset=utf-8');
-    expect(root.headers.get('x-correlation-id')).toBe('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
-    expect(root.headers.get('x-request-id')).toMatch(UUID);
-    expect(await root.json()).toEqual({
-      data: {
-        service_name: 'fixora-api',
-        service_version: 'smoke-1',
-        environment: 'development',
-        api_version: 'v1',
-      },
-      meta: {
-        request_id: root.headers.get('x-request-id'),
-        correlation_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-      },
-    });
+      const root = await fetch(`${base}/api/v1`, {
+        headers: { 'x-correlation-id': 'CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC' },
+      });
+      expect(root.status).toBe(200);
+      expect(root.headers.get('content-type')).toBe('application/json; charset=utf-8');
+      expect(root.headers.get('x-correlation-id')).toBe('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+      expect(root.headers.get('x-request-id')).toMatch(UUID);
+      expect(await json(root)).toEqual({
+        data: { service_name: 'fixora-api', api_version: 'v1' },
+        meta: {
+          request_id: root.headers.get('x-request-id'),
+          correlation_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        },
+      });
 
-    const missing = await fetch(`${base}/api/v1/nothing/here`);
-    expect(missing.status).toBe(404);
-    expect(await missing.json()).toMatchObject({
-      error: { code: 'API_ROUTE_NOT_FOUND', retryable: false },
-      meta: { request_id: missing.headers.get('x-request-id') },
-    });
+      const missing = await fetch(`${base}/api/v1/nothing/here`);
+      expect(missing.status).toBe(404);
+      expect(await json(missing)).toMatchObject({
+        error: { code: 'API_ROUTE_NOT_FOUND', retryable: false },
+        meta: { request_id: missing.headers.get('x-request-id') },
+      });
 
-    const credentialed = await fetch(`${base}/api/v1`, {
-      headers: { authorization: 'Bearer smoke-token-that-no-provider-can-verify' },
-    });
-    expect(credentialed.status).toBe(503);
-    expect(await credentialed.json()).toMatchObject({
-      error: { code: 'AUTH_PROVIDER_UNAVAILABLE', retryable: true },
-    });
-
-    controller.abort();
-    await run;
+      const credentialed = await fetch(`${base}/api/v1`, {
+        headers: { authorization: 'Bearer smoke-token-that-no-provider-can-verify' },
+      });
+      expect(credentialed.status).toBe(503);
+      expect(await json(credentialed)).toMatchObject({
+        error: { code: 'AUTH_PROVIDER_UNAVAILABLE', retryable: true },
+      });
+    } finally {
+      controller.abort();
+      await run;
+    }
     await expect(fetch(`${base}/api/v1`)).rejects.toThrow();
 
     const messages = sink.records.map((record) => record.message);
-    expect(messages).toContain('fixora-api started: listening');
+    expect(
+      sink.records.find((record) => record.message === 'fixora-api started: listening'),
+    ).toMatchObject({
+      routes: 1,
+      auth_provider: 'unselected',
+      authorizer: 'deny-all',
+      log_level: 'info',
+      port: bound?.port,
+    });
     expect(messages.filter((message) => message === 'api request')).toHaveLength(3);
     expect(messages.at(-1)).toBe('fixora-api stopped');
     const text = JSON.stringify(sink.records);
     expect(text).not.toContain(required('DATABASE_URL'));
     expect(text).not.toContain('smoke-token-that-no-provider-can-verify');
+  });
+
+  test('a stop signal during start-up ends the process without listening', async () => {
+    const controller = new AbortController();
+    const quiet = createMemorySink();
+    controller.abort();
+    await startApi({
+      source: source('smoke-2'),
+      signal: controller.signal,
+      sink: quiet,
+      onListening: () => {
+        throw new Error('the server must not listen after the stop signal');
+      },
+    });
+    const messages = quiet.records.map((record) => record.message);
+    expect(messages).toContain(
+      'fixora-api stopped before listening: the stop signal arrived during start-up',
+    );
+    expect(messages).not.toContain('fixora-api stopped');
+    expect(messages).not.toContain('fixora-api started: listening');
   });
 });

@@ -6,19 +6,15 @@ import { API_PREFIX, type RouteDefinition, defineRoute } from '../http/router.js
 export const API_VERSION = 'v1';
 
 /**
- * `GET /api/v1`: the API identity (FIX-API-001, decision D4). It proves the versioned prefix, the
- * envelope and the identifiers end to end (AC-01) and tells an operator which build answers. It is
- * anonymous, reads nothing and carries no business meaning; every business endpoint belongs to a
- * domain module (API & Contract Specification section 33). The identity is the same triple every
- * log line carries (Initial Deployment Specification section 45).
+ * `GET /api/v1`: the API identity (FIX-API-001, decision D4 as amended in review). It proves the
+ * versioned prefix, the envelope and the identifiers end to end (AC-01). It is anonymous, so it
+ * discloses only the service name and the API version: the build identifier and the environment
+ * stay in the log identity and in the health endpoints FIX-OBS-001 owns. It reads nothing and
+ * carries no business meaning; every business endpoint belongs to a domain module (API & Contract
+ * Specification section 33).
  */
 export function apiRootRoute(identity: ServiceIdentity): RouteDefinition {
-  const data = Object.freeze({
-    service_name: identity.service_name,
-    service_version: identity.service_version,
-    environment: identity.environment,
-    api_version: API_VERSION,
-  });
+  const data = Object.freeze({ service_name: identity.service_name, api_version: API_VERSION });
   return defineRoute({
     method: 'GET',
     path: API_PREFIX,

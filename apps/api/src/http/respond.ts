@@ -11,7 +11,7 @@ export const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
  * Headers on every response of this API: the echoed correlation pair (API & Contract Specification
  * section 4) and `Cache-Control: no-store`, because a transactional API answer is never a cacheable
  * document (API & Contract Specification section 28; Architecture Constitution section 16 keeps
- * caches derived and non-authoritative).
+ * caches derived and non-authoritative; decision D3 as amended in review).
  */
 function baseHeaders(context: RequestContext): Record<string, string> {
   return { ...correlationHeaders(context), 'cache-control': 'no-store' };
@@ -30,7 +30,7 @@ function writeJson(
     'content-type': JSON_CONTENT_TYPE,
     'content-length': String(payload.length),
   });
-  response.end(payload);
+  response.end(payload); // Node sends no body for a HEAD request and keeps the content-length
 }
 
 /**
