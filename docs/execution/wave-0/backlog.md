@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `1d631f34583e0be790671c23caaa384b014d5bd0`, 2026-10-31. Progress: 20 / 41 DONE, 1 IN PROGRESS.
+**As of `main`:** `5cee14251927ede6d9b405bda6dce0eca1e230a6`, 2026-10-31. Progress: 21 / 41 DONE, 1 IN PROGRESS.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -21,9 +21,8 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
-| 21 | FIX-EVT-004 | Consumer idempotency/dedupe foundation | next (sequence); eligible since FIX-EVT-001 merged | none |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | eligible since FIX-PLAT-008 merged; per sequence | PR #62 disposition becomes relevant here |
-| 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | per sequence | none |
+| 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | next (sequence); its one dependency FIX-PLAT-001 is DONE | none |
 | 24 | FIX-API-001 | API server and /api/v1 routing foundation | per sequence | none |
 | 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | per sequence | none |
 
@@ -53,9 +52,9 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 18 | FIX-PLAT-008 | Provider adapter conventions | platform/adapters | DONE | FIX-REPO-003 | done | Revision 5 and completion record on `main` | merged | PR #61, 2026-10-31 (implementation commit `8e09d3a`); 27 package tests, independent review recorded | none | none |
 | 19 | FIX-EVT-001 | Canonical event registry and schema validation | events | DONE | FIX-REPO-003 | done | plan and completion record on `main` | merged | PR #68, 2026-10-31 (implementation commit `63ddb0b`); 39 package tests, 3 mirror tests, independent review recorded; CI gate green | none | none |
 | 20 | FIX-EVT-002 | Transactional outbox | events | DONE | FIX-DATA-003, FIX-EVT-001 | done | plan and completion record on `main` | merged | PR #72, 2026-10-31 (implementation commit `2df58b5`); 20 package tests, 7 integration tests, independent review recorded; CI gate green | none | none |
-| 21 | FIX-EVT-004 | Consumer idempotency/dedupe foundation | events | READY | FIX-DATA-003, FIX-EVT-001 | ELIGIBLE | none | not started | none | none | plan next (first execution cycle after this reconciliation) |
-| 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | redis | READY | FIX-PLAT-001 | ELIGIBLE | none | not started | none | none | plan when reached in sequence |
-| 23 | FIX-EVT-003 | Outbox dispatcher and retry visibility | events | READY | FIX-EVT-002, FIX-EVT-004, FIX-DATA-005 | blocked by FIX-EVT-004, FIX-DATA-005 | none | not started | none | none | wait |
+| 21 | FIX-EVT-004 | Consumer idempotency/dedupe foundation | events | DONE | FIX-DATA-003, FIX-EVT-001 | done | plan and completion record on `main` | merged | PR #75, 2026-10-31 (implementation commit `c4d09a1`); 13 package tests, 8 integration tests, independent review recorded; CI gate green | none | none |
+| 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | redis | READY | FIX-PLAT-001 | ELIGIBLE | none | not started | none | none | plan next (first execution cycle after this reconciliation) |
+| 23 | FIX-EVT-003 | Outbox dispatcher and retry visibility | events | READY | FIX-EVT-002, FIX-EVT-004, FIX-DATA-005 | blocked by FIX-DATA-005 | none | not started | none | none | wait |
 | 24 | FIX-API-001 | API server and /api/v1 routing foundation | api | READY | FIX-PLAT-001, FIX-PLAT-002, FIX-PLAT-003, FIX-PLAT-004 | ELIGIBLE | none | not started | none | none | plan when reached; also owns the controller-to-SDK architecture rule |
 | 25 | FIX-API-002 | OpenAPI contract pipeline | api | READY | FIX-API-001 | blocked by FIX-API-001 | none | not started | none | none | wait |
 | 26 | FIX-API-003 | Idempotency middleware/store | api | READY | FIX-API-001, FIX-DATA-003 | blocked by FIX-API-001 | none | not started | none | none | wait |
