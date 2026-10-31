@@ -323,6 +323,12 @@ and Initial Deployment Specification section 61 name, a function and two trigger
 `@fixora/platform-audit` in the caller's transaction. Its column types decide nothing for any other
 table. The unit test of the first migration also holds the package's migration list.
 
+`0003_outbox-events.sql` (FIX-EVT-002) creates `platform.outbox_events`, the transactional outbox of
+Data Architecture Specification section 12: the fifteen specified columns plus the envelope's
+`actor_type` and `actor_id`, four indexes, and a trigger that rejects any change to an event
+column while leaving `published_at`, `attempt_count` and `last_error` to the dispatcher
+(FIX-EVT-003). Rows are written only by `@fixora/platform-outbox` inside the caller's transaction.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
@@ -540,7 +546,7 @@ service for `pnpm test:integration` and `pnpm db:validate` into it.
   expected-version convention is FIX-API-004's, and the internal driver seam (extended with a row
   count, a command tag and a driver-neutral statement error) is still not a public contract.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
-  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox
+  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), the rest
   FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003 and FIX-EVT-004, feature flags
   FIX-PLAT-007. Policy definitions, versions, scopes, conditions and decisions are Trust & Risk
   tables in the `risk` schema (FIX-RISK-001), not `platform` tables; FIX-PLAT-006 provides the

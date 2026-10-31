@@ -1,0 +1,20 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../contracts/events/**",
+        "../database/migrations/0003_outbox-events.sql"
+      ]
+    },
+    "test:integration": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../contracts/events/**",
+        "../database/migrations/0003_outbox-events.sql"
+      ]
+    }
+  }
+}
