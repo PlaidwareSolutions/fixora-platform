@@ -35,7 +35,7 @@ describe('the CI workflow', () => {
 
   test('the required list starts with a frozen install and ends with the integration suite', () => {
     assert.equal(REQUIRED_COMMANDS[0], 'pnpm install --frozen-lockfile');
-    assert.equal(REQUIRED_COMMANDS.at(-1), 'pnpm test:integration');
+    assert.equal(REQUIRED_COMMANDS.at(-1), 'pnpm test:integration --concurrency=1');
     assert.ok(REQUIRED_COMMANDS.includes('pnpm test:architecture'), 'the architecture gate runs');
   });
 });

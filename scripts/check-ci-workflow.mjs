@@ -41,7 +41,8 @@ export const REQUIRED_COMMANDS = Object.freeze([
   'pnpm build',
   'pnpm bundles:check',
   'pnpm db:validate',
-  'pnpm test:integration',
+  // Serialised: the integration suites share one test database (FIX-SEC-003 S-11 / D-11).
+  'pnpm test:integration --concurrency=1',
 ]);
 
 /** `run:` lines of the workflow, in file order, trimmed. */
