@@ -177,7 +177,11 @@ read-only static website for Cloudflare Workers Static Assets behind Cloudflare 
 Markdown report on `main` stays the single source of truth; the output under
 `scripts/progress-site/dist/` is derived, git-ignored and never edited by hand, and publishing it
 changes no requirement status or count. Zero dependencies, deterministic, fail-closed with
-`SITE_*` codes; the report Markdown renderer supports the report's grammar only.
+`SITE_*` codes; the report Markdown renderer supports the report's grammar only. Since 2026-10-31
+a small Worker (`scripts/progress-site/worker.mjs`) serves `/` and adds a non-authoritative "Live
+activity" section read from GitHub (open pull requests, CI results, recent commits, and whether
+`main` is ahead of the report's evidence commit); the static report remains the single source of
+truth and the page is served unchanged whenever the live section cannot be produced.
 
 ```text
 pnpm progress-site:build      # render docs/progress/... into scripts/progress-site/dist/

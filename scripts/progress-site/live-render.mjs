@@ -1,0 +1,175 @@
+/**
+ * Renders the live-activity view model to the HTML fragment the Worker injects (Worker only;
+ * see README.md). Script-free, escaped throughout, links only into the Fixora repository, and
+ * the same opening tag as the build's placeholder so anchors and the navigation keep working.
+ * Site-authored wording here never uses a requirement lifecycle status word.
+ */
+import { LIVE_ID, liveSectionOpenTag } from './live-slot.mjs';
+import { relativeTime } from './live-model.mjs';
+import { escapeHtml } from './markdown.mjs';
+import { commitUrl, isRepositoryUrl } from './repository.mjs';
+
+export const LIVE_NOTE =
+  'Live facts read from GitHub by the deployment layer about once a minute. This section is not part of the authoritative report, records no requirement lifecycle status, and nothing in the report below depends on it. Open pull requests are unmerged work; a requirement counts as complete only when the report on <code>main</code> records it.';
+
+const KIND_LABELS = {
+  pr_merged: 'PR merged',
+  merge: 'merge to main',
+  commit: 'commit to main',
+  pr_opened: 'PR opened',
+  ci_run: 'CI run',
+};
+
+/** The last gate before an href is written: anything outside the repository is a bug. */
+export function repoHref(url) {
+  if (!isRepositoryUrl(url)) throw new TypeError('link outside the repository');
+  return url;
+}
+
+const link = (url, inner) =>
+  url ? `<a href="${escapeHtml(repoHref(url))}" rel="noopener">${inner}</a>` : inner;
+const time = (iso, nowMs) =>
+  iso
+    ? `<time datetime="${escapeHtml(iso)}">${escapeHtml(relativeTime(iso, nowMs))}</time>`
+    : '<span>at an unknown time</span>';
+const badge = (state, label) =>
+  `<span class="badge badge-${escapeHtml(state)}">${escapeHtml(label)}</span>`;
+const sha7 = (sha, url) =>
+  link(url, `<code class="live-sha">${escapeHtml(sha.slice(0, 7))}</code>`);
+const requirement = (id) => (id ? `<code class="req">${escapeHtml(id)}</code> ` : '');
+const unavailable = (code) =>
+  `<p class="live-unavailable">Unavailable right now: <code>${escapeHtml(code)}</code></p>`;
+
+function panel(key, title, body, { wide = false } = {}) {
+  return [
+    `<div class="tile live-panel${wide ? ' live-panel-wide' : ''}" role="region" aria-labelledby="live-${key}-heading">`,
+    `<h3 class="tile-label" id="live-${key}-heading">${title}</h3>`,
+    body,
+    '</div>',
+  ].join('\n');
+}
+
+function duration(seconds) {
+  if (!Number.isFinite(seconds)) return null;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return minutes > 0 ? `${minutes} min ${rest} s` : `${rest} s`;
+}
+
+function commitLink(sha) {
+  try {
+    return sha7(sha, commitUrl(sha));
+  } catch {
+    return '<code>unknown</code>';
+  }
+}
+
+function renderFreshness(model) {
+  const { freshness, evidenceSha } = model;
+  const evidence = commitLink(evidenceSha);
+  switch (freshness.state) {
+    case 'match':
+      return [
+        `<p class="live-value">Report matches <code>main</code></p>`,
+        `<p class="live-meta">The report’s evidence commit ${evidence} is the tip of <code>main</code>. Nothing is waiting for a reconciliation.</p>`,
+      ].join('\n');
+    case 'ahead': {
+      const count = freshness.aheadBy ?? 0;
+      const head = freshness.headSha ? commitLink(freshness.headSha) : '<code>unknown</code>';
+      return [
+        `<p class="live-value"><code>main</code> is ${count} commit${count === 1 ? '' : 's'} ahead of the report</p>`,
+        `<p class="live-meta">Reconciliation pending: the report describes ${evidence}; <code>main</code> is now at ${head}. ${link(freshness.compareUrl, 'Compare on GitHub')}.</p>`,
+      ].join('\n');
+    }
+    case 'behind':
+    case 'diverged':
+      return [
+        `<p class="live-value">Report evidence commit is not on <code>main</code></p>`,
+        `<p class="live-meta">GitHub reports the evidence commit ${evidence} as ${escapeHtml(freshness.state)} relative to <code>main</code>. ${link(freshness.compareUrl, 'Compare on GitHub')}.</p>`,
+      ].join('\n');
+    default:
+      return unavailable(freshness.error ?? 'LIVE_INTERNAL');
+  }
+}
+
+function renderCi(model) {
+  const { ci, nowMs } = model;
+  if (ci.state === 'unavailable') return unavailable(ci.error ?? 'LIVE_INTERNAL');
+  if (ci.state === 'none') {
+    return `<p class="live-empty">No workflow run on <code>main</code> among the last 20 runs.</p>`;
+  }
+  const took = duration(ci.durationSec);
+  const parts = [
+    ci.name ? `${escapeHtml(ci.name)} run started ${time(ci.startedIso, nowMs)}` : 'run started',
+    took ? `took ${escapeHtml(took)}` : null,
+    ci.headSha ? `on ${commitLink(ci.headSha)}` : null,
+  ].filter(Boolean);
+  return [
+    `<p class="live-value">${badge(ci.state, ci.label)}</p>`,
+    `<p class="live-meta">${parts.join(', ')}. ${link(ci.url, 'View run')}.</p>`,
+  ].join('\n');
+}
+
+function renderInFlight(model) {
+  const { inFlight, nowMs } = model;
+  if (inFlight.error) return unavailable(inFlight.error);
+  if (inFlight.items.length === 0) return '<p class="live-empty">No open pull requests.</p>';
+  const items = inFlight.items.map((item) => {
+    const flags = [
+      item.draft ? badge('draft', 'draft') : null,
+      item.reconciliation ? '<span class="live-kind">reconciliation PR</span>' : null,
+    ].filter(Boolean);
+    const commit = item.lastCommit
+      ? `<p class="live-meta">Last commit ${sha7(item.lastCommit.sha, item.lastCommit.url)} ${escapeHtml(item.lastCommit.subject)}, ${time(item.lastCommit.iso, nowMs)}.</p>`
+      : '';
+    return [
+      '<li class="live-item">',
+      `<p class="live-item-title">${requirement(item.requirementId)}${link(item.url, `#${item.number}`)} ${escapeHtml(item.title)}${flags.length ? ` ${flags.join(' ')}` : ''}</p>`,
+      `<p class="live-meta">Branch ${link(item.branchUrl, `<code>${escapeHtml(item.branch)}</code>`)}, ${link(item.ci.url, badge(item.ci.state, item.ci.label))}, review: ${escapeHtml(item.review.label)}, updated ${time(item.updatedIso, nowMs)}.</p>`,
+      commit,
+      '</li>',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  });
+  return `<ul class="live-list">\n${items.join('\n')}\n</ul>`;
+}
+
+function renderFeed(model) {
+  const { feed, nowMs } = model;
+  if (feed.error) return unavailable(feed.error);
+  if (feed.items.length === 0) return '<p class="live-empty">No recent activity returned.</p>';
+  const items = feed.items.map(
+    (item) =>
+      `<li>${time(item.iso, nowMs)} <span class="live-kind">${escapeHtml(KIND_LABELS[item.kind] ?? 'event')}</span> ${requirement(item.requirementId)}${link(item.url, escapeHtml(item.ref))} ${escapeHtml(item.text)}</li>`,
+  );
+  return `<ol class="live-feed">\n${items.join('\n')}\n</ol>`;
+}
+
+/** The complete live section for a view model. */
+export function renderLiveSection(model) {
+  const fetched = model.fetchedIso ? ` Fetched ${time(model.fetchedIso, model.nowMs)}.` : '';
+  return [
+    liveSectionOpenTag(model.evidenceSha),
+    `<h2 id="${LIVE_ID}-heading">Live activity</h2>`,
+    `<p class="live-note">${LIVE_NOTE}${fetched}</p>`,
+    '<div class="live-grid">',
+    panel('freshness', 'Report freshness', renderFreshness(model)),
+    panel('ci', 'CI on main', renderCi(model)),
+    panel('in-flight', 'In-flight work', renderInFlight(model), { wide: true }),
+    panel('feed', 'Recent activity', renderFeed(model), { wide: true }),
+    '</div>',
+    '</section>',
+  ].join('\n');
+}
+
+/** The section shown when live data cannot be produced; the rest of the page is untouched. */
+export function renderLiveUnavailable(code, evidenceSha) {
+  return [
+    liveSectionOpenTag(evidenceSha),
+    `<h2 id="${LIVE_ID}-heading">Live activity</h2>`,
+    `<p class="live-note">${LIVE_NOTE}</p>`,
+    `<p class="live-unavailable">Live activity is unavailable right now: <code>${escapeHtml(String(code))}</code>. The report below is unaffected.</p>`,
+    '</section>',
+  ].join('\n');
+}

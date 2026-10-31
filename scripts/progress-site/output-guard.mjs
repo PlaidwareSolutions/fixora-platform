@@ -4,9 +4,12 @@
  * The generated site will sit behind Cloudflare Access, but the repository assumes the output
  * could be exposed by mistake. The guard therefore refuses to build when the report or the
  * generated files contain anything that looks like a credential or a personal identifier, when
- * the HTML would load or run anything beyond the local stylesheet, or when the security headers
- * file lost a required header. Matched values are never echoed into messages.
+ * the HTML would load or run anything beyond the local stylesheet, when a link points anywhere
+ * but the page itself or the Fixora repository, or when the security headers file lost a
+ * required header. The same HTML rules gate the live-activity fragment the Worker injects at
+ * request time (`guardHtmlFragment`). Matched values are never echoed into messages.
  */
+import { isRepositoryUrl } from './repository.mjs';
 
 export const SOURCE_UNSAFE = 'SITE_SOURCE_UNSAFE';
 export const OUTPUT_UNSAFE = 'SITE_OUTPUT_UNSAFE';
@@ -79,10 +82,15 @@ const HTML_REJECTIONS = [
   { name: 'inline event handler', pattern: /\son[a-z]+\s*=/i },
   { name: 'inline style attribute', pattern: /\sstyle\s*=/i },
   { name: 'javascript: URL', pattern: /javascript:/i },
-  { name: 'absolute http(s) URL', pattern: /https?:\/\//i },
   { name: 'protocol-relative URL', pattern: /(?:href|src)\s*=\s*["']\/\//i },
   { name: 'meta refresh', pattern: /http-equiv\s*=\s*["']refresh/i },
   { name: 'HTML comment', pattern: /<!--/ },
+  { name: 'numeric character reference', pattern: /&#/ },
+];
+
+/** Elements that belong to a whole document and never to an injected fragment. */
+const FRAGMENT_REJECTIONS = [
+  { name: 'document-level element', pattern: /<(?:html|head|body|link|meta|title)\b/i },
 ];
 
 const CSS_REJECTIONS = [
@@ -91,6 +99,12 @@ const CSS_REJECTIONS = [
   { name: 'absolute http(s) URL', pattern: /https?:\/\//i },
   { name: 'HTML comment', pattern: /<!--/ },
 ];
+
+const ABSOLUTE_URL = /https?:\/\/[^\s"'<>)]*/gi;
+const REFERENCE_ATTRIBUTE = /\s(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+/** A fragment of the page, a path on the site, or a path relative to the page. */
+const LOCAL_REFERENCE = /^(?:#|\/(?!\/)|\.\/)/;
+const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 
 /** Scans the authoritative report line by line for credential and identity shapes. */
 export function guardSource(text) {
@@ -109,6 +123,45 @@ export function guardSource(text) {
   return findings;
 }
 
+/**
+ * Messages for one HTML document or fragment. Absolute URLs are allowed only into the Fixora
+ * repository; `href` and `src` may otherwise point only at the page or the site itself.
+ */
+function htmlMessages(name, content, { fragment }) {
+  const messages = [];
+  for (const { name: what, pattern } of SECRET_PATTERNS) {
+    if (pattern.test(content)) messages.push(`${name} contains a ${what}`);
+  }
+  for (const { name: what, pattern } of HTML_REJECTIONS) {
+    if (pattern.test(content)) messages.push(`${name} contains a ${what}`);
+  }
+  for (const found of content.match(ABSOLUTE_URL) ?? []) {
+    if (!isRepositoryUrl(found.replace(TRAILING_PUNCTUATION, ''))) {
+      messages.push(`${name} contains an absolute URL outside the repository`);
+      break;
+    }
+  }
+  for (const match of content.matchAll(REFERENCE_ATTRIBUTE)) {
+    const value = match[1] ?? match[2] ?? match[3] ?? '';
+    if (!LOCAL_REFERENCE.test(value) && !isRepositoryUrl(value)) {
+      messages.push(`${name} references a location outside the page and the repository`);
+      break;
+    }
+  }
+  if (fragment) {
+    for (const { name: what, pattern } of FRAGMENT_REJECTIONS) {
+      if (pattern.test(content)) messages.push(`${name} contains a ${what}`);
+    }
+  } else {
+    for (const tag of content.match(/<link\b[^>]*>/gi) ?? []) {
+      if (!ALLOWED_LINK_TAGS.includes(tag)) {
+        messages.push(`${name} references an unexpected resource: ${tag}`);
+      }
+    }
+  }
+  return messages;
+}
+
 /** Checks the complete set of generated files. `files` maps output name to text content. */
 export function guardOutput(files) {
   const findings = [];
@@ -121,18 +174,14 @@ export function guardOutput(files) {
   }
 
   for (const [name, content] of Object.entries(files)) {
+    if (name.endsWith('.html')) {
+      htmlMessages(name, content, { fragment: false }).forEach(fail);
+      continue;
+    }
     for (const { name: what, pattern } of SECRET_PATTERNS) {
       if (pattern.test(content)) fail(`${name} contains a ${what}`);
     }
-    if (name.endsWith('.html')) {
-      for (const { name: what, pattern } of HTML_REJECTIONS) {
-        if (pattern.test(content)) fail(`${name} contains a ${what}`);
-      }
-      for (const tag of content.match(/<link\b[^>]*>/gi) ?? []) {
-        if (!ALLOWED_LINK_TAGS.includes(tag))
-          fail(`${name} references an unexpected resource: ${tag}`);
-      }
-    } else if (name.endsWith('.css')) {
+    if (name.endsWith('.css')) {
       for (const { name: what, pattern } of CSS_REJECTIONS) {
         if (pattern.test(content)) fail(`${name} contains a ${what}`);
       }
@@ -144,4 +193,15 @@ export function guardOutput(files) {
     }
   }
   return findings;
+}
+
+/**
+ * Checks an HTML fragment the Worker is about to inject into the page: the same credential,
+ * element, handler and link rules as the built page, plus a ban on document-level elements.
+ */
+export function guardHtmlFragment(html) {
+  return htmlMessages('live fragment', String(html), { fragment: true }).map((message) => ({
+    code: OUTPUT_UNSAFE,
+    message,
+  }));
 }

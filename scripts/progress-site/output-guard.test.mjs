@@ -13,9 +13,11 @@ import {
   REQUIRED_RESPONSE_HEADERS,
   SECRET_PATTERNS,
   SOURCE_UNSAFE,
+  guardHtmlFragment,
   guardOutput,
   guardSource,
 } from './output-guard.mjs';
+import { REPOSITORY_URL } from './repository.mjs';
 
 /** Credential-shaped samples are assembled at runtime so no literal in this file matches a governed secret pattern (FIX-SEC-001). */
 const assemble = (...parts) => parts.join('');
@@ -97,7 +99,26 @@ describe('guardOutput', () => {
     ['inline event handler', '<p onclick="x()">x</p>'],
     ['inline style attribute', '<p style="color:red">x</p>'],
     ['javascript: URL', '<a href="javascript:void(0)">x</a>'],
-    ['absolute http(s) URL', '<a href="https://example.test">x</a>'],
+    ['absolute URL outside the repository', '<a href="https://example.test">x</a>'],
+    ['absolute URL outside the repository', `<p>see ${REPOSITORY_URL}.evil.example/</p>`],
+    ['absolute URL outside the repository', `<p>see ${REPOSITORY_URL}/../other</p>`],
+    ['absolute URL outside the repository', `<p>see ${REPOSITORY_URL}//double</p>`],
+    [
+      'absolute URL outside the repository',
+      `<p>see HTTPS://github.com/PlaidwareSolutions/fixora-platform/</p>`,
+    ],
+    [
+      'absolute URL outside the repository',
+      '<p>see http://github.com/PlaidwareSolutions/fixora-platform/</p>',
+    ],
+    [
+      'absolute URL outside the repository',
+      '<p>see https://github.com/other/fixora-platform/pull/1</p>',
+    ],
+    ['location outside the page and the repository', '<a href="data:text/html,x">x</a>'],
+    ['location outside the page and the repository', "<a href='mailto:x'>x</a>"],
+    ['location outside the page and the repository', '<a href=ftp://x>x</a>'],
+    ['numeric character reference', '<a href="&#106;avascript:x">x</a>'],
     ['protocol-relative URL', '<a href="//example.test">x</a>'],
     ['meta refresh', '<meta http-equiv="refresh" content="0">'],
     ['HTML comment', '<!-- progress-metrics -->'],
@@ -118,6 +139,25 @@ describe('guardOutput', () => {
       );
     });
   }
+
+  test('accepts links into the Fixora repository and local references only', () => {
+    const links = [
+      `<a href="${REPOSITORY_URL}" rel="noopener">repo</a>`,
+      `<a href="${REPOSITORY_URL}/pull/77" rel="noopener">#77</a>`,
+      `<a href="${REPOSITORY_URL}/commit/e94903f686dd6dc9573a2e4395ebeb7207bf03ee">sha</a>`,
+      `<a href="${REPOSITORY_URL}/blob/main/docs/requirements/wave-0/FIX-REPO-001.md">doc</a>`,
+      `<a href="${REPOSITORY_URL}/compare/e94903f686dd6dc9573a2e4395ebeb7207bf03ee...main">cmp</a>`,
+      '<a href="#top">top</a>',
+      '<a href="/">home</a>',
+      '<a href="./site.css">css</a>',
+      `<p>Read ${REPOSITORY_URL}/pull/5.</p>`,
+    ];
+    const files = {
+      ...clean,
+      'index.html': clean['index.html'].replace('<p>', `${links.join('')}<p>`),
+    };
+    assert.deepEqual(guardOutput(files), []);
+  });
 
   test('rejects any link tag other than the local stylesheet', () => {
     const files = {
@@ -144,6 +184,32 @@ describe('guardOutput', () => {
       );
     });
   }
+
+  test('guards a fragment with the same rules plus a ban on document-level elements', () => {
+    assert.deepEqual(guardHtmlFragment(`<p><a href="${REPOSITORY_URL}/pull/1">x</a></p>`), []);
+    const rejected = [
+      ['script element', '<p><script>x</script></p>'],
+      ['document-level element', `<p>${ALLOWED_LINK_TAGS[0]}</p>`],
+      ['document-level element', '<meta name="x" content="y">'],
+      ['document-level element', '<body>'],
+      ['email address', '<p>someone@example.test</p>'],
+      ['inline event handler', '<p onclick="x()">x</p>'],
+      ['absolute URL outside the repository', '<a href="https://example.test">x</a>'],
+      ['location outside the page and the repository', '<a href="data:text/html,x">x</a>'],
+      ['HTML comment', '<!-- x -->'],
+      ['GitHub token', ['ghp_', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('')],
+    ];
+    for (const [name, fragment] of rejected) {
+      const findings = guardHtmlFragment(fragment);
+      assert.ok(
+        findings.some(
+          (finding) => finding.code === OUTPUT_UNSAFE && finding.message.includes(name),
+        ),
+        `${name}: ${JSON.stringify(findings)}`,
+      );
+      assert.ok(findings.every((finding) => !finding.message.includes('ghp_')));
+    }
+  });
 
   test('requires every security header in _headers and forbids URLs there', () => {
     for (const header of REQUIRED_RESPONSE_HEADERS) {

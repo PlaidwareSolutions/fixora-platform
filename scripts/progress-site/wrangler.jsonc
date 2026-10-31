@@ -1,18 +1,25 @@
 {
-  // Cloudflare Workers Static Assets configuration for the private co-founder progress site.
+  // Cloudflare Workers configuration for the private co-founder progress site.
   // This is repository tooling (scripts/progress-site), not one of the eight Fixora product
-  // deployables. It is deliberately an assets-only Worker: no `main` script, no bindings, no
-  // variables, no secrets, no account identifier, no routes and no custom domain live here.
-  // The hostname and the Cloudflare Access policy are attached in the Cloudflare dashboard after
-  // this repository change is merged; until then nothing deployed from this file is reachable.
+  // deployables. It is a Worker with static assets: the script in `main` runs for `/` only and
+  // adds the live-activity section read from GitHub; every other path is answered by the asset
+  // layer. The Worker script was added under owner review on 2026-10-31; any further Worker
+  // behaviour requires the same review. No variables, no secrets, no account identifier, no
+  // routes and no custom domain live here: the GITHUB_TOKEN secret, the hostname and the
+  // Cloudflare Access policy are configured in the Cloudflare dashboard.
   "name": "fixora-progress-site",
+  "main": "./worker.mjs",
   "compatibility_date": "2026-09-28",
   "assets": {
     // Relative to this file. Produced by `pnpm progress-site:build`; never committed.
     "directory": "./dist",
+    // The Worker reads the built page through this binding.
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     // Every unknown path is answered with the generated 404.html.
     "not_found_handling": "404-page",
+    // Only the page itself goes through the Worker; the stylesheet and the not-found page do not.
+    "run_worker_first": ["/"],
   },
   // Conservative exposure: no public *.workers.dev hostname and no preview URLs until Cloudflare
   // Access protects the Worker. Enabling either one is a deliberate post-Access decision.
