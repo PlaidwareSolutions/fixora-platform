@@ -67,9 +67,12 @@ A violation prints as `CODE [path:line] "specifier": message`.
   and runs first under `pnpm lint`; this suite invokes it and never duplicates its rules.
 - The generic deep-import rule (`@fixora/*/src` and `/dist`) stays in `@fixora/eslint-config`.
 - Not covered here, with owners: provider SDKs in applications and controllers (FIX-PLAT-008
-  adapter conventions, FIX-API-001), unregistered event schemas (FIX-EVT-001), CI wiring
-  (FIX-DEP-006), SQL issued by applications, platform or shared packages against a domain schema
-  (unowned; recorded by FIX-DATA-003 as finding T6).
+  delivered the adapter conventions and, in `@fixora/eslint-config`, the rule that a `/testing`
+  entry is imported only from tests; the import rule for applications and controllers stays with
+  FIX-API-001 and a future enforcement requirement, the proposed ADR of pull request #62 being
+  parked), unregistered event schemas (FIX-EVT-001), CI wiring (FIX-DEP-006), SQL issued by
+  applications, platform or shared packages against a domain schema (unowned; recorded by
+  FIX-DATA-003 as finding T6).
 - The three browser rules (FIX-SEC-001) are a static, conservative model of what Next.js ships to
   the browser, not a model of its bundler. Roots are the modules whose directive prologue says
   `'use client'`, the `instrumentation-client` entry at the package root or under `src/`, and every

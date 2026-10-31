@@ -1,0 +1,38 @@
+{
+  "name": "@fixora/platform-adapters",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Provider adapter conventions for the Fixora platform (FIX-PLAT-008): the call context every provider port receives, the four normalised provider failure codes in the PROVIDER error category, and a deterministic scripted fake on a test-only entry. Browser-safe and vendor-neutral: it selects no provider, imports no SDK, performs no I/O, reads no configuration and wires nothing.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

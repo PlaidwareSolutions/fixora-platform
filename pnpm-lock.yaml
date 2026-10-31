@@ -846,6 +846,34 @@ importers:
         specifier: 'catalog:'
         version: 6.0.3
 
+  platform/adapters:
+    dependencies:
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+    devDependencies:
+      '@fixora/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
+      '@fixora/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      eslint:
+        specifier: 'catalog:'
+        version: 10.11.0(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
+
   platform/audit:
     dependencies:
       '@fixora/platform-database':

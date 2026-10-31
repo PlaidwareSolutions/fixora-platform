@@ -32,6 +32,29 @@ describe('@fixora/eslint-config', () => {
     expect(restricted[0].message).toContain('public entry point');
   });
 
+  test("a package's /testing entry is rejected in production code and allowed in tests", async () => {
+    const production = (await lintFixture('testing-entry', 'src/compose.ts')).filter(
+      (message) => message.ruleId === 'no-restricted-imports',
+    );
+    expect(production).toHaveLength(1);
+    expect(production[0].severity).toBe(2);
+    expect(production[0].message).toContain('test-only');
+    const lazy = (await lintFixture('testing-entry', 'src/lazy.ts')).filter(
+      (message) => message.ruleId === 'no-restricted-syntax',
+    );
+    expect(lazy).toHaveLength(2);
+    expect(lazy.every((message) => message.message.includes('test-only'))).toBe(true);
+    const nested = (await lintFixture('testing-entry', 'src/tests/route.ts')).filter(
+      (message) => message.ruleId === 'no-restricted-imports',
+    );
+    expect(nested).toHaveLength(1);
+    const test = (await lintFixture('testing-entry', 'src/__tests__/compose.ts')).filter(
+      (message) =>
+        message.ruleId === 'no-restricted-imports' || message.ruleId === 'no-restricted-syntax',
+    );
+    expect(test).toEqual([]);
+  });
+
   test('console output and explicit any are rejected', async () => {
     const ids = ruleIds(await lintFixture('unsafe'));
     expect(ids).toContain('no-console');
