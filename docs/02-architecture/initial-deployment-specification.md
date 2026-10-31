@@ -990,23 +990,26 @@ Every canonical event should conform to:
 ```json
 {
   "event_id": "uuid",
-  "event_type": "fixora.service.work_completed",
+  "event_type": "fixora.service_execution.work_completed",
   "event_version": 1,
   "aggregate_type": "WorkOrder",
   "aggregate_id": "uuid",
   "occurred_at": "ISO-8601",
   "recorded_at": "ISO-8601",
-  "actor": {
-    "type": "technician",
-    "id": "uuid"
-  },
-  "market_id": "uuid",
+  "actor_type": "technician",
+  "actor_id": "uuid",
+  "market_id": "uuid|null",
   "correlation_id": "uuid",
   "causation_id": "uuid|null",
   "payload": {},
-  "metadata": {}
+  "metadata": {
+    "producer": "service-execution",
+    "schema": "fixora.service_execution.work_completed.v1"
+  }
 }
 ```
+
+Field names follow the Day-4 Target Architecture section 13.1 and the Canonical Event Catalog sections 3 and 4; the machine-readable schema is `contracts/events/envelope.v1.schema.json` (FIX-EVT-001, owner decision D7, 2026-10-31).
 
 ---
 

@@ -53,6 +53,7 @@ const CANONICAL_PACKAGES = [
   'platform/config',
   'platform/database',
   'platform/errors',
+  'platform/events',
   'platform/feature-flags',
   'platform/observability',
   'platform/policy',

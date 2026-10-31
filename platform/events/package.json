@@ -1,0 +1,43 @@
+{
+  "name": "@fixora/platform-events",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Canonical event contracts for the Fixora platform (FIX-EVT-001): loads the machine-readable event registry, the envelope schema and every registered payload schema and example from contracts/events, validates a candidate event against them, and exposes the events:validate command. Server-only and vendor-neutral: it reads files and compiles schemas; it publishes nothing, stores nothing and wires nothing.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "events:validate": "node dist/cli.js validate"
+  },
+  "dependencies": {
+    "@fixora/event-types": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*",
+    "ajv": "catalog:"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
