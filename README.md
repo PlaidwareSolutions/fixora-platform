@@ -66,7 +66,7 @@ real behaviour; see [apps/README.md](apps/README.md).
 | `@fixora/operations-web` | `apps/operations` | `operations-web`   | Next.js | 3003           |
 | `@fixora/contractor-web` | `apps/contractor` | `contractor-web`   | Next.js | 3004           |
 | `@fixora/management-web` | `apps/management` | `management-web`   | Next.js | 3005           |
-| `@fixora/api`            | `apps/api`        | `fixora-api`       | `tsc`   | none yet       |
+| `@fixora/api`            | `apps/api`        | `fixora-api`       | `tsc`   | `PORT` (env)   |
 | `@fixora/worker`         | `apps/worker`     | `fixora-worker`    | `tsc`   | none yet       |
 | `@fixora/ai-worker`      | `apps/ai-worker`  | `fixora-ai-worker` | `tsc`   | none yet       |
 
@@ -103,7 +103,8 @@ against the whole repository. It parses every workspace source file with the pin
 compiler, resolves every import and fails on a stable code when a rule of the Architecture
 Constitution or the Repository & Workspace Specification is broken: a domain internal imported
 from outside its owner (`ARCH_DOMAIN_INTERNAL_IMPORT`), a cycle between domains
-(`ARCH_DOMAIN_CYCLE`), a third-party module in domain source (`ARCH_DOMAIN_EXTERNAL_IMPORT`), a
+(`ARCH_DOMAIN_CYCLE`), a third-party module in domain source (`ARCH_DOMAIN_EXTERNAL_IMPORT`) or in
+the source of a Node.js deployable (`ARCH_APP_EXTERNAL_IMPORT`, FIX-API-001), a
 recognisable literal SQL reference to another domain's or the platform schema in domain source
 (`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`, FIX-DATA-003), a
 domain imported from `platform/` or `packages/` (`ARCH_FOUNDATION_DOMAIN_IMPORT`), a web client

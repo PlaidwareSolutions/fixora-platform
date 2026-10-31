@@ -1,12 +1,13 @@
 /**
  * Stable machine-readable codes of the architecture suite (FIX-REPO-005; `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`
- * by FIX-DATA-003; the three browser rules by FIX-SEC-001). CI and humans act on the code; the
- * message explains the rule and names its source.
+ * by FIX-DATA-003; the three browser rules by FIX-SEC-001; `ARCH_APP_EXTERNAL_IMPORT` by
+ * FIX-API-001). CI and humans act on the code; the message explains the rule and names its source.
  */
 export const ARCH_CODES = Object.freeze([
   'ARCH_DOMAIN_INTERNAL_IMPORT',
   'ARCH_DOMAIN_CYCLE',
   'ARCH_DOMAIN_EXTERNAL_IMPORT',
+  'ARCH_APP_EXTERNAL_IMPORT',
   'ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE',
   'ARCH_FOUNDATION_DOMAIN_IMPORT',
   'ARCH_CLIENT_DATABASE_IMPORT',

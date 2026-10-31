@@ -1,0 +1,236 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import type { AuthenticationProvider, Authorizer, Principal } from '@fixora/platform-auth';
+import { AppError, toAppError } from '@fixora/platform-errors';
+import { CORRELATION_HEADERS, type Logger, runWithContext } from '@fixora/platform-observability';
+
+import { authenticateRequest } from './authentication.js';
+import { ClientDisconnected, readJsonBody } from './body.js';
+import { readClientHeaders } from './client-headers.js';
+import { API_METHOD_NOT_ALLOWED, API_REQUEST_TIMEOUT, API_ROUTE_NOT_FOUND } from './errors.js';
+import { type HeaderGetter, headerGetter } from './headers.js';
+import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
+import { logRequest } from './request-log.js';
+import { writeFailure, writeSuccess } from './respond.js';
+import type { ApiRequest, RouteDefinition, Router } from './router.js';
+
+export interface PipelineSettings {
+  readonly bodyLimitBytes: number;
+  readonly requestTimeoutMs: number;
+}
+
+export interface PipelineDependencies {
+  readonly router: Router;
+  readonly logger: Logger;
+  /** The one authentication provider the bootstrap composed. */
+  readonly provider: AuthenticationProvider;
+  /** The one authoriser the bootstrap composed; handed to every handler. */
+  readonly authorizer: Authorizer;
+  readonly settings: PipelineSettings;
+  /** Produces request and correlation identifiers; `randomUUID` by default. Injected for deterministic tests. */
+  readonly generateId?: () => string;
+  /** A monotonic clock in milliseconds; `performance.now` by default. Injected for deterministic tests. */
+  readonly now?: () => number;
+}
+
+export type RequestListener = (request: IncomingMessage, response: ServerResponse) => void;
+
+/**
+ * The request target as sent, parsed only when it is the origin form (`/path?query`, RFC 9112
+ * section 3.2.1) or the absolute form with an http(s) scheme as a proxy sends it; a scheme-relative
+ * `//host/path`, a backslash or anything else is `null` and matches no route, because WHATWG URL
+ * resolution would otherwise rewrite it into a path the client did not send.
+ */
+export function parseRequestTarget(raw: string | undefined): URL | null {
+  if (raw === undefined || raw.includes('\\')) return null;
+  try {
+    if (raw.startsWith('/') && !raw.startsWith('//')) return new URL(raw, 'http://fixora.invalid');
+    if (/^https?:\/\//i.test(raw)) return new URL(raw);
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** The abort reason as an error: the pipeline aborts with `API_REQUEST_TIMEOUT`; anything else is normalised. */
+function deadlineReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error ? reason : new AppError(API_REQUEST_TIMEOUT);
+}
+
+/**
+ * Settles with `work`, or rejects with the deadline's reason once `signal` aborts; a late outcome of
+ * `work` is then discarded (its rejection handled), so a slow handler can neither answer twice nor
+ * surface as an unhandled rejection. A rejection that is not an error is normalised with the
+ * non-throwing `toAppError`, so this path can never throw and leave the request unsettled.
+ */
+export function underDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const discard = (): void => {
+    work.catch(() => undefined);
+  };
+  if (signal.aborted) {
+    discard();
+    return Promise.reject(deadlineReason(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      discard();
+      reject(deadlineReason(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error instanceof Error ? error : toAppError(error));
+      },
+    );
+  });
+}
+
+/**
+ * `HEAD` is answered by the `GET` route of the same path (RFC 9110 section 9.3.2): the handler runs
+ * and Node sends the headers without the body. Every other method is matched as sent; `OPTIONS` has
+ * no route until the requirement that owns cross-origin policy declares its answer (CORS is unowned).
+ */
+function routingMethod(method: string): string {
+  return method === 'HEAD' ? 'GET' : method;
+}
+
+/**
+ * The request pipeline of FIX-API-001 (decision D3), composed once per process and run for every
+ * request: identifiers and context, client headers, routing, authentication, body, handler under the
+ * deadline, the envelope, one log line. Every failure is translated through `toErrorResponse`; the
+ * listener itself never throws and never rejects.
+ */
+export function createRequestListener(deps: PipelineDependencies): RequestListener {
+  const { router, logger, provider, authorizer, settings } = deps;
+  const now = deps.now ?? ((): number => performance.now());
+
+  async function serve(
+    request: IncomingMessage,
+    response: ServerResponse,
+    header: HeaderGetter,
+    established: EstablishedRequestContext,
+    startedAt: number,
+  ): Promise<void> {
+    const { context, replaced } = established;
+    let disconnected = false;
+    response.once('close', () => {
+      if (!response.writableFinished) disconnected = true; // the client left before the response was delivered
+    });
+    if (replaced.length > 0) {
+      logger.debug('request identifiers replaced', {
+        replaced: replaced.map((key) => CORRELATION_HEADERS[key]), // header names only, never the refused value
+      });
+    }
+    const client = readClientHeaders(header);
+    const url = parseRequestTarget(request.url);
+    const method = request.method ?? '';
+    const controller = new AbortController();
+    const deadline = setTimeout(() => {
+      controller.abort(new AppError(API_REQUEST_TIMEOUT));
+    }, settings.requestTimeoutMs);
+    let route: RouteDefinition | undefined;
+    let pattern: string | undefined;
+    let principal: Principal | undefined;
+    let status: number;
+    let failure: AppError | undefined;
+    try {
+      const match =
+        url === null
+          ? { kind: 'not-found' as const }
+          : router.match(routingMethod(method), url.pathname);
+      if (match.kind === 'not-found') throw new AppError(API_ROUTE_NOT_FOUND);
+      if (match.kind === 'method-not-allowed') {
+        pattern = match.pattern;
+        throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: [...match.allowed] } });
+      }
+      route = match.route;
+      principal = await underDeadline(
+        authenticateRequest(header('authorization'), route.auth, provider),
+        controller.signal,
+      );
+      const body: unknown =
+        route.body === 'json'
+          ? await underDeadline(
+              readJsonBody(request, settings.bodyLimitBytes, controller.signal),
+              controller.signal,
+            )
+          : undefined;
+      const apiRequest: ApiRequest = Object.freeze({
+        method: route.method,
+        path: url?.pathname ?? '/',
+        params: match.params,
+        query: url?.searchParams ?? new URLSearchParams(),
+        header,
+        context,
+        principal,
+        authorizer,
+        body,
+        signal: controller.signal,
+      });
+      const result = await underDeadline(route.handle(apiRequest), controller.signal);
+      status = writeSuccess(response, context, result);
+    } catch (thrown) {
+      if (thrown instanceof ClientDisconnected) {
+        disconnected = true;
+        status = 0; // nothing can be written to a client that has gone
+      } else {
+        const translated = writeFailure(response, context, thrown);
+        status = translated.status;
+        failure = translated.error;
+      }
+    } finally {
+      clearTimeout(deadline);
+    }
+    logRequest(logger, {
+      method,
+      route,
+      pattern,
+      pathShape: url === null ? router.shape('') : router.shape(url.pathname),
+      status,
+      durationMs: Math.max(0, Math.round(now() - startedAt)),
+      principal,
+      client,
+      error: failure,
+      clientDisconnected: disconnected,
+    });
+  }
+
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const startedAt = now();
+    const header = headerGetter(request.headers);
+    let established: EstablishedRequestContext | undefined;
+    try {
+      established = establishRequestContext(header, deps.generateId);
+      const current = established;
+      await runWithContext(current.context, () =>
+        serve(request, response, header, current, startedAt),
+      );
+    } catch (thrown) {
+      // Only a programming error reaches here (an identifier generator or a response writer that
+      // broke). The client still gets the standard unexpected failure under the request's own
+      // identifiers when they were established, under fresh ones only when establishing them failed.
+      const context = (established ?? establishRequestContext(() => undefined)).context;
+      const translated = writeFailure(response, context, thrown);
+      logger.error('api request pipeline failed', {
+        request_id: context.request_id,
+        correlation_id: context.correlation_id,
+        method: request.method ?? '',
+        status: translated.status,
+        duration_ms: Math.max(0, Math.round(now() - startedAt)),
+        error_code: translated.error.code,
+      });
+    }
+  }
+
+  return (request, response) => {
+    handle(request, response).catch(() => {
+      response.destroy();
+    });
+  };
+}

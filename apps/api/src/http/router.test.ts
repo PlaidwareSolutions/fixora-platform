@@ -1,0 +1,206 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  API_PREFIX,
+  HTTP_METHODS,
+  type RouteInput,
+  UNVERSIONED_PREFIXES,
+  createRouter,
+  defineRoute,
+} from './router.js';
+
+const ok = (): Promise<{ status: 204 }> => Promise.resolve({ status: 204 });
+const base: RouteInput = {
+  method: 'GET',
+  path: '/api/v1/things/:id',
+  operationId: 'getThing',
+  auth: 'anonymous',
+  handle: ok,
+};
+const route = (path: string, operationId: string, method: RouteInput['method'] = 'GET') =>
+  defineRoute({ method, path, operationId, auth: 'anonymous', handle: ok });
+
+describe('defineRoute', () => {
+  test('declares a frozen route with body "none" by default', () => {
+    const declared = defineRoute(base);
+    expect(declared).toEqual({ ...base, body: 'none' });
+    expect(Object.isFrozen(declared)).toBe(true);
+    expect(defineRoute({ ...base, body: 'json' }).body).toBe('json');
+  });
+
+  test('accepts the versioned prefix itself, nested parameters and the two unversioned namespaces', () => {
+    expect(API_PREFIX).toBe('/api/v1');
+    expect([...UNVERSIONED_PREFIXES]).toEqual(['/health', '/webhooks']);
+    for (const path of [
+      '/api/v1',
+      '/api/v1/home/properties/:propertyId/rooms/:roomId',
+      '/health/live',
+      '/webhooks/payments/:provider',
+    ]) {
+      expect(() => defineRoute({ ...base, path }), path).not.toThrow();
+    }
+  });
+
+  test('refuses every ill-formed declaration with a TypeError, before any server exists', () => {
+    const bad: Record<string, Partial<RouteInput>> = {
+      method: { method: 'HEAD' as never },
+      relative: { path: 'api/v1/things' },
+      trailing: { path: '/api/v1/things/' },
+      version: { path: '/api/v2/things' },
+      outside: { path: '/things' },
+      healthRoot: { path: '/healthz' },
+      upperCase: { path: '/api/v1/Things' },
+      badSegment: { path: '/api/v1/a b' },
+      emptySegment: { path: '/api/v1//things' },
+      badParam: { path: '/api/v1/things/:Id' },
+      duplicateParam: { path: '/api/v1/:id/x/:id' },
+      operationIdDigit: { operationId: '1getThing' },
+      operationIdSpace: { operationId: 'get thing' },
+      operationIdEmpty: { operationId: '' },
+      operationIdLong: { operationId: `a${'b'.repeat(128)}` },
+      auth: { auth: 'optional' as never },
+      body: { body: 'form' as never },
+      handle: { handle: 'nope' as never },
+    };
+    for (const [label, override] of Object.entries(bad)) {
+      expect(() => defineRoute({ ...base, ...override }), label).toThrow(TypeError);
+    }
+    expect(() => defineRoute(undefined as never)).toThrow(TypeError);
+  });
+});
+
+describe('createRouter', () => {
+  const things = defineRoute(base);
+  const remove = defineRoute({ ...base, method: 'DELETE', operationId: 'deleteThing' });
+  const root = defineRoute({ ...base, path: '/api/v1', operationId: 'getApiRoot' });
+  const router = createRouter([things, remove, root]);
+
+  test('refuses a duplicate operation id, a duplicate method and path shape, and anything not a route', () => {
+    expect(() => createRouter([things, defineRoute({ ...base, path: '/api/v1/other' })])).toThrow(
+      /operationId "getThing" is declared twice/,
+    );
+    expect(() =>
+      createRouter([
+        things,
+        defineRoute({ ...base, path: '/api/v1/things/:other', operationId: 'x' }),
+      ]),
+    ).toThrow(/GET \/api\/v1\/things\/:other is declared twice/);
+    expect(() => createRouter([{ ...base } as never])).toThrow(TypeError);
+    expect(() => createRouter('routes' as never)).toThrow(TypeError);
+    expect(Object.isFrozen(router.routes)).toBe(true);
+  });
+
+  test('matches literal and parameter segments, decoding parameters, with or without a trailing slash', () => {
+    expect(router.match('GET', '/api/v1/things/a%20b')).toEqual({
+      kind: 'matched',
+      route: things,
+      params: { id: 'a b' },
+    });
+    expect(router.match('GET', '/api/v1/things/42/')).toMatchObject({
+      kind: 'matched',
+      params: { id: '42' },
+    });
+    expect(router.match('GET', '/api/v1')).toMatchObject({
+      kind: 'matched',
+      route: root,
+      params: {},
+    });
+    expect(router.match('GET', '/api/v1/')).toMatchObject({ kind: 'matched', route: root });
+    expect(router.match('DELETE', '/api/v1/things/9')).toMatchObject({
+      kind: 'matched',
+      route: remove,
+    });
+  });
+
+  test('answers not-found for an unknown, over-long, malformed or differently-cased path', () => {
+    for (const path of [
+      '/api/v1/things',
+      '/api/v1/things/1/extra',
+      '/api/v2',
+      '/API/v1',
+      '/api/v1//things/1',
+      '/api/v1/things/%E0%A4%A',
+      'api/v1',
+      `/api/v1/things/${'x'.repeat(2048)}`,
+    ]) {
+      expect(router.match('GET', path), path).toEqual({ kind: 'not-found' });
+    }
+  });
+
+  test('answers method-not-allowed with the allowed methods in canonical order and the matched pattern for a known path', () => {
+    expect(router.match('POST', '/api/v1/things/1')).toEqual({
+      kind: 'method-not-allowed',
+      allowed: ['GET', 'DELETE'],
+      pattern: '/api/v1/things/:id',
+    });
+    expect(router.match('HEAD', '/api/v1')).toEqual({
+      kind: 'method-not-allowed',
+      allowed: ['GET'],
+      pattern: '/api/v1',
+    });
+    expect(router.match('OPTIONS', '/api/v1/nope')).toEqual({ kind: 'not-found' });
+    expect([...HTTP_METHODS]).toEqual(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+  });
+
+  test('describes a path by its shape: declared literals stay, everything else is hidden', () => {
+    expect(router.shape('/api/v1/things/4b7c9f2e-1111-4111-8111-111111111111')).toBe(
+      '/api/v1/things/*',
+    );
+    expect(router.shape('/api/v1/nope/secret-token')).toBe('/api/v1/*/*');
+    expect(router.shape('/api/v1/')).toBe('/api/v1');
+    expect(router.shape('/')).toBe('/');
+    expect(router.match('GET', '/')).toEqual({ kind: 'not-found' });
+    for (const bad of ['', 'api/v1', '/api//v1', `/${'x'.repeat(2048)}`]) {
+      expect(router.shape(bad), bad).toBe('(unroutable)');
+    }
+  });
+});
+
+describe('route specificity', () => {
+  test('a literal segment is matched before a parameter at the same position whatever the registration order', () => {
+    const byId = route('/api/v1/users/:id', 'getUser');
+    const me = route('/api/v1/users/me', 'getMe');
+    for (const order of [
+      [byId, me],
+      [me, byId],
+    ]) {
+      const router = createRouter(order);
+      expect(router.match('GET', '/api/v1/users/me')).toMatchObject({
+        kind: 'matched',
+        route: me,
+        params: {},
+      });
+      expect(router.match('GET', '/api/v1/users/42')).toMatchObject({
+        kind: 'matched',
+        route: byId,
+        params: { id: '42' },
+      });
+      expect(router.routes).toEqual(order); // the declaration order is what the router reports
+    }
+  });
+
+  test('the first differing position decides, deeper parameters notwithstanding, and the wrong-method pattern is the most specific one', () => {
+    const literalFirst = route('/api/v1/a/b/:y', 'literalFirst');
+    const paramFirst = route('/api/v1/a/:x/c', 'paramFirst');
+    const router = createRouter([paramFirst, literalFirst]);
+    expect(router.match('GET', '/api/v1/a/b/c')).toMatchObject({
+      kind: 'matched',
+      route: literalFirst,
+      params: { y: 'c' },
+    });
+    expect(router.match('GET', '/api/v1/a/z/c')).toMatchObject({
+      kind: 'matched',
+      route: paramFirst,
+      params: { x: 'z' },
+    });
+    expect(router.match('GET', '/api/v1/a/b/d')).toMatchObject({
+      kind: 'matched',
+      route: literalFirst,
+      params: { y: 'd' },
+    });
+    expect(router.match('POST', '/api/v1/a/b/c')).toMatchObject({
+      kind: 'method-not-allowed',
+      pattern: '/api/v1/a/b/:y',
+    });
+  });
+});

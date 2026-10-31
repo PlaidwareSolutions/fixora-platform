@@ -1,0 +1,81 @@
+import type { Principal } from '@fixora/platform-auth';
+import type { AppError } from '@fixora/platform-errors';
+import { type LogFields, type Logger, describeError } from '@fixora/platform-observability';
+
+import type { ClientFields } from './client-headers.js';
+import type { RouteDefinition } from './router.js';
+
+export interface RequestLogInput {
+  /** The method as sent (`HEAD` stays `HEAD` although the `GET` route answered). */
+  readonly method: string;
+  /** The matched route; absent when none matched the method. */
+  readonly route: RouteDefinition | undefined;
+  /** The pattern of the route whose path matched when the method did not; absent otherwise. */
+  readonly pattern: string | undefined;
+  /** The shape of an unmatched path (`/api/v1/*`), never the path itself; used only without a route or pattern. */
+  readonly pathShape: string;
+  /** The status written; 0 when nothing could be written because the client had gone. */
+  readonly status: number;
+  readonly durationMs: number;
+  /** The principal once authentication ran; absent when the request failed before or during it. */
+  readonly principal: Principal | undefined;
+  readonly client: ClientFields;
+  /** The translated failure, when the request failed. */
+  readonly error: AppError | undefined;
+  /** True when the client went away before the response was delivered. */
+  readonly clientDisconnected: boolean;
+}
+
+/**
+ * The fields of the one request log line (FIX-API-001, decision D3; API & Contract Specification
+ * section 29 and Initial Deployment Specification section 46; FIX-PLAT-002 finding V7). The request
+ * and correlation identifiers come from the ambient context the logger merges in, so they are not
+ * repeated here. A matched route logs its operation and pattern; a path that matched a route with
+ * another method logs that route's pattern; an unmatched request logs only the shape of its path,
+ * so no identifier or token a client put in a path ever enters the log. The verified identity is
+ * logged as integration metadata (`auth_provider`, `auth_subject`); `actor_id`, the internal
+ * identifier, arrives when the Customer & Identity domain maps it. Never a header value beyond the
+ * three client fields, never the `Authorization` header, never a body. A status of 0 means the
+ * client disconnected before anything could be written.
+ */
+export function requestLogFields(input: RequestLogInput): LogFields {
+  const fields: Record<string, LogFields[string]> = {
+    method: input.method,
+    status: input.status,
+    duration_ms: input.durationMs,
+    ...input.client,
+  };
+  if (input.route !== undefined) {
+    fields.operation_id = input.route.operationId;
+    fields.route = input.route.path;
+  } else if (input.pattern !== undefined) {
+    fields.route = input.pattern;
+  } else {
+    fields.path = input.pathShape;
+  }
+  if (input.principal !== undefined) {
+    fields.auth = input.principal.kind;
+    if (input.principal.kind === 'authenticated') {
+      fields.auth_provider = input.principal.identity.provider;
+      fields.auth_subject = input.principal.identity.subject;
+    }
+  }
+  if (input.clientDisconnected) fields.client_disconnected = true;
+  if (input.error !== undefined) Object.assign(fields, describeError(input.error));
+  return fields;
+}
+
+/**
+ * One line per request. Level: an unexpected or non-retryable server failure is an error; a
+ * retryable server failure (a degraded dependency, a deadline) is a warning; everything else,
+ * client errors and abandoned requests included, is information.
+ */
+export function logRequest(logger: Logger, input: RequestLogInput): void {
+  const fields = requestLogFields(input);
+  if (input.status >= 500) {
+    if (input.error?.retryable === true) logger.warn('api request', fields);
+    else logger.error('api request', fields);
+    return;
+  }
+  logger.info('api request', fields);
+}

@@ -20,7 +20,7 @@ wave_0_done: 23
 total_done: 23
 done: FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-API-001
 blocked: none
 next: FIX-API-001
 last_completed: FIX-EVT-003
@@ -93,7 +93,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | FIX-EVT-004 | Consumer idempotency and dedupe: every event consumer records the events it has already handled in the same database transaction as its own effects, so a redelivered event changes nothing, a failed attempt leaves no false record, and two consumers of one event each act once; no event is delivered or consumed by a business operation yet | 0 | DONE | merged via pull request #75 on 2026-10-31; implementation record on `main` |
 | FIX-DATA-005 | Redis namespace, cache and lock foundation: Fixora's one way to use Redis, its ephemeral coordination store, with every key under one named scheme with a stated owner and purpose, every entry expiring on its own, caches holding derived copies only and locks coordinating a step without deciding a business outcome; losing Redis never loses business truth; no queue runs on it yet | 0 | DONE | merged via pull request #77 on 2026-10-31; implementation record on `main` |
 | FIX-EVT-003 | Outbox dispatcher and retry visibility: the worker now publishes stored events to their queue in order, retries a failed publish with growing delays, keeps every failure visible with its attempts and reason, parks an event that keeps failing into a failure record an operator can retry, and never deletes an event; the worker is Fixora's first running background process | 0 | DONE | merged via pull request #79 on 2026-10-31; implementation record on `main` |
-| FIX-API-001 | API server and `/api/v1` routing foundation: the backend's HTTP server with its versioned routing, the base every endpoint builds on | 0 | NOT STARTED | sequence position 24; next in sequence; its dependencies FIX-PLAT-001, FIX-PLAT-002, FIX-PLAT-003 and FIX-PLAT-004 complete |
+| FIX-API-001 | API server and `/api/v1` routing foundation: the backend's HTTP server with its versioned routing, the base every endpoint builds on | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-API-001-api-server` (pull request #83), awaiting merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 
 ---
@@ -228,7 +228,7 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 | 21 | FIX-EVT-004 | Consumer idempotency/dedupe foundation | DONE |
 | 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | DONE |
 | 23 | FIX-EVT-003 | Outbox dispatcher and retry visibility | DONE |
-| 24 | FIX-API-001 | API server and /api/v1 routing foundation | NOT STARTED |
+| 24 | FIX-API-001 | API server and /api/v1 routing foundation | IN PROGRESS |
 | 25 | FIX-API-002 | OpenAPI contract pipeline | NOT STARTED |
 | 26 | FIX-API-003 | Idempotency middleware/store | NOT STARTED |
 | 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | NOT STARTED |

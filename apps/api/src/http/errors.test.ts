@@ -1,0 +1,74 @@
+import { AppError, isErrorCategory, isErrorStatus, toErrorResponse } from '@fixora/platform-errors';
+import { describe, expect, test } from 'vitest';
+
+import {
+  API_BODY_INVALID_JSON,
+  API_BODY_TOO_LARGE,
+  API_ERRORS,
+  API_METHOD_NOT_ALLOWED,
+  API_REQUEST_TIMEOUT,
+  API_ROUTE_NOT_FOUND,
+  API_UNSUPPORTED_MEDIA_TYPE,
+} from './errors.js';
+
+describe('the API boundary errors', () => {
+  test('six distinct definitions, each valid under the taxonomy with a permitted status and the FIX-API-001 owner', () => {
+    const codes = API_ERRORS.map((definition) => definition.code);
+    expect(codes).toEqual([
+      'API_ROUTE_NOT_FOUND',
+      'API_METHOD_NOT_ALLOWED',
+      'API_UNSUPPORTED_MEDIA_TYPE',
+      'API_BODY_TOO_LARGE',
+      'API_BODY_INVALID_JSON',
+      'API_REQUEST_TIMEOUT',
+    ]);
+    expect(new Set(codes).size).toBe(6);
+    for (const definition of API_ERRORS) {
+      expect(isErrorStatus(definition.status), definition.code).toBe(true);
+      expect(isErrorCategory(definition.category), definition.code).toBe(true);
+      expect(definition.owner).toBe('FIX-API-001');
+      expect(definition.message.trim()).not.toBe('');
+      expect(Object.isFrozen(definition)).toBe(true);
+    }
+  });
+
+  test('statuses and retryability follow decision D7: 405, 413 and 415 are never used', () => {
+    expect([API_ROUTE_NOT_FOUND.category, API_ROUTE_NOT_FOUND.status]).toEqual(['NOT_FOUND', 404]);
+    for (const validation of [
+      API_METHOD_NOT_ALLOWED,
+      API_UNSUPPORTED_MEDIA_TYPE,
+      API_BODY_TOO_LARGE,
+      API_BODY_INVALID_JSON,
+    ]) {
+      expect([validation.category, validation.status, validation.retryable]).toEqual([
+        'VALIDATION',
+        400,
+        false,
+      ]);
+    }
+    expect([
+      API_REQUEST_TIMEOUT.category,
+      API_REQUEST_TIMEOUT.status,
+      API_REQUEST_TIMEOUT.retryable,
+    ]).toEqual(['INTERNAL', 503, true]);
+    expect(API_ERRORS.some((d) => [405, 413, 415].includes(d.status))).toBe(false);
+  });
+
+  test('an occurrence translates to the standard envelope with its details and the given identifiers', () => {
+    const meta = { request_id: 'r', correlation_id: 'c' };
+    const response = toErrorResponse(
+      new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: ['GET', 'DELETE'] } }),
+      meta,
+    );
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      error: {
+        code: 'API_METHOD_NOT_ALLOWED',
+        message: 'This method is not allowed for this path.',
+        retryable: false,
+        details: { allowed: ['GET', 'DELETE'] },
+      },
+      meta,
+    });
+  });
+});

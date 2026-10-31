@@ -3,7 +3,7 @@
  * workspace (`"exports": {}`); the repository-wide suite under `src/suite/` and the unit tests under
  * `src/lib/` import these modules directly.
  */
-export { DOMAIN_EXTERNAL_ALLOWLIST } from './allowlist.js';
+export { APP_EXTERNAL_ALLOWLIST, DOMAIN_EXTERNAL_ALLOWLIST } from './allowlist.js';
 export {
   type BrowserGraph,
   type BrowserModule,

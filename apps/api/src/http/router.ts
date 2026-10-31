@@ -1,0 +1,324 @@
+import type { Authorizer, Principal } from '@fixora/platform-auth';
+import type { RequestContext } from '@fixora/platform-observability';
+import { type JsonValue, isRecord } from '@fixora/shared-types';
+
+import type { HeaderGetter } from './headers.js';
+
+/** The methods a route may declare (API & Contract Specification section 7). */
+export const HTTP_METHODS = Object.freeze(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const);
+export type HttpMethod = (typeof HTTP_METHODS)[number];
+
+export function isHttpMethod(value: unknown): value is HttpMethod {
+  return HTTP_METHODS.some((method) => method === value);
+}
+
+/** Whether an anonymous principal may use the route; `authenticated` runs `requireAuthenticated`. */
+export type RouteAuth = 'anonymous' | 'authenticated';
+
+/**
+ * Whether the pipeline reads and parses a JSON body for the handler. A bounded raw-bytes mode, which
+ * a webhook signature check needs, arrives with FIX-API-005.
+ */
+export type RouteBody = 'none' | 'json';
+
+/** The versioned prefix of the transactional API (API & Contract Specification section 2). */
+export const API_PREFIX = '/api/v1';
+
+/**
+ * The two namespaces the Initial Deployment Specification places outside the versioned API: the
+ * health endpoints of section 49 (FIX-OBS-001) and the provider webhooks of section 26 (FIX-API-005).
+ * Every other route lives under `API_PREFIX`.
+ */
+export const UNVERSIONED_PREFIXES = Object.freeze(['/health', '/webhooks'] as const);
+
+/** What a handler receives: the request as the pipeline established it, nothing of the framework. */
+export interface ApiRequest {
+  readonly method: HttpMethod;
+  /** The request path without the query string. */
+  readonly path: string;
+  /** The `:param` captures of the route, percent-decoded. */
+  readonly params: Readonly<Record<string, string>>;
+  readonly query: URLSearchParams;
+  readonly header: HeaderGetter;
+  readonly context: RequestContext;
+  /** Anonymous or authenticated; on an `authenticated` route always the latter. */
+  readonly principal: Principal;
+  /**
+   * The one authoriser the bootstrap composed. A handler that mutates awaits `authorize` with it
+   * before anything changes; no rule enforces that yet (FIX-PLAT-005 finding Z-8, recorded open).
+   */
+  readonly authorizer: Authorizer;
+  /** The parsed JSON body on a `json` route; `undefined` otherwise. The handler validates its shape. */
+  readonly body: unknown;
+  /** Aborts when the request deadline passes; a long handler should observe it. */
+  readonly signal: AbortSignal;
+}
+
+/** What a handler returns: a resource with a success status, or nothing (204). */
+export type ApiResponse =
+  { readonly status?: 200 | 201 | 202; readonly data: JsonValue } | { readonly status: 204 };
+
+export type RouteHandler = (request: ApiRequest) => Promise<ApiResponse>;
+
+export interface RouteInput {
+  readonly method: HttpMethod;
+  /** An absolute pattern with literal segments and `:param` segments, under `API_PREFIX` or an unversioned namespace. */
+  readonly path: string;
+  /** The stable operation name the OpenAPI document (FIX-API-002) will carry; unique per router. */
+  readonly operationId: string;
+  readonly auth: RouteAuth;
+  readonly body?: RouteBody;
+  readonly handle: RouteHandler;
+}
+
+export interface RouteDefinition {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly operationId: string;
+  readonly auth: RouteAuth;
+  readonly body: RouteBody;
+  readonly handle: RouteHandler;
+}
+
+const LITERAL_SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
+const PARAM_SEGMENT = /^:[a-z][A-Za-z0-9_]*$/;
+const OPERATION_ID = /^[a-zA-Z][A-Za-z0-9_.-]{0,127}$/;
+const MAX_PATH_LENGTH = 2048;
+
+type Segment =
+  | { readonly kind: 'literal'; readonly value: string }
+  | { readonly kind: 'param'; readonly name: string };
+
+function underPrefix(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`);
+}
+
+/** Parses a route pattern into segments, or throws a `TypeError` naming the problem (never a request value). */
+function parsePattern(path: string): Segment[] {
+  if (!path.startsWith('/') || (path.length > 1 && path.endsWith('/'))) {
+    throw new TypeError(`defineRoute: path "${path}" must be absolute without a trailing slash`);
+  }
+  if (!underPrefix(path, API_PREFIX) && !UNVERSIONED_PREFIXES.some((p) => underPrefix(path, p))) {
+    throw new TypeError(
+      `defineRoute: path "${path}" must lie under ${API_PREFIX} (API & Contract Specification section 2) or under ${UNVERSIONED_PREFIXES.join(' or ')} (Initial Deployment Specification sections 26 and 49)`,
+    );
+  }
+  const names = new Set<string>();
+  return path
+    .slice(1)
+    .split('/')
+    .map((raw): Segment => {
+      if (PARAM_SEGMENT.test(raw)) {
+        const name = raw.slice(1);
+        if (names.has(name)) {
+          throw new TypeError(`defineRoute: path "${path}" declares the parameter "${name}" twice`);
+        }
+        names.add(name);
+        return { kind: 'param', name };
+      }
+      if (LITERAL_SEGMENT.test(raw)) return { kind: 'literal', value: raw };
+      throw new TypeError(
+        `defineRoute: path "${path}" has a segment "${raw}" that is neither lower-case letters, digits and hyphens nor a :param`,
+      );
+    });
+}
+
+/**
+ * Declares one route (FIX-API-001, decision D4). Validation is fail-fast at composition time, so a
+ * misdeclared route is a programming error of the module that mounts it, never a runtime answer.
+ */
+export function defineRoute(input: RouteInput): RouteDefinition {
+  const candidate: unknown = input;
+  if (!isRecord(candidate)) throw new TypeError('defineRoute: input must be an object');
+  const { method, path, operationId, auth, body, handle } = candidate;
+  if (!isHttpMethod(method)) {
+    throw new TypeError(`defineRoute: method must be one of ${HTTP_METHODS.join(', ')}`);
+  }
+  if (typeof path !== 'string' || path.length > MAX_PATH_LENGTH) {
+    throw new TypeError(
+      `defineRoute: path must be a string of at most ${String(MAX_PATH_LENGTH)} characters`,
+    );
+  }
+  parsePattern(path);
+  if (typeof operationId !== 'string' || !OPERATION_ID.test(operationId)) {
+    throw new TypeError(
+      'defineRoute: operationId must start with a letter and contain letters, digits, ".", "_" or "-" (at most 128 characters)',
+    );
+  }
+  if (auth !== 'anonymous' && auth !== 'authenticated') {
+    throw new TypeError('defineRoute: auth must be "anonymous" or "authenticated"');
+  }
+  const bodyKind: unknown = body ?? 'none';
+  if (bodyKind !== 'none' && bodyKind !== 'json') {
+    throw new TypeError('defineRoute: body must be "none" or "json" when given');
+  }
+  if (typeof handle !== 'function') throw new TypeError('defineRoute: handle must be a function');
+  const route: RouteDefinition = {
+    method,
+    path,
+    operationId,
+    auth,
+    body: bodyKind,
+    handle: input.handle,
+  };
+  return Object.freeze(route);
+}
+
+export type RouteMatch =
+  | {
+      readonly kind: 'matched';
+      readonly route: RouteDefinition;
+      readonly params: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly kind: 'method-not-allowed';
+      readonly allowed: readonly HttpMethod[];
+      /** The pattern of the most specific route the path matched, for the log line. */
+      readonly pattern: string;
+    }
+  | { readonly kind: 'not-found' };
+
+export interface Router {
+  readonly routes: readonly RouteDefinition[];
+  /** Matches a request method and path (no query string). Never throws. */
+  match(method: string, path: string): RouteMatch;
+  /**
+   * The path with every segment that is not a literal of some declared route replaced by `*`, so an
+   * unmatched request can be logged by its shape and never by the identifiers or tokens it carried.
+   * An unroutable path (not absolute, empty segment, too long) is `(unroutable)`.
+   */
+  shape(path: string): string;
+}
+
+interface CompiledRoute {
+  readonly route: RouteDefinition;
+  readonly segments: readonly Segment[];
+}
+
+const UNROUTABLE = '(unroutable)';
+
+/** `/a/b/` and `/a/b` are the same resource; `//` and an over-long path match nothing. */
+function requestSegments(path: string): string[] | null {
+  if (!path.startsWith('/') || path.length > MAX_PATH_LENGTH) return null;
+  if (path === '/') return [];
+  const trimmed = path.endsWith('/') ? path.slice(0, -1) : path;
+  const segments = trimmed.slice(1).split('/');
+  return segments.some((segment) => segment === '') ? null : segments;
+}
+
+function matchSegments(
+  compiled: CompiledRoute,
+  segments: readonly string[],
+): Readonly<Record<string, string>> | null {
+  if (compiled.segments.length !== segments.length) return null;
+  const params: Record<string, string> = {};
+  for (const [index, segment] of compiled.segments.entries()) {
+    const actual = segments[index] ?? '';
+    if (segment.kind === 'literal') {
+      if (segment.value !== actual) return null;
+      continue;
+    }
+    try {
+      params[segment.name] = decodeURIComponent(actual);
+    } catch {
+      return null; // malformed percent-encoding matches no route
+    }
+  }
+  return Object.freeze(params);
+}
+
+/** Runtime guard for a JavaScript caller or an unsafe cast; a TypeScript caller is checked by the type. */
+function isRouteDefinition(value: unknown): value is RouteDefinition {
+  return (
+    isRecord(value) &&
+    isHttpMethod(value.method) &&
+    typeof value.path === 'string' &&
+    typeof value.operationId === 'string' &&
+    (value.auth === 'anonymous' || value.auth === 'authenticated') &&
+    (value.body === 'none' || value.body === 'json') &&
+    typeof value.handle === 'function'
+  );
+}
+
+/** The pattern with every parameter name erased, so two routes differing only in a name are the same path. */
+function shapeOf(segments: readonly Segment[]): string {
+  return segments.map((s) => (s.kind === 'literal' ? s.value : ':')).join('/');
+}
+
+/**
+ * Orders candidates so that, position by position, a literal segment is tried before a parameter:
+ * `/users/me` answers before `/users/:id` whatever the registration order, so a routing outcome never
+ * depends on how a module listed its routes. Routes of equal specificity keep their order.
+ */
+function compareSpecificity(left: CompiledRoute, right: CompiledRoute): number {
+  const length = Math.min(left.segments.length, right.segments.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = left.segments[index]?.kind;
+    const b = right.segments[index]?.kind;
+    if (a !== b) return a === 'literal' ? -1 : 1;
+  }
+  return left.segments.length - right.segments.length;
+}
+
+/**
+ * Composes routes into one matcher. Two routes with the same `operationId`, or the same method and
+ * path shape, are a programming error and refused here, before the server exists. Matching tries
+ * the most specific pattern first (`compareSpecificity`); `routes` keeps the declaration order.
+ */
+export function createRouter(routes: readonly RouteDefinition[]): Router {
+  if (!Array.isArray(routes)) throw new TypeError('createRouter: routes must be an array');
+  const compiled: CompiledRoute[] = [];
+  const operationIds = new Set<string>();
+  const shapes = new Set<string>();
+  const literals = new Set<string>();
+  for (const candidate of routes as readonly unknown[]) {
+    if (!isRouteDefinition(candidate)) {
+      throw new TypeError('createRouter: every route must come from defineRoute');
+    }
+    const route = candidate;
+    const segments = parsePattern(route.path);
+    if (operationIds.has(route.operationId)) {
+      throw new TypeError(`createRouter: operationId "${route.operationId}" is declared twice`);
+    }
+    const shape = `${route.method} ${shapeOf(segments)}`;
+    if (shapes.has(shape)) {
+      throw new TypeError(`createRouter: ${route.method} ${route.path} is declared twice`);
+    }
+    operationIds.add(route.operationId);
+    shapes.add(shape);
+    for (const segment of segments) if (segment.kind === 'literal') literals.add(segment.value);
+    compiled.push({ route, segments });
+  }
+  const frozen = Object.freeze(compiled.map((c) => c.route));
+  compiled.sort(compareSpecificity); // a stable sort: equal specificity keeps the declaration order
+  return Object.freeze({
+    routes: frozen,
+    match(method: string, path: string): RouteMatch {
+      const segments = requestSegments(path);
+      if (segments === null) return { kind: 'not-found' };
+      const allowed = new Set<HttpMethod>();
+      let pattern: string | undefined;
+      for (const candidate of compiled) {
+        const params = matchSegments(candidate, segments);
+        if (params === null) continue;
+        if (candidate.route.method === method) {
+          return { kind: 'matched', route: candidate.route, params };
+        }
+        allowed.add(candidate.route.method);
+        pattern ??= candidate.route.path;
+      }
+      if (allowed.size === 0 || pattern === undefined) return { kind: 'not-found' };
+      return {
+        kind: 'method-not-allowed',
+        allowed: Object.freeze(HTTP_METHODS.filter((m) => allowed.has(m))),
+        pattern,
+      };
+    },
+    shape(path: string): string {
+      const segments = requestSegments(path);
+      if (segments === null) return UNROUTABLE;
+      if (segments.length === 0) return '/';
+      return `/${segments.map((segment) => (literals.has(segment) ? segment : '*')).join('/')}`;
+    },
+  });
+}
