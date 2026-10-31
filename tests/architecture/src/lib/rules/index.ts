@@ -1,5 +1,6 @@
 import type { ScanResult } from '../scan.js';
 import type { ArchCode, Violation } from '../violation.js';
+import { appExternalImportRule } from './app-external-import.js';
 import { browserEnvReadRule, clientBuildTimeEnvRule } from './browser-env.js';
 import { browserServerImportRule } from './browser-server-import.js';
 import { clientDatabaseImportRule } from './client-database-import.js';
@@ -32,6 +33,11 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_DOMAIN_EXTERNAL_IMPORT',
     title: 'no third-party module in domain source',
     run: domainExternalImportRule,
+  },
+  {
+    code: 'ARCH_APP_EXTERNAL_IMPORT',
+    title: "no third-party module in a Node.js deployable's source",
+    run: appExternalImportRule,
   },
   {
     code: 'ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE',

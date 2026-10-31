@@ -51,9 +51,12 @@ operations, 3004 contractor, 3005 management. `next start` reads `PORT` from the
 
 `tsc` compiles `src/` to `dist/`. A deployable gains its `start` script with the requirement that
 gives the process real work: `fixora-worker` runs the outbox dispatcher since FIX-EVT-003
-(`pnpm --filter @fixora/worker start`); the API arrives with FIX-API-001; a skeleton never pretends
-to be a running server or queue consumer. The AI-worker process bootstrap still has no explicit
-owner; that gap is recorded in the FIX-REPO-002 implementation record.
+(`pnpm --filter @fixora/worker start`); `fixora-api` serves `/api/v1` since FIX-API-001
+(`pnpm --filter @fixora/api start`, listening on `PORT`); a skeleton never pretends to be a running
+server or queue consumer. The AI-worker process bootstrap still has no explicit owner; that gap is
+recorded in the FIX-REPO-002 implementation record. A Node.js deployable's `src/` imports no
+third-party module (`ARCH_APP_EXTERNAL_IMPORT`, FIX-API-001): provider SDKs stay behind platform
+adapters.
 
 ## Dependency rules
 

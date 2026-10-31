@@ -2,19 +2,32 @@
   "name": "@fixora/api",
   "version": "0.0.0",
   "private": true,
-  "description": "Fixora transactional and query API: the modular monolith that will host the 13 logical domain modules. Railway service fixora-api.",
+  "description": "Fixora transactional and query API (Railway service fixora-api): the modular monolith that hosts the 13 logical domain modules. Since FIX-API-001 a running HTTP process: /api/v1 routing, request and correlation identifiers, authentication on every request, the standard success and error envelopes and one request log line.",
   "type": "module",
   "exports": {},
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/platform-auth": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

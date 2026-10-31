@@ -47,8 +47,8 @@ rules:
 - **Errors through `@fixora/platform-errors`.** A capability that can fail declares its stable
   codes with `defineError` in its own package, with an explicit category, status, retryability,
   message and owner, and throws `AppError`. Only the owning requirement defines a code. The
-  envelope and the translation of thrown values are FIX-PLAT-003's; the handler that applies them
-  to a request is FIX-API-001's.
+  envelope and the translation of thrown values are FIX-PLAT-003's; the API request pipeline of
+  FIX-API-001 (`apps/api/src/http`) applies them to every request.
 - **Logging through `@fixora/platform-observability`.** A capability logs through a `Logger`
   it is given, or a `child` of it with its bindings, never through `console`; it establishes the
   context of a unit of work with `runWithContext` where a request or job begins and continues a

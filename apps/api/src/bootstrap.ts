@@ -1,0 +1,95 @@
+import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
+import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
+import { createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  type LogSink,
+  createLogger,
+  createStdoutSink,
+  serviceIdentityFrom,
+} from '@fixora/platform-observability';
+
+import { apiSection, apiSettingsFrom } from './config.js';
+import { UNSELECTED_PROVIDER } from './http/authentication.js';
+import { createRouter } from './http/router.js';
+import { type ListeningAddress, createApiServer } from './http/server.js';
+import { apiRootRoute } from './routes/api-root.js';
+
+export interface ApiBootstrapOptions {
+  /** The environment the process reads its configuration from; `process.env` in production. */
+  readonly source: ConfigSource;
+  /** Aborting it stops the server; `startApi` then closes everything and resolves. */
+  readonly signal: AbortSignal;
+  /** The log destination; standard output by default. */
+  readonly sink?: LogSink;
+  /** Called once the server is bound, with the address (a smoke test's hook on `PORT=0`). */
+  readonly onListening?: (address: ListeningAddress) => void;
+}
+
+/** Resolves when the signal aborts; at once when it already has. */
+function aborted(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    signal.addEventListener(
+      'abort',
+      () => {
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
+
+/**
+ * The `fixora-api` process (FIX-API-001, decisions D1, D5 and D6): load and validate the
+ * configuration (runtime, database, api), create the logger, the database handle (asserting the
+ * fourteen-schema baseline, never creating structure; held for the domain modules), the router with
+ * the API root, and the server with the unselected authentication provider and the deny-all
+ * authoriser; listen until the signal aborts; then stop accepting, give in-flight requests the
+ * request deadline, close the remaining connections and the database. A configuration error throws
+ * before anything is opened; nothing here reads a secret except the database adapter that needs it.
+ */
+export async function startApi(options: ApiBootstrapOptions): Promise<void> {
+  const { config } = loadServerConfig({
+    source: options.source,
+    sections: [databaseSection, apiSection],
+  });
+  const settings = apiSettingsFrom(config.api);
+  const identity = serviceIdentityFrom(config.runtime);
+  const logger = createLogger({ identity, sink: options.sink ?? createStdoutSink() });
+  const database = createDatabase({ config: config.database, logger });
+  try {
+    await database.assertSchemas();
+    const server = createApiServer({
+      router: createRouter([apiRootRoute(identity)]),
+      logger,
+      provider: UNSELECTED_PROVIDER,
+      authorizer: DENY_ALL_AUTHORIZER,
+      settings: {
+        bodyLimitBytes: settings.bodyLimitBytes,
+        requestTimeoutMs: settings.requestTimeoutMs,
+      },
+    });
+    const address = await server.listen(settings.port);
+    try {
+      logger.info('fixora-api started: listening', {
+        port: address.port,
+        body_limit_bytes: settings.bodyLimitBytes,
+        request_timeout_ms: settings.requestTimeoutMs,
+        auth_provider: UNSELECTED_PROVIDER.name,
+        authorizer: DENY_ALL_AUTHORIZER.name,
+        routes: server.listening ? 1 : 0,
+      });
+      logger.warn(
+        'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',
+      );
+      options.onListening?.(address);
+      await aborted(options.signal);
+      logger.info('fixora-api stopping: no longer accepting connections');
+    } finally {
+      await server.close(settings.requestTimeoutMs);
+    }
+  } finally {
+    await database.close();
+    logger.info('fixora-api stopped');
+  }
+}

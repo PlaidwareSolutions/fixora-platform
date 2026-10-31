@@ -44,20 +44,21 @@ package or no source file at all are `ARCH_SCAN_FAILED`, never a pass.
 
 ## Codes
 
-| Code                                   | Rule                                                                                                                                                                                                                | Source                                                                                                     |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `ARCH_DOMAIN_INTERNAL_IMPORT`          | Nothing outside a domain imports its `domain/`, `application/` or `infrastructure/` layers, `src/` or `dist/`; only the exports-map entry points are importable                                                     | Constitution 3.4; Workspace Spec 6; Deployment Spec 7.2 and 35; Data Architecture 29                       |
-| `ARCH_DOMAIN_CYCLE`                    | No circular dependency between domain packages, over import edges (public entry points included) and package.json dependencies                                                                                      | Constitution 30; Deployment Spec 7.6 and 35; Workspace Spec 14                                             |
-| `ARCH_DOMAIN_EXTERNAL_IMPORT`          | No third-party module in `domains/*/src`; Node.js built-ins, platform and shared packages are permitted; a governed allowlist starts empty                                                                          | Workspace Spec 6 allowed list; Constitution 14.1 and 30; Deployment Spec 35; domain manifests              |
-| `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` | No recognisable literal SQL reference in `domains/*/src` to an approved schema other than the domain's own (`platform` included); a static guard, not runtime enforcement (FIX-DATA-003)                            | Constitution 3.2, 3.3 and 30; Data Architecture 4 and 29; Deployment Spec 7.3 and 35; Workspace Spec 14    |
-| `ARCH_FOUNDATION_DOMAIN_IMPORT`        | `platform/*` and `packages/*` import no domain package, public entry points included                                                                                                                                | Workspace Spec 6 closed allowed list (FIX-REPO-005 decision D7)                                            |
-| `ARCH_CLIENT_DATABASE_IMPORT`          | A web client imports nothing from `platform/database` (created by FIX-DATA-001; the rule holds from now on)                                                                                                         | Workspace Spec 6 forbidden `client -> database`                                                            |
-| `ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE` | A relative import never leaves its own workspace package                                                                                                                                                            | Workspace Spec 4 and 10; FIX-REPO-003 package contract                                                     |
-| `ARCH_BROWSER_SERVER_IMPORT`           | A browser-bound module of a web client imports nothing server-only: the server entry of `@fixora/platform-config`, `platform/database`, a package extending the Node.js preset, or a Node.js built-in (FIX-SEC-001) | Constitution 20.5 and 30; Workspace Spec 6 (`client -> secret`); Deployment Manifest 9; Client Standard 30 |
-| `ARCH_BROWSER_ENV_READ`                | A browser-bound module of a web client never reads `process.env` (FIX-SEC-001)                                                                                                                                      | Deployment Manifest 9; FIX-PLAT-001 decision S-1                                                           |
-| `ARCH_CLIENT_BUILD_TIME_ENV`           | No source file of a web client names a `NEXT_PUBLIC_` key and its `next.config` declares no `env` property (FIX-SEC-001)                                                                                            | Deployment Manifest 9; FIX-PLAT-001 decision S-1                                                           |
-| `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                                                                         | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                                    |
-| `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                                                                                 | Constitution 23; Operating Manual 18                                                                       |
+| Code                                   | Rule                                                                                                                                                                                                                                                                         | Source                                                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ARCH_DOMAIN_INTERNAL_IMPORT`          | Nothing outside a domain imports its `domain/`, `application/` or `infrastructure/` layers, `src/` or `dist/`; only the exports-map entry points are importable                                                                                                              | Constitution 3.4; Workspace Spec 6; Deployment Spec 7.2 and 35; Data Architecture 29                       |
+| `ARCH_DOMAIN_CYCLE`                    | No circular dependency between domain packages, over import edges (public entry points included) and package.json dependencies                                                                                                                                               | Constitution 30; Deployment Spec 7.6 and 35; Workspace Spec 14                                             |
+| `ARCH_DOMAIN_EXTERNAL_IMPORT`          | No third-party module in `domains/*/src`; Node.js built-ins, platform and shared packages are permitted; a governed allowlist starts empty                                                                                                                                   | Workspace Spec 6 allowed list; Constitution 14.1 and 30; Deployment Spec 35; domain manifests              |
+| `ARCH_APP_EXTERNAL_IMPORT`             | No third-party module in `apps/*/src` of a deployable extending the Node.js preset; test files (`*.test.*`, `*.spec.*`) and `__tests__/` or `test-support/` directories are exempt; web clients are out of scope; a governed allowlist of its own starts empty (FIX-API-001) | Workspace Spec 6 forbidden `controller -> provider SDK`; Constitution 14 and 30; Deployment Spec 35        |
+| `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` | No recognisable literal SQL reference in `domains/*/src` to an approved schema other than the domain's own (`platform` included); a static guard, not runtime enforcement (FIX-DATA-003)                                                                                     | Constitution 3.2, 3.3 and 30; Data Architecture 4 and 29; Deployment Spec 7.3 and 35; Workspace Spec 14    |
+| `ARCH_FOUNDATION_DOMAIN_IMPORT`        | `platform/*` and `packages/*` import no domain package, public entry points included                                                                                                                                                                                         | Workspace Spec 6 closed allowed list (FIX-REPO-005 decision D7)                                            |
+| `ARCH_CLIENT_DATABASE_IMPORT`          | A web client imports nothing from `platform/database` (created by FIX-DATA-001; the rule holds from now on)                                                                                                                                                                  | Workspace Spec 6 forbidden `client -> database`                                                            |
+| `ARCH_RELATIVE_IMPORT_ESCAPES_PACKAGE` | A relative import never leaves its own workspace package                                                                                                                                                                                                                     | Workspace Spec 4 and 10; FIX-REPO-003 package contract                                                     |
+| `ARCH_BROWSER_SERVER_IMPORT`           | A browser-bound module of a web client imports nothing server-only: the server entry of `@fixora/platform-config`, `platform/database`, a package extending the Node.js preset, or a Node.js built-in (FIX-SEC-001)                                                          | Constitution 20.5 and 30; Workspace Spec 6 (`client -> secret`); Deployment Manifest 9; Client Standard 30 |
+| `ARCH_BROWSER_ENV_READ`                | A browser-bound module of a web client never reads `process.env` (FIX-SEC-001)                                                                                                                                                                                               | Deployment Manifest 9; FIX-PLAT-001 decision S-1                                                           |
+| `ARCH_CLIENT_BUILD_TIME_ENV`           | No source file of a web client names a `NEXT_PUBLIC_` key and its `next.config` declares no `env` property (FIX-SEC-001)                                                                                                                                                     | Deployment Manifest 9; FIX-PLAT-001 decision S-1                                                           |
+| `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                                                                                                                                  | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                                    |
+| `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                                                                                                                                          | Constitution 23; Operating Manual 18                                                                       |
 
 A violation prints as `CODE [path:line] "specifier": message`.
 
@@ -66,13 +67,17 @@ A violation prints as `CODE [path:line] "specifier": message`.
 - The structural validation of FIX-REPO-001 to FIX-REPO-004 stays in `scripts/validate-workspace.mjs`
   and runs first under `pnpm lint`; this suite invokes it and never duplicates its rules.
 - The generic deep-import rule (`@fixora/*/src` and `/dist`) stays in `@fixora/eslint-config`.
-- Not covered here, with owners: provider SDKs in applications and controllers (FIX-PLAT-008
-  delivered the adapter conventions and, in `@fixora/eslint-config`, the rule that a `/testing`
-  entry is imported only from tests; the import rule for applications and controllers stays with
-  FIX-API-001 and a future enforcement requirement, the proposed ADR of pull request #62 being
-  parked), unregistered event schemas (FIX-EVT-001), CI wiring (FIX-DEP-006), SQL issued by
-  applications, platform or shared packages against a domain schema (unowned; recorded by
-  FIX-DATA-003 as finding T6).
+- Provider SDKs in applications and controllers are covered since FIX-API-001 by
+  `ARCH_APP_EXTERNAL_IMPORT`: the `src/` of a deployable on the Node.js preset imports no
+  third-party module, webhook controllers included because they live in `apps/api/src`
+  (FIX-PLAT-008 delivered the adapter conventions and, in `@fixora/eslint-config`, the rule that a
+  `/testing` entry is imported only from tests; the proposed ADR of pull request #62 stays parked).
+  Test files and test support are exempt because the test runner is a third-party module; web
+  clients are out of scope because their framework is theirs, and the browser rules govern what
+  they ship.
+- Not covered here, with owners: unregistered event schemas (FIX-EVT-001), CI wiring
+  (FIX-DEP-006), SQL issued by applications, platform or shared packages against a domain schema
+  (unowned; recorded by FIX-DATA-003 as finding T6).
 - The three browser rules (FIX-SEC-001) are a static, conservative model of what Next.js ships to
   the browser, not a model of its bundler. Roots are the modules whose directive prologue says
   `'use client'`, the `instrumentation-client` entry at the package root or under `src/`, and every
@@ -111,7 +116,9 @@ A violation prints as `CODE [path:line] "specifier": message`.
 
 ## Adding to the allowlist
 
-`src/lib/allowlist.ts` names the third-party modules a domain's `src/` may import. It is empty. Add
-an entry only in the requirement that needs it, with a comment naming that requirement and stating
-why the module is a library and not a provider SDK. Provider SDKs are never added; they belong
-behind platform adapters (Constitution section 14).
+`src/lib/allowlist.ts` names the third-party modules a domain's `src/` may import
+(`DOMAIN_EXTERNAL_ALLOWLIST`) and, since FIX-API-001, those the `src/` of a Node.js deployable may
+import (`APP_EXTERNAL_ALLOWLIST`). Both are empty. Add an entry only in the requirement that needs
+it, with a comment naming that requirement and stating why the module is a library and not a
+provider SDK. Provider SDKs are never added to either list; they belong behind platform adapters
+(Constitution section 14).
