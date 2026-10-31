@@ -2,19 +2,31 @@
   "name": "@fixora/worker",
   "version": "0.0.0",
   "private": true,
-  "description": "Fixora general asynchronous worker: outbox dispatch, notifications, reconciliation, scheduled work and projections. Railway service fixora-worker.",
+  "description": "Fixora general asynchronous worker (Railway service fixora-worker): runs the outbox dispatcher (FIX-EVT-003) that publishes stored canonical events to their BullMQ queues with retry, back-off and failure visibility; later notifications, reconciliation, scheduled work and projections.",
   "type": "module",
   "exports": {},
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
+    "@fixora/platform-queues": "workspace:*"
   }
 }

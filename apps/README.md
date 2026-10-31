@@ -49,10 +49,11 @@ operations, 3004 contractor, 3005 management. `next start` reads `PORT` from the
 
 ## Backend deployables
 
-`tsc` compiles `src/` to `dist/`. There is no `start` or `dev` script until a requirement gives the
-process real work (FIX-API-001 for the API); a skeleton never pretends to be a running server or
-queue consumer. No Wave 0 requirement explicitly owns the worker or AI-worker process bootstrap;
-that gap is recorded in the FIX-REPO-002 implementation record.
+`tsc` compiles `src/` to `dist/`. A deployable gains its `start` script with the requirement that
+gives the process real work: `fixora-worker` runs the outbox dispatcher since FIX-EVT-003
+(`pnpm --filter @fixora/worker start`); the API arrives with FIX-API-001; a skeleton never pretends
+to be a running server or queue consumer. The AI-worker process bootstrap still has no explicit
+owner; that gap is recorded in the FIX-REPO-002 implementation record.
 
 ## Dependency rules
 

@@ -9,18 +9,29 @@
  * section 7; Data Architecture section 19): every write through the port carries a TTL, and loss of
  * Redis is recoverable from PostgreSQL, R2 and provider state. Server-only. No queue, job or worker
  * is defined here: the BullMQ topology arrives with the dispatcher and worker requirements. The
- * in-memory store for tests lives on `@fixora/platform-queues/testing`.
+ * in-memory store for tests lives on `@fixora/platform-queues/testing`. Since FIX-EVT-003 the package
+ * also holds the BullMQ topology: the four queue names, the `fixora:{environment}:queue` prefix, the
+ * connection BullMQ requires and the event publisher the outbox dispatcher uses.
  */
 export { createCache } from './cache.js';
 export type { Cache, CacheOptions } from './cache.js';
 export { redisSection } from './config.js';
 export type { RedisConfig } from './config.js';
 export {
+  QUEUE_PUBLISH_FAILED,
   REDIS_COMMAND_FAILED,
   REDIS_ERRORS,
   REDIS_UNAVAILABLE,
   normalizeRedisFailure,
 } from './errors.js';
+export { createBullmqEventPublisher, createLoggedQueueFactory } from './bullmq-publisher.js';
+export type {
+  BullmqEventPublisherOptions,
+  EventQueuePublisher,
+  QueueConstructor,
+  QueueFactory,
+  QueueLike,
+} from './bullmq-publisher.js';
 export { createRedisStore } from './ioredis-store.js';
 export type { CreateRedisStoreOptions } from './ioredis-store.js';
 export {
@@ -47,5 +58,17 @@ export type {
 } from './keys.js';
 export { createLock } from './lock.js';
 export type { Lock, LockAttempt, LockOptions } from './lock.js';
+export { createQueueConnection } from './queue-connection.js';
+export type { CreateQueueConnectionOptions, QueueConnection } from './queue-connection.js';
 export { assertTtl, isRedisStore } from './store.js';
+export {
+  DEFAULT_EVENT_QUEUE,
+  EVENT_DISPATCH_JOB,
+  EVENT_QUEUE_ROUTES,
+  QUEUE_NAMES,
+  isQueueName,
+  queueFor,
+  queuePrefix,
+} from './topology.js';
+export type { QueueName } from './topology.js';
 export type { RedisStore, SetOptions } from './store.js';

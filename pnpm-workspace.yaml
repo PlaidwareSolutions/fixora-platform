@@ -26,9 +26,11 @@ saveExact: true
 # FIX-DATA-001 adds the PostgreSQL driver (pg) and its type definitions, used only by
 # @fixora/platform-database (platform/database); domains never import it (empty allowlist).
 # FIX-EVT-001 adds ajv, the JSON Schema evaluator behind @fixora/platform-events (platform/events) only;
-# FIX-DATA-005 adds ioredis, the Redis client behind @fixora/platform-queues (platform/queues) only;
 # owner decision D2 of 2026-10-31. Strict mode, formats registered explicitly, no remote or dynamic
 # schema loading; domains and applications never import it.
+# FIX-DATA-005 adds ioredis, the Redis client behind @fixora/platform-queues (platform/queues) only.
+# FIX-EVT-003 adds bullmq, the queue library of the fixed "BullMQ over Redis" baseline, behind the
+# same package only (its publisher and, later, its workers); domains never import either.
 catalogMode: strict
 catalog:
   '@eslint/js': 10.0.1
@@ -38,6 +40,7 @@ catalog:
   '@types/pg': 8.23.1
   '@types/react': 19.3.0
   '@types/react-dom': 19.3.0
+  bullmq: 6.3.16
   eslint: 10.11.0
   eslint-config-prettier: 10.1.8
   eslint-plugin-react-hooks: 7.1.1
@@ -56,6 +59,10 @@ catalog:
 # needed for the assets-only dry run and deploy of scripts/progress-site (the platform binaries
 # arrive as optional dependencies), so their scripts are reviewed and disallowed rather than run.
 # pnpm fails `pnpm install` (strictDepBuilds) until every dependency with build scripts is listed.
+# bullmq's msgpackr dependency ships msgpackr-extract, an optional native accelerator with a
+# post-install build (FIX-EVT-003); msgpackr falls back to pure JavaScript without it, so the script
+# is reviewed and disallowed rather than run.
 allowBuilds:
   esbuild: false
+  msgpackr-extract: false
   workerd: false

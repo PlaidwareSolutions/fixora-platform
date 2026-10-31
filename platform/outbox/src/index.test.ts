@@ -6,15 +6,36 @@ import * as testing from './testing.js';
 describe('the entry points', () => {
   test('the root entry exposes exactly the public contract; the statements stay internal', () => {
     expect(Object.keys(entry).sort()).toEqual([
+      'OUTBOX_DISPATCH_JOB_TYPE',
+      'OUTBOX_PUBLISH_TIMEOUT',
       'OUTBOX_TABLE',
+      'backoffDelayMs',
+      'claimDueEvents',
       'createOutbox',
+      'createOutboxDispatcher',
+      'dispatchSettingsFrom',
+      'failureCode',
+      'markPublished',
+      'outboxDispatchSection',
+      'parkEvent',
+      'readDispatchFailures',
+      'readOpenJobFailures',
       'readOutboxBacklog',
+      'recordDispatchFailure',
+      'recordJobFailure',
+      'resolveJobFailure',
+      'retryParked',
+      'withPublishTimeout',
     ]);
     expect(entry.OUTBOX_TABLE).toBe('platform.outbox_events');
   });
 
-  test('the testing entry exposes the recording transaction and its helper, and nothing of the root', () => {
-    expect(Object.keys(testing).sort()).toEqual(['createRecordingTransaction', 'jsonParamText']);
+  test('the testing entry exposes the recording transaction, its helper and the memory publisher, and nothing of the root', () => {
+    expect(Object.keys(testing).sort()).toEqual([
+      'createMemoryEventPublisher',
+      'createRecordingTransaction',
+      'jsonParamText',
+    ]);
     expect('createOutbox' in testing).toBe(false);
   });
 });

@@ -19,11 +19,16 @@ export interface RedisCommandClient {
   del(key: string): Promise<number>;
   eval(script: string, numberOfKeys: number, key: string, value: string): Promise<unknown>;
   ping(): Promise<string>;
+  /** The client's connection state; `ready` when commands flow. */
+  readonly status: string;
   /** Graceful close: waits for replies, then ends the connection. */
   quit(): Promise<unknown>;
   /** Hard close: ends the connection now and stops any reconnection. */
   disconnect(): void;
 }
+
+/** How long a graceful QUIT may take before the hard close; an implementation bound, not a setting. */
+const QUIT_BOUND_MS = 1_000;
 
 /** Deletes the key only while it holds exactly the given value; atomic on the server. */
 export const COMPARE_AND_DELETE_SCRIPT =
@@ -77,15 +82,16 @@ export function createRedisStoreOverClient(client: RedisCommandClient): RedisSto
     async close() {
       if (closed) return;
       closed = true;
-      try {
-        await client.quit();
-      } catch {
-        // the server may be gone; the hard close below still stops reconnection
-      } finally {
-        // A queued `quit` behind offline commands never ends the connection on its own; this does,
-        // and it stops the client's reconnection timer, so a closed store holds nothing open.
-        client.disconnect();
+      // A graceful QUIT only on a ready connection, and only for a bounded time: on a connecting or
+      // reconnecting client it would wait in the offline queue indefinitely. The hard close always
+      // follows and stops the reconnection timer, so a closed store holds nothing open.
+      if (client.status === 'ready') {
+        await Promise.race([
+          client.quit().catch(() => undefined),
+          new Promise((resolve) => setTimeout(resolve, QUIT_BOUND_MS)),
+        ]);
       }
+      client.disconnect();
     },
   };
   return Object.freeze(store);

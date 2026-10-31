@@ -1,5 +1,7 @@
 # Dependencies, generated and build output
 node_modules/
+# Claude Code's isolated git worktrees of this repository (separate checkouts, formatted there)
+.claude/
 pnpm-lock.yaml
 dist/
 build/

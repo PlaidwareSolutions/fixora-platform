@@ -9,8 +9,12 @@ import {
 } from './errors.js';
 
 describe('the Redis error definitions', () => {
-  test('are two INTERNAL definitions owned by FIX-DATA-005, one retryable', () => {
-    expect(REDIS_ERRORS.map((d) => d.code)).toEqual(['REDIS_UNAVAILABLE', 'REDIS_COMMAND_FAILED']);
+  test('are two INTERNAL definitions owned by FIX-DATA-005 and one QUEUE definition owned by FIX-EVT-003', () => {
+    expect(REDIS_ERRORS.map((d) => d.code)).toEqual([
+      'REDIS_UNAVAILABLE',
+      'REDIS_COMMAND_FAILED',
+      'QUEUE_PUBLISH_FAILED',
+    ]);
     expect(REDIS_UNAVAILABLE).toMatchObject({
       category: 'INTERNAL',
       status: 503,

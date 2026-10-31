@@ -5,6 +5,7 @@
  * statement and its parameters and answers with the rows it was given. Test-only by contract; the
  * shared lint preset refuses the import outside test files. No database, no I/O.
  */
+import type { EventEnvelope } from '@fixora/event-types';
 import type { QueryParam, QueryResult, QueryRow, Transaction } from '@fixora/platform-database';
 
 export interface RecordedCall {
@@ -45,4 +46,30 @@ export function createRecordingTransaction(
 /** The serialised text of a JSON parameter built by `jsonParam`, for assertions. */
 export function jsonParamText(param: QueryParam | undefined): string | undefined {
   return (param as unknown as { readonly text?: string } | null)?.text;
+}
+
+/** What the in-memory publisher received, in order. */
+export interface MemoryEventPublisher {
+  publish(envelope: EventEnvelope): Promise<void>;
+  readonly published: readonly EventEnvelope[];
+  /** The next `publish` calls reject with these errors, in order, before recording anything. */
+  failNext(...errors: readonly Error[]): void;
+}
+
+/** An `EventPublisher` that records envelopes and fails on request; no queue, no I/O. */
+export function createMemoryEventPublisher(): MemoryEventPublisher {
+  const published: EventEnvelope[] = [];
+  const failures: Error[] = [];
+  return {
+    published,
+    failNext(...errors) {
+      failures.push(...errors);
+    },
+    publish(envelope) {
+      const failure = failures.shift();
+      if (failure !== undefined) return Promise.reject(failure);
+      published.push(envelope);
+      return Promise.resolve();
+    },
+  };
 }

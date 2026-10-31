@@ -1,14 +1,34 @@
 /**
  * fixora-worker entry point (`apps/worker`).
  *
- * FIX-REPO-002 establishes this deployable workspace only: it compiles to `dist/`, typechecks and
- * lints through the shared tooling packages. The outbox dispatcher arrives with FIX-EVT-003,
- * Redis/BullMQ coordination with FIX-DATA-005 and health signals with FIX-OBS-001. No Wave 0
- * requirement explicitly owns the worker process bootstrap itself (start script, queue consumer
- * loop, shutdown); that gap is recorded in the FIX-REPO-002 implementation record, not resolved
- * here.
- *
- * There is deliberately no `start` or `dev` script yet. A skeleton must not pretend to be a
- * running process; the script arrives with the requirement that gives this deployable real work.
+ * Since FIX-EVT-003 this is a running process: it starts the outbox dispatcher (see
+ * `bootstrap.ts`) and stops it on SIGTERM or SIGINT, closing every connection before exit. A
+ * configuration problem is reported as the standard findings on standard error and exits 1; no
+ * value is ever printed. `pnpm --filter @fixora/worker start` runs the built `dist/main.js`.
  */
-export {};
+import { ConfigError, formatFinding } from '@fixora/platform-config';
+
+import { startWorker } from './bootstrap.js';
+
+const controller = new AbortController();
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    controller.abort();
+  });
+}
+
+startWorker({ source: process.env, signal: controller.signal }).then(
+  () => {
+    process.exitCode = 0;
+  },
+  (error: unknown) => {
+    if (error instanceof ConfigError) {
+      for (const finding of error.findings) process.stderr.write(`${formatFinding(finding)}\n`);
+    } else {
+      const name = error instanceof Error ? error.name : 'Error';
+      const message = error instanceof Error ? error.message : 'unknown failure';
+      process.stderr.write(`fixora-worker failed to start: ${name}: ${message}\n`);
+    }
+    process.exitCode = 1;
+  },
+);

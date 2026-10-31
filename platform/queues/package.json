@@ -25,10 +25,12 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@fixora/event-types": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
     "@fixora/shared-types": "workspace:*",
+    "bullmq": "catalog:",
     "ioredis": "catalog:"
   },
   "devDependencies": {

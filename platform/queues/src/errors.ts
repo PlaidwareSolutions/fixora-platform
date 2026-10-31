@@ -23,7 +23,21 @@ export const REDIS_COMMAND_FAILED = defineError({
   owner: OWNER,
 });
 
-export const REDIS_ERRORS = Object.freeze([REDIS_UNAVAILABLE, REDIS_COMMAND_FAILED]);
+/** A job could not be added to its queue (FIX-EVT-003); the outbox row stays unpublished and is retried. */
+export const QUEUE_PUBLISH_FAILED = defineError({
+  code: 'QUEUE_PUBLISH_FAILED',
+  category: 'QUEUE',
+  status: 503,
+  retryable: true,
+  message: 'The job could not be published to its queue.',
+  owner: 'FIX-EVT-003',
+});
+
+export const REDIS_ERRORS = Object.freeze([
+  REDIS_UNAVAILABLE,
+  REDIS_COMMAND_FAILED,
+  QUEUE_PUBLISH_FAILED,
+]);
 
 /**
  * The closed mapping from a client failure to the definitions this package owns (decision D5): a

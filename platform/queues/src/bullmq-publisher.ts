@@ -1,0 +1,143 @@
+import type { EventEnvelope } from '@fixora/event-types';
+import type { AppEnvironment } from '@fixora/platform-config';
+import { AppError } from '@fixora/platform-errors';
+import { type Logger, describeError } from '@fixora/platform-observability';
+import { isRecord } from '@fixora/shared-types';
+import { Queue } from 'bullmq';
+import type { Redis } from 'ioredis';
+
+import { QUEUE_PUBLISH_FAILED } from './errors.js';
+import type { QueueConnection } from './queue-connection.js';
+import { EVENT_DISPATCH_JOB, type QueueName, queueFor, queuePrefix } from './topology.js';
+
+/** The two things the publisher needs from a queue; the BullMQ `Queue` satisfies it, a test stand-in too. */
+export interface QueueLike {
+  add(name: string, data: unknown, options: { readonly jobId: string }): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export type QueueFactory = (
+  name: QueueName,
+  options: { readonly connection: Redis; readonly prefix: string },
+) => QueueLike;
+
+export interface BullmqEventPublisherOptions {
+  readonly connection: QueueConnection;
+  readonly environment: AppEnvironment;
+  /** Queue-level errors BullMQ emits are logged here as `QUEUE_PUBLISH_FAILED`, never printed raw. */
+  readonly logger: Logger;
+  /** The queue constructor; BullMQ's `Queue` by default, a stand-in under test. */
+  readonly createQueue?: QueueFactory;
+}
+
+/** The `EventPublisher` of `@fixora/platform-outbox` over BullMQ, plus the close the bootstrap calls. */
+export interface EventQueuePublisher {
+  publish(envelope: EventEnvelope): Promise<void>;
+  /** `false` while the connection is reconnecting or ended, so a dispatcher can skip a tick instead of burning attempts. */
+  isAvailable(): boolean;
+  /** The queue a given event type is published to, for assertions and operators. */
+  queueNameFor(eventType: string): QueueName;
+  close(): Promise<void>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A minimal view of the BullMQ `Queue` constructor, injectable so the listener wiring is unit-testable. */
+export type QueueConstructor = new (
+  name: string,
+  options: { readonly connection: Redis; readonly prefix: string },
+) => QueueLike & { on(event: 'error', listener: (error: unknown) => void): unknown };
+
+/**
+ * The production queue factory: BullMQ's `Queue` with an `error` listener that reports through the
+ * structured logger. Without a listener BullMQ prints the raw error to standard error (host and port
+ * included) outside any log record.
+ */
+export function createLoggedQueueFactory(
+  logger: Logger,
+  QueueCtor: QueueConstructor = Queue,
+): QueueFactory {
+  return (name, options) => {
+    const queue = new QueueCtor(name, { connection: options.connection, prefix: options.prefix });
+    queue.on('error', (error: unknown) => {
+      logger.warn('queue error', {
+        queue: name,
+        ...describeError(new AppError(QUEUE_PUBLISH_FAILED, { cause: error })),
+      });
+    });
+    return queue;
+  };
+}
+
+/** Connection states in which a publish would only burn an attempt. */
+const UNAVAILABLE_STATES: ReadonlySet<string> = new Set(['reconnecting', 'close', 'end']);
+
+/**
+ * Publishes a validated envelope as one `event.dispatch` job on the queue its type routes to, with
+ * the event id as the job id: BullMQ ignores an id it already holds, so the outbox dispatcher's
+ * republish after an interrupted tick is a no-op (FIX-EVT-003, decisions D3 and D5). A queue is
+ * opened on first use under the `fixora:{environment}:queue` prefix. Any failure is
+ * `QUEUE_PUBLISH_FAILED` with the cause attached and never serialised.
+ */
+export function createBullmqEventPublisher(
+  options: BullmqEventPublisherOptions,
+): EventQueuePublisher {
+  if (
+    !isRecord(options) ||
+    !isRecord(options.connection) ||
+    typeof options.connection.close !== 'function'
+  ) {
+    throw new TypeError('createBullmqEventPublisher: connection must be a QueueConnection');
+  }
+  if (options.createQueue !== undefined && typeof options.createQueue !== 'function') {
+    throw new TypeError('createBullmqEventPublisher: createQueue must be a function');
+  }
+  if (!isRecord(options.logger) || typeof options.logger.warn !== 'function') {
+    throw new TypeError('createBullmqEventPublisher: logger must be a Logger');
+  }
+  const prefix = queuePrefix(options.environment); // refuses a bad environment
+  const createQueue = options.createQueue ?? createLoggedQueueFactory(options.logger);
+  const { connection } = options;
+  const queues = new Map<QueueName, QueueLike>();
+  let closed = false;
+  const queue = (name: QueueName): QueueLike => {
+    const existing = queues.get(name);
+    if (existing !== undefined) return existing;
+    const created = createQueue(name, { connection: connection.client, prefix });
+    queues.set(name, created);
+    return created;
+  };
+  const publisher: EventQueuePublisher = {
+    queueNameFor: (eventType) => queueFor(eventType),
+    isAvailable: () => !closed && !UNAVAILABLE_STATES.has(connection.client.status),
+    async publish(envelope) {
+      if (closed) throw new TypeError('publish: the publisher is closed');
+      if (
+        !isRecord(envelope) ||
+        typeof envelope.event_id !== 'string' ||
+        !UUID.test(envelope.event_id) ||
+        typeof envelope.event_type !== 'string' ||
+        envelope.event_type === ''
+      ) {
+        throw new TypeError(
+          'publish: envelope must carry a lower-case uuid event_id and an event_type',
+        );
+      }
+      try {
+        await queue(queueFor(envelope.event_type)).add(EVENT_DISPATCH_JOB, envelope, {
+          jobId: envelope.event_id,
+        });
+      } catch (error) {
+        throw new AppError(QUEUE_PUBLISH_FAILED, { cause: error });
+      }
+    },
+    async close() {
+      if (closed) return;
+      closed = true;
+      const open = [...queues.values()];
+      queues.clear();
+      await Promise.allSettled(open.map((q) => q.close()));
+    },
+  };
+  return Object.freeze(publisher);
+}

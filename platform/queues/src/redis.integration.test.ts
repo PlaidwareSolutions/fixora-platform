@@ -6,7 +6,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createCache } from './cache.js';
 import { redisSection } from './config.js';
+import { Queue } from 'bullmq';
+
+import { createBullmqEventPublisher } from './bullmq-publisher.js';
 import { createRedisStore } from './ioredis-store.js';
+import { createQueueConnection } from './queue-connection.js';
 import { redisKey } from './keys.js';
 import { createLock } from './lock.js';
 import type { RedisStore } from './store.js';
@@ -150,5 +154,45 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
       true,
     );
     expect(text).not.toContain('127.0.0.1:1');
+  });
+
+  test('FIX-EVT-003: the publisher adds one event.dispatch job per event id under the queue prefix; a duplicate is a no-op', async () => {
+    const connection = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(redisUrl()) },
+      logger,
+    });
+    const prefix = `fixora:development:queue:${RUN}`; // a run-specific prefix so the shared server keeps only this run's keys
+    const opened: Queue[] = [];
+    const publisher = createBullmqEventPublisher({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: (name) => {
+        const queue = new Queue(name, { connection: connection.client, prefix });
+        opened.push(queue);
+        return queue;
+      },
+    });
+    const eventId = '0f6a9a3e-6c2b-4f0e-9b1a-00000000e500';
+    const envelope = {
+      event_id: eventId,
+      event_type: 'fixora.customer_identity.consent_granted',
+      event_version: 1,
+      payload: { fixture: true },
+    } as never;
+    try {
+      await publisher.publish(envelope);
+      await publisher.publish(envelope);
+      const queue = opened[0];
+      if (queue === undefined) throw new Error('no queue opened');
+      const job = await queue.getJob(eventId);
+      expect(job?.name).toBe('event.dispatch');
+      expect(job?.data).toEqual(envelope);
+      expect(await queue.getJobCounts('waiting')).toEqual({ waiting: 1 });
+    } finally {
+      for (const queue of opened) await queue.obliterate({ force: true });
+      await publisher.close();
+      await connection.close();
+    }
   });
 });

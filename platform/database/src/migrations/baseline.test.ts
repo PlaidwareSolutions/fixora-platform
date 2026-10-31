@@ -16,13 +16,14 @@ describe('0001_approved-schema-baseline.sql', () => {
     expect(set.ok).toBe(true);
     expect(set.findings).toEqual([]);
     // 0002 is the platform.audit_events table of FIX-SEC-003, 0003 the platform.outbox_events table
-    // of FIX-EVT-002, 0004 the platform.idempotency_records table of FIX-EVT-004; later platform
-    // tables follow.
+    // of FIX-EVT-002, 0004 the platform.idempotency_records table of FIX-EVT-004, 0005 the dispatch columns and
+    // platform.job_failures of FIX-EVT-003; later platform tables follow.
     expect(set.migrations.map((m) => [m.version, m.fileName])).toEqual([
       [1, '0001_approved-schema-baseline.sql'],
       [2, '0002_audit-events.sql'],
       [3, '0003_outbox-events.sql'],
       [4, '0004_idempotency-records.sql'],
+      [5, '0005_outbox-dispatch.sql'],
     ]);
   });
 
