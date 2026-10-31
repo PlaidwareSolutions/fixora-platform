@@ -17,16 +17,19 @@ import {
   createDatabase,
   databaseSection,
 } from '@fixora/platform-database';
+import {
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+  migrationSql,
+} from '@fixora/platform-database/testing';
 import { type AppError, isAppError } from '@fixora/platform-errors';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { recordAuditEvent } from './record.js';
-import {
-  type AuditTestAdmin,
-  PROBE_TABLE,
-  createAuditTestAdmin,
-} from './test-support/audit-test-admin.js';
+
+/** The test-only probe table of the sample privileged operation, in a marked approved schema. */
+const PROBE_TABLE = 'operations.sec003_probe_case';
 
 /**
  * Real PostgreSQL proof of FIX-SEC-003 (AC-01, AC-03) against the dedicated test database named
@@ -136,7 +139,7 @@ describe('FIX-SEC-003 audit events against a real PostgreSQL', () => {
     level: 'debug',
   });
   let database: Database | undefined;
-  let admin: AuditTestAdmin | undefined;
+  let admin: DatabaseTestAdmin | undefined;
   const provider = createFakeAuthenticationProvider({
     credentials: { [TOKEN]: { subject: SUBJECT } },
   });
@@ -145,7 +148,7 @@ describe('FIX-SEC-003 audit events against a real PostgreSQL', () => {
     if (database === undefined) throw new Error('database not initialised');
     return database;
   };
-  const adm = (): AuditTestAdmin => {
+  const adm = (): DatabaseTestAdmin => {
     if (admin === undefined) throw new Error('admin not initialised');
     return admin;
   };
@@ -182,7 +185,12 @@ describe('FIX-SEC-003 audit events against a real PostgreSQL', () => {
   beforeAll(async () => {
     const url = testDatabaseUrl();
     database = createDatabase({ config: { DATABASE_URL: new SecretValue(url) }, logger });
-    admin = createAuditTestAdmin(database);
+    admin = createDatabaseTestAdmin(database, {
+      migrations: [migrationSql('0002_audit-events.sql')],
+      probeTables: [{ name: PROBE_TABLE, columns: 'id text PRIMARY KEY, state text NOT NULL' }],
+      tables: ['platform.audit_events'],
+      functions: ['platform.audit_events_append_only()'],
+    });
     await admin.assertDedicated(); // unreachable server or foreign data: rejects here, explicitly
     await admin.tearDown(); // leftovers of an interrupted run, under the marker guard
     await admin.setUp();

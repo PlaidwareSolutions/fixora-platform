@@ -5,6 +5,11 @@ import {
   createDatabase,
   databaseSection,
 } from '@fixora/platform-database';
+import {
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+  migrationSql,
+} from '@fixora/platform-database/testing';
 import { type AppError, isAppError } from '@fixora/platform-errors';
 import { loadEventContracts } from '@fixora/platform-events';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
@@ -14,11 +19,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { readOutboxBacklog } from './backlog.js';
 import { type Outbox, type OutboxEventInput, createOutbox } from './outbox.js';
-import {
-  type OutboxTestAdmin,
-  PROBE_TABLE,
-  createOutboxTestAdmin,
-} from './test-support/outbox-test-admin.js';
+
+/** The test-only probe table of the AC-01 sample operation, in a marked approved schema. */
+const PROBE_TABLE = 'operations.evt002_probe_order';
 
 /**
  * Real PostgreSQL proof of FIX-EVT-002 (AC-01, AC-03) against the dedicated test database named by
@@ -108,14 +111,14 @@ describe('FIX-EVT-002 transactional outbox against a real PostgreSQL', () => {
     level: 'debug',
   });
   let database: Database | undefined;
-  let admin: OutboxTestAdmin | undefined;
+  let admin: DatabaseTestAdmin | undefined;
   let outbox: Outbox | undefined;
 
   const db = (): Database => {
     if (database === undefined) throw new Error('database not initialised');
     return database;
   };
-  const adm = (): OutboxTestAdmin => {
+  const adm = (): DatabaseTestAdmin => {
     if (admin === undefined) throw new Error('admin not initialised');
     return admin;
   };
@@ -150,7 +153,12 @@ describe('FIX-EVT-002 transactional outbox against a real PostgreSQL', () => {
   beforeAll(async () => {
     const url = testDatabaseUrl();
     database = createDatabase({ config: { DATABASE_URL: new SecretValue(url) }, logger });
-    admin = createOutboxTestAdmin(database);
+    admin = createDatabaseTestAdmin(database, {
+      migrations: [migrationSql('0003_outbox-events.sql')],
+      probeTables: [{ name: PROBE_TABLE, columns: 'id text PRIMARY KEY, state text NOT NULL' }],
+      tables: ['platform.outbox_events'],
+      functions: ['platform.outbox_events_event_immutable()'],
+    });
     await admin.assertDedicated(); // unreachable server or foreign data: rejects here, explicitly
     await admin.tearDown(); // leftovers of an interrupted run, under the marker guard
     await admin.setUp();
