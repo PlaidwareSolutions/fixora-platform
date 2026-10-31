@@ -29,7 +29,7 @@ The workflow is manually dispatched on `main` and executes only trusted `main` r
 
 Local deterministic tests: `node --test scripts/engineering-control/review-validation.test.mjs scripts/engineering-control/review-evidence.test.mjs`.
 
-The JSON review remains advisory. Only the existing human approval gate can authorize implementation. The macOS Claude worker stays disabled for blocked reviews.
+The JSON review remains advisory. Only the existing human approval gate can authorize implementation. The local macOS Claude review worker pilot (formerly `scripts/review-worker`) was stopped and retired on 2026-10-31 under the Claude-led engineering operating model (`docs/00-governance/claude-led-engineering-operating-model.md`): plan revisions are made in the Claude Code session and reviewed on the pull request, and this review workflow is dispatched by the owner only for ADRs and material architecture changes.
 
 ## Planning document CI
 

@@ -5,7 +5,6 @@ on:
     paths:
       - 'engineering/control/**'
       - 'scripts/engineering-control/**'
-      - 'scripts/review-worker/**'
       - '.github/workflows/engineering-*.yml'
       - 'docs/implementation/**'
       - 'docs/adr/**'
@@ -34,14 +33,6 @@ jobs:
           node --check scripts/engineering-control/check-planning-docs.test.mjs
           node --check scripts/engineering-control/review-validation.mjs
           node --check scripts/engineering-control/review-validation.test.mjs
-      - name: Local worker syntax checks
-        run: |
-          python3 - <<'PY'
-          import ast
-          from pathlib import Path
-          ast.parse(Path('scripts/review-worker/worker.py').read_text())
-          PY
-          bash -n scripts/review-worker/install-macos.sh
       - name: Deterministic tests
         run: node --test scripts/engineering-control/review-validation.test.mjs scripts/engineering-control/review-evidence.test.mjs scripts/engineering-control/check-planning-docs.test.mjs
       - name: Planning document validation
