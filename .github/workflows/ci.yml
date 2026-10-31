@@ -50,6 +50,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 24
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,7 +82,9 @@ jobs:
       - run: pnpm db:validate
       # One task at a time: the database, audit, outbox and idempotency integration suites share the
       # one test database and drop the schemas they own (FIX-SEC-003 finding S-11, decision D-11); in
-      # parallel they break each other's statements.
+      # parallel they break each other's statements. The Redis suite (FIX-DATA-005) uses the redis
+      # service through REDIS_URL and touches only its own run-specific keys.
       - run: pnpm test:integration --concurrency=1
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
+          REDIS_URL: redis://localhost:6379/0

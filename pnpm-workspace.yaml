@@ -26,6 +26,7 @@ saveExact: true
 # FIX-DATA-001 adds the PostgreSQL driver (pg) and its type definitions, used only by
 # @fixora/platform-database (platform/database); domains never import it (empty allowlist).
 # FIX-EVT-001 adds ajv, the JSON Schema evaluator behind @fixora/platform-events (platform/events) only;
+# FIX-DATA-005 adds ioredis, the Redis client behind @fixora/platform-queues (platform/queues) only;
 # owner decision D2 of 2026-10-31. Strict mode, formats registered explicitly, no remote or dynamic
 # schema loading; domains and applications never import it.
 catalogMode: strict
@@ -41,6 +42,7 @@ catalog:
   eslint-config-prettier: 10.1.8
   eslint-plugin-react-hooks: 7.1.1
   globals: 17.12.0
+  ioredis: 5.11.1
   next: 16.3.6
   pg: 8.23.0
   react: 19.3.0

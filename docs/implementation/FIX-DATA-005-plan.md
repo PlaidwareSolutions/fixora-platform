@@ -50,6 +50,85 @@ As D6. Contract: the configuration section's refusals (empty, wrong scheme, stru
 
 Target under about 1,500 lines including the adapter, the in-memory store and tests. Risks: the first external dependency since `ajv` must pass the lockfile's supply-chain policy (checked at install); the CI Redis service must be healthy before the integration step (a health check as for PostgreSQL); the lock primitive is easy to misuse as a correctness mechanism, so its name, documentation and tests say coordination only.
 
-## 2. Phase 2 implementation record
+## 2. Phase 2 implementation record (2026-10-31)
 
-Appended after the implementation is verified.
+Implemented on `req/FIX-DATA-005-redis-foundation` from `main` `7c94b44` (after the FIX-EVT-004 reconciliation, PR #76), in the same pull request (#77) as the plan, with the section 1.2 decisions adopted under the delegated-decision rule; no owner objection was raised on the pull request. Verification ran on macOS with pnpm 12.6.0 and the pinned Node v24.21.0 against the local PostgreSQL 16 (dedicated database `fixora_test`) and a local Redis (8.x; CI runs `redis:7`), and on GitHub by the CI gate.
+
+### 2.1 Files created
+
+| Path | Purpose |
+| --- | --- |
+| `platform/queues/package.json`, `tsconfig.json`, `tsconfig.build.json`, `eslint.config.js`, `vitest.config.ts`, `vitest.integration.config.ts` | `@fixora/platform-queues` (D1), Node.js preset; entries `.` and `./testing`; runtime dependencies `@fixora/platform-config`, `@fixora/platform-errors`, `@fixora/platform-observability` (added during review for the connection-error log), `@fixora/shared-types` and `ioredis` (catalog `5.11.1`) |
+| `src/config.ts` | D2: `redisSection` with `REDIS_URL` on the `ConfigField` contract: required, secret, a lower-case `redis://` or `rediss://` URL with a host; the scheme check is case-sensitive because the client enables TLS only for a URL starting with exactly `rediss://` (review finding, section 2.5); reasons never carry the value |
+| `src/keys.ts` | D3: `REDIS_KEY_PREFIX`, `REDIS_PURPOSES` (six purposes with owner, TTL rule and `authoritative: false`), the segment grammar (`^[a-z0-9][a-z0-9_.-]*$`, at most 128 characters, linear), `redisKey`, `redisKeyPrefix`, `parseRedisKey`, `assertRedisKey`, `assertKeySegment`, `assertEnvironment`, `isKeySegment`, `isRedisPurpose`, `isEnvironment` |
+| `src/store.ts` | D4: the `RedisStore` port (`get`, `setWithTtl` with `onlyIfAbsent`, `delete`, `deleteIfValue`, `ping`, `close`), `isRedisStore`, `assertTtl` (positive safe integer), `assertValue` |
+| `src/cache.ts`, `src/lock.ts` | D4: `createCache` (TTL on every write, string values, versioned keys) and `createLock` (`SET NX PX`, release by atomic compare-and-delete of the holder's own token, lease expiry; coordination only, documented as never a correctness mechanism); programming errors reject, never throw out of a promise-returning method |
+| `src/errors.ts` | D5 and D7: `REDIS_UNAVAILABLE` (INTERNAL, 503, retryable), `REDIS_COMMAND_FAILED` (INTERNAL, 500), `normalizeRedisFailure` (a `ReplyError` is a failed command, everything else unavailability; the client error stays on `cause`) |
+| `src/ioredis-store.ts` | D5: `createRedisStoreOverClient` (the commands over a minimal client interface, namespace and TTL asserted before every command, an open guard so a closed store rejects instead of hanging, `close()` that always ends with a hard `disconnect()` so no reconnection timer survives) and `createRedisStore({ config, logger, commandTimeoutMs? })` over `ioredis` (`lazyConnect`, `maxRetriesPerRequest: 1`, the client's default connect timeout and back-off, the optional command timeout; each connection-level failure logged once as a warning through the given `Logger`, never with the URL) |
+| `src/testing.ts` | the in-memory `RedisStore` with a controllable clock, the same namespace, TTL, compare-and-delete and closed-store semantics, programming errors rejecting; `keys()` and `ttlOf()` for assertions |
+| `src/index.ts` | the public contract (20 runtime exports) and the types |
+| `src/keys.test.ts`, `config.test.ts`, `errors.test.ts`, `cache-and-lock.test.ts`, `ioredis-store.test.ts`, `index.test.ts` | 17 unit tests (section 2.4) |
+| `src/redis.integration.test.ts` | 5 tests against a real Redis (section 2.4) |
+| `platform/queues/README.md` | the namespace and purposes, the port and primitives, configuration, failure behaviour with the measured bounds, tests, bounds |
+
+### 2.2 Files modified
+
+| Path | Change |
+| --- | --- |
+| `pnpm-workspace.yaml`, `pnpm-lock.yaml` | catalog `ioredis: 5.11.1` with its owner comment; the `platform/queues` importer and the client's dependency tree (+92 lines) |
+| `.github/workflows/ci.yml` | a `redis:7` service with a health check and `REDIS_URL` on the integration step; the step comment names the Redis suite |
+| `scripts/check-ci-workflow.mjs`, `scripts/check-ci-workflow.test.mjs` | the FIX-DEP-006 checker pins `REDIS_URL` on the integration step without a credential (`CI_REDIS_URL_MISSING_OR_CREDENTIALED`), as it pins `DATABASE_URL`; two cases, the credentialed fixture assembled from parts so the secret scanner never sees a credential URL (reviewer recommendation) |
+| `turbo.json` | `REDIS_URL` passed through to the `test:integration` task, as `DATABASE_URL` is |
+| `.env.example`, `apps/api/.env.example`, `apps/worker/.env.example`, `apps/ai-worker/.env.example` | a `redis` block with `REDIS_URL`, names and comments only; the "later requirements" notes updated |
+| `platform/README.md` | the `queues/` row and a "Redis through `@fixora/platform-queues`" bullet |
+| `tests/README.md`, `README.md` | the integration-suite row names the Redis suite and `REDIS_URL`; the layout row names FIX-DATA-005 |
+| `scripts/validate-workspace.packages.test.mjs` | one line, `'platform/queues'` |
+| `docs/requirements/wave-0/FIX-DATA-005.md` | status DONE; six acceptance criteria and five Definition-of-Done boxes ticked, in the implementation commit |
+| `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` | this requirement's own rows only: IN PROGRESS, implemented on this branch and awaiting merge (Operating Manual section 24 branch rule); the claims block's `awaiting_merge` |
+| this record | section 2 |
+
+Untouched: every domain, every deployable, every other platform package; no queue, job, worker, business cache, rate limiter, presence or fan-out primitive; no configuration key beyond `REDIS_URL`.
+
+### 2.3 Size
+
+1,798 insertions and 40 deletions in 39 files: 749 lines of package source (keys 170, adapter 154, in-memory store 97, lock 72, configuration 58, cache 56, port 52, entry 51, errors 39), 628 of tests (474 unit, 154 integration), 77 of package configuration, about 1,450 in all against the plan's target of about 1,500; the package README (132), the lockfile (92), the CI service and checker (32), the environment templates (40) and the documentation changes add the rest.
+
+### 2.4 Tests
+
+`@fixora/platform-queues` unit suite: 6 files, 17 tests, all passing.
+
+- `keys.test.ts` 3: the grammar builds and parses the five- and six-segment forms; a wrong environment, an unknown purpose, every malformed segment (empty, upper case, a colon, a space, a leading `-`, 129 characters), a malformed version and every foreign key shape are refused before any command; the six purposes are owned, non-authoritative and either TTL-required or BullMQ-managed, and frozen.
+- `config.test.ts` 2: exactly `REDIS_URL`, required, secret, owned by FIX-DATA-005; lower-case `redis://` and `rediss://` accepted verbatim, empty, foreign-scheme, host-less, structurally invalid and upper-case-scheme values refused with a reason that never echoes the value.
+- `errors.test.ts` 2: the two definitions; a `ReplyError` maps to `REDIS_COMMAND_FAILED`, connection failures, closed connections, exhausted retries and non-errors to `REDIS_UNAVAILABLE`, the cause never serialised, an `AppError` passed through.
+- `cache-and-lock.test.ts` 5: the in-memory store honours TTL under a controlled clock, `onlyIfAbsent`, compare-and-delete, refuses foreign keys, bad TTLs and non-string values, and serves nothing after `close()`; the cache writes every entry with its TTL under the versioned namespace, expires and invalidates, and refuses a missing or negative TTL, a bad entity, a non-string value, a bad store and a bad id on `set`, `get`, `invalidate` and `keyFor`; the lock admits one holder, refuses a foreign release, releases once, expires on its own, and refuses a missing lease, a bad token source, a bad store and an empty token.
+- `ioredis-store.test.ts` 3: `PX` and `NX` sent as asked and the replies interpreted (`OK`, `null`, `1`, `0`); refusals before any command; connection failures normalised to `REDIS_UNAVAILABLE`, reply errors to `REDIS_COMMAND_FAILED`, `close()` idempotent with the hard `disconnect()` always following `quit`, and a command after `close()` rejecting with a `TypeError` without reaching the client.
+- `index.test.ts` 2: the exact export surface of both entries.
+
+`redis.integration.test.ts` 5 (AC-01, AC-03), against the real Redis named by `REDIS_URL`, every key under the run's own entity and deleted afterwards (`fixora:*` scan empty before and after, reviewer verified): a value round trips with its TTL, `onlyIfAbsent` refuses while present, the key expires on its own; compare-and-delete removes the key only while it holds exactly the value; the cache keeps its entries under the namespace with the configured TTL and expires them; the lease lock admits one holder, refuses a foreign release, releases once and expires by itself; a key outside the namespace never reaches the server and an unreachable server rejects `ping()` as `REDIS_UNAVAILABLE` within the bound, with one connection-error warning in the log and no URL anywhere in the records. `scripts/check-ci-workflow.test.mjs` 6 (two new cases). The architecture suite rejects a browser-bound import of the package (Node.js preset) and a domain importing `ioredis` (`ARCH_DOMAIN_EXTERNAL_IMPORT`, allowlist empty) without change.
+
+### 2.5 Review
+
+- `/code-review` (medium): eight findings. Applied: `cache.get` and `cache.invalidate` threw synchronously on a bad id where every other method rejected (now reject, with tests); `close()` could leave a reconnecting client alive when `quit` was queued behind offline commands (a hard `disconnect()` now always follows); connection-level failures were swallowed by a no-op listener with no way to observe an outage while idle (the adapter now takes a `Logger` and logs each failure once as a warning with the `REDIS_UNAVAILABLE` description, as the database package does; D7 revised accordingly); a command on a half-open connection had no bound (an optional `commandTimeoutMs`, no default, recorded as the bootstrap's choice); validation hidden behind a throwaway key build (explicit `assertEnvironment` and `assertKeySegment`); the store's `maxRetriesPerRequest: 1` would be rejected by BullMQ (documented: BullMQ opens its own connection from `REDIS_URL` with the options it requires; the store's connection is not shared). Recorded rather than changed: `EVAL` ships the script body on every release where `EVALSHA` would send a hash (correct and simple at Wave 0 lock volumes); `parseRedisUrl` mirrors `parsePostgresUrl` (a shared helper belongs to the configuration package, whose FIX-DATA-001 decision against a generic URL kind stands).
+- Independent fresh-context reviewer (adversarial; re-ran every check with `--force`; probed the built adapter against a refused port, a black-hole host and after `close()`; checked ioredis's own TLS selection and error naming; verified no `fixora:*` key before or after the suite and nothing flushed): verdict request changes on three items, all applied: a command after `close()` on a reconnecting client hung forever (ioredis leaves the status `reconnecting` after `quit` on a non-writable stream; both stores now refuse every command after `close()` with a `TypeError`, tested); an upper-case `REDISS://` passed validation but connected without TLS because the client selects TLS by a case-sensitive prefix (the scheme is now lower-case only, tested, documented); this record was absent while AC-06 was ticked. Recommendations applied: the client parameters and the measured failure bounds recorded (refused port under 100 ms; unreachable host about 20 s, two connect timeouts; a stalled connection unbounded without `commandTimeoutMs`); `get` and `invalidate` rejecting; the connection-error observation; the FIX-DEP-006 checker pinning `REDIS_URL`; nits (a copied comment, the README's bounds wording, token uniqueness per acquisition). Recorded: transient server replies (`LOADING`, `READONLY`, `BUSY`) map to `REDIS_COMMAND_FAILED` like any reply error, acceptable on a single Railway instance; a swapped key and value compile and are caught at run time unless the value is itself a valid key. Found sound: the lease lock (`SET NX PX`, atomic compare-and-delete, a release after expiry and reacquisition leaves the new holder alone); the grammar (linear, 100 k characters in 2 ms, every foreign shape refused); TTL mandatory on every write path; `.secret()` effective and no URL, key or value in any message; `close()` leaving no handles; honest purpose owners; the CI health check before the integration step; no scope leak; AC-01, AC-03 and AC-05 satisfied.
+
+### 2.6 Commands executed and results
+
+| Command | Result |
+| --- | --- |
+| `pnpm install`; `pnpm install --frozen-lockfile` | passed; the `platform/queues` importer and the `ioredis` tree; the lockfile's supply-chain policy accepted the dependency |
+| `pnpm exec turbo run typecheck lint test --filter=@fixora/platform-queues` | passed; 17 of 17 in 6 files |
+| `REDIS_URL=redis://127.0.0.1:6379/0 pnpm --filter @fixora/platform-queues test:integration` | passed; 5 of 5 against the local Redis |
+| Root `pnpm lint`, `format:check`, `typecheck`, `test:architecture`, `test`, `build`, `bundles:check`, `db:validate`, `events:validate` | all nine passed on the final head (lint: validator 34 rules, 46 workspace packages; secret scan OK over 916 files). One earlier `lint` and `test` run failed only on the checker test's credentialed Redis fixture, which the secret scanner flagged; the fixture is now assembled from parts |
+| `DATABASE_URL=... REDIS_URL=... pnpm test:integration --concurrency=1` | passed: database 3 files, audit 1, outbox 1, idempotency 1, queues 1; the Redis suite needed `REDIS_URL` in the task's `passThroughEnv` (added) |
+| `node scripts/check-ci-workflow.mjs`; `node --test scripts/check-ci-workflow.test.mjs` | OK (10 root commands in order, read-only, no credential); 6 of 6 |
+| `node scripts/progress-metrics.mjs --check` | `PROGRESS_REPORT_STALE` and `PROGRESS_NEXT_MISMATCH` only, as on every requirement branch; both clear at the section 24 reconciliation after the merge |
+| `pnpm exec prettier --check .`; `node scripts/scan-secrets.mjs` after staging; `pnpm progress-site:build`; `node scripts/engineering-control/check-planning-docs.mjs` | clean; OK; OK; Planning docs OK |
+| GitHub Actions `CI` on pull request #77 | the run on the final head, now with the Redis service, is linked from the pull request's checks and is a precondition of the merge under the delegated-merge rule |
+
+### 2.7 Lifecycle, open decisions and follow-ups
+
+- Requirement record: DONE with 11 of 11 boxes ticked in this commit; founder-facing DONE arrives at merge, followed by the section 24 reconciliation.
+- ADR: none created or needed; no section 31 trigger (section 1.2). `ioredis` is the client of the fixed BullMQ baseline, recorded as the first Redis dependency, not a vendor selection.
+- Decisions revised during review, within the delegated boundary: D5 (the client parameters are explicit: lazy connection, one retry per command, the client's default connect timeout and back-off, an optional command timeout; a closed store refuses every command; the store's connection is not BullMQ's), D7 (connection-level failures are logged through the given `Logger`; commands still write no log line).
+- Open implementation choice, recorded: the command timeout. None is set here; the bootstrap that wires `ping()` as a readiness probe (FIX-OBS-001) states the bound. No business, commercial or safety threshold is involved.
+- Follow-ups: FIX-EVT-003 builds the BullMQ topology of Initial Deployment Specification section 16 in this package under the `queue` prefix, with its own connection options; the owners of `rate-limit`, `presence` and `fanout` build their primitives here when their requirements arrive; a shared connection-URL parser if the configuration package ever accepts one; `EVALSHA` for the compare-and-delete script if lock churn demands it; distinguishing transient server replies if a managed or highly available Redis arrives; the first business cache arrives with the first domain requirement that needs one, and it caches derived data only.

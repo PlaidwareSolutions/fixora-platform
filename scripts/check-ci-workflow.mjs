@@ -12,7 +12,7 @@
  *   - every required root command runs, in the order the Initial Deployment Specification
  *     (section 34) lists them, and nothing else runs with `pnpm`;
  *   - no step may `continue-on-error`;
- *   - the integration step receives `DATABASE_URL` and the file carries no credential;
+ *   - the integration step receives `DATABASE_URL` and `REDIS_URL` and the file carries no credential;
  *   - the checkout does not persist credentials and the job has a timeout.
  *
  * A finding is a shape the gate must not have; the check never passes a workflow it cannot read.
@@ -100,6 +100,12 @@ export function checkWorkflow(text) {
     fail(
       'CI_DATABASE_URL_MISSING_OR_CREDENTIALED',
       'the integration step must receive DATABASE_URL without a password (trust authentication on the throwaway service)',
+    );
+  }
+  if (!/^\s*REDIS_URL:\s*redis:\/\/[^\s@]+$/m.test(text)) {
+    fail(
+      'CI_REDIS_URL_MISSING_OR_CREDENTIALED',
+      'the integration step must receive REDIS_URL without a credential (the throwaway redis service)',
     );
   }
   if (/\$\{\{\s*secrets\./.test(text)) {
