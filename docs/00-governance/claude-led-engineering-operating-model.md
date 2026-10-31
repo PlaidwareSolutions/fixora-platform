@@ -1,7 +1,7 @@
 # FIXORA
 # Claude-Led Engineering Operating Model
 
-**Status:** Accepted 2026-10-31. The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
+**Status:** Accepted 2026-10-31; amended 2026-10-31 (delegated merges, section 2 step 8 and section 6). The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
 **Relationship to authority:** this document **supplements** the Claude Engineering Operating Manual (`claude-engineering-operating-manual.md`) and sits below it in the `CLAUDE.md` hierarchy. It adds a delivery workflow; it never overrides the Architecture Constitution, the Operating Manual, the Repository and Workspace Specification, requirement files or the execution sequence. Where this document and the Operating Manual differ, the Operating Manual wins and this document is corrected.
 **Purpose:** let Claude Code own routine engineering end to end, in VS Code, with the product owner approving only material decisions and merges.
 
@@ -9,8 +9,8 @@
 
 | Role | Held by | Decides |
 | --- | --- | --- |
-| Product owner | the founder | strategy, business, legal, commercial, founder-register decisions, ADR acceptance, sequence changes, infrastructure and spend, merges to `main`, anything in section 6 |
-| Engineering lead | Claude Code, the primary session | requirement selection within the sequence, plans, implementation, tests, reviews, PRs, progress records, escalation |
+| Product owner | the founder | strategy, business, legal, commercial, founder-register decisions, ADR acceptance, sequence changes, infrastructure and spend, anything in section 6 |
+| Engineering lead | Claude Code, the primary session | requirement selection within the sequence, plans, implementation, tests, reviews, PRs, merges of routine PRs under the section 2 step 8 conditions, progress records, escalation |
 | Independent reviewer | a fresh-context Claude subagent per PR, plus the repository's deterministic checks | findings only; never approves its own or the implementer's work |
 | Optional external auditor | the OpenAI Phase 1 review workflow, owner-dispatched | advisory findings on ADRs and material architecture changes only |
 
@@ -30,7 +30,7 @@ select -> dependency check -> plan (short) -> owner records decisions -> impleme
 5. **Verify** with every applicable root command (section 4) at the final commit. Record skipped or infrastructure-dependent checks explicitly. **Commit and push at every delivery point** (plan written, implementation verified, reconciliation done): delivered work never sits only on the local machine. Pushes go to the requirement, reconciliation or tooling branch, never to `main`.
 6. **Review** per section 3. Resolve findings or record why not.
 7. **Ready.** Convert the PR from draft with the body template in section 5. The branch updates the progress report **only for its own requirement**, to `IN PROGRESS` or `IMPLEMENTED / AWAITING MERGE`, naming the branch (Operating Manual section 24, branch rule).
-8. **Merge** by the owner.
+8. **Merge.** Since 2026-10-31 the engineering lead merges a routine PR itself (owner instruction), with a merge commit and branch deletion, when all of the following hold: the CI gate is green on the exact head commit; the review stack of section 3 is recorded in the PR body; the PR is within an approved scope (a requirement whose plan decisions the owner recorded, a reconciliation, or routine tooling). A PR that accepts an ADR, changes a governance document beyond recording a decision, changes the execution sequence, or touches infrastructure or spend is merged only after the owner's explicit approval on that PR.
 9. **Reconcile and publish** per section 7, before the next requirement starts.
 
 # 3. Review stack per PR
@@ -81,9 +81,9 @@ The implementation PR never sets its own requirement to `DONE`; the reconciliati
 
 **Delegated to the engineering lead:** reading the repository and GitHub; planning; creating branches; writing plans and implementation records; implementing within an approved requirement scope; running local checks; fixing tests and CI; reviews; committing and pushing to non-`main` branches at every delivery point; opening and updating draft PRs; progress-report updates under section 24 rules; preparing deployment configuration for review.
 
-**Reserved to the owner:** merging to `main`; accepting an ADR or materially changing architecture; adding a deployable, database, queue or major technology; changing domain ownership or sequence order; founder, legal, commercial or safety policy; production credentials, deployments and destructive data operations; deleting branches or history; disabling controls or bypassing checks; external spend; starting or stopping unattended automation (including the local review worker); anything listed in Operating Manual sections 5, 6 and 22.
+**Reserved to the owner:** merging a PR that accepts an ADR, changes a governance document beyond recording a decision, or changes the execution sequence (routine PRs are merged by the engineering lead under section 2 step 8); accepting an ADR or materially changing architecture; adding a deployable, database, queue or major technology; changing domain ownership or sequence order; founder, legal, commercial or safety policy; production credentials, deployments and destructive data operations; deleting branches or history; disabling controls or bypassing checks; external spend; starting or stopping unattended automation (including the local review worker); anything listed in Operating Manual sections 5, 6 and 22.
 
-Local Claude Code permissions must not pre-approve `gh pr merge`; the merge stays a human action.
+The engineering lead merges only after the gate is green on the exact head commit; while branch protection is unavailable, this discipline is the merge gate.
 
 # 7. Progress reporting and publication: mandatory at every delivery
 
@@ -92,7 +92,7 @@ The Fixora Development Plan and Progress Report (`docs/progress/COFOUNDER_DEVELO
 1. **On the requirement branch** (implementation PR): set the requirement's own row to `IN PROGRESS` when implementation starts and to `IMPLEMENTED / AWAITING MERGE` when the PR is ready, naming the branch. Nothing else in the report changes on a feature branch.
 2. **Immediately after the merge**, before any other requirement's implementation begins, create `docs/reconcile-after-<ID>` from the updated `main` and follow Operating Manual section 24 step by step: update local `main`; run `node scripts/progress-metrics.mjs`; set the requirement to `DONE` in the dashboard, Wave detail and requirement tables; update Last Completed, Current Requirement and Next Requirement; update counts, the claims block and the change log; record the `main` commit SHA and the date in the header; confirm with `node scripts/progress-metrics.mjs --check`.
 3. **Build the site locally** with `pnpm progress-site:build`. The renderer fails closed on Markdown it does not support, so a failing build means the report must be fixed before the PR is opened.
-4. Commit and push the reconciliation branch, then open the reconciliation PR with the template in section 5 and the `--check` and build output in the body. The owner merges it.
+4. Commit and push the reconciliation branch, then open the reconciliation PR with the template in section 5 and the `--check` and build output in the body; merge it once the gate is green (section 2 step 8).
 5. **Publication happens on merge:** Cloudflare Workers Builds rebuilds `fixora-progress-site` from `main` (`pnpm progress-site:build`, then `wrangler deploy` with `scripts/progress-site/wrangler.jsonc`). The engineering lead confirms the published page shows the new `main` SHA in its masthead and records that in the completion report line `Progress report: updated and published`. If the automatic build is not configured or fails, the engineering lead says so in the completion report and asks the owner to trigger or fix the deployment; the requirement is not reported as delivered until the report on `main` is current.
 
 Also update `docs/execution/wave-0/backlog.md` in the same reconciliation PR (status, evidence, next action).
