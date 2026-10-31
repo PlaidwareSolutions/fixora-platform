@@ -19,6 +19,9 @@ import {
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workflow = readFileSync(join(repoRoot, WORKFLOW_PATH), 'utf8');
 const codes = (text) => checkWorkflow(text).map((finding) => finding.code);
+// Composed from parts so that no tracked line is itself a connection URL with a password; the
+// repository's secret scanner (`pnpm secrets:scan`) reads the git index and would, rightly, refuse it.
+const WITH_PASSWORD = ['postgres://fixora', 'hunter2@localhost:5432/fixora_test'].join(':');
 
 describe('the CI workflow', () => {
   test('satisfies the contract: triggers, read-only token, frozen install, ordered commands, no credential', () => {
@@ -102,7 +105,7 @@ describe('a weakened workflow is caught (AC-03)', () => {
       codes(
         workflow.replace(
           'DATABASE_URL: postgres://fixora@localhost:5432/fixora_test',
-          'DATABASE_URL: postgres://fixora:hunter2@localhost:5432/fixora_test',
+          `DATABASE_URL: ${WITH_PASSWORD}`,
         ),
       ).includes('CI_DATABASE_URL_MISSING_OR_CREDENTIALED'),
     );

@@ -48,6 +48,46 @@ No entity, table, event, endpoint, policy, vendor or secret. The gate enforces e
 | A future root command is forgotten | `REQUIRED_COMMANDS` in the checker is the contract; adding a command means updating the list and the workflow together, which the test enforces |
 | CI minutes or a slow run | One job, pnpm store cache through `setup-node`, Turborepo local cache per run; split if over fifteen minutes |
 
-## 2. Phase 2 implementation record
+## 2. Phase 2 implementation record (2026-10-31)
 
-Appended after implementation and verification.
+Implemented on `req/FIX-DEP-006-ci-pipeline` from `main` `4af752a`, pull request #65. Verification ran on macOS with pnpm 12.6.0 and the pinned Node v24.21.0, and on GitHub by the workflow itself.
+
+### 2.1 Files
+
+| Path | Change |
+| --- | --- |
+| `.github/workflows/ci.yml` | new: the gate (section 1.4) |
+| `scripts/check-ci-workflow.mjs`, `scripts/check-ci-workflow.test.mjs` | new: the shape check and its 6 tests, run by `pnpm test` through `workspace:test` |
+| `README.md` | new "Continuous integration" section |
+| `docs/requirements/wave-0/FIX-DEP-006.md` | status `IN_PROGRESS (implemented; awaiting branch protection for AC-01)` |
+| this record | sections 1 and 2 |
+
+Untouched: every package, every root command, `turbo.json`, `pnpm-workspace.yaml`, the lockfile, `engineering-control-check.yml`, `engineering-phase1-review.yml`, the progress report (PR #64 rewrites it; the post-merge reconciliation records this requirement).
+
+### 2.2 Commands and results
+
+| Command | Result |
+| --- | --- |
+| `node scripts/check-ci-workflow.mjs` | OK: 10 root commands in order, read-only permissions, no credential |
+| `node --test scripts/check-ci-workflow.test.mjs` | 6 of 6 |
+| `pnpm workspace:test` | 284 of 285; the one failure is the inherited `progress-metrics` real-repository test that PR #64 fixes |
+| `pnpm exec eslint scripts/check-ci-workflow.mjs scripts/check-ci-workflow.test.mjs` | clean; root `pnpm lint` still carries the two inherited ESLint errors of PR #60 |
+| `node scripts/scan-secrets.mjs` (after staging, since it reads the git index) | OK |
+| `node scripts/engineering-control/check-planning-docs.mjs` | Planning docs OK |
+| Prettier on the changed files | clean |
+| GitHub Actions run 41178045066 on the first commit of PR #65 | containers initialised (PostgreSQL service healthy), checkout, `pnpm/action-setup`, `setup-node`, frozen install all succeeded; `pnpm lint` failed: **the secret scanner found a connection URL with a password in `scripts/check-ci-workflow.test.mjs`** (a test fixture written as one literal; the local scan had passed only because the file was not yet in the git index). The gate caught a real defect in its own pull request on its first run. Fixed in the follow-up commit by composing the fixture from parts; the inherited ESLint errors remain until PR #64 merges |
+
+### 2.3 Acceptance criteria
+
+| AC | Status | Evidence |
+| --- | --- | --- |
+| AC-01 a failed required gate blocks merge | **not yet met** | needs branch protection (owner's GitHub plan upgrade, decision 6); the workflow fails correctly today, but nothing makes the status required |
+| AC-02 Constitution | met | no entity, vendor, secret or decision introduced; read-only token |
+| AC-03 deliberate failure caught | met | 11 weakened workflow variants fail the shape check; the first real run caught a credential-shaped fixture |
+| AC-04 root checks green | partially | the new scripts and checks are green; three root checks are red on this base for the inherited PR #60 reasons, proven green with PR #64 merged (FIX-PLAT-008 record, section 2.6) |
+| AC-05 config, docs, no secret | met | README section, this record, `pnpm secrets:scan` OK, no secret read by the workflow |
+| AC-06 completion report | met | this section |
+
+### 2.4 Lifecycle and follow-ups
+
+Requirement `IN_PROGRESS`; it is closed to DONE by a follow-up commit once branch protection exists and one deliberately failing pull request is shown blocked. The owner's actions: merge PR #64, then PR #61 and this PR (each rebased), and upgrade the GitHub plan. Lesson recorded for the operating model: run `pnpm secrets:scan` after `git add`, since it scans the index, not the working tree.
