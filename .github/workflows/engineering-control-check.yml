@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: '24'
       - name: Syntax checks
         run: |
           node --check scripts/engineering-control/review-phase1.mjs

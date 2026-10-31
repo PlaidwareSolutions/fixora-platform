@@ -16,6 +16,13 @@
  *      main (git ancestry). Merge-commit messages are never relied upon, and a commit that exists
  *      only on a feature branch is not reachable from main and therefore never counts.
  *
+ * A governed rollback is declared in the report's claims block as `rollbacks: <revert>=<base>`
+ * (comma-separated pairs of commit SHAs). Each names a commit on main whose tree deliberately
+ * reset main to an earlier commit's tree (PR #59 reverted main to de82920). Implementation commits
+ * that the rollback undid (reachable from the revert's parent, not from the base) stay in history
+ * but are no longer evidence. A declaration whose trees do not match, or whose revert is not on
+ * main, is reported as ROLLBACK_INVALID and excludes nothing.
+ *
  * Exit codes: 0 ok, 1 check failures or evidence discrepancies, 2 usage or git error.
  */
 import { execFileSync } from 'node:child_process';
@@ -135,7 +142,7 @@ export function resolveMainRef(root, requested) {
  * requirement ID (commit convention: requirement ID first). Merge commits never qualify because
  * their subjects start with "Merge".
  */
-export function implementationCommits(root, ref, id) {
+export function implementationCommits(root, ref, id, excluded = new Set()) {
   const out = tryGit(root, ['log', ref, '--format=%H %s', '--fixed-strings', `--grep=${id}`]);
   if (!out) return [];
   const prefix = new RegExp(`^${id}(?![\\w-])`);
@@ -146,7 +153,52 @@ export function implementationCommits(root, ref, id) {
       const [sha, ...rest] = line.split(' ');
       return { sha, subject: rest.join(' ') };
     })
-    .filter((commit) => prefix.test(commit.subject));
+    .filter((commit) => prefix.test(commit.subject) && !excluded.has(commit.sha));
+}
+
+/**
+ * Parses the report's `rollbacks:` claim: comma-separated `<revert-sha>=<base-sha>` pairs, or
+ * `none`. Malformed entries are a usage error, never silently ignored.
+ */
+export function parseRollbacks(value) {
+  if (value === undefined || value === '' || value === 'none') return [];
+  return value.split(',').map((item) => {
+    const match = /^([0-9a-f]{7,40})=([0-9a-f]{7,40})$/.exec(item.trim());
+    if (!match) throw new Error(`invalid rollbacks entry: ${JSON.stringify(item.trim())}`);
+    return { revert: match[1], base: match[2] };
+  });
+}
+
+/**
+ * Commits a declared rollback removed from main's effective content: everything reachable from
+ * the revert commit's parent but not from the base. A declaration counts only when the revert
+ * commit is reachable from `ref` and its tree equals the base commit's tree, which is exactly what
+ * "reverted main to <base>" means; anything else is returned as invalid and excludes nothing.
+ */
+export function rolledBackCommits(root, ref, rollbacks) {
+  const excluded = new Set();
+  const invalid = [];
+  for (const { revert, base } of rollbacks) {
+    const revertSha = tryGit(root, ['rev-parse', '--verify', '--quiet', `${revert}^{commit}`]);
+    const baseSha = tryGit(root, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]);
+    if (!revertSha || !baseSha) {
+      invalid.push({ revert, base, reason: 'unknown commit' });
+      continue;
+    }
+    if (tryGit(root, ['merge-base', '--is-ancestor', revertSha, ref]) === null) {
+      invalid.push({ revert, base, reason: `revert commit is not reachable from ${ref}` });
+      continue;
+    }
+    const revertTree = tryGit(root, ['rev-parse', `${revertSha}^{tree}`]);
+    const baseTree = tryGit(root, ['rev-parse', `${baseSha}^{tree}`]);
+    if (!revertTree || revertTree !== baseTree) {
+      invalid.push({ revert, base, reason: 'revert tree does not equal base tree' });
+      continue;
+    }
+    const list = tryGit(root, ['rev-list', `${baseSha}..${revertSha}^`]) ?? '';
+    for (const sha of list.split('\n').filter(Boolean)) excluded.add(sha);
+  }
+  return { excluded, invalid };
 }
 
 /** Lifecycle classification from main status, working-tree status and reachable commits. */
@@ -204,13 +256,26 @@ export function compute(root, options = {}) {
   const discrepancies = [];
   const requirements = [];
 
+  // Governed rollbacks come from the report being checked (the working tree copy, else main's).
+  const reportPath = options.report ?? REPORT_PATH;
+  const reportText = readAt(root, null, reportPath) ?? readAt(root, main.ref, REPORT_PATH) ?? '';
+  const rollbacks = options.rollbacks ?? parseRollbacks(parseReportClaims(reportText)?.rollbacks);
+  const rolledBack = rolledBackCommits(root, main.ref, rollbacks);
+  for (const item of rolledBack.invalid) {
+    discrepancies.push({
+      code: 'ROLLBACK_INVALID',
+      id: item.revert.slice(0, 7),
+      message: `rollbacks entry ${item.revert}=${item.base} rejected: ${item.reason}`,
+    });
+  }
+
   for (const path of paths) {
     const id = idOf(path);
     const mainText = readAt(root, main.ref, path);
     const worktreeText = readAt(root, null, path);
     const mainStatus = mainText ? parseRequirementStatus(mainText) : null;
     const worktreeStatus = worktreeText ? parseRequirementStatus(worktreeText) : null;
-    const mergedCommits = implementationCommits(root, main.ref, id);
+    const mergedCommits = implementationCommits(root, main.ref, id, rolledBack.excluded);
     const lifecycle = classify({ mainStatus, worktreeStatus, mergedCommits });
     const entry = catalogById.get(id);
     if (!entry)
@@ -304,6 +369,8 @@ export function compute(root, options = {}) {
     blocked: blocked.map((requirement) => requirement.id),
     lastCompleted,
     next,
+    rollbacks,
+    rolledBackCommits: [...rolledBack.excluded],
     requirements,
     discrepancies,
   };
@@ -433,6 +500,13 @@ function summary(metrics) {
   lines.push(
     `last completed: ${metrics.lastCompleted ?? 'none'} | next: ${metrics.next ?? 'none'}`,
   );
+  lines.push(
+    `rollbacks: ${
+      metrics.rollbacks
+        .map((item) => `${item.revert.slice(0, 7)}=${item.base.slice(0, 7)}`)
+        .join(', ') || 'none'
+    } (${metrics.rolledBackCommits.length} commits excluded from evidence)`,
+  );
   for (const item of metrics.discrepancies)
     lines.push(`DISCREPANCY ${item.code} ${item.id}: ${item.message}`);
   return lines.join('\n');
@@ -451,7 +525,7 @@ export function main(argv) {
     strict: true,
   });
   const root = resolve(values.root);
-  const metrics = compute(root, { main: values.main });
+  const metrics = compute(root, { main: values.main, report: positionals[0] });
 
   if (values.check) {
     const reportPath = join(root, positionals[0] ?? REPORT_PATH);
