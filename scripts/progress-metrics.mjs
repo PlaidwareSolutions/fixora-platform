@@ -16,6 +16,9 @@
  *      main (git ancestry). Merge-commit messages are never relied upon, and a commit that exists
  *      only on a feature branch is not reachable from main and therefore never counts.
  *
+ * A merged implementation commit is a discrepancy only when the requirement's status on main denies
+ * it (READY): IN_PROGRESS and BLOCKED are interim states a merged requirement may legitimately hold.
+ *
  * A governed rollback is declared in the report's claims block as `rollbacks: <revert>=<base>`
  * (comma-separated pairs of commit SHAs). Each names a commit on main whose tree deliberately
  * reset main to an earlier commit's tree (PR #59 reverted main to de82920). Implementation commits
@@ -201,6 +204,17 @@ export function rolledBackCommits(root, ref, rollbacks) {
   return { excluded, invalid };
 }
 
+/**
+ * A merged implementation commit whose requirement was never closed. `IN_PROGRESS` and `BLOCKED`
+ * on main are legitimate interim states for merged work (FIX-REPO-004 merged as IN_PROGRESS and was
+ * closed by a later pull request; FIX-DEP-006 merged as IN_PROGRESS awaiting branch protection), so
+ * only a status that denies any implementation (`READY`, or anything else) is a discrepancy.
+ */
+export function mergedWithoutClosure(mainStatus, mergedCount) {
+  if (!mainStatus || mergedCount === 0) return false;
+  return mainStatus !== 'DONE' && mainStatus !== 'IN_PROGRESS' && mainStatus !== 'BLOCKED';
+}
+
 /** Lifecycle classification from main status, working-tree status and reachable commits. */
 export function classify({ mainStatus, worktreeStatus, mergedCommits }) {
   if (mainStatus === 'DONE' && mergedCommits.length > 0) return LIFECYCLE.DONE;
@@ -287,7 +301,7 @@ export function compute(root, options = {}) {
         message: `status DONE on ${main.ref} but no implementation commit is reachable`,
       });
     }
-    if (mainStatus && mainStatus !== 'DONE' && mergedCommits.length > 0) {
+    if (mergedWithoutClosure(mainStatus, mergedCommits.length)) {
       discrepancies.push({
         code: 'MERGED_COMMIT_WITHOUT_DONE_STATUS',
         id,
