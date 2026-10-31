@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       requirement_id:
-        description: "Requirement ID (for example FIX-PLAT-008)"
+        description: 'Requirement ID (for example FIX-PLAT-008)'
         required: true
         type: string
       reviewed_sha:
-        description: "Full 40-character commit SHA containing the plan"
+        description: 'Full 40-character commit SHA containing the plan'
         required: true
         type: string
       plan_path:
-        description: "Plan path at reviewed SHA"
+        description: 'Plan path at reviewed SHA'
         required: true
-        default: "docs/implementation/FIX-PLAT-008-plan.md"
+        default: 'docs/implementation/FIX-PLAT-008-plan.md'
         type: string
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: '24'
       - name: Validate commit and run independent review
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

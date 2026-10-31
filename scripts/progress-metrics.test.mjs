@@ -21,7 +21,9 @@ import {
   parseCatalog,
   parseReportClaims,
   parseRequirementStatus,
+  parseRollbacks,
   parseSequence,
+  rolledBackCommits,
 } from './progress-metrics.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -172,6 +174,42 @@ describe('merged-commit detection uses git ancestry', () => {
       'ID prefix must match as a whole token',
     );
   });
+
+  test('a declared rollback removes the commits it undid from the evidence', () => {
+    // Continues the repository above: main = baseline <- merge(FIX-X-001). Revert the merge, which
+    // resets main's tree to the baseline's tree, exactly what PR #59 did to the real main.
+    const merge = gitIn(tmp, 'rev-parse', 'HEAD');
+    const baseline = gitIn(tmp, 'rev-parse', 'HEAD^1');
+    const feature = gitIn(tmp, 'rev-parse', 'HEAD^2');
+    gitIn(tmp, 'revert', '--no-edit', '-m', '1', merge);
+    const revert = gitIn(tmp, 'rev-parse', 'HEAD');
+    assert.equal(
+      gitIn(tmp, 'rev-parse', `${revert}^{tree}`),
+      gitIn(tmp, 'rev-parse', `${baseline}^{tree}`),
+    );
+
+    // Without a declaration the undone commit still looks like evidence.
+    assert.equal(implementationCommits(tmp, 'main', 'FIX-X-001').length, 1);
+
+    const valid = rolledBackCommits(tmp, 'main', parseRollbacks(`${revert}=${baseline}`));
+    assert.deepEqual(valid.invalid, []);
+    assert.deepEqual([...valid.excluded].sort(), [merge, feature].sort());
+    assert.deepEqual(implementationCommits(tmp, 'main', 'FIX-X-001', valid.excluded), []);
+
+    // A declaration whose trees differ, or whose revert is not on main, excludes nothing.
+    const wrongBase = rolledBackCommits(tmp, 'main', parseRollbacks(`${revert}=${feature}`));
+    assert.equal(wrongBase.invalid.length, 1);
+    assert.match(wrongBase.invalid[0].reason, /tree/);
+    assert.equal(wrongBase.excluded.size, 0);
+    const notOnMain = rolledBackCommits(tmp, baseline, parseRollbacks(`${revert}=${baseline}`));
+    assert.equal(notOnMain.invalid.length, 1);
+    assert.match(notOnMain.invalid[0].reason, /not reachable/);
+
+    // compute() surfaces an invalid declaration as a discrepancy instead of trusting it.
+    assert.deepEqual(parseRollbacks('none'), []);
+    assert.deepEqual(parseRollbacks(undefined), []);
+    assert.throws(() => parseRollbacks('abc'), /invalid rollbacks entry/);
+  });
 });
 
 describe('real repository evidence', () => {
@@ -218,6 +256,20 @@ describe('real repository evidence', () => {
       assert.ok(!metrics.blocked.includes(id), `${id} cannot be both DONE and blocked`);
     }
     assert.deepEqual(metrics.discrepancies, [], 'main must carry no DONE/commit evidence mismatch');
+    // The 2026-10-31 rollback (PR #59, revert 427a869 to de82920) is permanent history: the
+    // implementation commits it undid stay reachable but are no longer evidence.
+    assert.ok(metrics.rollbacks.length >= 1, 'the report declares the governed rollback');
+    assert.ok(
+      metrics.rolledBackCommits.includes('4d83bd1abe5e9e619a5add6728f8b8892472cec4'),
+      'the rolled-back FIX-PLAT-008 implementation commit is excluded from evidence',
+    );
+    for (const requirement of metrics.requirements) {
+      for (const sha of requirement.mergedCommits)
+        assert.ok(
+          !metrics.rolledBackCommits.includes(sha),
+          `${requirement.id} counts a rolled-back commit`,
+        );
+    }
     // Merged requirements are permanent evidence: main's history cannot lose them, so these
     // anchors never go stale and prove the rule fires on real ancestry, not on an empty set.
     assert.ok(metrics.done.length >= 1);
