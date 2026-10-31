@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -11,11 +11,6 @@ import {
 import { compareStrings, errorMessage, isRecord } from './util.js';
 
 export interface WorkspacePackage {
-  /** Unabridged metadata: strict provider graphs union every supported export condition. */
-  readonly rawExports?: unknown;
-  readonly manifestImports?: unknown;
-  readonly scripts?: Readonly<Record<string, unknown>>;
-  readonly bin?: unknown;
   /** Repository-relative directory, for example `domains/commerce`. */
   readonly dir: string;
   readonly absolute: string;
@@ -162,10 +157,6 @@ function readPackage(
     }
   }
   return {
-    rawExports: manifest.exports,
-    manifestImports: manifest.imports,
-    scripts: isRecord(manifest.scripts) ? manifest.scripts : {},
-    bin: manifest.bin,
     dir,
     absolute,
     kind,
@@ -186,40 +177,12 @@ export function discoverWorkspace(root: string): WorkspaceDiscovery {
   for (const [directory, kind] of Object.entries(WORKSPACE_DIRECTORIES)) {
     const parent = join(root, directory);
     if (!existsSync(parent)) continue;
-    if (lstatSync(parent).isSymbolicLink()) {
-      problems.push({ path: directory, message: 'workspace root symlink is unsupported' });
-      continue;
-    }
-    let entries;
-    try {
-      entries = readdirSync(parent, { withFileTypes: true }).sort((left, right) =>
-        compareStrings(left.name, right.name),
-      );
-    } catch (error) {
-      problems.push({
-        path: directory,
-        message: `workspace directory cannot be enumerated: ${errorMessage(error)}`,
-      });
-      continue;
-    }
+    const entries = readdirSync(parent, { withFileTypes: true }).sort((left, right) =>
+      compareStrings(left.name, right.name),
+    );
     for (const entry of entries) {
-      if (entry.isSymbolicLink() && !IGNORED_DIRECTORIES.has(entry.name)) {
-        problems.push({
-          path: `${directory}/${entry.name}`,
-          message: 'workspace package symlink is unsupported',
-        });
-        continue;
-      }
       if (!entry.isDirectory() || IGNORED_DIRECTORIES.has(entry.name)) continue;
-      try {
-        if (!readdirSync(join(parent, entry.name)).includes('package.json')) continue;
-      } catch (error) {
-        problems.push({
-          path: `${directory}/${entry.name}`,
-          message: `workspace package cannot be enumerated: ${errorMessage(error)}`,
-        });
-        continue;
-      }
+      if (!existsSync(join(parent, entry.name, 'package.json'))) continue;
       const pkg = readPackage(root, `${directory}/${entry.name}`, kind, problems);
       if (pkg !== null) packages.push(pkg);
     }

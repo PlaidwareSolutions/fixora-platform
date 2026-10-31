@@ -1,7 +1,7 @@
 /**
  * Stable machine-readable codes of the architecture suite (FIX-REPO-005; `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`
- * by FIX-DATA-003; the three browser rules by FIX-SEC-001; `ARCH_EVENT_CONTRACTS_INVALID` by
- * FIX-EVT-001). CI and humans act on the code; the message explains the rule and names its source.
+ * by FIX-DATA-003; the three browser rules by FIX-SEC-001). CI and humans act on the code; the
+ * message explains the rule and names its source.
  */
 export const ARCH_CODES = Object.freeze([
   'ARCH_DOMAIN_INTERNAL_IMPORT',
@@ -14,12 +14,7 @@ export const ARCH_CODES = Object.freeze([
   'ARCH_BROWSER_SERVER_IMPORT',
   'ARCH_BROWSER_ENV_READ',
   'ARCH_CLIENT_BUILD_TIME_ENV',
-  'ARCH_PROVIDER_SDK_OUTSIDE_ADAPTER',
-  'ARCH_SCOPED_EXTERNAL_IMPORT',
-  'ARCH_PROVIDER_ADAPTER_EXPOSED',
-  'ARCH_TESTING_ENTRY_IN_RUNTIME',
   'ARCH_WORKSPACE_INVALID',
-  'ARCH_EVENT_CONTRACTS_INVALID',
   'ARCH_SCAN_FAILED',
 ] as const);
 

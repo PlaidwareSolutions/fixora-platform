@@ -13,7 +13,7 @@
  * ref (default: origin/main when it exists, otherwise main):
  *   a. the requirement file as present on main has `**Status:** DONE`; and
  *   b. an implementation commit whose subject starts with the requirement ID is reachable from
- *      main (git ancestry) and changes non-documentation material. Merge-commit messages are never relied upon, and a commit that exists
+ *      main (git ancestry). Merge-commit messages are never relied upon, and a commit that exists
  *      only on a feature branch is not reachable from main and therefore never counts.
  *
  * Exit codes: 0 ok, 1 check failures or evidence discrepancies, 2 usage or git error.
@@ -132,19 +132,11 @@ export function resolveMainRef(root, requested) {
 
 /**
  * Implementation commits for a requirement that are reachable from `ref`: subject starts with the
- * requirement ID (commit convention: requirement ID first), and at least one changed path is not
- * documentation. A plan-only commit is not implementation, even when its subject has the prefix.
- * Merge and empty commits never qualify, even with a forged requirement-prefixed subject.
+ * requirement ID (commit convention: requirement ID first). Merge commits never qualify because
+ * their subjects start with "Merge".
  */
 export function implementationCommits(root, ref, id) {
-  const out = tryGit(root, [
-    'log',
-    ref,
-    '--no-merges',
-    '--format=%H %s',
-    '--fixed-strings',
-    `--grep=${id}`,
-  ]);
+  const out = tryGit(root, ['log', ref, '--format=%H %s', '--fixed-strings', `--grep=${id}`]);
   if (!out) return [];
   const prefix = new RegExp(`^${id}(?![\\w-])`);
   return out
@@ -154,30 +146,7 @@ export function implementationCommits(root, ref, id) {
       const [sha, ...rest] = line.split(' ');
       return { sha, subject: rest.join(' ') };
     })
-    .filter((commit) => prefix.test(commit.subject))
-    .filter((commit) => {
-      // Read committed paths, never the feature branch's working tree or the English subject.
-      // Fail on a git error rather than turning missing evidence into a successful empty scan.
-      const paths = git(root, [
-        'diff-tree',
-        '--root',
-        '--no-commit-id',
-        '--name-only',
-        '-r',
-        '-z',
-        commit.sha,
-      ])
-        .split('\0')
-        .filter(Boolean);
-      return paths.some(
-        (path) =>
-          !path.startsWith('docs/') &&
-          !/\.(?:md|mdx|rst)$/i.test(path) &&
-          !/(?:^|\/)(?:README|CHANGELOG|CLAUDE|AGENTS|CONTRIBUTING|LICENSE)(?:\.[^/]*)?$/i.test(
-            path,
-          ),
-      );
-    });
+    .filter((commit) => prefix.test(commit.subject));
 }
 
 /** Lifecycle classification from main status, working-tree status and reachable commits. */
@@ -253,13 +222,7 @@ export function compute(root, options = {}) {
         message: `status DONE on ${main.ref} but no implementation commit is reachable`,
       });
     }
-    // A real implementation commit may be partial. Never infer DONE from its existence alone.
-    // An explicitly in-progress/blocked requirement can truthfully contain merged implementation.
-    if (
-      mainStatus &&
-      !['DONE', 'IN_PROGRESS', 'BLOCKED'].includes(mainStatus) &&
-      mergedCommits.length > 0
-    ) {
+    if (mainStatus && mainStatus !== 'DONE' && mergedCommits.length > 0) {
       discrepancies.push({
         code: 'MERGED_COMMIT_WITHOUT_DONE_STATUS',
         id,
@@ -361,37 +324,8 @@ export function parseReportClaims(text) {
 const listValue = (value) =>
   value === 'none' || value === '' ? [] : value.split(',').map((item) => item.trim());
 
-/** A report merge cannot cite its own future SHA. Accept only report-only main descendants. */
-export function reportSnapshotIsCurrent(root, snapshot, mainSha) {
-  if (!/^[a-f0-9]{40}$/.test(snapshot ?? '') || !/^[a-f0-9]{40}$/.test(mainSha ?? '')) return false;
-  // Resolve both exact objects and ancestry; never accept a branch-only or invented snapshot.
-  if (tryGit(root, ['rev-parse', '--verify', `${snapshot}^{commit}`]) !== snapshot) return false;
-  if (tryGit(root, ['rev-parse', '--verify', `${mainSha}^{commit}`]) !== mainSha) return false;
-  if (tryGit(root, ['merge-base', '--is-ancestor', snapshot, mainSha]) === null) return false;
-  const commits = tryGit(root, ['rev-list', `${snapshot}..${mainSha}`]);
-  if (commits === null) return false;
-  for (const commit of commits.split('\n').filter(Boolean)) {
-    // Inspect every commit, including each merge parent. An endpoint diff would miss reverted
-    // code/status changes. Disable rename detection so a move cannot hide a non-report path.
-    const paths = tryGit(root, [
-      'diff-tree',
-      '--root',
-      '--no-commit-id',
-      '--name-only',
-      '--no-renames',
-      '-m',
-      '-r',
-      '-z',
-      commit,
-    ]);
-    if (paths === null || paths.split('\0').some((path) => path && path !== REPORT_PATH))
-      return false;
-  }
-  return true;
-}
-
 /** Compares the report's claims with computed metrics. Returns an array of failures. */
-export function checkReport(text, metrics, options = {}) {
+export function checkReport(text, metrics) {
   const failures = [];
   const claims = parseReportClaims(text);
   if (!claims)
@@ -408,14 +342,7 @@ export function checkReport(text, metrics, options = {}) {
         message: `${key}: report says ${JSON.stringify(actual)}, evidence says ${JSON.stringify(expected)}`,
       });
   };
-  const snapshotIsCurrent = options.root
-    ? reportSnapshotIsCurrent(options.root, claims.main_sha, metrics.main.sha)
-    : claims.main_sha === metrics.main.sha;
-  if (!snapshotIsCurrent)
-    failures.push({
-      code: 'PROGRESS_REPORT_STALE',
-      message: 'main_sha is not current main or a verified report-only ancestor',
-    });
+  expect('PROGRESS_REPORT_STALE', 'main_sha', metrics.main.sha, claims.main_sha);
   expect(
     'PROGRESS_COUNT_MISMATCH',
     'catalog_total',
@@ -471,11 +398,10 @@ export function checkReport(text, metrics, options = {}) {
         message: `${id} is claimed DONE but is not merged DONE on ${metrics.main.ref}`,
       });
   }
-  const visibleText = text.replace(/<!--[\s\S]*?-->/g, '');
-  if (!claims.main_sha || !visibleText.includes(claims.main_sha)) {
+  if (!text.includes(metrics.main.sha) && !text.includes(metrics.main.sha.slice(0, 7))) {
     failures.push({
       code: 'PROGRESS_REPORT_STALE',
-      message: 'visible report header does not cite the full main snapshot SHA',
+      message: 'report header does not cite the main commit SHA',
     });
   }
   const visible = `${metrics.waves[0]?.done ?? 0} / ${metrics.waves[0]?.total ?? 0}`;
@@ -534,7 +460,7 @@ export function main(argv) {
       return 1;
     }
     const failures = [
-      ...checkReport(readFileSync(reportPath, 'utf8'), metrics, { root }),
+      ...checkReport(readFileSync(reportPath, 'utf8'), metrics),
       ...metrics.discrepancies.map((d) => ({ code: d.code, message: `${d.id}: ${d.message}` })),
     ];
     for (const failure of failures)

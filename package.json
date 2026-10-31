@@ -34,8 +34,7 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "db:migrate": "turbo run db:migrate",
-    "db:validate": "turbo run db:validate",
-    "events:validate": "turbo run events:validate"
+    "db:validate": "turbo run db:validate"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",

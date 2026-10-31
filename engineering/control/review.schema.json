@@ -17,14 +17,20 @@
     },
     "phase": {
       "type": "integer",
-      "enum": [1]
+      "enum": [
+        1
+      ]
     },
     "reviewed_sha": {
       "type": "string"
     },
     "recommendation": {
       "type": "string",
-      "enum": ["ready_for_human_review", "changes_requested", "blocked"]
+      "enum": [
+        "ready_for_human_review",
+        "changes_requested",
+        "blocked"
+      ]
     },
     "summary": {
       "type": "string"
@@ -34,11 +40,20 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["severity", "source", "issue", "action"],
+        "required": [
+          "severity",
+          "source",
+          "issue",
+          "action"
+        ],
         "properties": {
           "severity": {
             "type": "string",
-            "enum": ["critical", "major", "minor"]
+            "enum": [
+              "critical",
+              "major",
+              "minor"
+            ]
           },
           "source": {
             "type": "string"

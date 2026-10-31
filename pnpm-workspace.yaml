@@ -25,13 +25,9 @@ saveExact: true
 # It is a root devDependency only; no workspace package and no runtime code depends on it.
 # FIX-DATA-001 adds the PostgreSQL driver (pg) and its type definitions, used only by
 # @fixora/platform-database (platform/database); domains never import it (empty allowlist).
-# FIX-EVT-001 adds the JSON Schema evaluator ajv, pinned exactly to 8.20.0 under founder decision
-# D4, used only by @fixora/platform-events (platform/events) to validate the reviewed contracts in
-# contracts/events; no other workspace package declares or imports it.
 catalogMode: strict
 catalog:
   '@eslint/js': 10.0.1
-  ajv: 8.20.0
   '@next/eslint-plugin-next': 16.3.6
   '@types/node': 24.19.0
   '@types/pg': 8.23.1
