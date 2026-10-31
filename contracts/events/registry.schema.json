@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:registry",
+  "title": "Fixora machine-readable canonical event registry",
+  "description": "The shape of contracts/events/registry.json (FIX-EVT-001, decision D3). Every catalogued identity appears once, pending until its owning domain registers a payload schema and examples. @fixora/platform-events checks the rules the schema cannot express: unique constants and types, the naming rule against the owner, and that registered files exist and validate. A tooling test asserts this file agrees with docs/05-platform/canonical-event-registry.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "envelope", "events"],
+  "properties": {
+    "version": { "const": 1 },
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "schema"],
+      "properties": {
+        "version": { "const": 1 },
+        "schema": { "const": "envelope.v1.schema.json" }
+      }
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["constant", "event_type", "owner", "version", "classification", "status"],
+        "properties": {
+          "constant": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$" },
+          "event_type": {
+            "type": "string",
+            "pattern": "^fixora\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          },
+          "owner": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "classification": { "type": "string", "enum": ["business_fact"] },
+          "status": { "type": "string", "enum": ["pending", "registered"] },
+          "payload_schema": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*/[a-z][a-z0-9_]*\\.v[1-9][0-9]*\\.schema\\.json$"
+          },
+          "examples": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*/[a-z][a-z0-9_]*\\.v[1-9][0-9]*\\.examples\\.json$"
+          }
+        },
+        "if": { "properties": { "status": { "const": "registered" } } },
+        "then": { "required": ["payload_schema", "examples"] },
+        "else": {
+          "not": { "anyOf": [{ "required": ["payload_schema"] }, { "required": ["examples"] }] }
+        }
+      }
+    }
+  }
+}

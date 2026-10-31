@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:envelope:v1",
+  "title": "Fixora canonical event envelope, version 1",
+  "description": "Every canonical event is this object and nothing else (FIX-EVT-001, decision D5). Field names follow the Day-4 architecture section 13.1; the type follows the owner-derived naming rule fixora.<domain_segment>.<fact>. A new top-level field needs envelope version 2. Cross-field rules the schema cannot express are checked by @fixora/platform-events: metadata.producer equals the registry owner, metadata.schema equals <event_type>.v<event_version>, and the payload matches the registered payload schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "aggregate_type",
+    "aggregate_id",
+    "occurred_at",
+    "recorded_at",
+    "actor_type",
+    "actor_id",
+    "market_id",
+    "correlation_id",
+    "causation_id",
+    "payload",
+    "metadata"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": {
+      "type": "string",
+      "pattern": "^fixora\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+    },
+    "event_version": { "type": "integer", "minimum": 1 },
+    "aggregate_type": { "type": "string", "pattern": "\\S" },
+    "aggregate_id": { "type": "string", "format": "uuid" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "recorded_at": { "type": "string", "format": "date-time" },
+    "actor_type": { "type": "string", "pattern": "\\S" },
+    "actor_id": { "type": "string", "format": "uuid" },
+    "market_id": { "type": ["string", "null"], "format": "uuid" },
+    "correlation_id": { "type": "string", "format": "uuid" },
+    "causation_id": { "type": ["string", "null"], "format": "uuid" },
+    "payload": { "type": "object" },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["producer", "schema"],
+      "properties": {
+        "producer": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" },
+        "schema": {
+          "type": "string",
+          "pattern": "^fixora\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*\\.v[1-9][0-9]*$"
+        }
+      }
+    }
+  }
+}

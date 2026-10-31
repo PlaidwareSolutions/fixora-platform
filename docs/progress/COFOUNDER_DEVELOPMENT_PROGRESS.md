@@ -20,7 +20,7 @@ wave_0_done: 18
 total_done: 18
 done: FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-EVT-001
 blocked: none
 next: FIX-EVT-001
 last_completed: FIX-PLAT-008
@@ -88,7 +88,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | FIX-PLAT-006 | One platform way to evaluate versioned business policy: every threshold comes from a policy version, an undecided founder threshold blocks the action instead of defaulting, and each decision is recorded reproducibly; no policy data, business policy, administration or persistence | 0 | DONE | merged via pull request #33 on 2026-10-04; implementation record on `main` |
 | FIX-PLAT-007 | One platform way to roll a new behaviour out gradually and switch it off at once: by environment, market, trade, cohort or a stable percentage, off whenever anything is uncertain; a flag controls rollout only, never authorisation, consent, safety or business policy; no flag store, administration, client delivery or real flag | 0 | DONE | merged via pull request #35 on 2026-10-08; implementation record on `main` |
 | FIX-PLAT-008 | One convention, with a deterministic test stand-in, for connecting every outside vendor behind an adapter: a shared call context, four normalised vendor-failure codes that say whether the vendor acted, and a lint rule that keeps test stand-ins out of production code; no vendor selected, no adapter built | 0 | DONE | merged via pull request #61 on 2026-10-31; implementation record on `main` |
-| FIX-EVT-001 | The canonical event registry, the standard event envelope and the tooling that validates them | 0 | NOT STARTED | sequence position 19; next in sequence; Phase 1 plan on pull request #68 with decisions D1 to D7 approved on 2026-10-31; implementation starting |
+| FIX-EVT-001 | The canonical event registry, the standard event envelope and the tooling that validates them | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-EVT-001-event-contracts` (pull request #68), awaiting merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 
 ---
@@ -218,7 +218,7 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 | 16 | FIX-PLAT-006 | Policy engine foundation | DONE |
 | 17 | FIX-PLAT-007 | Feature flag foundation | DONE |
 | 18 | FIX-PLAT-008 | Provider adapter conventions | DONE |
-| 19 | FIX-EVT-001 | Canonical event registry and schema validation | NOT STARTED |
+| 19 | FIX-EVT-001 | Canonical event registry and schema validation | IN PROGRESS |
 | 20 | FIX-EVT-002 | Transactional outbox | NOT STARTED |
 | 21 | FIX-EVT-004 | Consumer idempotency/dedupe foundation | NOT STARTED |
 | 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | NOT STARTED |

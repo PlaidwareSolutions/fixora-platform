@@ -4,9 +4,13 @@ TypeScript types for canonical event envelopes and registered events.
 
 ## Status
 
-Skeleton created by FIX-REPO-003. This package proves structure and build mechanics only: it
-compiles, typechecks and lints, and its public entry point is intentionally empty. Its
-substantive API is owned by FIX-EVT-001 (canonical event registry and schema validation). Do not add contracts here ahead of that requirement.
+Created by FIX-REPO-003; populated by FIX-EVT-001 (canonical event registry and schema validation):
+`EventEnvelope` (the fourteen-field envelope, version 1), `EventMetadata`, `EventRegistrationStatus`,
+`EVENT_ENVELOPE_VERSION` and the first registered payload type, `ConsentGrantedPayloadV1`. The
+machine-readable contract is `contracts/events/envelope.v1.schema.json`; `@fixora/platform-events`
+validates a value against it and returns an `EventEnvelope`. Types describe the wire shape only and
+never make a value trustworthy by themselves. A domain adds its registered payload types here as it
+registers events.
 
 ## Boundaries
 

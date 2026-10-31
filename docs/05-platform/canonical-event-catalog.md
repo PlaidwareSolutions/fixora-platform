@@ -42,26 +42,26 @@ Those are commands.
 ```json
 {
   "event_id": "uuid",
-  "event_type": "fixora.service.scope_change_approved",
+  "event_type": "fixora.service_execution.scope_change_approved",
   "event_version": 1,
   "aggregate_type": "WorkOrder",
   "aggregate_id": "uuid",
   "occurred_at": "ISO-8601",
   "recorded_at": "ISO-8601",
-  "actor": {
-    "type": "homeowner",
-    "id": "uuid"
-  },
+  "actor_type": "homeowner",
+  "actor_id": "uuid",
   "market_id": "uuid|null",
   "correlation_id": "uuid",
   "causation_id": "uuid|null",
   "payload": {},
   "metadata": {
     "producer": "service-execution",
-    "schema": "fixora.service.scope_change_approved.v1"
+    "schema": "fixora.service_execution.scope_change_approved.v1"
   }
 }
 ```
+
+Field names follow the Day-4 Target Architecture section 13.1 (flat `actor_type` and `actor_id`); the type segment follows the registry's owner-derived naming rule of section 4. The machine-readable schema is `contracts/events/envelope.v1.schema.json` (FIX-EVT-001, owner decision D7, 2026-10-31).
 
 # 4. Event Naming
 
@@ -74,11 +74,13 @@ fixora.<domain>.<past_tense_fact>
 Examples:
 
 ```text
-fixora.identity.consent_granted
-fixora.fulfillment.technician_assigned
-fixora.service.work_completed
+fixora.customer_identity.consent_granted
+fixora.marketplace_fulfillment.technician_assigned
+fixora.service_execution.work_completed
 fixora.commerce.payment_captured
 ```
+
+`<domain>` is the owning domain directory with `-` written as `_`, and `<past_tense_fact>` is the catalog constant in lower case; every identity in the registry follows this rule (FIX-EVT-001, owner decision D7, 2026-10-31).
 
 Catalog constant names may remain uppercase snake case.
 
@@ -441,6 +443,8 @@ description
 pii_classification
 retention_class
 ```
+
+As built by FIX-EVT-001 (owner decisions D3 and D7, 2026-10-31): the registry is `contracts/events/registry.json`, mirroring the identities of `canonical-event-registry.yaml` (`event_type`, `constant`, `owner`, `version`, `classification`) and adding `status` (`pending` or `registered`), `payload_schema` (this section's `schema_path`) and `examples`. `description`, `pii_classification` and `retention_class` are not yet recorded per event: `retention_class` awaits founder decision FD-14 (Constitution section 33), and the other two are added by the owning domain when it registers each event's contract. Nothing in the registry decides them.
 
 # 25. Schema Validation
 

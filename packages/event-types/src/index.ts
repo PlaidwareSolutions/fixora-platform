@@ -1,7 +1,57 @@
 /**
- * @fixora/event-types - TypeScript types for canonical event envelopes and registered events.
- *
- * FIX-REPO-003 establishes this package's structure and build only. Its public API is defined by
- * FIX-EVT-001. Nothing is exported until that requirement lands.
+ * @fixora/event-types - TypeScript types for canonical event envelopes and registered events
+ * (FIX-EVT-001). Browser-safe: types and one constant, no runtime behaviour. The machine-readable
+ * contract is `contracts/events/envelope.v1.schema.json`; `@fixora/platform-events` validates a
+ * value against it and returns an `EventEnvelope`. These types describe the wire shape only; they
+ * never make a value trustworthy by themselves.
  */
-export {};
+
+/** The envelope version this package describes. */
+export const EVENT_ENVELOPE_VERSION = 1;
+
+/** The lifecycle of an identity in the machine-readable registry (`contracts/events/registry.json`). */
+export type EventRegistrationStatus = 'pending' | 'registered';
+
+/** `metadata`: who produced the event and which registered schema its payload follows. */
+export interface EventMetadata {
+  /** The owning domain directory, for example `customer-identity`. */
+  readonly producer: string;
+  /** `<event_type>.v<event_version>`, for example `fixora.customer_identity.consent_granted.v1`. */
+  readonly schema: string;
+}
+
+/**
+ * The canonical envelope, version 1 (Canonical Event Catalog section 3; Day-4 architecture
+ * section 13.1 for the flat actor fields). Fourteen fields, always present; `market_id` and
+ * `causation_id` are `null` when the event has no market context or no known direct cause.
+ */
+export interface EventEnvelope<Payload extends object = Record<string, unknown>> {
+  readonly event_id: string;
+  /** `fixora.<domain_segment>.<fact>`. */
+  readonly event_type: string;
+  readonly event_version: number;
+  readonly aggregate_type: string;
+  readonly aggregate_id: string;
+  /** RFC 3339 date-time with offset: when the fact happened. */
+  readonly occurred_at: string;
+  /** RFC 3339 date-time with offset: when the producer recorded it. */
+  readonly recorded_at: string;
+  readonly actor_type: string;
+  readonly actor_id: string;
+  readonly market_id: string | null;
+  readonly correlation_id: string;
+  readonly causation_id: string | null;
+  readonly payload: Payload;
+  readonly metadata: EventMetadata;
+}
+
+/** The payload of `fixora.customer_identity.consent_granted` version 1, the first registered contract. */
+export interface ConsentGrantedPayloadV1 {
+  readonly user_id: string;
+  readonly household_id: string | null;
+  readonly consent_type: string;
+  readonly scope: string;
+  readonly status: 'granted';
+  readonly policy_or_terms_version?: string;
+  readonly effective_at: string;
+}

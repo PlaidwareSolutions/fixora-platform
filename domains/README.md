@@ -98,9 +98,10 @@ field comes from.
 | `observability.domain`                                                                       | log context label                                                                            | specification section 19                                   |
 
 Manifests are written in the block-style YAML subset read by `scripts/manifest-yaml.mjs`. The
-registry they are checked against is `docs/05-platform/canonical-event-registry.yaml` until
-FIX-EVT-001 creates `contracts/events/registry.yaml` and repoints `EVENT_REGISTRY_PATH` in the
-validator.
+registry they are checked against is `docs/05-platform/canonical-event-registry.yaml`. Since
+FIX-EVT-001 the machine-readable mirror `contracts/events/registry.json`, which adds a registration
+status and the payload schema and examples of every registered event, must agree with it; the
+tooling test `scripts/event-registry-mirror.test.mjs` fails on any drift.
 
 ## Cross-domain dependencies
 

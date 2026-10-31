@@ -261,8 +261,9 @@ export const DOMAIN_FORBIDDEN_DEPENDENCIES = Object.freeze([
 export const DOMAIN_MANIFEST_VERSION = 1;
 
 /**
- * Canonical event registry the manifests are checked against. Transitional: FIX-EVT-001 creates
- * `contracts/events/registry.yaml` and repoints this constant.
+ * Canonical event registry the manifests are checked against. It stays the identity catalog; since
+ * FIX-EVT-001 the machine-readable `contracts/events/registry.json` mirrors it (equality enforced by
+ * `scripts/event-registry-mirror.test.mjs`) and adds registration status and contract files.
  */
 export const EVENT_REGISTRY_PATH = 'docs/05-platform/canonical-event-registry.yaml';
 

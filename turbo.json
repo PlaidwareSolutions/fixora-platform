@@ -37,6 +37,10 @@
     "db:validate": {
       "dependsOn": ["build"]
     },
+    "events:validate": {
+      "dependsOn": ["build"],
+      "cache": false
+    },
     "db:migrate": {
       "dependsOn": ["build"],
       "cache": false,
