@@ -1,59 +1,60 @@
 # @fixora/worker
 
-| Item            | Value                                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------------ |
-| Directory       | `apps/worker`                                                                                          |
-| Railway service | `fixora-worker` (Deployment Manifest section 13)                                                       |
-| Kind            | Node.js process, compiled with `tsc` to `dist/`                                                        |
-| Purpose         | general asynchronous work: outbox dispatch, notifications, reconciliation, scheduled jobs, projections |
+| Item            | Value                                                                                                                            |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Directory       | `apps/worker`                                                                                                                    |
+| Railway service | `fixora-worker` (Deployment Manifest section 13)                                                                                 |
+| Kind            | Node.js process, compiled with `tsc` to `dist/`; `pnpm --filter @fixora/worker start` runs `dist/main.js`                        |
+| Purpose         | general asynchronous work: outbox dispatch (since FIX-EVT-003), later notifications, reconciliation, scheduled jobs, projections |
 
-Created by **FIX-REPO-002** as a buildable process skeleton: an entry point that exports nothing,
-the shared `@fixora/tsconfig/node.json` preset and the shared `@fixora/eslint-config` `node`
-lint preset.
+Created by **FIX-REPO-002** as a buildable process skeleton; given its first real work by
+**FIX-EVT-003**: the outbox dispatcher.
+
+## What runs here
+
+`src/main.ts` starts `startWorker` (`src/bootstrap.ts`) and stops it on `SIGTERM` or `SIGINT`. The
+bootstrap loads and validates the configuration through `@fixora/platform-config` (the `runtime`,
+`database`, `redis` and `outbox` sections; a missing or malformed variable refuses to start with the
+standard findings on standard error, never a value), creates the root logger from the runtime identity
+with a standard-output sink, the database handle (asserting the fourteen-schema baseline and creating
+no structure; migrations run before this process as a separate step), the queue connection BullMQ
+requires and the event publisher, then runs the outbox dispatcher of `@fixora/platform-outbox` every
+`OUTBOX_DISPATCH_POLL_INTERVAL_MS` until the signal aborts, and closes the publisher, the connection
+and the database. Each tick claims due outbox rows, publishes them as BullMQ `event.dispatch` jobs on
+their queue, marks them published or records the failure with back-off, and parks a row that exhausts
+its attempts into `platform.job_failures`; see the outbox and queues package READMEs.
+
+Variables: `.env.example` names them (runtime, `DATABASE_URL`, `REDIS_URL` and the six
+`OUTBOX_DISPATCH_*` settings, all required, none defaulted). Real values live in Railway service
+configuration per environment and in an untracked `.env` locally.
 
 ## What is deliberately not here
 
-- The outbox dispatcher and retry visibility (FIX-EVT-003), consumer idempotency (FIX-EVT-004)
-  and Redis/BullMQ namespaces (FIX-DATA-005).
-- No `start` or `dev` script. A skeleton must not pretend to be a running process, so no fake
-  server, queue consumer or hollow runtime loop exists here. The script arrives with the
-  requirement that gives this deployable real work.
-- The startup call that loads and validates this process's configuration. Typed configuration
-  exists (`@fixora/platform-config`, FIX-PLAT-001) and `.env.example` names the variables this
-  deployable requires; the call arrives with the process bootstrap (a recorded gap, FIX-REPO-002 record).
-  Health signals (FIX-OBS-001), Redis and R2 access (FIX-DATA-005, FIX-DATA-004), Railway
-  configuration (FIX-DEP-001). Secret and environment conventions exist (FIX-SEC-001; root
-  `README.md`, "Secrets and environment"); `pnpm secrets:scan` guards the tracked tree.
-- The database handle. PostgreSQL access exists (`@fixora/platform-database`, FIX-DATA-001):
-  the worker bootstrap owner (a recorded gap, FIX-REPO-002) composes `databaseSection`, creates the handle with `createDatabase` from the
-  loaded section and the root logger, and closes it on shutdown; `.env.example` names
-  `DATABASE_URL`. Source-controlled migrations exist (FIX-DATA-002): `pnpm db:migrate` applies
-  them to the database named by `DATABASE_URL` before this process starts, as a separate step the
-  deployment requirements wire (FIX-DEP-007), never at startup; the bootstrap asserts the
-  baseline with `assertSchemas()` and creates no structure itself. The transaction foundation
-  exists (FIX-DATA-003): a job that changes authoritative state runs as one
-  `database.transaction(...)` through the owning domain's application operation; nothing here
-  opens one yet. Readiness (FIX-OBS-001) arrives with its owner.
-- The root logger and the job context. Structured logging and correlation exist
-  (`@fixora/platform-observability`, FIX-PLAT-002): the bootstrap that owns this process creates
-  the logger from the loaded runtime configuration and a sink, and the consumer loop runs each
-  job inside `runWithContext` with the `correlation_id` and `causation_id` the carrier stored
-  plus the job identifiers; that loop and the carrier are the unowned bootstrap gap, FIX-EVT-003
-  and FIX-DATA-005.
+- The consumer runner: a BullMQ worker that routes `event.dispatch` jobs to registered consumers under
+  `consumeOnce` (`@fixora/platform-idempotency`), with its own attempts, back-off and failure records.
+  It arrives with the first requirement that registers a consumer.
+- Health signals (FIX-OBS-001): workers expose health only through private or approved mechanisms
+  (Deployment Manifest section 6); the dispatcher's tick log and `onTick` hook are what a readiness
+  signal will build on.
+- Scheduled work (Deployment Manifest section 18) and the Operations case for a material failure
+  (Initial Deployment Specification section 19), which arrive with their owners.
+- Anything of the AI worker: its bootstrap still has no explicit owner (FIX-REPO-002 record).
 
-## Recorded gap
+## Tests
 
-No Wave 0 requirement explicitly owns the worker process bootstrap (start script, queue consumer
-loop, graceful shutdown). FIX-EVT-003, FIX-DATA-005 and FIX-OBS-001 each add a piece of worker
-behaviour but none is the process foundation. FIX-REPO-002 records this in its implementation
-record and does not invent an owner.
+`pnpm --filter @fixora/worker test` proves the bootstrap refuses an incomplete configuration before
+opening anything. `DATABASE_URL=... REDIS_URL=... pnpm --filter @fixora/worker test:integration` is
+the smoke test: the real bootstrap against the dedicated test database (migrations 0003 and 0005
+applied through the shared test administration) and a real Redis, two ticks over an empty outbox, a
+clean stop on the signal, and no secret in any log record. CI runs it with the other integration
+suites one task at a time.
 
 ## Boundaries
 
 - This application is a deployable, not a library: `exports` is closed and no workspace package
   may depend on it (`scripts/validate-workspace.mjs`).
-- It will import domain public contracts, `platform/` capabilities and `packages/` only
+- It imports domain public contracts, `platform/` capabilities and `packages/` only
   (Repository & Workspace Specification section 6). It never imports a domain repository or
-  infrastructure implementation and never writes another domain's tables.
-- Vendor SDKs stay behind platform adapters (Architecture Constitution section 14).
-- Dependencies are declared only when the skeleton actually imports them.
+  infrastructure implementation, never writes another domain's tables, and never imports a vendor
+  SDK: BullMQ and the Redis client stay behind `@fixora/platform-queues`.
+- Dependencies are declared only for what the process actually imports.

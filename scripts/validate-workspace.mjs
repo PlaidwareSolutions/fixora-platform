@@ -317,6 +317,15 @@ const IGNORED_DIRS = new Set([
   'coverage',
   '.next',
 ]);
+
+/**
+ * Directories the walkers never enter: the ignored names above, every dot-directory (tool state such
+ * as `.turbo`, `.next` or Claude Code's isolated worktrees under `.claude/worktrees`) and any nested
+ * git checkout, which is another repository, never part of this workspace (FIX-EVT-003 supporting fix).
+ */
+function isIgnoredDir(parent, name) {
+  return IGNORED_DIRS.has(name) || name.startsWith('.') || existsSync(join(parent, name, '.git'));
+}
 const EXACT_VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 const PNPM_EXACT_PIN = /^pnpm@\d+\.\d+\.\d+$/;
 
@@ -363,7 +372,7 @@ function* walkPackageJsons(root, dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!IGNORED_DIRS.has(entry.name)) yield* walkPackageJsons(root, full);
+      if (!isIgnoredDir(dir, entry.name)) yield* walkPackageJsons(root, full);
     } else if (entry.name === 'package.json') {
       yield full
         .slice(root.length + 1)
@@ -377,7 +386,7 @@ function* walkPackageJsons(root, dir) {
 function hasTestFiles(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      if (!IGNORED_DIRS.has(entry.name) && hasTestFiles(join(dir, entry.name))) return true;
+      if (!isIgnoredDir(dir, entry.name) && hasTestFiles(join(dir, entry.name))) return true;
     } else if (TEST_FILE.test(entry.name)) {
       return true;
     }
@@ -496,7 +505,7 @@ function* walkFiles(root, dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!IGNORED_DIRS.has(entry.name)) yield* walkFiles(root, full);
+      if (!isIgnoredDir(dir, entry.name)) yield* walkFiles(root, full);
     } else {
       yield full
         .slice(root.length + 1)
@@ -701,7 +710,7 @@ function validateDomains(root, fail) {
   const domainsDir = join(root, 'domains');
   if (isDir(domainsDir)) {
     for (const entry of readdirSync(domainsDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) continue;
+      if (!entry.isDirectory() || isIgnoredDir(domainsDir, entry.name)) continue;
       if (!DOMAIN_DIRS.has(entry.name)) {
         fail(
           'REPO_DOMAIN_UNAPPROVED',
@@ -1056,7 +1065,7 @@ export function validateWorkspace(rootInput) {
   rules += 1;
   const approvedDirs = [...new Set(APPROVED_WORKSPACE_GLOBS.map((glob) => glob.split('/')[0]))];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) continue;
+    if (!entry.isDirectory() || isIgnoredDir(root, entry.name)) continue;
     const top = entry.name;
     const topPath = join(root, top);
 
@@ -1080,7 +1089,7 @@ export function validateWorkspace(rootInput) {
     }
 
     for (const child of readdirSync(topPath, { withFileTypes: true })) {
-      if (!child.isDirectory() || IGNORED_DIRS.has(child.name)) continue;
+      if (!child.isDirectory() || isIgnoredDir(topPath, child.name)) continue;
       const rel = `${top}/${child.name}`;
       const pkgDir = join(topPath, child.name);
       if (!existsSync(join(pkgDir, 'package.json'))) {
@@ -1128,7 +1137,7 @@ export function validateWorkspace(rootInput) {
   if (isDir(appsDir)) {
     const approvedDirs = APPROVED_DEPLOYABLES.map((app) => app.dir);
     for (const entry of readdirSync(appsDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) continue;
+      if (!entry.isDirectory() || isIgnoredDir(appsDir, entry.name)) continue;
       if (!approvedDirs.includes(entry.name)) {
         fail(
           'REPO_APP_UNAPPROVED',

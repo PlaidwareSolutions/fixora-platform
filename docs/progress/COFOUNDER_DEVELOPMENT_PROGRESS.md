@@ -20,7 +20,7 @@ wave_0_done: 22
 total_done: 22
 done: FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-004,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-EVT-003
 blocked: none
 next: FIX-EVT-003
 last_completed: FIX-DATA-005
@@ -92,7 +92,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | FIX-EVT-002 | The transactional outbox: when a business operation changes a record, the event announcing the change is saved in the same database transaction, checked against its registered contract first, so the change and its announcement either both happen or neither does; a stored event can never be altered; an operator can ask how many events await delivery; no event is delivered or written by a business operation yet | 0 | DONE | merged via pull request #72 on 2026-10-31; implementation record on `main` |
 | FIX-EVT-004 | Consumer idempotency and dedupe: every event consumer records the events it has already handled in the same database transaction as its own effects, so a redelivered event changes nothing, a failed attempt leaves no false record, and two consumers of one event each act once; no event is delivered or consumed by a business operation yet | 0 | DONE | merged via pull request #75 on 2026-10-31; implementation record on `main` |
 | FIX-DATA-005 | Redis namespace, cache and lock foundation: Fixora's one way to use Redis, its ephemeral coordination store, with every key under one named scheme with a stated owner and purpose, every entry expiring on its own, caches holding derived copies only and locks coordinating a step without deciding a business outcome; losing Redis never loses business truth; no queue runs on it yet | 0 | DONE | merged via pull request #77 on 2026-10-31; implementation record on `main` |
-| FIX-EVT-003 | Outbox dispatcher and retry visibility: the process that publishes stored events to their consumers, retries failures and shows what is waiting | 0 | NOT STARTED | sequence position 23; next in sequence; its dependencies FIX-EVT-002, FIX-EVT-004 and FIX-DATA-005 complete |
+| FIX-EVT-003 | Outbox dispatcher and retry visibility: the process that publishes stored events to their consumers, retries failures and shows what is waiting | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-EVT-003-outbox-dispatcher` (pull request #79), awaiting merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 
 ---
@@ -226,7 +226,7 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 | 20 | FIX-EVT-002 | Transactional outbox | DONE |
 | 21 | FIX-EVT-004 | Consumer idempotency/dedupe foundation | DONE |
 | 22 | FIX-DATA-005 | Redis namespace/cache/lock foundation | DONE |
-| 23 | FIX-EVT-003 | Outbox dispatcher and retry visibility | NOT STARTED |
+| 23 | FIX-EVT-003 | Outbox dispatcher and retry visibility | IN PROGRESS |
 | 24 | FIX-API-001 | API server and /api/v1 routing foundation | NOT STARTED |
 | 25 | FIX-API-002 | OpenAPI contract pipeline | NOT STARTED |
 | 26 | FIX-API-003 | Idempotency middleware/store | NOT STARTED |

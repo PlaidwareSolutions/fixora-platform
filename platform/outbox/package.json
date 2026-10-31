@@ -2,7 +2,7 @@
   "name": "@fixora/platform-outbox",
   "version": "0.0.0",
   "private": true,
-  "description": "Transactional outbox for the Fixora backend deployables (FIX-EVT-002): appends a validated canonical event to platform.outbox_events inside the caller's transaction, so a business change and the event announcing it commit or roll back together, and reads the unpublished backlog. Server-only. It publishes nothing, dispatches nothing, opens no transaction and holds no database handle.",
+  "description": "Transactional outbox for the Fixora backend deployables (FIX-EVT-002, FIX-EVT-003): appends a validated canonical event to platform.outbox_events inside the caller's transaction, reads the unpublished backlog, and dispatches stored events through an EventPublisher with retry, back-off, parking and persistent failure records. Server-only. It consumes nothing and holds no database handle beyond the dispatcher it is given.",
   "type": "module",
   "exports": {
     ".": {
@@ -26,15 +26,15 @@
   },
   "dependencies": {
     "@fixora/event-types": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
     "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-events": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
-    "@fixora/platform-config": "workspace:*",
-    "@fixora/platform-errors": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",

@@ -7,17 +7,17 @@ rules, offers the `RedisStore` port with a cache and a lease-lock primitive over
 `REDIS_URL` configuration section and hides the Redis client behind the port. Redis holds queues,
 short-lived caches and coordination only, never business truth (Constitution section 7; Data
 Architecture section 19): every write through the port carries a TTL, and loss of Redis is
-recoverable from PostgreSQL, R2 and provider state. No queue, job or worker is defined here; the
-BullMQ topology (Initial Deployment Specification section 16) arrives with the dispatcher and worker
-requirements.
+recoverable from PostgreSQL, R2 and provider state. Since **FIX-EVT-003** it also holds the BullMQ
+topology: the four queue names, the `fixora:{environment}:queue` prefix, the connection BullMQ
+requires and the event publisher the outbox dispatcher uses. No worker consumes a job yet.
 
-| Item         | Value                                                                                                                                                                                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directory    | `platform/queues` (Repository & Workspace Specification section 2; Initial Deployment Specification section 4)                                                                                                                                             |
-| Entry points | `@fixora/platform-queues` (namespace, purposes, port, cache, lock, configuration, adapter, errors) and `@fixora/platform-queues/testing` (an in-memory store with a controllable clock, test-only)                                                         |
-| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code                                                                                                                                            |
-| Dependencies | `@fixora/platform-config` (the section and `SecretValue`), `@fixora/platform-errors`, `@fixora/shared-types`; `ioredis` 5.11.1 (catalog, exact), imported by the adapter module only                                                                       |
-| Authority    | Architecture Constitution sections 7, 10, 14, 20, 22 and 23; Data Architecture Specification sections 19, 20 and 21; Initial Deployment Specification sections 15, 16 and 29; Deployment Manifest sections 2 and 7; the FIX-DATA-005 implementation record |
+| Item         | Value                                                                                                                                                                                                                                                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/queues` (Repository & Workspace Specification section 2; Initial Deployment Specification section 4)                                                                                                                                                                                                         |
+| Entry points | `@fixora/platform-queues` (namespace, purposes, port, cache, lock, configuration, adapter, errors) and `@fixora/platform-queues/testing` (an in-memory store with a controllable clock, test-only)                                                                                                                     |
+| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code                                                                                                                                                                                                        |
+| Dependencies | `@fixora/platform-config` (the section and `SecretValue`), `@fixora/platform-errors`, `@fixora/platform-observability` (the connection-error log), `@fixora/shared-types`, `@fixora/event-types` (the envelope type); `ioredis` 5.11.1 and `bullmq` 6.3.16 (catalog, exact), each imported by its adapter modules only |
+| Authority    | Architecture Constitution sections 7, 10, 14, 20, 22 and 23; Data Architecture Specification sections 19, 20 and 21; Initial Deployment Specification sections 15, 16 and 29; Deployment Manifest sections 2 and 7; the FIX-DATA-005 implementation record                                                             |
 
 ## The namespace
 
@@ -124,6 +124,32 @@ controllable clock proves expiry) and a scripted client (the adapter's commands 
 proof: round trips, TTL expiry, compare-and-delete, lock contention and lease expiry, an unreachable
 server. The suite writes only keys under its own run-specific entity and deletes exactly those; CI
 provides a `redis:7` service.
+
+## The queue topology (FIX-EVT-003)
+
+`QUEUE_NAMES` are the four physical queues of Initial Deployment Specification section 16
+(`core-jobs`, `ai-media`, `notifications`, `payments`). `queueFor(eventType)` is the routing table:
+empty in Wave 0, so every canonical event is published to `core-jobs`; the first requirement that
+needs another queue for an event type adds its entry. `queuePrefix(environment)` is
+`fixora:{environment}:queue`, the prefix every BullMQ queue is created with, so its keys sit in the
+namespace above under the `queue` purpose (their lifetime is BullMQ's).
+
+`createQueueConnection({ config, logger })` opens the connection BullMQ requires: its own `ioredis`
+instance from `REDIS_URL` with `maxRetriesPerRequest: null`, which the store's connection
+deliberately does not have; connection errors are logged once each, never with the URL.
+`createBullmqEventPublisher({ connection, environment })` is the `EventPublisher` of
+`@fixora/platform-outbox`: `publish(envelope)` adds one `event.dispatch` job with the envelope as
+data and the event id as the job id to the queue the type routes to, opening the queue on first use;
+BullMQ ignores a job id it already holds, so the dispatcher's republish after an interrupted tick is
+a no-op. A failure is `QUEUE_PUBLISH_FAILED` (QUEUE, 503, retryable) with the cause attached and
+never serialised; the outbox row stays unpublished and is retried. `close()` closes the queues; the
+bootstrap then closes the connection, which sends a graceful QUIT only when the connection is ready
+and for a bounded time, and always ends with a hard disconnect, so a shutdown never waits on a
+queue that cannot be reached (the store's connection closes the same way); after a hard disconnect of a
+reconnecting client the Node.js process may take up to about two seconds to exit while the client
+winds down. BullMQ's own queue errors are reported through the structured logger as
+`QUEUE_PUBLISH_FAILED` (never printed raw), and `isAvailable()` tells the dispatcher to skip a tick
+while the connection is reconnecting, so an outage never burns a row's attempts. No worker, job processor, scheduler or consumer exists here.
 
 ## Bounds
 

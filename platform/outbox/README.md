@@ -1,11 +1,13 @@
 # @fixora/platform-outbox
 
-The transactional outbox of the Fixora backend deployables. Created by **FIX-EVT-002**; the
-eleventh package under `platform/`. Server-only: one function appends a validated canonical event
-to `platform.outbox_events` inside the caller's transaction, so a business change and the event
-announcing it commit or roll back together; one function reads the unpublished backlog. Nothing
-here dispatches, retries, publishes or consumes (FIX-EVT-003, FIX-EVT-004), opens a transaction or
-holds a database handle.
+The transactional outbox of the Fixora backend deployables. Created by **FIX-EVT-002**, extended by
+**FIX-EVT-003**; the eleventh package under `platform/`. Server-only: `append` writes a validated
+canonical event to `platform.outbox_events` inside the caller's transaction, so a business change and
+the event announcing it commit or roll back together; `readOutboxBacklog` reads the unpublished
+backlog; the dispatcher claims due rows, publishes them through an `EventPublisher`, marks them
+published or records the failure with back-off, parks a row that exhausts its attempts into
+`platform.job_failures`, and lets an operator retry it. Nothing here consumes an event (the consumer
+runner arrives with the first registered consumer).
 
 | Item         | Value                                                                                                                                                                                                                                                                       |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -104,10 +106,51 @@ its own correlation, so none depends on another's order. `DATABASE_URL=postgres:
 database shared with the database and audit suites, under the same marker guard; CI runs it with
 the other integration suites one task at a time.
 
+## Dispatch (FIX-EVT-003)
+
+`createOutboxDispatcher({ database, publisher, logger, settings })` is what `fixora-worker` runs.
+One tick is one transaction: it claims up to `batchSize` rows that are unpublished, not parked and
+due (`next_attempt_at` null or past), oldest first, with `FOR UPDATE SKIP LOCKED` so concurrent
+dispatchers never publish the same row; it publishes each envelope through the `EventPublisher`
+(`@fixora/platform-queues` implements it over BullMQ with the event id as the job id, so a republish
+after an interrupted tick is a no-op); it marks a published row with `published_at`, and records a
+failed one with one more attempt, the failure's stable code in `last_error` and a due time
+`min(backoffBaseMs * 2^(attempts - 1), backoffMaxMs)` later. At `maxAttempts` the row is parked
+(`parked_at`, no due time) and one open `platform.job_failures` row records the job type
+`outbox-dispatch`, the event id, the aggregate, the code, the attempt count, the failure times and
+the correlation. Rows are never deleted. Every publish and its log lines run inside the event's own
+correlation.
+
+| State       | Columns                                     | Who moves it on                                 |
+| ----------- | ------------------------------------------- | ----------------------------------------------- |
+| `pending`   | `published_at` null, `attempt_count` 0      | the next tick                                   |
+| `retrying`  | `attempt_count` > 0, `next_attempt_at` set  | the first tick after `next_attempt_at`          |
+| `parked`    | `parked_at` set, an open `job_failures` row | an operator, through `retryParked(tx, eventId)` |
+| `published` | `published_at` set                          | nobody; the row is history                      |
+
+Visibility (AC-01): `readDispatchFailures(tx, { limit })` lists unpublished rows that have failed at
+least once with their attempts, code, due time and parked time; `readOpenJobFailures(tx, { limit })`
+lists the open failure records; `readOutboxBacklog(tx)` still answers "is there a backlog?".
+`retryParked(tx, eventId)` makes a parked row due at once with a fresh set of attempts (its
+`attempt_count` and `last_error` reset) and resolves its failure record, which keeps the last cycle
+until the job fails again. `run(signal, intervalMs)` ticks until the signal aborts; a failed tick is logged
+and the loop continues. Settings come from the `outbox` configuration section
+(`OUTBOX_DISPATCH_POLL_INTERVAL_MS`, `_BATCH_SIZE`, `_MAX_ATTEMPTS`, `_BACKOFF_BASE_MS`,
+`_BACKOFF_MAX_MS`, `_PUBLISH_TIMEOUT_MS`), all required with no default, through
+`dispatchSettingsFrom(config.outbox)`; `createOutboxDispatcher` validates their ranges. A publish is
+bounded by `publishTimeoutMs`: a queue that does not answer is recorded as `OUTBOX_PUBLISH_TIMEOUT`
+(QUEUE, 503, retryable) like any other failure, so an unreachable queue never holds a tick, its row
+locks or the worker's shutdown; the late answer, if it comes, is a harmless republish. The claim is
+served by the FIX-EVT-002 partial index on unpublished rows; publishes run one at a time inside the
+tick's transaction, so the batch size bounds how long a tick holds its locks.
+The failure code recorded is an `AppError`'s code or `UNKNOWN`, never a message. The in-memory
+`createMemoryEventPublisher` on `./testing` records envelopes and fails on request.
+
 ## Bounds
 
-No dispatcher, queue, worker, retry, back-off, dead letter, consumer dedupe, idempotency table,
-domain call site, retention rule, metric or configuration setting. The row-to-envelope mapping is
+No consumer runner, no Operations case, no retention rule for published rows or resolved failure
+records, no metric (FIX-OBS-003 reads the counts), no domain call site. The queue itself and its
+connection live in `@fixora/platform-queues`; the dispatcher only knows the `EventPublisher` port. The row-to-envelope mapping is
 fixed here (`event_id` is `id`; `payload` and `metadata` are the two `jsonb` columns; every other
 field is the column of the same name) so FIX-EVT-003's reader reconstructs exactly the envelope
 that was validated.

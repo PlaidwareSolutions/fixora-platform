@@ -20,6 +20,7 @@ function fakeClient(
       return Promise.resolve((name in answers ? answers[name] : fallback) as T);
     };
   const client: RedisCommandClient = {
+    status: 'ready',
     get: respond('get', null),
     set: respond('set', 'OK'),
     del: respond('del', 1),
@@ -90,6 +91,10 @@ describe('the ioredis adapter over a scripted client', () => {
     await expect(store.close()).resolves.toBeUndefined();
     expect(failingQuit.calls.filter((c) => c[0] === 'quit')).toHaveLength(1);
     expect(failingQuit.calls.filter((c) => c[0] === 'disconnect')).toHaveLength(1); // the hard close always follows
+    const connecting = fakeClient();
+    const notReady = createRedisStoreOverClient({ ...connecting.client, status: 'connecting' });
+    await notReady.close();
+    expect(connecting.calls.map((c) => c[0])).toEqual(['disconnect']); // no QUIT queued behind a connection that is not ready
     const before = failingQuit.calls.length;
     await expect(store.get(KEY)).rejects.toThrow(TypeError); // a closed store serves nothing, it never hangs
     await expect(store.ping()).rejects.toThrow(TypeError);

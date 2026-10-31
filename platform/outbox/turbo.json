@@ -6,14 +6,16 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "../../contracts/events/**",
-        "../database/migrations/0003_outbox-events.sql"
+        "../database/migrations/0003_outbox-events.sql",
+        "../database/migrations/0005_outbox-dispatch.sql"
       ]
     },
     "test:integration": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "../../contracts/events/**",
-        "../database/migrations/0003_outbox-events.sql"
+        "../database/migrations/0003_outbox-events.sql",
+        "../database/migrations/0005_outbox-dispatch.sql"
       ]
     }
   }

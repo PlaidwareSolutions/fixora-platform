@@ -335,6 +335,13 @@ operation namespace and the key, a `status` check and a partial index on `expire
 Event consumers write processed-event markers to it through `@fixora/platform-idempotency`; the
 externally retried HTTP operations are FIX-API-003.
 
+`0005_outbox-dispatch.sql` (FIX-EVT-003) adds the dispatcher's delivery columns `next_attempt_at` and
+`parked_at` to `platform.outbox_events` (expand only; the fourteen event columns stay immutable and the
+trigger is re-created with the delivery columns named in its message), a partial index for the
+dispatcher's claim, and creates `platform.job_failures` (Initial Deployment Specification section 19):
+one open row per failed job with a stable error code, the attempt count, the first and last failure
+times and the correlation. Written by `@fixora/platform-outbox`.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
@@ -566,7 +573,7 @@ touching anything when an existing approved schema lacks the marker.
   expected-version convention is FIX-API-004's, and the internal driver seam (extended with a row
   count, a command tag and a driver-neutral statement error) is still not a public contract.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
-  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), idempotency FIX-EVT-004 (delivered as `0004`, `platform.idempotency_records`), the rest
+  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), idempotency FIX-EVT-004 (delivered as `0004`, `platform.idempotency_records`), outbox dispatch FIX-EVT-003 (delivered as `0005`, the dispatch columns and `platform.job_failures`), the rest
   FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003, feature flags
   FIX-PLAT-007. Policy definitions, versions, scopes, conditions and decisions are Trust & Risk
   tables in the `risk` schema (FIX-RISK-001), not `platform` tables; FIX-PLAT-006 provides the

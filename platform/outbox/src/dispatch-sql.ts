@@ -1,0 +1,34 @@
+/**
+ * The dispatcher side of `platform.outbox_events` and the `platform.job_failures` table (FIX-EVT-003,
+ * decisions D2 and D3; migration `0005_outbox-dispatch.sql`). Every value is a bind parameter; the
+ * clock is the dispatcher's, passed in, so a tick is deterministic under test. Internal.
+ */
+
+/** Unpublished, not parked, due; oldest first; rows another dispatcher holds are skipped. */
+export const CLAIM_DUE_EVENTS_SQL =
+  'SELECT id, event_type, event_version, aggregate_type, aggregate_id, payload_json, metadata_json, occurred_at, recorded_at, correlation_id, causation_id, market_id, actor_type, actor_id, attempt_count, last_error, next_attempt_at FROM platform.outbox_events WHERE published_at IS NULL AND parked_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= $1) ORDER BY recorded_at, id LIMIT $2 FOR UPDATE SKIP LOCKED';
+
+export const MARK_PUBLISHED_SQL =
+  'UPDATE platform.outbox_events SET published_at = $2 WHERE id = $1 AND published_at IS NULL';
+
+export const RECORD_DISPATCH_FAILURE_SQL =
+  'UPDATE platform.outbox_events SET attempt_count = attempt_count + 1, last_error = $2, next_attempt_at = $3 WHERE id = $1 AND published_at IS NULL';
+
+export const PARK_EVENT_SQL =
+  'UPDATE platform.outbox_events SET attempt_count = attempt_count + 1, last_error = $2, next_attempt_at = NULL, parked_at = $3 WHERE id = $1 AND published_at IS NULL';
+
+export const RETRY_PARKED_SQL =
+  'UPDATE platform.outbox_events SET parked_at = NULL, next_attempt_at = NULL, attempt_count = 0, last_error = NULL WHERE id = $1 AND published_at IS NULL AND parked_at IS NOT NULL';
+
+export const READ_DISPATCH_FAILURES_SQL =
+  'SELECT id, event_type, attempt_count, last_error, next_attempt_at, parked_at, recorded_at, correlation_id FROM platform.outbox_events WHERE published_at IS NULL AND attempt_count > 0 ORDER BY recorded_at, id LIMIT $1';
+
+/** One open row per (job_type, job_id); a repeated failure updates the count, code and last time; a reopened (resolved) record restarts its first failure time. */
+export const UPSERT_JOB_FAILURE_SQL =
+  "INSERT INTO platform.job_failures (job_type, job_id, entity_type, entity_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, 'open') ON CONFLICT (job_type, job_id) DO UPDATE SET last_error_code = EXCLUDED.last_error_code, attempt_count = EXCLUDED.attempt_count, first_failed_at = CASE WHEN platform.job_failures.status = 'resolved' THEN EXCLUDED.first_failed_at ELSE platform.job_failures.first_failed_at END, last_failed_at = EXCLUDED.last_failed_at, status = 'open'";
+
+export const RESOLVE_JOB_FAILURE_SQL =
+  "UPDATE platform.job_failures SET status = 'resolved' WHERE job_type = $1 AND job_id = $2 AND status = 'open'";
+
+export const READ_OPEN_JOB_FAILURES_SQL =
+  "SELECT id, job_type, job_id, entity_type, entity_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status, ops_case_id FROM platform.job_failures WHERE status = 'open' ORDER BY last_failed_at, id LIMIT $1";

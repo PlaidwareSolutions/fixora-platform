@@ -154,9 +154,12 @@ describe('FIX-EVT-002 transactional outbox against a real PostgreSQL', () => {
     const url = testDatabaseUrl();
     database = createDatabase({ config: { DATABASE_URL: new SecretValue(url) }, logger });
     admin = createDatabaseTestAdmin(database, {
-      migrations: [migrationSql('0003_outbox-events.sql')],
+      migrations: [
+        migrationSql('0003_outbox-events.sql'),
+        migrationSql('0005_outbox-dispatch.sql'),
+      ],
       probeTables: [{ name: PROBE_TABLE, columns: 'id text PRIMARY KEY, state text NOT NULL' }],
-      tables: ['platform.outbox_events'],
+      tables: ['platform.job_failures', 'platform.outbox_events'],
       functions: ['platform.outbox_events_event_immutable()'],
     });
     await admin.assertDedicated(); // unreachable server or foreign data: rejects here, explicitly
