@@ -196,6 +196,16 @@ code remains required.
 that defines it. Until such workspaces exist, Turborepo reports that no tasks were executed. That
 outcome is "0 tasks executed / not yet applicable", never a passing check.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` (FIX-DEP-006) runs the root commands above on every pull request and on
+every push to `main`, in one sequential job with read-only permissions: a frozen install, `lint`,
+`format:check`, `typecheck`, `test:architecture`, `test`, `build`, `bundles:check`, `db:validate`
+and `test:integration` against a throwaway PostgreSQL 16 service. Any failing step fails the
+`checks` status. `node scripts/check-ci-workflow.mjs` validates the workflow's shape (its tests run
+under `pnpm test`); branch protection that makes `checks` required is configured in GitHub and
+recorded in `docs/implementation/FIX-DEP-006-plan.md`.
+
 ## Process
 
 Every change implements exactly one requirement from `docs/requirements/`, follows the matching
