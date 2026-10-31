@@ -1,0 +1,132 @@
+# @fixora/platform-queues
+
+The Redis foundation of the Fixora backend deployables. Created by **FIX-DATA-005**; the thirteenth
+package under `platform/`, in the directory the Repository & Workspace Specification gives the Redis
+and BullMQ layer. Server-only. It fixes the one key namespace with its purposes, owners and TTL
+rules, offers the `RedisStore` port with a cache and a lease-lock primitive over it, declares the
+`REDIS_URL` configuration section and hides the Redis client behind the port. Redis holds queues,
+short-lived caches and coordination only, never business truth (Constitution section 7; Data
+Architecture section 19): every write through the port carries a TTL, and loss of Redis is
+recoverable from PostgreSQL, R2 and provider state. No queue, job or worker is defined here; the
+BullMQ topology (Initial Deployment Specification section 16) arrives with the dispatcher and worker
+requirements.
+
+| Item         | Value                                                                                                                                                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/queues` (Repository & Workspace Specification section 2; Initial Deployment Specification section 4)                                                                                                                                             |
+| Entry points | `@fixora/platform-queues` (namespace, purposes, port, cache, lock, configuration, adapter, errors) and `@fixora/platform-queues/testing` (an in-memory store with a controllable clock, test-only)                                                         |
+| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code                                                                                                                                            |
+| Dependencies | `@fixora/platform-config` (the section and `SecretValue`), `@fixora/platform-errors`, `@fixora/shared-types`; `ioredis` 5.11.1 (catalog, exact), imported by the adapter module only                                                                       |
+| Authority    | Architecture Constitution sections 7, 10, 14, 20, 22 and 23; Data Architecture Specification sections 19, 20 and 21; Initial Deployment Specification sections 15, 16 and 29; Deployment Manifest sections 2 and 7; the FIX-DATA-005 implementation record |
+
+## The namespace
+
+Every key is `fixora:{environment}:{purpose}:{entity}:{id}[:{version}]` (Data Architecture section
+20), built by `redisKey(environment, { purpose, entity, id, version? })`. `environment` is the
+runtime `APP_ENV`; `entity`, `id` and `version` are lower-case segments of letters, digits, `_`, `.`
+and `-`, never containing `:`, at most 128 characters. `purpose` is one of the closed set in
+`REDIS_PURPOSES`, each with its owner, its TTL rule and the statement that it is not authoritative:
+
+| Purpose      | Owner                                                    | TTL               | Holds                                          |
+| ------------ | -------------------------------------------------------- | ----------------- | ---------------------------------------------- |
+| `queue`      | the dispatcher and worker requirements (BullMQ topology) | managed by BullMQ | queue state under `fixora:{environment}:queue` |
+| `cache`      | the capability that caches a derived value               | required          | short-lived derived data                       |
+| `lock`       | the capability that coordinates a step                   | required          | single-instance leases, coordination only      |
+| `rate-limit` | the API requirement that introduces rate limiting        | required          | request counters per window                    |
+| `presence`   | service execution                                        | required          | temporary technician presence and status       |
+| `fanout`     | the realtime capability                                  | required          | transient SSE fan-out assistance               |
+
+The port refuses a key outside the namespace before any command, and every write carries an explicit
+finite TTL; nothing lives in Redis without one. `redisKeyPrefix(environment, 'queue')` is the prefix
+BullMQ is given, so its keys sit in the same namespace. BullMQ opens its own connection from `REDIS_URL`
+with the options it requires (`maxRetriesPerRequest: null`); the store's connection serves the port's
+commands and is not shared with it. No TTL or lease default exists in this package, and no upper
+bound on a TTL is invented (a TTL is mandatory, its length is the caller's); the only size bound is
+the 128-character key segment, an implementation safety limit. Lock tokens are unique per
+acquisition (`randomUUID` by default): two holders with equal tokens could release each other.
+
+## The port and the primitives
+
+```ts
+import { createCache, createLock, createRedisStore, redisSection } from '@fixora/platform-queues';
+
+// Composed once by the deployable's bootstrap, after loading the server configuration:
+const store = createRedisStore({ config: redisConfig, logger }); // redisConfig.REDIS_URL is a SecretValue
+
+const profiles = createCache(store, {
+  environment,
+  entity: 'technician-profile',
+  ttlMs: 30_000,
+  version: 'v1',
+});
+await profiles.set('tech-42', JSON.stringify(profile)); // strings; serialisation is the caller's
+const cached = await profiles.get('tech-42'); // null when absent or expired
+await profiles.invalidate('tech-42');
+
+const recalculation = createLock(store, {
+  environment,
+  entity: 'maintenance-recalculation',
+  leaseMs: 60_000,
+});
+const lease = await recalculation.acquire('home-7');
+if (lease.acquired) {
+  try {
+    // the step; the invariant it protects is still enforced by the database
+  } finally {
+    await lease.release(); // removes the lease only while this holder still owns it
+  }
+}
+```
+
+`RedisStore` has five commands: `get`, `setWithTtl(key, value, ttlMs, { onlyIfAbsent? })`,
+`delete`, `deleteIfValue(key, value)` (atomic compare-and-delete) and `ping`, plus `close`. The
+cache is a derived, reconstructible copy: a miss is normal and the authoritative value is read from
+PostgreSQL. The lock is a single-instance lease for coordination only, never a correctness mechanism
+(Constitution section 10 item 6): the lease expires on its own, a holder that outlives it holds
+nothing, a foreign release is a no-op, and whatever the step protects must still be enforced by the
+database (uniqueness, expected version, a transaction).
+
+## Configuration
+
+`redisSection` declares exactly `REDIS_URL`: required, secret, a lower-case `redis://` or `rediss://`
+(TLS) URL with a host, kept verbatim for the client and revealed only where the client is created.
+The scheme is case-sensitive on purpose: the client enables TLS only for a URL starting with exactly
+`rediss://`, so an upper-case variant is refused rather than connecting in plain text. The three
+backend deployables compose it; no web client does. No pool, timeout, TLS or database-index variable
+exists.
+
+## Failure behaviour
+
+| Cause                                                                                                                                | Effect                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| A key outside the namespace, no or non-integer TTL, a non-string value, a bad store                                                  | `TypeError` before any command                                                                            |
+| Redis refused, timed out while connecting, closed the connection or exhausted the one retry; or the optional command timeout elapsed | `REDIS_UNAVAILABLE` (503, retryable); reconnection continues in the background with the client's back-off |
+| Redis answered with a transient server condition (`LOADING`, `READONLY`, `BUSY`)                                                     | also `REDIS_COMMAND_FAILED`: on a single Railway instance these are not distinguished (recorded)          |
+| A command after `close()`                                                                                                            | `TypeError` before any command: a closed store serves nothing and never hangs                             |
+| Redis answered a command with an error                                                                                               | `REDIS_COMMAND_FAILED` (500, not retryable)                                                               |
+
+No URL, key or value is ever in a message; the client error stays on `cause` and is never serialised.
+The adapter logs each connection-level failure once, as a warning with the `REDIS_UNAVAILABLE`
+description, through the `Logger` it is given (as the database package does), so an unreachable
+Redis is diagnosable even while no command is in flight; commands themselves surface failures as
+errors and write no log line. `createRedisStore` takes an optional `commandTimeoutMs` (no default):
+without it a command on a half-open connection waits for its reply, so the bootstrap that wires
+`ping()` as a readiness probe states the bound. Measured with the client's defaults (connect timeout
+10 s, back-off `min(attempts * 50, 2000)` ms) and `maxRetriesPerRequest: 1`: a refused port rejects
+in under 100 ms, an unreachable host after two connect timeouts (about 20 s), and a stalled but open
+connection not at all without `commandTimeoutMs`.
+
+## Tests
+
+`pnpm --filter @fixora/platform-queues test` runs the unit suite over the in-memory store (a
+controllable clock proves expiry) and a scripted client (the adapter's commands and error mapping).
+`REDIS_URL=redis://... pnpm --filter @fixora/platform-queues test:integration` runs the real-Redis
+proof: round trips, TTL expiry, compare-and-delete, lock contention and lease expiry, an unreachable
+server. The suite writes only keys under its own run-specific entity and deletes exactly those; CI
+provides a `redis:7` service.
+
+## Bounds
+
+No queue, job, worker, dispatcher, rate limiter, presence or fan-out primitive; no business cache;
+no retention, pool, timeout or isolation setting; no multi-node lock protocol. The namespace is
+ready for each of them, and the requirement that first needs one builds it here.

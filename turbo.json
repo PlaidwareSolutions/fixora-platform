@@ -25,7 +25,7 @@
     "test:integration": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL"]
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
     },
     "test:contract": {
       "dependsOn": ["^build"]

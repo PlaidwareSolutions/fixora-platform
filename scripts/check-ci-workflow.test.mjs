@@ -22,6 +22,8 @@ const codes = (text) => checkWorkflow(text).map((finding) => finding.code);
 // Composed from parts so that no tracked line is itself a connection URL with a password; the
 // repository's secret scanner (`pnpm secrets:scan`) reads the git index and would, rightly, refuse it.
 const WITH_PASSWORD = ['postgres://fixora', 'hunter2@localhost:5432/fixora_test'].join(':');
+/** A credentialed Redis URL assembled from parts, so no complete credential URL is in the source. */
+const REDIS_WITH_PASSWORD = ['redis://user', 'secret@localhost:6379/0'].join(':');
 
 describe('the CI workflow', () => {
   test('satisfies the contract: triggers, read-only token, frozen install, ordered commands, no credential', () => {
@@ -108,6 +110,19 @@ describe('a weakened workflow is caught (AC-03)', () => {
           `DATABASE_URL: ${WITH_PASSWORD}`,
         ),
       ).includes('CI_DATABASE_URL_MISSING_OR_CREDENTIALED'),
+    );
+    assert.ok(
+      codes(workflow.replace('REDIS_URL: redis://localhost:6379/0', '')).includes(
+        'CI_REDIS_URL_MISSING_OR_CREDENTIALED',
+      ),
+    );
+    assert.ok(
+      codes(
+        workflow.replace(
+          'REDIS_URL: redis://localhost:6379/0',
+          `REDIS_URL: ${REDIS_WITH_PASSWORD}`,
+        ),
+      ).includes('CI_REDIS_URL_MISSING_OR_CREDENTIALED'),
     );
     assert.ok(
       codes(

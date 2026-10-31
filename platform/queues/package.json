@@ -1,0 +1,43 @@
+{
+  "name": "@fixora/platform-queues",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Redis foundation for the Fixora backend deployables (FIX-DATA-005): the one key namespace with its purposes, owners and TTL rules, the RedisStore port with cache and lease-lock primitives, the REDIS_URL configuration section and the ioredis adapter behind the port. Redis holds queues, short-lived caches and coordination only, never business truth. Server-only; the BullMQ queue topology arrives with the dispatcher and worker requirements.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/shared-types": "workspace:*",
+    "ioredis": "catalog:"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

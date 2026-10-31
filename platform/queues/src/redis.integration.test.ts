@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto';
+
+import { SecretValue } from '@fixora/platform-config';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { createCache } from './cache.js';
+import { redisSection } from './config.js';
+import { createRedisStore } from './ioredis-store.js';
+import { redisKey } from './keys.js';
+import { createLock } from './lock.js';
+import type { RedisStore } from './store.js';
+
+/**
+ * Real Redis proof of FIX-DATA-005 against the server named by `REDIS_URL`. Fails closed: no
+ * variable, an invalid URL or an unreachable server fails the suite; nothing is skipped. The suite
+ * writes only keys whose entity carries this run's identifier and deletes exactly those; it never
+ * flushes anything.
+ */
+const UNSET =
+  'REDIS_URL must name a Redis server (redis://...); the FIX-DATA-005 integration suite fails closed without it';
+
+function redisUrl(): string {
+  const raw = process.env.REDIS_URL;
+  if (raw === undefined || raw === '') throw new Error(UNSET);
+  const outcome = redisSection.fields.REDIS_URL.spec.parse(raw);
+  if (!outcome.ok) throw new Error(`REDIS_URL ${outcome.reason}; ${UNSET}`);
+  return outcome.value;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const RUN = `data005-${randomUUID().slice(0, 8)}`;
+const ENTITY = `${RUN}-probe`;
+const sink = createMemorySink();
+const logger = createLogger({
+  identity: { service_name: 'fixora-worker', service_version: 'test', environment: 'development' },
+  sink,
+  level: 'debug',
+});
+
+describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
+  let store: RedisStore | undefined;
+  const written: string[] = [];
+  const s = (): RedisStore => {
+    if (store === undefined) throw new Error('store not initialised');
+    return store;
+  };
+  const key = (id: string, purpose: 'cache' | 'lock' = 'cache') => {
+    const k = redisKey('development', { purpose, entity: ENTITY, id });
+    written.push(k);
+    return k;
+  };
+
+  beforeAll(async () => {
+    store = createRedisStore({ config: { REDIS_URL: new SecretValue(redisUrl()) }, logger });
+    await store.ping(); // unreachable server: rejects here, explicitly, as REDIS_UNAVAILABLE
+  });
+
+  afterAll(async () => {
+    try {
+      for (const k of new Set(written)) await store?.delete(k);
+    } finally {
+      await store?.close();
+    }
+  });
+
+  test('round trips a value with its TTL, honours onlyIfAbsent and expires the key on its own', async () => {
+    const k = key('ttl');
+    expect(await s().setWithTtl(k, 'one', 400)).toBe(true);
+    expect(await s().setWithTtl(k, 'two', 400, { onlyIfAbsent: true })).toBe(false);
+    expect(await s().get(k)).toBe('one');
+    await sleep(600);
+    expect(await s().get(k)).toBeNull();
+    expect(await s().setWithTtl(k, 'three', 400, { onlyIfAbsent: true })).toBe(true);
+    expect(await s().delete(k)).toBe(true);
+    expect(await s().delete(k)).toBe(false);
+  });
+
+  test('compare-and-delete removes the key only while it holds exactly the value', async () => {
+    const k = key('cad');
+    await s().setWithTtl(k, 'mine', 5_000);
+    expect(await s().deleteIfValue(k, 'yours')).toBe(false);
+    expect(await s().get(k)).toBe('mine');
+    expect(await s().deleteIfValue(k, 'mine')).toBe(true);
+    expect(await s().get(k)).toBeNull();
+    expect(await s().deleteIfValue(k, 'mine')).toBe(false);
+  });
+
+  test('the cache primitive keeps its entries under the namespace with the configured TTL', async () => {
+    const cache = createCache(s(), {
+      environment: 'development',
+      entity: ENTITY,
+      ttlMs: 400,
+      version: 'v1',
+    });
+    written.push(cache.keyFor('c1'));
+    await cache.set('c1', '{"fixture":true}');
+    expect(await cache.get('c1')).toBe('{"fixture":true}');
+    expect(cache.keyFor('c1')).toBe(`fixora:development:cache:${ENTITY}:c1:v1`);
+    await sleep(600);
+    expect(await cache.get('c1')).toBeNull();
+  });
+
+  test('the lease lock admits one holder, refuses a foreign release, and expires by itself', async () => {
+    const lock = createLock(s(), { environment: 'development', entity: ENTITY, leaseMs: 500 });
+    written.push(lock.keyFor('l1'));
+    const first = await lock.acquire('l1');
+    expect(first.acquired).toBe(true);
+    expect((await lock.acquire('l1')).acquired).toBe(false);
+    if (!first.acquired) throw new Error('unreachable');
+    expect(await s().deleteIfValue(lock.keyFor('l1'), 'not-the-token')).toBe(false);
+    expect(await first.release()).toBe(true);
+    expect(await first.release()).toBe(false);
+    const second = await lock.acquire('l1');
+    expect(second.acquired).toBe(true);
+    await sleep(700); // the lease expired on its own
+    if (!second.acquired) throw new Error('unreachable');
+    expect(await second.release()).toBe(false);
+    expect((await lock.acquire('l1')).acquired).toBe(true);
+  });
+
+  test('a key outside the namespace never reaches the server, and an unreachable server is REDIS_UNAVAILABLE', async () => {
+    await expect(s().get(`session:${RUN}`)).rejects.toThrow(TypeError);
+    const downSink = createMemorySink();
+    const down = createRedisStore({
+      config: { REDIS_URL: new SecretValue('redis://127.0.0.1:1') },
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-worker',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: downSink,
+        level: 'debug',
+      }),
+      commandTimeoutMs: 2_000,
+    });
+    try {
+      const started = Date.now();
+      await expect(down.ping()).rejects.toMatchObject({
+        code: 'REDIS_UNAVAILABLE',
+        retryable: true,
+      });
+      expect(Date.now() - started).toBeLessThan(10_000);
+    } finally {
+      await down.close();
+    }
+    const text = JSON.stringify(downSink.records);
+    expect(downSink.records.some((record) => record.message === 'redis connection error')).toBe(
+      true,
+    );
+    expect(text).not.toContain('127.0.0.1:1');
+  });
+});
