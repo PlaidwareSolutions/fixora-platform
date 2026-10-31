@@ -255,11 +255,23 @@ and assets binding under Node's test runner.
 **Worker secret.** The live section needs one secret on the Worker, `GITHUB_TOKEN`: a GitHub
 fine-grained personal access token whose resource owner is `PlaidwareSolutions`, whose repository
 access is `fixora-platform` only, and whose repository permissions are read-only **Actions**,
-**Contents**, **Metadata** and **Pull requests**, nothing else. The owner creates it and adds it in
-the Cloudflare dashboard (Workers & Pages, `fixora-progress-site`, Settings, Variables and Secrets,
-type Secret). Secrets persist across `wrangler deploy`; no `vars` exist. Until the secret is set
-the section reads `LIVE_TOKEN_MISSING` and the rest of the page is unaffected. Note the token's
-expiry date: an expired token shows as `LIVE_GITHUB_HTTP_401`.
+**Contents**, **Metadata** and **Pull requests**, nothing else. The owner creates it and sets it
+with the pinned Wrangler from the repository root, after a one-time `pnpm exec wrangler login`:
+
+```text
+pnpm exec wrangler secret put GITHUB_TOKEN --config scripts/progress-site/wrangler.jsonc
+```
+
+Wrangler prompts for the value, stores it as a write-only runtime secret and rolls out a new
+deployment; the value never appears on screen or in the repository. The dashboard route (Workers &
+Pages, `fixora-progress-site`, Settings, **Runtime** variables and secrets, type Secret) is
+equivalent when it is offered; it may wrongly report "a Worker that only has static assets" while
+its metadata lags behind the first deployment that carried `worker.mjs`. The **Builds** section
+has its own "Variables and secrets" box: that is the build environment, not the Worker, and the
+token must never go there (it would be stored and shown in plain text). Secrets persist across
+`wrangler deploy`; no `vars` exist. Until the secret is set the section reads
+`LIVE_TOKEN_MISSING` and the rest of the page is unaffected. Note the token's expiry date: an
+expired token shows as `LIVE_GITHUB_HTTP_401`.
 
 Workers Builds installs dependencies with pnpm from the lockfile; the `packageManager` field and
 `.npmrc` make pnpm switch itself to the pinned version. After the first successful deploy, attach
