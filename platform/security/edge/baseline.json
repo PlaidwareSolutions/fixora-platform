@@ -295,6 +295,20 @@
               "unresolved": "OD-SEC-002-02"
             }
           },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
           "cache": "bypass",
           "interactiveChallenge": "never",
           "tier": "standard",

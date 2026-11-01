@@ -1,5 +1,6 @@
 import {
   PROVIDER_INVALID_RESPONSE,
+  PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
   type ProviderCallContext,
@@ -76,9 +77,12 @@ const failure = (definition: ErrorDefinition, cause?: unknown): AppError =>
  * the vendor's siteverify documentation over an injected `fetch`; no SDK. It checks the token's
  * length before any call, sends only the secret and the token (never `remoteip`: no client address
  * is trusted, OD-07), and passes only a `success` answer for the expected action on an expected
- * host. Transport failures, cancellation, `429` and `5xx` are `PROVIDER_UNAVAILABLE`; another status
- * or an answer that cannot be read is `PROVIDER_INVALID_RESPONSE`; a refused configuration is
- * `PROVIDER_REJECTED`. A failure is never a pass, and no error carries the token or the secret.
+ * host. Siteverify spends the single-use token when it checks it, so only what provably happened
+ * before the vendor acted is `PROVIDER_UNAVAILABLE` (a cancellation before the call, `429`); a
+ * transport failure or cancellation after dispatch, a `5xx`, an unreadable body or the vendor's
+ * `internal-error` is `PROVIDER_OUTCOME_UNKNOWN` (the FIX-PLAT-008 rule); another status or a
+ * malformed answer is `PROVIDER_INVALID_RESPONSE`; a refused configuration is `PROVIDER_REJECTED`.
+ * A failure is never a pass, and no error carries the token or the secret.
  */
 export function createTurnstileVerifier(options: TurnstileVerifierOptions): HumanChallengeVerifier {
   if (!isRecord(options)) throw new TypeError('createTurnstileVerifier: options must be an object');
@@ -118,10 +122,14 @@ export function createTurnstileVerifier(options: TurnstileVerifierOptions): Huma
       const { token, action } = input;
       if (typeof token !== 'string' || token.trim() === '')
         return challengeRefused('token-missing');
-      if (token.length > TURNSTILE_MAX_TOKEN_LENGTH || CONTROL_CHARACTER.test(token)) {
+      if (
+        token.length > TURNSTILE_MAX_TOKEN_LENGTH ||
+        CONTROL_CHARACTER.test(token) ||
+        token !== token.trim() // sent as given, a padded token would only fail at the vendor
+      ) {
         return challengeRefused('token-malformed');
       }
-      // A verification is a read: cancelled before or during the call, nothing was decided.
+      // Cancelled before the call, nothing was sent; once dispatched, the vendor may have spent the token.
       const { cancellation } = context;
       if (cancellation.aborted) throw failure(PROVIDER_UNAVAILABLE);
       let response: Response;
@@ -134,15 +142,16 @@ export function createTurnstileVerifier(options: TurnstileVerifierOptions): Huma
           ...(isAbortSignal(cancellation) ? { signal: cancellation } : {}),
         });
       } catch (cause) {
-        throw failure(PROVIDER_UNAVAILABLE, cause);
+        throw failure(PROVIDER_OUTCOME_UNKNOWN, cause);
       }
-      if (response.status === 429 || response.status >= 500) throw failure(PROVIDER_UNAVAILABLE);
+      if (response.status === 429) throw failure(PROVIDER_UNAVAILABLE); // refused before checking
+      if (response.status >= 500) throw failure(PROVIDER_OUTCOME_UNKNOWN);
       if (response.status !== 200) throw failure(PROVIDER_INVALID_RESPONSE);
       let text: string;
       try {
         text = await response.text();
       } catch (cause) {
-        throw failure(PROVIDER_UNAVAILABLE, cause);
+        throw failure(PROVIDER_OUTCOME_UNKNOWN, cause);
       }
       let answer: unknown;
       try {
@@ -160,7 +169,7 @@ export function createTurnstileVerifier(options: TurnstileVerifierOptions): Huma
           throw failure(PROVIDER_REJECTED);
         }
         if (codes.some((code) => typeof code === 'string' && PROVIDER_ERRORS.has(code))) {
-          throw failure(PROVIDER_UNAVAILABLE);
+          throw failure(PROVIDER_OUTCOME_UNKNOWN);
         }
         return challengeRefused('token-invalid');
       }

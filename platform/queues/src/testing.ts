@@ -97,7 +97,12 @@ export function createMemoryRedisStore(options: MemoryRedisStoreOptions = {}): M
         }
         // Redis answers INCR on a non-integer value with an error reply; so does the fake.
         const current = Number(entry.value);
-        if (!INTEGER_VALUE.test(entry.value) || !Number.isSafeInteger(current + 1)) {
+        // a counter the adapter would refuse to report (below 1 after the increment) is refused here too
+        if (
+          !INTEGER_VALUE.test(entry.value) ||
+          !Number.isSafeInteger(current + 1) ||
+          current + 1 < 1
+        ) {
           throw new AppError(REDIS_COMMAND_FAILED);
         }
         entry.value = String(current + 1);

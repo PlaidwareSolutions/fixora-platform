@@ -66,6 +66,11 @@ describe('the in-memory counter (FIX-SEC-002, decision D10)', () => {
       code: 'REDIS_COMMAND_FAILED',
     });
     expect(await store.get(key)).toBe('not-a-number');
+    // a counter below 1 after the increment is refused, as the adapter refuses to report it
+    await store.setWithTtl(key, '-1', 1_000);
+    await expect(store.incrementWithTtl(key, 1_000)).rejects.toMatchObject({
+      code: 'REDIS_COMMAND_FAILED',
+    });
     await store.setWithTtl(key, '41', 1_000);
     expect((await store.incrementWithTtl(key, 1_000)).count).toBe(42);
     await store.close();

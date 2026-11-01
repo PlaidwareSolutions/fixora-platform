@@ -1078,7 +1078,7 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
     expect(text).not.toContain('xxxx');
   });
 
-  test('fails closed: a store that rejects, or hangs past the deadline, is 503 RATE_LIMIT_UNAVAILABLE and the handler never runs (D13)', async () => {
+  test('fails closed: a store that rejects is 503 RATE_LIMIT_UNAVAILABLE, one that hangs is the request timeout, and the handler never runs (D13)', async () => {
     const failing = (incrementWithTtl: RedisStore['incrementWithTtl']): RedisStore => ({
       ...createMemoryRedisStore(),
       incrementWithTtl,
@@ -1090,8 +1090,8 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
       store: failing(() => new Promise(() => undefined)),
       requestTimeoutMs: 150,
     });
-    for (const h of [rejecting, hanging]) {
-      const response = await h.request('/api/v1/notes', {
+    const send = (h: typeof rejecting) =>
+      h.request('/api/v1/notes', {
         method: 'POST',
         headers: {
           origin: APP,
@@ -1100,23 +1100,28 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
         },
         body: '{}',
       });
-      expect(response.status).toBe(503);
-      expect(await errorOf(response)).toEqual({
-        code: 'RATE_LIMIT_UNAVAILABLE',
-        message: 'The request could not be checked against its rate limit. Retry later.',
-        retryable: true,
-      });
-      expect(response.headers.get('access-control-allow-origin')).toBe(APP);
-      expect(response.headers.get('retry-after')).toBeNull();
-      expect(h.calls).toEqual([]);
-      expect(h.lines()[0]).toMatchObject({
-        level: 'warn',
-        status: 503,
-        error_code: 'RATE_LIMIT_UNAVAILABLE',
-        rate_limit: 'unavailable',
-      });
-      expect(JSON.stringify(h.sink.records)).not.toContain('10.0.0.9');
-    }
+    const refused = await send(rejecting);
+    expect(refused.status).toBe(503);
+    expect(await errorOf(refused)).toEqual({
+      code: 'RATE_LIMIT_UNAVAILABLE',
+      message: 'The request could not be checked against its rate limit. Retry later.',
+      retryable: true,
+    });
+    expect(refused.headers.get('access-control-allow-origin')).toBe(APP);
+    expect(refused.headers.get('retry-after')).toBeNull();
+    expect(rejecting.lines()[0]).toMatchObject({
+      level: 'warn',
+      status: 503,
+      error_code: 'RATE_LIMIT_UNAVAILABLE',
+      rate_limit: 'unavailable',
+    });
+    expect(JSON.stringify(rejecting.sink.records)).not.toContain('10.0.0.9');
+    // the deadline keeps its own answer: the time may have gone to authentication, not to Redis
+    const timedOut = await send(hanging);
+    expect(await errorOf(timedOut)).toMatchObject({ code: 'API_REQUEST_TIMEOUT' });
+    expect(timedOut.headers.get('access-control-allow-origin')).toBe(APP);
+    expect(hanging.lines()[0]).not.toHaveProperty('rate_limit');
+    for (const h of [rejecting, hanging]) expect(h.calls).toEqual([]);
   });
 
   test('an answer of the outer catch carries the CORS headers too', async () => {

@@ -93,6 +93,15 @@ describe('createRateLimiter (FIX-SEC-002, decision D11)', () => {
         code: 'RATE_LIMIT_UNAVAILABLE',
       });
     }
+    // a closed store is a composition fault, not an outage: it stays a TypeError
+    const closed = createMemoryRedisStore();
+    await closed.close();
+    const misComposed = createRateLimiter({
+      store: closed,
+      environment: 'staging',
+      rules: { writes: { limit: 5, windowMs: 1_000 } },
+    });
+    await expect(misComposed.hit('writes', ALICE)).rejects.toBeInstanceOf(TypeError);
   });
 
   test('refuses invalid options at construction and unknown buckets or malformed identities per call', async () => {

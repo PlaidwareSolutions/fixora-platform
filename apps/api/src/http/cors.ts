@@ -60,6 +60,10 @@ export function parseCorsOrigins(raw: string, environment: AppEnvironment): Cors
     if (url.username !== '' || url.password !== '') {
       throw new TypeError(`${KEY}: ${position} carries userinfo; an origin has none`);
     }
+    // new URL keeps '*' in a host, so a wildcard host would start the API with an entry no browser sends
+    if (url.hostname.includes('*')) {
+      throw new TypeError(`${KEY}: ${position} is a wildcard or the null origin; name each origin`);
+    }
     if (url.origin !== candidate) {
       throw new TypeError(
         `${KEY}: ${position} is not an exact serialised origin (lower-case scheme://host[:port], no path, trailing slash, query or fragment)`,
@@ -89,6 +93,8 @@ export const CORS_ALLOWED_REQUEST_HEADERS: readonly string[] = Object.freeze([
   IDEMPOTENCY_KEY_HEADER,
   ...Object.values(CORRELATION_HEADERS),
   ...Object.values(CLIENT_HEADERS),
+  // a fetch-based status-stream client resends it on reconnect; the stream ignores its value
+  'last-event-id',
 ]);
 
 /** The response headers a browser script may read beyond the safelisted ones (decision D9). */

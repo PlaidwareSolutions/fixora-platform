@@ -268,7 +268,9 @@ export function edgePrefixCovers(prefix: string, path: string): boolean {
   return prefix === '/' || path === prefix || path.startsWith(`${prefix}/`);
 }
 
-function matches(match: EdgeMatch, path: string): boolean {
+function matches(match: EdgeMatch, requested: string): boolean {
+  // the router serves a path with one trailing slash as the path without it; so does the edge
+  const path = requested.length > 1 && requested.endsWith('/') ? requested.slice(0, -1) : requested;
   if (!edgePrefixCovers(match.prefix, path)) return false;
   if (match.lastSegment === undefined) return true;
   const segments = edgePathSegments(path);

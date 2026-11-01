@@ -229,6 +229,16 @@ const MUTATIONS: readonly [string, EdgeFindingCode, (doc: Draft) => void][] = [
     },
   ],
   [
+    'a decided challenge action written as a structure',
+    'EDGE_CHALLENGE_ON_MACHINE_SURFACE',
+    (doc) => {
+      surface(doc, 'webhooks').waf.action = {
+        value: { mode: 'managed_challenge' },
+        decided: 'OD-SEC-002-02',
+      };
+    },
+  ],
+  [
     'Turnstile on the health probes',
     'EDGE_CHALLENGE_ON_MACHINE_SURFACE',
     (doc) => {
@@ -374,6 +384,10 @@ describe('matchEdgeSurfaces (decision D6)', () => {
     expect(ids('/api/v1/manage/audit')).toEqual(['api-manage']);
     expect(ids('/api/v1/ecosystem/jobs')).toEqual(['api-partner']);
     expect(ids('/api/v1/diagnostics/:id/media/upload-requests')).toEqual(['api-upload-initiation']);
+    // one trailing slash is the same path, as the router serves it
+    expect(ids('/api/v1/diagnostics/:id/media/upload-requests/')).toEqual([
+      'api-upload-initiation',
+    ]);
     expect(ids('/webhooks/payments')).toEqual(['webhooks']);
     expect(ids('/health/live')).toEqual(['health']);
     expect(ids('/internal')).toEqual([]);

@@ -58,8 +58,8 @@ function decidesChallenge(threshold: EdgeThreshold | undefined): boolean {
   return (
     threshold !== undefined &&
     'value' in threshold &&
-    typeof threshold.value === 'string' &&
-    threshold.value.toLowerCase().includes('challenge')
+    // a decided action may be a string or a structure: any mention of a challenge counts
+    JSON.stringify(threshold.value).toLowerCase().includes('challenge')
   );
 }
 

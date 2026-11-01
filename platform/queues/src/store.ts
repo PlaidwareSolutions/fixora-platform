@@ -32,7 +32,9 @@ export interface RedisStore {
    * Atomically adds one to the integer counter at `key` (FIX-SEC-002, decision D10): an absent key
    * starts at 1 with `ttlMs`; an existing counter keeps its expiry, so the window is fixed from the
    * first increment; a counter found without an expiry gets `ttlMs`, so no counter lives forever.
-   * Answers the new count and the remaining lifetime from the same atomic step.
+   * Answers the new count and the remaining lifetime from the same atomic step. Through the ioredis
+   * adapter a call in flight when the connection drops is resent on reconnect, so one call may count
+   * twice: a counter can over-state, never under-state (a limiter errs strict).
    */
   incrementWithTtl(key: string, ttlMs: number): Promise<IncrementResult>;
   /** Round trip to the server; rejects with `REDIS_UNAVAILABLE` when it cannot be reached. */

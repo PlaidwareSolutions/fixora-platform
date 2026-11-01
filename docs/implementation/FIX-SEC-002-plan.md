@@ -217,4 +217,64 @@ Deferred, and to whom:
 
 ## 2. Phase 2 implementation record
 
-Appended after the implementation is verified.
+Implemented on `req/FIX-SEC-002-edge-baseline` from `main` `6c2881c`, in the same pull request (#116) as the plan, in two implementation commits: the baseline and the server controls, then the review fixes with this record. The implementation ran as a workflow of three agents on the committed plan (the security package and the Redis counter first, then the API pipeline and the edge baseline in parallel on disjoint files), followed by the review stack and the fixes below. The section 1.2 decisions were adopted under the delegated-decision rule; D4, D9, D13 and D15 were amended in implementation or review (section 2.7). Verification ran on macOS with pnpm 12.6.0 and the pinned Node v24.21.0 against the local PostgreSQL 16 and Redis, and on GitHub by the CI gate.
+
+### 2.1 Files created
+
+| Path | Purpose |
+| --- | --- |
+| `platform/security/` (`package.json`, configs, `README.md`) | D2: `@fixora/platform-security`, server-only, `.` and `./testing`, the JSON baseline shipped as `./edge/baseline.json` |
+| `platform/security/edge/baseline.json` | D3, D4: the development and staging edge baseline; every threshold `{ "unresolved": "OD-SEC-002-NN" }` |
+| `platform/security/src/edge-baseline.ts`, `edge-validate.ts` | D3 to D5: `parseEdgeBaseline`, `validateEdgeBaseline` with the `EDGE_*` codes, `matchEdgeSurfaces` |
+| `platform/security/src/rate-limit.ts`, `errors.ts` | D11, D13, D14: `createRateLimiter`, `RATE_LIMITED`, `RATE_LIMIT_UNAVAILABLE` |
+| `platform/security/src/challenge.ts`, `turnstile.ts`, `testing.ts` | D15: `HumanChallengeVerifier`, `createTurnstileVerifier`, `createScriptedChallengeVerifier` |
+| `platform/security/src/*.test.ts`, `rate-limit.integration.test.ts` | unit, AC-03 mutation and real-Redis tests |
+| `scripts/edge-baseline-mirror.test.mjs` | D5: roles and access levels against the Deployment Manifest YAML; no hostname or secret-shaped string |
+| `apps/api/src/http/cors.ts`, `cors.test.ts`, `apps/api/src/edge-coverage.test.ts`, `apps/api/src/rate-limit.integration.test.ts` | D6, D8, D9, D12: the CORS policy, route coverage, two API listeners sharing one Redis counter |
+
+### 2.2 Files modified
+
+| Path | Change |
+| --- | --- |
+| `platform/queues/src/{store,ioredis-store,testing,keys,index}.ts`, tests, `README.md` | D10: `incrementWithTtl` (one Lua script), the memory fake, the `rate-limit` purpose owned by FIX-SEC-002 |
+| `apps/api/src/http/{pipeline,router,respond,stream,errors,request-log,body}.ts`, `src/{config,bootstrap}.ts`, tests, `package.json`, `.env.example`, `README.md`, `vitest.integration.config.ts` | D7 to D9, D12, D13, D17, D18: the preflight answer, CORS headers on every `/api/v1` writer, `API_CORS_ALLOWED_ORIGINS`, the `rateLimit` route option and step, the two CORS error codes, the log fields |
+| `contracts/api/openapi.yaml`, `contracts/generated/api/openapi.json` | D16: `Retry-After` on `TooManyRequests`, CORS in the description |
+| root `.env.example`, `platform/README.md`, the five client READMEs, `scripts/validate-workspace.packages.test.mjs` | D18 and the canonical package list |
+| `docs/requirements/wave-0/FIX-SEC-002.md`, `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`, this record | status DONE with the eleven boxes ticked; this requirement's own rows only (IN PROGRESS, awaiting merge); section 2 |
+
+One new package; no deployable, vendor SDK, external dependency, endpoint, migration or governance-document edit. One new configuration key, `API_CORS_ALLOWED_ORIGINS` (required, no default).
+
+### 2.3 Size
+
+About 5,900 lines across 68 files, roughly 55% tests and test fixtures; the baseline JSON and its validator account for about 1,300.
+
+### 2.4 Tests
+
+- `@fixora/platform-security` unit: 55 new: the real baseline yields no finding and every AC-03 mutation yields its code (an invented number, a missing surface or rate-limit rule, a weaker posture, a cached API, a challenge on a machine surface in string or structured form, Turnstile on an authenticated flow, an unknown field, an unknown decision, production, a duplicate matcher); segment and trailing-slash matching; the limiter's window, isolation, digest key, fail-closed outcomes and the closed-store `TypeError`; the Turnstile adapter's every answer, including what is `PROVIDER_UNAVAILABLE` (only before the vendor acted) and what is `PROVIDER_OUTCOME_UNKNOWN`; the fake. Integration: 2 new (refused at N+1 and recovered after the window; two limiters on separate connections counting together).
+- `@fixora/platform-queues` unit: 5 new (30): the counter's fake, its reply mapping and refusals. Integration: 3 new (9): 200 concurrent increments 1..200 exactly once with one lifetime, the window restarting, a missing lifetime repaired.
+- `@fixora/api` unit: 29 new (126): origin parsing and every refusal (a wildcard host included); preflight answers and refusals; CORS headers on success, failure, the outer catch and the stream; the header drift guard; route coverage against the baseline; composition refusals; 429 with `Retry-After` before the body and the idempotency key; fail-closed with the handler never run, and the deadline keeping its own answer; Cloudflare headers carrying no authority (AC-01). Integration: 1 new (8): two API listeners counting one caller together on a real Redis.
+- Tooling: 6 new (the edge mirror). Contract: `contracts:validate` and the contract test pass with the regenerated document.
+
+### 2.5 Review
+
+- `/code-review` (medium, over `6c2881c..9009120`): nine findings, unverified, judged here. Applied: the preflight header list lacked `last-event-id`, so a fetch-based stream reconnect was refused; a store's `TypeError` (a closed store) was reported as a retryable outage; a deadline that fired during the count was answered as a rate-limit outage instead of the timeout (D13 amended); the memory counter accepted a value the adapter refuses; a structured challenge action escaped the validator; a padded Turnstile token was sent as given. Not applied: the second router match listing `HEAD` (it is how a `HEAD` request is routed); the limiter's own check of the store's answer (defence against another implementation of the port); the bucket grammar beside the Redis key grammar (a mismatch already fails at composition, because a bound bucket needs a rule and every rule's bucket is checked against the key grammar).
+- Adversarial review workflow (five lenses: CORS, rate limiting and the counter, the challenge port, the edge baseline, governance; one verifier per lens, which ran probes against the built packages and a real Redis): sixteen findings, seven confirmed (six distinct), nine refuted. Confirmed and applied: a wildcard host (`https://*.example.com`) started the API with an entry no browser sends (refused); a Turnstile failure after dispatch was reported as `PROVIDER_UNAVAILABLE`, although siteverify spends the token when it checks it (now `PROVIDER_OUTCOME_UNKNOWN`, the FIX-PLAT-008 rule; D15 amended); the `health` surface had no rate-limit block, which quietly answered OD-SEC-002-01 (an unresolved block added; D4 amended); edge matching ignored the router's trailing-slash rule; the structured challenge action (above). Confirmed and documented, not changed: ioredis resends a command in flight when a connection drops, so one count may be recorded twice; the over-count only ever errs strict, and disabling resend would leave every in-flight command of the shared store hanging without a command timeout. Refuted: a frozen `Set` is still mutable (no code mutates it; typed read-only); the fake throwing synchronously (the FIX-PLAT-008 fake's documented behaviour); three edge-matching rankings (the documented design, with the stricter surface applied at the edge and coverage checked by the API test); a `decided` value passing (the documented recording path; no machine can prove an owner's approval); the loopback-http rule (D8 as adopted); a 404 preflight absent from the contract text; empty namespaces marked active; the progress rows absent from the implementation commit (written with this record).
+
+### 2.6 Commands executed and results
+
+| Command | Result |
+| --- | --- |
+| `vitest run` in `platform/security`, `platform/queues`, `apps/api` | passed; 55, 30 and 126 tests |
+| Root `pnpm format:check`, `lint`, `typecheck`, `build`, `test`, `test:architecture`, `bundles:check`, `contracts:validate`, `db:validate`, `events:validate`, `test:contract`; the CI workflow and planning-doc checkers | all passed on the final tree |
+| `pnpm test:integration --concurrency=1` | 25 of 25 tasks passed against the local PostgreSQL 16 and Redis |
+| `node --test scripts/edge-baseline-mirror.test.mjs` | 6 passed |
+| `node scripts/progress-metrics.mjs --check` | the branch-state findings only; they clear at the section 24 reconciliation |
+| GitHub Actions `CI` on pull request #116 | the run on the final head is the merge precondition under the delegated-merge rule |
+
+### 2.7 Lifecycle, open decisions and follow-ups
+
+- Requirement record: DONE with 11 of 11 boxes ticked; founder-facing DONE arrives at merge, followed by the section 24 reconciliation. AC-01 is met by a validated declaration of the edge controls and live server-side controls that never replace server authentication; the edge rules go live when FIX-DEP-004 applies them.
+- ADR: none created or needed; no section 31 trigger (section 1.3).
+- Decisions amended within the delegated boundary: D4 (the `health` surface carries an unresolved rate-limit block; finding codes beyond D5's list, such as `EDGE_SHAPE_INVALID`, and fields that express D4 and D5); D9 (`last-event-id` may be requested; requested headers answered lower-case; `HEAD` beside `GET` except on stream routes); D13 (a deadline that fires during the count keeps `API_REQUEST_TIMEOUT`); D15 (failures after dispatch are `PROVIDER_OUTCOME_UNKNOWN`; a refused configuration is `PROVIDER_REJECTED`; a padded token is malformed).
+- Raised with the owner, not blocking: OD-SEC-002-01 to OD-SEC-002-15 (section 1.6), unchanged.
+- Follow-ups: the first route that binds a rate-limit bucket (its values, the variable, Redis in the API, a readiness check); the first Turnstile flow (route option, stage, token header, secret variable); FIX-DEP-004 applying the baseline (subject to OD-SEC-002-13); whether the shared Redis store should disable command resend with a command timeout for every command.

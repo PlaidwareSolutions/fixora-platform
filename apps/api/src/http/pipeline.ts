@@ -408,8 +408,9 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             throw new Error('a rate-limited route was reached without its limiter or identity');
           }
           // Counted after authentication and before the key and the body, under the deadline: a
-          // limited request reads and runs nothing. A count that failed or outlived the deadline
-          // refuses the request; there is no fail-open switch (FIX-SEC-002, D12 and D13).
+          // limited request reads and runs nothing. A count that failed refuses the request with
+          // RATE_LIMIT_UNAVAILABLE, one that outlived the deadline with the timeout; there is no
+          // fail-open switch (FIX-SEC-002, D12 and D13).
           let decision: RateLimitDecision;
           try {
             decision = await underDeadline(
@@ -418,6 +419,8 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             );
           } catch (cause) {
             if (cause instanceof TypeError) throw cause; // a composition error, not an outage
+            // the deadline keeps its own answer: the time may have gone to authentication
+            if (cause instanceof AppError && cause.code === API_REQUEST_TIMEOUT.code) throw cause;
             rateLimitOutcome = 'unavailable';
             throw rateLimitUnavailable(cause);
           }

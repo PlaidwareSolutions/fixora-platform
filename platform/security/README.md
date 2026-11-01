@@ -75,16 +75,17 @@ authenticates or authorises.
 `createTurnstileVerifier({ secret, expectedHostnames, fetch? })` is the Cloudflare Turnstile adapter,
 built from the vendor's siteverify documentation over an injected `fetch`, with no SDK:
 
-| Input or siteverify answer                                    | Result                                           |
-| ------------------------------------------------------------- | ------------------------------------------------ |
-| empty token                                                   | `refused: token-missing`, no call                |
-| token over 2048 characters or with a control character        | `refused: token-malformed`, no call              |
-| `success: true`, expected action, expected host               | `passed`                                         |
-| `success: false` (token unknown, expired or already used)     | `refused: token-invalid`                         |
-| `success: true` for another action or another host            | `refused: action-mismatch` / `hostname-mismatch` |
-| network error, cancellation, `429`, `5xx`, `internal-error`   | `PROVIDER_UNAVAILABLE`                           |
-| `invalid-input-secret`, `missing-input-secret`, `bad-request` | `PROVIDER_REJECTED` (a configuration fault)      |
-| another status, not JSON, missing or malformed fields         | `PROVIDER_INVALID_RESPONSE`                      |
+| Input or siteverify answer                                                             | Result                                              |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| empty token                                                                            | `refused: token-missing`, no call                   |
+| token over 2048 characters or with a control character                                 | `refused: token-malformed`, no call                 |
+| `success: true`, expected action, expected host                                        | `passed`                                            |
+| `success: false` (token unknown, expired or already used)                              | `refused: token-invalid`                            |
+| `success: true` for another action or another host                                     | `refused: action-mismatch` / `hostname-mismatch`    |
+| cancellation before the call, `429`                                                    | `PROVIDER_UNAVAILABLE` (the token was not spent)    |
+| network error or cancellation after dispatch, `5xx`, unreadable body, `internal-error` | `PROVIDER_OUTCOME_UNKNOWN` (the token may be spent) |
+| `invalid-input-secret`, `missing-input-secret`, `bad-request`                          | `PROVIDER_REJECTED` (a configuration fault)         |
+| another status, not JSON, missing or malformed fields                                  | `PROVIDER_INVALID_RESPONSE`                         |
 
 It sends only the secret and the token, form-encoded: never `remoteip` (no client address is
 trusted, OD-07) and never the correlation identifier. The secret is a `SecretValue` revealed only
@@ -127,8 +128,8 @@ const [surface] = matchEdgeSurfaces(apiRole, '/api/v1/ops/cases/:id'); // the mo
 
 Matching is by whole segments: a prefix covers itself and every path below it (`/api/v1` covers
 `GET /api/v1`, never `/api/v1x`; `/` covers a whole host). A `lastSegment` matcher covers the paths
-below its prefix that end in that literal and outranks any prefix; otherwise the deeper prefix
-wins. Every surface has the managed WAF ruleset `required`, with sensitivity and action
+below its prefix that end in that literal (with or without one trailing slash, as the router serves
+both) and outranks any prefix; otherwise the deeper prefix wins. Every surface has the managed WAF ruleset `required`, with sensitivity and action
 `OD-SEC-002-02`. In the tables, `OD-NN` abbreviates `OD-SEC-002-NN`.
 
 | Surface                 | Role                                                    | Matcher                                                           | Authentication      | Tier        | Cache         | Rate limit | Turnstile (IDS 23.3 kinds)                                                      |
@@ -140,7 +141,7 @@ wins. Every surface has the managed WAF ruleset `required`, with sensitivity and
 | `api-upload-initiation` | `fixora-api`                                            | below `/api/v1`, ending `upload-requests` (pending: no route yet) | `authenticated`     | `standard`  | `bypass`      | OD-01      | never                                                                           |
 | `api-general`           | `fixora-api`                                            | `/api/v1`                                                         | `anonymous-allowed` | `standard`  | `bypass`      | OD-01      | signup, password recovery, public lead form, suspicious unauthenticated; server |
 | `webhooks`              | `fixora-api`                                            | `/webhooks`                                                       | `signature`         | `standard`  | `bypass`      | OD-01      | never                                                                           |
-| `health`                | `fixora-api`                                            | `/health` (exposure OD-05)                                        | `probe`             | `standard`  | `bypass`      | none       | never                                                                           |
+| `health`                | `fixora-api`                                            | `/health` (exposure OD-05)                                        | `probe`             | `standard`  | `bypass`      | OD-01      | never                                                                           |
 | `*-site`                | `homeowner-web`, `technician-web`, `contractor-web`     | `/`                                                               | `anonymous-allowed` | `standard`  | `static-only` | none       | widget placement is OD-11                                                       |
 | `operations-site`       | `operations-web` (`restricted`, mechanism OD-06)        | `/`                                                               | `anonymous-allowed` | `strict`    | `static-only` | none       | widget placement is OD-11                                                       |
 | `management-site`       | `management-web` (`highly_restricted`, mechanism OD-06) | `/`                                                               | `anonymous-allowed` | `strictest` | `static-only` | none       | widget placement is OD-11                                                       |
@@ -184,23 +185,23 @@ most-specific, active surface whose authentication fits the route.
 Raised with the owner in the implementation record (plan section 1.6). None blocks this
 requirement; the unresolved ones stop FIX-DEP-004 where it needs them, by design.
 
-| ID            | Question                                                                                            | Baseline fields                                               |
-| ------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| OD-SEC-002-01 | edge rate-limit requests, period, counting characteristic and action per surface                    | `rateLimit.requests`, `.period`, `.characteristic`, `.action` |
-| OD-SEC-002-02 | WAF sensitivity and action per role; what `strict` and `strictest` mean concretely                  | `waf.sensitivity`, `waf.action`                               |
-| OD-SEC-002-03 | Cloudflare plan and spend                                                                           | `plan`                                                        |
-| OD-SEC-002-04 | hostnames per environment, and therefore the origins; loopback http in development or staging       | none: hostnames never enter the baseline                      |
-| OD-SEC-002-05 | whether `/health/live` and `/health/ready` are restricted at the edge                               | `health.exposure`                                             |
-| OD-SEC-002-06 | the Operations and Management access mechanism (Cloudflare Access would be an ADR candidate)        | `accessMechanism` of the restricted roles                     |
-| OD-SEC-002-07 | origin lock-down; whether a proxy client address may ever be trusted, how it is classified and kept | `originLock` of every role                                    |
-| OD-SEC-002-08 | the 429 category: `POLICY` or a new rate-limit category                                             | none (server side)                                            |
-| OD-SEC-002-09 | fail closed for rate-limited and future challenged routes during an outage                          | none (server side)                                            |
-| OD-SEC-002-10 | rate-limit numbers as security configuration or governed Policy values                              | none (decides where OD-01's values live)                      |
-| OD-SEC-002-11 | Turnstile flows beyond the IDS 23.3 kinds, widget mode, key provisioning, test keys in development  | `turnstile.enabled`                                           |
-| OD-SEC-002-12 | the specification additions for Turnstile (secret name, token header, a pointer to this baseline)   | none                                                          |
-| OD-SEC-002-13 | whether FIX-DEP-004 also applies edge rate limits, the body limit and the Turnstile widget          | none (decides who applies this file)                          |
-| OD-SEC-002-14 | the edge request-body limit relative to `API_BODY_LIMIT_BYTES` (linked to it, not equal to it)      | `bodyLimit` of `fixora-api`                                   |
-| OD-SEC-002-15 | basic secure headers (`nosniff`, HSTS) at the edge, in the pipeline or later                        | `secureHeaders` of `fixora-api`                               |
+| ID            | Question                                                                                                                                                            | Baseline fields                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| OD-SEC-002-01 | edge rate-limit requests, period, counting characteristic and action per surface (for `/health`, whether it is limited at all: an answer of none removes its block) | `rateLimit.requests`, `.period`, `.characteristic`, `.action` |
+| OD-SEC-002-02 | WAF sensitivity and action per role; what `strict` and `strictest` mean concretely                                                                                  | `waf.sensitivity`, `waf.action`                               |
+| OD-SEC-002-03 | Cloudflare plan and spend                                                                                                                                           | `plan`                                                        |
+| OD-SEC-002-04 | hostnames per environment, and therefore the origins; loopback http in development or staging                                                                       | none: hostnames never enter the baseline                      |
+| OD-SEC-002-05 | whether `/health/live` and `/health/ready` are restricted at the edge                                                                                               | `health.exposure`                                             |
+| OD-SEC-002-06 | the Operations and Management access mechanism (Cloudflare Access would be an ADR candidate)                                                                        | `accessMechanism` of the restricted roles                     |
+| OD-SEC-002-07 | origin lock-down; whether a proxy client address may ever be trusted, how it is classified and kept                                                                 | `originLock` of every role                                    |
+| OD-SEC-002-08 | the 429 category: `POLICY` or a new rate-limit category                                                                                                             | none (server side)                                            |
+| OD-SEC-002-09 | fail closed for rate-limited and future challenged routes during an outage                                                                                          | none (server side)                                            |
+| OD-SEC-002-10 | rate-limit numbers as security configuration or governed Policy values                                                                                              | none (decides where OD-01's values live)                      |
+| OD-SEC-002-11 | Turnstile flows beyond the IDS 23.3 kinds, widget mode, key provisioning, test keys in development                                                                  | `turnstile.enabled`                                           |
+| OD-SEC-002-12 | the specification additions for Turnstile (secret name, token header, a pointer to this baseline)                                                                   | none                                                          |
+| OD-SEC-002-13 | whether FIX-DEP-004 also applies edge rate limits, the body limit and the Turnstile widget                                                                          | none (decides who applies this file)                          |
+| OD-SEC-002-14 | the edge request-body limit relative to `API_BODY_LIMIT_BYTES` (linked to it, not equal to it)                                                                      | `bodyLimit` of `fixora-api`                                   |
+| OD-SEC-002-15 | basic secure headers (`nosniff`, HSTS) at the edge, in the pipeline or later                                                                                        | `secureHeaders` of `fixora-api`                               |
 
 A decision is recorded by replacing `{ "unresolved": id }` with `{ "value": ..., "decided": id }`
 in the same pull request that records the owner's answer in the requirement record; the

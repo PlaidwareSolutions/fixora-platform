@@ -48,7 +48,17 @@ describe('parseCorsOrigins', () => {
   });
 
   test('every refusal names the key and the position, never the value', () => {
-    for (const raw of ['', '*', 'null', `${APP}/`, `${APP}/x`, `${APP}#f`, `${APP},${APP}`]) {
+    for (const raw of [
+      '',
+      '*',
+      'null',
+      'https://*.example.test',
+      'https://*',
+      `${APP}/`,
+      `${APP}/x`,
+      `${APP}#f`,
+      `${APP},${APP}`,
+    ]) {
       let thrown: unknown;
       try {
         parseCorsOrigins(raw, 'development');
@@ -72,6 +82,7 @@ describe('the header lists', () => {
         IDEMPOTENCY_KEY_HEADER,
         ...Object.values(CORRELATION_HEADERS),
         ...Object.values(CLIENT_HEADERS),
+        'last-event-id', // a fetch-based status-stream client resends it on reconnect
       ].sort(),
     );
     // the values as the API & Contract Specification section 4 names them today
@@ -79,6 +90,7 @@ describe('the header lists', () => {
       'authorization',
       'content-type',
       'idempotency-key',
+      'last-event-id',
       'x-correlation-id',
       'x-fixora-build-id',
       'x-fixora-client',

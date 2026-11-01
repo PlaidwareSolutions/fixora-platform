@@ -145,6 +145,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
       try {
         counted = await store.incrementWithTtl(key, rule.windowMs);
       } catch (cause) {
+        if (cause instanceof TypeError) throw cause; // a closed store or a bad key: a composition fault
         throw new AppError(RATE_LIMIT_UNAVAILABLE, { cause });
       }
       if (!isIncrementResult(counted)) throw new AppError(RATE_LIMIT_UNAVAILABLE);

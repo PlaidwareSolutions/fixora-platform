@@ -122,28 +122,30 @@ describe('createTurnstileVerifier (FIX-SEC-002, decision D15)', () => {
       reason: 'token-malformed',
     });
     expect(await verify('abc\ndef')).toEqual({ kind: 'refused', reason: 'token-malformed' });
+    expect(await verify(' abc')).toEqual({ kind: 'refused', reason: 'token-malformed' }); // never sent padded
     expect(calls).toEqual([]);
     expect((await verify('x'.repeat(TURNSTILE_MAX_TOKEN_LENGTH))).kind).toBe('passed'); // at the bound: sent
     expect(calls).toHaveLength(1);
   });
 
-  test('a network error, a cancellation, 429 and 5xx are PROVIDER_UNAVAILABLE, never a pass', async () => {
-    expect((await failureOf(new TypeError('fetch failed'))).code).toBe('PROVIDER_UNAVAILABLE');
+  test('only what happened before the vendor acted is PROVIDER_UNAVAILABLE; after dispatch the outcome is unknown; never a pass', async () => {
+    // siteverify spends the token when it checks it: after dispatch it may have (FIX-PLAT-008)
+    expect((await failureOf(new TypeError('fetch failed'))).code).toBe('PROVIDER_OUTCOME_UNKNOWN');
     expect((await failureOf({ status: 503, body: JSON.stringify(PASS) })).code).toBe(
-      'PROVIDER_UNAVAILABLE',
+      'PROVIDER_OUTCOME_UNKNOWN',
     );
-    expect((await failureOf({ status: 500 })).code).toBe('PROVIDER_UNAVAILABLE');
+    expect((await failureOf({ status: 500 })).code).toBe('PROVIDER_OUTCOME_UNKNOWN');
     expect((await failureOf({ status: 429 })).code).toBe('PROVIDER_UNAVAILABLE');
     expect(
       (await failureOf(json({ success: false, 'error-codes': ['internal-error'] }))).code,
-    ).toBe('PROVIDER_UNAVAILABLE');
+    ).toBe('PROVIDER_OUTCOME_UNKNOWN');
     const aborted = verifierFor(json(PASS));
     await expect(
       aborted.verifier.verify(
         { token: TOKEN, action: 'signup' },
         { correlationId: 'c', cancellation: { aborted: true } },
       ),
-    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE', details: { outcome: 'not-applied' } });
     expect(aborted.calls).toEqual([]); // cancelled before the call: nothing sent
     const controller = new AbortController();
     const during = verifierFor(new DOMException('aborted', 'AbortError'));
@@ -152,7 +154,7 @@ describe('createTurnstileVerifier (FIX-SEC-002, decision D15)', () => {
         { token: TOKEN, action: 'signup' },
         { correlationId: 'c', cancellation: controller.signal },
       ),
-    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    ).rejects.toMatchObject({ code: 'PROVIDER_OUTCOME_UNKNOWN' });
     expect(during.calls[0]?.init.signal).toBe(controller.signal);
   });
 
