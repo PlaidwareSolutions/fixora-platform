@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 import {
+  PREPARE_COMMAND,
   REQUIRED_COMMANDS,
   WORKFLOW_PATH,
   checkWorkflow,
@@ -29,7 +30,9 @@ describe('the CI workflow', () => {
   test('satisfies the contract: triggers, read-only token, frozen install, ordered commands, no credential', () => {
     assert.deepEqual(checkWorkflow(workflow), []);
     assert.deepEqual(
-      runCommands(workflow).filter((command) => command.startsWith('pnpm ')),
+      runCommands(workflow).filter(
+        (command) => command.startsWith('pnpm ') && command !== PREPARE_COMMAND,
+      ),
       [...REQUIRED_COMMANDS],
     );
     assert.equal(main([]), 0);
@@ -133,5 +136,34 @@ describe('a weakened workflow is caught (AC-03)', () => {
 
   test('an unreadable path is an error, not a pass', () => {
     assert.equal(main(['.github/workflows/does-not-exist.yml']), 2);
+  });
+});
+
+describe('the documentation-only scope (2026-11-01)', () => {
+  test('only code-only steps are skippable; lint, format:check and test always run', () => {
+    for (const always of ['pnpm lint', 'pnpm format:check', 'pnpm test']) {
+      const weakened = workflow.replace(
+        `      - run: ${always}\n`,
+        `      - run: ${always}\n        if: steps.scope.outputs.docs_only != 'true'\n`,
+      );
+      assert.ok(codes(weakened).includes('CI_CONDITION_NOT_ALLOWED'), always);
+    }
+    const otherCondition = workflow.replace(
+      "      - run: pnpm build\n        if: steps.scope.outputs.docs_only != 'true'\n",
+      "      - run: pnpm build\n        if: github.event_name == 'push'\n",
+    );
+    assert.ok(codes(otherCondition).includes('CI_CONDITION_NOT_ALLOWED'));
+  });
+
+  test('the preparation step runs once, right after the install', () => {
+    const moved = workflow
+      .replace('      - run: pnpm ci:prepare\n        id: scope\n', '')
+      .replace(
+        '      - run: pnpm build\n',
+        '      - run: pnpm ci:prepare\n        id: scope\n      - run: pnpm build\n',
+      );
+    assert.ok(codes(moved).includes('CI_PREPARE_MISPLACED'));
+    const withoutId = workflow.replace('        id: scope\n', '');
+    assert.ok(codes(withoutId).includes('CI_CONDITION_NOT_ALLOWED'));
   });
 });
