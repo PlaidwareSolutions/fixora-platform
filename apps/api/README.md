@@ -119,8 +119,8 @@ are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_
   (FIX-API-006, which needs a streaming exception to the request deadline), rate limiting, WAF and
   Turnstile (FIX-SEC-002), Redis in the API (the first requirement that needs it composes
   `redisSection`).
-- Cross-origin policy. No requirement owns CORS (API & Contract Specification section 28 asks for
-  it "where relevant"); until one does, `OPTIONS` is a method the router does not know.
+- Cross-origin policy (CORS) and the preflight `OPTIONS` answer: FIX-SEC-002, by the owner's
+  decision of 2026-10-31. Until it lands, `OPTIONS` is a method the router does not know.
 - The 13 domain modules and any business endpoint; the mapping of a provider identity to an internal
   actor (`actor_id` in the log arrives with the Customer & Identity domain).
 
