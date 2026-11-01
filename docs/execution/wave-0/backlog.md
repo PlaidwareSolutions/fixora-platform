@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `a9a1350bc62f4d8b10c427b4c80128e3f743c371`, 2026-10-31. Progress: 31 / 41 DONE, 1 IN PROGRESS.
+**As of `main`:** `d425e16c278085afde01a53255d7ce55c8431b62`, 2026-11-01. Progress: 32 / 41 DONE, 1 IN PROGRESS.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -23,7 +23,7 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 | --- | --- | --- | --- | --- |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | per sequence | none |
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | per sequence | external spend (Railway) needs owner approval |
-| 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | next (sequence); FIX-PLAT-002 is DONE | none |
+| 33 | FIX-OBS-003 | Business workflow health metrics foundation | next (sequence); FIX-OBS-002 and FIX-EVT-003 are DONE | none |
 
 Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claude-code-handover-assessment.md`.
 
@@ -62,8 +62,8 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 29 | FIX-API-006 | SSE foundation for selected status streams | api/realtime | DONE | FIX-API-001, FIX-PLAT-005 | done | plan and completion record on `main` | merged | PR #99, 2026-10-31 (implementation commits `e507d4c`, `713ca59`); 7 package unit tests, 13 API unit tests, 2 contract tests, the review stack recorded; CI gate green | none | none |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | storage | DONE | FIX-PLAT-001, FIX-PLAT-008 | done | plan and completion record on `main` | merged | PR #103, 2026-10-31 (implementation commits `73f5afa`, `c023651`); 19 package unit tests, botocore reference signatures, the review stack recorded; CI gate green | three founder questions raised, none blocking; PR #62 parked | none |
 | 31 | FIX-OBS-001 | Health/live/readiness endpoints | observability | DONE | FIX-API-001, FIX-DATA-001, FIX-DATA-005 | done | plan and completion record on `main` | merged | PR #106, 2026-10-31 (implementation commits `d65383c`, `ac71f73`); 14 unit tests across observability, API and worker, readiness against the real database, the review stack recorded; CI gate green | two founder questions raised, none blocking | none |
-| 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | observability | READY | FIX-PLAT-002 | ELIGIBLE | none | not started | none | none | plan next (first execution cycle after this reconciliation) |
-| 33 | FIX-OBS-003 | Business workflow health metrics foundation | observability | READY | FIX-OBS-002, FIX-EVT-003 | blocked by FIX-OBS-002 | none | not started | none | none | wait |
+| 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | observability | DONE | FIX-PLAT-002 | done | plan and completion record on `main` | merged | PR #110, 2026-11-01 (implementation commits `39db6a5`, `305dc02`); 11 unit tests across observability, API and worker, the review stack recorded; CI gate green | four founder questions raised, none blocking | none |
+| 33 | FIX-OBS-003 | Business workflow health metrics foundation | observability | READY | FIX-OBS-002, FIX-EVT-003 | ELIGIBLE | none | not started | none | none | plan next (first execution cycle after this reconciliation) |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | security/edge | READY | FIX-API-001 | ELIGIBLE | none | not started | none | none | plan when reached in sequence; also owns the API's CORS policy and preflight answer (owner decision of 2026-10-31) |
 | 35 | FIX-DEP-006 | CI pipeline and protected main branch | ci | IN_PROGRESS | FIX-REPO-001, FIX-REPO-005 | in progress (pulled forward) | on `main` | merged (PR #65, 2026-10-31); CI runs on every pull request | run 41180225291 green end to end, including 48 integration tests | branch protection needs the GitHub plan upgrade (owner) | configure protection, require `checks`, prove with a failing PR, close to DONE |
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | deployment | READY | FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001, FIX-DATA-005 | ELIGIBLE | none | not started | none | external spend (Railway) needs owner approval | plan when reached in sequence; needs the Railway account and the owner's spend approval |
