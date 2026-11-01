@@ -62,8 +62,15 @@
         "APP_ENV": "staging",
         "SERVICE_NAME": "homeowner-web",
         "PUBLIC_APP_ENV": "staging",
-        "NEXT_TELEMETRY_DISABLED": "1"
-      }
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-staging-homeowner.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ]
     },
     {
       "name": "technician-web",
@@ -108,8 +115,15 @@
         "APP_ENV": "staging",
         "SERVICE_NAME": "technician-web",
         "PUBLIC_APP_ENV": "staging",
-        "NEXT_TELEMETRY_DISABLED": "1"
-      }
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-staging-technician.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ]
     },
     {
       "name": "operations-web",
@@ -200,8 +214,15 @@
         "APP_ENV": "staging",
         "SERVICE_NAME": "contractor-web",
         "PUBLIC_APP_ENV": "staging",
-        "NEXT_TELEMETRY_DISABLED": "1"
-      }
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-staging-contractor.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ]
     },
     {
       "name": "management-web",
@@ -295,8 +316,15 @@
         "API_BODY_LIMIT_BYTES": "1048576",
         "API_REQUEST_TIMEOUT_MS": "10000",
         "API_HEALTH_CHECK_TIMEOUT_MS": "2000",
-        "API_CORS_ALLOWED_ORIGINS": "none"
-      }
+        "API_CORS_ALLOWED_ORIGINS": "https://fixora-staging-homeowner.nawazcoded.me,https://fixora-staging-technician.nawazcoded.me,https://fixora-staging-contractor.nawazcoded.me",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-staging-api.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ]
     },
     {
       "name": "fixora-worker",

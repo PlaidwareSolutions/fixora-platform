@@ -30,7 +30,11 @@ import { fileURLToPath } from 'node:url';
 
 import { contentFindings } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
-import { STAGING_HOSTS, boundStagingEdge } from '../test-support/staging-binding.mjs';
+import {
+  STAGING_HOSTS,
+  boundStagingEdge,
+  unboundStagingEdge,
+} from '../test-support/staging-binding.mjs';
 import { createRunner, linkDirOf } from '../railway/apply.mjs';
 import { main, pathLabel, withoutToken } from './apply.mjs';
 import {
@@ -80,6 +84,11 @@ const IDS = Object.freeze({
 const copyConfig = () => JSON.parse(configText);
 const copyBaseline = () => JSON.parse(baselineText);
 const bound = () => Object.entries(copyConfig().hosts).filter(([, host]) => host !== null);
+/** The committed Staging configuration: the approved binding, applied live (FIX-DEP-002 D7). */
+const stagingText = readFileSync(join(repoRoot, 'deploy/cloudflare/staging.json'), 'utf8');
+const copyStaging = () => JSON.parse(stagingText);
+/** Staging as it was before the binding, derived from the committed file: nothing bound. */
+const unboundStaging = () => unboundStagingEdge(copyStaging());
 
 /** Railway's route target and ownership token of a host: values that must never be printed. */
 const targetOf = (host) => `${host.split('.')[0]}-tgt9q.up.railway.app`;
@@ -223,26 +232,35 @@ function freshZone() {
 
 let recordIds = 0;
 
-/** The zone after a clean apply of the committed configuration. */
-function appliedZone() {
+/**
+ * The zone after a clean apply of the committed configurations: Development's records, Staging's
+ * (bound live, FIX-DEP-002 D7) and the shared cache phase with both bypass rules (D8). With
+ * `staging: false`, the zone as Development alone left it, before Staging was bound.
+ */
+function appliedZone({ staging = true } = {}) {
   const zone = freshZone();
   for (const [name, value] of TLS_SETTINGS) zone.settings[name] = value;
-  zone.phases[PHASES.cache] = translateCache(context.baseline, context.config).map((rule) => ({
+  const entries = [{ fileName: 'development.json', config: copyConfig(), pad: 'a' }];
+  if (staging) entries.push({ fileName: 'staging.json', config: copyStaging(), pad: 'c' });
+  zone.phases[PHASES.cache] = zoneCacheRules(context.baseline, entries).map((rule) => ({
     id: `rule-${rule.ref}`,
     ...rule,
   }));
-  for (const [role, host] of bound()) {
-    for (const record of desiredRecords(role, host, railwayStatus(host), ZONE).records) {
-      recordIds += 1;
-      zone.records.push({
-        id: String(recordIds).padStart(32, 'a'),
-        type: record.type,
-        name: record.name,
-        content: record.type === 'TXT' ? `"${record.content}"` : record.content,
-        proxied: record.proxied,
-        ttl: 1,
-        comment: RECORD_COMMENT,
-      });
+  for (const { config, pad } of entries) {
+    for (const [role, host] of Object.entries(config.hosts)) {
+      if (host === null) continue;
+      for (const record of desiredRecords(role, host, railwayStatus(host), ZONE).records) {
+        recordIds += 1;
+        zone.records.push({
+          id: String(recordIds).padStart(32, pad),
+          type: record.type,
+          name: record.name,
+          content: record.type === 'TXT' ? `"${record.content}"` : record.content,
+          proxied: record.proxied,
+          ttl: 1,
+          comment: RECORD_COMMENT,
+        });
+      }
     }
   }
   return zone;
@@ -1172,7 +1190,8 @@ describe('plan and apply', () => {
   }
 
   test('planDns never deletes a record on a kept name, and deletes a stale duplicate of ours', () => {
-    const zone = appliedZone();
+    // Development's records alone: Staging's names are a sibling's (the D8 tests below).
+    const zone = appliedZone({ staging: false });
     const ours = zone.records.filter((record) => record.comment === RECORD_COMMENT);
     const contractor = `fixora-contractor.${ZONE}`;
     const keep = hostNames(contractor, ZONE);
@@ -1782,9 +1801,8 @@ describe('the output guard', () => {
 // Fixora Staging (FIX-DEP-002 D7)
 // ---------------------------------------------------------------------------------------------
 
-const stagingText = readFileSync(join(repoRoot, 'deploy/cloudflare/staging.json'), 'utf8');
-const copyStaging = () => JSON.parse(stagingText);
-const stagingBound = () => boundStagingEdge(copyStaging(), copyConfig());
+/** The approved binding, derived from the unbound state: the committed file must equal it. */
+const stagingBound = () => boundStagingEdge(unboundStaging(), copyConfig());
 const stagingRailway = JSON.parse(
   readFileSync(join(repoRoot, 'deploy/railway/staging.json'), 'utf8'),
 );
@@ -1806,8 +1824,42 @@ const stagingRailwayFake = () =>
   });
 
 describe('deploy/cloudflare/staging.json (FIX-DEP-002)', () => {
-  test('satisfies every rule and binds nothing: no record, no cache rule, CORS none', () => {
+  test('the committed file is the approved binding: four hosts, the Staging cache rule, CORS the three web origins', () => {
     const config = copyStaging();
+    assert.deepEqual(findingsOf(config), []);
+    assert.deepEqual(config, stagingBound());
+    assert.equal(config.environment, 'staging');
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(config.hosts).filter(([, host]) => host !== null)),
+      { ...STAGING_HOSTS },
+    );
+    assert.deepEqual(Object.keys(config.hosts), Object.keys(copyConfig().hosts));
+    assert.equal(config.hosts['operations-web'], null, 'OD-SEC-002-06 open');
+    assert.equal(config.hosts['management-web'], null, 'OD-SEC-002-06 open');
+    assert.deepEqual(
+      [config.interimAcceptance.decision, config.interimAcceptance.environment],
+      ['OD-DEP-002-01', 'staging'],
+    );
+    assert.deepEqual(config.cache, [{ role: 'fixora-api', mode: 'bypass' }]);
+    assert.deepEqual(
+      translateCache(context.baseline, config).map((rule) => rule.ref),
+      ['fixora-cache-bypass-staging-fixora-api'],
+    );
+    assert.equal(
+      corsValue(config, context.publicRoles),
+      ['homeowner-web', 'technician-web', 'contractor-web']
+        .map((role) => `https://${STAGING_HOSTS[role]}`)
+        .join(','),
+    );
+    assert.equal(
+      config.requirement,
+      'FIX-DEP-004',
+      'the tooling and record comment are FIX-DEP-004',
+    );
+  });
+
+  test('unbound, it satisfies every rule and binds nothing: no record, no cache rule, CORS none', () => {
+    const config = unboundStaging();
     assert.deepEqual(findingsOf(config), []);
     assert.equal(config.environment, 'staging');
     assert.ok(Object.values(config.hosts).every((host) => host === null));
@@ -1939,29 +1991,10 @@ describe('one zone, two configurations (FIX-DEP-002 D8)', () => {
   const STAGING_SIBLING = () => [{ fileName: 'staging.json', config: stagingBound() }];
   const ids = (records) => records.map((record) => record.id).sort();
 
-  /** The zone with Development applied, then Staging's records and bypass added as apply writes them. */
-  function bothApplied() {
-    const zone = appliedZone();
-    for (const [role, host] of Object.entries(STAGING_HOSTS)) {
-      for (const record of desiredRecords(role, host, railwayStatus(host), ZONE).records) {
-        recordIds += 1;
-        zone.records.push({
-          id: String(recordIds).padStart(32, 'c'),
-          type: record.type,
-          name: record.name,
-          content: record.type === 'TXT' ? `"${record.content}"` : record.content,
-          proxied: record.proxied,
-          ttl: 1,
-          comment: RECORD_COMMENT,
-        });
-      }
-    }
-    zone.phases[PHASES.cache] = zoneCacheRules(context.baseline, [
-      ...DEV_SIBLING(),
-      ...STAGING_SIBLING(),
-    ]).map((rule) => ({ id: `rule-${rule.ref}`, ...rule }));
-    return zone;
-  }
+  /** The zone with both applied, as the committed pair leaves it (`appliedZone`). */
+  const bothApplied = () => appliedZone();
+  /** The zone as Development alone left it, before Staging was bound. */
+  const developmentApplied = () => appliedZone({ staging: false });
 
   const runStaging = (mode, cloudflare, options = {}) =>
     run(mode, {
@@ -1989,10 +2022,18 @@ describe('one zone, two configurations (FIX-DEP-002 D8)', () => {
       forStaging.map((rule) => rule.ref),
       ['fixora-cache-bypass-fixora-api', 'fixora-cache-bypass-staging-fixora-api'],
     );
-    // With Staging unbound, the phase is Development's alone, exactly as before FIX-DEP-002.
+    // The committed pair builds that phase.
     assert.deepEqual(
       zoneCacheRules(context.baseline, [
         { fileName: 'staging.json', config: copyStaging() },
+        { fileName: 'development.json', config: copyConfig() },
+      ]),
+      forStaging,
+    );
+    // With Staging unbound, the phase is Development's alone, exactly as before FIX-DEP-002.
+    assert.deepEqual(
+      zoneCacheRules(context.baseline, [
+        { fileName: 'staging.json', config: unboundStaging() },
         { fileName: 'development.json', config: copyConfig() },
       ]),
       translateCache(context.baseline, copyConfig()),
@@ -2002,6 +2043,15 @@ describe('one zone, two configurations (FIX-DEP-002 D8)', () => {
   test('the committed pair shares the zone without a refusal', () => {
     assert.deepEqual(
       checkZoneShared(copyConfig(), [{ fileName: 'staging.json', config: copyStaging() }], context),
+      [],
+    );
+    assert.deepEqual(checkZoneShared(copyStaging(), DEV_SIBLING(), context), []);
+    assert.deepEqual(
+      checkZoneShared(
+        copyConfig(),
+        [{ fileName: 'staging.json', config: unboundStaging() }],
+        context,
+      ),
       [],
     );
     assert.deepEqual(checkZoneShared(stagingBound(), DEV_SIBLING(), context), []);
@@ -2070,7 +2120,7 @@ describe('one zone, two configurations (FIX-DEP-002 D8)', () => {
     other.zone.id = '0'.repeat(32);
     other.hosts['fixora-api'] = API_HOST;
     const result = await run('plan', {
-      cloudflare: fakeCloudflare(appliedZone()),
+      cloudflare: fakeCloudflare(developmentApplied()),
       siblings: [{ fileName: 'staging.json', config: other }],
     });
     assert.equal(result.code, 0, result.output);
@@ -2078,7 +2128,7 @@ describe('one zone, two configurations (FIX-DEP-002 D8)', () => {
   });
 
   test("Staging's plan and apply keep every Development record and its cache rule; verify then passes both ways", async () => {
-    const cloudflare = fakeCloudflare(appliedZone());
+    const cloudflare = fakeCloudflare(developmentApplied());
     const developmentRecords = ids(cloudflare.state.records);
     const planned = await runStaging('plan', cloudflare);
     assert.equal(planned.code, 0, planned.output);
@@ -2188,7 +2238,7 @@ describe('one zone, two configurations (FIX-DEP-002 D8)', () => {
     const built = [];
     const result = await run('plan', {
       config: stagingBound(),
-      cloudflare: fakeCloudflare(appliedZone()),
+      cloudflare: fakeCloudflare(developmentApplied()),
       railway,
       railwayManifest: stagingRailwayWithIds(),
       siblings: DEV_SIBLING(),

@@ -10,12 +10,12 @@
     "note": "The temporary zone until the product domain is chosen (OD-DEP-004-01), on the account owned by solutions@plaidware.com, shared with deploy/cloudflare/development.json: Staging's names are fixora-staging-<role>.nawazcoded.me (the owner's answer of 2026-11-01)."
   },
   "hosts": {
-    "homeowner-web": null,
-    "technician-web": null,
+    "homeowner-web": "fixora-staging-homeowner.nawazcoded.me",
+    "technician-web": "fixora-staging-technician.nawazcoded.me",
     "operations-web": null,
-    "contractor-web": null,
+    "contractor-web": "fixora-staging-contractor.nawazcoded.me",
     "management-web": null,
-    "fixora-api": null
+    "fixora-api": "fixora-staging-api.nawazcoded.me"
   },
   "foreignRecords": [
     {
@@ -30,5 +30,37 @@
     "always_use_https": "on",
     "min_tls_version": "1.2"
   },
-  "cache": []
+  "cache": [
+    {
+      "role": "fixora-api",
+      "mode": "bypass"
+    }
+  ],
+  "interimAcceptance": {
+    "decision": "OD-DEP-002-01",
+    "environment": "staging",
+    "controls": [
+      "originLock",
+      "originTlsUnauthenticated",
+      "managedWaf",
+      "rateLimit",
+      "bodyLimit",
+      "healthExposure",
+      "secureHeaders",
+      "browserIntegrityCheck"
+    ],
+    "surfaces": [
+      "api-auth",
+      "api-ops",
+      "api-manage",
+      "api-partner",
+      "api-upload-initiation",
+      "api-general",
+      "webhooks",
+      "health",
+      "homeowner-site",
+      "technician-site",
+      "contractor-site"
+    ]
+  }
 }

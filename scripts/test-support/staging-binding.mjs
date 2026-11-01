@@ -2,8 +2,10 @@
  * FIX-DEP-002 (D7): the Staging binding the owner approved (OD-DEP-002-01 option A, 2026-11-01), as a
  * test fixture: `fixora-staging-<role>.nawazcoded.me` on the four public roles Development binds,
  * Operations and Management unbound (OD-SEC-002-06), and the interim acceptance under Staging's own
- * decision. The committed `deploy/cloudflare/staging.json` binds nothing until the live binding, the
- * last step before PR #130 merges; the tests use this to prove the rules accept that binding.
+ * decision. The committed `deploy/cloudflare/staging.json` and `deploy/railway/staging.json` hold
+ * that binding, applied live before PR #130 merges; the tests prove the committed files are exactly
+ * it, and cover the unbound state (before the binding) through `unboundStagingEdge` and
+ * `unboundStagingManifest`, derived from the committed files.
  */
 
 /** The approved Staging hostnames, by role, in the configuration's order. */
@@ -51,4 +53,33 @@ export function boundStagingManifest(manifest) {
     .map((role) => `https://${STAGING_HOSTS[role]}`)
     .join(',');
   return bound;
+}
+
+/**
+ * `staging` (a copy of the bound `deploy/cloudflare/staging.json`) as it was before the binding:
+ * every host null, no cache rule and no interim acceptance.
+ */
+export function unboundStagingEdge(staging) {
+  const config = structuredClone(staging);
+  for (const role of Object.keys(config.hosts)) config.hosts[role] = null;
+  config.cache = [];
+  delete config.interimAcceptance;
+  return config;
+}
+
+/**
+ * `manifest` (a copy of the bound `deploy/railway/staging.json`) as it was before the binding: no
+ * custom domain, no `PORT` on a public service (the worker keeps its own) and the API's CORS none.
+ */
+export function unboundStagingManifest(manifest) {
+  const unbound = structuredClone(manifest);
+  for (const service of unbound.services) {
+    if (service.customDomains === undefined) continue;
+    delete service.customDomains;
+    delete service.variables.PORT;
+  }
+  unbound.services.find(
+    (service) => service.name === 'fixora-api',
+  ).variables.API_CORS_ALLOWED_ORIGINS = 'none';
+  return unbound;
 }

@@ -39,6 +39,8 @@ import {
   STAGING_HOSTS,
   boundStagingEdge,
   boundStagingManifest,
+  unboundStagingEdge,
+  unboundStagingManifest,
 } from '../test-support/staging-binding.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 import {
@@ -2262,6 +2264,19 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
   });
   const stagingFindings = (manifest, scoped = stagingContext) =>
     checkManifest(manifest, { ...scoped }).map((item) => `${item.code} ${item.service}`);
+  // The committed files hold the approved binding, applied live (D7); the state before it, nothing
+  // bound, is derived from them.
+  const stagingEdgeText = readFileSync(join(repoRoot, 'deploy/cloudflare/staging.json'), 'utf8');
+  const unboundEdge = () => unboundStagingEdge(JSON.parse(stagingEdgeText));
+  const unboundContext = loadContext(repoRoot, {
+    environment: 'staging',
+    edge: { config: unboundEdge() },
+  });
+  const unboundStaging = (ids) => unboundStagingManifest(staging(ids));
+  /** The API's CORS value once the three Staging web roles are bound. */
+  const STAGING_CORS = ['homeowner-web', 'technician-web', 'contractor-web']
+    .map((role) => `https://${STAGING_HOSTS[role]}`)
+    .join(',');
   const linkDir = linkDirOf(repoRoot, 'staging');
   const rootRecord = Object.freeze({
     project: 'prj-dev-linked',
@@ -2283,6 +2298,9 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
   test('satisfies every rule, with the provisioned Fixora Staging IDs (null before provisioning)', () => {
     assert.deepEqual(stagingFindings(staging()), []);
     assert.deepEqual(stagingFindings(staging(UNPROVISIONED)), []);
+    // And unbound, against the unbound edge.
+    assert.deepEqual(stagingFindings(unboundStaging(), unboundContext), []);
+    assert.deepEqual(stagingFindings(unboundStaging(UNPROVISIONED), unboundContext), []);
     const manifest = staging();
     assert.deepEqual(
       [manifest.project, manifest.environment],
@@ -2298,27 +2316,38 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
 
   test("is Development's topology with the environment as a parameter, nothing else changed", () => {
     // D2: the only differences are the IDs, the names, the requirement, APP_ENV and PUBLIC_APP_ENV,
-    // the source branch (D6) and, while nothing is bound, no custom domain, no PORT on a public
-    // service and CORS none.
+    // the source branch (D6) and the binding (D7): each custom domain on the Staging host of its
+    // role, the same target port and PORT, and CORS the three Staging web origins.
     const expected = copy();
     expected.requirement = 'FIX-DEP-002';
     expected.project = { name: 'Fixora Staging', id: PROVISIONED.project };
     expected.environment = { name: 'staging', id: PROVISIONED.environment };
     for (const service of expected.services) {
-      delete service.customDomains;
+      for (const domain of service.customDomains ?? [])
+        domain.hostname = STAGING_HOSTS[service.name];
       if (service.source) service.source.branch = BRANCH;
       if (service.variables === undefined) continue;
       for (const key of ['APP_ENV', 'PUBLIC_APP_ENV']) {
         if (service.variables[key] !== undefined) service.variables[key] = 'staging';
       }
-      if (service.name !== 'fixora-worker') delete service.variables.PORT;
-      if (service.name === 'fixora-api') service.variables.API_CORS_ALLOWED_ORIGINS = 'none';
+      if (service.name === 'fixora-api') service.variables.API_CORS_ALLOWED_ORIGINS = STAGING_CORS;
     }
     const actual = staging();
     delete expected.description;
     delete actual.description;
     assert.deepEqual(actual, expected);
     assert.deepEqual(actual.budget, copy().budget, 'one shared budget, identical in both');
+    // Unbound (before D7): no custom domain, no PORT on a public service and CORS none.
+    const unboundExpected = structuredClone(expected);
+    for (const service of unboundExpected.services) {
+      delete service.customDomains;
+      if (service.variables === undefined) continue;
+      if (service.name !== 'fixora-worker') delete service.variables.PORT;
+      if (service.name === 'fixora-api') service.variables.API_CORS_ALLOWED_ORIGINS = 'none';
+    }
+    const unbound = unboundStaging();
+    delete unbound.description;
+    assert.deepEqual(unbound, unboundExpected);
   });
 
   test('carries no secret-shaped string, and no shared-variable reference', () => {
@@ -2344,29 +2373,16 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       'RAILWAY_VARIABLE_INVALID contractor-web',
     ],
     [
-      'PORT on fixora-api without a custom domain',
-      (m) => (byName(m, 'fixora-api').variables.PORT = '8080'),
-      'RAILWAY_PORT fixora-api',
-    ],
-    [
-      'PORT on a web client without a custom domain',
-      (m) => (byName(m, 'technician-web').variables.PORT = '8080'),
-      'RAILWAY_PORT technician-web',
-    ],
-    [
-      'CORS origins while nothing is bound',
+      'CORS origins missing a bound web role',
       (m) =>
         (byName(m, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS =
           `https://${STAGING_HOSTS['homeowner-web']}`),
       'RAILWAY_CORS fixora-api',
     ],
     [
-      'a custom domain while nothing is bound',
-      (m) =>
-        (byName(m, 'homeowner-web').customDomains = [
-          { hostname: STAGING_HOSTS['homeowner-web'], targetPort: 8080 },
-        ]),
-      'RAILWAY_INGRESS homeowner-web',
+      'a bound service without its custom domain',
+      (m) => delete byName(m, 'contractor-web').customDomains,
+      'RAILWAY_INGRESS contractor-web',
     ],
     [
       "Development's environment name",
@@ -2413,6 +2429,43 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
     });
   }
 
+  // Before the binding (derived from the committed files): nothing bound, so nothing may expose it.
+  const unboundViolations = [
+    [
+      'PORT on fixora-api without a custom domain',
+      (m) => (byName(m, 'fixora-api').variables.PORT = '8080'),
+      'RAILWAY_PORT fixora-api',
+    ],
+    [
+      'PORT on a web client without a custom domain',
+      (m) => (byName(m, 'technician-web').variables.PORT = '8080'),
+      'RAILWAY_PORT technician-web',
+    ],
+    [
+      'CORS origins while nothing is bound',
+      (m) =>
+        (byName(m, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS =
+          `https://${STAGING_HOSTS['homeowner-web']}`),
+      'RAILWAY_CORS fixora-api',
+    ],
+    [
+      'a custom domain while nothing is bound',
+      (m) =>
+        (byName(m, 'homeowner-web').customDomains = [
+          { hostname: STAGING_HOSTS['homeowner-web'], targetPort: 8080 },
+        ]),
+      'RAILWAY_INGRESS homeowner-web',
+    ],
+  ];
+  for (const [label, mutate, expected] of unboundViolations) {
+    test(`catches ${label}`, () => {
+      const manifest = unboundStaging();
+      mutate(manifest);
+      const found = stagingFindings(manifest, unboundContext);
+      assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
+    });
+  }
+
   test('the cross-file rules name the files, never an ID, and pass the committed pair', () => {
     const entries = () => [
       { fileName: 'development.json', manifest: copy() },
@@ -2436,15 +2489,20 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
   });
 
   test('once the approved hosts are bound, the bound manifest passes and the unbound one does not', () => {
-    const edge = boundStagingEdge(
-      JSON.parse(readFileSync(join(repoRoot, 'deploy/cloudflare/staging.json'), 'utf8')),
-      JSON.parse(edgeText),
-    );
+    const edge = boundStagingEdge(unboundEdge(), JSON.parse(edgeText));
+    // The committed files are exactly the approved binding of the unbound state.
+    assert.deepEqual(edge, JSON.parse(stagingEdgeText));
+    assert.deepEqual(boundStagingManifest(unboundStaging()), staging());
     const scoped = loadContext(repoRoot, { environment: 'staging', edge: { config: edge } });
-    assert.deepEqual(stagingFindings(boundStagingManifest(staging()), scoped), []);
-    const unbound = stagingFindings(staging(), scoped);
+    assert.deepEqual(stagingFindings(boundStagingManifest(unboundStaging()), scoped), []);
+    assert.deepEqual(stagingFindings(staging(), scoped), []);
+    const unbound = stagingFindings(unboundStaging(), scoped);
     assert.ok(unbound.includes('RAILWAY_INGRESS fixora-api'), unbound.join('; '));
     assert.ok(unbound.includes('RAILWAY_CORS fixora-api'), unbound.join('; '));
+    // And the bound manifest against the unbound edge exposes what nothing binds.
+    const early = stagingFindings(staging(), unboundContext);
+    assert.ok(early.includes('RAILWAY_INGRESS fixora-api'), early.join('; '));
+    assert.ok(early.includes('RAILWAY_CORS fixora-api'), early.join('; '));
     // A Staging binding of a Development hostname is refused.
     const stolen = structuredClone(edge);
     stolen.hosts['fixora-api'] = BOUND['fixora-api'];
@@ -2493,8 +2551,21 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
     assert.ok(edits.length > 0);
     for (const line of edits) assert.match(line, /--message "FIX-DEP-002 apply [\w-]+"/);
     assert.equal(result.output.includes('FIX-DEP-001'), false);
+    // Exactly the four bound Staging custom domains, keyed to Staging, each on its target port.
+    const domainLines = result.lines.filter((line) => / railway domain /.test(line));
+    assert.deepEqual(
+      domainLines.map((line) => line.replace(/^railway-apply PLAN /, '')),
+      Object.entries(STAGING_HOSTS).map(
+        ([name, host]) =>
+          `railway domain ${host} --port 8080 --service ${name} --project ${STAGING_IDS.project} --environment ${STAGING_IDS.environment} --json`,
+      ),
+    );
     // No domain is planned while nothing is bound.
-    assert.equal(/railway domain /.test(result.output), false);
+    const unbound = runStaging('plan', unboundStaging(STAGING_IDS), stagingFake(emptyState()), {
+      config: unboundEdge(),
+    });
+    assert.equal(unbound.code, 0, unbound.output);
+    assert.equal(/railway domain /.test(unbound.output), false);
   });
 
   test('apply then verify on Staging pass, with every edit keyed to Staging', () => {
@@ -2579,11 +2650,7 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
 
   // Review findings on PR #130: another environment's hosts, IDs or a renamed --manifest.
   const devEdge = () => JSON.parse(edgeText);
-  const stagingEdge = () =>
-    boundStagingEdge(
-      JSON.parse(readFileSync(join(repoRoot, 'deploy/cloudflare/staging.json'), 'utf8')),
-      devEdge(),
-    );
+  const stagingEdge = () => boundStagingEdge(unboundEdge(), devEdge());
   /** The bound Staging edge and manifest with `role` moved to Development's host of that role. */
   const takeDevelopmentHost = (role) => {
     const edge = stagingEdge();
