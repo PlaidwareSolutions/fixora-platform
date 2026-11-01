@@ -43,6 +43,58 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /health/live:
+    get:
+      operationId: getHealthLive
+      summary: Liveness
+      description: >-
+        The process is running (FIX-OBS-001; Initial Deployment Specification section 49). Touches
+        no dependency. Anonymous, for the platform's probes; discloses nothing else.
+      security: []
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/HealthLiveResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /health/ready:
+    get:
+      operationId: getHealthReady
+      summary: Readiness
+      description: >-
+        The critical dependencies the API needs to serve traffic are usable: the database and its
+        approved schemas, checked under a bound shorter than the request deadline; not ready during
+        shutdown (FIX-OBS-001). Not ready is API_NOT_READY (503, retryable) with each check's
+        outcome in details.checks. Anonymous; discloses only check names and outcomes.
+      security: []
+      responses:
+        '200':
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/HealthReadyResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -103,6 +155,41 @@ components:
         api_version:
           type: string
           const: v1
+    HealthLiveResponse:
+      description: Liveness.
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          const: alive
+    HealthCheckResult:
+      description: One readiness check and its outcome; a failure names its stable code only.
+      type: object
+      required: [name, status]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [pass, fail, timeout]
+        error_code:
+          type: string
+    HealthReadyResponse:
+      description: Readiness, with every check passed.
+      type: object
+      required: [status, checks]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          const: ready
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthCheckResult'
   responses:
     BadRequest:
       description: The request is malformed or fails validation (VALIDATION codes).

@@ -23,7 +23,13 @@ const route = (path: string, operationId: string, method: RouteInput['method'] =
 describe('defineRoute', () => {
   test('declares a frozen route with body "none" by default', () => {
     const declared = defineRoute(base);
-    expect(declared).toEqual({ ...base, body: 'none', idempotency: 'none', concurrency: 'none' });
+    expect(declared).toEqual({
+      ...base,
+      body: 'none',
+      idempotency: 'none',
+      concurrency: 'none',
+      probe: false,
+    });
     expect(Object.isFrozen(declared)).toBe(true);
     expect(defineRoute({ ...base, body: 'json' }).body).toBe('json');
   });

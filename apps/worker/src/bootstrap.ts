@@ -5,6 +5,7 @@ import {
   createLogger,
   createStdoutSink,
   serviceIdentityFrom,
+  singleFlight,
 } from '@fixora/platform-observability';
 import {
   type TickResult,
@@ -18,6 +19,9 @@ import {
   redisSection,
 } from '@fixora/platform-queues';
 
+import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
+import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
+
 export interface WorkerBootstrapOptions {
   /** The environment the process reads its configuration from; `process.env` in production. */
   readonly source: ConfigSource;
@@ -27,6 +31,8 @@ export interface WorkerBootstrapOptions {
   readonly sink?: LogSink;
   /** Called after every dispatch tick (a smoke test's hook). */
   readonly onTick?: (result: TickResult) => void;
+  /** Called with the private health listener's port once it listens (FIX-OBS-001; tests). */
+  readonly onHealthListening?: (port: number) => void;
 }
 
 /**
@@ -40,9 +46,10 @@ export interface WorkerBootstrapOptions {
 export async function startWorker(options: WorkerBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
     source: options.source,
-    sections: [databaseSection, redisSection, outboxDispatchSection],
+    sections: [databaseSection, redisSection, outboxDispatchSection, workerHealthSection],
   });
   const settings = dispatchSettingsFrom(config.outbox);
+  const healthSettings = workerHealthSettingsFrom(config.worker_health);
   const logger = createLogger({
     identity: serviceIdentityFrom(config.runtime),
     sink: options.sink ?? createStdoutSink(),
@@ -73,7 +80,33 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           backoff_max_ms: settings.backoffMaxMs,
           publish_timeout_ms: settings.publishTimeoutMs,
         });
-        await dispatcher.run(options.signal, settings.pollIntervalMs);
+        let running = true;
+        let health: WorkerHealthServer | undefined;
+        try {
+          if (healthSettings !== undefined) {
+            // private only (Deployment Manifest section 11): never published by the platform
+            health = await startWorkerHealthServer({
+              port: healthSettings.port,
+              checkTimeoutMs: healthSettings.checkTimeoutMs,
+              alive: () => running,
+              // single-flight: neither probe observes its abort, so at most one runs at a time
+              checks: [
+                singleFlight({ name: 'database', run: () => database.ping() }),
+                singleFlight({
+                  name: 'redis',
+                  run: () => connection.client.ping().then(() => undefined),
+                }),
+              ],
+              logger,
+            });
+            logger.info('fixora-worker health listener started', { health_port: health.port });
+            options.onHealthListening?.(health.port);
+          }
+          await dispatcher.run(options.signal, settings.pollIntervalMs);
+        } finally {
+          running = false;
+          await health?.close();
+        }
       } finally {
         await publisher.close();
       }

@@ -146,14 +146,22 @@ client-closed | lifetime | shutdown | failed` and `duration_ms` is the stream's
     bound, stalled past the headers timeout) is answered with the parser's own status (400, 431, 408)
     and logged with the parser code only.
 
-The one route today is `GET /api/v1` (`src/routes/api-root.ts`), the API identity: the service
-name and `api_version`, and nothing else to an anonymous caller. It proves the versioned prefix and
-the pipeline end to end. Every business endpoint belongs to a domain module (API & Contract
+The routes today are `GET /api/v1` (`src/routes/api-root.ts`), the API identity: the service
+name and `api_version`, and nothing else to an anonymous caller, which proves the versioned prefix and
+the pipeline end to end; and the health endpoints (`src/routes/health.ts`, FIX-OBS-001):
+`GET /health/live` answers `200 { status: 'alive' }` without touching a dependency, and
+`GET /health/ready` runs the database's `ping()` (single-flight; the schemas are asserted at start-up) under
+`API_HEALTH_CHECK_TIMEOUT_MS` (shorter than the request deadline), answering
+`200 { status: 'ready', checks }` or `API_NOT_READY` (503, retryable) with each check's name and
+outcome (`pass`, `fail` with its stable code, `timeout`) in `details.checks`. Once shutdown begins,
+readiness fails on its `shutdown` check so traffic drains while liveness stays alive. Both are
+anonymous and disclose no version, environment, host or driver message; both are declared
+`probe: true`, so their successful request lines are logged at debug. Every business endpoint belongs to a domain module (API & Contract
 Specification section 33), which mounts its `defineRoute` definitions under its namespace (Initial
 Deployment Specification section 26) when its requirement arrives.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
-`API_REQUEST_TIMEOUT_MS`, all required and undefaulted; `API_SSE_HEARTBEAT_MS`,
+`API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted; `API_SSE_HEARTBEAT_MS`,
 `API_SSE_MAX_LIFETIME_MS` and `API_SSE_MAX_STREAMS`, optional and undefaulted, set together or not at
 all, and required once a stream route is mounted; `API_LOG_LEVEL`, defaulting to `info`;
 `REDIS_URL` is listed for the first API requirement that composes Redis). Real values live in
@@ -164,8 +172,8 @@ Railway service configuration per environment and in an untracked `.env` locally
 `src/http/errors.ts`, all FIX-API-001's, within the taxonomy's permitted statuses (405, 413 and 415
 are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_FOUND` (NOT_FOUND
 404), `API_METHOD_NOT_ALLOWED`, `API_UNSUPPORTED_MEDIA_TYPE`, `API_BODY_TOO_LARGE`,
-`API_BODY_INVALID_JSON` (VALIDATION 400) and `API_REQUEST_TIMEOUT` (INTERNAL 503, retryable); and
-FIX-API-006's `API_STREAM_CAPACITY` (INTERNAL 503, retryable).
+`API_BODY_INVALID_JSON` (VALIDATION 400) and `API_REQUEST_TIMEOUT` (INTERNAL 503, retryable);
+FIX-API-006's `API_STREAM_CAPACITY` and FIX-OBS-001's `API_NOT_READY` (both INTERNAL 503, retryable).
 
 ## What is deliberately not here
 
@@ -173,8 +181,8 @@ FIX-API-006's `API_STREAM_CAPACITY` (INTERNAL 503, retryable).
   for Wave 0 and the owner; the foundation runs on Node.js's own `node:http` behind the small
   request and response abstraction above, so a framework, if ever selected, becomes an adapter under
   it (an ADR then). Nothing here depends on that decision.
-- Health endpoints (`/health/live`, `/health/ready`) and their readiness probes: FIX-OBS-001, which
-  mounts them on this router and may expose the build identifier there.
+- Redis in readiness: the API composes no Redis yet; the first requirement that does adds its check.
+  Edge rules for `/health` are FIX-SEC-002's, and Railway's probe settings FIX-DEP-001's.
 - The OpenAPI document itself: it lives in `contracts/api/openapi.yaml` (FIX-API-002) and
   `src/api.contract.test.ts` keeps it equal to the routes `src/routes/index.ts` composes. The
   idempotency middleware (FIX-API-003),

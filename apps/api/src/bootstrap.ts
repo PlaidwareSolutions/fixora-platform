@@ -7,6 +7,7 @@ import {
   createStdoutSink,
   describeError,
   serviceIdentityFrom,
+  singleFlight,
 } from '@fixora/platform-observability';
 
 import { apiSection, apiSettingsFrom } from './config.js';
@@ -84,7 +85,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger.info('fixora-api stopped before listening: the stop signal arrived during start-up');
       return;
     }
-    const router = createRouter(apiRoutes(identity));
+    let draining = false;
+    const router = createRouter(
+      apiRoutes(identity, {
+        // ping, not assertSchemas: the schemas were asserted at start-up and cannot vanish without a
+        // migration, and ping logs its success at debug, so a probe never floods the log (D5);
+        // single-flight, so a stalled database never queues more than one probe on the pool
+        checks: [singleFlight({ name: 'database', run: () => database.ping() })],
+        checkTimeoutMs: settings.healthCheckTimeoutMs,
+        draining: () => draining,
+      }),
+    );
     const server = createApiServer({
       router,
       logger,
@@ -105,6 +116,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         port: address.port,
         body_limit_bytes: settings.bodyLimitBytes,
         request_timeout_ms: settings.requestTimeoutMs,
+        health_check_timeout_ms: settings.healthCheckTimeoutMs,
         log_level: settings.logLevel,
         auth_provider: UNSELECTED_PROVIDER.name,
         authorizer: DENY_ALL_AUTHORIZER.name,
@@ -117,6 +129,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       await aborted(options.signal);
       logger.info('fixora-api stopping: no longer accepting connections');
     } finally {
+      draining = true; // readiness now fails, so traffic drains while in-flight requests finish (D3)
       await server.close(settings.requestTimeoutMs);
     }
   } catch (error) {

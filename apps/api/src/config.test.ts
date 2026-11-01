@@ -14,6 +14,7 @@ const complete = {
   PORT: '0',
   API_BODY_LIMIT_BYTES: '1024',
   API_REQUEST_TIMEOUT_MS: '100',
+  API_HEALTH_CHECK_TIMEOUT_MS: '50',
 };
 
 describe('the api configuration section', () => {
@@ -23,12 +24,18 @@ describe('the api configuration section', () => {
       'PORT',
       'API_BODY_LIMIT_BYTES',
       'API_REQUEST_TIMEOUT_MS',
+      'API_HEALTH_CHECK_TIMEOUT_MS',
       'API_SSE_HEARTBEAT_MS',
       'API_SSE_MAX_LIFETIME_MS',
       'API_SSE_MAX_STREAMS',
       'API_LOG_LEVEL',
     ]);
-    for (const key of ['PORT', 'API_BODY_LIMIT_BYTES', 'API_REQUEST_TIMEOUT_MS'] as const) {
+    for (const key of [
+      'PORT',
+      'API_BODY_LIMIT_BYTES',
+      'API_REQUEST_TIMEOUT_MS',
+      'API_HEALTH_CHECK_TIMEOUT_MS',
+    ] as const) {
       const spec = apiSection.fields[key].spec;
       expect(spec.kind).toBe('integer');
       expect(spec.presence).toBe('required');
@@ -51,7 +58,8 @@ describe('the api configuration section', () => {
     }
     for (const [key, field] of Object.entries(apiSection.fields)) {
       expect(field.spec.secret).toBe(false);
-      if (!key.startsWith('API_SSE_')) expect(field.spec.owner).toBe('FIX-API-001');
+      if (!key.startsWith('API_SSE_') && key !== 'API_HEALTH_CHECK_TIMEOUT_MS')
+        expect(field.spec.owner).toBe('FIX-API-001');
     }
   });
 
@@ -63,6 +71,7 @@ describe('the api configuration section', () => {
       bodyLimitBytes: 1024,
       requestTimeoutMs: 100,
       logLevel: 'info',
+      healthCheckTimeoutMs: 50,
       stream: undefined,
     });
     expect(Object.isFrozen(settings)).toBe(true);
@@ -132,5 +141,16 @@ describe('the api configuration section', () => {
         API_SSE_MAX_STREAMS: '1',
       }),
     ).toThrow(ConfigError);
+  });
+
+  test('the readiness bound must be shorter than the request deadline (FIX-OBS-001 D4)', () => {
+    expect(() =>
+      apiSettingsFrom(
+        loadServerConfig({
+          source: { ...complete, API_HEALTH_CHECK_TIMEOUT_MS: '100' },
+          sections: [apiSection],
+        }).config.api,
+      ),
+    ).toThrow(/shorter than API_REQUEST_TIMEOUT_MS/);
   });
 });

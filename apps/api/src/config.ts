@@ -31,6 +31,12 @@ export const apiSection = defineSection('api', {
       'Upper bound on authenticating, reading the body and handling one request, in milliseconds; a slower request is answered with a timeout',
     owner: OWNER,
   }),
+  API_HEALTH_CHECK_TIMEOUT_MS: field.integer({
+    min: 10,
+    description:
+      'Upper bound on the readiness checks of /health/ready, in milliseconds; shorter than API_REQUEST_TIMEOUT_MS so a stalled dependency is reported not ready before the request deadline (FIX-OBS-001)',
+    owner: 'FIX-OBS-001',
+  }),
   API_SSE_HEARTBEAT_MS: field
     .integer({
       min: 1000,
@@ -71,6 +77,8 @@ export interface ApiSettings {
   readonly bodyLimitBytes: number;
   readonly requestTimeoutMs: number;
   readonly logLevel: LogLevel;
+  /** The bound on the readiness checks (FIX-OBS-001), shorter than the request deadline. */
+  readonly healthCheckTimeoutMs: number;
   /** The status-stream settings (FIX-API-006), when all three are set; absent when none is. */
   readonly stream: StreamSettings | undefined;
 }
@@ -108,11 +116,15 @@ function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
 
 /** The server's settings from the loaded section; the section's bounds are the one validation. */
 export function apiSettingsFrom(config: ApiConfig): ApiSettings {
+  if (config.API_HEALTH_CHECK_TIMEOUT_MS >= config.API_REQUEST_TIMEOUT_MS) {
+    throw new TypeError('API_HEALTH_CHECK_TIMEOUT_MS must be shorter than API_REQUEST_TIMEOUT_MS');
+  }
   const settings: ApiSettings = {
     port: config.PORT,
     bodyLimitBytes: config.API_BODY_LIMIT_BYTES,
     requestTimeoutMs: config.API_REQUEST_TIMEOUT_MS,
     logLevel: config.API_LOG_LEVEL,
+    healthCheckTimeoutMs: config.API_HEALTH_CHECK_TIMEOUT_MS,
     stream: streamSettingsFrom(config),
   };
   return Object.freeze(settings);

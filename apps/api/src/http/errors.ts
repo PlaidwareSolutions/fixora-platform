@@ -91,6 +91,20 @@ export const API_STREAM_CAPACITY = defineError({
   owner: 'FIX-API-006',
 });
 
+/**
+ * A critical dependency the API needs to serve traffic is not usable, or shutdown has begun
+ * (FIX-OBS-001, decisions D2 and D3): the readiness answer. `details.checks` names each check and its
+ * outcome, never a message. Retryable: readiness returns once the dependency does.
+ */
+export const API_NOT_READY = defineError({
+  code: 'API_NOT_READY',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'The service is not ready to serve traffic.',
+  owner: 'FIX-OBS-001',
+});
+
 /** Every error definition this deployable owns, for a catalog composition. */
 export const API_ERRORS = Object.freeze([
   API_ROUTE_NOT_FOUND,
@@ -100,4 +114,5 @@ export const API_ERRORS = Object.freeze([
   API_BODY_INVALID_JSON,
   API_REQUEST_TIMEOUT,
   API_STREAM_CAPACITY,
+  API_NOT_READY,
 ] as const);

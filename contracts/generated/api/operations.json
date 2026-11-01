@@ -9,6 +9,24 @@
       "idempotent": false,
       "versioned": false,
       "stream": false
+    },
+    {
+      "operationId": "getHealthLive",
+      "method": "GET",
+      "path": "/health/live",
+      "security": [],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false
+    },
+    {
+      "operationId": "getHealthReady",
+      "method": "GET",
+      "path": "/health/ready",
+      "security": [],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false
     }
   ]
 }

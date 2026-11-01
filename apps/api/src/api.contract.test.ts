@@ -23,10 +23,12 @@ const identity = {
   environment: 'development',
 } as const;
 
+const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
+
 describe('the API and its OpenAPI contract', () => {
   test('declare the same operations, with the same authentication', () => {
     const contract = loadApiContract({ repositoryRoot, baseline: false });
-    const declared = apiRoutes(identity)
+    const declared = apiRoutes(identity, HEALTH)
       .map((route) => ({
         operationId: route.operationId,
         method: route.method,
@@ -48,7 +50,7 @@ describe('the API and its OpenAPI contract', () => {
     }));
     expect(declared).toEqual(published);
     // a provider webhook is exactly a signature route, and only one lives under /webhooks (FIX-API-005)
-    for (const route of apiRoutes(identity))
+    for (const route of apiRoutes(identity, HEALTH))
       expect(route.auth === 'signature', route.operationId).toBe(
         route.path.startsWith('/webhooks/'),
       );

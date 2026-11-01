@@ -6,6 +6,7 @@ describe('the entry point', () => {
   test('exposes exactly the public contract', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'CORRELATION_HEADERS',
+      'HEALTH_CHECK_STATUSES',
       'LOG_LEVELS',
       'MAX_IDENTIFIER_LENGTH',
       'REDACTED',
@@ -19,6 +20,7 @@ describe('the entry point', () => {
       'createRequestContext',
       'createStdoutSink',
       'describeError',
+      'evaluateReadiness',
       'extendContext',
       'getContext',
       'isCorrelationIds',
@@ -27,6 +29,7 @@ describe('the entry point', () => {
       'readCorrelationHeaders',
       'runWithContext',
       'serviceIdentityFrom',
+      'singleFlight',
     ]);
   });
 });

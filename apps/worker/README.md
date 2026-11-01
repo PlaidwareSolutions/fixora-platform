@@ -33,9 +33,12 @@ configuration per environment and in an untracked `.env` locally.
 - The consumer runner: a BullMQ worker that routes `event.dispatch` jobs to registered consumers under
   `consumeOnce` (`@fixora/platform-idempotency`), with its own attempts, back-off and failure records.
   It arrives with the first requirement that registers a consumer.
-- Health signals (FIX-OBS-001): workers expose health only through private or approved mechanisms
-  (Deployment Manifest section 6); the dispatcher's tick log and `onTick` hook are what a readiness
-  signal will build on.
+- A public health endpoint: the worker has no public ingress (Deployment Manifest section 11). Its
+  private health listener (FIX-OBS-001) starts only when `WORKER_HEALTH_PORT` and
+  `WORKER_HEALTH_CHECK_TIMEOUT_MS` are set: `GET /health/live` is 200 while the process and its dispatch
+  loop are up (a hung loop is not detected: that needs a tick-age bound no source defines); `GET /health/ready` is 200 when the database and Redis answer `ping`
+  within the bound (single-flight checks), 503 with each check's outcome otherwise. The listener binds
+  every interface, as private networking needs; nothing publishes its port. Whether Railway needs it is FIX-DEP-001's.
 - Scheduled work (Deployment Manifest section 18) and the Operations case for a material failure
   (Initial Deployment Specification section 19), which arrive with their owners.
 - Anything of the AI worker: its bootstrap still has no explicit owner (FIX-REPO-002 record).
