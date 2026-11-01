@@ -246,13 +246,13 @@ by mistake:
 Repository tests prove the content of `_headers` and of the page. They cannot prove what the edge
 returns: verify response headers after deployment (see below).
 
-## Email alerts
+## Email and Telegram alerts
 
-The owner decided on 2026-10-31 to be told by email, at several addresses, when development needs
-them. The Worker's cron trigger (`triggers.crons`, every thirty minutes) calls `scheduled` in
+The owner decided on 2026-10-31 to be told by email, at several addresses, and by Telegram, when
+development needs them. The Worker's cron trigger (`triggers.crons`, every thirty minutes) calls `scheduled` in
 `worker.mjs`, which runs `alerts.mjs`. Each run reads the same GitHub lists as the live panel
-(commits on `main`, open and closed pull requests, workflow runs: four requests) and sends one
-plain-text email per recipient when either rule is due:
+(commits on `main`, open and closed pull requests, workflow runs: four requests) and, when either
+rule is due, sends one plain-text email per recipient and one plain-text Telegram message per chat:
 
 | Rule           | First email                                                                                       | Reminder                      |
 | -------------- | ------------------------------------------------------------------------------------------------- | ----------------------------- |
@@ -270,7 +270,10 @@ Nothing is sent when nothing is due; there is no daily all-clear.
 The alerts are facts about GitHub, like the live panel: they carry no lifecycle status, link only
 into the repository, and contain no token. Subjects are built from fixed words and numbers only,
 GitHub text appears only in the body after `cleanText`, and the sender and recipients come from
-secrets, so no address is in the repository.
+secrets, so no address is in the repository. Telegram messages are the subject plus the email body,
+sent without `parse_mode` so no title can inject markup, cut to 4,000 characters. The only host
+the alerts call besides GitHub is `api.telegram.org`. Each channel is independent: a channel whose
+secrets are all unset is off, and a misconfigured or failing channel never stops the other.
 
 **Owner setup (one time).** Email Routing and cron triggers are part of Cloudflare's free plan.
 
@@ -293,21 +296,47 @@ secrets, so no address is in the repository.
    `progress` at that subdomain). `ALERT_TO` is the recipients separated by commas, at most ten.
 
 4. **Check it.** `pnpm exec wrangler tail --config scripts/progress-site/wrangler.jsonc` shows one
-   line per run, `progress-site alerts: <code> (sent <n>)`; the Worker's Settings, Triggers page
-   lists past cron events. Labelling a new pull request `needs-owner` produces an email within
-   thirty minutes.
+   line per run, `progress-site alerts: <code> (email <code> <n>, telegram <code> <n>)`; the
+   Worker's Settings, Triggers page lists past cron events. Labelling a new pull request
+   `needs-owner` produces an alert within thirty minutes.
 
-| Code                                  | Meaning                                                        | Fix                                                          |
-| ------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
-| `ALERT_SENT`                          | every recipient's message was accepted                         | none                                                         |
-| `ALERT_NOTHING_DUE`                   | no rule was due in this window                                 | none                                                         |
-| `ALERT_NOT_CONFIGURED`                | `ALERT_FROM` or `ALERT_TO` is not set                          | set both secrets (step 3)                                    |
-| `ALERT_ADDRESS_INVALID`               | a secret holds something that is not a plain address           | reset the secret with bare addresses separated by commas     |
-| `ALERT_TOO_MANY_RECIPIENTS`           | more than ten recipients                                       | shorten `ALERT_TO`                                           |
-| `ALERT_BINDING_MISSING`               | the `ALERT_EMAIL` binding is absent from the deployment        | redeploy from `main`; check `send_email` in `wrangler.jsonc` |
-| `ALERT_SEND_FAILED`                   | at least one recipient was refused; the others were still sent | verify that address in Email Routing; check `ALERT_FROM`     |
-| `LIVE_TOKEN_MISSING`, `LIVE_GITHUB_*` | GitHub could not be read; same meaning as in the live section  | see the runtime codes table above                            |
-| `ALERT_INTERNAL`                      | an unexpected failure                                          | check the Worker logs                                        |
+**Telegram setup (one time, free).**
+
+1. In Telegram, open a chat with **@BotFather**, send `/newbot`, and give it a name and a username
+   ending in `bot`. BotFather replies with the bot token. Treat it like a password.
+2. Create a Telegram group (for example "Fixora alerts"), add everyone who should get alerts, and
+   add the bot. One group means one chat ID for everybody. A bot can message a person directly only
+   after that person has opened the bot and pressed **Start**.
+3. Send any message in the group, then find the group's chat ID: open
+   `https://api.telegram.org/bot<token>/getUpdates` in a browser and read `"chat":{"id":...}`. Group
+   IDs are negative numbers, for example `-1001234567890`.
+4. Set two secrets the same way as above:
+
+   ```text
+   pnpm exec wrangler secret put TELEGRAM_BOT_TOKEN --config scripts/progress-site/wrangler.jsonc
+   pnpm exec wrangler secret put TELEGRAM_CHAT_IDS --config scripts/progress-site/wrangler.jsonc
+   ```
+
+   `TELEGRAM_CHAT_IDS` takes one or more chat IDs (or `@channelname`) separated by commas, at most
+   ten.
+
+| Code                                  | Meaning                                                                | Fix                                                          |
+| ------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `ALERT_SENT`                          | every recipient's message was accepted                                 | none                                                         |
+| `ALERT_NOTHING_DUE`                   | no rule was due in this window                                         | none                                                         |
+| `ALERT_NOT_CONFIGURED`                | `ALERT_FROM` or `ALERT_TO` is not set                                  | set both secrets (step 3)                                    |
+| `ALERT_ADDRESS_INVALID`               | a secret holds something that is not a plain address                   | reset the secret with bare addresses separated by commas     |
+| `ALERT_TOO_MANY_RECIPIENTS`           | more than ten recipients                                               | shorten `ALERT_TO`                                           |
+| `ALERT_BINDING_MISSING`               | the `ALERT_EMAIL` binding is absent from the deployment                | redeploy from `main`; check `send_email` in `wrangler.jsonc` |
+| `ALERT_SEND_FAILED`                   | at least one recipient was refused; the others were still sent         | verify that address in Email Routing; check `ALERT_FROM`     |
+| `LIVE_TOKEN_MISSING`, `LIVE_GITHUB_*` | GitHub could not be read; same meaning as in the live section          | see the runtime codes table above                            |
+| `ALERT_INTERNAL`                      | an unexpected failure                                                  | check the Worker logs                                        |
+| `off`                                 | that channel's secrets are not set                                     | none, unless the channel is wanted                           |
+| `TELEGRAM_NOT_CONFIGURED`             | only one of the two Telegram secrets is set                            | set both Telegram secrets                                    |
+| `TELEGRAM_TOKEN_INVALID`              | the token is not in BotFather's format                                 | copy the token from BotFather again                          |
+| `TELEGRAM_CHAT_INVALID`               | a chat entry is not a numeric ID or `@channelname`                     | reset `TELEGRAM_CHAT_IDS`                                    |
+| `TELEGRAM_HTTP_<status>`              | Telegram refused a message (403: the bot was removed or never started) | re-add the bot to the group, or press Start in the bot chat  |
+| `TELEGRAM_NETWORK`                    | Telegram did not answer in time                                        | transient                                                    |
 
 ## Cloudflare target: Workers Static Assets
 
@@ -317,7 +346,8 @@ the `ASSETS` binding; `/site.css`, the not-found page and every unknown path are
 asset layer without the script. A cron trigger every thirty minutes and the `ALERT_EMAIL`
 send-email binding run the email alerts (see "Email alerts"). There are no variables, no other
 bindings, no addresses, no account identifier, no routes and no domain in the file; the secrets
-`GITHUB_TOKEN`, `ALERT_FROM` and `ALERT_TO` are set with Wrangler and never named there. It sets `workers_dev: false` and `preview_urls: false`, so a deploy
+`GITHUB_TOKEN`, `ALERT_FROM`, `ALERT_TO`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_IDS` are set
+with Wrangler and never named there. It sets `workers_dev: false` and `preview_urls: false`, so a deploy
 exposes nothing until a hostname and Cloudflare Access are attached deliberately. The Worker
 exists for the one need static assets cannot meet, live GitHub facts, and was added under owner
 review on 2026-10-31; any further Worker behaviour requires the same review.
@@ -434,7 +464,7 @@ place.
 | `repository.mjs`      | the repository URL constant and the validated link builders                                             |
 | `live-slot.mjs`       | the live-activity placeholder the build writes and the Worker replaces                                  |
 | `worker.mjs`          | the Worker entry: composes `/`, serves the untouched page on any failure, runs the cron alerts          |
-| `alerts.mjs`          | email alert rules, message composition and the cron run (Worker only)                                   |
+| `alerts.mjs`          | alert rules, email and Telegram messages, and the cron run (Worker only)                                |
 | `live-github.mjs`     | GitHub REST client and snapshot fetcher (Worker only)                                                   |
 | `live-model.mjs`      | snapshot to view model: text cleaning, CI and review mapping, the feed                                  |
 | `live-render.mjs`     | view model to the injected HTML fragment (Worker only)                                                  |

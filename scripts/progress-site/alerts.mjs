@@ -171,35 +171,143 @@ export function rawMessage({ from, to, subject, text, scheduledMs, index }) {
   ].join('\r\n');
 }
 
+/** Telegram Bot API host; the only non-GitHub host the alerts ever call. */
+export const TELEGRAM_API = 'https://api.telegram.org';
+export const TELEGRAM_TEXT_LIMIT = 4000;
+export const TELEGRAM_TIMEOUT_MS = 5000;
+const TELEGRAM_TOKEN = /^\d{5,15}:[A-Za-z0-9_-]{30,64}$/;
+const TELEGRAM_CHAT = /^(?:-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
+
+const secretText = (value) => (typeof value === 'string' ? value.trim() : '');
+const listOf = (value) => [
+  ...new Set(
+    secretText(value)
+      .split(/[\s,;]+/)
+      .filter(Boolean),
+  ),
+];
+
+/** Parses the Telegram bot token and chat list; both secrets unset means the channel is off. */
+export function telegramConfigOf(env) {
+  const token = secretText(env?.TELEGRAM_BOT_TOKEN);
+  const chats = listOf(env?.TELEGRAM_CHAT_IDS);
+  if (token === '' || chats.length === 0) return { error: 'TELEGRAM_NOT_CONFIGURED' };
+  if (!TELEGRAM_TOKEN.test(token)) return { error: 'TELEGRAM_TOKEN_INVALID' };
+  if (!chats.every((chat) => TELEGRAM_CHAT.test(chat))) return { error: 'TELEGRAM_CHAT_INVALID' };
+  if (chats.length > MAX_RECIPIENTS) return { error: 'ALERT_TOO_MANY_RECIPIENTS' };
+  return { error: null, token, chats };
+}
+
+/** The Telegram text: the subject, then the email body, plain text and within Telegram's limit. */
+export function telegramText({ subject, text }) {
+  const full = `${subject}\n\n${text.replaceAll('\r\n', '\n')}`;
+  return full.length > TELEGRAM_TEXT_LIMIT ? `${full.slice(0, TELEGRAM_TEXT_LIMIT - 1)}…` : full;
+}
+
+const emailIsOn = (env) => secretText(env?.ALERT_FROM) !== '' || secretText(env?.ALERT_TO) !== '';
+const telegramIsOn = (env) =>
+  secretText(env?.TELEGRAM_BOT_TOKEN) !== '' || secretText(env?.TELEGRAM_CHAT_IDS) !== '';
+
+async function sendEmails({ env, config, subject, text, scheduledMs, EmailMessage }) {
+  let sent = 0;
+  for (const [index, to] of config.to.entries()) {
+    const raw = rawMessage({ from: config.from, to, subject, text, scheduledMs, index });
+    try {
+      await env.ALERT_EMAIL.send(new EmailMessage(config.from, to, raw));
+      sent += 1;
+    } catch {
+      // One undeliverable recipient (for example, not yet verified) must not stop the others.
+    }
+  }
+  return { code: sent === config.to.length ? 'ALERT_SENT' : 'ALERT_SEND_FAILED', sent };
+}
+
+async function sendTelegram({ config, message, fetchImpl }) {
+  let sent = 0;
+  let failure = null;
+  for (const chat of config.chats) {
+    try {
+      const response = await fetchImpl(`${TELEGRAM_API}/bot${config.token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ chat_id: chat, text: message, disable_web_page_preview: true }),
+        signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
+      });
+      if (response.ok) sent += 1;
+      else failure ??= `TELEGRAM_HTTP_${response.status}`;
+    } catch {
+      // Network failure or timeout for one chat must not stop the others.
+      failure ??= 'TELEGRAM_NETWORK';
+    }
+  }
+  return { code: sent === config.chats.length ? 'ALERT_SENT' : failure, sent };
+}
+
 /**
- * One cron run. Returns a result code and never throws: `ALERT_SENT`, `ALERT_NOTHING_DUE`, a
- * configuration code, a `LIVE_*` GitHub code or `ALERT_SEND_FAILED`.
+ * One cron run. Never throws. Returns an overall `code` (`ALERT_SENT`, `ALERT_NOTHING_DUE`,
+ * `ALERT_SEND_FAILED`, a configuration code, a `LIVE_*` GitHub code or `ALERT_INTERNAL`), the
+ * total `sent`, and the per-channel result for `email` and `telegram`. A channel whose secrets are
+ * all unset is `off`; a misconfigured channel never stops the other one.
  */
-export async function runAlerts({ env, scheduledMs, loadSnapshot, EmailMessage }) {
+export async function runAlerts({ env, scheduledMs, loadSnapshot, EmailMessage, fetchImpl }) {
+  const off = { code: 'off', sent: 0 };
+  const result = (code, email = off, telegram = off) => ({
+    code,
+    sent: email.sent + telegram.sent,
+    email,
+    telegram,
+  });
   try {
-    const config = alertConfigOf(env);
-    if (config.error) return { code: config.error, sent: 0 };
+    const email = emailIsOn(env) ? alertConfigOf(env) : null;
+    const telegram = telegramIsOn(env) ? telegramConfigOf(env) : null;
+    const emailState = email ? (email.error ? { code: email.error, sent: 0 } : null) : off;
+    const telegramState = telegram
+      ? telegram.error
+        ? { code: telegram.error, sent: 0 }
+        : null
+      : off;
+    if (!email && !telegram) return result('ALERT_NOT_CONFIGURED');
+    const usable = [email, telegram].filter((config) => config && !config.error);
+    if (usable.length === 0) {
+      return result(
+        (emailState.code !== 'off' ? emailState : telegramState).code,
+        emailState,
+        telegramState,
+      );
+    }
     const token = env.GITHUB_TOKEN;
     if (typeof token !== 'string' || token.trim() === '') {
-      return { code: 'LIVE_TOKEN_MISSING', sent: 0 };
+      return result('LIVE_TOKEN_MISSING', emailState ?? off, telegramState ?? off);
     }
     const snapshot = await loadSnapshot(token);
     const decision = decideAlert(snapshot, { scheduledMs });
-    if (decision.error) return { code: decision.error, sent: 0 };
-    if (!decision.due) return { code: 'ALERT_NOTHING_DUE', sent: 0 };
-    const { subject, text } = composeAlert(decision, { scheduledMs });
-    let sent = 0;
-    for (const [index, to] of config.to.entries()) {
-      const raw = rawMessage({ from: config.from, to, subject, text, scheduledMs, index });
-      try {
-        await env.ALERT_EMAIL.send(new EmailMessage(config.from, to, raw));
-        sent += 1;
-      } catch {
-        // One undeliverable recipient (for example, not yet verified) must not stop the others.
-      }
+    const idle = (state, code) => state ?? { code, sent: 0 };
+    if (decision.error) {
+      return result(
+        decision.error,
+        idle(emailState, decision.error),
+        idle(telegramState, decision.error),
+      );
     }
-    return { code: sent === config.to.length ? 'ALERT_SENT' : 'ALERT_SEND_FAILED', sent };
+    if (!decision.due) {
+      return result(
+        'ALERT_NOTHING_DUE',
+        idle(emailState, 'ALERT_NOTHING_DUE'),
+        idle(telegramState, 'ALERT_NOTHING_DUE'),
+      );
+    }
+    const composed = composeAlert(decision, { scheduledMs });
+    const emailResult =
+      emailState ??
+      (await sendEmails({ env, config: email, ...composed, scheduledMs, EmailMessage }));
+    const telegramResult =
+      telegramState ??
+      (await sendTelegram({ config: telegram, message: telegramText(composed), fetchImpl }));
+    const ok = [emailResult, telegramResult].every(
+      (state) => state.code === 'off' || state.code === 'ALERT_SENT',
+    );
+    return result(ok ? 'ALERT_SENT' : 'ALERT_SEND_FAILED', emailResult, telegramResult);
   } catch {
-    return { code: 'ALERT_INTERNAL', sent: 0 };
+    return result('ALERT_INTERNAL');
   }
 }

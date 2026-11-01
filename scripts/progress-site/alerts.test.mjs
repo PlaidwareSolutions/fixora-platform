@@ -17,6 +17,10 @@ import {
   dueInWindow,
   rawMessage,
   runAlerts,
+  TELEGRAM_API,
+  TELEGRAM_TEXT_LIMIT,
+  telegramConfigOf,
+  telegramText,
 } from './alerts.mjs';
 import { createGitHubClient, fetchLiveSnapshot } from './live-github.mjs';
 import { REPOSITORY_URL } from './repository.mjs';
@@ -247,7 +251,8 @@ describe('runAlerts', () => {
       loadSnapshot,
       EmailMessage: FakeEmailMessage,
     });
-    assert.deepEqual(result, { code: 'ALERT_SENT', sent: 2 });
+    assert.deepEqual({ code: result.code, sent: result.sent }, { code: 'ALERT_SENT', sent: 2 });
+    assert.deepEqual(result.telegram, { code: 'off', sent: 0 }, 'Telegram secrets unset');
     assert.deepEqual(
       env.ALERT_EMAIL.sent.map((message) => message.to),
       TO,
@@ -267,7 +272,10 @@ describe('runAlerts', () => {
       loadSnapshot,
       EmailMessage: FakeEmailMessage,
     });
-    assert.deepEqual(result, { code: 'ALERT_SEND_FAILED', sent: 1 });
+    assert.deepEqual(
+      { code: result.code, sent: result.sent },
+      { code: 'ALERT_SEND_FAILED', sent: 1 },
+    );
     assert.deepEqual(
       env.ALERT_EMAIL.sent.map((message) => message.to),
       [TO[1]],
@@ -282,7 +290,10 @@ describe('runAlerts', () => {
       loadSnapshot,
       EmailMessage: FakeEmailMessage,
     });
-    assert.deepEqual(result, { code: 'ALERT_NOTHING_DUE', sent: 0 });
+    assert.deepEqual(
+      { code: result.code, sent: result.sent },
+      { code: 'ALERT_NOTHING_DUE', sent: 0 },
+    );
     assert.equal(env.ALERT_EMAIL.sent.length, 0);
   });
 
@@ -317,7 +328,8 @@ describe('runAlerts', () => {
       },
       EmailMessage: FakeEmailMessage,
     });
-    assert.deepEqual(throwing, { code: 'ALERT_INTERNAL', sent: 0 });
+    assert.equal(throwing.code, 'ALERT_INTERNAL');
+    assert.equal(throwing.sent, 0);
   });
 });
 
@@ -332,13 +344,15 @@ describe('the scheduled entry', () => {
     });
     const env = envWith();
     const result = await scheduled({ scheduledTime: at('2026-10-31T22:00:00Z') }, env);
-    assert.deepEqual(result, { code: 'ALERT_SENT', sent: 2 });
-    assert.deepEqual(logs, ['progress-site alerts: ALERT_SENT (sent 2)']);
+    assert.deepEqual({ code: result.code, sent: result.sent }, { code: 'ALERT_SENT', sent: 2 });
+    assert.deepEqual(logs, [
+      'progress-site alerts: ALERT_SENT (email ALERT_SENT 2, telegram off 0)',
+    ]);
     assert.equal(github.calls.length, 4, 'commits, open and closed pull requests, workflow runs');
     assert.ok(github.calls.every((call) => !call.url.includes('/compare/')));
   });
 
-  test('a missing runtime email class becomes ALERT_INTERNAL', async () => {
+  test('a missing runtime email class fails email only', async () => {
     const logs = [];
     const scheduled = createScheduledHandler({
       fetchImpl: fakeGitHub().fetchImpl,
@@ -348,12 +362,158 @@ describe('the scheduled entry', () => {
       log: (line) => logs.push(line),
     });
     const result = await scheduled({ scheduledTime: at('2026-10-31T22:00:00Z') }, envWith());
-    assert.deepEqual(result, { code: 'ALERT_INTERNAL', sent: 0 });
+    assert.deepEqual(
+      { code: result.code, sent: result.sent },
+      { code: 'ALERT_SEND_FAILED', sent: 0 },
+    );
+    assert.deepEqual(result.email, { code: 'ALERT_SEND_FAILED', sent: 0 });
     assert.equal(logs.length, 1);
   });
 
   test('requires its injected dependencies', () => {
     assert.throws(() => createScheduledHandler({}), TypeError);
     assert.throws(() => createScheduledHandler({ fetchImpl: () => null }), TypeError);
+  });
+});
+
+// Built at runtime so the tracked file holds nothing shaped like a real bot token.
+const BOT_TOKEN = ['123456789', 'A'.repeat(35)].join(':');
+const CHATS = ['-1001234567890', '987654321'];
+
+/** GitHub fixture plus a fake Telegram Bot API that records each sendMessage call. */
+function fakeNetwork({ telegramStatus = {}, telegramThrows = [] } = {}) {
+  const github = fakeGitHub({ payloads: fixturePayloads() });
+  const telegram = [];
+  const fetchImpl = async (url, init = {}) => {
+    const text = String(url);
+    if (!text.startsWith(TELEGRAM_API)) return github.fetchImpl(url, init);
+    const body = JSON.parse(init.body);
+    telegram.push({ url: text, method: init.method, body });
+    if (telegramThrows.includes(body.chat_id)) throw new TypeError('fetch failed');
+    return new Response('{"ok":true}', { status: telegramStatus[body.chat_id] ?? 200 });
+  };
+  return { fetchImpl, github, telegram };
+}
+
+const telegramEnv = (overrides = {}) =>
+  envWith({ TELEGRAM_BOT_TOKEN: BOT_TOKEN, TELEGRAM_CHAT_IDS: CHATS.join(','), ...overrides });
+
+describe('telegram', () => {
+  test('parses the token and chats and turns problems into codes', () => {
+    assert.deepEqual(telegramConfigOf(telegramEnv()), {
+      error: null,
+      token: BOT_TOKEN,
+      chats: CHATS,
+    });
+    assert.deepEqual(telegramConfigOf(telegramEnv({ TELEGRAM_CHAT_IDS: '@fixora_alerts' })).chats, [
+      '@fixora_alerts',
+    ]);
+    assert.equal(
+      telegramConfigOf(telegramEnv({ TELEGRAM_CHAT_IDS: '' })).error,
+      'TELEGRAM_NOT_CONFIGURED',
+    );
+    assert.equal(
+      telegramConfigOf(telegramEnv({ TELEGRAM_BOT_TOKEN: 'nope' })).error,
+      'TELEGRAM_TOKEN_INVALID',
+    );
+    assert.equal(
+      telegramConfigOf(telegramEnv({ TELEGRAM_CHAT_IDS: '12/../x' })).error,
+      'TELEGRAM_CHAT_INVALID',
+    );
+  });
+
+  test('keeps the message plain and within the limit', () => {
+    const message = telegramText({ subject: 'Fixora: x', text: 'a\r\nb' });
+    assert.equal(message, 'Fixora: x\n\na\nb');
+    const long = telegramText({ subject: 's', text: 'x'.repeat(10_000) });
+    assert.equal(long.length, TELEGRAM_TEXT_LIMIT);
+  });
+
+  test('sends to every chat as well as every email recipient', async () => {
+    const network = fakeNetwork();
+    const env = telegramEnv();
+    const result = await runAlerts({
+      env,
+      scheduledMs: at('2026-10-31T22:00:00Z'),
+      EmailMessage: FakeEmailMessage,
+      fetchImpl: network.fetchImpl,
+      loadSnapshot: async () => (await snapshotWith()).snapshot,
+    });
+    assert.equal(result.code, 'ALERT_SENT');
+    assert.equal(result.sent, 4);
+    assert.deepEqual(result.telegram, { code: 'ALERT_SENT', sent: 2 });
+    assert.deepEqual(
+      network.telegram.map((call) => call.body.chat_id),
+      CHATS,
+    );
+    for (const call of network.telegram) {
+      assert.equal(call.method, 'POST');
+      assert.equal(call.url, `${TELEGRAM_API}/bot${BOT_TOKEN}/sendMessage`);
+      assert.ok(call.body.text.startsWith('Fixora: no activity for 4 hours'));
+      assert.ok(call.body.text.includes(`${REPOSITORY_URL}/pull/74`));
+      assert.equal('parse_mode' in call.body, false, 'plain text, so titles cannot inject markup');
+      assert.equal(call.body.disable_web_page_preview, true);
+    }
+    assert.ok(!JSON.stringify(result).includes(BOT_TOKEN));
+  });
+
+  test('works with Telegram alone and reports its failures without the token', async () => {
+    const network = fakeNetwork({ telegramStatus: { [CHATS[0]]: 403 } });
+    const env = telegramEnv({ ALERT_FROM: '', ALERT_TO: '' });
+    const logs = [];
+    const scheduled = createScheduledHandler({
+      fetchImpl: network.fetchImpl,
+      loadEmailMessage: async () => FakeEmailMessage,
+      log: (line) => logs.push(line),
+    });
+    const result = await scheduled({ scheduledTime: at('2026-10-31T22:00:00Z') }, env);
+    assert.equal(result.code, 'ALERT_SEND_FAILED');
+    assert.deepEqual(result.email, { code: 'off', sent: 0 });
+    assert.deepEqual(result.telegram, { code: 'TELEGRAM_HTTP_403', sent: 1 });
+    assert.deepEqual(logs, [
+      'progress-site alerts: ALERT_SEND_FAILED (email off 0, telegram TELEGRAM_HTTP_403 1)',
+    ]);
+    assert.ok(!logs[0].includes(BOT_TOKEN));
+    const offline = fakeNetwork({ telegramThrows: CHATS });
+    const down = await runAlerts({
+      env,
+      scheduledMs: at('2026-10-31T22:00:00Z'),
+      EmailMessage: FakeEmailMessage,
+      fetchImpl: offline.fetchImpl,
+      loadSnapshot: async () => (await snapshotWith()).snapshot,
+    });
+    assert.deepEqual(down.telegram, { code: 'TELEGRAM_NETWORK', sent: 0 });
+  });
+
+  test('a misconfigured channel never stops the other one', async () => {
+    const network = fakeNetwork();
+    const env = telegramEnv({ TELEGRAM_BOT_TOKEN: 'nope' });
+    const result = await runAlerts({
+      env,
+      scheduledMs: at('2026-10-31T22:00:00Z'),
+      EmailMessage: FakeEmailMessage,
+      fetchImpl: network.fetchImpl,
+      loadSnapshot: async () => (await snapshotWith()).snapshot,
+    });
+    assert.equal(result.code, 'ALERT_SEND_FAILED');
+    assert.deepEqual(result.email, { code: 'ALERT_SENT', sent: 2 });
+    assert.deepEqual(result.telegram, { code: 'TELEGRAM_TOKEN_INVALID', sent: 0 });
+    assert.equal(network.telegram.length, 0);
+    const both = await runAlerts({
+      env: telegramEnv({ TELEGRAM_BOT_TOKEN: 'nope', ALERT_TO: '' }),
+      scheduledMs: at('2026-10-31T22:00:00Z'),
+      EmailMessage: FakeEmailMessage,
+      fetchImpl: network.fetchImpl,
+      loadSnapshot: async () => (await snapshotWith()).snapshot,
+    });
+    assert.equal(both.code, 'ALERT_NOT_CONFIGURED', 'the email problem is reported first');
+    const none = await runAlerts({
+      env: { GITHUB_TOKEN: FIXTURE_TOKEN },
+      scheduledMs: at('2026-10-31T22:00:00Z'),
+      EmailMessage: FakeEmailMessage,
+      fetchImpl: network.fetchImpl,
+      loadSnapshot: async () => (await snapshotWith()).snapshot,
+    });
+    assert.equal(none.code, 'ALERT_NOT_CONFIGURED');
   });
 });
