@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `21dea1b49e98b5809f8e78adc9bdcd134e67157c`, 2026-11-01. Progress: 37 / 41 DONE, 1 IN PROGRESS.
+**As of `main`:** `1908734752a6ebceb7a33d969cf29ba71717b282`, 2026-11-01. Progress: 38 / 41 DONE, 1 IN PROGRESS.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -21,7 +21,7 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
-| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | next (sequence) | external spend (Railway Staging) needs owner approval |
+| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | next (dependencies; FIX-DEP-007 waits on FIX-DEP-006) | none recorded |
 
 Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claude-code-handover-assessment.md`.
 
@@ -67,9 +67,9 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | deployment | DONE | FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001, FIX-DATA-005 | done | plan and completion record on `main` | merged | PR #118, 2026-11-01 (implementation commits `51ff938`, `8216547`, `522ce36`, `3e5027d`, `f671a31`); Fixora Development live on Railway (ten services, US East, verify pass); 178 tooling, 7 unit and 2 integration tests, the review stack recorded; CI gate green | OD-DEP-001-02 to -07 raised, none blocking | none |
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | deployment/edge | DONE | FIX-DEP-001, FIX-SEC-002 | done | plan and completion record on `main` | merged | PR #120, 2026-11-01 (implementation commits `d929294`, `a794c3d`, `bf536a0`); four addresses live over HTTPS through Cloudflare on the temporary domain, verify pass on both sides; 114 Cloudflare and Railway rule tests added, the review stack recorded; CI gate green | WAF content and origin lock-down deferred by the founder (OD-SEC-002-02, -03, -07) | none |
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | deployment/storage | DONE | FIX-DEP-001, FIX-DATA-004 | done | plan and completion record on `main` | merged | PR #125, 2026-11-01 (implementation commits `0149c08`, `d8b76d1`, `a74eb9e`); two private buckets live, prove 13, 10 and 6 isolation checks; 103 tooling tests and one storage fix, the review stack recorded; CI gate green | OD-DEP-005-05 (runtime keys to Railway when first needed) open, not blocking | none |
-| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | deployment | READY | FIX-DEP-001, FIX-DEP-005 | ELIGIBLE | none | not started | none | external spend | next in sequence; needs the owner's spend approval |
-| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | cd | READY | FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | blocked by FIX-DEP-002, FIX-DEP-006 | none | not started | none | none | wait |
-| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | recovery | READY | FIX-DEP-002, FIX-DATA-002 | blocked by FIX-DEP-002 | none | not started | none | none | wait |
+| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | deployment | DONE | FIX-DEP-001, FIX-DEP-005 | done | plan and completion record on `main` | merged | PR #130, 2026-11-01 (implementation commits `5dfbaeb`, `32ba931`, `63370e4`), merged by the founder; Staging live and verified (4 addresses, own data stores, storage proof 13 of 13); Staging deploys from main (PR #131); CI gate green | Staging accepted for synthetic data only (OD-DEP-002-01, -02) | none |
+| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | cd | READY | FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | blocked by FIX-DEP-006 | none | not started | none | none | wait for FIX-DEP-006 |
+| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | recovery | READY | FIX-DEP-002, FIX-DATA-002 | ELIGIBLE | none | not started | none | none | next |
 
 ## Work outside the numbered sequence
 
