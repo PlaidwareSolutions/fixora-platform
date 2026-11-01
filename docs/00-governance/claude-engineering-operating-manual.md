@@ -390,13 +390,29 @@ begins**, on a branch created from the updated `main`:
 
 1. update local `main`;
 2. run `node scripts/progress-metrics.mjs` and reconcile the report against `main`;
-3. set the merged requirement to `DONE` in the dashboard, Wave detail and requirement tables;
-4. update Last Completed, Current Requirement and Next Requirement;
-5. update counts, the claims block and the change log;
+3. set the merged requirement to `DONE` in the dashboard (section 3) and in the current wave
+   ledger (section 6) with its `merged via pull request #N on YYYY-MM-DD` evidence, move it into
+   the recent merges of section 4 (keeping the five newest) and refresh the next three there, and
+   add its entry to Appendix E;
+4. update Last Completed, Current Requirement and Next Requirement in the snapshot (section 1);
+5. update counts and metrics (section 9), the claims block and the change log (section 10: add
+   the entry and move the oldest of the ten kept there to
+   `docs/progress/PROGRESS_CHANGE_LOG_ARCHIVE.md`);
 6. record the authoritative `main` commit SHA and the date in the report header;
 7. confirm with `node scripts/progress-metrics.mjs --check`.
 
 This is an explicit governance step, not automation; no CI or bot performs it.
+
+## Layout
+
+Since 2026-11-01 (owner decision) the report has three parts. Sections 1 to 4 are the current
+picture: snapshot, founder decisions required, the dashboard by wave, and the recent and next
+requirements. Sections 5 to 10 are the plan: roadmap, current wave detail (the complete ledger
+with merge evidence and the exit-gate mapping), key decisions, risks, metrics and the ten most
+recent change-log entries. The appendices are reference material that rarely changes: product
+vision, development strategy, product surfaces, platform architecture, completed work in detail,
+glossary, status rules and known documentation gaps. A fact is recorded in one place; other
+sections point to it rather than repeat it.
 
 ## Change log discipline
 
@@ -421,6 +437,6 @@ recorded in this report. Between a merge and its reconciliation it is expected t
 commits ahead of the report"; after the reconciliation merge is published it reads "Report matches
 main". The website may also derive visual summaries (a sequence board, a delivery timeline) only
 from this report's own tables and claims block; every plotted value traces to a report row and the
-build fails rather than approximates. Section 3 therefore keeps a `merged via pull request #N on
-YYYY-MM-DD` evidence entry for every DONE requirement of the current wave, and section 10 keeps
-the complete sequence table.
+build fails rather than approximates. The current wave ledger (section 6) therefore keeps the
+complete sequence table with a `merged via pull request #N on YYYY-MM-DD` evidence entry for every
+DONE requirement.

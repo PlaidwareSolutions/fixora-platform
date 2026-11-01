@@ -163,17 +163,17 @@ export function deriveSequenceBoard({ claims, sections }, fail) {
 
 /**
  * Cumulative merges of the current wave over time, from the dated merge evidence of every DONE
- * row in the Recent and Upcoming Requirements table. The DONE set must match the sequence board
- * exactly. Returns null after reporting findings.
+ * row in the Current Wave Detail ledger (its Evidence column). The DONE set must match the
+ * sequence board and the claims block exactly. Returns null after reporting findings.
  */
 export function deriveDeliveryTimeline({ claims, identity, sections }, board, fail) {
-  const section = sections.find((candidate) => candidate.key === 'recent');
+  const section = sections.find((candidate) => candidate.key === 'waveDetail');
   if (!section) return null;
-  const table = findTable(section, ['requirement', 'wave', 'status', 'evidence']);
+  const table = findTable(section, ['seq', 'requirement', 'status', 'evidence']);
   if (!table) {
     fail(
       'SITE_TIMELINE_TABLE_MISSING',
-      'the Recent and Upcoming Requirements section must contain a table with Requirement, Wave, Status and Evidence columns',
+      'the Current Wave Detail ledger must have an Evidence column beside Seq, Requirement and Status',
       section.line,
     );
     return null;
@@ -189,7 +189,6 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
   }
   const wave = board ? board.wave : 0;
   const idColumn = columnIndex(table, 'requirement');
-  const waveColumn = columnIndex(table, 'wave');
   const statusColumn = columnIndex(table, 'status');
   const evidenceColumn = columnIndex(table, 'evidence');
 
@@ -197,12 +196,7 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
   const merges = [];
   for (const row of table.rows) {
     const id = plain(row.cells[idColumn]);
-    if (
-      plain(row.cells[statusColumn]) !== 'DONE' ||
-      plain(row.cells[waveColumn]) !== String(wave)
-    ) {
-      continue;
-    }
+    if (plain(row.cells[statusColumn]) !== 'DONE') continue;
     const matches = [...plain(row.cells[evidenceColumn]).matchAll(MERGE_EVIDENCE)];
     if (matches.length === 0) {
       fail(
@@ -246,7 +240,7 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
   if (missing.length || unexpected.length || duplicated.length) {
     fail(
       'SITE_TIMELINE_INCOMPLETE',
-      `the DONE rows of wave ${wave} in Recent and Upcoming Requirements must match the sequence table and the claims block: missing [${missing.join(', ')}], unexpected [${unexpected.join(', ')}], duplicated [${duplicated.join(', ')}]`,
+      `the DONE rows of the wave ${wave} ledger must match the claims block: missing [${missing.join(', ')}], unexpected [${unexpected.join(', ')}], duplicated [${duplicated.join(', ')}]`,
       table.line,
     );
     return null;

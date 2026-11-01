@@ -223,7 +223,7 @@ describe('renderDeliveryTimeline', () => {
     assert.ok(longHtml.includes('<li>2026-10-31: 11 merged (FIX-PLAT-008); 21 of 41</li>'));
     assert.ok(
       longHtml.includes(
-        '<figcaption>21 of 41 merged by 2026-10-31, from the Evidence column of the Recent and Upcoming Requirements section',
+        '<figcaption>21 of 41 merged by 2026-10-31, from the Evidence column of the Current Wave Detail ledger',
       ),
     );
     assert.ok(!longHtml.includes('<table'));
