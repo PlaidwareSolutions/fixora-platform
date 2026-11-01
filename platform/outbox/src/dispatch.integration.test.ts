@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { claimDueEvents, readDispatchFailures, retryParked } from './dispatch.js';
 import { createOutboxDispatcher } from './dispatcher.js';
 import { readOpenJobFailures } from './failures.js';
+import { readOutboxHealth } from './backlog.js';
 import { type Outbox, createOutbox } from './outbox.js';
 import { createMemoryEventPublisher } from './testing.js';
 
@@ -144,11 +145,21 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
     const second = await append(2);
     const publisher = createMemoryEventPublisher();
     const dispatcher = createOutboxDispatcher({ database: db(), publisher, logger, settings, now });
-    expect(await dispatcher.tick()).toEqual({ claimed: 2, published: 2, failed: 0, parked: 0 });
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 2,
+      published: 2,
+      failed: 0,
+      parked: 0,
+    });
     expect(publisher.published.map((e) => e.event_id)).toEqual([first.event_id, second.event_id]);
     expect(publisher.published[0]).toEqual(first); // the stored envelope equals the appended one
     expect((await rowOf(first.event_id))?.published_at).toBeInstanceOf(Date);
-    expect(await dispatcher.tick()).toEqual({ claimed: 0, published: 0, failed: 0, parked: 0 });
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 0,
+      published: 0,
+      failed: 0,
+      parked: 0,
+    });
   });
 
   test('AC-01: a failed dispatch stays visible with its attempt, code and due time, is skipped until due, then retried', async () => {
@@ -156,7 +167,12 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
     const publisher = createMemoryEventPublisher();
     publisher.failNext(new AppError(PUBLISH_FAILED));
     const dispatcher = createOutboxDispatcher({ database: db(), publisher, logger, settings, now });
-    expect(await dispatcher.tick()).toEqual({ claimed: 1, published: 0, failed: 1, parked: 0 });
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 1,
+      published: 0,
+      failed: 1,
+      parked: 0,
+    });
     const row = await rowOf(event.event_id);
     expect(row).toMatchObject({
       published_at: null,
@@ -169,20 +185,52 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
     );
     const visible = await db().transaction((tx) => readDispatchFailures(tx, { limit: 10 }));
     expect(visible.map((f) => f.eventId)).toEqual([event.event_id]);
-    expect(await dispatcher.tick()).toEqual({ claimed: 0, published: 0, failed: 0, parked: 0 }); // not due yet
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 0,
+      published: 0,
+      failed: 0,
+      parked: 0,
+    }); // not due yet
     clock += 60_000;
-    expect(await dispatcher.tick()).toEqual({ claimed: 1, published: 1, failed: 0, parked: 0 });
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 1,
+      published: 1,
+      failed: 0,
+      parked: 0,
+    });
     expect(publisher.published.map((e) => e.event_id)).toEqual([event.event_id]);
   });
 
   test('AC-01: at the maximum attempts the row is parked with an open job failure, ignored by ticks, and an operator retry makes it due again', async () => {
+    const health = () => db().transaction((tx) => readOutboxHealth(tx));
+    const before = await health();
     const event = await append(4);
     const publisher = createMemoryEventPublisher();
     publisher.failNext(new AppError(PUBLISH_FAILED), new Error('fixture: unexpected'));
     const dispatcher = createOutboxDispatcher({ database: db(), publisher, logger, settings, now });
-    expect(await dispatcher.tick()).toEqual({ claimed: 1, published: 0, failed: 1, parked: 0 });
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 1,
+      published: 0,
+      failed: 1,
+      parked: 0,
+    });
+    // waiting for its retry, the row is pending: counted, and the oldest if nothing older waits
+    const retrying = await health();
+    expect(retrying).toMatchObject({
+      pending: before.pending + 1,
+      parked: before.parked,
+      openFailures: before.openFailures,
+    });
+    expect(retrying.oldestPendingRecordedAt?.toISOString()).toBe(
+      before.oldestPendingRecordedAt?.toISOString() ?? event.recorded_at,
+    );
     clock += 60_000;
-    expect(await dispatcher.tick()).toEqual({ claimed: 1, published: 0, failed: 0, parked: 1 });
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 1,
+      published: 0,
+      failed: 0,
+      parked: 1,
+    });
     const parked = await rowOf(event.event_id);
     expect(parked).toMatchObject({
       published_at: null,
@@ -202,11 +250,37 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
       status: 'open',
       correlation_id: correlation(4),
     });
+    // FIX-OBS-003 AC-03, the deliberate failure: the parked row raises the parked and open-failure
+    // counts and leaves the pending count and the age of the live backlog where they were
+    expect(await health()).toEqual({
+      ...before,
+      parked: before.parked + 1,
+      openFailures: before.openFailures + 1,
+    });
     clock += 600_000;
-    expect(await dispatcher.tick()).toEqual({ claimed: 0, published: 0, failed: 0, parked: 0 }); // parked rows are never claimed
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 0,
+      published: 0,
+      failed: 0,
+      parked: 0,
+    }); // parked rows are never claimed
     expect(await db().transaction((tx) => retryParked(tx, event.event_id))).toBe(true);
     expect(await db().transaction((tx) => readOpenJobFailures(tx, { limit: 10 }))).toEqual([]);
-    expect(await dispatcher.tick()).toEqual({ claimed: 1, published: 1, failed: 0, parked: 0 });
+    const retried = await health();
+    expect(retried).toMatchObject({
+      pending: before.pending + 1,
+      parked: before.parked,
+      openFailures: before.openFailures,
+    });
+    expect(retried.oldestPendingRecordedAt?.toISOString()).toBe(
+      before.oldestPendingRecordedAt?.toISOString() ?? event.recorded_at,
+    );
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 1,
+      published: 1,
+      failed: 0,
+      parked: 0,
+    });
     expect((await rowOf(event.event_id))?.attempt_count).toBe(0); // the retry granted a fresh set of attempts
     const history = await db().transaction((tx) =>
       tx.query<{ status: string; attempt_count: number }>(
@@ -243,7 +317,12 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
     expect([...firstIds, ...second].sort()).toEqual(events.map((e) => e.event_id).sort());
     const publisher = createMemoryEventPublisher();
     const dispatcher = createOutboxDispatcher({ database: db(), publisher, logger, settings, now });
-    expect(await dispatcher.tick()).toEqual({ claimed: 4, published: 4, failed: 0, parked: 0 });
+    expect(await dispatcher.tick()).toMatchObject({
+      claimed: 4,
+      published: 4,
+      failed: 0,
+      parked: 0,
+    });
     expect(new Set(publisher.published.map((e) => e.event_id)).size).toBe(4);
   });
 });

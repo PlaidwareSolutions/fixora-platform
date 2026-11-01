@@ -11,7 +11,8 @@
  * is defined here: the BullMQ topology arrives with the dispatcher and worker requirements. The
  * in-memory store for tests lives on `@fixora/platform-queues/testing`. Since FIX-EVT-003 the package
  * also holds the BullMQ topology: the four queue names, the `fixora:{environment}:queue` prefix, the
- * connection BullMQ requires and the event publisher the outbox dispatcher uses.
+ * connection BullMQ requires and the event publisher the outbox dispatcher uses; since FIX-OBS-003 it
+ * also reads the depth of the approved queues.
  */
 export { createCache } from './cache.js';
 export type { Cache, CacheOptions } from './cache.js';
@@ -32,6 +33,15 @@ export type {
   QueueFactory,
   QueueLike,
 } from './bullmq-publisher.js';
+export { QUEUE_JOB_STATES, createQueueDepthReader } from './depth.js';
+export type {
+  QueueCounter,
+  QueueCounterFactory,
+  QueueDepth,
+  QueueDepthReader,
+  QueueDepthReaderOptions,
+  QueueJobState,
+} from './depth.js';
 export { createRedisStore } from './ioredis-store.js';
 export type { CreateRedisStoreOptions } from './ioredis-store.js';
 export {

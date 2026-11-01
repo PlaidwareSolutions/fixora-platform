@@ -49,11 +49,13 @@ export {
   createLogExporter,
   createTelemetry,
   defineCounter,
+  defineGauge,
   defineHistogram,
 } from './telemetry.js';
 export type {
   Counter,
   CreateTelemetryOptions,
+  Gauge,
   Histogram,
   InstrumentDefinition,
   Telemetry,

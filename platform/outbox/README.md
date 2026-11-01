@@ -89,6 +89,14 @@ statement served by the partial index on unpublished rows. It is the answer to "
 backlog?" for the only asynchronous state this requirement creates; thresholds, metrics and
 alerts belong to FIX-OBS-003 and FIX-EVT-003.
 
+`readOutboxHealth(tx)` (FIX-OBS-003) returns `{ pending, parked, oldestPendingRecordedAt,
+openFailures }` from one read-only statement over the partial indexes: rows due or retrying, rows
+parked after their last attempt, the oldest pending `recorded_at`, and the open
+`platform.job_failures` rows. Parked rows are counted apart, so a parked row never inflates the age of
+the live backlog. Each tick result also carries `latenciesMs`, the time from `recorded_at` to
+publication of every row the tick published. The worker records both as metrics; no threshold or
+alert lives here.
+
 ## The table
 
 `platform.outbox_events`: the fifteen columns of Data Architecture section 12 plus `actor_type` and

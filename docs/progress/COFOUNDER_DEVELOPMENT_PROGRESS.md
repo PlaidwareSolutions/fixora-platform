@@ -22,7 +22,7 @@ wave_0_done: 32
 total_done: 32
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-OBS-003
 blocked: none
 next: FIX-OBS-003
 last_completed: FIX-OBS-002
@@ -108,7 +108,7 @@ The five most recent merges, the work in progress and the next three requirement
 | FIX-OBS-001 | Health/live/readiness endpoints: the endpoints the hosting platform polls to know the API and workers are alive and ready | 0 | DONE | merged via pull request #106 on 2026-10-31; implementation record on `main` |
 | FIX-OBS-002 | Metrics, error tracking and tracing abstraction: one vendor-neutral way to count, time and trace what the platform does and report its errors | 0 | DONE | merged via pull request #110 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
-| FIX-OBS-003 | Business workflow health metrics foundation: measures of whether the business flows are healthy (backlogs, lag, failures), not just whether servers are up; depends on FIX-OBS-002 and FIX-EVT-003 | 0 | NOT STARTED | next in sequence, position 33 |
+| FIX-OBS-003 | Business workflow health metrics foundation: measures of whether the business flows are healthy (backlogs, lag, failures), not just whether servers are up; depends on FIX-OBS-002 and FIX-EVT-003 | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-OBS-003-workflow-health` (pull request #113), awaiting merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline: protection at the edge against abuse: a web application firewall, request rate limits and a human check on sensitive forms, plus the cross-origin rules the browser apps need; depends on FIX-API-001 | 0 | NOT STARTED | sequence position 34 |
 | FIX-DEP-001 | Create Railway Development project and ten resources: the first hosted environment, the API, the workers, the five apps, PostgreSQL and Redis running on Railway for development; needs the founder's approval of the hosting spend | 0 | NOT STARTED | sequence position 36; waits on a founder decision |
 
@@ -173,7 +173,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | DONE | merged via pull request #103 on 2026-10-31; implementation record on `main` |
 | 31 | FIX-OBS-001 | Health/live/readiness endpoints | DONE | merged via pull request #106 on 2026-10-31; implementation record on `main` |
 | 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | DONE | merged via pull request #110 on 2026-11-01; implementation record on `main` |
-| 33 | FIX-OBS-003 | Business workflow health metrics foundation | NOT STARTED | sequence position 33; next in sequence; its dependencies FIX-OBS-002 and FIX-EVT-003 complete |
+| 33 | FIX-OBS-003 | Business workflow health metrics foundation | IN PROGRESS | implemented and verified on branch `req/FIX-OBS-003-workflow-health` (pull request #113), awaiting merge |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | NOT STARTED | none yet |
 | 35 | FIX-DEP-006 | CI pipeline and protected main branch | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | NOT STARTED | none yet |

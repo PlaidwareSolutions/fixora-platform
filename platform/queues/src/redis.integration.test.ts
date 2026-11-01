@@ -9,6 +9,7 @@ import { redisSection } from './config.js';
 import { Queue } from 'bullmq';
 
 import { createBullmqEventPublisher } from './bullmq-publisher.js';
+import { createQueueDepthReader } from './depth.js';
 import { createRedisStore } from './ioredis-store.js';
 import { createQueueConnection } from './queue-connection.js';
 import { redisKey } from './keys.js';
@@ -192,6 +193,59 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
     } finally {
       for (const queue of opened) await queue.obliterate({ force: true });
       await publisher.close();
+      await connection.close();
+    }
+  });
+
+  test('FIX-OBS-003: the depth reader counts waiting, prioritized and delayed jobs per approved queue', async () => {
+    const NONE = {
+      waiting: 0,
+      prioritized: 0,
+      'waiting-children': 0,
+      active: 0,
+      delayed: 0,
+      failed: 0,
+    };
+    const connection = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(redisUrl()) },
+      logger,
+    });
+    const prefix = `fixora:development:queue:${RUN}-depth`;
+    const opened: Queue[] = [];
+    const reader = createQueueDepthReader({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: (name) => {
+        const queue = new Queue(name, { connection: connection.client, prefix });
+        opened.push(queue);
+        return queue;
+      },
+    });
+    const writer = new Queue('core-jobs', { connection: connection.client, prefix });
+    try {
+      await writer.add('event.dispatch', { fixture: true }, { jobId: `${RUN}-now` });
+      await writer.add(
+        'event.dispatch',
+        { fixture: true },
+        { jobId: `${RUN}-urgent`, priority: 1 },
+      );
+      await writer.add(
+        'event.dispatch',
+        { fixture: true },
+        { jobId: `${RUN}-later`, delay: 60_000 },
+      );
+      const depth = await reader.read();
+      expect(depth).toEqual([
+        { queue: 'core-jobs', counts: { ...NONE, waiting: 1, prioritized: 1, delayed: 1 } },
+        { queue: 'ai-media', counts: NONE },
+        { queue: 'notifications', counts: NONE },
+        { queue: 'payments', counts: NONE },
+      ]);
+    } finally {
+      await writer.obliterate({ force: true });
+      await writer.close();
+      await reader.close();
       await connection.close();
     }
   });

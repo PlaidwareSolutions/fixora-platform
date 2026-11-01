@@ -9,6 +9,7 @@ import {
   createLogExporter,
   createTelemetry,
   defineCounter,
+  defineGauge,
   defineHistogram,
 } from './telemetry.js';
 import { createMemoryExporter } from './testing.js';
@@ -218,5 +219,33 @@ describe('exporters (D6)', () => {
       .counter(REQUESTS)
       .add();
     expect(quiet.records).toEqual([]); // info level: nothing is written
+  });
+});
+
+describe('gauges (FIX-OBS-003 D1)', () => {
+  test('a level is set with its labels and the identity; the kind is checked', () => {
+    const exporter = createMemoryExporter();
+    const telemetry = createTelemetry({ identity, exporter });
+    const BACKLOG = defineGauge({
+      name: 'outbox.backlog.pending',
+      unit: '1',
+      description: 'Rows still due or retrying',
+      labels: [],
+    });
+    telemetry.gauge(BACKLOG).set(7);
+    telemetry.gauge(BACKLOG).set(0);
+    expect(
+      exporter.records.map((r) => (r.kind === 'metric' ? [r.instrument, r.value] : [])),
+    ).toEqual([
+      ['gauge', 7],
+      ['gauge', 0],
+    ]);
+    expect(() => telemetry.gauge(REQUESTS)).toThrow(TypeError);
+    expect(() => {
+      telemetry.gauge(BACKLOG).set(Number.NaN);
+    }).toThrow(TypeError);
+    expect(() =>
+      defineGauge({ name: 'x.y', unit: '1', description: 'x', labels: ['entity_id'] }),
+    ).toThrow(TypeError);
   });
 });

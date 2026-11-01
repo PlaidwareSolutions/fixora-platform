@@ -6,6 +6,7 @@ import {
   migrationSql,
 } from '@fixora/platform-database/testing';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { startWorker } from './bootstrap.js';
@@ -70,6 +71,7 @@ describe('fixora-worker bootstrap against real services', () => {
   test('starts, ticks over the empty outbox, stops on the signal and closes everything', async () => {
     const controller = new AbortController();
     const ticks: unknown[] = [];
+    const exporter = createMemoryExporter();
     const run = startWorker({
       source: {
         APP_ENV: 'development',
@@ -87,6 +89,7 @@ describe('fixora-worker bootstrap against real services', () => {
       },
       signal: controller.signal,
       sink,
+      telemetryExporter: exporter,
       onTick: (result) => {
         ticks.push(result);
         if (ticks.length >= 2) controller.abort();
@@ -94,8 +97,22 @@ describe('fixora-worker bootstrap against real services', () => {
     });
     await run;
     expect(ticks.length).toBeGreaterThanOrEqual(2);
-    expect(ticks[0]).toEqual({ claimed: 0, published: 0, failed: 0, parked: 0 });
+    expect(ticks[0]).toEqual({ claimed: 0, published: 0, failed: 0, parked: 0, latenciesMs: [] });
     const messages = sink.records.map((r) => r.message);
+    // FIX-OBS-003: the sampler read the real outbox and the real queues and drained before close
+    expect(messages).not.toContain('workflow health sample failed');
+    const gauges = new Set(
+      exporter.records.flatMap((r) =>
+        r.kind === 'metric' && r.instrument === 'gauge' ? [r.name] : [],
+      ),
+    );
+    expect([...gauges].sort()).toEqual([
+      'jobs.failures.open',
+      'outbox.backlog.oldest_age',
+      'outbox.backlog.parked',
+      'outbox.backlog.pending',
+      'queue.jobs',
+    ]);
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(messages.at(-1)).toBe('fixora-worker stopped');
     expect(JSON.stringify(sink.records)).not.toContain(required('REDIS_URL'));

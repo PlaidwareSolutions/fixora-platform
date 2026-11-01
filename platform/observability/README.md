@@ -236,7 +236,8 @@ Vendor-neutral metrics, spans and error reports. `createTelemetry({ identity, ex
 every record with the deployable's `service_name`, `service_version` and `environment` and the ambient
 `correlation_id`, `request_id` and `causation_id`.
 
-- **Metrics.** Declare each instrument once: `defineCounter` or `defineHistogram` with a dotted
+- **Metrics.** Declare each instrument once: `defineCounter`, `defineHistogram` or `defineGauge` (a
+  level that goes up and down, set with `gauge(def).set(value, labels)`; FIX-OBS-003) with a dotted
   lower-case name (`http.server.requests`), a unit (`1`, `ms`, `By`), a description and the closed set
   of label keys. A label key naming an identifier (`*_id`, `id`) is refused at definition, and a
   recording with an undeclared key or a value outside the label grammar (letters, digits, `.`, `_`,
@@ -253,6 +254,44 @@ every record with the deployable's `service_name`, `service_version` and `enviro
   Day-1 sink, one `debug` line per record; `createMemoryExporter()` on
   `@fixora/platform-observability/testing` (test files only). A vendor exporter is an adapter added
   when the owner selects the vendor (Constitution section 33).
+
+## Workflow health (FIX-OBS-003)
+
+Telemetry must answer "is there a backlog?" and "does a human need to act?" from metrics, not logs
+alone (Constitution section 22). The platform's own workflow health, recorded by `fixora-worker`
+(counters and the histogram from each dispatch tick, gauges sampled at the dispatch poll interval):
+
+| Metric                                            | Kind      | Unit | Labels           | Source                                                         |
+| ------------------------------------------------- | --------- | ---- | ---------------- | -------------------------------------------------------------- |
+| `outbox.dispatch.published`, `.failed`, `.parked` | counter   | `1`  | none             | the tick result                                                |
+| `outbox.dispatch.latency`                         | histogram | `ms` | none             | each published row, `recorded_at` to publication               |
+| `outbox.backlog.pending`                          | gauge     | `1`  | none             | `readOutboxHealth`: rows due now or waiting for a retry        |
+| `outbox.backlog.parked`                           | gauge     | `1`  | none             | `readOutboxHealth`: rows parked after their last attempt       |
+| `outbox.backlog.oldest_age`                       | gauge     | `ms` | none             | `readOutboxHealth`: age of the oldest pending row, 0 when none |
+| `jobs.failures.open`                              | gauge     | `1`  | none             | `readOutboxHealth`: open `platform.job_failures` rows          |
+| `queue.jobs`                                      | gauge     | `1`  | `queue`, `state` | `createQueueDepthReader`: BullMQ counts per approved queue     |
+
+The convention every domain follows for its own workflow health (the Operations domain
+specification asks each for state-machine backlog, command failures, event lag and business
+exceptions):
+
+- **Owned and sampled by the domain.** The owning domain reads its own tables in its own deployable;
+  no other domain or the worker reads them for it.
+- **Gauges per backlog state.** `<domain>.<aggregate>.<state>` for the count and
+  `<domain>.<aggregate>.<state>.oldest_age` (`ms`) for the age of the oldest item in that state, for every state in which work can wait.
+- **Failures as counters.** `<domain>.<command>.failed` labelled by the stable `error_code`, never by
+  an identifier.
+- **Bounded labels.** State names, queue names, error codes and similar closed sets only; the label
+  rules above refuse identifiers.
+- **No threshold in code.** Every "stuck", backlog-age or failure threshold is an operational
+  decision (Initial Deployment Specification section 48) and, when chosen, a governed policy value in
+  `@fixora/platform-policy`, never a code constant. Alert routing and the moment a failure opens an
+  Operations case are owner decisions not yet taken.
+- **Reserved for the consumer runner.** `events.consumer.lag`, `events.consumer.failures`,
+  `events.consumer.duplicates` and `events.consumer.unknown_versions` (canonical event catalog section 29) are recorded by the consumer runner when the first registered consumer brings it.
+
+Until the owner selects a vendor these metrics reach only the `debug` log, which the Constitution
+calls insufficient on its own; the instruments are ready for the vendor exporter.
 
 ## Boundaries
 

@@ -25,6 +25,7 @@ describe('the entry point', () => {
       'createStdoutSink',
       'createTelemetry',
       'defineCounter',
+      'defineGauge',
       'defineHistogram',
       'describeError',
       'evaluateReadiness',
