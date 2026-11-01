@@ -13,6 +13,7 @@ import {
   pullRequestUrl,
   runUrl,
 } from './repository.mjs';
+import { NOW_TRACK, STEP_LABELS, WAITING_STEP, parseStamp, selectNowBlock } from './live-now.mjs';
 
 export const REQUIREMENT_ID = /\bFIX-[A-Z]+-\d+\b/;
 export const FEED_CAP = 15;
@@ -393,6 +394,52 @@ export function waitingOnOwnerOf(snapshot) {
   return { items, error: null };
 }
 
+/**
+ * The "Now" tile: the newest valid status block among the open pull requests (live-now.mjs).
+ * `item` is null when no open pull request carries a valid block; `issue` then names the first
+ * malformed one, if any, so the page can say why the tile is absent. A block not updated for
+ * longer than the stall limit is marked stale; a time more than NOW_FUTURE_MAX_MS ahead of `nowMs`
+ * makes the block malformed, so it can neither win nor hide staleness. While waiting, the track
+ * marks the newest track step the log records; with none, `trackIndex` is -1 and `paused` is true.
+ */
+export function nowOf(snapshot, nowMs, stallAfterMs = STALL_AFTER_MS) {
+  if (snapshot.openPulls?.error) return { item: null, issue: null };
+  const { pull, block, issues } = selectNowBlock(arrayOf(snapshot.openPulls), { nowMs });
+  if (!block) return { item: null, issue: issues[0] ?? null };
+  const updatedMs = parseStamp(block.updated);
+  const idleMs = Math.max(0, nowMs - updatedMs);
+  const log = [...block.log].reverse().map((entry) => ({
+    iso: entry.at,
+    step: entry.step,
+    stepLabel: STEP_LABELS[entry.step],
+    text: cleanText(entry.text, 200),
+  }));
+  // While waiting, the track shows the newest step of the track the log records.
+  const trackStep =
+    block.step === WAITING_STEP
+      ? (log.find((entry) => NOW_TRACK.includes(entry.step))?.step ?? null)
+      : block.step;
+  return {
+    item: {
+      number: pull.number,
+      url: safe(() => pullRequestUrl(pull.number)),
+      requirementId: extractRequirementId(pull.title, pull.head?.ref),
+      step: block.step,
+      stepLabel: STEP_LABELS[block.step],
+      trackIndex: trackStep ? NOW_TRACK.indexOf(trackStep) : -1,
+      paused: block.step === WAITING_STEP && !trackStep,
+      detail: cleanText(block.detail, 200),
+      waiting: block.step === WAITING_STEP ? cleanText(block.waiting, 200) : null,
+      updatedIso: block.updated,
+      idleMs,
+      thresholdMs: Number.isFinite(stallAfterMs) ? stallAfterMs : null,
+      stale: Number.isFinite(stallAfterMs) ? idleMs > stallAfterMs : false,
+      log,
+    },
+    issue: null,
+  };
+}
+
 /** Builds the complete view model; `nowMs` is the request time, injected by the Worker. */
 export function buildLiveModel(snapshot, { nowMs, evidenceSha }) {
   if (!snapshot || typeof snapshot !== 'object') throw new TypeError('snapshot is required');
@@ -403,6 +450,7 @@ export function buildLiveModel(snapshot, { nowMs, evidenceSha }) {
     fetchedIso: Number.isFinite(snapshot.fetchedAtMs)
       ? new Date(snapshot.fetchedAtMs).toISOString()
       : null,
+    now: nowOf(snapshot, nowMs),
     waiting: waitingOnOwnerOf(snapshot),
     momentum: momentumOf(snapshot, nowMs),
     freshness: freshnessOf(snapshot, evidenceSha),

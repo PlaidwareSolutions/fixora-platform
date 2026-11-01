@@ -14,9 +14,10 @@ import {
   XSS_TITLE,
   fakeGitHub,
   fixturePayloads,
+  nowBody,
 } from '../test-support/github-fixture.mjs';
 import { createGitHubClient, fetchLiveSnapshot } from './live-github.mjs';
-import { buildLiveModel } from './live-model.mjs';
+import { STALL_AFTER_MS, buildLiveModel } from './live-model.mjs';
 import {
   LIVE_NOTE,
   durationText,
@@ -312,5 +313,188 @@ describe('renderLiveStatus', () => {
     const html = renderLiveStatusUnavailable('LIVE_TOKEN_MISSING', EVIDENCE_SHA);
     assertSafeStatus(html);
     assert.ok(html.includes('<code>LIVE_TOKEN_MISSING</code>'));
+  });
+});
+
+describe('the Now tile', () => {
+  const statusFor = async (lines, number = 77) =>
+    renderLiveStatus(await modelFor({ bodies: { [number]: nowBody(lines) } }));
+  const assertSafe = (html) => {
+    assert.deepEqual(guardHtmlFragment(html), []);
+    for (const anchor of html.match(/<a\b[^>]*>/g) ?? []) {
+      if (anchor === `<a href="#${LIVE_ID}">`) continue;
+      assert.match(
+        anchor,
+        new RegExp(`^<a href="${REPOSITORY_URL}/[^"]*" rel="noopener">$`),
+        anchor,
+      );
+    }
+    assert.ok(!LIFECYCLE_WORDS.test(html), html.match(LIFECYCLE_WORDS)?.[0]);
+    assert.ok(!html.includes(EVIL_URL));
+  };
+  const tileOf = (html) => {
+    const start = html.indexOf('<div class="tile status-tile status-live-now');
+    return html.slice(start, html.indexOf('</div>', start) + '</div>'.length);
+  };
+
+  test('comes first in the live status, with value, detail, time, link, track and log', async () => {
+    const html = await statusFor(undefined);
+    assertSafe(html);
+    const tile = tileOf(html);
+    assert.ok(html.indexOf('status-live-now') < html.indexOf('status-live-waiting'));
+    assert.ok(
+      html.includes('<div class="status-live">\n<div class="tile status-tile status-live-now"'),
+    );
+    assert.ok(tile.includes('<p class="tile-label" id="status-now-label">Now</p>'));
+    assert.ok(
+      tile.includes('<p class="status-value"><code class="req">FIX-DATA-005</code> · Research</p>'),
+    );
+    assert.ok(tile.includes('2 of 3 research agents done; plan draft and critique follow</p>'));
+    assert.ok(
+      tile.includes(
+        `Updated <time datetime="2026-10-31T17:52Z">8 min ago</time> on <a href="${REPOSITORY_URL}/pull/77" rel="noopener">#77</a>.`,
+      ),
+    );
+    assert.ok(tile.includes('<li class="now-step now-current" aria-current="step">Research'));
+    assert.equal(tile.match(/now-step now-later/g).length, 8);
+    assert.ok(!tile.includes('now-past'));
+    assert.ok(!tile.includes('now-stale') && !tile.includes('Waiting on you'));
+    const log = tile.slice(tile.indexOf('<ol class="now-log"'));
+    assert.ok(log.indexOf('second research agent finished') < log.indexOf('research started'));
+    assert.ok(log.includes('<time datetime="2026-10-31T17:30Z">30 min ago</time>'));
+  });
+
+  test('marks past steps with text, not colour alone', async () => {
+    const tile = tileOf(
+      await statusFor(['step: checks', 'detail: running the checks', 'updated: 2026-10-31T17:58Z']),
+    );
+    assert.equal(tile.match(/class="now-step now-past"/g).length, 3);
+    assert.equal(tile.match(/<span class="visually-hidden"> \(finished\)<\/span>/g).length, 3);
+    assert.ok(
+      tile.includes('aria-current="step">Checks<span class="visually-hidden"> (current step)'),
+    );
+    assert.equal(tile.match(/now-later/g).length, 5);
+    assert.ok(!tile.includes('<ol class="now-log"'), 'no log list without log lines');
+  });
+
+  test('emphasises a question waiting on the owner', async () => {
+    const html = await statusFor([
+      'step: waiting',
+      'detail: plan decision D3 needs the owner',
+      'updated: 2026-10-31T17:55Z',
+      'waiting: Approve a staging environment?',
+      'log: 2026-10-31T17:50Z plan | plan drafted',
+    ]);
+    assertSafe(html);
+    const tile = tileOf(html);
+    assert.ok(tile.includes('status-live-now now-is-waiting'));
+    assert.ok(
+      tile.includes(
+        '<p class="status-value"><code class="req">FIX-DATA-005</code> · <span class="badge badge-open">Waiting on you</span></p>',
+      ),
+    );
+    assert.ok(
+      tile.includes(
+        '<p class="now-waiting"><strong>Waiting on you:</strong> Approve a staging environment?</p>',
+      ),
+    );
+    assert.ok(tile.includes('aria-current="step">Plan'));
+    assert.ok(!tile.includes('now-track-note') && !tile.includes('now-track-paused'));
+  });
+
+  test('while waiting with no track step in the log, the track says it is paused', async () => {
+    const html = await statusFor([
+      'step: waiting',
+      'detail: blocked before research',
+      'updated: 2026-10-31T17:55Z',
+      'waiting: Which requirement comes next?',
+      'log: 2026-10-31T17:55Z waiting | Which requirement comes next?',
+    ]);
+    assertSafe(html);
+    const tile = tileOf(html);
+    assert.ok(!tile.includes('aria-current'));
+    assert.ok(!tile.includes('now-past'));
+    assert.equal(tile.match(/now-step now-later/g).length, 9);
+    assert.ok(
+      tile.includes(
+        '<p class="tile-hint now-track-note"><span class="live-kind">Paused</span> No step of the track in the recent log; the work waits on the question above.</p>\n<ol class="now-track now-track-paused" aria-label="Requirement steps, none current">',
+      ),
+    );
+    assert.ok(tile.includes('<span class="badge badge-open">Waiting on you</span>'));
+  });
+
+  test('warns when the block is older than the stall limit, not at it', async () => {
+    assert.equal(STALL_AFTER_MS, 4 * 3_600_000);
+    const at = await statusFor(['step: review', 'detail: reviewing', 'updated: 2026-10-31T14:00Z']);
+    assert.ok(!at.includes('now-stale'));
+    const past = await statusFor([
+      'step: review',
+      'detail: reviewing',
+      'updated: 2026-10-31T13:59Z',
+    ]);
+    assertSafe(past);
+    // Same wording as the momentum tile: just past the limit never reads as within it.
+    assert.ok(
+      tileOf(past).includes(
+        '<span class="badge badge-fail">stale</span> No update for more than 4 hours, the agreed limit.</p>',
+      ),
+    );
+    assert.ok(tileOf(past).includes('<time datetime="2026-10-31T13:59Z">4 h ago</time>'));
+    const day = await statusFor([
+      'step: review',
+      'detail: reviewing',
+      'updated: 2026-10-30T12:00Z',
+    ]);
+    assert.ok(day.includes('No update for more than 4 hours, the agreed limit.'));
+  });
+
+  test('escapes hostile text from the block and the pull request title', async () => {
+    const html = renderLiveStatus(
+      await modelFor({
+        bodies: {
+          79: nowBody([
+            'step: implement',
+            `detail: ${'<script>alert(1)</script> "q" & <b>b</b>'}`,
+            'updated: 2026-10-31T17:59Z',
+            'log: 2026-10-31T17:59Z implement | <img alt=x> started',
+          ]),
+        },
+      }),
+    );
+    assertSafe(html);
+    const tile = tileOf(html);
+    assert.ok(
+      tile.includes(
+        '&lt;script&gt;alert(1)&lt;/script&gt; &quot;q&quot; &amp; &lt;b&gt;b&lt;/b&gt;',
+      ),
+    );
+    assert.ok(tile.includes('&lt;img alt=x&gt; started'));
+    assert.ok(!tile.includes('<script') && !tile.includes('<img') && !tile.includes('<b>'));
+    assert.ok(tile.includes('<code class="req">FIX-DATA-005</code>'));
+    assert.ok(tile.includes(`${REPOSITORY_URL}/pull/79`));
+  });
+
+  test('shows no tile without a block, and names a malformed one in the note', async () => {
+    const none = renderLiveStatus(await modelFor());
+    assertSafe(none);
+    assert.ok(!none.includes('status-live-now'));
+    assert.ok(!none.includes('status block'));
+    assert.ok(none.includes('Not part of the authoritative report.</p>'));
+
+    const broken = renderLiveStatus(
+      await modelFor({
+        bodies: { 74: nowBody(['step: deploy', 'detail: x', 'updated: 2026-10-31T17:00Z']) },
+      }),
+    );
+    assertSafe(broken);
+    assert.ok(!broken.includes('status-live-now'));
+    assert.ok(
+      broken.includes(
+        `The status block on <a href="${REPOSITORY_URL}/pull/74" rel="noopener">#74</a> cannot be read: <code>LIVE_NOW_STEP_UNKNOWN</code>.</p>`,
+      ),
+    );
+    for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
+      assert.ok(broken.includes(`status-live-${key}`), key);
+    }
   });
 });
