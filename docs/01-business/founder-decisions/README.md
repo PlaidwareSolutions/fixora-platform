@@ -1,0 +1,21 @@
+# Founder Decision Records
+
+This folder records the founder decisions of the Founder Decision Register (`docs/01-business/master-business-plan.md` section 16). The register lists the decisions and their timing; a record here states what was decided. Under the CLAUDE.md authority order a recorded founder decision ranks first, above the Architecture Constitution, so a lower-level source that disagrees with a record is corrected, not followed.
+
+| ID | Decision | Decided | Record | Counsel review |
+|---|---|---|---|---|
+| FD-01 | Launch corridor and initial communities | 2026-11-01 | [FD-01-launch-corridor.md](FD-01-launch-corridor.md) | Not required; sales tax obligations to an advisor |
+| FD-14 | Data retention, deletion and media consent | 2026-11-01 | [FD-14-retention-consent.md](FD-14-retention-consent.md) | Recommended before beta; checklist in the record |
+
+## Record format
+
+Each record carries:
+
+1. **Identity.** ID, title, date decided, decided by, how the decision was reached.
+2. **Decision.** Numbered statements, each a choice the founder made. Nothing in this section is an engineering inference.
+3. **Options considered.** For each statement, the options that were offered and the one chosen, so the reasoning can be revisited.
+4. **Consequences.** What the decision means for the requirements and specifications, by requirement ID. These are engineering readings of the decision and are marked as such.
+5. **Follow-ups.** What the decision leaves open, who owns it and when it is needed.
+6. **Counsel status.** Whether legal, tax or insurance review is needed before the decision is relied on in production.
+
+A record changes only by a later founder decision. A superseding change adds a dated amendment at the end of the record and does not rewrite the original statement.

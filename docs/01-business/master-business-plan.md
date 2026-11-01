@@ -1102,6 +1102,9 @@ density and contribution economics.
 
 # 16. Founder Decision Register
 
+Recorded decisions are in `docs/01-business/founder-decisions/`: FD-01 and
+FD-14 were decided on 2026-11-01. The register below is unchanged.
+
 ID Decision Timing Why it matters
 
 FD-01 Launch corridor and initial Required before pilot Owner plan says
