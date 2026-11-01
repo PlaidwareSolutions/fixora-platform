@@ -39,6 +39,7 @@ describe('the entry point', () => {
   test('exposes exactly the public contract', () => {
     expect(Object.keys(entry).sort()).toEqual(
       [
+        'ASSET_ID_PATTERN',
         'DATA_CLASSIFICATIONS',
         'KEY_SEGMENT_PATTERN',
         'MAX_OBJECT_KEY_LENGTH',
@@ -106,8 +107,8 @@ describe('Signature Version 4 (D3)', () => {
       'X-Amz-Credential': 'test-access-key/20261031/auto/s3/aws4_request',
       'X-Amz-Date': '20261031T120000Z',
       'X-Amz-Expires': '900',
-      'X-Amz-SignedHeaders': 'content-length;content-type;host',
-      'X-Amz-Signature': '7b61ce988254a0f8dd7571cfbc2b72c9f087cf21994129dd876450a9255c2812',
+      'X-Amz-SignedHeaders': 'content-length;content-type;host;if-none-match',
+      'X-Amz-Signature': '63f0626201e713e7cdc07f5c189cd900b990c1581c55e0c4db78c44019bc1955',
     });
   });
 
@@ -239,12 +240,18 @@ describe('the R2 adapter links (D4, D5)', () => {
     const url = new URL(upload.url.reveal());
     expect(url.origin).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com`);
     expect(url.pathname).toBe(`/fixora-staging-private/${KEY}`);
-    expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host');
+    expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe(
+      'content-length;content-type;host;if-none-match',
+    );
     expect(url.searchParams.get('X-Amz-Expires')).toBe('900');
     expect(url.searchParams.get('X-Amz-Credential')).toBe(
       'test-access-key/20261031/auto/s3/aws4_request',
     );
-    expect(upload.headers).toEqual({ 'content-type': 'image/jpeg', 'content-length': '52431' });
+    expect(upload.headers).toEqual({
+      'content-type': 'image/jpeg',
+      'content-length': '52431',
+      'if-none-match': '*',
+    });
     expect(upload.expiresAt.toISOString()).toBe('2026-10-31T12:15:00.000Z');
   });
 
@@ -326,7 +333,10 @@ describe('server verification against an R2 stand-in (D7, AC-01)', () => {
       status: 200,
       headers: { 'content-length': '52431', 'content-type': 'image/jpeg', etag: '"abc"' },
     });
-    expect(await verifyUpload(store, expected, CONTEXT)).toEqual({ outcome: 'verified' });
+    expect(await verifyUpload(store, expected, CONTEXT)).toEqual({
+      outcome: 'verified',
+      etag: '"abc"',
+    });
     expect(seen).toEqual([
       { signatureValid: true, method: 'HEAD', path: `/fixora-staging-private/${KEY}` },
     ]);
@@ -375,6 +385,74 @@ describe('server verification against an R2 stand-in (D7, AC-01)', () => {
   });
 });
 
+describe('review hardening', () => {
+  test('a cancelled caller sends no request; a lifetime outside 1 to 604800 seconds is refused at construction', async () => {
+    let calls = 0;
+    const store = createR2ObjectStore({
+      settings: settings(),
+      now: () => NOW,
+      fetch: () => {
+        calls += 1;
+        return Promise.resolve(new Response(null, { status: 200 }));
+      },
+    });
+    const error = await verifyUpload(
+      store,
+      { key: KEY, contentType: 'image/jpeg', sizeBytes: 1 },
+      { correlationId: CONTEXT.correlationId, cancellation: { aborted: true } },
+    ).catch((e: unknown) => e);
+    expect(isAppError(error) && error.code).toBe('PROVIDER_UNAVAILABLE');
+    expect(calls).toBe(0);
+    for (const ttl of [0, 604_801])
+      expect(() => createR2ObjectStore({ settings: settings(ttl) }), String(ttl)).toThrow(
+        TypeError,
+      );
+  });
+
+  test('a response without a usable length is invalid, never a size mismatch; a stored type with parameters still matches', async () => {
+    const respond = (headers: Record<string, string>) =>
+      createR2ObjectStore({
+        settings: settings(),
+        now: () => NOW,
+        fetch: () => Promise.resolve(new Response(null, { status: 200, headers })),
+      });
+    const expected = { key: KEY, contentType: 'image/jpeg', sizeBytes: 3 };
+    for (const headers of [{ 'content-type': 'image/jpeg' }, { 'content-length': '0x3' }]) {
+      const error = await verifyUpload(respond(headers), expected, CONTEXT).catch(
+        (e: unknown) => e,
+      );
+      expect(isAppError(error) && error.code, JSON.stringify(headers)).toBe(
+        'PROVIDER_INVALID_RESPONSE',
+      );
+    }
+    expect(
+      await verifyUpload(
+        respond({ 'content-length': '3', 'content-type': 'Image/JPEG; charset=binary' }),
+        expected,
+        CONTEXT,
+      ),
+    ).toEqual({ outcome: 'verified', etag: undefined });
+  });
+
+  test('the in-memory store refuses an overwrite, records only links it returned, and checks the disposition', () => {
+    const store = createMemoryObjectStore({ ttlSeconds: 300, now: () => NOW });
+    store.put(KEY, { contentType: 'image/jpeg', sizeBytes: 1 });
+    expect(() => {
+      store.put(KEY, { contentType: 'image/jpeg', sizeBytes: 1 });
+    }).toThrow(/already exists/);
+    expect(() =>
+      store.signUpload({
+        key: KEY,
+        contentType: 'image/jpeg',
+        contentLength: 1,
+        expiresInSeconds: 301,
+      }),
+    ).toThrow(TypeError);
+    expect(() => store.signRead({ key: KEY, disposition: 'download' as never })).toThrow(TypeError);
+    expect(store.issued()).toEqual([]);
+  });
+});
+
 describe('the in-memory store', () => {
   test('runs the sign, upload, verify flow without a bucket', async () => {
     const store = createMemoryObjectStore({ ttlSeconds: 300, now: () => NOW });
@@ -398,6 +476,7 @@ describe('the in-memory store', () => {
       ),
     ).toEqual({
       outcome: 'verified',
+      etag: undefined,
     });
     expect(store.issued()).toEqual([{ method: 'PUT', key: KEY }]);
     expect(() => store.signRead({ key: KEY, expiresInSeconds: 301 })).toThrow(TypeError);

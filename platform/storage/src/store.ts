@@ -27,8 +27,11 @@ export interface SignReadInput {
 export interface SignedUpload {
   readonly method: 'PUT';
   readonly url: SecretValue;
-  /** The headers the client must send unchanged: the signature covers them. */
-  readonly headers: Readonly<Record<'content-type' | 'content-length', string>>;
+  /**
+   * The headers the client must send unchanged: the signature covers them. `if-none-match: *` makes
+   * the provider refuse to overwrite an object that already exists.
+   */
+  readonly headers: Readonly<Record<'content-type' | 'content-length' | 'if-none-match', string>>;
   readonly expiresAt: Date;
 }
 

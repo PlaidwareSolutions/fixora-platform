@@ -12,14 +12,15 @@ export interface ExpectedUpload {
 }
 
 export type UploadVerification =
-  | { readonly outcome: 'verified' }
+  | { readonly outcome: 'verified'; readonly etag: string | undefined }
   | { readonly outcome: 'missing' }
   | { readonly outcome: 'mismatch'; readonly fields: readonly ('size_bytes' | 'content_type')[] };
 
 /**
  * Server verification of a client's upload (FIX-DATA-004, decision D7; AC-01): inspects the stored
  * object and compares it with the metadata. `verified` only when the object is present with the same
- * size and media type; `missing` or `mismatch` otherwise, for the owning domain to keep the row
+ * size and media type, with the provider's entity tag for the domain to record as the version it
+ * verified; `missing` or `mismatch` otherwise, for the owning domain to keep the row
  * unverified or reject it. A provider that cannot answer is the store's `PROVIDER_*` failure, which
  * propagates: an ambiguous outcome is never verified (Constitution section 23).
  */
@@ -45,9 +46,9 @@ export async function verifyUpload(
   if (!stored.exists) return Object.freeze({ outcome: 'missing' });
   const fields: ('size_bytes' | 'content_type')[] = [];
   if (stored.sizeBytes !== expected.sizeBytes) fields.push('size_bytes');
-  if (stored.contentType?.trim().toLowerCase() !== expected.contentType)
-    fields.push('content_type');
+  const storedType = stored.contentType?.split(';')[0]?.trim().toLowerCase();
+  if (storedType !== expected.contentType) fields.push('content_type');
   return fields.length === 0
-    ? Object.freeze({ outcome: 'verified' })
+    ? Object.freeze({ outcome: 'verified', etag: stored.etag })
     : Object.freeze({ outcome: 'mismatch', fields: Object.freeze(fields) });
 }

@@ -6,7 +6,8 @@
  */
 export const KEY_SEGMENT_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 export const MAX_OBJECT_KEY_LENGTH = 512;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A lower-case UUID: an asset id, in a key and in its metadata. */
+export const ASSET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Whether a value is a key this package signs: segments in the grammar, no `.` or `..`, bounded. */
 export function isObjectKey(value: unknown): value is string {
@@ -20,7 +21,7 @@ export function isObjectKey(value: unknown): value is string {
 
 /** `<prefix>/<assetId>`; a `TypeError` for a prefix outside the grammar or an id that is not a lower-case UUID. */
 export function objectKey(prefix: string, assetId: string): string {
-  if (typeof assetId !== 'string' || !UUID.test(assetId)) {
+  if (typeof assetId !== 'string' || !ASSET_ID_PATTERN.test(assetId)) {
     throw new TypeError('objectKey: assetId must be a lower-case UUID');
   }
   const key = `${prefix}/${assetId}`;

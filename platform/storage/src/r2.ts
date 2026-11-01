@@ -2,14 +2,15 @@ import {
   PROVIDER_INVALID_RESPONSE,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
+  type ProviderCallContext,
   providerFailure,
 } from '@fixora/platform-adapters';
 import { SecretValue } from '@fixora/platform-config';
 
-import { type StorageSettings, MAX_SIGNED_URL_TTL_SECONDS } from './config.js';
+import { MAX_SIGNED_URL_TTL_SECONDS, type StorageSettings } from './config.js';
 import { isObjectKey } from './keys.js';
 import { isContentType, isSizeBytes } from './metadata.js';
-import { presignQuery } from './sigv4.js';
+import { presignQuery, uriEncode } from './sigv4.js';
 import type {
   ObjectStore,
   SignReadInput,
@@ -22,6 +23,8 @@ import type {
 const PROVIDER = 'r2';
 const REGION = 'auto';
 const SERVICE = 's3';
+/** The lifetime of the internal `HEAD` link `inspect` uses at once and never hands out. */
+const INSPECT_LINK_SECONDS = 60;
 
 export interface R2ObjectStoreOptions {
   readonly settings: StorageSettings;
@@ -33,6 +36,10 @@ export interface R2ObjectStoreOptions {
   readonly fetch?: typeof fetch;
 }
 
+function isAbortSignal(value: unknown): value is AbortSignal {
+  return typeof AbortSignal !== 'undefined' && value instanceof AbortSignal;
+}
+
 /**
  * The Cloudflare R2 adapter of `ObjectStore` (FIX-DATA-004, decisions D3 to D7): Signature Version 4
  * links on `node:crypto` against R2's S3-compatible endpoint, path-style (`/<bucket>/<key>`), region
@@ -41,6 +48,12 @@ export interface R2ObjectStoreOptions {
  */
 export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore {
   const { settings } = options;
+  const ttlCap = settings.signedUrlTtlSeconds;
+  if (!Number.isSafeInteger(ttlCap) || ttlCap < 1 || ttlCap > MAX_SIGNED_URL_TTL_SECONDS) {
+    throw new TypeError(
+      `createR2ObjectStore: signedUrlTtlSeconds must be an integer from 1 to ${String(MAX_SIGNED_URL_TTL_SECONDS)}`,
+    );
+  }
   const endpoint = new URL(
     options.endpoint ?? `https://${settings.accountId}.r2.cloudflarestorage.com`,
   );
@@ -48,17 +61,13 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
   const http = options.fetch ?? fetch;
 
   const lifetime = (requested: number | undefined): number => {
-    if (requested === undefined) return settings.signedUrlTtlSeconds;
-    if (
-      !Number.isSafeInteger(requested) ||
-      requested < 1 ||
-      requested > settings.signedUrlTtlSeconds
-    ) {
+    if (requested === undefined) return ttlCap;
+    if (!Number.isSafeInteger(requested) || requested < 1 || requested > ttlCap) {
       throw new TypeError(
-        `expiresInSeconds must be an integer from 1 to the configured ${String(settings.signedUrlTtlSeconds)}`,
+        `expiresInSeconds must be an integer from 1 to the configured ${String(ttlCap)}`,
       );
     }
-    return Math.min(requested, MAX_SIGNED_URL_TTL_SECONDS);
+    return requested;
   };
 
   const sign = (
@@ -83,7 +92,8 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
       ...(headers === undefined ? {} : { headers }),
       ...(query === undefined ? {} : { query }),
     });
-    return `${endpoint.protocol}//${endpoint.host}${encodePath(path)}?${signed}`;
+    // the path is sent exactly as it was signed
+    return `${endpoint.protocol}//${endpoint.host}${uriEncode(path, false)}?${signed}`;
   };
 
   return Object.freeze({
@@ -100,9 +110,12 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
       }
       const ttl = lifetime(input.expiresInSeconds);
       const issuedAt = now();
+      // `if-none-match: *` makes R2 refuse to overwrite an existing object: once an upload has
+      // landed (and been verified), the same link cannot replace it before it expires.
       const headers = {
         'content-type': input.contentType,
         'content-length': String(input.contentLength),
+        'if-none-match': '*',
       };
       return Object.freeze({
         method: 'PUT',
@@ -129,13 +142,23 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
         expiresAt: new Date(issuedAt.getTime() + ttl * 1000),
       });
     },
-    // A HEAD is a read: cancelled or not, it changes nothing, so it needs nothing of the call context.
-    async inspect(key: string): Promise<StoredObject> {
+    async inspect(key: string, context: ProviderCallContext): Promise<StoredObject> {
       if (!isObjectKey(key)) throw new TypeError('inspect: needs a valid key');
-      const url = sign('HEAD', key, Math.min(60, settings.signedUrlTtlSeconds), now());
+      // A HEAD is a read: cancelled before or during the request, nothing changed, so it is
+      // unavailable (retryable), never an unknown outcome. The cancellation aborts the request when it
+      // is an AbortSignal, so a stalled provider never outlives the caller.
+      const cancellation = context.cancellation;
+      if (cancellation.aborted) {
+        throw providerFailure(PROVIDER_UNAVAILABLE, { provider: PROVIDER, operation: 'inspect' });
+      }
+      const url = sign('HEAD', key, Math.min(INSPECT_LINK_SECONDS, ttlCap), now());
       let response: Response;
       try {
-        response = await http(url, { method: 'HEAD', redirect: 'error' });
+        response = await http(url, {
+          method: 'HEAD',
+          redirect: 'error',
+          ...(isAbortSignal(cancellation) ? { signal: cancellation } : {}),
+        });
       } catch (cause) {
         throw providerFailure(PROVIDER_UNAVAILABLE, {
           provider: PROVIDER,
@@ -150,8 +173,9 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
       if (response.status === 429 || response.status >= 500) {
         throw providerFailure(PROVIDER_UNAVAILABLE, { provider: PROVIDER, operation: 'inspect' });
       }
-      const length = Number(response.headers.get('content-length'));
-      if (response.status !== 200 || !Number.isSafeInteger(length) || length < 0) {
+      const declared = response.headers.get('content-length');
+      const length = declared === null || !/^\d+$/.test(declared) ? Number.NaN : Number(declared);
+      if (response.status !== 200 || !Number.isSafeInteger(length)) {
         throw providerFailure(PROVIDER_INVALID_RESPONSE, {
           provider: PROVIDER,
           operation: 'inspect',
@@ -165,17 +189,4 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
       });
     },
   });
-}
-
-/** The request path as sent: each segment encoded as Signature Version 4 encodes it. */
-function encodePath(path: string): string {
-  return path
-    .split('/')
-    .map((segment) =>
-      encodeURIComponent(segment).replace(
-        /[!'()*]/g,
-        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-      ),
-    )
-    .join('/');
 }

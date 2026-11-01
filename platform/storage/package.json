@@ -26,11 +26,11 @@
   "dependencies": {
     "@fixora/platform-adapters": "workspace:*",
     "@fixora/platform-config": "workspace:*",
-    "@fixora/platform-errors": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",

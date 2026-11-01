@@ -1,6 +1,6 @@
 import { isRecord } from '@fixora/shared-types';
 
-import { isObjectKey } from './keys.js';
+import { ASSET_ID_PATTERN, isObjectKey } from './keys.js';
 
 /** Data classification (Data Architecture section 9); sensitive media and credentials are RESTRICTED. */
 export const DATA_CLASSIFICATIONS = Object.freeze([
@@ -37,7 +37,6 @@ export interface ObjectMetadata {
   readonly processing_status: string;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LABEL = /^[a-z][a-z0-9_-]{0,63}$/;
 const CONTENT_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
 const CONTROL = /\p{Cc}/u;
@@ -65,7 +64,7 @@ export function readObjectMetadata(value: unknown): ObjectMetadata | undefined {
   const v = value;
   const ok =
     typeof v.asset_id === 'string' &&
-    UUID.test(v.asset_id) &&
+    ASSET_ID_PATTERN.test(v.asset_id) &&
     typeof v.owner_domain === 'string' &&
     LABEL.test(v.owner_domain) &&
     typeof v.owner_entity_type === 'string' &&

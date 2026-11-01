@@ -1446,9 +1446,6 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../config
-      '@fixora/platform-errors':
-        specifier: workspace:*
-        version: link:../errors
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -1456,6 +1453,9 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

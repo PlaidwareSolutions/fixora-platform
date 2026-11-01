@@ -46,6 +46,9 @@ export function createMemoryObjectStore(
     bucket,
     issued: () => [...issued],
     put(key: string, object: { readonly contentType: string; readonly sizeBytes: number }): void {
+      if (!isObjectKey(key)) throw new TypeError('put: needs a valid key');
+      // as R2 does under the signed if-none-match: an existing object is never overwritten
+      if (objects.has(key)) throw new Error('put: an object already exists under this key');
       objects.set(key, { contentType: object.contentType, sizeBytes: object.sizeBytes });
     },
     remove(key: string): void {
@@ -61,6 +64,7 @@ export function createMemoryObjectStore(
           'signUpload: needs a valid key, a type/subtype content type and a positive size',
         );
       }
+      const expiresAt = expiry(input.expiresInSeconds);
       issued.push({ method: 'PUT', key: input.key });
       return Object.freeze({
         method: 'PUT',
@@ -68,17 +72,23 @@ export function createMemoryObjectStore(
         headers: Object.freeze({
           'content-type': input.contentType,
           'content-length': String(input.contentLength),
+          'if-none-match': '*',
         }),
-        expiresAt: expiry(input.expiresInSeconds),
+        expiresAt,
       });
     },
     signRead(input: SignReadInput): SignedRead {
       if (!isObjectKey(input.key)) throw new TypeError('signRead: needs a valid key');
+      const disposition: unknown = input.disposition ?? 'inline';
+      if (disposition !== 'inline' && disposition !== 'attachment') {
+        throw new TypeError('signRead: disposition must be "inline" or "attachment"');
+      }
+      const expiresAt = expiry(input.expiresInSeconds);
       issued.push({ method: 'GET', key: input.key });
       return Object.freeze({
         method: 'GET',
         url: new SecretValue(`memory://${bucket}/${input.key}?read`),
-        expiresAt: expiry(input.expiresInSeconds),
+        expiresAt,
       });
     },
     inspect(key: string): Promise<StoredObject> {
