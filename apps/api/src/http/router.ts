@@ -30,6 +30,14 @@ export type RouteBody = 'none' | 'json';
  */
 export type RouteIdempotency = 'none' | 'required';
 
+/**
+ * Whether a command carries the version it read (FIX-API-004; API & Contract Specification section
+ * 9). `expected-version` is allowed only on a POST, PUT, PATCH or DELETE route with a `json` body: the
+ * body must carry `expected_version`, an integer of at least 1, which reaches the handler as
+ * `request.expectedVersion` for `versionedUpdate` of `@fixora/platform-database`.
+ */
+export type RouteConcurrency = 'none' | 'expected-version';
+
 /** The versioned prefix of the transactional API (API & Contract Specification section 2). */
 export const API_PREFIX = '/api/v1';
 
@@ -66,6 +74,8 @@ export interface ApiRequest {
    * the handler goes through it; an effect outside the database is not covered (FIX-API-003 D2).
    */
   readonly transaction?: Transaction;
+  /** On a route with `concurrency: 'expected-version'` only: the body's validated `expected_version`. */
+  readonly expectedVersion?: number;
 }
 
 /** What a handler returns: a resource with a success status, or nothing (204). */
@@ -84,6 +94,8 @@ export interface RouteInput {
   readonly body?: RouteBody;
   /** `required` makes the route idempotent (FIX-API-003); `none` by default. */
   readonly idempotency?: RouteIdempotency;
+  /** `expected-version` makes the route a versioned command (FIX-API-004); `none` by default. */
+  readonly concurrency?: RouteConcurrency;
   readonly handle: RouteHandler;
 }
 
@@ -94,6 +106,7 @@ export interface RouteDefinition {
   readonly auth: RouteAuth;
   readonly body: RouteBody;
   readonly idempotency: RouteIdempotency;
+  readonly concurrency: RouteConcurrency;
   readonly handle: RouteHandler;
 }
 
@@ -156,7 +169,7 @@ function parsePattern(path: string): Segment[] {
 export function defineRoute(input: RouteInput): RouteDefinition {
   const candidate: unknown = input;
   if (!isRecord(candidate)) throw new TypeError('defineRoute: input must be an object');
-  const { method, path, operationId, auth, body, idempotency, handle } = candidate;
+  const { method, path, operationId, auth, body, idempotency, concurrency, handle } = candidate;
   if (!isHttpMethod(method)) {
     throw new TypeError(`defineRoute: method must be one of ${HTTP_METHODS.join(', ')}`);
   }
@@ -187,6 +200,15 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       'defineRoute: idempotency "required" needs an authenticated POST, PUT, PATCH or DELETE route; keys are scoped by verified identity',
     );
   }
+  const concurrencyKind: unknown = concurrency ?? 'none';
+  if (concurrencyKind !== 'none' && concurrencyKind !== 'expected-version') {
+    throw new TypeError('defineRoute: concurrency must be "none" or "expected-version" when given');
+  }
+  if (concurrencyKind === 'expected-version' && (method === 'GET' || bodyKind !== 'json')) {
+    throw new TypeError(
+      'defineRoute: concurrency "expected-version" needs a POST, PUT, PATCH or DELETE route with a json body carrying expected_version',
+    );
+  }
   if (typeof handle !== 'function') throw new TypeError('defineRoute: handle must be a function');
   const route: RouteDefinition = {
     method,
@@ -195,6 +217,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     auth,
     body: bodyKind,
     idempotency: idempotencyKind,
+    concurrency: concurrencyKind,
     handle: input.handle,
   };
   return Object.freeze(route);
@@ -273,6 +296,7 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
     (value.auth === 'anonymous' || value.auth === 'authenticated') &&
     (value.body === 'none' || value.body === 'json') &&
     (value.idempotency === 'none' || value.idempotency === 'required') &&
+    (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
     typeof value.handle === 'function'
   );
 }

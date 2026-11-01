@@ -91,6 +91,8 @@ export interface OperationSummary {
   readonly security: readonly string[];
   /** Whether the operation requires the `Idempotency-Key` header (FIX-API-003). */
   readonly idempotent: boolean;
+  /** Whether the request body requires `expected_version` (FIX-API-004). */
+  readonly versioned: boolean;
 }
 
 export interface DocumentAnalysis {
@@ -290,6 +292,14 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
         opAt,
         finding,
       );
+      const versioned = requiresExpectedVersion(raw, operation.requestBody);
+      if (versioned && !(isRecord(operation.responses) && '409' in operation.responses)) {
+        finding(
+          'OAS_ERROR_RESPONSE',
+          `${opAt}/responses`,
+          'a versioned operation (its request requires expected_version) declares the 409 conflict response (FIX-API-004)',
+        );
+      }
       if (idempotent && (method === 'get' || security.length === 0)) {
         finding(
           'OAS_SHAPE',
@@ -307,6 +317,7 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
             path,
             security: Object.freeze(security),
             idempotent,
+            versioned,
           }),
         );
       }
@@ -553,6 +564,22 @@ function jsonSchemaOf(
     return undefined;
   }
   return { schema: media.schema, at: `${at}${pointer('application/json', 'schema')}` };
+}
+
+/** Whether a request body's schema, a `$ref` to a component schema, lists `expected_version` as required. */
+function requiresExpectedVersion(document: Record<string, unknown>, body: unknown): boolean {
+  if (!isRecord(body) || !isRecord(body.content)) return false;
+  const media = body.content['application/json'];
+  const name = isRecord(media) ? refName(media.schema) : undefined;
+  if (name === undefined) return false;
+  const components = isRecord(document.components) ? document.components : undefined;
+  const schemas = isRecord(components?.schemas) ? components.schemas : undefined;
+  const schema = schemas?.[name];
+  return (
+    isRecord(schema) &&
+    Array.isArray(schema.required) &&
+    (schema.required as unknown[]).includes('expected_version')
+  );
 }
 
 function checkRequestBody(body: unknown, at: string, finding: Report): void {

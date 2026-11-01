@@ -23,7 +23,7 @@ const route = (path: string, operationId: string, method: RouteInput['method'] =
 describe('defineRoute', () => {
   test('declares a frozen route with body "none" by default', () => {
     const declared = defineRoute(base);
-    expect(declared).toEqual({ ...base, body: 'none', idempotency: 'none' });
+    expect(declared).toEqual({ ...base, body: 'none', idempotency: 'none', concurrency: 'none' });
     expect(Object.isFrozen(declared)).toBe(true);
     expect(defineRoute({ ...base, body: 'json' }).body).toBe('json');
   });
@@ -83,6 +83,23 @@ describe('defineRoute', () => {
       /authenticated POST, PUT, PATCH or DELETE/,
     );
     expect(() => defineRoute({ ...base, idempotency: 'optional' as never })).toThrow(TypeError);
+  });
+
+  test('concurrency "expected-version" needs a mutating route with a json body (FIX-API-004)', () => {
+    const versioned = {
+      ...base,
+      method: 'PATCH' as const,
+      body: 'json' as const,
+      concurrency: 'expected-version' as const,
+    };
+    expect(defineRoute(versioned).concurrency).toBe('expected-version');
+    expect(() => defineRoute({ ...versioned, method: 'GET' })).toThrow(
+      /json body carrying expected_version/,
+    );
+    expect(() => defineRoute({ ...versioned, body: 'none' })).toThrow(
+      /json body carrying expected_version/,
+    );
+    expect(() => defineRoute({ ...base, concurrency: 'optimistic' as never })).toThrow(TypeError);
   });
 });
 

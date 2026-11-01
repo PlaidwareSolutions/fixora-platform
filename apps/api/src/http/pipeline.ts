@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { AuthenticationProvider, Authorizer, Principal } from '@fixora/platform-auth';
-import type { Database } from '@fixora/platform-database';
+import { type Database, readExpectedVersion } from '@fixora/platform-database';
 import { AppError, toAppError } from '@fixora/platform-errors';
 import {
   IDEMPOTENCY_KEY_HEADER,
@@ -199,6 +199,14 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
               controller.signal,
             )
           : undefined;
+      const expectedVersion =
+        route.concurrency === 'expected-version'
+          ? readExpectedVersion(
+              typeof body === 'object' && body !== null && !Array.isArray(body)
+                ? (body as Record<string, unknown>).expected_version
+                : undefined,
+            )
+          : undefined;
       const apiRequest: ApiRequest = Object.freeze({
         method: route.method,
         path: url?.pathname ?? '/',
@@ -210,6 +218,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         authorizer,
         body,
         signal: controller.signal,
+        ...(expectedVersion === undefined ? {} : { expectedVersion }),
       });
       if (route.idempotency !== 'required') {
         const result = await underDeadline(route.handle(apiRequest), controller.signal);

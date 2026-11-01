@@ -20,7 +20,7 @@ wave_0_done: 26
 total_done: 26
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-API-004
 blocked: none
 next: FIX-API-004
 last_completed: FIX-API-003
@@ -96,7 +96,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | FIX-API-001 | API server and `/api/v1` routing foundation: the backend is now a running HTTP process; every request gets its tracing identifiers, is routed under the versioned prefix, is authenticated (and refused while no identity vendor exists), is bounded in size and time, and is answered in the one standard success or error shape with one log line | 0 | DONE | merged via pull request #83 on 2026-10-31; implementation record on `main` |
 | FIX-API-002 | OpenAPI contract pipeline: the machine-readable description of every API endpoint now exists and is checked on every change: it must be well-formed, name every operation once, declare who may call it and how it fails, match the generated artefacts, break nothing a client already relies on, and agree with the running server | 0 | DONE | merged via pull request #85 on 2026-10-31; implementation record on `main` |
 | FIX-API-003 | Idempotency middleware and store: a request an app sends again, after a dropped connection for example, is now acted on once and answered with the original result; the same key with a different request is refused, and a retry while the first is still running is told so at once | 0 | DONE | merged via pull request #87 on 2026-10-31; implementation record on `main` |
-| FIX-API-004 | Optimistic concurrency and version conflict standard: one rule for detecting that two people changed the same record, so a stale update is refused rather than silently overwriting | 0 | NOT STARTED | sequence position 27; next in sequence; its dependencies FIX-API-001 and FIX-DATA-003 complete |
+| FIX-API-004 | Optimistic concurrency and version conflict standard: one rule for detecting that two people changed the same record, so a stale update is refused rather than silently overwriting | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-API-004-version-conflicts` (pull request #92), awaiting merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 
 ---
@@ -234,7 +234,7 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 | 24 | FIX-API-001 | API server and /api/v1 routing foundation | DONE |
 | 25 | FIX-API-002 | OpenAPI contract pipeline | DONE |
 | 26 | FIX-API-003 | Idempotency middleware/store | DONE |
-| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | NOT STARTED |
+| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | IN PROGRESS |
 | 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | NOT STARTED |
 | 29 | FIX-API-006 | SSE foundation for selected status streams | NOT STARTED |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | NOT STARTED |

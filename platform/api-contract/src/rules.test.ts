@@ -22,6 +22,7 @@ describe('analyseDocument', () => {
         path: '/api/v1',
         security: [],
         idempotent: false,
+        versioned: false,
       },
     ]);
     expect(analyseComponentResponses(fixtureDocument())).toEqual([]);
@@ -466,5 +467,40 @@ describe('analyseDocument, idempotent operations (FIX-API-003)', () => {
         'OAS_SHAPE /paths/~1api~1v1~1reads/get/parameters',
       ]),
     );
+  });
+});
+
+describe('analyseDocument, versioned operations (FIX-API-004)', () => {
+  test('a request requiring expected_version marks the operation versioned, and it must declare a 409', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    (components(doc).schemas as Doc).RenameThingRequest = {
+      type: 'object',
+      required: ['name', 'expected_version'],
+      properties: { name: { type: 'string' }, expected_version: { type: 'integer', minimum: 1 } },
+    };
+    const body = {
+      required: true,
+      content: {
+        'application/json': { schema: { $ref: '#/components/schemas/RenameThingRequest' } },
+      },
+    };
+    (paths(doc) as Doc)['/api/v1/things'] = {
+      patch: {
+        ...op,
+        operationId: 'renameThing',
+        requestBody: body,
+        responses: {
+          ...(op.responses as Doc),
+          '409': { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+      put: { ...op, operationId: 'replaceThing', requestBody: body },
+    };
+    const analysis = analyseDocument(doc);
+    expect(analysis.operations.find((o) => o.operationId === 'renameThing')?.versioned).toBe(true);
+    expect(analysis.operations.find((o) => o.operationId === 'getApiRoot')?.versioned).toBe(false);
+    expect(codes(doc)).toContain('OAS_ERROR_RESPONSE /paths/~1api~1v1~1things/put/responses');
+    expect(codes(doc).filter((c) => c.includes('/patch/responses'))).toEqual([]);
   });
 });

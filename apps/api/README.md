@@ -76,26 +76,33 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    is answered in progress until the outcome is known and then replays it; a new key could apply the
    effect twice. The log line carries `idempotency: applied | replayed`, never the key. The protocol
    is `runIdempotent` of `@fixora/platform-idempotency`; the bootstrap hands the pipeline its database.
-7. **Handler under the deadline.** The handler receives a typed request (method, path, params,
+7. **Versioned commands (FIX-API-004).** A route declared with `concurrency: 'expected-version'` (a
+   POST, PUT, PATCH or DELETE with a `json` body) requires the body's `expected_version`, an integer of
+   at least 1 (`EXPECTED_VERSION_REQUIRED` or `EXPECTED_VERSION_INVALID`, 400), and gives it to the
+   handler as `request.expectedVersion`; the handler applies `versionedUpdate` of
+   `@fixora/platform-database`, so a stale command is `VERSION_CONFLICT` (409, `details.current_version`)
+   and overwrites nothing. On a route that is also idempotent, a retried command replays its original
+   result instead of conflicting with its own update.
+8. **Handler under the deadline.** The handler receives a typed request (method, path, params,
    query, header getter, context, principal, authoriser, body, abort signal) and returns
    `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
    share the `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT`
    (503, retryable) and the handler's late result is discarded.
-8. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
+9. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
    Specification section 5); any thrown value is translated by `toErrorResponse` of
    `@fixora/platform-errors` into `{ error, meta }` with the taxonomy status (section 6); an
    unexpected throw is `INTERNAL_UNEXPECTED` without its internals. Every response carries
    `Cache-Control: no-store`.
-9. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
-   wrong-method request logs the pattern of the route its path matched; an unmatched request logs
-   only the shape of its path, `/api/v1/*/*`, never the path), `status` (0 when the client had gone),
-   `duration_ms`, `error_code` and the error block on failure, `auth`, `auth_provider` and
-   `auth_subject` for an authenticated request, the three client fields when well-formed,
-   `client_disconnected` when the client left first. Never the `Authorization` header, never a body.
-   Level: `error` for an unexpected or non-retryable server failure, `warn` for a retryable one, `info`
-   otherwise. A request Node's parser refuses before any route exists (malformed, headers over the
-   bound, stalled past the headers timeout) is answered with the parser's own status (400, 431, 408)
-   and logged with the parser code only.
+10. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
+    wrong-method request logs the pattern of the route its path matched; an unmatched request logs
+    only the shape of its path, `/api/v1/*/*`, never the path), `status` (0 when the client had gone),
+    `duration_ms`, `error_code` and the error block on failure, `auth`, `auth_provider` and
+    `auth_subject` for an authenticated request, the three client fields when well-formed,
+    `client_disconnected` when the client left first. Never the `Authorization` header, never a body.
+    Level: `error` for an unexpected or non-retryable server failure, `warn` for a retryable one, `info`
+    otherwise. A request Node's parser refuses before any route exists (malformed, headers over the
+    bound, stalled past the headers timeout) is answered with the parser's own status (400, 431, 408)
+    and logged with the parser code only.
 
 The one route today is `GET /api/v1` (`src/routes/api-root.ts`), the API identity: the service
 name and `api_version`, and nothing else to an anonymous caller. It proves the versioned prefix and

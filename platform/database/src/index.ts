@@ -41,3 +41,17 @@ export {
   DATABASE_STATEMENT_FAILED,
   TRANSACTION_ERRORS,
 } from './transaction/errors.js';
+/*
+ * The optimistic-concurrency standard (FIX-API-004): the `version` column convention, a versioned
+ * update that can never overwrite newer state silently, and its three error definitions.
+ */
+export {
+  CONCURRENCY_ERRORS,
+  EXPECTED_VERSION_INVALID,
+  EXPECTED_VERSION_REQUIRED,
+  VERSION_CONFLICT,
+  readExpectedVersion,
+  versionedUpdate,
+  versionedUpdateProblems,
+} from './concurrency.js';
+export type { Statement, VersionedUpdateInput, VersionedUpdateOutcome } from './concurrency.js';

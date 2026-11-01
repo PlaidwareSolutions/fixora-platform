@@ -1,0 +1,180 @@
+import {
+  AppError,
+  type ErrorDefinition,
+  defineError,
+  isErrorCategory,
+} from '@fixora/platform-errors';
+
+import type { QueryParam } from './transaction/params.js';
+import type { Transaction } from './transaction/transaction.js';
+
+const OWNER = 'FIX-API-004';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The optimistic-concurrency standard (FIX-API-004; API & Contract Specification section 9; Data
+ * Architecture section 6). A record that needs it carries `version integer NOT NULL DEFAULT 1 CHECK
+ * (version >= 1)`, incremented by exactly one on every successful update and never set by a client;
+ * a command carries the version it read as `expected_version`, and a stale command is refused with a
+ * stable conflict code, never applied over the newer state.
+ */
+
+/** A command's expected version is stale: the record changed since the client read it. */
+export const VERSION_CONFLICT = defineError({
+  code: 'VERSION_CONFLICT',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The record changed since it was read; read it again and retry.',
+  owner: OWNER,
+  description: 'details.current_version names the version the record has now.',
+});
+
+/** A versioned command arrived without `expected_version`. */
+export const EXPECTED_VERSION_REQUIRED = defineError({
+  code: 'EXPECTED_VERSION_REQUIRED',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'This operation requires expected_version.',
+  owner: OWNER,
+});
+
+/** `expected_version` is not an integer of at least 1. */
+export const EXPECTED_VERSION_INVALID = defineError({
+  code: 'EXPECTED_VERSION_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'expected_version must be an integer of at least 1.',
+  owner: OWNER,
+});
+
+/** Every error definition of the concurrency standard. */
+export const CONCURRENCY_ERRORS = Object.freeze([
+  VERSION_CONFLICT,
+  EXPECTED_VERSION_REQUIRED,
+  EXPECTED_VERSION_INVALID,
+] as const);
+
+/** Reads a command's `expected_version`: required, an integer of at least 1. */
+export function readExpectedVersion(value: unknown): number {
+  if (value === undefined || value === null) throw new AppError(EXPECTED_VERSION_REQUIRED);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw new AppError(EXPECTED_VERSION_INVALID);
+  }
+  return value;
+}
+
+export interface Statement {
+  readonly sql: string;
+  readonly params?: readonly QueryParam[];
+}
+
+export interface VersionedUpdateInput {
+  /**
+   * The domain's own update: it must set `version = version + 1`, compare `version = $n` (the
+   * expected version) in its `WHERE` clause and `RETURNING version`. Checked before it runs.
+   */
+  readonly update: Statement;
+  /** The domain's read of the record's current version (`SELECT version ...`); no row means not found. */
+  readonly current: Statement;
+  /** The conflict to raise instead of `VERSION_CONFLICT`, for a domain-specific code (`SCOPE_VERSION_CONFLICT`). */
+  readonly conflict?: ErrorDefinition;
+}
+
+export type VersionedUpdateOutcome =
+  { readonly outcome: 'updated'; readonly version: number } | { readonly outcome: 'not-found' };
+
+const SET_INCREMENT = /\bset\b[\s\S]*\bversion\s*=\s*version\s*\+\s*1\b/i;
+const WHERE_VERSION = /\bwhere\b[\s\S]*\bversion\s*=\s*\$\d+/i;
+const RETURNING_VERSION = /\breturning\b[\s\S]*\bversion\b/i;
+
+/**
+ * The static guard of a versioned update (FIX-API-004, decision D3; AC-03): the statement is an
+ * `UPDATE` that increments the version, compares it with a parameter and returns it. A statement
+ * without any of the three could overwrite newer state silently, so it is refused before it runs.
+ * Textual: it proves the clauses are present, not that they address the right row; the owning
+ * domain's review of its SQL remains required.
+ */
+export function versionedUpdateProblems(sql: string): string[] {
+  const problems: string[] = [];
+  if (!/^\s*update\b/i.test(sql)) problems.push('the statement is not an UPDATE');
+  if (!SET_INCREMENT.test(sql)) problems.push('it does not set version = version + 1');
+  if (!WHERE_VERSION.test(sql)) problems.push('its WHERE clause does not compare version = $n');
+  if (!RETURNING_VERSION.test(sql)) problems.push('it does not RETURNING version');
+  return problems;
+}
+
+function isTransaction(value: unknown): value is Transaction {
+  return isRecord(value) && typeof value.query === 'function';
+}
+
+function isStatement(value: unknown): value is Statement {
+  return (
+    isRecord(value) &&
+    typeof value.sql === 'string' &&
+    (value.params === undefined || Array.isArray(value.params))
+  );
+}
+
+function readVersion(row: unknown): number {
+  const version: unknown = isRecord(row) ? row.version : undefined;
+  const parsed = typeof version === 'string' ? Number(version) : version;
+  if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new TypeError(
+      'versionedUpdate: the statement must return version as an integer of at least 1',
+    );
+  }
+  return parsed;
+}
+
+/**
+ * Applies a versioned update in the caller's transaction (FIX-API-004, decision D3). One row updated
+ * returns the new version. No row: the domain's `current` read decides whether the record is absent
+ * (`not-found`, answered with the domain's own code) or was changed since it was read, which raises
+ * `VERSION_CONFLICT` (or the given `conflict`) with `details.current_version`; nothing was written
+ * (AC-01). Programming errors, the guard included, are `TypeError`s before any statement.
+ */
+export async function versionedUpdate(
+  tx: Transaction,
+  input: VersionedUpdateInput,
+): Promise<VersionedUpdateOutcome> {
+  if (!isTransaction(tx)) throw new TypeError('versionedUpdate: tx must be a Transaction');
+  if (!isRecord(input) || !isStatement(input.update) || !isStatement(input.current)) {
+    throw new TypeError(
+      'versionedUpdate: input.update and input.current must be { sql, params? } statements',
+    );
+  }
+  const problems = versionedUpdateProblems(input.update.sql);
+  if (problems.length > 0) {
+    throw new TypeError(`versionedUpdate: refused, ${problems.join('; ')}`);
+  }
+  const conflict = input.conflict ?? VERSION_CONFLICT;
+  if (
+    !isRecord(conflict) ||
+    conflict.status !== 409 ||
+    !isErrorCategory(conflict.category) ||
+    conflict.category !== 'CONFLICT'
+  ) {
+    throw new TypeError(
+      'versionedUpdate: input.conflict must be a CONFLICT definition with status 409',
+    );
+  }
+  const updated = await tx.query(input.update.sql, input.update.params ?? []);
+  if (updated.rowCount === 1) {
+    return Object.freeze({ outcome: 'updated', version: readVersion(updated.rows[0]) });
+  }
+  if (updated.rowCount !== 0) {
+    throw new Error(
+      `versionedUpdate: the update affected ${String(updated.rowCount)} rows, not 0 or 1`,
+    );
+  }
+  const current = await tx.query(input.current.sql, input.current.params ?? []);
+  const row = current.rows[0];
+  if (row === undefined) return Object.freeze({ outcome: 'not-found' });
+  throw new AppError(conflict, { details: { current_version: readVersion(row) } });
+}
