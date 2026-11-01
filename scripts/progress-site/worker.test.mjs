@@ -20,7 +20,12 @@ import {
 } from '../test-support/github-fixture.mjs';
 import { generate } from './build.mjs';
 import { createMemo } from './live-memo.mjs';
-import { LIVE_PLACEHOLDER_NOTE, locateLiveSlot } from './live-slot.mjs';
+import {
+  LIVE_PLACEHOLDER_NOTE,
+  STATUS_LIVE_ID,
+  STATUS_PLACEHOLDER_NOTE,
+  locateLiveSlot,
+} from './live-slot.mjs';
 import { guardOutput } from './output-guard.mjs';
 import worker, { DROPPED_HEADERS, copyAssetHeaders, createHandler } from './worker.mjs';
 
@@ -29,9 +34,11 @@ assert.deepEqual(built.findings, []);
 const files = built.files;
 const page = files['index.html'];
 const slot = locateLiveSlot(page);
+/** The page with both live slots cut out: everything the Worker must leave untouched. */
 const outsideSlot = (html) => {
   const where = locateLiveSlot(html);
-  return html.slice(0, where.start) + html.slice(where.end);
+  const status = locateLiveSlot(html, STATUS_LIVE_ID);
+  return html.slice(0, status.start) + html.slice(status.end, where.start) + html.slice(where.end);
 };
 
 function setup({
@@ -62,6 +69,12 @@ describe('the Worker composes the page', () => {
     assert.ok(body.includes('id="at-a-glance"'));
     assert.ok(body.trimEnd().endsWith('</html>'));
     assert.ok(!body.includes(LIVE_PLACEHOLDER_NOTE));
+    assert.ok(!body.includes(STATUS_PLACEHOLDER_NOTE));
+    assert.ok(body.includes('class="tile status-tile status-live-waiting"'));
+    assert.ok(
+      body.includes('<p class="status-value"><span class="badge badge-pass">moving</span></p>'),
+    );
+    assert.equal(locateLiveSlot(body, STATUS_LIVE_ID).evidenceSha, FIXTURE_SHA);
     assert.equal(outsideSlot(body), outsideSlot(page));
     assert.equal(locateLiveSlot(body).evidenceSha, FIXTURE_SHA);
     assert.ok(!body.includes(FIXTURE_TOKEN));
@@ -138,6 +151,9 @@ describe('the live section degrades inside the page', () => {
       const { handler, env, request, github } = setup({ token });
       const body = await (await handler(request(), env)).text();
       assert.ok(body.includes('<code>LIVE_TOKEN_MISSING</code>'));
+      assert.ok(
+        body.includes('Live status is unavailable right now: <code>LIVE_TOKEN_MISSING</code>'),
+      );
       assert.equal(outsideSlot(body), outsideSlot(page));
       assert.equal(github.calls.length, 0);
       assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);

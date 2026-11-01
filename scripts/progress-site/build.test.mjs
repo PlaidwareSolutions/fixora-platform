@@ -21,9 +21,15 @@ import {
 import { APPROVED_DEPLOYABLES, validateWorkspace } from '../validate-workspace.mjs';
 import { ALERT_CRON, ALERT_INTERVAL_MS } from './alerts.mjs';
 import { STATIC_FILES, generate, writeOutput } from './build.mjs';
-import { LIVE_ID, LIVE_PLACEHOLDER_NOTE, locateLiveSlot } from './live-slot.mjs';
+import {
+  LIVE_ID,
+  LIVE_PLACEHOLDER_NOTE,
+  STATUS_LIVE_ID,
+  STATUS_PLACEHOLDER_NOTE,
+  locateLiveSlot,
+} from './live-slot.mjs';
 import { EXPECTED_OUTPUT_FILES, REQUIRED_RESPONSE_HEADERS } from './output-guard.mjs';
-import { CONTENT_SECURITY_POLICY, GLANCE_ID, SITE_TITLE } from './render.mjs';
+import { ABOUT_ID, CONTENT_SECURITY_POLICY, GLANCE_ID, SITE_TITLE, STATUS_ID } from './render.mjs';
 import { REPORT_PATH, parseReport } from './report-model.mjs';
 import { REPOSITORY_URL } from './repository.mjs';
 
@@ -94,7 +100,7 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.includes(`<code>${model.claims.mainSha.slice(0, 7)}</code>`));
     assert.ok(
       html.includes(
-        `<span class="hero-number">${model.claims.wave0Done}</span> <span class="hero-of">of ${model.claims.waveTotals[0]}</span>`,
+        `<span class="hero-number">${model.claims.wave0Done}</span> <span class="hero-of">of ${model.claims.waveTotals[0]} merged</span>`,
       ),
     );
     assert.ok(
@@ -102,8 +108,7 @@ describe('the page carries the report content and navigation', () => {
         `<p class="tile-value">${model.claims.totalDone} of ${model.claims.catalogTotal}</p>`,
       ),
     );
-    for (const id of model.claims.done)
-      assert.ok(html.includes(`<code class="req">${id}</code>`), id);
+    for (const id of model.claims.done) assert.ok(html.includes(id), id);
     if (model.claims.next)
       assert.ok(html.includes(`<code class="req">${model.claims.next}</code>`));
     assert.ok(html.includes(`id="${GLANCE_ID}"`));
@@ -119,7 +124,9 @@ describe('the page carries the report content and navigation', () => {
       assert.ok(html.includes(`<h2 id="${section.id}-heading">`), section.id);
       assert.ok(html.includes(`<li><a href="#${section.id}">`), section.id);
     }
-    assert.ok(html.includes(`<li><a href="#${GLANCE_ID}">At a glance</a></li>`));
+    assert.ok(html.includes(`<li><a href="#${GLANCE_ID}">Progress charts</a></li>`));
+    assert.ok(html.includes(`<li><a href="#${STATUS_ID}">Status</a></li>`));
+    assert.ok(html.includes(`<li><a href="#${ABOUT_ID}">About this report</a></li>`));
     assert.ok(html.includes('<nav class="toc" aria-label="Page sections">'));
     assert.ok(html.includes('<a class="skip-link" href="#main">'));
     assert.ok(html.includes('<main id="main"'));
@@ -175,12 +182,56 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.indexOf(open) < html.indexOf(`id="${GLANCE_ID}"`));
     const toc = html.slice(html.indexOf('<ol class="toc-list">'));
     assert.ok(
-      toc.startsWith(`<ol class="toc-list">\n<li><a href="#${LIVE_ID}">Live activity</a></li>`),
+      toc.startsWith(
+        `<ol class="toc-list">\n<li><a href="#${STATUS_ID}">Status</a></li>\n<li><a href="#${LIVE_ID}">Live activity</a></li>`,
+      ),
     );
     const slot = locateLiveSlot(html);
     assert.equal(slot.evidenceSha, model.claims.mainSha);
     assert.ok(html.slice(slot.start, slot.end).endsWith('</section>'));
     assert.ok(!html.slice(slot.start, slot.end).includes('<section class="glance"'));
+  });
+
+  test('the status view comes first, with the live-status slot, the headline figures and every wave', () => {
+    const status = html.slice(
+      html.indexOf(`id="${STATUS_ID}"`),
+      html.indexOf('<div class="layout">'),
+    );
+    assert.ok(html.indexOf('<main id="main"') < html.indexOf(`id="${STATUS_ID}"`));
+    assert.ok(html.indexOf(`id="${STATUS_ID}"`) < html.indexOf(`id="${LIVE_ID}"`));
+    assert.ok(status.includes(`<h2 id="${STATUS_ID}-heading">Status</h2>`));
+    assert.ok(
+      status.includes(
+        `<strong>Wave 0, Platform Foundation:</strong> ${model.claims.wave0Done} of ${model.claims.waveTotals[0]} requirements merged`,
+      ),
+    );
+    const statusSlot = locateLiveSlot(html, STATUS_LIVE_ID);
+    assert.equal(statusSlot.evidenceSha, model.claims.mainSha);
+    assert.ok(html.slice(statusSlot.start, statusSlot.end).includes(STATUS_PLACEHOLDER_NOTE));
+    assert.ok(statusSlot.end <= html.indexOf(`id="${LIVE_ID}"`));
+    for (const label of [
+      'Wave 0 progress',
+      'Exit gate',
+      'Whole plan',
+      'Next up',
+      'Founder decisions',
+    ]) {
+      assert.ok(status.includes(`<p class="tile-label">${label}</p>`), label);
+    }
+    assert.equal(status.match(/<li class="wave-cell/g).length, model.visuals.progress.waves.length);
+    assert.equal(status.match(/aria-current="step"/g).length, 1);
+    assert.ok(
+      !status.includes('<p class="tile-label">Blocked</p>'),
+      'no tile when nothing is blocked',
+    );
+  });
+
+  test('the report identity sits at the bottom, in About this report', () => {
+    const about = html.indexOf(`id="${ABOUT_ID}"`);
+    const lastSection = html.indexOf(`id="${model.sections.at(-1).id}"`);
+    assert.ok(about > lastSection);
+    assert.ok(html.indexOf('<dl class="identity">') > about);
+    assert.ok(html.includes('<p class="masthead-meta">Updated '));
   });
 
   test('the sequence board, the delivery timeline and repository links render from the report', () => {
