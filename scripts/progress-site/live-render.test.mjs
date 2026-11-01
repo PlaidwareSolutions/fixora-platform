@@ -17,7 +17,13 @@ import {
 } from '../test-support/github-fixture.mjs';
 import { createGitHubClient, fetchLiveSnapshot } from './live-github.mjs';
 import { buildLiveModel } from './live-model.mjs';
-import { LIVE_NOTE, renderLiveSection, renderLiveUnavailable, repoHref } from './live-render.mjs';
+import {
+  LIVE_NOTE,
+  durationText,
+  renderLiveSection,
+  renderLiveUnavailable,
+  repoHref,
+} from './live-render.mjs';
 import { LIVE_ID, liveSectionOpenTag, locateLiveSlot } from './live-slot.mjs';
 import { escapeHtml } from './markdown.mjs';
 import { guardHtmlFragment } from './output-guard.mjs';
@@ -53,6 +59,33 @@ function assertSafeFragment(html) {
   assert.equal(slot.end, html.length);
 }
 
+describe('momentum verdict', () => {
+  test('names the limit when stalled and says nothing without a threshold', async () => {
+    const model = await modelFor();
+    const stalled = renderLiveSection({
+      ...model,
+      momentum: { ...model.momentum, stalled: true, idleMs: 5 * 3_600_000 },
+    });
+    assertSafeFragment(stalled);
+    assert.ok(
+      stalled.includes('stalled</span> No activity for more than 4 hours, the agreed limit.'),
+    );
+    const none = renderLiveSection({
+      ...model,
+      momentum: { ...model.momentum, stalled: null, thresholdMs: null },
+    });
+    assert.ok(!none.includes('stalled') && !none.includes('moving'));
+  });
+
+  test('durationText words whole hours and minutes', () => {
+    assert.equal(durationText(4 * 3_600_000), '4 hours');
+    assert.equal(durationText(3_600_000), '1 hour');
+    assert.equal(durationText(90 * 60_000), '90 minutes');
+    assert.equal(durationText(60_000), '1 minute');
+    assert.equal(durationText(null), 'the limit');
+  });
+});
+
 describe('renderLiveSection', () => {
   test('renders the four panels from a healthy model and passes the guard', async () => {
     const model = await modelFor();
@@ -68,10 +101,8 @@ describe('renderLiveSection', () => {
         '3 open pull requests; oldest <a href="https://github.com/PlaidwareSolutions/fixora-platform/pull/74" rel="noopener">#74</a> (draft), opened',
       ),
     );
-    assert.ok(
-      !html.includes('stalled') && !html.includes('moving'),
-      'no verdict without a threshold',
-    );
+    assert.ok(html.includes('moving</span> Activity within the agreed limit of 4 hours.'));
+    assert.ok(!html.includes('stalled'));
     for (const key of ['waiting', 'momentum', 'freshness', 'ci', 'in-flight', 'feed']) {
       assert.ok(html.includes(`aria-labelledby="live-${key}-heading"`), key);
     }
