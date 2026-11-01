@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `21caa447bf3780ae70895b85fc02026ca81659ff`, 2026-11-01. Progress: 36 / 41 DONE, 1 IN PROGRESS.
+**As of `main`:** `21dea1b49e98b5809f8e78adc9bdcd134e67157c`, 2026-11-01. Progress: 37 / 41 DONE, 1 IN PROGRESS.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -21,7 +21,7 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
-| 38 | FIX-DEP-005 | Configure environment-isolated private R2 | next (sequence) | none recorded |
+| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | next (sequence) | external spend (Railway Staging) needs owner approval |
 
 Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claude-code-handover-assessment.md`.
 
@@ -66,8 +66,8 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 35 | FIX-DEP-006 | CI pipeline and protected main branch | ci | IN_PROGRESS | FIX-REPO-001, FIX-REPO-005 | in progress (pulled forward) | on `main` | merged (PR #65, 2026-10-31); CI runs on every pull request | run 41180225291 green end to end, including 48 integration tests | branch protection needs the GitHub plan upgrade (owner) | configure protection, require `checks`, prove with a failing PR, close to DONE |
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | deployment | DONE | FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001, FIX-DATA-005 | done | plan and completion record on `main` | merged | PR #118, 2026-11-01 (implementation commits `51ff938`, `8216547`, `522ce36`, `3e5027d`, `f671a31`); Fixora Development live on Railway (ten services, US East, verify pass); 178 tooling, 7 unit and 2 integration tests, the review stack recorded; CI gate green | OD-DEP-001-02 to -07 raised, none blocking | none |
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | deployment/edge | DONE | FIX-DEP-001, FIX-SEC-002 | done | plan and completion record on `main` | merged | PR #120, 2026-11-01 (implementation commits `d929294`, `a794c3d`, `bf536a0`); four addresses live over HTTPS through Cloudflare on the temporary domain, verify pass on both sides; 114 Cloudflare and Railway rule tests added, the review stack recorded; CI gate green | WAF content and origin lock-down deferred by the founder (OD-SEC-002-02, -03, -07) | none |
-| 38 | FIX-DEP-005 | Configure environment-isolated private R2 | deployment/storage | READY | FIX-DEP-001, FIX-DATA-004 | ELIGIBLE | none | not started | none | none | next in sequence |
-| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | deployment | READY | FIX-DEP-001, FIX-DEP-005 | blocked by FIX-DEP-005 | none | not started | none | external spend | wait |
+| 38 | FIX-DEP-005 | Configure environment-isolated private R2 | deployment/storage | DONE | FIX-DEP-001, FIX-DATA-004 | done | plan and completion record on `main` | merged | PR #125, 2026-11-01 (implementation commits `0149c08`, `d8b76d1`, `a74eb9e`); two private buckets live, prove 13, 10 and 6 isolation checks; 103 tooling tests and one storage fix, the review stack recorded; CI gate green | OD-DEP-005-05 (runtime keys to Railway when first needed) open, not blocking | none |
+| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | deployment | READY | FIX-DEP-001, FIX-DEP-005 | ELIGIBLE | none | not started | none | external spend | next in sequence; needs the owner's spend approval |
 | 40 | FIX-DEP-007 | CD staging promotion and smoke checks | cd | READY | FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | blocked by FIX-DEP-002, FIX-DEP-006 | none | not started | none | none | wait |
 | 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | recovery | READY | FIX-DEP-002, FIX-DATA-002 | blocked by FIX-DEP-002 | none | not started | none | none | wait |
 
