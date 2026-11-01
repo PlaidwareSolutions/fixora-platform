@@ -679,6 +679,11 @@ describe('deploy/railway/development.json', () => {
     ['a negative budget', (m) => (m.budget.monthlyDollars = -50), 'RAILWAY_BUDGET budget'],
     ['a budget that is a string', (m) => (m.budget.monthlyDollars = '50'), 'RAILWAY_BUDGET budget'],
     [
+      'a budget in fractions of a cent',
+      (m) => (m.budget.monthlyDollars = 50.555),
+      'RAILWAY_BUDGET budget',
+    ],
+    [
       'a workspace usage limit',
       (m) => (m.usageLimit = { target: 'workspace', hardDollars: 50 }),
       'RAILWAY_BUDGET budget',
@@ -975,6 +980,10 @@ describe('plan', () => {
       result.output,
       /--service-config redis deploy\.limitOverride\.containers\.cpu 0\.5 /,
     );
+    // the ceilings go in with the settings, never again with the sources
+    const sourceLines = result.lines.filter((line) => / source\.checkSuites /.test(line));
+    assert.ok(sourceLines.length > 0);
+    for (const line of sourceLines) assert.equal(line.includes('limitOverride'), false, line);
     assert.ok(
       result.output.includes(
         `railway scale --project ${IDS.project} --environment ${IDS.environment} --service postgres us-east4-eqdc4a=1`,
@@ -1351,12 +1360,13 @@ describe('verify', () => {
       return liveFindings(state).output;
     };
     const unset = tamper('fixora-api', (deploy) => delete deploy.limitOverride);
-    assert.match(unset, /RAILWAY_DRIFT fixora-api: limits\.cpu is not set/);
-    assert.match(unset, /RAILWAY_DRIFT fixora-api: limits\.memoryBytes is not set/);
-    assert.match(unset, /RAILWAY_LIMITS fixora-api/);
+    // an unset ceiling is one RAILWAY_LIMITS finding, never also a drift
+    assert.match(unset, /RAILWAY_LIMITS fixora-api: limits\.cpu/);
+    assert.match(unset, /RAILWAY_LIMITS fixora-api: limits\.memoryBytes/);
+    assert.match(unset, /verify: 2 finding\(s\)/);
     const redis = tamper('redis', (deploy) => delete deploy.limitOverride.containers.memoryBytes);
-    assert.match(redis, /RAILWAY_DRIFT redis: limits\.memoryBytes is not set/);
     assert.match(redis, /RAILWAY_LIMITS redis: limits\.memoryBytes/);
+    assert.doesNotMatch(redis, /RAILWAY_DRIFT/);
     const postgres = tamper('postgres', (deploy) => (deploy.limitOverride.containers.cpu = 8));
     assert.match(postgres, /RAILWAY_LIMITS postgres: limits\.cpu/);
     assert.match(postgres, /RAILWAY_DRIFT postgres: limits\.cpu differs from the manifest/);

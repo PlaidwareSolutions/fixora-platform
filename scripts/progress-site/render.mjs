@@ -256,7 +256,7 @@ function renderStatus(model) {
         ? `Requirements merged across all ${progress.waves.length} waves`
         : 'Requirements merged across the catalog',
     }),
-    spendTile(spend ?? null),
+    spendTile(spend),
     tile({
       label: 'Next up',
       value: claims.next ? chip(claims.next) : 'None',

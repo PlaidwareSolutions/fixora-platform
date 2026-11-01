@@ -7,7 +7,7 @@
  * report's hosting-spend block and "Hosting spend" row in place and nothing else. Every CLI call
  * goes to an in-memory fake: the tests never call the real CLI.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -258,6 +258,8 @@ describe('computeSpend', () => {
     assert.equal(spendOf(50, atEnd).percent, 100);
     assert.equal(spendOf(49.99, atEnd).status, 'within-budget');
     assert.equal(spendOf(49.99, atEnd).projected, 49.99);
+    // floored: a spend under the budget never reads 100%
+    assert.equal(spendOf(49.99, atEnd).percent, 99);
     assert.equal(spendOf(61.5).status, 'over-budget');
   });
 
@@ -299,14 +301,8 @@ describe('computeSpend', () => {
       formatRow(spendOf(1, { createdAt: new Date('2026-11-10T12:00:00Z') })),
       /\(2%\) in the billing period 2026-11-01 to 2026-12-01; too early to project; read /,
     );
-    assert.match(
-      formatRow(spendOf(20)),
-      /included credit\. \*\*Projected over budget: founder informed\.\*\* \|$/,
-    );
-    assert.match(
-      formatRow(spendOf(55)),
-      /included credit\. \*\*Over budget: founder informed\.\*\* \|$/,
-    );
+    assert.match(formatRow(spendOf(20)), /included credit\. \*\*Projected over budget\.\*\* \|$/);
+    assert.match(formatRow(spendOf(55)), /included credit\. \*\*Over budget\.\*\* \|$/);
     assert.equal(
       formatBlock(spendOf(16.67)),
       [
@@ -456,6 +452,14 @@ describe('main', () => {
     const fake = fakeRailway();
     assert.equal(run([], { manifest, fake }).code, 2);
     assert.deepEqual(fake.calls, []);
+    // the rules' own budget check: a workspace limit or a budget in fractions of a cent
+    const limited = manifestWith(PROJECT);
+    limited.usageLimit = { target: 'workspace', hardDollars: 50 };
+    assert.equal(run([], { manifest: limited, fake }).code, 2);
+    const fractional = manifestWith(PROJECT);
+    fractional.budget.monthlyDollars = 50.555;
+    assert.equal(run([], { manifest: fractional, fake }).code, 2);
+    assert.deepEqual(fake.calls, []);
     assert.equal(run(['--bogus']).code, 2);
     assert.equal(run(['extra']).code, 2);
     // A later --now wins over the one run() passes.
@@ -513,7 +517,19 @@ describe('--write', () => {
     });
     assert.equal(result.code, 1);
     assert.match(readFileSync(path, 'utf8'), /status: over-budget/);
-    assert.match(readFileSync(path, 'utf8'), /\*\*Over budget: founder informed\.\*\* \|/);
+    assert.match(readFileSync(path, 'utf8'), /\*\*Over budget\.\*\* \|/);
+  });
+
+  test('a report that cannot be written is a refusal (exit 2), never the over-budget exit 1', () => {
+    const path = writeTemp(reportFixture());
+    chmodSync(path, 0o444);
+    try {
+      const result = run(['--write', path]);
+      assert.equal(result.code, 2, result.output);
+      assert.match(result.output, /REFUSED the report cannot be written/);
+    } finally {
+      chmodSync(path, 0o644);
+    }
   });
 
   test('--write alone writes the progress report under --root', () => {

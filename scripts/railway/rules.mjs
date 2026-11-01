@@ -661,7 +661,7 @@ export function checkServiceSet(names, context) {
  * per workspace, and Fixora Development shares its workspace with other clients' projects, so a
  * limit reached would stop every one of them.
  */
-function checkBudget(manifest) {
+export function checkBudget(manifest) {
   const findings = [];
   if (manifest !== null && typeof manifest === 'object' && Object.hasOwn(manifest, 'usageLimit')) {
     findings.push(
@@ -676,13 +676,15 @@ function checkBudget(manifest) {
   if (
     !Number.isFinite(budget?.monthlyDollars) ||
     budget.monthlyDollars <= 0 ||
+    // whole cents, so the budget compared is the budget the report prints
+    Math.round(budget.monthlyDollars * 100) / 100 !== budget.monthlyDollars ||
     budget.enforcement !== BUDGET_ENFORCEMENT
   ) {
     findings.push(
       finding(
         'RAILWAY_BUDGET',
         'budget',
-        `budget is not a positive monthlyDollars with enforcement "${BUDGET_ENFORCEMENT}" (D15)`,
+        `budget is not a positive monthlyDollars in whole cents with enforcement "${BUDGET_ENFORCEMENT}" (D15)`,
       ),
     );
   }

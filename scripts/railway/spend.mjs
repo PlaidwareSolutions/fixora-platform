@@ -34,7 +34,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { createRunner } from './apply.mjs';
-import { BUDGET_ENFORCEMENT, MANIFEST_PATH, manifestIds, missingIds } from './rules.mjs';
+import {
+  BUDGET_ENFORCEMENT,
+  MANIFEST_PATH,
+  checkBudget,
+  manifestIds,
+  missingIds,
+} from './rules.mjs';
 
 const TAG = 'railway-spend';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -58,7 +64,8 @@ const SECTION_HEADING = '## 1. Current Development Snapshot';
 
 class Refusal extends Error {}
 
-const cents = (dollars) => Math.round(dollars * 100) / 100;
+const wholeCents = (dollars) => Math.round(dollars * 100);
+const cents = (dollars) => wholeCents(dollars) / 100;
 const money = (dollars) => dollars.toFixed(2);
 const budgetText = (dollars) => (Number.isInteger(dollars) ? String(dollars) : money(dollars));
 const isoDate = (date) => date.toISOString().slice(0, 10);
@@ -77,16 +84,19 @@ export function computeSpend({ project, budget, spent, periodStart, periodEnd, c
     const remaining = Math.max(0, periodEnd.getTime() - now.getTime());
     projected = cents(Math.max(spent, spent + (spent / observed) * remaining));
   }
+  // Compared in whole cents, as printed, so the site's own check of the block agrees.
+  const budgetCents = wholeCents(budget);
   let status = 'within-budget';
-  if (spentCents >= budget) status = 'over-budget';
-  else if (projected !== null && projected > budget) status = 'projected-over';
+  if (wholeCents(spentCents) >= budgetCents) status = 'over-budget';
+  else if (projected !== null && wholeCents(projected) > budgetCents) status = 'projected-over';
   return {
     project,
     budget,
     status,
     spent: spentCents,
     projected,
-    percent: Math.round((spentCents / budget) * 100),
+    // floored, so a spend under the budget never reads 100%
+    percent: Math.floor((wholeCents(spentCents) * 100) / budgetCents),
     periodStart: isoDate(periodStart),
     periodEnd: isoDate(periodEnd),
     readAt: isoMinute(now),
@@ -139,8 +149,8 @@ export function formatSpendText(spend) {
       : `on course for about $${money(spend.projected)}`;
   const read = `${spend.readAt.slice(0, 10)} ${spend.readAt.slice(11)} UTC`;
   const flag = {
-    'projected-over': ' **Projected over budget: founder informed.**',
-    'over-budget': ' **Over budget: founder informed.**',
+    'projected-over': ' **Projected over budget.**',
+    'over-budget': ' **Over budget.**',
   };
   return `${PROVIDER}, ${spend.project}: $${money(spend.spent)} of the ${budget} monthly budget (${String(spend.percent)}%) in the billing period ${spend.periodStart} to ${spend.periodEnd}; ${projection}; read ${read}. A monitored budget, not a hard stop; usage before the workspace's included credit.${flag[spend.status] ?? ''}`;
 }
@@ -316,14 +326,10 @@ export function main(
     const readAt =
       parsed.values.now === undefined ? (now ?? new Date()) : new Date(parsed.values.now);
     if (Number.isNaN(readAt.getTime())) throw new Refusal('--now is not a timestamp');
-    const budget = manifest?.budget?.monthlyDollars;
-    if (
-      !Number.isFinite(budget) ||
-      budget <= 0 ||
-      manifest.budget.enforcement !== BUDGET_ENFORCEMENT
-    ) {
-      throw new Refusal('the manifest carries no monitored budget (D15)');
+    if (checkBudget(manifest).length > 0) {
+      throw new Refusal('the manifest carries no valid monitored budget (D1, D15)');
     }
+    const budget = manifest.budget.monthlyDollars;
     const project = manifest?.project?.name;
     if (typeof project !== 'string' || project === '') {
       throw new Refusal('the manifest names no project');
@@ -354,7 +360,11 @@ export function main(
       if (updated === text) {
         out(`${TAG} report already current`);
       } else {
-        writeFileSync(path, updated);
+        try {
+          writeFileSync(path, updated);
+        } catch {
+          throw new Refusal('the report cannot be written');
+        }
         out(`${TAG} report updated: hosting-spend block and "Hosting spend" row`);
       }
     }

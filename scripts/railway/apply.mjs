@@ -445,8 +445,10 @@ function drift(live, desired) {
     findings.push({ code: 'RAILWAY_DRIFT', service: desired.name, message });
   for (const key of Object.keys(LIMIT_SETTINGS)) {
     const value = live.limits?.[key];
-    if (value === undefined || value === null) fail(`limits.${key} is not set`);
-    else if (value !== desired.limits?.[key]) fail(`limits.${key} differs from the manifest`);
+    // An unset ceiling is already a RAILWAY_LIMITS finding of checkService.
+    if (value !== undefined && value !== null && value !== desired.limits?.[key]) {
+      fail(`limits.${key} differs from the manifest`);
+    }
   }
   if (desired.template !== undefined) return findings;
   for (const path of ['source.repo', 'source.branch', 'deploy.restartPolicyMaxRetries']) {
@@ -651,7 +653,12 @@ function sourceActions(live, ids, manifest) {
       ]);
       after = { source: { repo: service.source.repo, branch: service.source.branch } };
     }
-    const pending = pendingSettings({ ...service, variables: {} }, after, SOURCE_PATHS);
+    // The ceilings went in with the settings; only the source paths are written here.
+    const pending = pendingSettings(
+      { ...service, variables: {}, limits: undefined },
+      after,
+      SOURCE_PATHS,
+    );
     if (pending.length > 0) steps.push(editAction(ids, service.name, pending));
     if (steps.length > 0) actions.push({ name: service.name, steps });
   }
