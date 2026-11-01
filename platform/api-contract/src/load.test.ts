@@ -46,6 +46,16 @@ describe('parseContract', () => {
     expect(broken.findings[0]?.message).toMatch(/line \d+/);
     expect(JSON.stringify(broken.findings)).not.toContain('secret-value');
     expect(parseContract('a: 1\na: 2\n').findings[0]?.code).toBe('OAS_SYNTAX'); // duplicate keys refused
+    const aliased = parseContract('components: &c\n  schemas:\n    X: *c\n');
+    expect(aliased.findings[0]?.code).toBe('OAS_SYNTAX');
+    expect(aliased.findings[0]?.message).toContain('aliases');
+    const tagged = parseContract('openapi: !vault secret-value\n');
+    expect(tagged.document).toBeUndefined();
+    expect(tagged.findings[0]?.code).toBe('OAS_SYNTAX');
+    expect(JSON.stringify(tagged.findings)).not.toContain('secret-value');
+    expect(parseContract('%YAML 1.1\n---\nopenapi: 3.1.0\n').findings[0]?.message).toContain(
+      'YAML 1.2',
+    );
   });
 });
 
@@ -106,7 +116,12 @@ describe('loadApiContract', () => {
     ).toEqual(['OAS_FILE_UNREADABLE contracts/api/openapi.yaml']);
     // the fixture directory is not a git repository, so a baseline reference cannot be read: fail closed
     expect(
-      codesOf(() => loadApiContract({ repositoryRoot: fixture().root, baseline: 'origin/main' })),
+      codesOf(() =>
+        loadApiContract({
+          repositoryRoot: fixture().root,
+          baseline: 'refs/heads/fixora-no-such-baseline',
+        }),
+      ),
     ).toEqual(['OAS_BASELINE_UNREADABLE /']);
   });
 
@@ -120,16 +135,31 @@ describe('loadApiContract', () => {
     const text = JSON.stringify(current);
     const compared = analyseContract({
       text,
-      baseline: { kind: 'document', document: fixtureDocument() },
+      baseline: () => ({ kind: 'document', document: fixtureDocument() }),
     });
     expect(compared.baseline).toBe('compared');
     expect(compared.findings.map((f) => f.code)).toEqual(['OAS_BREAKING']);
     const absent = analyseContract({
       text: JSON.stringify(fixtureDocument()),
-      baseline: { kind: 'absent', reason: 'none yet' },
+      baseline: () => ({ kind: 'absent', reason: 'none yet' }),
     });
     expect(absent.baseline).toBe('absent');
     expect(absent.findings).toEqual([]);
+    let reads = 0;
+    const broken = { ...fixtureDocument(), servers: [] };
+    const removedToo = analyseContract({
+      text: JSON.stringify(broken),
+      baseline: () => {
+        reads += 1;
+        return {
+          kind: 'document',
+          document: { ...fixtureDocument(), paths: { '/api/v1/gone': {} } },
+        };
+      },
+    });
+    expect(reads).toBe(0); // an invalid document never runs git, and its breaking changes are not reported on top
+    expect(removedToo.findings.map((f) => f.code)).toEqual(['OAS_SHAPE']);
+    expect(removedToo.baseline).toBe('skipped');
   });
 });
 

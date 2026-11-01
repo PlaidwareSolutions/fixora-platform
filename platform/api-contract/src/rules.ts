@@ -31,9 +31,27 @@ export const ENVELOPE_SCHEMAS: ReadonlySet<string> = new Set([
   'ResponseMeta',
 ]);
 
-const LITERAL_SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
-const PARAM_SEGMENT = /^\{[a-z][A-Za-z0-9_]*\}$/;
-const OPERATION_ID = /^[a-zA-Z][A-Za-z0-9_.-]{0,127}$/;
+/**
+ * The grammar of a path and an operation id, the same as the router of FIX-API-001 declares (a
+ * parameter is `{name}` here and `:name` there); `apps/api`'s contract test asserts the two agree.
+ */
+export const CONTRACT_GRAMMAR = Object.freeze({
+  literalSegment: /^[a-z0-9][a-z0-9-]*$/,
+  parameterName: /^[a-z][A-Za-z0-9_]*$/,
+  operationId: /^[a-zA-Z][A-Za-z0-9_.-]{0,127}$/,
+});
+const LITERAL_SEGMENT = CONTRACT_GRAMMAR.literalSegment;
+const PARAM_SEGMENT = /^\{([a-z][A-Za-z0-9_]*)\}$/;
+const OPERATION_ID = CONTRACT_GRAMMAR.operationId;
+const PARAMETER_LOCATIONS: ReadonlySet<string> = new Set(['path', 'query', 'header']);
+const PARAMETER_KEYS: ReadonlySet<string> = new Set([
+  'name',
+  'in',
+  'required',
+  'description',
+  'schema',
+  'deprecated',
+]);
 const OPENAPI_VERSION = /^3\.1\.\d+$/;
 const ROOT_KEYS: ReadonlySet<string> = new Set(['openapi', 'info', 'paths', 'components', 'tags']);
 const INFO_KEYS: ReadonlySet<string> = new Set(['title', 'version', 'description', 'summary']);
@@ -203,9 +221,15 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
     return { findings, operations };
   }
   const operationIds = new Map<string, string>();
+  const shapes = new Map<string, string>();
   for (const [path, item] of Object.entries(paths)) {
     const at = pointer('paths', path);
     checkPath(path, at, finding);
+    const shape = path.replace(/\{[^}]*\}/g, '{}');
+    const sameShape = shapes.get(shape);
+    if (sameShape !== undefined)
+      finding('OAS_PATH', at, `the same path as ${sameShape} with other parameter names`);
+    else shapes.set(shape, path);
     if (!isRecord(item)) {
       finding('OAS_SHAPE', at, 'a path item must be a mapping');
       continue;
@@ -254,6 +278,7 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
         securitySchemes,
         finding,
       );
+      checkParameters(path, item.parameters, operation.parameters, at, opAt, finding);
       checkRequestBody(operation.requestBody, `${opAt}/requestBody`, finding);
       checkResponses(operation.responses, `${opAt}/responses`, finding);
       if (id !== '') {
@@ -269,12 +294,18 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
     }
   }
   operations.sort((a, b) =>
-    a.path === b.path ? a.method.localeCompare(b.method) : a.path.localeCompare(b.path),
+    a.path === b.path ? compare(a.method, b.method) : compare(a.path, b.path),
   );
   return { findings, operations };
 }
 
 type Report = (code: ContractFindingCode, at: string, message: string) => void;
+
+/** Code-point order, so a generated artefact sorts the same on every machine (decision D5). */
+function compare(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
 
 function checkPath(path: string, at: string, finding: Report): void {
   if (!path.startsWith('/') || (path.length > 1 && path.endsWith('/'))) {
@@ -299,6 +330,87 @@ function checkPath(path: string, at: string, finding: Report): void {
   }
 }
 
+/** The `{param}` names a path declares, in order. */
+function pathParameterNames(path: string): string[] {
+  return path
+    .slice(1)
+    .split('/')
+    .map((segment) => PARAM_SEGMENT.exec(segment)?.[1])
+    .filter((name): name is string => name !== undefined);
+}
+
+/**
+ * The parameters of an operation (the path item's and its own): each is a mapping with `name`, an
+ * `in` of path, query or header, a `schema`, a boolean `required` that is true for a path parameter;
+ * every `{param}` of the path is declared as a path parameter exactly once, and no path parameter is
+ * declared that the path does not carry. Cookie parameters have no place in this API.
+ */
+function checkParameters(
+  path: string,
+  itemParameters: unknown,
+  operationParameters: unknown,
+  itemAt: string,
+  opAt: string,
+  finding: Report,
+): void {
+  const declared = new Map<string, string>();
+  const lists: readonly [unknown, string][] = [
+    [itemParameters, `${itemAt}/parameters`],
+    [operationParameters, `${opAt}/parameters`],
+  ];
+  for (const [list, at] of lists) {
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) {
+      finding('OAS_SHAPE', at, 'parameters must be an array of parameter objects');
+      continue;
+    }
+    (list as unknown[]).forEach((parameter, index) => {
+      const here = `${at}/${String(index)}`;
+      if (!isRecord(parameter)) {
+        finding('OAS_SHAPE', here, 'a parameter is a mapping');
+        return;
+      }
+      for (const key of Object.keys(parameter)) {
+        if (!PARAMETER_KEYS.has(key))
+          finding('OAS_SHAPE', `${here}${pointer(key)}`, 'unknown parameter key');
+      }
+      const name = parameter.name;
+      const location = parameter.in;
+      if (typeof name !== 'string' || name === '') {
+        finding('OAS_SHAPE', `${here}/name`, 'a parameter has a non-empty name');
+        return;
+      }
+      if (typeof location !== 'string' || !PARAMETER_LOCATIONS.has(location)) {
+        finding('OAS_SHAPE', `${here}/in`, 'a parameter is in path, query or header');
+        return;
+      }
+      if (parameter.schema === undefined)
+        finding('OAS_SHAPE', `${here}/schema`, 'a parameter declares a schema');
+      if (parameter.required !== undefined && typeof parameter.required !== 'boolean') {
+        finding('OAS_SHAPE', `${here}/required`, 'required must be a boolean');
+      }
+      if (location === 'path') {
+        if (parameter.required !== true)
+          finding('OAS_SHAPE', `${here}/required`, 'a path parameter is required: true');
+        if (!CONTRACT_GRAMMAR.parameterName.test(name))
+          finding('OAS_PATH', `${here}/name`, 'a path parameter name follows the {param} grammar');
+        if (declared.has(name))
+          finding('OAS_SHAPE', `${here}/name`, `path parameter "${name}" is declared twice`);
+        declared.set(name, here);
+      }
+    });
+  }
+  const carried = pathParameterNames(path);
+  for (const name of carried) {
+    if (!declared.has(name))
+      finding('OAS_SHAPE', `${opAt}/parameters`, `path parameter "{${name}}" is not declared`);
+  }
+  for (const [name, here] of declared) {
+    if (!carried.includes(name))
+      finding('OAS_SHAPE', `${here}/name`, `path parameter "${name}" is not in the path`);
+  }
+}
+
 /** Returns the scheme names an operation accepts; `[]` for an explicitly anonymous one. */
 function checkSecurity(
   security: unknown,
@@ -310,7 +422,7 @@ function checkSecurity(
     finding(
       'OAS_SECURITY',
       at,
-      'every operation declares security explicitly: [] for anonymous, or the schemes it accepts',
+      'every operation declares security explicitly: [] for anonymous, or the scheme it requires',
     );
     return [];
   }
@@ -318,38 +430,63 @@ function checkSecurity(
     finding('OAS_SECURITY', at, 'security must be an array of requirement objects');
     return [];
   }
+  // The router knows exactly two forms: anonymous ([]) or one required scheme ([{ scheme: [] }]).
+  // OpenAPI's optional form ([{ scheme: [] }, {}]) and alternatives would promise what it cannot serve.
+  if (security.length > 1) {
+    finding(
+      'OAS_SECURITY',
+      at,
+      'an operation is anonymous ([]) or requires exactly one scheme; optional or alternative requirements are not served by the API',
+    );
+  }
   const names: string[] = [];
-  security.forEach((requirement: unknown, index) => {
+  (security as unknown[]).forEach((requirement, index) => {
+    const here = `${at}/${String(index)}`;
     if (!isRecord(requirement)) {
-      finding(
-        'OAS_SECURITY',
-        `${at}/${String(index)}`,
-        'a security requirement is a mapping of scheme name to scopes',
-      );
+      finding('OAS_SECURITY', here, 'a security requirement is a mapping of scheme name to scopes');
       return;
     }
-    for (const [name, scopes] of Object.entries(requirement)) {
+    const entries = Object.entries(requirement);
+    if (entries.length !== 1) {
+      finding(
+        'OAS_SECURITY',
+        here,
+        'a security requirement names exactly one scheme; use [] for an anonymous operation',
+      );
+    }
+    for (const [name, scopes] of entries) {
       if (!schemes.has(name))
         finding(
           'OAS_SECURITY',
-          `${at}/${String(index)}${pointer(name)}`,
+          `${here}${pointer(name)}`,
           `security scheme "${name}" is not declared under components.securitySchemes`,
         );
       if (!Array.isArray(scopes))
-        finding(
-          'OAS_SECURITY',
-          `${at}/${String(index)}${pointer(name)}`,
-          'scopes must be an array',
-        );
+        finding('OAS_SECURITY', `${here}${pointer(name)}`, 'scopes must be an array');
       if (!names.includes(name)) names.push(name);
     }
   });
   return names.sort();
 }
 
-function refName(schema: unknown): string | undefined {
+/** The component name of a `$ref` to `components/<kind>`, or `undefined` when the value is not such a reference. */
+function refName(schema: unknown, kind = 'schemas'): string | undefined {
   if (!isRecord(schema) || typeof schema.$ref !== 'string') return undefined;
-  return parseRef(schema.$ref)?.name;
+  const parsed = parseRef(schema.$ref);
+  return parsed?.kind === kind ? parsed.name : undefined;
+}
+
+/** Reports a `$ref` used where a component of another kind belongs; true when it was one. */
+function wrongKind(value: unknown, kind: string, at: string, finding: Report): boolean {
+  if (!isRecord(value) || typeof value.$ref !== 'string') return false;
+  const parsed = parseRef(value.$ref);
+  if (parsed === undefined || parsed.kind === kind) return false;
+  finding(
+    'OAS_REF',
+    `${at}/$ref`,
+    `a reference here must point to components/${kind}, not components/${parsed.kind}`,
+  );
+  return true;
 }
 
 function jsonSchemaOf(
@@ -384,6 +521,7 @@ function checkRequestBody(body: unknown, at: string, finding: Report): void {
     finding('OAS_SHAPE', `${at}/required`, 'a request body the API reads is required: true');
   const found = jsonSchemaOf(body.content, `${at}/content`, finding);
   if (found === undefined) return;
+  if (wrongKind(found.schema, 'schemas', found.at, finding)) return;
   const name = refName(found.schema);
   if (name === undefined) {
     finding(
@@ -412,8 +550,16 @@ function checkResponses(responses: unknown, at: string, finding: Report): void {
       continue;
     }
     if (isRecord(response) && typeof response.$ref === 'string') {
-      // A reusable response from components.responses; its own body is checked where it is declared.
-      if (!status.startsWith('2') && !ERROR_STATUSES.some((s) => s === status)) {
+      // A reusable response from components.responses: an error envelope, checked where it is
+      // declared. A success body is declared on its operation, never shared.
+      if (wrongKind(response, 'responses', here, finding)) continue;
+      if (status.startsWith('2')) {
+        finding(
+          'OAS_SHAPE',
+          here,
+          'a success response is declared on its operation; reusable responses are error envelopes',
+        );
+      } else if (!ERROR_STATUSES.some((s) => s === status)) {
         finding(
           'OAS_ERROR_RESPONSE',
           here,
@@ -446,6 +592,7 @@ function checkResponses(responses: unknown, at: string, finding: Report): void {
     }
     const found = jsonSchemaOf(response.content, `${here}/content`, finding);
     if (found === undefined) continue;
+    if (wrongKind(found.schema, 'schemas', found.at, finding)) continue;
     if (refName(found.schema) !== ERROR_ENVELOPE_SCHEMA) {
       finding(
         'OAS_ERROR_RESPONSE',
@@ -457,34 +604,38 @@ function checkResponses(responses: unknown, at: string, finding: Report): void {
 }
 
 /** A success body is the `{ data, meta }` envelope with `data` a named *Response component, or a `*Response` component itself. */
+/**
+ * A success body is the envelope the API always writes (section 5): `{ data, meta }`, both required,
+ * `meta` the `ResponseMeta` component and `data` a named `*Response` component, or for a collection
+ * an array of them (with an optional `page` alongside).
+ */
 function checkSuccessSchema(schema: unknown, at: string, finding: Report): void {
-  const direct = refName(schema);
-  if (direct !== undefined) {
-    if (!direct.endsWith('Response'))
-      finding('OAS_DTO_NAME', at, `response schema "${direct}" must end with Response`);
+  const envelope =
+    'a success body is the { data, meta } envelope (section 5): data a named *Response component or an array of them, meta the ResponseMeta component, both required';
+  if (!isRecord(schema) || !isRecord(schema.properties)) {
+    finding('OAS_DTO_NAME', at, envelope);
     return;
   }
-  if (!isRecord(schema) || !isRecord(schema.properties) || !isRecord(schema.properties.data)) {
+  const { data, meta } = schema.properties;
+  const required = Array.isArray(schema.required) ? (schema.required as unknown[]) : [];
+  if (!required.includes('data') || !required.includes('meta'))
+    finding('OAS_SHAPE', `${at}/required`, envelope);
+  if (wrongKind(meta, 'schemas', `${at}/properties/meta`, finding)) return;
+  if (refName(meta) !== 'ResponseMeta')
+    finding('OAS_SHAPE', `${at}/properties/meta`, 'meta is the ResponseMeta component');
+  const dataAt = `${at}/properties/data`;
+  const target = isRecord(data) && data.type === 'array' ? data.items : data;
+  const targetAt = isRecord(data) && data.type === 'array' ? `${dataAt}/items` : dataAt;
+  if (wrongKind(target, 'schemas', targetAt, finding)) return;
+  const name = refName(target);
+  if (name === undefined) {
     finding(
       'OAS_DTO_NAME',
-      at,
-      'a success body is the { data, meta } envelope (section 5) whose data is a named *Response component, or a *Response component',
+      targetAt,
+      'data is a $ref to a named *Response component, or an array of them',
     );
-    return;
-  }
-  const data = refName(schema.properties.data);
-  if (data === undefined) {
-    finding(
-      'OAS_DTO_NAME',
-      `${at}/properties/data`,
-      'data is a $ref to a named *Response component',
-    );
-  } else if (!data.endsWith('Response')) {
-    finding(
-      'OAS_DTO_NAME',
-      `${at}/properties/data`,
-      `response schema "${data}" must end with Response`,
-    );
+  } else if (!name.endsWith('Response')) {
+    finding('OAS_DTO_NAME', targetAt, `response schema "${name}" must end with Response`);
   }
 }
 

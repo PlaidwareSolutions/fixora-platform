@@ -1,9 +1,10 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { loadApiContract } from '@fixora/platform-api-contract';
+import { CONTRACT_GRAMMAR, PATH_PREFIXES, loadApiContract } from '@fixora/platform-api-contract';
 import { describe, expect, test } from 'vitest';
 
+import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.js';
 import { apiRoutes } from './routes/index.js';
 
 /**
@@ -14,6 +15,7 @@ import { apiRoutes } from './routes/index.js';
  * the last accepted contract are the platform package's contract suite.
  */
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const compare = (a: string, b: string): number => (a === b ? 0 : a < b ? -1 : 1);
 const identity = {
   service_name: 'fixora-api',
   service_version: 'contract',
@@ -30,9 +32,7 @@ describe('the API and its OpenAPI contract', () => {
         path: route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
         authenticated: route.auth === 'authenticated',
       }))
-      .sort((a, b) =>
-        a.path === b.path ? a.method.localeCompare(b.method) : a.path.localeCompare(b.path),
-      );
+      .sort((a, b) => (a.path === b.path ? compare(a.method, b.method) : compare(a.path, b.path)));
     const published = contract.operations.map((operation) => ({
       operationId: operation.operationId,
       method: operation.method,
@@ -42,5 +42,12 @@ describe('the API and its OpenAPI contract', () => {
     expect(declared).toEqual(published);
     expect(declared.length).toBeGreaterThan(0);
     expect(new Set(declared.map((route) => route.operationId)).size).toBe(declared.length);
+  });
+
+  test('the router and the contract pipeline share one grammar for paths and operation ids', () => {
+    expect(ROUTE_GRAMMAR.literalSegment.source).toBe(CONTRACT_GRAMMAR.literalSegment.source);
+    expect(ROUTE_GRAMMAR.parameterName.source).toBe(CONTRACT_GRAMMAR.parameterName.source);
+    expect(ROUTE_GRAMMAR.operationId.source).toBe(CONTRACT_GRAMMAR.operationId.source);
+    expect([API_PREFIX, ...UNVERSIONED_PREFIXES]).toEqual([...PATH_PREFIXES]);
   });
 });

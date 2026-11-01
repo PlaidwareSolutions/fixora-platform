@@ -16,6 +16,7 @@ export {
 } from './errors.js';
 export type { ContractFinding, ContractFindingCode } from './errors.js';
 export {
+  CONTRACT_GRAMMAR,
   ENVELOPE_SCHEMAS,
   ERROR_ENVELOPE_SCHEMA,
   ERROR_STATUSES,

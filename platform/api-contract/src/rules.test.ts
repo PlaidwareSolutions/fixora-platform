@@ -68,7 +68,11 @@ describe('analyseDocument', () => {
     paths(doc)['/api/v1/{id}/x/{id}'] = { get: route('e') };
     paths(doc)['/health/live'] = { get: route('f') };
     paths(doc)['/webhooks/payments/{provider}'] = {
-      post: { ...route('g'), responses: op.responses },
+      post: {
+        ...route('g'),
+        responses: op.responses,
+        parameters: [{ name: 'provider', in: 'path', required: true, schema: { type: 'string' } }],
+      },
     };
     const found = codes(doc);
     expect(found).toEqual(
@@ -221,7 +225,16 @@ describe('analyseDocument', () => {
           '200': {
             description: 'x',
             content: {
-              'application/json': { schema: { $ref: '#/components/schemas/ThingResponse' } },
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['data', 'meta'],
+                  properties: {
+                    data: { $ref: '#/components/schemas/ThingResponse' },
+                    meta: { $ref: '#/components/schemas/ResponseMeta' },
+                  },
+                },
+              },
             },
           },
         },
@@ -237,5 +250,167 @@ describe('analyseDocument', () => {
       ]),
     );
     expect(found.filter((c) => c.includes('/patch/'))).toEqual([]);
+  });
+});
+
+describe('analyseDocument, parameters and ordering', () => {
+  test('OAS_SHAPE: a path parameter must be declared once as required, with a schema, in a known location; nothing undeclared', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    const sketch = (parameters: unknown, id: string): Doc => ({
+      ...op,
+      operationId: id,
+      parameters,
+    });
+    paths(doc)['/api/v1/things/{id}'] = { get: sketch(undefined, 'a') }; // {id} undeclared
+    (paths(doc) as Doc)['/api/v1/items/{id}'] = {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      get: sketch([{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], 'b'), // declared twice
+    };
+    paths(doc)['/api/v1/others'] = {
+      get: sketch(
+        [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } }, // not in the path
+          { name: 'q', in: 'query', required: 'yes', schema: { type: 'string' } }, // required not boolean
+          { name: 'session', in: 'cookie', schema: { type: 'string' } }, // unknown location
+          { name: 'x', in: 'query', schema: { type: 'string' }, style: 'form' }, // unknown key
+          { name: 'y', in: 'header' }, // no schema
+          'oops',
+        ],
+        'c',
+      ),
+    };
+    paths(doc)['/api/v1/fine/{thingId}'] = {
+      get: sketch(
+        [
+          {
+            name: 'thingId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+          { name: 'q', in: 'query', schema: { type: 'string' } },
+        ],
+        'd',
+      ),
+    };
+    const found = codes(doc);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        'OAS_SHAPE /paths/~1api~1v1~1things~1{id}/get/parameters',
+        'OAS_SHAPE /paths/~1api~1v1~1items~1{id}/get/parameters/0/name',
+        'OAS_SHAPE /paths/~1api~1v1~1others/get/parameters/0/name',
+        'OAS_SHAPE /paths/~1api~1v1~1others/get/parameters/1/required',
+        'OAS_SHAPE /paths/~1api~1v1~1others/get/parameters/2/in',
+        'OAS_SHAPE /paths/~1api~1v1~1others/get/parameters/3/style',
+        'OAS_SHAPE /paths/~1api~1v1~1others/get/parameters/4/schema',
+        'OAS_SHAPE /paths/~1api~1v1~1others/get/parameters/5',
+      ]),
+    );
+    expect(found.filter((c) => c.includes('~1fine~1'))).toEqual([]);
+    const nonArray = fixtureDocument();
+    (paths(nonArray)['/api/v1']?.get as Doc).parameters = 'q';
+    expect(codes(nonArray)).toContain('OAS_SHAPE /paths/~1api~1v1/get/parameters');
+  });
+
+  test('operations are ordered by code point, the same on every machine', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    paths(doc)['/api/v1/items/{id}'] = {
+      get: {
+        ...op,
+        operationId: 'byId',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      },
+      delete: {
+        ...op,
+        operationId: 'remove',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      },
+    };
+    paths(doc)['/api/v1/items/all'] = { get: { ...op, operationId: 'all' } };
+    expect(analyseDocument(doc).operations.map((o) => `${o.method} ${o.path}`)).toEqual([
+      'GET /api/v1',
+      'GET /api/v1/items/all',
+      'DELETE /api/v1/items/{id}',
+      'GET /api/v1/items/{id}',
+    ]);
+  });
+});
+
+describe('analyseDocument, references, security forms, envelopes and path shapes', () => {
+  test('OAS_REF and OAS_SHAPE: a response referencing a schema, a success response shared from components, a data reference to a response component', () => {
+    const doc = fixtureDocument();
+    const responses = paths(doc)['/api/v1']?.get?.responses as Doc;
+    responses['401'] = { $ref: '#/components/schemas/ErrorEnvelope' };
+    responses['201'] = { $ref: '#/components/responses/Unauthorized' };
+    const data = fixtureDocument();
+    const ok = ((paths(data)['/api/v1']?.get?.responses as Doc)['200'] as Doc).content as Doc;
+    (((ok['application/json'] as Doc).schema as Doc).properties as Doc).data = {
+      $ref: '#/components/responses/Unauthorized',
+    };
+    expect(codes(doc)).toEqual(
+      expect.arrayContaining([
+        'OAS_REF /paths/~1api~1v1/get/responses/401/$ref',
+        'OAS_SHAPE /paths/~1api~1v1/get/responses/201',
+      ]),
+    );
+    expect(codes(data)).toContain(
+      'OAS_REF /paths/~1api~1v1/get/responses/200/content/application~1json/schema/properties/data/$ref',
+    );
+  });
+
+  test('OAS_SECURITY: optional or alternative requirements and a requirement naming two schemes are refused', () => {
+    for (const security of [[{ bearerAuth: [] }, {}], [{}], [{ bearerAuth: [], other: [] }]]) {
+      const doc = fixtureDocument();
+      (paths(doc)['/api/v1']?.get as Doc).security = security;
+      expect(
+        codes(doc).some((c) => c.startsWith('OAS_SECURITY /paths/~1api~1v1/get/security')),
+        JSON.stringify(security),
+      ).toBe(true);
+    }
+  });
+
+  test('a success body must be the full envelope; a collection of *Response components is accepted', () => {
+    const bare = fixtureDocument();
+    const okOf = (doc: Doc): Doc =>
+      (((paths(doc)['/api/v1']?.get?.responses as Doc)['200'] as Doc).content as Doc)[
+        'application/json'
+      ] as Doc;
+    okOf(bare).schema = { $ref: '#/components/schemas/ApiIdentityResponse' };
+    expect(codes(bare)).toContain(
+      'OAS_DTO_NAME /paths/~1api~1v1/get/responses/200/content/application~1json/schema',
+    );
+    const noMeta = fixtureDocument();
+    const schema = okOf(noMeta).schema as Doc;
+    schema.required = ['data'];
+    delete (schema.properties as Doc).meta;
+    expect(codes(noMeta)).toEqual(
+      expect.arrayContaining([
+        'OAS_SHAPE /paths/~1api~1v1/get/responses/200/content/application~1json/schema/required',
+        'OAS_SHAPE /paths/~1api~1v1/get/responses/200/content/application~1json/schema/properties/meta',
+      ]),
+    );
+    const list = fixtureDocument();
+    ((okOf(list).schema as Doc).properties as Doc).data = {
+      type: 'array',
+      items: { $ref: '#/components/schemas/ApiIdentityResponse' },
+    };
+    expect(codes(list)).toEqual([]);
+  });
+
+  test('OAS_PATH: two paths that differ only in parameter names are refused', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    const param = (name: string): Doc[] => [
+      { name, in: 'path', required: true, schema: { type: 'string' } },
+    ];
+    (paths(doc) as Doc)['/api/v1/things/{id}'] = {
+      get: { ...op, operationId: 'a', parameters: param('id') },
+    };
+    (paths(doc) as Doc)['/api/v1/things/{thingId}'] = {
+      delete: { ...op, operationId: 'b', parameters: param('thingId') },
+    };
+    expect(codes(doc)).toContain('OAS_PATH /paths/~1api~1v1~1things~1{thingId}');
   });
 });

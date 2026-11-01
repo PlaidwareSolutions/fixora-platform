@@ -79,8 +79,8 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm bundles:check
-      - run: pnpm db:validate
       - run: pnpm contracts:validate
+      - run: pnpm db:validate
       # One task at a time: the database, audit, outbox and idempotency integration suites share the
       # one test database and drop the schemas they own (FIX-SEC-003 finding S-11, decision D-11); in
       # parallel they break each other's statements. The Redis suite (FIX-DATA-005) uses the redis

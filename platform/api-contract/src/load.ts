@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-import { parse as parseYaml } from 'yaml';
+import { type Document, parseDocument } from 'yaml';
 
 import {
   type BaselineOutcome,
@@ -36,40 +36,56 @@ export interface ApiContract {
   readonly baseline: 'compared' | 'absent' | 'skipped';
 }
 
-function freeze(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    value.forEach(freeze);
-    return Object.freeze(value);
-  }
-  if (typeof value === 'object' && value !== null) {
-    for (const entry of Object.values(value as Record<string, unknown>)) freeze(entry);
-    return Object.freeze(value);
-  }
-  return value;
+function freeze(value: unknown, seen = new Set<object>()): unknown {
+  if (typeof value !== 'object' || value === null || seen.has(value)) return value;
+  seen.add(value);
+  for (const entry of Object.values(value as Record<string, unknown>)) freeze(entry, seen);
+  return Object.freeze(value);
 }
 
-/** Parses the YAML source; a parse failure is one `OAS_SYNTAX` finding naming the line, never the text. */
+/**
+ * Parses the YAML source strictly: YAML 1.2 only, no duplicate keys, no anchors or aliases (a
+ * document is a tree, so nothing downstream can loop), and every parser warning (an unresolved tag,
+ * for example) is a failure rather than a value silently kept or dropped. Each problem is one
+ * `OAS_SYNTAX` finding naming its line and the parser's code, never the text.
+ */
 export function parseContract(text: string): {
   readonly document: unknown;
   readonly findings: readonly ContractFinding[];
 } {
+  const findings: ContractFinding[] = [];
+  const report = (
+    problem: { readonly code?: unknown; readonly linePos?: readonly { line?: number }[] },
+    what: string,
+  ): void => {
+    const line = problem.linePos?.[0]?.line;
+    const code = typeof problem.code === 'string' ? ` (${problem.code})` : '';
+    findings.push({
+      code: 'OAS_SYNTAX',
+      pointer: '/',
+      message: `${what}${line === undefined ? '' : ` at line ${String(line)}`}${code}`,
+    });
+  };
+  let parsed: Document.Parsed;
   try {
-    const document: unknown = parseYaml(text, { prettyErrors: true, uniqueKeys: true });
-    return { document, findings: [] };
+    parsed = parseDocument(text, { prettyErrors: true, uniqueKeys: true, logLevel: 'silent' });
   } catch (error) {
-    const line = (error as { linePos?: { line?: number }[] }).linePos?.[0]?.line;
-    const code = (error as { code?: unknown }).code;
-    const where = line === undefined ? '' : ` at line ${String(line)}`;
-    return {
-      document: undefined,
-      findings: [
-        {
-          code: 'OAS_SYNTAX',
-          pointer: '/',
-          message: `the YAML does not parse${where}${typeof code === 'string' ? ` (${code})` : ''}`,
-        },
-      ],
-    };
+    report(error as { code?: unknown }, 'the YAML does not parse');
+    return { document: undefined, findings };
+  }
+  for (const problem of parsed.errors) report(problem, 'the YAML does not parse');
+  for (const problem of parsed.warnings)
+    report(problem, 'the YAML carries a construct the contract does not allow');
+  if (parsed.directives.yaml.explicit === true && parsed.directives.yaml.version !== '1.2') {
+    report({}, 'only YAML 1.2 is accepted');
+  }
+  if (findings.length > 0) return { document: undefined, findings };
+  try {
+    const document: unknown = parsed.toJS({ maxAliasCount: 0 });
+    return { document, findings };
+  } catch {
+    report({}, 'YAML anchors and aliases are not allowed; share a definition with $ref');
+    return { document: undefined, findings };
   }
 }
 
@@ -90,8 +106,11 @@ export interface AnalysisInput {
   readonly text: string;
   /** The generated artefacts present in the working tree; omit to skip the staleness check. */
   readonly generated?: ReadonlyMap<GeneratedFile, string | undefined>;
-  /** The last accepted contract; omit to skip the breaking-change comparison. */
-  readonly baseline?: BaselineOutcome;
+  /**
+   * The last accepted contract, read only when the document is otherwise valid (so an invalid
+   * document never runs git); omit to skip the breaking-change comparison.
+   */
+  readonly baseline?: () => BaselineOutcome;
 }
 
 export interface Analysis {
@@ -137,12 +156,12 @@ export function analyseContract(input: AnalysisInput): Analysis {
     }
   }
   let baseline: ApiContract['baseline'] = 'skipped';
-  if (input.baseline !== undefined) {
-    switch (input.baseline.kind) {
+  if (input.baseline !== undefined && findings.length === 0) {
+    const outcome = input.baseline();
+    switch (outcome.kind) {
       case 'document':
         baseline = 'compared';
-        if (findings.length === 0)
-          findings.push(...compareContracts(input.baseline.document, parsed.document));
+        findings.push(...compareContracts(outcome.document, parsed.document));
         break;
       case 'absent':
         baseline = 'absent';
@@ -151,7 +170,7 @@ export function analyseContract(input: AnalysisInput): Analysis {
         findings.push({
           code: 'OAS_BASELINE_UNREADABLE',
           pointer: '/',
-          message: `the last accepted contract could not be read: ${input.baseline.reason}`,
+          message: `the last accepted contract could not be read: ${outcome.reason}`,
         });
         break;
     }
@@ -190,7 +209,7 @@ export function loadApiContract(options: LoadOptions): ApiContract {
   const analysis = analyseContract({
     text: source.text,
     generated: readGenerated(options.repositoryRoot),
-    ...(ref === false ? {} : { baseline: readBaseline(options.repositoryRoot, ref) }),
+    ...(ref === false ? {} : { baseline: () => readBaseline(options.repositoryRoot, ref) }),
   });
   if (analysis.findings.length > 0) throw new ApiContractError(analysis.findings);
   const document = freeze(analysis.document) as { info: { title: string; version: string } };

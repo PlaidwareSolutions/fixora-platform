@@ -131,6 +131,156 @@ describe('compareContracts', () => {
   });
 });
 
+describe('compareContracts, what clients rely on beyond schemas', () => {
+  test('an anonymous operation that now requires a credential, or a scheme no longer accepted, breaks', () => {
+    const now = fixtureDocument();
+    op(now).security = [{ bearerAuth: [] }];
+    expect(breaking(now)).toEqual([
+      '/paths/~1api~1v1/get/security: an anonymous operation now requires a credential',
+    ]);
+    const base = fixtureDocument();
+    op(base).security = [{ bearerAuth: [] }];
+    const dropped = fixtureDocument();
+    op(dropped).security = [];
+    expect(breaking(dropped, base)).toEqual([
+      '/paths/~1api~1v1/get/security: security scheme "bearerAuth" is no longer accepted',
+    ]);
+    const widened = fixtureDocument();
+    ((widened.components as Doc).securitySchemes as Doc).apiKey = {
+      type: 'apiKey',
+      in: 'header',
+      name: 'x',
+    };
+    op(widened).security = [{ bearerAuth: [] }, { apiKey: [] }];
+    expect(breaking(widened, base)).toEqual([]);
+  });
+
+  test('a parameter removed, made required or added as required breaks; an optional addition does not', () => {
+    const withParameters = (parameters: Doc[]): Doc => {
+      const doc = fixtureDocument();
+      op(doc).parameters = parameters;
+      return doc;
+    };
+    const q = (required: boolean): Doc => ({
+      name: 'q',
+      in: 'query',
+      required,
+      schema: { type: 'string' },
+    });
+    const base = withParameters([q(false)]);
+    expect(
+      breaking(
+        withParameters([q(false), { name: 'page', in: 'query', schema: { type: 'integer' } }]),
+        base,
+      ),
+    ).toEqual([]);
+    expect(breaking(withParameters([]), base)).toEqual([
+      '/paths/~1api~1v1/get/parameters: query parameter "q" removed',
+    ]);
+    expect(breaking(withParameters([q(true)]), base)).toEqual([
+      '/paths/~1api~1v1/get/parameters: query parameter "q" became required',
+    ]);
+    expect(
+      breaking(
+        withParameters([
+          q(false),
+          { name: 'tenant', in: 'header', required: true, schema: { type: 'string' } },
+        ]),
+        base,
+      ),
+    ).toEqual(['/paths/~1api~1v1/get/parameters: a required header parameter "tenant" was added']);
+    expect(breaking(withParameters([{ ...q(false), schema: { type: 'integer' } }]), base)).toEqual([
+      '/paths/~1api~1v1/get/parameters/query:q: type changed from string to integer',
+    ]);
+  });
+
+  test('a value set imposed on a free request field, a changed const, a changed format, forbidden additional properties and a changed composition break', () => {
+    const withRequest = (schema: Doc): Doc => {
+      const doc = fixtureDocument();
+      schemas(doc).CreateThingRequest = schema;
+      op(doc).requestBody = {
+        required: true,
+        content: {
+          'application/json': { schema: { $ref: '#/components/schemas/CreateThingRequest' } },
+        },
+      };
+      return doc;
+    };
+    const base = withRequest({
+      type: 'object',
+      properties: {
+        status: { type: 'string' },
+        when: { type: 'string', format: 'date-time' },
+        kind: { type: 'string', const: 'a' },
+      },
+    });
+    const at = '/paths/~1api~1v1/get/requestBody/content/application~1json/schema';
+    expect(
+      breaking(
+        withRequest({
+          type: 'object',
+          properties: {
+            status: { type: 'string', enum: ['open'] },
+            when: { type: 'string', format: 'date-time' },
+            kind: { type: 'string', const: 'a' },
+          },
+        }),
+        base,
+      ),
+    ).toEqual([
+      `${at}/properties/status/enum: a value set was imposed on a field clients could send freely`,
+    ]);
+    expect(
+      breaking(
+        withRequest({
+          type: 'object',
+          properties: {
+            status: { type: 'string' },
+            when: { type: 'string', format: 'date' },
+            kind: { type: 'string', const: 'b' },
+          },
+        }),
+        base,
+      ),
+    ).toEqual([
+      `${at}/properties/when/format: format changed`,
+      `${at}/properties/kind/const: const changed`,
+    ]);
+    expect(
+      breaking(
+        withRequest({
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            status: { type: 'string' },
+            when: { type: 'string', format: 'date-time' },
+            kind: { type: 'string', const: 'a' },
+          },
+        }),
+        base,
+      ),
+    ).toEqual([
+      `${at}/additionalProperties: additional properties clients could send are now refused`,
+    ]);
+    const composed = withRequest({
+      allOf: [{ type: 'object', properties: { a: { type: 'string' } } }],
+    });
+    expect(
+      breaking(
+        withRequest({ allOf: [{ type: 'object', properties: { a: { type: 'integer' } } }] }),
+        composed,
+      ),
+    ).toEqual([`${at}/allOf/0/properties/a: type changed from string to integer`]);
+    expect(breaking(withRequest({ allOf: [] }), composed)).toEqual([`${at}/allOf: allOf changed`]);
+  });
+
+  test('a baseline reference that is not a plain git reference is refused before git runs', () => {
+    expect(readBaseline('/', '--output=/tmp/x').kind).toBe('unreadable');
+    expect(readBaseline('/', '-h').kind).toBe('unreadable');
+    expect(readBaseline('/', 'origin/main; rm -rf').kind).toBe('unreadable');
+  });
+});
+
 describe('readBaseline', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'fixora-api-contract-git-'));
   afterAll(() => {
@@ -142,6 +292,8 @@ describe('readBaseline', () => {
       encoding: 'utf8',
       env: {
         ...process.env,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
         GIT_AUTHOR_NAME: 't',
         GIT_AUTHOR_EMAIL: 't@t',
         GIT_COMMITTER_NAME: 't',
@@ -164,5 +316,65 @@ describe('readBaseline', () => {
     git('commit', '-q', '-m', 'contract');
     expect(readBaseline(tmp, 'HEAD')).toEqual({ kind: 'document', document: fixtureDocument() });
     expect(readBaseline(tmp, 'no-such-ref').kind).toBe('unreadable');
+  });
+});
+
+describe('compareContracts, shared envelope and request constraints', () => {
+  test('a change to the error envelope every client reads breaks; a new request constraint breaks', () => {
+    const envelope = fixtureDocument();
+    const body = schemas(envelope).ErrorBody as Doc;
+    delete (body.properties as Doc).retryable;
+    body.required = ['code', 'message'];
+    expect(breaking(envelope)).toEqual([
+      '/components/schemas/ErrorEnvelope/properties/error/properties/retryable: property removed',
+      '/components/schemas/ErrorEnvelope/properties/error/required: property "retryable" is no longer guaranteed',
+    ]);
+    const withRequest = (name: Doc): Doc => {
+      const doc = fixtureDocument();
+      schemas(doc).CreateThingRequest = { type: 'object', properties: { name } };
+      op(doc).requestBody = {
+        required: true,
+        content: {
+          'application/json': { schema: { $ref: '#/components/schemas/CreateThingRequest' } },
+        },
+      };
+      return doc;
+    };
+    expect(
+      breaking(withRequest({ type: 'string', maxLength: 10 }), withRequest({ type: 'string' })),
+    ).toEqual([
+      '/paths/~1api~1v1/get/requestBody/content/application~1json/schema/properties/name/maxLength: maxLength was introduced or changed on what clients send',
+    ]);
+    expect(
+      breaking(withRequest({ type: 'string' }), withRequest({ type: 'string', maxLength: 10 })),
+    ).toEqual([]);
+  });
+
+  test('a baseline that is not an OpenAPI document with paths is unreadable, never an empty comparison', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'fixora-api-contract-null-'));
+    try {
+      const run = (...args: string[]): string =>
+        execFileSync('git', args, {
+          cwd: tmp,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_AUTHOR_NAME: 't',
+            GIT_AUTHOR_EMAIL: 't@t',
+            GIT_COMMITTER_NAME: 't',
+            GIT_COMMITTER_EMAIL: 't@t',
+          },
+        });
+      run('init', '-q', '-b', 'main');
+      mkdirSync(join(tmp, 'contracts', 'generated', 'api'), { recursive: true });
+      writeFileSync(join(tmp, BASELINE_PATH), 'null\n');
+      run('add', '.');
+      run('commit', '-q', '-m', 'null baseline');
+      expect(readBaseline(tmp, 'HEAD').kind).toBe('unreadable');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

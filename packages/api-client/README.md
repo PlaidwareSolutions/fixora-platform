@@ -6,7 +6,12 @@ Typed API client generated from and validated against the OpenAPI contract.
 
 Skeleton created by FIX-REPO-003. This package proves structure and build mechanics only: it
 compiles, typechecks and lints, and its public entry point is intentionally empty. Its
-substantive API is owned by FIX-API-002 (OpenAPI contract pipeline), with the Client & Experience Architecture Standard section 7. Do not add contracts here ahead of that requirement.
+substantive API is generated from `contracts/api/openapi.yaml`, the contract FIX-API-002 established
+with its validation gate and its generated artefacts under `contracts/generated/api`, and follows the
+Client & Experience Architecture Standard section 7. FIX-API-002 deliberately generated no client
+code: choosing the client generator belongs with the first client requirement that consumes the
+API, and no Wave 0 requirement owns it yet, a gap recorded in the FIX-API-002 implementation record
+for the owner to assign. Do not hand-write contracts here.
 
 ## Boundaries
 

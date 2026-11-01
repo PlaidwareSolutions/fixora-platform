@@ -22,7 +22,9 @@ Everything below is owned by later requirements and must not be added ahead of t
   Browser authentication integration is not delivered by FIX-PLAT-004, which provides only the
   server-side authentication abstraction (`@fixora/platform-auth`); it remains deferred and no
   owner is assigned here.
-- API integration and generated contracts (`@fixora/api-client`, FIX-API-002).
+- API integration through `@fixora/api-client`. The contract it is generated from exists since
+  FIX-API-002 (`contracts/api/openapi.yaml`); the typed client generator is chosen with the first
+  client requirement that consumes it, which no Wave 0 requirement owns yet (recorded open).
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
 - Web App Manifest, service worker, installability, cache and update strategy, offline behaviour
   and push readiness (Client & Experience Architecture Standard sections 9 to 14; the client

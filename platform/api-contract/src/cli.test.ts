@@ -67,4 +67,16 @@ describe('contracts:validate and contracts:generate', () => {
       'contracts:validate FAIL OAS_FILE_UNREADABLE [contracts/api/openapi.yaml]: cannot be read (ENOENT)',
     ]);
   });
+  test('--baseline names the reference to compare with; an unresolvable or option-shaped reference fails closed', () => {
+    const repo = createFixtureRepository();
+    open.push(repo);
+    for (const ref of [
+      'refs/heads/fixora-no-such-baseline',
+      '--output=/tmp/fixora-should-not-exist',
+    ]) {
+      const result = run(['validate', '--root', repo.root, `--baseline=${ref}`]);
+      expect(result.code, ref).toBe(1);
+      expect(result.err[0], ref).toMatch(/^contracts:validate FAIL OAS_BASELINE_UNREADABLE \[\/\]/);
+    }
+  });
 });

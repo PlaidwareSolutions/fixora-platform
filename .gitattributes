@@ -1,0 +1,4 @@
+# FIX-API-002: the generated contract artefacts are compared byte for byte with the generator's
+# output, which always writes LF; keep the contract files LF in every checkout, whatever core.autocrlf says.
+contracts/api/** text eol=lf
+contracts/generated/** text eol=lf
