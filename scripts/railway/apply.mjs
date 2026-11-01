@@ -32,11 +32,16 @@
  * `railway environment edit` (CLI 5.71.0 ignores `--service-config` whenever stdin is not a
  * terminal), one service's read back from `railway environment config --json` to confirm the
  * stored types before the rest (the database templates get their ceilings and region only),
- * then the sources: the web clients and `fixora-api` first, the two workers only once
- * `fixora-api`'s latest deployment succeeded (D8; run `apply` again after it does). `apply` never deletes, never unsets a setting and
- * never creates a domain or a TCP proxy, and it connects no source while any service has a public
- * domain or a TCP proxy (the database templates ship with one; remove it first, D3). `verify` runs
- * read-only commands only and applies the D13 rules (`rules.mjs`) to the live state.
+ * then the custom domains FIX-DEP-004 binds (D8 of that requirement: `railway domain <host> --service
+ * --project --environment --json` on a public service, exactly the hostname
+ * `deploy/cloudflare/<environment>.json` binds to its role, without `--port` so the injected `PORT`
+ * stays the target; a domain whose target port Railway leaves unresolved stops apply as a new
+ * decision), then the sources: the web clients and `fixora-api` first, the two workers only once
+ * `fixora-api`'s latest deployment succeeded (D8; run `apply` again after it does). `apply` never
+ * deletes, never unsets a setting, never creates a Railway-generated domain or a TCP proxy, and it
+ * connects no source while any service has an undeclared domain or a TCP proxy (the database
+ * templates ship with one; remove it first, D3). `verify` runs read-only commands only and applies
+ * the D13 rules (`rules.mjs`) to the live state, each domain by hostname and kind.
  *
  * Every CLI call goes through an injectable runner, so the tests never call Railway; each call is
  * given its stdin explicitly (an edit its patch, every other call empty input), so none reads the
@@ -80,11 +85,14 @@ export const AFTER_API = Object.freeze(['fixora-worker', 'fixora-ai-worker']);
  * argv and stdin text in, exit status and stdout out; stderr is never read. stdin is always a pipe
  * holding `input` (empty unless given), never the terminal: `railway environment edit` reads its
  * patch from a stdin that is not a terminal, and no call may block on or read an inherited one.
+ * `env`, when given, is the child's whole environment (the Cloudflare script passes its own without
+ * `CLOUDFLARE_API_TOKEN`); otherwise the child inherits this process's.
  */
-export function createRunner(cwd) {
+export function createRunner(cwd, { env } = {}) {
   return (args, { input = '' } = {}) => {
     const result = spawnSync('railway', args, {
       cwd,
+      ...(env === undefined ? {} : { env }),
       encoding: 'utf8',
       input,
       stdio: ['pipe', 'pipe', 'ignore'],
@@ -286,7 +294,71 @@ export function serviceEntries(json) {
     .map(({ id, name }) => ({ id, name }));
 }
 
-/** The number of entries a `domain list`/`tcp-proxy list` JSON reports. */
+/** `custom` or `service` from Railway's `type`/`kind`; a domain under Railway's own suffix is a service domain. */
+function domainKind(raw, hostname) {
+  const kind = typeof raw === 'string' ? raw.toLowerCase() : undefined;
+  if (kind === 'custom' || kind === 'service') return kind;
+  return typeof hostname === 'string' && /(?:^|\.)railway\.app$/.test(hostname)
+    ? 'service'
+    : 'unknown';
+}
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * One domain entry as `{ hostname, kind, targetPort? }`. A custom domain `domain list` reports
+ * (`listed`) always carries `targetPort`, `undefined` when Railway left it out, so apply and verify
+ * both treat it as unresolved (D8); an entry only the environment configuration records carries it
+ * only when it holds one.
+ */
+function domainEntry(entry, fallbackKind, { listed = false } = {}) {
+  const hostname = typeof entry === 'string' ? entry : (entry?.domain ?? entry?.hostname);
+  const result = {
+    hostname,
+    kind: domainKind(entry?.type ?? entry?.kind ?? fallbackKind, hostname),
+  };
+  if (
+    (listed && result.kind === 'custom') ||
+    (isObject(entry) && Object.hasOwn(entry, 'targetPort'))
+  ) {
+    result.targetPort = isObject(entry) ? entry.targetPort : undefined;
+  }
+  return result;
+}
+
+/**
+ * The domains of a `domain list --json` answer as `{ hostname, kind, targetPort? }` (CLI 5.71.0:
+ * `{ domains: [{ domain, type: "custom" | "service", targetPort }] }`; a bare list or
+ * `{ serviceDomains, customDomains }` also read). Anything else is a refusal.
+ */
+export function domainEntries(json) {
+  const listed = (entry, kind) => domainEntry(entry, kind, { listed: true });
+  if (Array.isArray(json)) return json.map((entry) => listed(entry));
+  if (json === null || typeof json !== 'object')
+    throw new Refusal('domain list output is not JSON', 1);
+  if (Array.isArray(json.domains)) return json.domains.map((entry) => listed(entry));
+  const entries = [];
+  for (const [key, kind] of [
+    ['serviceDomains', 'service'],
+    ['customDomains', 'custom'],
+  ]) {
+    if (Array.isArray(json[key])) entries.push(...json[key].map((entry) => listed(entry, kind)));
+  }
+  if (
+    entries.length === 0 &&
+    Object.keys(json).length > 0 &&
+    !('serviceDomains' in json) &&
+    !('customDomains' in json)
+  ) {
+    throw new Refusal('domain list output is not a list of domains', 1);
+  }
+  return entries;
+}
+
+/** A target port Railway resolved: a positive integer. */
+export const resolvedPort = (port) => Number.isSafeInteger(port) && port > 0 && port <= 65535;
+
+/** The number of entries a `tcp-proxy list` JSON reports. */
 export function listCount(json) {
   if (Array.isArray(json)) return json.length;
   if (json === null || typeof json !== 'object') throw new Refusal('list output is not JSON', 1);
@@ -300,6 +372,28 @@ function networkingCount(value) {
   if (value === undefined || value === null) return 0;
   if (Array.isArray(value)) return value.length;
   return typeof value === 'object' ? Object.keys(value).length : 1;
+}
+
+/** The domains of a networking map (`{ host: {...} }`) or list, as `{ hostname, kind }`. */
+function networkingDomains(value, kind) {
+  if (value === undefined || value === null) return [];
+  if (Array.isArray(value)) return value.map((entry) => domainEntry(entry, kind));
+  if (typeof value === 'object') return Object.keys(value).map((hostname) => ({ hostname, kind }));
+  return [{ hostname: undefined, kind: 'unknown' }];
+}
+
+/**
+ * Domains de-duplicated by hostname, the listed ones first (they carry the kind Railway reports and
+ * the target port), then those only the environment configuration records.
+ */
+export function mergeDomains(...lists) {
+  const byHost = new Map();
+  const nameless = [];
+  for (const entry of lists.flat()) {
+    if (typeof entry.hostname !== 'string') nameless.push(entry);
+    else if (!byHost.has(entry.hostname)) byHost.set(entry.hostname, entry);
+  }
+  return [...byHost.values(), ...nameless];
 }
 
 /** Where Railway keeps a service's regions: `{ <region key>: { numReplicas } }`. */
@@ -388,11 +482,18 @@ function readConfig(runner, ids) {
   return runJson(runner, ['environment', 'config', '--environment', ids.environment, '--json']);
 }
 
+/** One service's domains, as `{ hostname, kind, targetPort? }` (one call). */
+function listedDomains(runner, ids, name) {
+  return domainEntries(
+    runJson(runner, ['domain', 'list', '--service', name, ...scopeOf(ids), '--json']),
+  );
+}
+
 /** One service's domains and TCP proxies from `domain list` and `tcp-proxy list` (two calls). */
 function listedIngress(runner, ids, name) {
   const scoped = ['--service', name, ...scopeOf(ids), '--json'];
   return {
-    domains: listCount(runJson(runner, ['domain', 'list', ...scoped])),
+    domains: listedDomains(runner, ids, name),
     tcpProxies: listCount(runJson(runner, ['tcp-proxy', 'list', ...scoped])),
   };
 }
@@ -401,7 +502,8 @@ function listedIngress(runner, ids, name) {
  * Reads the live project with read-only commands: the service list and the environment
  * configuration. With `ingress`, also each service's domains and TCP proxies through
  * `domain list` and `tcp-proxy list` (two calls per service); without it, only the networking the
- * environment configuration records is counted.
+ * environment configuration records is read. Each service's `domains` are `{ hostname, kind,
+ * targetPort? }`, de-duplicated by hostname (FIX-DEP-004 D8).
  */
 export function readLive(runner, ids, { ingress = true } = {}) {
   const services = readServices(runner, ids);
@@ -409,14 +511,15 @@ export function readLive(runner, ids, { ingress = true } = {}) {
   const byName = new Map();
   for (const { id, name } of services) {
     const settings = config?.services?.[id] ?? {};
-    const listed = ingress ? listedIngress(runner, ids, name) : { domains: 0, tcpProxies: 0 };
+    const listed = ingress ? listedIngress(runner, ids, name) : { domains: [], tcpProxies: 0 };
     byName.set(name, {
       id,
       settings,
-      domains:
-        networkingCount(settings?.networking?.serviceDomains) +
-        networkingCount(settings?.networking?.customDomains) +
+      domains: mergeDomains(
         listed.domains,
+        networkingDomains(settings?.networking?.customDomains, 'custom'),
+        networkingDomains(settings?.networking?.serviceDomains, 'service'),
+      ),
       tcpProxies: networkingCount(settings?.networking?.tcpProxies) + listed.tcpProxies,
     });
   }
@@ -438,7 +541,18 @@ export function normaliseLive(entry, desired) {
     name: desired.name,
     type: desired.type,
     region: regions.length === 1 ? regions[0] : regions.join(','),
-    domains: Array.from({ length: entry.domains }, (_, index) => `domain ${String(index + 1)}`),
+    customDomains: entry.domains
+      .filter((domain) => domain.kind === 'custom')
+      .map((domain) => domain.hostname),
+    serviceDomains: entry.domains
+      .filter((domain) => domain.kind !== 'custom')
+      .map((domain) => domain.hostname),
+    unresolvedPorts: entry.domains
+      .filter(
+        (domain) =>
+          domain.kind === 'custom' && 'targetPort' in domain && !resolvedPort(domain.targetPort),
+      )
+      .map((domain) => domain.hostname),
     tcpProxies: Array.from(
       { length: entry.tcpProxies },
       (_, index) => `proxy ${String(index + 1)}`,
@@ -735,10 +849,40 @@ function sourceActions(live, ids, manifest) {
 const displayStep = (step) =>
   step.pending === undefined ? displayArgs(step.args).join(' ') : displayEdit(step);
 
-function planMode(live, ids, manifest, out) {
+/**
+ * FIX-DEP-004 D8: `railway domain <host> --service --project --environment --json` for a bound
+ * public service that lacks its custom domain. No `--port`: the injected `PORT` stays the target.
+ */
+export function domainCreateArgs(ids, name, host) {
+  return ['domain', host, '--service', name, ...scopeOf(ids), '--json'];
+}
+
+/** The bound hostname of each manifest service that has one (from the edge configuration). */
+function boundServices(manifest, context) {
+  return manifest.services
+    .map((service) => [service.name, context.edge?.bound?.get(service.name)])
+    .filter(([, host]) => host !== undefined);
+}
+
+/** The custom domains still to create, read with one `domain list` per bound service. */
+function domainActions(runner, ids, manifest, context, live) {
+  return boundServices(manifest, context)
+    .filter(([name, host]) => {
+      if (!live.services.has(name)) return true;
+      return !listedDomains(runner, ids, name).some(
+        (domain) => domain.hostname === host && domain.kind === 'custom',
+      );
+    })
+    .map(([name, host]) => domainCreateArgs(ids, name, host));
+}
+
+function planMode(runner, live, ids, manifest, context, out) {
   const lines = [
     ...createActions(live, manifest).map((args) => displayArgs(args).join(' ')),
     ...settingActions(live, ids, manifest).map(displayEdit),
+    ...domainActions(runner, ids, manifest, context, live).map((args) =>
+      displayArgs(args).join(' '),
+    ),
   ];
   for (const action of sourceActions(live, ids, manifest)) {
     const note = AFTER_API.includes(action.name)
@@ -820,7 +964,7 @@ function apiHealthy(runner, ids) {
   return list.some((deployment) => deployment?.status === 'SUCCESS');
 }
 
-function applyMode(runner, ids, manifest, out) {
+function applyMode(runner, ids, manifest, context, out) {
   // Domains and TCP proxies are read once, before the sources: no other step depends on them.
   const reread = () => readLive(runner, ids, { ingress: false });
   let live = reread();
@@ -897,23 +1041,58 @@ function applyMode(runner, ids, manifest, out) {
     }
   }
 
+  // FIX-DEP-004 D8: the bound custom domains, each with a target port Railway resolved.
+  const unresolved = [];
+  for (const [name, host] of boundServices(manifest, context)) {
+    let domain = listedDomains(runner, ids, name).find(
+      (entry) => entry.hostname === host && entry.kind === 'custom',
+    );
+    if (domain === undefined) {
+      const answer = runJson(runner, domainCreateArgs(ids, name, host), {
+        label: `domain create (${name})`,
+      });
+      // Wrapped (`{ customDomainCreate: {...} }` or `{ domain: {...} }`) or flat; a flat answer's
+      // `domain` is the hostname string, so a wrapper is taken only when it is an object.
+      const created = isObject(answer?.customDomainCreate)
+        ? answer.customDomainCreate
+        : isObject(answer?.domain)
+          ? answer.domain
+          : answer;
+      domain = { targetPort: created?.targetPort };
+      out(`${TAG} APPLY custom domain ${host} on ${name}`);
+    }
+    if (!resolvedPort(domain.targetPort)) unresolved.push(`${name} (${host})`);
+  }
+  if (unresolved.length > 0) {
+    throw new Refusal(
+      `${unresolved.join(', ')}: Railway left the custom domain's target port unresolved; this returns to the pull request as a new decision (FIX-DEP-004 D8). No --port was passed and nothing was deleted; no source was connected`,
+      1,
+    );
+  }
+
   live = reread();
   const sources = sourceActions(live, ids, manifest);
   const connects = sources.some((action) =>
     action.steps.some((step) => step.args[0] === 'service' && step.args[2] === 'connect'),
   );
   if (connects) {
-    // D3: no source is connected (no migration runs, no worker starts) while anything is public.
-    // The one read of every service's domains and TCP proxies in apply.
+    // D3: no source is connected (no migration runs, no worker starts) while anything undeclared is
+    // public. The one read of every service's domains and TCP proxies in apply; a bound custom
+    // domain (FIX-DEP-004 D8) is declared.
     const exposed = [...live.services]
       .filter(([name, entry]) => {
         const listed = listedIngress(runner, ids, name);
-        return entry.domains + entry.tcpProxies + listed.domains + listed.tcpProxies > 0;
+        const bound = context.edge?.bound?.get(name);
+        const declared = context.declared.get(name)?.public === true;
+        const undeclared = mergeDomains(listed.domains, entry.domains).filter(
+          (domain) => !(declared && domain.kind === 'custom' && domain.hostname === bound),
+        );
+        return undeclared.length + entry.tcpProxies + listed.tcpProxies > 0;
       })
       .map(([name]) => name);
     if (exposed.length > 0) {
       throw new Refusal(
-        `${exposed.join(', ')}: has a public domain or TCP proxy; remove it first (railway tcp-proxy list --service <name> --json, then railway tcp-proxy delete <id> --yes; a domain in the Railway dashboard), then run apply again; no source was connected (D3)`,
+        `${exposed.join(', ')}: has an undeclared public domain or a TCP proxy; remove it first (railway tcp-proxy list --service <name> --json, then railway tcp-proxy delete <id> --yes; a domain in the Railway dashboard), then run apply again; no source was connected (D3)`,
         1,
       );
     }
@@ -964,6 +1143,7 @@ export function main(
     root = REPO_ROOT,
     manifest: injected,
     railwayConfig = RAILWAY_CONFIG_PATH,
+    edge = {},
   } = {},
 ) {
   let parsed;
@@ -999,7 +1179,10 @@ export function main(
     const ids = linkGuard(manifest, runner, { root: base, configPath: railwayConfig });
     let context;
     try {
-      context = loadContext(base);
+      context = loadContext(base, {
+        environment: manifest?.environment?.name ?? 'development',
+        edge,
+      });
     } catch (error) {
       throw new Refusal(`the repository references cannot be read: ${error.message}`, 2);
     }
@@ -1011,9 +1194,16 @@ export function main(
     }
     if (mode === 'verify') return verifyMode(runner, ids, manifest, context, out);
     if (mode === 'plan') {
-      return planMode(readLive(runner, ids, { ingress: false }), ids, manifest, out);
+      return planMode(
+        runner,
+        readLive(runner, ids, { ingress: false }),
+        ids,
+        manifest,
+        context,
+        out,
+      );
     }
-    return applyMode(runner, ids, manifest, out);
+    return applyMode(runner, ids, manifest, context, out);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     out(`${TAG} ${error.exitCode === 2 ? 'REFUSED' : 'FAIL'} ${error.message}`);

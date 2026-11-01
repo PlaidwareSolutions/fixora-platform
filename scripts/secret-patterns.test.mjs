@@ -76,6 +76,25 @@ describe('content patterns', () => {
     }
   });
 
+  test('the Cloudflare token pattern covers the user and account forms, not the bare prefix', () => {
+    const body = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
+    for (const prefix of ['ut_', 'at_']) {
+      assert.deepEqual(
+        contentFindings(`CLOUDFLARE_API_TOKEN=${join('cf', prefix, body)}`).map((f) => f.name),
+        ['Cloudflare API token'],
+        prefix,
+      );
+    }
+    for (const line of [
+      'cfut_ is the prefix of a Cloudflare user token; cfat_ of an account token',
+      join('cf', 'ut_', 'short'),
+      join('cf', 'xx_', body),
+      'export CLOUDFLARE_API_TOKEN="$(security find-generic-password -s fixora-cloudflare-dev -w)"',
+    ]) {
+      assert.deepEqual(contentFindings(line), [], line);
+    }
+  });
+
   test('the credential URL pattern covers every listed scheme, case-insensitively', () => {
     for (const scheme of [
       'postgres',

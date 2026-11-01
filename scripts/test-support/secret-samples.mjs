@@ -21,6 +21,7 @@ export const SAMPLES = Object.freeze({
   'Google API key': join('AIza', 'Sy', 'a'.repeat(33)),
   'SendGrid API key': join('SG.', 'abcdefghijklmnopqrstuv', '.', 'a'.repeat(43)),
   'Anthropic API key': join('sk-ant-', 'api03-abcdefghijklmnopqrstuvwxyz'),
+  'Cloudflare API token': join('cf', 'ut_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab'),
   'JSON web token': [
     'eyJhbGciOiJIUzI1NiJ9',
     'eyJzdWIiOiIxMjM0NTY3ODkwIn0',
