@@ -302,6 +302,61 @@ function feedError(snapshot) {
   return errors.length === sources.length ? errors[0] : null;
 }
 
+/**
+ * After how long without any activity the momentum panel flags a stall. Null means never: the
+ * threshold is the owner's decision and is not set, so the panel shows facts only.
+ */
+export const STALL_AFTER_MS = null;
+
+/**
+ * Facts about momentum: the newest event anywhere in the snapshot (commit to main, pull request
+ * opened, updated or merged, CI run started or finished on any branch) and the oldest open pull
+ * request. With a threshold set, `stalled` says whether the newest event is older than it.
+ */
+export function momentumOf(snapshot, nowMs, stallAfterMs = STALL_AFTER_MS) {
+  const events = [];
+  const add = (iso, text) => {
+    const ms = parseIso(iso);
+    if (ms !== null) events.push({ ms, iso, text });
+  };
+  for (const commit of arrayOf(snapshot.commits)) {
+    add(commit?.commit?.committer?.date, `commit to main ${firstLine(commit?.commit?.message)}`);
+  }
+  for (const pull of [...arrayOf(snapshot.openPulls), ...arrayOf(snapshot.closedPulls)]) {
+    if (!Number.isInteger(pull?.number)) continue;
+    add(pull.updated_at, `#${pull.number} ${cleanText(pull.title, 80)} updated`);
+  }
+  for (const run of runsOf(snapshot.runs)) {
+    add(run?.updated_at, `${cleanText(run?.name, 40)} on ${cleanText(run?.head_branch, 60)}`);
+  }
+  const sources = ['commits', 'openPulls', 'closedPulls', 'runs'];
+  const errors = sources.map((name) => snapshot[name]?.error).filter(Boolean);
+  if (errors.length === sources.length) return { error: errors[0] };
+  const latest = events.sort((a, b) => b.ms - a.ms)[0] ?? null;
+  const open = arrayOf(snapshot.openPulls)
+    .filter((pull) => Number.isInteger(pull?.number) && parseIso(pull.created_at) !== null)
+    .sort((a, b) => parseIso(a.created_at) - parseIso(b.created_at));
+  const oldest = open[0]
+    ? {
+        number: open[0].number,
+        url: safe(() => pullRequestUrl(open[0].number)),
+        title: cleanText(open[0].title),
+        createdIso: open[0].created_at,
+        draft: open[0].draft === true,
+      }
+    : null;
+  const idleMs = latest ? Math.max(0, nowMs - latest.ms) : null;
+  return {
+    error: null,
+    latest: latest ? { iso: latest.iso, text: latest.text } : null,
+    idleMs,
+    openCount: open.length,
+    oldest,
+    thresholdMs: Number.isFinite(stallAfterMs) ? stallAfterMs : null,
+    stalled: Number.isFinite(stallAfterMs) && idleMs !== null ? idleMs > stallAfterMs : null,
+  };
+}
+
 /** The label the engineering lead puts on any pull request that needs the owner. */
 export const OWNER_LABEL = 'needs-owner';
 
@@ -349,6 +404,7 @@ export function buildLiveModel(snapshot, { nowMs, evidenceSha }) {
       ? new Date(snapshot.fetchedAtMs).toISOString()
       : null,
     waiting: waitingOnOwnerOf(snapshot),
+    momentum: momentumOf(snapshot, nowMs),
     freshness: freshnessOf(snapshot, evidenceSha),
     ci: ciOnMain(snapshot),
     inFlight: inFlightOf(snapshot),

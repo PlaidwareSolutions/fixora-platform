@@ -129,6 +129,24 @@ function renderWaiting(model) {
   ].join('\n');
 }
 
+function renderMomentum(model) {
+  const { momentum, nowMs } = model;
+  if (!momentum || momentum.error) return unavailable(momentum?.error ?? 'LIVE_INTERNAL');
+  const head = momentum.latest
+    ? `<p class="live-value">Last activity ${time(momentum.latest.iso, nowMs)}</p>\n<p class="live-meta">${escapeHtml(momentum.latest.text)}.</p>`
+    : '<p class="live-value">No recent activity returned</p>';
+  const flag =
+    momentum.stalled === true
+      ? `<p class="live-meta">${badge('fail', 'stalled')} No activity for longer than the agreed limit.</p>`
+      : momentum.stalled === false
+        ? `<p class="live-meta">${badge('pass', 'moving')} Within the agreed limit.</p>`
+        : '';
+  const oldest = momentum.oldest
+    ? `<p class="live-meta">${momentum.openCount} open pull request${momentum.openCount === 1 ? '' : 's'}; oldest ${link(momentum.oldest.url, `#${momentum.oldest.number}`)}${momentum.oldest.draft ? ' (draft)' : ''}, opened ${time(momentum.oldest.createdIso, nowMs)}.</p>`
+    : '<p class="live-meta">No open pull requests.</p>';
+  return [head, flag, oldest].filter(Boolean).join('\n');
+}
+
 function renderInFlight(model) {
   const { inFlight, nowMs } = model;
   if (inFlight.error) return unavailable(inFlight.error);
@@ -174,6 +192,7 @@ export function renderLiveSection(model) {
     `<p class="live-note">${LIVE_NOTE}${fetched}</p>`,
     '<div class="live-grid">',
     panel('waiting', 'Waiting on you', renderWaiting(model), { wide: true }),
+    panel('momentum', 'Momentum', renderMomentum(model)),
     panel('freshness', 'Report freshness', renderFreshness(model)),
     panel('ci', 'CI on main', renderCi(model)),
     panel('in-flight', 'In-flight work', renderInFlight(model), { wide: true }),

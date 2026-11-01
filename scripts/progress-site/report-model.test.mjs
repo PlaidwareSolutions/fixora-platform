@@ -439,8 +439,22 @@ describe('exit gate, wave progress and decision runway', () => {
     assert.equal(visuals.gate.met, 1);
     assert.equal(visuals.gate.total, 2);
     assert.deepEqual(visuals.progress.waves, [
-      { wave: 0, total: 4, done: 2, remaining: 2 },
-      { wave: 1, total: 6, done: 0, remaining: 6 },
+      {
+        wave: 0,
+        total: 4,
+        done: 2,
+        remaining: 2,
+        scope: 'Platform Foundation',
+        outcome: 'The engineering base',
+      },
+      {
+        wave: 1,
+        total: 6,
+        done: 0,
+        remaining: 6,
+        scope: 'Identity',
+        outcome: 'Accounts and households',
+      },
     ]);
     assert.equal(visuals.progress.current, 0);
     assert.deepEqual(

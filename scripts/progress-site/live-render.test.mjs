@@ -58,7 +58,21 @@ describe('renderLiveSection', () => {
     const model = await modelFor();
     const html = renderLiveSection(model);
     assertSafeFragment(html);
-    for (const key of ['waiting', 'freshness', 'ci', 'in-flight', 'feed']) {
+    assert.ok(
+      html.includes(
+        '<p class="live-value">Last activity <time datetime="2026-10-31T17:56:00Z">4 min ago</time></p>',
+      ),
+    );
+    assert.ok(
+      html.includes(
+        '3 open pull requests; oldest <a href="https://github.com/PlaidwareSolutions/fixora-platform/pull/74" rel="noopener">#74</a> (draft), opened',
+      ),
+    );
+    assert.ok(
+      !html.includes('stalled') && !html.includes('moving'),
+      'no verdict without a threshold',
+    );
+    for (const key of ['waiting', 'momentum', 'freshness', 'ci', 'in-flight', 'feed']) {
       assert.ok(html.includes(`aria-labelledby="live-${key}-heading"`), key);
     }
     assert.ok(html.indexOf('live-waiting-heading') < html.indexOf('live-freshness-heading'));

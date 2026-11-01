@@ -200,8 +200,15 @@ describe('the page carries the report content and navigation', () => {
     );
     assert.equal(html.match(/<rect class="timeline-hit"/g).length, timeline.steps.length);
     if (model.claims.next && board.items.some((item) => item.id === model.claims.next)) {
-      assert.equal(html.match(/aria-current="step"/g).length, 1);
+      assert.equal(html.match(/<li class="board-item[^"]*" aria-current="step"/g).length, 1);
     }
+    assert.ok(html.includes('<figure class="delivery-figure" id="feature-delivery"'));
+    assert.equal(
+      html.match(/<li class="delivery-item/g).length,
+      Object.keys(model.claims.waveTotals).length,
+    );
+    assert.ok(html.includes('<figure class="gate-figure" id="wave-0-exit-gate"'));
+    assert.ok(html.includes('<figure class="runway-figure" id="decision-runway"'));
     const commit = `<a href="${REPOSITORY_URL}/commit/${model.claims.mainSha}" rel="noopener">`;
     assert.ok(html.includes(`${commit}<code>${model.claims.mainSha}</code></a>`));
     assert.ok(html.includes(`${commit}<code>${model.claims.mainSha.slice(0, 7)}</code></a>`));

@@ -20,6 +20,7 @@ import {
   renderDecisionRunway,
   renderDeliveryTimeline,
   renderExitGate,
+  renderFeatureDelivery,
   renderSequenceBoard,
 } from './render-visuals.mjs';
 import { commitUrl } from './repository.mjs';
@@ -150,6 +151,7 @@ function renderGlance(model) {
     }),
   ];
   const figures = [
+    visuals?.progress ? renderFeatureDelivery(visuals.progress) : '',
     visuals?.gate ? renderExitGate(visuals.gate) : '',
     visuals?.runway ? renderDecisionRunway(visuals.runway) : '',
     visuals?.board ? renderSequenceBoard(visuals.board, claims) : '',
