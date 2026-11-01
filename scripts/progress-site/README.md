@@ -99,11 +99,10 @@ table, nearest first: for each, the number of requirements still to merge before
 "Earliest wave affected" column begins, summed from the roadmap table's per-wave `N / M` counts
 (cross-checked against the claims block); a decision whose wave is the current one reads "needed
 now", and one with no wave named stays last. The **execution sequence board** lists every requirement of the current wave in order, from the
-`Seq | Requirement | Title | Status` table of the Current Wave Detail section (the wave number is
+`Seq | Requirement | Title | Status | Evidence` ledger of the Current Wave Detail section (the wave number is
 read from that heading), with its status badge, a link to its requirement file and the claims
 block's `next` requirement flagged. The **delivery timeline** is an inline SVG step chart of
-cumulative merges: for every DONE row of the current wave in the Recent and Upcoming Requirements
-table, the date in `merged via pull request #N on YYYY-MM-DD` is the merge date; same-day merges
+cumulative merges: for every DONE row of the Current Wave Detail ledger, the date in `merged via pull request #N on YYYY-MM-DD` is the merge date; same-day merges
 form one step; the x-axis runs from the first merge to the "Last updated" date and the y-axis from
 0 to the wave total. Each step carries a hover title and a visually hidden list repeats every step
 in text. Every plotted value traces to a report row and is cross-checked against the claims block,
@@ -159,10 +158,10 @@ The build writes nothing unless every check passes. Findings print as
 | `SITE_BOARD_ROW_INVALID`       | a sequence row lacks a numeric Seq, a requirement ID or one of the four statuses                                 | fix the row at the reported line                                                    |
 | `SITE_BOARD_SEQUENCE_INVALID`  | sequence numbers are not 1..N in order, or a requirement ID repeats                                              | renumber or deduplicate the rows                                                    |
 | `SITE_BOARD_CLAIMS_MISMATCH`   | the sequence table disagrees with the claims block (count, DONE, IN PROGRESS, BLOCKED)                           | reconcile the table and the claims block with `node scripts/progress-metrics.mjs`   |
-| `SITE_TIMELINE_TABLE_MISSING`  | the Recent and Upcoming Requirements section has no Requirement/Wave/Status/Evidence table                       | restore the table                                                                   |
+| `SITE_TIMELINE_TABLE_MISSING`  | the Current Wave Detail ledger has no Evidence column beside Seq, Requirement and Status                         | restore the Evidence column                                                         |
 | `SITE_EVIDENCE_DATE_MISSING`   | a DONE row of the current wave has no `merged via pull request #N on YYYY-MM-DD`                                 | add the merge date to the Evidence cell                                             |
 | `SITE_EVIDENCE_DATE_INVALID`   | a merge date is not a calendar date or is after "Last updated", a row names two, or "Last updated" is not a date | fix the date at the reported line                                                   |
-| `SITE_TIMELINE_INCOMPLETE`     | the DONE rows of the recent table do not match the sequence table and the claims block                           | list every DONE requirement of the wave exactly once                                |
+| `SITE_TIMELINE_INCOMPLETE`     | the DONE rows of the ledger do not match the claims block                                                        | list every DONE requirement of the wave exactly once                                |
 | `SITE_ROADMAP_TABLE_MISSING`   | the roadmap section has no Wave/Requirements/Status table                                                        | restore the table                                                                   |
 | `SITE_ROADMAP_ROW_INVALID`     | a roadmap row lacks a wave number, a count or an `N / M` status matching the count                               | fix the row at the reported line                                                    |
 | `SITE_ROADMAP_MISMATCH`        | the roadmap's waves, totals or merged counts disagree with the claims block                                      | reconcile the roadmap with `node scripts/progress-metrics.mjs`                      |
@@ -178,14 +177,15 @@ The build writes nothing unless every check passes. Findings print as
 
 The build deliberately does **not** run `progress-metrics --check`: that check compares the report
 with the current tip of `main` and is expected to fail between a merge and the next reconciliation
-(report Appendix C), which must not stop the site from publishing the report as it stands.
+(report Appendix H), which must not stop the site from publishing the report as it stands.
 
 The derived visuals add two structural requirements on top of the sections above, recorded in
-Operating Manual section 24: the Recent and Upcoming Requirements section must list every DONE
-requirement of the current wave with a `merged via pull request #N on YYYY-MM-DD` evidence entry
-dated on or before "Last updated", and the Current Wave Detail section must keep the complete
-`Seq | Requirement | Title | Status` table for the wave named in its heading, in order, with the
-four statuses only. The exit gate and the runway add three more, which reconciliations must keep:
+Operating Manual section 24: the Current Wave Detail section must keep the complete
+`Seq | Requirement | Title | Status | Evidence` ledger for the wave named in its heading, in order,
+with the four statuses only, and every DONE row's Evidence cell must carry one `merged via pull
+request #N on YYYY-MM-DD` entry dated on or before "Last updated". The Recent and Next Requirements
+section is required but holds only the newest merges and the next requirements, so the visuals
+never read it. The exit gate and the runway add three more, which reconciliations must keep:
 the Current Wave Detail section keeps its `Exit criterion | Requirements` table with every
 sequence requirement mapped exactly once (when the next wave's detail replaces this one, its exit
 criteria from that wave's execution sequence come with it); the roadmap keeps an `N / M` count per

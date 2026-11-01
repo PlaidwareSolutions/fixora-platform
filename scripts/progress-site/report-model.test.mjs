@@ -107,11 +107,11 @@ describe('the fixture mirrors the real structure', () => {
     assert.deepEqual(
       result.model.sections.map((section) => [section.kind, section.label, section.id]).slice(0, 2),
       [
-        ['numbered', '1', 'section-1-executive-development-dashboard'],
-        ['numbered', '2', 'section-2-current-development-snapshot'],
+        ['numbered', '1', 'section-1-current-development-snapshot'],
+        ['numbered', '2', 'section-2-founder-decisions-required'],
       ],
     );
-    assert.deepEqual(result.model.sections.at(-1).id, 'appendix-a-glossary-and-vocabulary-map');
+    assert.deepEqual(result.model.sections.at(-1).id, 'appendix-b-glossary-and-vocabulary-map');
   });
 
   test('derives the board and the timeline from the fixture tables', () => {
@@ -208,7 +208,7 @@ describe('structural rules fail closed with stable codes', () => {
       );
     }));
   test('duplicated required section', () =>
-    expectCodes({ append: '## 19. Completed Work\n\nAgain.' }, ['SITE_STRUCTURE_INVALID']));
+    expectCodes({ append: '## 19. Development Metrics\n\nAgain.' }, ['SITE_STRUCTURE_INVALID']));
   test('missing identity table', () =>
     expectCodes({ identity: null }, ['SITE_IDENTITY_TABLE_MISSING']));
   test('missing identity row', () =>
@@ -245,21 +245,31 @@ describe('structural rules fail closed with stable codes', () => {
 });
 
 describe('derived visuals fail closed with stable codes', () => {
-  const recent = (...rows) =>
+  const GATE = [
+    '',
+    '| Exit criterion | Requirements |',
+    '|---|---|',
+    '| One deterministic monorepo | FIX-REPO-001, FIX-REPO-003 |',
+    '| Deployables and domains build | FIX-REPO-002, FIX-REPO-004 |',
+  ];
+  // The Current Wave Detail ledger with its Evidence column, plus the fixture's gate table.
+  const ledger = (...rows) =>
     [
-      '## 3. Recent and Upcoming Requirements',
+      '## 6. Current Wave Detail: Wave 0, Platform Foundation',
       '',
-      '| Requirement | What it delivers | Wave | Status | Evidence |',
-      '|---|---|---|---|---|',
+      '| Seq | Requirement | Title | Status | Evidence |',
+      '|---:|---|---|---|---|',
       ...rows,
+      ...GATE,
     ].join('\n');
   const ROW_001 =
-    '| FIX-REPO-001 | The single code repository | 0 | DONE | merged via pull request #1 on 2026-09-27; implementation record on `main` |';
+    '| 01 | FIX-REPO-001 | Initialize the monorepo | DONE | merged via pull request #1 on 2026-09-27; implementation record on `main` |';
   const ROW_003 =
-    '| FIX-REPO-003 | Shared packages | 0 | DONE | merged via pull request #2 on 2026-09-28; implementation record on `main` |';
+    '| 02 | FIX-REPO-003 | Create shared packages | DONE | merged via pull request #2 on 2026-09-28; implementation record on `main` |';
   const ROW_002 =
-    '| FIX-REPO-002 | The eight deployable applications | 0 | NOT STARTED | sequence position 03 |';
-  const waveDetail = (rows, heading = '## 10. Current Wave Detail: Wave 0, Platform Foundation') =>
+    '| 03 | FIX-REPO-002 | Create eight deployable app workspaces | NOT STARTED | next in sequence |';
+  const ROW_004 = '| 04 | FIX-REPO-004 | Domain package skeletons | NOT STARTED | none yet |';
+  const waveDetail = (rows, heading = '## 6. Current Wave Detail: Wave 0, Platform Foundation') =>
     [heading, '', '| Seq | Requirement | Title | Status |', '|---:|---|---|---|', ...rows].join(
       '\n',
     );
@@ -284,34 +294,35 @@ describe('derived visuals fail closed with stable codes', () => {
   test('a DONE row without a dated merge', () => {
     const options = {
       sections: {
-        recent: recent(
-          '| FIX-REPO-001 | The single code repository | 0 | DONE | implementation record on `main` |',
+        waveDetail: ledger(
+          '| 01 | FIX-REPO-001 | Initialize the monorepo | DONE | implementation record on `main` |',
           ROW_003,
           ROW_002,
+          ROW_004,
         ),
       },
     };
     expectCodes(options, ['SITE_EVIDENCE_DATE_MISSING'], (result) => {
       const finding = result.findings.find((entry) => entry.code === 'SITE_EVIDENCE_DATE_MISSING');
       assert.ok(finding.message.includes('FIX-REPO-001'));
-      assert.equal(finding.line, lineOf(options, 'implementation record on `main` |'));
+      assert.equal(finding.line, lineOf(options, '| DONE | implementation record on `main` |'));
     });
   });
 
   test('an impossible, future or ambiguous merge date', () => {
     const invalid = ROW_001.replace('2026-09-27', '2026-02-30');
-    expectCodes({ sections: { recent: recent(invalid, ROW_003, ROW_002) } }, [
+    expectCodes({ sections: { waveDetail: ledger(invalid, ROW_003, ROW_002, ROW_004) } }, [
       'SITE_EVIDENCE_DATE_INVALID',
     ]);
     const future = ROW_001.replace('2026-09-27', '2026-09-29');
-    expectCodes({ sections: { recent: recent(future, ROW_003, ROW_002) } }, [
+    expectCodes({ sections: { waveDetail: ledger(future, ROW_003, ROW_002, ROW_004) } }, [
       'SITE_EVIDENCE_DATE_INVALID',
     ]);
     const twice = ROW_001.replace(
       'implementation record',
       'merged via pull request #9 on 2026-09-28; implementation record',
     );
-    expectCodes({ sections: { recent: recent(twice, ROW_003, ROW_002) } }, [
+    expectCodes({ sections: { waveDetail: ledger(twice, ROW_003, ROW_002, ROW_004) } }, [
       'SITE_EVIDENCE_DATE_INVALID',
     ]);
     expectCodes(
@@ -325,37 +336,41 @@ describe('derived visuals fail closed with stable codes', () => {
     );
   });
 
-  test('a DONE requirement missing from, or unexpected in, the recent table', () => {
+  test('the DONE rows of the ledger must match the claims block', () => {
+    const demoted = ROW_003.replace('| DONE |', '| NOT STARTED |');
     expectCodes(
-      { sections: { recent: recent(ROW_001, ROW_002) } },
+      { sections: { waveDetail: ledger(ROW_001, demoted, ROW_002, ROW_004) } },
       ['SITE_TIMELINE_INCOMPLETE'],
       (result) => {
         const finding = result.findings.find((entry) => entry.code === 'SITE_TIMELINE_INCOMPLETE');
         assert.ok(finding.message.includes('missing [FIX-REPO-003]'));
       },
     );
-    const stranger = ROW_003.replace(/FIX-REPO-003/g, 'FIX-REPO-009');
-    expectCodes({ sections: { recent: recent(ROW_001, ROW_003, stranger, ROW_002) } }, [
+    const stranger = ROW_002.replace('FIX-REPO-002', 'FIX-REPO-009').replace(
+      '| NOT STARTED | next in sequence |',
+      '| DONE | merged via pull request #7 on 2026-09-28 |',
+    );
+    expectCodes({ sections: { waveDetail: ledger(ROW_001, ROW_003, stranger, ROW_004) } }, [
       'SITE_TIMELINE_INCOMPLETE',
     ]);
-    expectCodes({ sections: { recent: recent(ROW_001, ROW_003, ROW_003, ROW_002) } }, [
+    expectCodes({ sections: { waveDetail: ledger(ROW_001, ROW_003, ROW_003, ROW_004) } }, [
       'SITE_TIMELINE_INCOMPLETE',
     ]);
   });
 
   test('a non-DONE row with a dated pull request is ignored, same-day merges share a step', () => {
     const dated002 = ROW_002.replace(
-      'sequence position 03',
+      'next in sequence',
       'merged via pull request #9 on 2026-09-28 with status IN_PROGRESS on `main`',
     );
     const result = parseReport(
-      makeReport({ sections: { recent: recent(ROW_001, ROW_003, dated002) } }),
+      makeReport({ sections: { waveDetail: ledger(ROW_001, ROW_003, dated002, ROW_004) } }),
     );
     assert.deepEqual(result.findings, []);
     assert.equal(result.model.visuals.timeline.final, 2);
     const sameDay = ROW_001.replace('2026-09-27', '2026-09-28');
     const merged = parseReport(
-      makeReport({ sections: { recent: recent(sameDay, ROW_003, ROW_002) } }),
+      makeReport({ sections: { waveDetail: ledger(sameDay, ROW_003, ROW_002, ROW_004) } }),
     );
     assert.deepEqual(merged.findings, []);
     assert.deepEqual(merged.model.visuals.timeline.steps, [
@@ -401,7 +416,7 @@ describe('derived visuals fail closed with stable codes', () => {
       },
       ['SITE_BOARD_TABLE_MISSING'],
     );
-    expectCodes({ sections: { recent: '## 3. Recent and Upcoming Requirements\n\nNo table.' } }, [
+    expectCodes({ sections: { waveDetail: waveDetail(SEQUENCE) } }, [
       'SITE_TIMELINE_TABLE_MISSING',
     ]);
     expectCodes({ sections: { recent: null } }, ['SITE_SECTION_MISSING']);

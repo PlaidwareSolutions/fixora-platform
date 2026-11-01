@@ -44,16 +44,15 @@ export const REQUIRED_IDENTITY_ROWS = Object.freeze([
  */
 export const REPORT_SECTIONS = Object.freeze(
   [
-    { key: 'dashboard', title: 'Executive Development Dashboard' },
+    // Now: what is true today and what needs the founders.
     { key: 'snapshot', title: 'Current Development Snapshot' },
-    { key: 'recent', title: 'Recent and Upcoming Requirements' },
+    { key: 'founderDecisions', title: 'Founder Decisions Required' },
+    { key: 'dashboard', title: 'Executive Development Dashboard' },
+    { key: 'recent', title: 'Recent and Next Requirements' },
+    // Plan: the roadmap, the current wave's ledger, decisions, risks and history.
     { key: 'roadmap', title: 'Full Development Roadmap', prefix: true },
     { key: 'waveDetail', title: 'Current Wave Detail', prefix: true },
-    { key: 'completed', title: 'Completed Work' },
-    { key: 'current', title: 'Current Development' },
-    { key: 'upcoming', title: 'Upcoming Work' },
     { key: 'decisions', title: 'Key Architecture and Product Decisions' },
-    { key: 'founderDecisions', title: 'Founder Decisions Required' },
     { key: 'risks', title: 'Risks, Blockers and Dependencies' },
     { key: 'metrics', title: 'Development Metrics' },
     { key: 'changeLog', title: 'Progress Change Log' },

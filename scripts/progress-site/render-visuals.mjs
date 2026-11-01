@@ -191,7 +191,7 @@ export function renderDeliveryTimeline(timeline) {
     `<ol class="visually-hidden timeline-steps">`,
     ...steps,
     '</ol>',
-    `<figcaption>${timeline.final} of ${timeline.total} merged by ${escapeHtml(timeline.end)}, from the Evidence column of the Recent and Upcoming Requirements section (the merge date of each DONE requirement’s pull request).</figcaption>`,
+    `<figcaption>${timeline.final} of ${timeline.total} merged by ${escapeHtml(timeline.end)}, from the Evidence column of the Current Wave Detail ledger (the merge date of each DONE requirement’s pull request).</figcaption>`,
     '</figure>',
   ].join('\n');
 }
