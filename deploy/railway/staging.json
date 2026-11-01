@@ -1,0 +1,451 @@
+{
+  "requirement": "FIX-DEP-002",
+  "description": "Fixora Staging on Railway (FIX-DEP-002): the ten resources of the Deployment Manifest section 2, set up exactly as Fixora Development with the environment as a parameter, in its own project in the same workspace. Staging holds synthetic data only: the owner's acceptances OD-DEP-002-01 (the interim edge controls) and OD-DEP-002-02 (the single database login and the pre-deploy migration bootstrap until FIX-DEP-007) hold only on that condition and end if production-derived or real personal data enters Staging, a restore of a non-synthetic backup included. No hostname is bound yet (deploy/cloudflare/staging.json), so no custom domain, no PORT on the public services and CORS none. Applied and verified by scripts/railway/apply.mjs --environment staging, its spend read with Development's against the one shared budget by scripts/railway/spend.mjs; see deploy/railway/README.md. Holds no secret: variables are non-secret literals or Railway references, which resolve inside this project only.",
+  "workspace": {
+    "name": "Plaidware Solutions's Projects",
+    "id": "eece5d7a-956f-48b0-8eb0-fab7422b1cba"
+  },
+  "project": {
+    "name": "Fixora Staging",
+    "id": "d3f6af9e-bfff-4970-90ca-c711ca8d2613"
+  },
+  "environment": {
+    "name": "staging",
+    "id": "87749323-a83b-45ef-9d1b-5f3b90aa6a39"
+  },
+  "budget": {
+    "monthlyDollars": 50,
+    "enforcement": "monitored",
+    "shared": ["development", "staging"]
+  },
+  "services": [
+    {
+      "name": "homeowner-web",
+      "type": "web",
+      "path": "apps/homeowner",
+      "package": "@fixora/homeowner-web",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-002-railway-staging",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/homeowner-web...",
+        "watchPatterns": [
+          "/apps/homeowner/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/.npmrc",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/homeowner-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "staging",
+        "SERVICE_NAME": "homeowner-web",
+        "PUBLIC_APP_ENV": "staging",
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-staging-homeowner.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ]
+    },
+    {
+      "name": "technician-web",
+      "type": "web",
+      "path": "apps/technician",
+      "package": "@fixora/technician-web",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-002-railway-staging",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/technician-web...",
+        "watchPatterns": [
+          "/apps/technician/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/.npmrc",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/technician-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "staging",
+        "SERVICE_NAME": "technician-web",
+        "PUBLIC_APP_ENV": "staging",
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-staging-technician.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ]
+    },
+    {
+      "name": "operations-web",
+      "type": "web",
+      "path": "apps/operations",
+      "package": "@fixora/operations-web",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-002-railway-staging",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/operations-web...",
+        "watchPatterns": [
+          "/apps/operations/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/.npmrc",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/operations-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "staging",
+        "SERVICE_NAME": "operations-web",
+        "PUBLIC_APP_ENV": "staging",
+        "NEXT_TELEMETRY_DISABLED": "1"
+      }
+    },
+    {
+      "name": "contractor-web",
+      "type": "web",
+      "path": "apps/contractor",
+      "package": "@fixora/contractor-web",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-002-railway-staging",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/contractor-web...",
+        "watchPatterns": [
+          "/apps/contractor/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/.npmrc",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/contractor-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "staging",
+        "SERVICE_NAME": "contractor-web",
+        "PUBLIC_APP_ENV": "staging",
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-staging-contractor.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ]
+    },
+    {
+      "name": "management-web",
+      "type": "web",
+      "path": "apps/management",
+      "package": "@fixora/management-web",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-002-railway-staging",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/management-web...",
+        "watchPatterns": [
+          "/apps/management/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/.npmrc",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/management-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "staging",
+        "SERVICE_NAME": "management-web",
+        "PUBLIC_APP_ENV": "staging",
+        "NEXT_TELEMETRY_DISABLED": "1"
+      }
+    },
+    {
+      "name": "fixora-api",
+      "type": "api",
+      "path": "apps/api",
+      "package": "@fixora/api",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-002-railway-staging",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/api...",
+        "watchPatterns": [
+          "/apps/api/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/.npmrc",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/api start",
+        "preDeployCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/platform-database db:migrate --plan && SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/platform-database db:migrate",
+        "healthcheckPath": "/health/ready",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": false
+      },
+      "variables": {
+        "APP_ENV": "staging",
+        "SERVICE_NAME": "fixora-api",
+        "DATABASE_URL": "${{postgres.DATABASE_URL}}",
+        "API_BODY_LIMIT_BYTES": "1048576",
+        "API_REQUEST_TIMEOUT_MS": "10000",
+        "API_HEALTH_CHECK_TIMEOUT_MS": "2000",
+        "API_CORS_ALLOWED_ORIGINS": "https://fixora-staging-homeowner.nawazcoded.me,https://fixora-staging-technician.nawazcoded.me,https://fixora-staging-contractor.nawazcoded.me",
+        "PORT": "8080"
+      },
+      "customDomains": [
+        {
+          "hostname": "fixora-staging-api.nawazcoded.me",
+          "targetPort": 8080
+        }
+      ]
+    },
+    {
+      "name": "fixora-worker",
+      "type": "worker",
+      "path": "apps/worker",
+      "package": "@fixora/worker",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-002-railway-staging",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/worker...",
+        "watchPatterns": [
+          "/apps/worker/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/.npmrc",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/worker start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health/ready",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": false
+      },
+      "variables": {
+        "APP_ENV": "staging",
+        "SERVICE_NAME": "fixora-worker",
+        "DATABASE_URL": "${{postgres.DATABASE_URL}}",
+        "REDIS_URL": "${{redis.REDIS_URL}}",
+        "OUTBOX_DISPATCH_POLL_INTERVAL_MS": "1000",
+        "OUTBOX_DISPATCH_BATCH_SIZE": "50",
+        "OUTBOX_DISPATCH_MAX_ATTEMPTS": "10",
+        "OUTBOX_DISPATCH_BACKOFF_BASE_MS": "1000",
+        "OUTBOX_DISPATCH_BACKOFF_MAX_MS": "60000",
+        "OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS": "5000",
+        "PORT": "8080",
+        "WORKER_HEALTH_PORT": "8080",
+        "WORKER_HEALTH_CHECK_TIMEOUT_MS": "2000"
+      }
+    },
+    {
+      "name": "fixora-ai-worker",
+      "type": "worker",
+      "path": "apps/ai-worker",
+      "package": "@fixora/ai-worker",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 0.5,
+        "memoryBytes": 536870912
+      },
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-002-railway-staging",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/ai-worker...",
+        "watchPatterns": [
+          "/apps/ai-worker/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/.npmrc",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter @fixora/ai-worker start",
+        "preDeployCommand": null,
+        "healthcheckPath": null,
+        "healthcheckTimeout": null,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": false
+      },
+      "variables": {
+        "APP_ENV": "staging",
+        "SERVICE_NAME": "fixora-ai-worker",
+        "DATABASE_URL": "${{postgres.DATABASE_URL}}",
+        "REDIS_URL": "${{redis.REDIS_URL}}"
+      }
+    },
+    {
+      "name": "postgres",
+      "type": "postgres",
+      "template": "postgres",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      }
+    },
+    {
+      "name": "redis",
+      "type": "redis",
+      "template": "redis",
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 0.5,
+        "memoryBytes": 536870912
+      }
+    }
+  ]
+}

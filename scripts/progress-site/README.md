@@ -156,7 +156,7 @@ from Railway at every delivery together with the "Hosting spend" row of report s
 ```text
 <!-- hosting-spend
 provider: Railway
-project: Fixora Development
+project: Fixora Development and Fixora Staging
 budget_dollars: 50
 enforcement: monitored
 status: not-provisioned
@@ -168,6 +168,8 @@ read_at: none
 -->
 ```
 
+`project` names every project of the one monitored budget (FIX-DEP-002 D9: Fixora Development and
+Fixora Staging share it, and the figures are their sum; the report row splits it by project).
 `status` is `not-provisioned`, `within-budget`, `projected-over` or `over-budget`. Dollars carry
 exactly two decimal places or read `none`; `budget_dollars` is a positive whole number or a
 two-place decimal; `enforcement` is `monitored` (the budget is watched, never a hard stop);

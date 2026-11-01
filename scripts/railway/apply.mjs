@@ -1,25 +1,38 @@
 #!/usr/bin/env node
 /**
- * FIX-DEP-001, decisions D1, D2, D4, D5, D8, D12, D13 and D15 - apply and verify the Fixora
- * Development project on Railway from `deploy/railway/development.json`.
+ * FIX-DEP-001, decisions D1, D2, D4, D5, D8, D12, D13 and D15 - apply and verify one Fixora project
+ * on Railway from `deploy/railway/<environment>.json` (FIX-DEP-002 D3: Fixora Development and Fixora
+ * Staging, one toolset with the environment as a parameter).
  *
- *   node scripts/railway/apply.mjs plan   [--manifest <path>] [--root <dir>]
- *   node scripts/railway/apply.mjs apply  [--manifest <path>] [--root <dir>]
- *   node scripts/railway/apply.mjs verify [--manifest <path>] [--root <dir>]
+ *   node scripts/railway/apply.mjs plan   [--environment <name> | --manifest <path>] [--root <dir>]
+ *   node scripts/railway/apply.mjs apply  [--environment <name> | --manifest <path>] [--root <dir>]
+ *   node scripts/railway/apply.mjs verify [--environment <name> | --manifest <path>] [--root <dir>]
  *
- * Exit codes: 0 ok, 1 findings (or an incomplete apply), 2 usage error or guard refusal.
+ * `--environment` is `development` (the default) or `staging`; the manifest's own environment must
+ * be the one named. A `--manifest` file is checked in the place of `deploy/railway/<its
+ * environment>.json`, whatever its own name. Exit codes: 0 ok, 1 findings (or an incomplete apply), 2 usage error or guard
+ * refusal.
  *
- * Link guard (D1), before anything else: the workspace, project and environment IDs of the manifest
- * must all be set; then `railway link --workspace --project --environment` runs in the repository
- * root, and three things must hold: `railway status --json` names exactly the manifest's project
- * (`id`) and workspace (`workspaceId`); the manifest's environment is one of that project's
- * (`environments.edges[].node.id`; status names no linked environment); and the CLI's own link
- * record for exactly the repository root (`projects[<root>]` in `~/.railway/config.json`, not an
+ * Link guard (D1), before any other CLI call: the workspace, project and environment IDs of the
+ * manifest must all be set, and the manifest must pass every rule (`rules.mjs`, the rules over all
+ * of `deploy/railway/` and the edge configurations included; FIX-DEP-002), before the first call;
+ * then `railway link --workspace --project --environment` runs in the environment's link directory,
+ * and three things must hold: `railway status --json` names exactly the manifest's project (`id`,
+ * and `name` its `project.name`) and workspace (`workspaceId`); the manifest's environment is one of
+ * that project's (`environments.edges[].node.id`, its `node.name` the manifest's
+ * `environment.name`; status names no linked environment); and the CLI's own link
+ * record for exactly the link directory (`projects[<dir>]` in `~/.railway/config.json`, not an
  * ancestor's, which the CLI would otherwise inherit) holds the manifest's project and environment.
  * Several CLI commands (`railway add`, `railway environment config`) act only on the linked project,
  * and this directory has inherited another client's project before; a null, mismatched or
- * unreadable ID refuses with exit 2. Every mode re-links this directory: that changes the local CLI
+ * unreadable ID refuses with exit 2. Every mode re-links its directory: that changes the local CLI
  * state only, never the Railway project.
+ *
+ * The link directory (FIX-DEP-002 D3) is the repository root for `development`, so Development's
+ * link is untouched, and `.railway-link/<environment>/` (git-ignored, created by the script) for any
+ * other environment: a Staging run never re-links the root. For those runs the guard also reads the
+ * root's link record before linking and refuses (exit 2) when the link changed it, or wrote no
+ * record for the link directory itself (the CLI keyed it elsewhere).
  *
  * The project shares its workspace with other clients' projects, and Railway sets usage limits per
  * workspace, so this script never sets, changes or removes a usage limit and never calls
@@ -53,15 +66,15 @@
  * prints service names, setting paths, variable keys and pass or fail.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import {
   LIMIT_SETTINGS,
-  MANIFEST_PATH,
+  RAILWAY_ENVIRONMENTS,
   customDomainsOf,
   isPort,
   SETTING_PATHS,
@@ -72,6 +85,7 @@ import {
   getPath,
   loadContext,
   manifestIds,
+  manifestPathOf,
   missingIds,
   templateOfImage,
 } from './rules.mjs';
@@ -83,19 +97,44 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** Where the Railway CLI keeps its directory links (`projects[<absolute dir>]`). */
 export const RAILWAY_CONFIG_PATH = join(homedir(), '.railway', 'config.json');
 
+/** Where an environment other than `development` keeps its CLI link (FIX-DEP-002 D3). */
+export const LINK_DIR = '.railway-link';
+
+/**
+ * The directory whose CLI link an environment's runs use (FIX-DEP-002 D3): the repository root for
+ * `development`, `.railway-link/<environment>/` below it for any other.
+ */
+export function linkDirOf(root, environment) {
+  return environment === 'development' ? root : join(root, LINK_DIR, environment);
+}
+
 /** Connected only after `fixora-api`'s first healthy deployment has run the migrations (D8). */
 export const AFTER_API = Object.freeze(['fixora-worker', 'fixora-ai-worker']);
 
 /**
- * The runner of the real CLI, in `cwd` (the repository root, the directory the link guard links):
+ * The runner of the real CLI, in `cwd` (the link directory of `linkDirOf`, which the guard links):
  * argv and stdin text in, exit status and stdout out; stderr is never read. stdin is always a pipe
  * holding `input` (empty unless given), never the terminal: `railway environment edit` reads its
  * patch from a stdin that is not a terminal, and no call may block on or read an inherited one.
  * `env`, when given, is the child's whole environment (the Cloudflare script passes its own without
- * `CLOUDFLARE_API_TOKEN`); otherwise the child inherits this process's.
+ * `CLOUDFLARE_API_TOKEN`); otherwise the child inherits this process's. With `createDir`, `cwd`
+ * (a link directory of FIX-DEP-002 D3, which the CLI cannot start in while it is missing) is
+ * created at the first call, so a run refused before any call leaves nothing on disk.
  */
-export function createRunner(cwd, { env } = {}) {
+export function createRunner(cwd, { env, createDir = false } = {}) {
+  let ready = !createDir;
   return (args, { input = '' } = {}) => {
+    if (!ready) {
+      try {
+        mkdirSync(cwd, { recursive: true });
+      } catch {
+        throw new Refusal(
+          `the link directory ${basename(cwd)} cannot be created; nothing was run`,
+          2,
+        );
+      }
+      ready = true;
+    }
     const result = spawnSync('railway', args, {
       cwd,
       ...(env === undefined ? {} : { env }),
@@ -169,20 +208,23 @@ function runQuiet(runner, args) {
 }
 
 /**
- * The IDs in `railway status --json` (CLI 5.71.0): the project as `id`, its workspace as
- * `workspaceId` and the project's environments as `environments.edges[].node.id`. Status names no
- * linked environment; that is read from the CLI's link record (`linkRecord`). A missing field is
- * `undefined`, and the guard refuses.
+ * The IDs in `railway status --json` (CLI 5.71.0): the project as `id` and its name as `name`, its
+ * workspace as `workspaceId` and the project's environments as `environments.edges[].node.id`, each
+ * with its `node.name` in `environmentNames`. Status names no linked environment; that is read from
+ * the CLI's link record (`linkRecord`). A missing field is `undefined`, and the guard refuses.
  */
 export function linkedIds(json) {
   const string = (value) => (typeof value === 'string' && value !== '' ? value : undefined);
   const edges = json?.environments?.edges;
+  const nodes = (Array.isArray(edges) ? edges : [])
+    .map((edge) => edge?.node)
+    .filter((node) => typeof node?.id === 'string');
   return {
     workspace: string(json?.workspaceId),
     project: string(json?.id),
-    environments: Array.isArray(edges)
-      ? edges.map((edge) => edge?.node?.id).filter((id) => typeof id === 'string')
-      : [],
+    name: string(json?.name),
+    environments: nodes.map((node) => node.id),
+    environmentNames: Object.fromEntries(nodes.map((node) => [node.id, string(node.name)])),
   };
 }
 
@@ -209,16 +251,17 @@ export function linkRecord(config, dir) {
   return { project: record.project, environment: record.environment };
 }
 
-/**
- * D1: refuses (exit 2) unless the IDs are set, `railway link` succeeds, the linked project and
- * workspace are exactly the manifest's, the manifest's environment belongs to that project, and the
- * CLI's link record for `root` itself holds the manifest's project and environment.
- */
-export function linkGuard(
-  manifest,
-  runner,
-  { root = REPO_ROOT, configPath = RAILWAY_CONFIG_PATH } = {},
-) {
+/** The link record of `dir`, or `undefined` when there is none or the config cannot be read. */
+function recordOf(configPath, dir) {
+  try {
+    return linkRecord(JSON.parse(readFileSync(configPath, 'utf8')), dir);
+  } catch {
+    return undefined;
+  }
+}
+
+/** D1: refuses (exit 2), before any call, while the manifest's IDs are not all set. */
+export function requireIds(manifest) {
   const missing = missingIds(manifest);
   if (missing.length > 0) {
     throw new Refusal(
@@ -226,7 +269,27 @@ export function linkGuard(
       2,
     );
   }
-  const ids = manifestIds(manifest);
+  return manifestIds(manifest);
+}
+
+/**
+ * D1: refuses (exit 2) unless the IDs are set, `railway link` succeeds, the linked project and
+ * workspace are exactly the manifest's, the linked project carries the manifest's project name and
+ * the manifest's environment belongs to it under the manifest's environment name (FIX-DEP-002: an
+ * ID pasted into the wrong environment's manifest is refused here, before any change), and the
+ * CLI's link record for `root` (the link directory) itself holds the manifest's project and
+ * environment. With `protect` (the repository root, for a run linking another directory,
+ * FIX-DEP-002 D3), the link record of `protect` must be the same after the link as before it.
+ */
+export function linkGuard(
+  manifest,
+  runner,
+  { root = REPO_ROOT, configPath = RAILWAY_CONFIG_PATH, protect } = {},
+) {
+  const ids = requireIds(manifest);
+  const guarded = protect !== undefined && resolve(protect) !== resolve(root);
+  const where = guarded ? `the link directory ${relative(protect, root)}` : 'the repository root';
+  const before = guarded ? JSON.stringify(recordOf(configPath, protect) ?? null) : undefined;
   const link = runner(
     [
       'link',
@@ -252,9 +315,21 @@ export function linkGuard(
   if (wrong.length > 0) {
     throw new Refusal(`the linked ${wrong.join(', ')} ID(s) differ from the manifest (D1)`, 2);
   }
+  if (linked.name !== manifest.project?.name) {
+    throw new Refusal(
+      "the linked project's name is not the manifest's project.name; the IDs belong to another environment's project (D1)",
+      2,
+    );
+  }
   if (!linked.environments.includes(ids.environment)) {
     throw new Refusal(
       "the manifest's environment ID is not an environment of the linked project (D1)",
+      2,
+    );
+  }
+  if (linked.environmentNames[ids.environment] !== manifest.environment?.name) {
+    throw new Refusal(
+      "the linked environment's name is not the manifest's environment.name (D1)",
       2,
     );
   }
@@ -267,17 +342,23 @@ export function linkGuard(
       2,
     );
   }
+  if (guarded && JSON.stringify(linkRecord(config, protect) ?? null) !== before) {
+    throw new Refusal(
+      `linking ${where} changed the repository root's CLI link record; run node scripts/railway/apply.mjs plan from the repository root to re-link it to Fixora Development (FIX-DEP-002 D3)`,
+      2,
+    );
+  }
   const record = linkRecord(config, root);
   if (record === undefined) {
     throw new Refusal(
-      "the Railway CLI holds no link for the repository root itself (an ancestor's link does not count) (D1)",
+      `the Railway CLI holds no link for ${where} itself (an ancestor's link does not count) (D1)`,
       2,
     );
   }
   const unlinked = ['project', 'environment'].filter((field) => record[field] !== ids[field]);
   if (unlinked.length > 0) {
     throw new Refusal(
-      `the repository root's CLI link record differs in its ${unlinked.join(', ')} ID(s) (D1)`,
+      `${guarded ? `${where}'s` : "the repository root's"} CLI link record differs in its ${unlinked.join(', ')} ID(s) (D1)`,
       2,
     );
   }
@@ -764,9 +845,10 @@ export function patchOf(pending) {
  * One service's edit: `railway environment edit` reads `{ services: { <service ID>: patch } }` on
  * stdin and commits it (no `--stage`). CLI 5.71.0 ignores every `--service-config` flag whenever
  * stdin is not a terminal, so none is passed. `id` is `undefined` for a service a plan has yet to
- * create; such an edit is only displayed, never run.
+ * create; such an edit is only displayed, never run. The message names the requirement that owns
+ * the manifest (`<requirement> apply <service>`, FIX-DEP-002 D3).
  */
-function editAction(ids, name, id, pending) {
+function editAction(ids, name, id, pending, requirement) {
   return {
     name,
     id,
@@ -779,7 +861,7 @@ function editAction(ids, name, id, pending) {
       '--environment',
       ids.environment,
       '--message',
-      `FIX-DEP-001 apply ${name}`,
+      `${requirement} apply ${name}`,
       '--json',
     ],
   };
@@ -805,7 +887,9 @@ function settingActions(live, ids, manifest) {
       ),
     }))
     .filter(({ pending }) => pending.length > 0)
-    .map(({ name, pending }) => editAction(ids, name, live.services.get(name)?.id, pending));
+    .map(({ name, pending }) =>
+      editAction(ids, name, live.services.get(name)?.id, pending, manifest.requirement),
+    );
 }
 
 function sourceActions(live, ids, manifest) {
@@ -842,7 +926,15 @@ function sourceActions(live, ids, manifest) {
       SOURCE_PATHS,
     );
     if (pending.length > 0) {
-      steps.push(editAction(ids, service.name, live.services.get(service.name)?.id, pending));
+      steps.push(
+        editAction(
+          ids,
+          service.name,
+          live.services.get(service.name)?.id,
+          pending,
+          manifest.requirement,
+        ),
+      );
     }
     if (steps.length > 0) actions.push({ name: service.name, steps });
   }
@@ -1195,38 +1287,65 @@ export function main(
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { manifest: { type: 'string' }, root: { type: 'string' } },
+      options: {
+        environment: { type: 'string' },
+        manifest: { type: 'string' },
+        root: { type: 'string' },
+      },
     });
   } catch (error) {
     out(`${TAG} ERROR ${error.message}`);
     return 2;
   }
   const [mode, ...rest] = parsed.positionals;
-  if (!MODES.includes(mode) || rest.length > 0) {
-    out(`${TAG} ERROR usage: apply.mjs ${MODES.join('|')} [--manifest <path>] [--root <dir>]`);
+  const { environment: environmentArg, manifest: manifestArg } = parsed.values;
+  if (
+    !MODES.includes(mode) ||
+    rest.length > 0 ||
+    (environmentArg !== undefined && manifestArg !== undefined)
+  ) {
+    out(
+      `${TAG} ERROR usage: apply.mjs ${MODES.join('|')} [--environment <name> | --manifest <path>] [--root <dir>]`,
+    );
+    return 2;
+  }
+  if (environmentArg !== undefined && !RAILWAY_ENVIRONMENTS.includes(environmentArg)) {
+    out(`${TAG} ERROR --environment must be ${RAILWAY_ENVIRONMENTS.join(' or ')}`);
     return 2;
   }
   const base = resolve(parsed.values.root ?? root);
+  const manifestPath = manifestArg ?? manifestPathOf(environmentArg ?? 'development');
   let manifest;
   try {
     manifest =
       injected === undefined
-        ? JSON.parse(readFileSync(resolve(base, parsed.values.manifest ?? MANIFEST_PATH), 'utf8'))
+        ? JSON.parse(readFileSync(resolve(base, manifestPath), 'utf8'))
         : structuredClone(injected);
   } catch {
     out(`${TAG} ERROR the manifest cannot be read as JSON`);
     return 2;
   }
+  // The environment whose link directory the run uses: the one named, or a --manifest's own.
+  const environment =
+    environmentArg ?? (manifestArg === undefined ? 'development' : manifest?.environment?.name);
   try {
-    // D1 first: no CLI call, and no other work, before the IDs are set and the link is proven.
-    const runner = injectedRunner ?? createRunner(base);
-    const ids = linkGuard(manifest, runner, { root: base, configPath: railwayConfig });
+    if (
+      !RAILWAY_ENVIRONMENTS.includes(environment) ||
+      manifest?.environment?.name !== environment
+    ) {
+      throw new Refusal(
+        `the manifest's environment is not ${RAILWAY_ENVIRONMENTS.includes(environment) ? environment : RAILWAY_ENVIRONMENTS.join(' or ')}; nothing was run (FIX-DEP-002 D3)`,
+        2,
+      );
+    }
+    // D1 first: nothing runs before the IDs are set.
+    requireIds(manifest);
+    // Then the rules, every file-only one included, before any CLI call: a manifest holding another
+    // environment's IDs, hosts or origins never re-links a directory (FIX-DEP-002). A --manifest
+    // file stands in the cross-file rules in the place of its environment's own file.
     let context;
     try {
-      context = loadContext(base, {
-        environment: manifest?.environment?.name ?? 'development',
-        edge,
-      });
+      context = loadContext(base, { environment, edge });
     } catch (error) {
       throw new Refusal(`the repository references cannot be read: ${error.message}`, 2);
     }
@@ -1236,6 +1355,15 @@ export function main(
       out(`${TAG} the manifest breaks ${String(findings.length)} rule(s); nothing was changed`);
       return 1;
     }
+    // Then the link, proven before any other call.
+    const linkDir = linkDirOf(base, environment);
+    const runner =
+      injectedRunner ?? createRunner(linkDir, { createDir: environment !== 'development' });
+    const ids = linkGuard(manifest, runner, {
+      root: linkDir,
+      configPath: railwayConfig,
+      protect: environment === 'development' ? undefined : base,
+    });
     if (mode === 'verify') return verifyMode(runner, ids, manifest, context, out);
     if (mode === 'plan') {
       return planMode(

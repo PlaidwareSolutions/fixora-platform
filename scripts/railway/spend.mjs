@@ -1,27 +1,34 @@
 #!/usr/bin/env node
 /**
- * FIX-DEP-001, decision D15 - Fixora Development's Railway spend against its monitored budget, and
- * the hosting-spend block and "Hosting spend" row of the progress report.
+ * FIX-DEP-001, decision D15 - Fixora's Railway spend against its monitored budget, and the
+ * hosting-spend block and "Hosting spend" row of the progress report. FIX-DEP-002 D9: one budget may
+ * be shared by several projects (`budget.shared` names their environments, identically in each
+ * manifest), and the readout is then the sum over them.
  *
- *   node scripts/railway/spend.mjs [--manifest <path>] [--root <dir>] [--write [<report>]]
+ *   node scripts/railway/spend.mjs [--environment <name> | --manifest <path>] [--root <dir>]
+ *                                  [--write [<report>]]
  *
  * Exit codes: 0 not provisioned or within budget, 1 projected over or over budget, 2 usage error,
  * refusal, CLI failure or unreadable output.
  *
- * The budget is monitored, never enforced: Railway sets usage limits per workspace, and Fixora
- * Development shares its workspace with other clients' projects (D1). While the manifest's project
- * ID is `null` the status is `not-provisioned` and no CLI call is made. Otherwise two read-only
- * calls, in the repository root: `railway usage projects --workspace <id> --project <id> --json`
- * (the period-to-date dollars, before the workspace's included credit), which must name exactly the
- * manifest's workspace and project, and `railway list --json` for the project's `createdAt`. The
- * projection extrapolates the spend over the observed window (from the later of the billing period
- * start and the project's creation) to the period end, never below the spend, and only once 24 hours
- * have been observed.
+ * The budget is monitored, never enforced: Railway sets usage limits per workspace, and Fixora's
+ * projects share their workspace with other clients' projects (D1). The manifest read (Development's
+ * unless named) gives the budget; each environment of its `budget.shared` list is read from
+ * `deploy/railway/<environment>.json`, and every one must carry the same budget. A project whose ID
+ * is `null` adds nothing and is named as not provisioned; while none is provisioned the status is
+ * `not-provisioned` and no CLI call is made. Otherwise read-only calls, in the repository root (no
+ * link is needed): one `railway usage projects --workspace <id> --project <id> --json` per
+ * provisioned project (the period-to-date dollars, before the workspace's included credit), each
+ * refused unless it names exactly that manifest's workspace and project, and one
+ * `railway list --json` for each project's `createdAt`. Each project's spend is projected over its
+ * own observed window (from the later of the billing period start and the project's creation) to
+ * the period end, never below its spend, and only once 24 hours have been observed; the figures are
+ * summed, and the projection stays `none` until every provisioned project has one.
  *
  * Status: `over-budget` when spent >= budget, `projected-over` when projected > budget, else
- * `within-budget`; dollars are compared as printed (to the cent). The output carries only Fixora
- * Development's figures and its services' totals by name: never another project, the workspace
- * total or name, raw CLI output or a variable value.
+ * `within-budget`; dollars are compared as printed (to the cent). The output carries only the
+ * budget's projects' figures and their services' totals by project and name: never another
+ * project, the workspace total or name, raw CLI output or a variable value.
  *
  * `--write` replaces, in place, the one `<!-- hosting-spend ... -->` block and the one
  * "Hosting spend" row of section 1 of the report (by default
@@ -29,17 +36,20 @@
  * (exit 2) when either is missing or appears more than once. Running it twice changes nothing more.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { createRunner } from './apply.mjs';
 import {
   BUDGET_ENFORCEMENT,
-  MANIFEST_PATH,
+  RAILWAY_ENVIRONMENTS,
+  budgetEnvironments,
   checkBudget,
   manifestIds,
+  manifestPathOf,
   missingIds,
+  sameBudget,
 } from './rules.mjs';
 
 const TAG = 'railway-spend';
@@ -72,6 +82,19 @@ const isoDate = (date) => date.toISOString().slice(0, 10);
 const isoMinute = (date) => date.toISOString().slice(0, 16);
 
 /**
+ * The status and percentage of a spend already rounded to the cent. Compared in whole cents, as
+ * printed, so the site's own check of the block agrees.
+ */
+function judge(budget, spent, projected) {
+  const budgetCents = wholeCents(budget);
+  let status = 'within-budget';
+  if (wholeCents(spent) >= budgetCents) status = 'over-budget';
+  else if (projected !== null && wholeCents(projected) > budgetCents) status = 'projected-over';
+  // floored, so a spend under the budget never reads 100%
+  return { status, percent: Math.floor((wholeCents(spent) * 100) / budgetCents) };
+}
+
+/**
  * The spend of one read, rounded to the cent, and its status. `spent`, `budget` in dollars; the
  * dates as `Date`. `projected` is `null` below 24 hours of observed usage.
  */
@@ -84,22 +107,68 @@ export function computeSpend({ project, budget, spent, periodStart, periodEnd, c
     const remaining = Math.max(0, periodEnd.getTime() - now.getTime());
     projected = cents(Math.max(spent, spent + (spent / observed) * remaining));
   }
-  // Compared in whole cents, as printed, so the site's own check of the block agrees.
-  const budgetCents = wholeCents(budget);
-  let status = 'within-budget';
-  if (wholeCents(spentCents) >= budgetCents) status = 'over-budget';
-  else if (projected !== null && wholeCents(projected) > budgetCents) status = 'projected-over';
   return {
     project,
     budget,
-    status,
+    ...judge(budget, spentCents, projected),
     spent: spentCents,
     projected,
-    // floored, so a spend under the budget never reads 100%
-    percent: Math.floor((wholeCents(spentCents) * 100) / budgetCents),
     periodStart: isoDate(periodStart),
     periodEnd: isoDate(periodEnd),
     readAt: isoMinute(now),
+  };
+}
+
+/** Names as one phrase: `A`, `A and B`, `A, B and C`. */
+const phrase = (names) =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
+/** An environment as the row's split names it: `Development`, `Staging`. */
+const environmentLabel = (environment) =>
+  `${environment.slice(0, 1).toUpperCase()}${environment.slice(1)}`;
+
+/**
+ * The spend of one shared budget (FIX-DEP-002 D9). `projects` is `[{ project, environment, usage }]`
+ * in the budget's order, `usage` the read of a provisioned project (as `computeSpend` takes it) or
+ * `null`. Each provisioned project is projected over its own window and the figures summed; the
+ * projection is `null` until every provisioned one has one. Nothing provisioned is not-provisioned.
+ * Every provisioned project must report the same billing period (Railway bills per workspace).
+ * `parts` keeps each project's own spend for the row's split.
+ */
+export function computeSharedSpend({ budget, projects, now }) {
+  const project = phrase(projects.map((entry) => entry.project));
+  const each = projects.map((entry) => ({
+    ...entry,
+    spend:
+      entry.usage === null
+        ? null
+        : computeSpend({ project: entry.project, budget, now, ...entry.usage }),
+  }));
+  const parts = each.map((entry) => ({
+    project: entry.project,
+    environment: entry.environment,
+    spent: entry.spend?.spent ?? null,
+  }));
+  const read = each.filter((entry) => entry.spend !== null).map((entry) => entry.spend);
+  if (read.length === 0) return { ...notProvisioned(project, budget), parts };
+  const periods = new Set(read.map((spend) => `${spend.periodStart} ${spend.periodEnd}`));
+  if (periods.size > 1) {
+    throw new Refusal("the projects' billing periods differ; nothing is reported");
+  }
+  const spent = cents(read.reduce((sum, spend) => sum + spend.spent, 0));
+  const projected = read.some((spend) => spend.projected === null)
+    ? null
+    : cents(read.reduce((sum, spend) => sum + spend.projected, 0));
+  return {
+    project,
+    budget,
+    ...judge(budget, spent, projected),
+    spent,
+    projected,
+    periodStart: read[0].periodStart,
+    periodEnd: read[0].periodEnd,
+    readAt: isoMinute(now),
+    parts,
   };
 }
 
@@ -152,7 +221,17 @@ export function formatSpendText(spend) {
     'projected-over': ' **Projected over budget.**',
     'over-budget': ' **Over budget.**',
   };
-  return `${PROVIDER}, ${spend.project}: $${money(spend.spent)} of the ${budget} monthly budget (${String(spend.percent)}%) in the billing period ${spend.periodStart} to ${spend.periodEnd}; ${projection}; read ${read}. A monitored budget, not a hard stop; usage before the workspace's included credit.${flag[spend.status] ?? ''}`;
+  // A shared budget splits the sum by project (FIX-DEP-002 D9): `Development $a, Staging $b`.
+  const split =
+    (spend.parts?.length ?? 0) > 1
+      ? `; ${spend.parts
+          .map(
+            (part) =>
+              `${environmentLabel(part.environment)} ${part.spent === null ? 'not provisioned yet' : `$${money(part.spent)}`}`,
+          )
+          .join(', ')}`
+      : '';
+  return `${PROVIDER}, ${spend.project}: $${money(spend.spent)} of the ${budget} monthly budget (${String(spend.percent)}%${split}) in the billing period ${spend.periodStart} to ${spend.periodEnd}; ${projection}; read ${read}. A monitored budget, not a hard stop; usage before the workspace's included credit.${flag[spend.status] ?? ''}`;
 }
 
 /** The report's "Hosting spend" row of section 1. */
@@ -212,7 +291,10 @@ function dateOf(value, field) {
   return date;
 }
 
-/** Reads Fixora Development's usage and creation time: two read-only calls. */
+/**
+ * Reads one project's usage: one read-only call, refused unless it names exactly the manifest's
+ * workspace and project.
+ */
 function readUsage(runner, ids) {
   const usage = readJson(
     runner,
@@ -239,17 +321,60 @@ function readUsage(runner, ids) {
     }
     return { name: service.name, total: cents(service.totalDollars) };
   });
+  return { spent, periodStart, periodEnd, services };
+}
 
-  const projects = readJson(runner, ['list', '--json'], 'railway list');
-  if (!Array.isArray(projects)) throw new Refusal('railway list is not a list');
+/** A project's `createdAt` from one `railway list --json` answer (`projects`). */
+function createdAtOf(projects, ids) {
   const entry = projects.find((project) => project?.id === ids.project);
   if (entry === undefined) throw new Refusal("railway list does not hold the manifest's project");
-  const createdAt = dateOf(entry.createdAt, "the project's createdAt");
-  return { spent, periodStart, periodEnd, createdAt, services };
+  return dateOf(entry.createdAt, "the project's createdAt");
+}
+
+/**
+ * Reads every provisioned project of the budget: one usage call each, then one project list for
+ * their creation times. Returns `[{ project, environment, usage, services }]` in the budget's order,
+ * `usage` `null` for a project that is not provisioned.
+ */
+function readProjects(runner, members) {
+  const reads = members.map((member) => {
+    if (member.missing.includes('project')) return { ...member, usage: null, services: [] };
+    if (member.missing.includes('workspace')) {
+      throw new Refusal(`the workspace ID of ${member.project} is not set`);
+    }
+    const { services, ...usage } = readUsage(runner, member.ids);
+    return { ...member, usage, services };
+  });
+  if (reads.every((entry) => entry.usage === null)) return reads;
+  const projects = readJson(runner, ['list', '--json'], 'railway list');
+  if (!Array.isArray(projects)) throw new Refusal('railway list is not a list');
+  return reads.map((entry) =>
+    entry.usage === null
+      ? entry
+      : { ...entry, usage: { ...entry.usage, createdAt: createdAtOf(projects, entry.ids) } },
+  );
 }
 
 /** A service name as printed: Railway's characters only, anything else withheld. */
 const shownName = (name) => (/^[\w.-]{1,64}$/.test(name) ? name : '(unnamed service)');
+
+/**
+ * Each project of a shared budget on its own lines, named, since both use the same service names
+ * (FIX-DEP-002 D9).
+ */
+function printProjects(reads, out) {
+  for (const entry of reads) {
+    if (entry.usage === null) {
+      out(`${TAG} ${entry.project}: not provisioned yet (no project ID); no Railway call made`);
+      continue;
+    }
+    out(`${TAG} ${entry.project}: $${money(cents(entry.usage.spent))}`);
+    const sorted = [...entry.services].sort((a, b) => a.name.localeCompare(b.name));
+    for (const service of sorted) {
+      out(`${TAG} ${entry.project} service ${shownName(service.name)}: $${money(service.total)}`);
+    }
+  }
+}
 
 function printSpend(spend, services, out) {
   const budget = `$${budgetText(spend.budget)}`;
@@ -287,19 +412,69 @@ function withReportDefault(argv) {
 }
 
 /**
+ * The projects of the budget `manifest` carries, in its `budget.shared` order (or `manifest` alone):
+ * each other environment's manifest from `injected` (by environment) or
+ * `deploy/railway/<environment>.json`. Refuses a manifest that cannot be read, names another
+ * environment or no project, or carries a different budget (FIX-DEP-002 D9).
+ */
+function budgetMembers(base, manifest, injected) {
+  const own = manifest?.environment?.name;
+  return budgetEnvironments(manifest).map((environment) => {
+    let member = manifest;
+    if (environment !== own) {
+      try {
+        member =
+          injected[environment] === undefined
+            ? JSON.parse(readFileSync(join(base, manifestPathOf(environment)), 'utf8'))
+            : structuredClone(injected[environment]);
+      } catch {
+        throw new Refusal(
+          `${manifestPathOf(environment)}, named by the shared budget, cannot be read`,
+        );
+      }
+      if (member?.environment?.name !== environment) {
+        throw new Refusal(`${manifestPathOf(environment)} is not the ${environment} manifest`);
+      }
+      if (checkBudget(member).length > 0 || !sameBudget(member.budget, manifest.budget)) {
+        throw new Refusal(
+          'the manifests of the shared budget carry different budgets (FIX-DEP-002 D9)',
+        );
+      }
+    }
+    const project = member?.project?.name;
+    if (typeof project !== 'string' || project === '') {
+      throw new Refusal(
+        environment === own ? 'the manifest names no project' : `${environment} names no project`,
+      );
+    }
+    return { project, environment, ids: manifestIds(member), missing: missingIds(member) };
+  });
+}
+
+/**
  * Reads the spend, prints it and, with `--write`, writes it into the report; returns the exit code.
- * `runner` is the CLI, `manifest` an already parsed manifest and `now` the read time (injected by
- * the tests), `out` the only output channel.
+ * `runner` is the CLI, `manifest` an already parsed manifest, `manifests` the other manifests of a
+ * shared budget by environment, and `now` the read time (injected by the tests); `out` is the only
+ * output channel.
  */
 export function main(
   argv,
-  { runner: injectedRunner, out = console.log, root = REPO_ROOT, manifest: injected, now } = {},
+  {
+    runner: injectedRunner,
+    out = console.log,
+    root = REPO_ROOT,
+    manifest: injected,
+    manifests: injectedManifests = {},
+    now,
+  } = {},
 ) {
+  const usage = `${TAG} ERROR usage: spend.mjs [--environment <name> | --manifest <path>] [--root <dir>] [--write [<report>]]`;
   let parsed;
   try {
     parsed = parseArgs({
       args: withReportDefault(argv),
       options: {
+        environment: { type: 'string' },
         manifest: { type: 'string' },
         root: { type: 'string' },
         write: { type: 'string' },
@@ -308,7 +483,16 @@ export function main(
     });
   } catch (error) {
     out(`${TAG} ERROR ${error.message}`);
-    out(`${TAG} ERROR usage: spend.mjs [--manifest <path>] [--root <dir>] [--write [<report>]]`);
+    out(usage);
+    return 2;
+  }
+  const { environment: environmentArg, manifest: manifestArg } = parsed.values;
+  if (environmentArg !== undefined && manifestArg !== undefined) {
+    out(usage);
+    return 2;
+  }
+  if (environmentArg !== undefined && !RAILWAY_ENVIRONMENTS.includes(environmentArg)) {
+    out(`${TAG} ERROR --environment must be ${RAILWAY_ENVIRONMENTS.join(' or ')}`);
     return 2;
   }
   const base = resolve(parsed.values.root ?? root);
@@ -316,7 +500,12 @@ export function main(
   try {
     manifest =
       injected === undefined
-        ? JSON.parse(readFileSync(resolve(base, parsed.values.manifest ?? MANIFEST_PATH), 'utf8'))
+        ? JSON.parse(
+            readFileSync(
+              resolve(base, manifestArg ?? manifestPathOf(environmentArg ?? 'development')),
+              'utf8',
+            ),
+          )
         : structuredClone(injected);
   } catch {
     out(`${TAG} ERROR the manifest cannot be read as JSON`);
@@ -330,24 +519,16 @@ export function main(
       throw new Refusal('the manifest carries no valid monitored budget (D1, D15)');
     }
     const budget = manifest.budget.monthlyDollars;
-    const project = manifest?.project?.name;
-    if (typeof project !== 'string' || project === '') {
-      throw new Refusal('the manifest names no project');
-    }
-    const ids = manifestIds(manifest);
-    const missing = missingIds(manifest);
-    let spend;
-    let services = [];
-    if (missing.includes('project')) {
-      spend = notProvisioned(project, budget);
-    } else {
-      if (missing.includes('workspace'))
-        throw new Refusal("the manifest's workspace ID is not set");
-      const usage = readUsage(injectedRunner ?? createRunner(base), ids);
-      services = usage.services;
-      spend = computeSpend({ project, budget, now: readAt, ...usage });
-    }
-    printSpend(spend, services, out);
+    const members = budgetMembers(base, manifest, injectedManifests);
+    const reads = readProjects(injectedRunner ?? createRunner(base), members);
+    const spend = computeSharedSpend({
+      budget,
+      projects: reads.map(({ project, environment, usage }) => ({ project, environment, usage })),
+      now: readAt,
+    });
+    const shared = members.length > 1;
+    if (shared && spend.status !== 'not-provisioned') printProjects(reads, out);
+    printSpend(spend, shared ? [] : reads[0].services, out);
     if (parsed.values.write !== undefined) {
       const path = resolve(base, parsed.values.write);
       let text;

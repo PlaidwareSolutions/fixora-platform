@@ -15,7 +15,8 @@
   },
   "budget": {
     "monthlyDollars": 50,
-    "enforcement": "monitored"
+    "enforcement": "monitored",
+    "shared": ["development", "staging"]
   },
   "services": [
     {

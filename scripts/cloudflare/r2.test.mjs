@@ -21,6 +21,11 @@ import { fileURLToPath } from 'node:url';
 import { contentFindings } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
 import {
+  STAGING_HOSTS,
+  boundStagingEdge,
+  unboundStagingEdge,
+} from '../test-support/staging-binding.mjs';
+import {
   API_BASE,
   R2_CODES,
   UNBOUND_ORIGIN,
@@ -66,6 +71,17 @@ const DEV_ORIGINS = Object.freeze([
   `https://fixora-technician.${ZONE}`,
   `https://fixora-contractor.${ZONE}`,
 ]);
+/** The bound Staging web roles' origins (FIX-DEP-002 D7, applied live). */
+const STAGING_ORIGINS = Object.freeze(
+  ['homeowner-web', 'technician-web', 'contractor-web'].map(
+    (role) => `https://${STAGING_HOSTS[role]}`,
+  ),
+);
+/** A Cloudflare zone configuration of `deploy/cloudflare/`, as committed. */
+const zoneFile = (environment) =>
+  JSON.parse(readFileSync(join(repoRoot, `deploy/cloudflare/${environment}.json`), 'utf8'));
+/** Staging's zone configuration as it was before the binding: no web role bound, no origin. */
+const UNBOUND_STAGING_ZONES = Object.freeze({ staging: unboundStagingEdge(zoneFile('staging')) });
 
 /** Runtime credentials of the two environments: random, never in the repository. */
 const KEYS = Object.freeze({
@@ -277,11 +293,17 @@ function freshWorld() {
   };
 }
 
-/** Both buckets as a clean apply leaves them; Staging without the default lifecycle rule. */
+/**
+ * Both buckets as a clean apply of the committed configurations leaves them, each with the CORS
+ * rule of its bound web roles; Staging without the default lifecycle rule.
+ */
 function appliedWorld() {
   const world = freshWorld();
   world.buckets.set(DEV_BUCKET, bucketState(DEV_BUCKET, { cors: liveCorsOf(DEV_ORIGINS) }));
-  world.buckets.set(STAGING_BUCKET, bucketState(STAGING_BUCKET, { lifecycle: [] }));
+  world.buckets.set(
+    STAGING_BUCKET,
+    bucketState(STAGING_BUCKET, { lifecycle: [], cors: liveCorsOf(STAGING_ORIGINS) }),
+  );
   return world;
 }
 
@@ -594,13 +616,31 @@ describe('deploy/cloudflare/r2', () => {
     }
   });
 
-  test('CORS origins come from the bound web roles: three in Development, none in Staging', () => {
+  test('CORS origins come from the bound web roles: three in Development, three in Staging, none unbound', () => {
     assert.deepEqual(corsOriginsOf(repoRoot, 'development'), {
       origins: [...DEV_ORIGINS],
       zoneFile: true,
     });
-    assert.deepEqual(corsOriginsOf(repoRoot, 'staging'), { origins: [], zoneFile: false });
+    // The committed deploy/cloudflare/staging.json binds its three web roles (applied live).
+    assert.deepEqual(corsOriginsOf(repoRoot, 'staging'), {
+      origins: [...STAGING_ORIGINS],
+      zoneFile: true,
+    });
+    // It is exactly the approved binding of the unbound file, which gives no origin.
+    assert.deepEqual(
+      corsOriginsOf(repoRoot, 'staging', {
+        zoneConfig: boundStagingEdge(UNBOUND_STAGING_ZONES.staging, zoneFile('development')),
+      }),
+      { origins: [...STAGING_ORIGINS], zoneFile: true },
+    );
+    assert.deepEqual(
+      corsOriginsOf(repoRoot, 'staging', { zoneConfig: UNBOUND_STAGING_ZONES.staging }),
+      { origins: [], zoneFile: true },
+    );
     assert.deepEqual(desiredCors(copyConfig('staging'), []), []);
+    assert.deepEqual(desiredCors(copyConfig('staging'), STAGING_ORIGINS)[0].allowed.origins, [
+      ...STAGING_ORIGINS,
+    ]);
     const rule = desiredCors(copyConfig(), DEV_ORIGINS)[0];
     assert.deepEqual(rule.allowed.origins, [...DEV_ORIGINS]);
     assert.deepEqual(rule.allowed.methods, ['PUT', 'GET']);
@@ -1021,18 +1061,47 @@ describe('plan and apply', () => {
     }
   });
 
-  test('Staging: no web role bound, so no CORS rule is written, and verify expects none', async () => {
+  test('Staging unbound: no web role bound, so no CORS rule is written, and verify expects none', async () => {
     const world = freshWorld();
-    const result = await run(['apply', '--environment', 'staging'], { world });
+    const zoneConfigs = UNBOUND_STAGING_ZONES;
+    const result = await run(['apply', '--environment', 'staging'], { world, zoneConfigs });
     assert.equal(result.code, 0, result.output);
     assert.deepEqual(
       result.net.writes.map(({ method, path }) => `${method} ${pathLabel(path)}`),
       ['POST accounts/{account}/r2/buckets'],
     );
     assert.equal(world.buckets.get(STAGING_BUCKET).cors, undefined);
-    const verify = await run(['verify', '--environment', 'staging'], { world });
+    const verify = await run(['verify', '--environment', 'staging'], { world, zoneConfigs });
     assert.equal(verify.code, 0, verify.output);
     assert.match(verify.output, /CORS no rule/);
+  });
+
+  test('Staging bound: the CORS rule of its three web origins is written, and verify expects it', async () => {
+    const world = freshWorld();
+    const result = await run(['apply', '--environment', 'staging'], { world });
+    assert.equal(result.code, 0, result.output);
+    assert.deepEqual(
+      result.net.writes.map(({ method, path }) => `${method} ${pathLabel(path)}`),
+      [
+        'POST accounts/{account}/r2/buckets',
+        `PUT accounts/{account}/r2/buckets/${STAGING_BUCKET}/cors`,
+      ],
+    );
+    assert.deepEqual(result.net.writes[1].body, {
+      rules: desiredCors(copyConfig('staging'), STAGING_ORIGINS),
+    });
+    const verify = await run(['verify', '--environment', 'staging'], { world });
+    assert.equal(verify.code, 0, verify.output);
+    assert.match(verify.output, /verify: pass/);
+    const plan = await run(['plan', '--environment', 'staging'], { world });
+    assert.match(plan.output, /plan: 0 call\(s\)/);
+    // Checked against the unbound configuration, that live rule is drift: R2_CORS, never a pass.
+    const unbound = await run(['verify', '--environment', 'staging'], {
+      world,
+      zoneConfigs: UNBOUND_STAGING_ZONES,
+    });
+    assert.equal(unbound.code, 1, unbound.output);
+    assert.match(unbound.output, /FAIL R2_CORS/);
   });
 
   test('a live CORS rule with a server id and other case matches; a 404 no-CORS answer is an empty set', async () => {

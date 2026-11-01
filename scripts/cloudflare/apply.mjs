@@ -3,11 +3,19 @@
  * FIX-DEP-004, decisions D3 to D16 - apply and verify Fixora's non-production Cloudflare edge from
  * `deploy/cloudflare/<environment>.json`.
  *
- *   node scripts/cloudflare/apply.mjs plan   [--config <path>] [--root <dir>]
- *   node scripts/cloudflare/apply.mjs apply  [--config <path>] [--root <dir>]
- *   node scripts/cloudflare/apply.mjs verify [--config <path>] [--root <dir>]
+ *   node scripts/cloudflare/apply.mjs plan   [--environment <name> | --config <path>] [--root <dir>]
+ *   node scripts/cloudflare/apply.mjs apply  [--environment <name> | --config <path>] [--root <dir>]
+ *   node scripts/cloudflare/apply.mjs verify [--environment <name> | --config <path>] [--root <dir>]
  *
- * Exit codes: 0 ok, 1 findings (or an incomplete apply), 2 usage error or guard refusal.
+ * `--environment` is `development` (the default) or `staging`. Exit codes: 0 ok, 1 findings (or an
+ * incomplete apply), 2 usage error or guard refusal.
+ *
+ * One zone, several configurations (FIX-DEP-002 D8): every other `deploy/cloudflare/*.json` on the
+ * same zone ID is a sibling. Its own rules must pass and it must agree on `tls` and
+ * `dedicatedNonProduction` and bind no host of this one, else `CLOUDFLARE_ZONE_SHARED`, exit 2,
+ * before any Cloudflare call. Its records are kept by `apply` and skipped by `verify`, and the cache
+ * phase is the union of every configuration's rules in one fixed order, so a run for one
+ * configuration never deletes or reports the other's.
  *
  * Before anything reaches Cloudflare: the edge baseline must validate with `validateEdgeBaseline`
  * from the built `@fixora/platform-security` (zero findings, else `CLOUDFLARE_BASELINE`, exit 2; an
@@ -22,7 +30,8 @@
  *
  * For each bound host the records come from Railway's own answer, `railway domain status <host>
  * --service <role> --project <id> --environment <id> --json`, read under the FIX-DEP-001 link guard
- * and parsed in memory: the route CNAME proxied, the ownership TXT and any ACME record DNS only (D6).
+ * in the environment's link directory (FIX-DEP-002 D3; the repository root for Development) and
+ * parsed in memory: the route CNAME proxied, the ownership TXT and any ACME record DNS only (D6).
  * A host whose Railway custom domain does not exist yet waits for `scripts/railway/apply.mjs apply`.
  *
  * `plan` reads and prints the calls `apply` would make; `apply` makes them in order: the four TLS
@@ -45,10 +54,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { RAILWAY_CONFIG_PATH, createRunner, linkGuard } from '../railway/apply.mjs';
+import { RAILWAY_CONFIG_PATH, createRunner, linkDirOf, linkGuard } from '../railway/apply.mjs';
 import {
   BASELINE_PATH,
   CLOUDFLARE_CODES,
+  ENVIRONMENTS,
   PHASES,
   RECORD_COMMENT,
   TLS_SETTINGS,
@@ -60,6 +70,7 @@ import {
   checkPageRules,
   checkPhases,
   checkWorkerRoutes,
+  checkZoneShared,
   configPathOf,
   desiredRecords,
   finding,
@@ -68,12 +79,15 @@ import {
   hostNames,
   isProviderDefault,
   loadEdgeContext,
+  loadZoneConfigs,
   pendingSettings,
   planDns,
   samePhaseRules,
+  siblingNames,
   standingFindings,
-  translateCache,
   translateWaf,
+  zoneCacheRules,
+  zoneSiblings,
 } from './rules.mjs';
 
 const TAG = 'cloudflare-apply';
@@ -382,7 +396,9 @@ async function verifyMode(state, out) {
         'has no Railway custom domain yet; run scripts/railway/apply.mjs apply first',
       ),
     ),
-    ...(live.records === undefined ? [] : checkLiveDns(live.records, desired.records, config)),
+    ...(live.records === undefined
+      ? []
+      : checkLiveDns(live.records, desired.records, config, { siblings: state.siblingNames })),
     ...checkLiveSettings(live.settings, { botFightMode: live.botFightMode }),
     ...overrideFindings(live, [...hosts.values()], apiHost),
     ...waf.findings,
@@ -469,7 +485,9 @@ function changes(state) {
   const dns =
     live.records === undefined
       ? { deletes: [], patches: [], posts: [], findings: [] }
-      : planDns(live.records, desired.records, config.zone.name, { keep: held.keep });
+      : planDns(live.records, desired.records, config.zone.name, {
+          keep: [...held.keep, ...state.siblingNames],
+        });
   refusals.push(...dns.findings);
   return { refusals, settings, cacheChanges, cachePhase, dns };
 }
@@ -555,8 +573,9 @@ async function applyOrPlan(mode, state, client, out) {
 
 /**
  * Runs one mode; resolves to the exit code. `fetch`, `runner`, `makeRunner`, `env`, `config`,
- * `baseline`, `validate` and `railwayManifest` are injected by the tests; `out` is the only output
- * channel.
+ * `baseline`, `validate`, `railwayManifest` and `siblings` (the other configurations on the zone,
+ * `[{ fileName, config }]`; read from `deploy/cloudflare/` unless given) are injected by the tests;
+ * `out` is the only output channel.
  */
 export async function main(
   argv,
@@ -572,6 +591,7 @@ export async function main(
     validate,
     railwayManifest: injectedRailway,
     railwayConfig = RAILWAY_CONFIG_PATH,
+    siblings: injectedSiblings,
   } = {},
 ) {
   let parsed;
@@ -581,6 +601,7 @@ export async function main(
       allowPositionals: true,
       options: {
         config: { type: 'string' },
+        environment: { type: 'string' },
         root: { type: 'string' },
         'allow-pending': { type: 'boolean' },
       },
@@ -590,27 +611,44 @@ export async function main(
     return 2;
   }
   const [mode, ...rest] = parsed.positionals;
-  if (!MODES.includes(mode) || rest.length > 0) {
-    out(`${TAG} ERROR usage: apply.mjs ${MODES.join('|')} [--config <path>] [--root <dir>]`);
+  const { config: configArg, environment: environmentArg } = parsed.values;
+  if (
+    !MODES.includes(mode) ||
+    rest.length > 0 ||
+    (configArg !== undefined && environmentArg !== undefined)
+  ) {
+    out(
+      `${TAG} ERROR usage: apply.mjs ${MODES.join('|')} [--environment <name> | --config <path>] [--root <dir>]`,
+    );
+    return 2;
+  }
+  if (environmentArg !== undefined && !ENVIRONMENTS.includes(environmentArg)) {
+    out(`${TAG} ERROR --environment must be ${ENVIRONMENTS.join(' or ')}`);
     return 2;
   }
   const base = resolve(parsed.values.root ?? root);
+  const configPath = configArg ?? configPathOf(environmentArg ?? 'development');
   let config;
   try {
     config =
       injectedConfig === undefined
-        ? JSON.parse(
-            readFileSync(
-              resolve(base, parsed.values.config ?? configPathOf('development')),
-              'utf8',
-            ),
-          )
+        ? JSON.parse(readFileSync(resolve(base, configPath), 'utf8'))
         : structuredClone(injectedConfig);
   } catch {
     out(`${TAG} ERROR the configuration cannot be read as JSON`);
     return 2;
   }
+  // The file this run stands for among the zone's configurations, by its environment: a --config
+  // file, whatever its name, or an injected one, replaces that environment's own file and is never
+  // its sibling (FIX-DEP-002 D8).
+  const fileName = `${String(config?.environment)}.json`;
   try {
+    if (environmentArg !== undefined && config?.environment !== environmentArg) {
+      throw new Refusal(
+        `the configuration's environment is not ${environmentArg}; nothing was run`,
+        2,
+      );
+    }
     let context;
     try {
       context = loadEdgeContext(base, {
@@ -646,6 +684,21 @@ export async function main(
         2,
       );
     }
+    let entries;
+    try {
+      entries = injectedSiblings === undefined ? loadZoneConfigs(base) : injectedSiblings;
+    } catch (error) {
+      throw new Refusal(`${error.message}; nothing was run`, 2);
+    }
+    const siblings = zoneSiblings(entries, config, fileName);
+    const shared = checkZoneShared(config, siblings, context);
+    if (shared.length > 0) {
+      for (const item of shared) out(`${TAG} FAIL ${formatFinding(item)}`);
+      throw new Refusal(
+        `CLOUDFLARE_ZONE_SHARED zone: ${String(shared.length)} refusal(s) from the configurations sharing the zone; nothing was run (FIX-DEP-002 D8)`,
+        2,
+      );
+    }
     const token = env[TOKEN_ENV];
     if (typeof token !== 'string' || token.trim() === '') {
       throw new Refusal(`${TOKEN_ENV} is not set; nothing was run (D16)`, 2);
@@ -659,7 +712,12 @@ export async function main(
     let statuses = new Map();
     let missing = [];
     if (hosts.size > 0) {
-      const runner = injectedRunner ?? makeRunner(base, { env: withoutToken(env) });
+      // The Railway link of this environment (FIX-DEP-002 D3): the root for Development only.
+      const linkDir = linkDirOf(base, config.environment);
+      // The real CLI's runner creates the directory at its first call, never on a refusal before.
+      const runner =
+        injectedRunner ??
+        makeRunner(linkDir, { env: withoutToken(env), createDir: linkDir !== base });
       let railwayManifest = injectedRailway;
       if (railwayManifest === undefined) {
         try {
@@ -673,7 +731,11 @@ export async function main(
           );
         }
       }
-      const ids = linkGuard(railwayManifest, runner, { root: base, configPath: railwayConfig });
+      const ids = linkGuard(railwayManifest, runner, {
+        root: linkDir,
+        configPath: railwayConfig,
+        protect: linkDir === base ? undefined : base,
+      });
       ({ statuses, missing } = railwayStatuses(runner, ids, hosts));
     }
     const live = await readZone(client, config.zone.id);
@@ -686,7 +748,8 @@ export async function main(
       desired: desiredAll(hosts, statuses, config.zone.name),
       missing,
       waf: translateWaf(context.baseline, config, context.publicRoles),
-      cacheRules: translateCache(context.baseline, config),
+      cacheRules: zoneCacheRules(context.baseline, [...siblings, { fileName, config }]),
+      siblingNames: siblingNames(siblings, config.zone.name),
     };
     if (mode === 'verify') return await verifyMode(state, out);
     return await applyOrPlan(mode, state, client, out);

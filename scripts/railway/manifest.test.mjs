@@ -9,10 +9,23 @@
  * custom domains bound in `deploy/cloudflare/development.json`, by hostname and kind, created
  * with `--port` set to the declared target port (equal to the service's literal `PORT`, amended at
  * provisioning) and updated when a live target port differs (`null` included), only while the
- * edge configuration passes its own rules, and the CORS origins of the bound web roles. Every CLI call goes to an in-memory fake of Railway: the tests never call
- * the real CLI. Credential-shaped fixtures are assembled at runtime (`secret-samples.mjs`).
+ * edge configuration passes its own rules, and the CORS origins of the bound web roles. FIX-DEP-002
+ * (D2 to D5, D9): `deploy/railway/staging.json` is Development's topology with the environment as a
+ * parameter, the cross-file rules (`RAILWAY_ISOLATION`, the shared `RAILWAY_BUDGET`) each caught by
+ * a deliberate violation, and a Staging run linking `.railway-link/staging/` without ever changing
+ * the repository root's link. Every CLI call goes to an in-memory fake of Railway: the tests never
+ * call the real CLI. Credential-shaped fixtures are assembled at runtime (`secret-samples.mjs`).
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -22,10 +35,20 @@ import { fileURLToPath } from 'node:url';
 import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
+import {
+  STAGING_HOSTS,
+  boundStagingEdge,
+  boundStagingManifest,
+  unboundStagingEdge,
+  unboundStagingManifest,
+} from '../test-support/staging-binding.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 import {
+  LINK_DIR,
+  createRunner,
   displayEdit,
   domainEntries,
+  linkDirOf,
   linkRecord,
   linkedIds,
   listCount,
@@ -46,6 +69,7 @@ import {
   SECTION_SOURCES,
   SHARED_WATCH_PATTERNS,
   checkManifest,
+  checkManifestSet,
   composedSections,
   isCanonicalPath,
   loadContext,
@@ -197,15 +221,19 @@ function fakeRailway(state, options = {}) {
     dropDefaults = false,
     ignorePort = false,
     fail = () => false,
+    preset = {},
+    names = { project: 'Fixora Development', environment: 'development' },
   } = options;
   configFiles += 1;
   const configPath = join(configDir, `config-${String(configFiles)}.json`);
-  // An ancestor's link to another project, which the CLI would inherit but the guard ignores.
+  // An ancestor's link to another project, which the CLI would inherit but the guard ignores;
+  // `preset` adds records already there (the repository root's Development link, FIX-DEP-002 D3).
   writeFileSync(
     configPath,
     JSON.stringify({
       projects: {
         [dirname(repoRoot)]: { project: 'prj-other-client', environment: 'env-other-client' },
+        ...preset,
       },
     }),
   );
@@ -241,8 +269,8 @@ function fakeRailway(state, options = {}) {
       const config = JSON.parse(readFileSync(configPath, 'utf8'));
       config.projects[recordDir] = {
         environment: recorded.environment,
-        environmentName: 'development',
-        name: 'Fixora Development',
+        environmentName: names.environment,
+        name: names.project,
         project: recorded.project,
         projectPath: recordDir,
         service: null,
@@ -255,10 +283,10 @@ function fakeRailway(state, options = {}) {
         buckets: { edges: [] },
         deletedAt: null,
         environments: {
-          edges: environments.map((id) => ({ node: { id, name: 'development' } })),
+          edges: environments.map((id) => ({ node: { id, name: names.environment } })),
         },
         id: linked.project,
-        name: 'Fixora Development',
+        name: names.project,
         services: { edges: state.services.map((service) => ({ node: service })) },
         workspace: { name: 'Fixora' },
         workspaceId: linked.workspace,
@@ -368,9 +396,9 @@ const patchedNames = (fake, index) =>
   );
 
 /** Runs `apply.mjs <mode>` on an in-memory manifest against the fake; collects every output line. */
-function run(mode, manifest, fake, edge = {}) {
+function run(mode, manifest, fake, edge = {}, args = []) {
   const lines = [];
-  const code = main([mode], {
+  const code = main([mode, ...args], {
     runner: fake.runner,
     out: (line) => lines.push(line),
     root: repoRoot,
@@ -926,6 +954,51 @@ describe('deploy/railway/development.json', () => {
       (m) => (m.usageLimit = { target: 'workspace', hardDollars: 50 }),
       'RAILWAY_BUDGET budget',
     ],
+    [
+      'a shared budget that does not name its own environment',
+      (m) => (m.budget.shared = ['staging']),
+      'RAILWAY_BUDGET budget',
+    ],
+    [
+      'a shared budget naming production',
+      (m) => (m.budget.shared = ['development', 'production']),
+      'RAILWAY_BUDGET budget',
+    ],
+    [
+      'a shared budget naming an environment twice',
+      (m) => (m.budget.shared = ['development', 'staging', 'staging']),
+      'RAILWAY_BUDGET budget',
+    ],
+    [
+      'a shared budget of another amount than Staging carries',
+      (m) => (m.budget.monthlyDollars = 60),
+      'RAILWAY_BUDGET development.json, staging.json',
+    ],
+    [
+      'an environment that is not its file name',
+      (m) => (m.environment.name = 'staging'),
+      'RAILWAY_ISOLATION development.json',
+    ],
+    [
+      'a production manifest',
+      (m) => (m.environment.name = 'production'),
+      'RAILWAY_ISOLATION development.json',
+    ],
+    [
+      'another requirement',
+      (m) => (m.requirement = 'FIX-DEP-002'),
+      'RAILWAY_ISOLATION development.json',
+    ],
+    [
+      'a shared-variable Railway reference',
+      (m) => (m.description = `${m.description} ${reference('shared.API_KEY')}`),
+      'RAILWAY_ISOLATION development.json',
+    ],
+    [
+      "Staging's project name",
+      (m) => (m.project.name = 'Fixora Staging'),
+      'RAILWAY_ISOLATION development.json, staging.json',
+    ],
     ['no ceilings', (m) => delete byName(m, 'fixora-api').limits, 'RAILWAY_LIMITS fixora-api'],
     ['no ceilings on a database', (m) => delete byName(m, 'redis').limits, 'RAILWAY_LIMITS redis'],
     [
@@ -1022,9 +1095,13 @@ describe('deploy/railway/development.json', () => {
     }
   });
 
-  test('the budget is $50 a month, monitored; the workspace is the shared one, no limit', () => {
+  test('the budget is $50 a month, monitored, shared with Staging; the workspace is the shared one, no limit', () => {
     const manifest = copy();
-    assert.deepEqual(manifest.budget, { monthlyDollars: 50, enforcement: 'monitored' });
+    assert.deepEqual(manifest.budget, {
+      monthlyDollars: 50,
+      enforcement: 'monitored',
+      shared: ['development', 'staging'],
+    });
     assert.equal(Object.hasOwn(manifest, 'usageLimit'), false);
     assert.equal(manifest.workspace.id, 'eece5d7a-956f-48b0-8eb0-fab7422b1cba');
   });
@@ -1159,15 +1236,23 @@ describe('the link guard', () => {
         name: 'n',
         workspace: { name: 'w' },
         workspaceId: 'w',
-        environments: { edges: [{ node: { id: 'e1' } }, { node: { id: 'e2' } }] },
+        environments: { edges: [{ node: { id: 'e1', name: 'one' } }, { node: { id: 'e2' } }] },
         services: { edges: [] },
       }),
-      { workspace: 'w', project: 'p', environments: ['e1', 'e2'] },
+      {
+        workspace: 'w',
+        project: 'p',
+        name: 'n',
+        environments: ['e1', 'e2'],
+        environmentNames: { e1: 'one', e2: undefined },
+      },
     );
     assert.deepEqual(linkedIds({ id: 'p', environment: { id: 'e' } }), {
       workspace: undefined,
       project: 'p',
+      name: undefined,
       environments: [],
+      environmentNames: {},
     });
   });
 
@@ -1252,17 +1337,14 @@ describe('plan', () => {
     );
   });
 
-  test('refuses a database entry without its template cleanly, before reading the project', () => {
+  test('refuses a database entry without its template cleanly, before any CLI call', () => {
     const manifest = copy(IDS);
     delete byName(manifest, 'postgres').template;
     const fake = fakeRailway(appliedState(copy(IDS)));
     const result = run('plan', manifest, fake);
     assert.equal(result.code, 1, result.output);
     assert.match(result.output, /RAILWAY_SOURCE_PATH postgres: type is not the postgres template/);
-    assert.deepEqual(
-      fake.calls.map((args) => args[0]),
-      ['link', 'status'],
-    );
+    assert.deepEqual(fake.calls, [], 'the rules run before the link');
   });
 
   test('shows the adoption of an unrenamed template service instead of a second add', () => {
@@ -2153,5 +2235,567 @@ describe('a URL with a password', () => {
     assert.equal(result.code, 1);
     assert.match(result.output, /FAIL environment config exited 1/);
     assert.equal(result.output.includes(PASSWORD), false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Fixora Staging (FIX-DEP-002)
+// ---------------------------------------------------------------------------------------------
+
+describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
+  const stagingText = readFileSync(join(repoRoot, 'deploy/railway/staging.json'), 'utf8');
+  const stagingContext = loadContext(repoRoot, { environment: 'staging' });
+  const staging = (ids) => {
+    const manifest = JSON.parse(stagingText);
+    if (ids) for (const field of Object.keys(ids)) manifest[field].id = ids[field];
+    return manifest;
+  };
+  const STAGING_IDS = Object.freeze({
+    workspace: 'ws-test',
+    project: 'prj-staging',
+    environment: 'env-staging',
+  });
+  const BRANCH = 'req/FIX-DEP-002-railway-staging';
+  // The committed manifest carries the provisioned IDs; the unprovisioned state is tested with nulls.
+  const UNPROVISIONED = Object.freeze({ project: null, environment: null });
+  const PROVISIONED = Object.freeze({
+    project: 'd3f6af9e-bfff-4970-90ca-c711ca8d2613',
+    environment: '87749323-a83b-45ef-9d1b-5f3b90aa6a39',
+  });
+  const stagingFindings = (manifest, scoped = stagingContext) =>
+    checkManifest(manifest, { ...scoped }).map((item) => `${item.code} ${item.service}`);
+  // The committed files hold the approved binding, applied live (D7); the state before it, nothing
+  // bound, is derived from them.
+  const stagingEdgeText = readFileSync(join(repoRoot, 'deploy/cloudflare/staging.json'), 'utf8');
+  const unboundEdge = () => unboundStagingEdge(JSON.parse(stagingEdgeText));
+  const unboundContext = loadContext(repoRoot, {
+    environment: 'staging',
+    edge: { config: unboundEdge() },
+  });
+  const unboundStaging = (ids) => unboundStagingManifest(staging(ids));
+  /** The API's CORS value once the three Staging web roles are bound. */
+  const STAGING_CORS = ['homeowner-web', 'technician-web', 'contractor-web']
+    .map((role) => `https://${STAGING_HOSTS[role]}`)
+    .join(',');
+  const linkDir = linkDirOf(repoRoot, 'staging');
+  const rootRecord = Object.freeze({
+    project: 'prj-dev-linked',
+    environment: 'env-dev-linked',
+    name: 'Fixora Development',
+  });
+  /** A fake whose `link` writes the record for the Staging link directory, the root already linked. */
+  const stagingFake = (state, options = {}) =>
+    fakeRailway(state, {
+      linked: STAGING_IDS,
+      recordDir: linkDir,
+      preset: { [repoRoot]: rootRecord },
+      names: { project: 'Fixora Staging', environment: 'staging' },
+      ...options,
+    });
+  const runStaging = (mode, manifest, fake, edge = {}) =>
+    run(mode, manifest, fake, edge, ['--environment', 'staging']);
+
+  test('satisfies every rule, with the provisioned Fixora Staging IDs (null before provisioning)', () => {
+    assert.deepEqual(stagingFindings(staging()), []);
+    assert.deepEqual(stagingFindings(staging(UNPROVISIONED)), []);
+    // And unbound, against the unbound edge.
+    assert.deepEqual(stagingFindings(unboundStaging(), unboundContext), []);
+    assert.deepEqual(stagingFindings(unboundStaging(UNPROVISIONED), unboundContext), []);
+    const manifest = staging();
+    assert.deepEqual(
+      [manifest.project, manifest.environment],
+      [
+        { name: 'Fixora Staging', id: PROVISIONED.project },
+        { name: 'staging', id: PROVISIONED.environment },
+      ],
+    );
+    assert.equal(manifest.workspace.id, copy().workspace.id, 'the same workspace');
+    assert.equal(manifest.requirement, 'FIX-DEP-002');
+    assert.match(manifest.description, /synthetic data only/);
+  });
+
+  test("is Development's topology with the environment as a parameter, nothing else changed", () => {
+    // D2: the only differences are the IDs, the names, the requirement, APP_ENV and PUBLIC_APP_ENV,
+    // the source branch (D6) and the binding (D7): each custom domain on the Staging host of its
+    // role, the same target port and PORT, and CORS the three Staging web origins.
+    const expected = copy();
+    expected.requirement = 'FIX-DEP-002';
+    expected.project = { name: 'Fixora Staging', id: PROVISIONED.project };
+    expected.environment = { name: 'staging', id: PROVISIONED.environment };
+    for (const service of expected.services) {
+      for (const domain of service.customDomains ?? [])
+        domain.hostname = STAGING_HOSTS[service.name];
+      if (service.source) service.source.branch = BRANCH;
+      if (service.variables === undefined) continue;
+      for (const key of ['APP_ENV', 'PUBLIC_APP_ENV']) {
+        if (service.variables[key] !== undefined) service.variables[key] = 'staging';
+      }
+      if (service.name === 'fixora-api') service.variables.API_CORS_ALLOWED_ORIGINS = STAGING_CORS;
+    }
+    const actual = staging();
+    delete expected.description;
+    delete actual.description;
+    assert.deepEqual(actual, expected);
+    assert.deepEqual(actual.budget, copy().budget, 'one shared budget, identical in both');
+    // Unbound (before D7): no custom domain, no PORT on a public service and CORS none.
+    const unboundExpected = structuredClone(expected);
+    for (const service of unboundExpected.services) {
+      delete service.customDomains;
+      if (service.variables === undefined) continue;
+      if (service.name !== 'fixora-worker') delete service.variables.PORT;
+      if (service.name === 'fixora-api') service.variables.API_CORS_ALLOWED_ORIGINS = 'none';
+    }
+    const unbound = unboundStaging();
+    delete unbound.description;
+    assert.deepEqual(unbound, unboundExpected);
+  });
+
+  test('carries no secret-shaped string, and no shared-variable reference', () => {
+    for (const line of stagingText.split('\n')) assert.deepEqual(contentFindings(line), [], line);
+    assert.doesNotMatch(stagingText, /\{\{\s*shared\./);
+  });
+
+  test('keeps the pre-deploy migration bootstrap, as a non-production interim (D5)', () => {
+    const api = byName(staging(), 'fixora-api');
+    assert.equal(api.deploy.preDeployCommand, PRE_DEPLOY_COMMAND);
+    assert.equal(api.variables.DATABASE_URL, reference('postgres.DATABASE_URL'));
+  });
+
+  const stagingViolations = [
+    [
+      'APP_ENV development',
+      (m) => (byName(m, 'homeowner-web').variables.APP_ENV = 'development'),
+      'RAILWAY_VARIABLE_INVALID homeowner-web',
+    ],
+    [
+      'PUBLIC_APP_ENV development',
+      (m) => (byName(m, 'contractor-web').variables.PUBLIC_APP_ENV = 'development'),
+      'RAILWAY_VARIABLE_INVALID contractor-web',
+    ],
+    [
+      'CORS origins missing a bound web role',
+      (m) =>
+        (byName(m, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS =
+          `https://${STAGING_HOSTS['homeowner-web']}`),
+      'RAILWAY_CORS fixora-api',
+    ],
+    [
+      'a bound service without its custom domain',
+      (m) => delete byName(m, 'contractor-web').customDomains,
+      'RAILWAY_INGRESS contractor-web',
+    ],
+    [
+      "Development's environment name",
+      (m) => (m.environment.name = 'development'),
+      'RAILWAY_ISOLATION staging.json',
+    ],
+    [
+      "Development's requirement",
+      (m) => (m.requirement = 'FIX-DEP-001'),
+      'RAILWAY_ISOLATION staging.json',
+    ],
+    [
+      "Development's project ID",
+      (m) => (m.project.id = copy().project.id),
+      'RAILWAY_ISOLATION development.json, staging.json',
+    ],
+    [
+      "Development's environment ID",
+      (m) => (m.environment.id = copy().environment.id),
+      'RAILWAY_ISOLATION development.json, staging.json',
+    ],
+    [
+      'a shared-variable reference for the database',
+      (m) => (byName(m, 'fixora-worker').variables.DATABASE_URL = reference('shared.DATABASE_URL')),
+      'RAILWAY_ISOLATION staging.json',
+    ],
+    [
+      'a workspace usage limit',
+      (m) => (m.usageLimit = { target: 'workspace', hardDollars: 50 }),
+      'RAILWAY_BUDGET budget',
+    ],
+    [
+      'a budget of its own beside the shared one',
+      (m) => delete m.budget.shared,
+      'RAILWAY_BUDGET development.json, staging.json',
+    ],
+  ];
+  for (const [label, mutate, expected] of stagingViolations) {
+    test(`catches ${label}`, () => {
+      const manifest = staging();
+      mutate(manifest);
+      const found = stagingFindings(manifest);
+      assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
+    });
+  }
+
+  // Before the binding (derived from the committed files): nothing bound, so nothing may expose it.
+  const unboundViolations = [
+    [
+      'PORT on fixora-api without a custom domain',
+      (m) => (byName(m, 'fixora-api').variables.PORT = '8080'),
+      'RAILWAY_PORT fixora-api',
+    ],
+    [
+      'PORT on a web client without a custom domain',
+      (m) => (byName(m, 'technician-web').variables.PORT = '8080'),
+      'RAILWAY_PORT technician-web',
+    ],
+    [
+      'CORS origins while nothing is bound',
+      (m) =>
+        (byName(m, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS =
+          `https://${STAGING_HOSTS['homeowner-web']}`),
+      'RAILWAY_CORS fixora-api',
+    ],
+    [
+      'a custom domain while nothing is bound',
+      (m) =>
+        (byName(m, 'homeowner-web').customDomains = [
+          { hostname: STAGING_HOSTS['homeowner-web'], targetPort: 8080 },
+        ]),
+      'RAILWAY_INGRESS homeowner-web',
+    ],
+  ];
+  for (const [label, mutate, expected] of unboundViolations) {
+    test(`catches ${label}`, () => {
+      const manifest = unboundStaging();
+      mutate(manifest);
+      const found = stagingFindings(manifest, unboundContext);
+      assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
+    });
+  }
+
+  test('the cross-file rules name the files, never an ID, and pass the committed pair', () => {
+    const entries = () => [
+      { fileName: 'development.json', manifest: copy() },
+      { fileName: 'staging.json', manifest: staging() },
+    ];
+    assert.deepEqual(checkManifestSet(entries()), []);
+    const same = entries();
+    same[1].manifest.project.id = same[0].manifest.project.id;
+    const findings = checkManifestSet(same);
+    assert.deepEqual(
+      findings.map((item) => `${item.code} ${item.service}`),
+      ['RAILWAY_ISOLATION development.json, staging.json'],
+    );
+    assert.equal(JSON.stringify(findings).includes(copy().project.id), false);
+    const alone = checkManifestSet([{ fileName: 'development.json', manifest: copy() }]);
+    assert.deepEqual(
+      alone.map((item) => `${item.code} ${item.service}`),
+      ['RAILWAY_BUDGET development.json'],
+      'a shared budget naming an environment with no manifest',
+    );
+  });
+
+  test('once the approved hosts are bound, the bound manifest passes and the unbound one does not', () => {
+    const edge = boundStagingEdge(unboundEdge(), JSON.parse(edgeText));
+    // The committed files are exactly the approved binding of the unbound state.
+    assert.deepEqual(edge, JSON.parse(stagingEdgeText));
+    assert.deepEqual(boundStagingManifest(unboundStaging()), staging());
+    const scoped = loadContext(repoRoot, { environment: 'staging', edge: { config: edge } });
+    assert.deepEqual(stagingFindings(boundStagingManifest(unboundStaging()), scoped), []);
+    assert.deepEqual(stagingFindings(staging(), scoped), []);
+    const unbound = stagingFindings(unboundStaging(), scoped);
+    assert.ok(unbound.includes('RAILWAY_INGRESS fixora-api'), unbound.join('; '));
+    assert.ok(unbound.includes('RAILWAY_CORS fixora-api'), unbound.join('; '));
+    // And the bound manifest against the unbound edge exposes what nothing binds.
+    const early = stagingFindings(staging(), unboundContext);
+    assert.ok(early.includes('RAILWAY_INGRESS fixora-api'), early.join('; '));
+    assert.ok(early.includes('RAILWAY_CORS fixora-api'), early.join('; '));
+    // A Staging binding of a Development hostname is refused.
+    const stolen = structuredClone(edge);
+    stolen.hosts['fixora-api'] = BOUND['fixora-api'];
+    const refused = loadContext(repoRoot, { environment: 'staging', edge: { config: stolen } });
+    assert.ok(
+      stagingFindings(boundStagingManifest(staging()), refused).includes(
+        'RAILWAY_INGRESS fixora-api',
+      ),
+    );
+  });
+
+  test('the link directory: the repository root for development, .railway-link/staging for staging', () => {
+    assert.equal(linkDirOf(repoRoot, 'development'), repoRoot);
+    assert.equal(linkDirOf(repoRoot, 'staging'), join(repoRoot, LINK_DIR, 'staging'));
+    assert.equal(LINK_DIR, '.railway-link');
+    assert.match(readFileSync(join(repoRoot, '.gitignore'), 'utf8'), /^\.railway-link\/$/m);
+  });
+
+  for (const mode of ['plan', 'apply', 'verify']) {
+    test(`${mode} --environment staging refuses with exit 2 and calls nothing while the IDs are null`, () => {
+      const fake = stagingFake(emptyState());
+      const result = runStaging(mode, staging(UNPROVISIONED), fake);
+      assert.equal(result.code, 2, result.output);
+      assert.deepEqual(fake.calls, []);
+      assert.match(
+        result.output,
+        /REFUSED the manifest's project, environment ID\(s\) are not set/,
+      );
+    });
+  }
+
+  test('links the Staging link directory, never the root, and plans every call as FIX-DEP-002', () => {
+    const fake = stagingFake(emptyState());
+    const result = runStaging('plan', staging(STAGING_IDS), fake);
+    assert.equal(result.code, 0, result.output);
+    const config = JSON.parse(readFileSync(fake.configPath, 'utf8'));
+    assert.deepEqual(linkRecord(config, linkDir), {
+      project: STAGING_IDS.project,
+      environment: STAGING_IDS.environment,
+    });
+    assert.deepEqual(linkRecord(config, repoRoot), {
+      project: rootRecord.project,
+      environment: rootRecord.environment,
+    });
+    const edits = result.lines.filter((line) => line.includes('environment edit'));
+    assert.ok(edits.length > 0);
+    for (const line of edits) assert.match(line, /--message "FIX-DEP-002 apply [\w-]+"/);
+    assert.equal(result.output.includes('FIX-DEP-001'), false);
+    // Exactly the four bound Staging custom domains, keyed to Staging, each on its target port.
+    const domainLines = result.lines.filter((line) => / railway domain /.test(line));
+    assert.deepEqual(
+      domainLines.map((line) => line.replace(/^railway-apply PLAN /, '')),
+      Object.entries(STAGING_HOSTS).map(
+        ([name, host]) =>
+          `railway domain ${host} --port 8080 --service ${name} --project ${STAGING_IDS.project} --environment ${STAGING_IDS.environment} --json`,
+      ),
+    );
+    // No domain is planned while nothing is bound.
+    const unbound = runStaging('plan', unboundStaging(STAGING_IDS), stagingFake(emptyState()), {
+      config: unboundEdge(),
+    });
+    assert.equal(unbound.code, 0, unbound.output);
+    assert.equal(/railway domain /.test(unbound.output), false);
+  });
+
+  test('apply then verify on Staging pass, with every edit keyed to Staging', () => {
+    const fake = stagingFake(emptyState());
+    const applied = runStaging('apply', staging(STAGING_IDS), fake);
+    assert.equal(applied.code, 0, applied.output);
+    for (const args of fake.calls.filter(isEdit)) {
+      assert.equal(args[args.indexOf('--environment') + 1], STAGING_IDS.environment);
+      assert.equal(args[args.indexOf('--message') + 1].startsWith('FIX-DEP-002 apply '), true);
+    }
+    const verified = runStaging('verify', staging(STAGING_IDS), stagingFake(fake.state));
+    assert.equal(verified.code, 0, verified.output);
+  });
+
+  test('refuses (exit 2) when the link changed the repository root record, naming how to re-link it', () => {
+    // A CLI that keyed the link by the repository root would overwrite Development's link.
+    const fake = stagingFake(emptyState(), { recordDir: repoRoot });
+    const result = runStaging('plan', staging(STAGING_IDS), fake);
+    assert.equal(result.code, 2, result.output);
+    assert.match(result.output, /changed the repository root's CLI link record/);
+    assert.match(result.output, /node scripts\/railway\/apply\.mjs plan from the repository root/);
+    assert.deepEqual(
+      fake.calls.map((args) => args[0]),
+      ['link', 'status'],
+    );
+  });
+
+  test('refuses (exit 2) when the link wrote no record for the link directory itself', () => {
+    const fake = stagingFake(emptyState(), { recordDir: join(repoRoot, LINK_DIR) });
+    const result = runStaging('verify', staging(STAGING_IDS), fake);
+    assert.equal(result.code, 2, result.output);
+    assert.match(result.output, /no link for the link directory \.railway-link\/staging itself/);
+  });
+
+  test('refuses (exit 2) when the root had no link and the Staging link created one there', () => {
+    const fake = fakeRailway(emptyState(), {
+      linked: STAGING_IDS,
+      recordDir: repoRoot,
+      names: { project: 'Fixora Staging', environment: 'staging' },
+    });
+    const result = runStaging('plan', staging(STAGING_IDS), fake);
+    assert.equal(result.code, 2, result.output);
+    assert.match(result.output, /changed the repository root's CLI link record/);
+  });
+
+  test('a manifest of another environment than the one named is refused before any call', () => {
+    const fake = stagingFake(emptyState());
+    const devAsStaging = runStaging('plan', copy(IDS), fake);
+    assert.equal(devAsStaging.code, 2);
+    assert.match(devAsStaging.output, /the manifest's environment is not staging/);
+    const stagingAsDev = run('plan', staging(STAGING_IDS), fake);
+    assert.equal(stagingAsDev.code, 2);
+    assert.match(stagingAsDev.output, /the manifest's environment is not development/);
+    assert.deepEqual(fake.calls, []);
+  });
+
+  test('usage errors: an unknown environment, production, or both --environment and --manifest', () => {
+    for (const args of [
+      ['--environment', 'production'],
+      ['--environment', 'qa'],
+      ['--environment', 'staging', '--manifest', 'deploy/railway/staging.json'],
+    ]) {
+      const fake = stagingFake(emptyState());
+      const result = run('plan', staging(STAGING_IDS), fake, {}, args);
+      assert.equal(result.code, 2, args.join(' '));
+      assert.deepEqual(fake.calls, [], args.join(' '));
+    }
+  });
+
+  test('--environment development is the default: the same calls and output, edits as FIX-DEP-001', () => {
+    const plain = run('plan', copy(IDS), fakeRailway(emptyState()));
+    const named = run('plan', copy(IDS), fakeRailway(emptyState()), {}, [
+      '--environment',
+      'development',
+    ]);
+    assert.equal(named.code, 0, named.output);
+    assert.equal(named.output, plain.output);
+    for (const line of named.lines.filter((entry) => entry.includes('environment edit'))) {
+      assert.match(line, /--message "FIX-DEP-001 apply [\w-]+"/);
+    }
+  });
+
+  // Review findings on PR #130: another environment's hosts, IDs or a renamed --manifest.
+  const devEdge = () => JSON.parse(edgeText);
+  const stagingEdge = () => boundStagingEdge(unboundEdge(), devEdge());
+  /** The bound Staging edge and manifest with `role` moved to Development's host of that role. */
+  const takeDevelopmentHost = (role) => {
+    const edge = stagingEdge();
+    edge.hosts[role] = BOUND[role];
+    const manifest = boundStagingManifest(staging(STAGING_IDS));
+    byName(manifest, role).customDomains = [{ hostname: BOUND[role], targetPort: 8080 }];
+    const api = byName(manifest, 'fixora-api');
+    api.variables.API_CORS_ALLOWED_ORIGINS = corsOf(edge);
+    return { edge, manifest };
+  };
+  const corsOf = (edge) =>
+    ['homeowner-web', 'technician-web', 'contractor-web']
+      .map((role) => edge.hosts[role])
+      .filter((host) => host !== null)
+      .map((host) => `https://${host}`)
+      .join(',');
+
+  for (const role of ['fixora-api', 'homeowner-web']) {
+    test(`a Staging binding of Development's ${role} host is refused by the Railway rules too, before any call`, () => {
+      const { edge, manifest } = takeDevelopmentHost(role);
+      const scoped = loadContext(repoRoot, { environment: 'staging', edge: { config: edge } });
+      const found = checkManifest(manifest, scoped);
+      assert.ok(
+        found.some(
+          (item) =>
+            item.code === 'CLOUDFLARE_ZONE_SHARED' &&
+            item.message === `is bound here and to ${role} in development.json`,
+        ),
+        found.map((item) => `${item.code} ${item.service}: ${item.message}`).join('; '),
+      );
+      const fake = stagingFake(emptyState());
+      const result = runStaging('apply', manifest, fake, { config: edge });
+      assert.equal(result.code, 1, result.output);
+      assert.match(result.output, /FAIL CLOUDFLARE_ZONE_SHARED/);
+      assert.deepEqual(fake.calls, [], 'no link, no domain, no CORS write');
+    });
+  }
+
+  test('the approved Staging binding shares the zone with Development without a refusal', () => {
+    const scoped = loadContext(repoRoot, {
+      environment: 'staging',
+      edge: { config: stagingEdge() },
+    });
+    assert.deepEqual(
+      checkManifest(boundStagingManifest(staging(STAGING_IDS)), scoped).filter(
+        (item) => item.code === 'CLOUDFLARE_ZONE_SHARED',
+      ),
+      [],
+    );
+    // And Development is refused once a Staging configuration binds one of its hosts.
+    const stolen = stagingEdge();
+    stolen.hosts['fixora-api'] = BOUND['fixora-api'];
+    const development = loadContext(repoRoot, {
+      environment: 'development',
+      edge: {
+        siblings: [
+          { fileName: 'development.json', config: devEdge() },
+          { fileName: 'staging.json', config: stolen },
+        ],
+      },
+    });
+    assert.ok(
+      checkManifest(copy(IDS), development).some((item) => item.code === 'CLOUDFLARE_ZONE_SHARED'),
+    );
+  });
+
+  test("refuses (exit 2) Staging's IDs in development.json while staging.json's are null, before any change", () => {
+    // Pasted into the wrong manifest at provisioning: the IDs match, the project's name does not.
+    const fake = fakeRailway(emptyState(), {
+      linked: STAGING_IDS,
+      names: { project: 'Fixora Staging', environment: 'staging' },
+    });
+    const manifest = copy(STAGING_IDS);
+    const result = run('plan', manifest, fake);
+    assert.equal(result.code, 2, result.output);
+    assert.match(result.output, /linked project's name is not the manifest's project\.name/);
+    assert.deepEqual(
+      fake.calls.map((args) => args[0]),
+      ['link', 'status'],
+    );
+    assert.equal(/prj-|env-|ws-/.test(result.output), false, 'no ID printed');
+  });
+
+  test('--manifest names a file of any name, checked in the place of its environment file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fixora-railway-manifest-'));
+    try {
+      for (const [name, manifest, fake] of [
+        ['development.edited.json', copy(IDS), fakeRailway(emptyState())],
+        ['staging-copy.json', staging(STAGING_IDS), stagingFake(emptyState())],
+      ]) {
+        const path = join(dir, name);
+        writeFileSync(path, JSON.stringify(manifest));
+        const lines = [];
+        const code = main(['plan', '--manifest', path], {
+          runner: fake.runner,
+          out: (line) => lines.push(line),
+          root: repoRoot,
+          railwayConfig: fake.configPath,
+        });
+        assert.equal(code, 0, lines.join('\n'));
+        assert.equal(lines.join('\n').includes('RAILWAY_ISOLATION'), false, name);
+      }
+      // A renamed copy still meets the cross-file rules: another environment's ID is refused.
+      const clash = copy(IDS);
+      clash.environment.id = 'env-staging';
+      const scoped = loadContext(repoRoot, {
+        environment: 'development',
+        manifests: [{ fileName: 'staging.json', manifest: staging(STAGING_IDS) }],
+      });
+      assert.ok(
+        checkManifest(clash, scoped).some(
+          (item) => item.service === 'development.json, staging.json',
+        ),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a refusal before any call leaves no link directory; the real runner creates it at its first call', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fixora-railway-linkdir-'));
+    try {
+      const lines = [];
+      const code = main(['plan', '--environment', 'staging'], {
+        out: (line) => lines.push(line),
+        root: dir,
+        manifest: staging(UNPROVISIONED),
+      });
+      assert.equal(code, 2, lines.join('\n'));
+      assert.match(lines.join('\n'), /ID\(s\) are not set; nothing was run/);
+      assert.equal(existsSync(linkDirOf(dir, 'staging')), false);
+      // A stub CLI on PATH, never Railway: it prints the directory it ran in.
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'railway'), '#!/bin/sh\npwd -P\n');
+      chmodSync(join(bin, 'railway'), 0o755);
+      const linkDir = linkDirOf(dir, 'staging');
+      const runner = createRunner(linkDir, {
+        env: { PATH: `${bin}:/usr/bin:/bin` },
+        createDir: true,
+      });
+      assert.equal(existsSync(linkDir), false, 'not created by building the runner');
+      assert.equal(runner(['status']).stdout.trim(), realpathSync(linkDir));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

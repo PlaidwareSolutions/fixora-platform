@@ -1,7 +1,10 @@
 # deploy/railway/
 
 The Railway configuration of Fixora, as source-controlled data (FIX-DEP-001, decisions D1 to D15 in
-`docs/implementation/FIX-DEP-001-plan.md`). Railway's Config as Code (`railway.json`) is not used:
+`docs/implementation/FIX-DEP-001-plan.md`), one manifest per environment: `development.json` and
+`staging.json` (FIX-DEP-002, decisions D1 to D12 in `docs/implementation/FIX-DEP-002-plan.md`), each
+its own project in the same workspace, applied by one toolset with the environment as a parameter.
+Production is FIX-DEP-003's and is refused by the rules. Railway's Config as Code (`railway.json`) is not used:
 new services can no longer adopt it and it stops being read on 2026-12-01. Whether to move to
 Railway's Infrastructure as Code later is open with the owner (OD-DEP-001-03).
 
@@ -83,24 +86,80 @@ section's validator, which the manifest test reads from the source.
 | `PORT` (custom-domain services)      | `8080`                | `homeowner-web`, `technician-web`, `contractor-web` and `fixora-api`: the port the process listens on and each custom domain's `targetPort` (FIX-DEP-004 D8). `8080` is the port Railway injected before; the API's start line logged `port=8080`.                                                      |
 | `WORKER_HEALTH_CHECK_TIMEOUT_MS`     | `2000`                | Bound on the database and Redis pings of `/health/ready`; minimum 100.                                                                                                                                                                                                                                  |
 
+## staging.json
+
+The **Fixora Staging** project (FIX-DEP-002), in the same workspace as Fixora Development, set up
+exactly as Development (the owner's answer of 2026-11-01): the same ten resources, region, private
+networking, ceilings, sleeping web clients, build, start and pre-deploy commands, watch paths, health
+checks, restart policy and operational values. A test compares the two files and allows only these
+differences:
+
+| Field                         | Staging                                                                                                                                                                                                                                                                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requirement`                 | `FIX-DEP-002` (`RAILWAY_ISOLATION` requires the owner of each environment's manifest).                                                                                                                                                                                 |
+| `project`, `environment`      | `Fixora Staging`, `staging`; the IDs `null` until provisioning, and `apply` refuses (exit 2) to run until both are set.                                                                                                                                                |
+| `APP_ENV`, `PUBLIC_APP_ENV`   | `staging`.                                                                                                                                                                                                                                                             |
+| `source.branch`               | `req/FIX-DEP-002-railway-staging` while PR #130 is open, so Staging is proven before the merge; switched to `main` right after it (D6). Staging then deploys every `main` commit once CI passes, as Development does (OD-DEP-002-03), until FIX-DEP-007 may change it. |
+| `customDomains`, `PORT`, CORS | While `deploy/cloudflare/staging.json` binds nothing: no custom domain, no `PORT` on the web clients or `fixora-api` (`fixora-worker` keeps `PORT` = `WORKER_HEALTH_PORT` = `8080`), `API_CORS_ALLOWED_ORIGINS` `none`.                                                |
+| `budget`                      | Identical to Development's: the one shared $50 monitored budget (D9).                                                                                                                                                                                                  |
+
+`DATABASE_URL` and `REDIS_URL` are the same Railway references, which resolve inside the Staging
+project to its own `postgres` and `redis`; no secret and no `R2_*` variable (OD-DEP-005-05). The
+pre-deploy migration bootstrap of `fixora-api` runs with the single `DATABASE_URL` as a
+non-production interim until FIX-DEP-007 (OD-DEP-002-02). **Staging holds synthetic data only**: the
+owner's acceptances OD-DEP-002-01 (the interim edge controls) and OD-DEP-002-02 hold only on that
+condition and end if production-derived or real personal data enters Staging, a restore of a
+non-synthetic backup included. Once the approved hosts `fixora-staging-<role>.nawazcoded.me` are
+bound (the last live step before the merge, `deploy/cloudflare/README.md`), the four public services
+gain `PORT` `8080` and their `customDomains`, and the API its three Staging web origins, as
+Development's did.
+
+Provisioning order (D1), each step in `.railway-link/staging/`, never the repository root: record
+the root's link record; `railway init --name "Fixora Staging" --workspace <id> --json`, then stop if
+the root's record changed or no record for `.railway-link/staging/` appeared; `railway environment
+new staging --json`; link the directory to `staging`; delete the project's default environment
+(Railway names it `production` and the CLI cannot rename it), all before the first `apply`. No usage
+limit is set, changed or removed, and no other project or workspace setting is touched.
+
 ## scripts/railway/apply.mjs
 
 ```text
 node scripts/railway/apply.mjs plan     # read the live project, print the calls apply would make
 node scripts/railway/apply.mjs apply    # make them
 node scripts/railway/apply.mjs verify   # read-only: the D13 rules against the live project
+node scripts/railway/apply.mjs verify --environment staging   # the same for Fixora Staging
 ```
 
-Exit codes: 0 ok, 1 findings or an incomplete apply, 2 usage error or guard refusal.
+`--environment` is `development` (the default, so every command above is unchanged) or `staging`,
+and reads `deploy/railway/<environment>.json`; `--manifest <path>` names a file instead (not both),
+of any name: the rules over every manifest check it in the place of `deploy/railway/<its
+environment>.json`. The manifest's own environment must be the one named, else exit 2 before any
+call. Exit codes: 0
+ok, 1 findings or an incomplete apply, 2 usage error or guard refusal.
 
-**Link guard (D1), before anything else.** All three IDs must be set; then
-`railway link --workspace <id> --project <id> --environment <id>` runs in the repository root, and
+**Link directory (FIX-DEP-002 D3).** `railway add` and `railway environment config` have no
+`--project` flag and act on the directory's link, so each environment links its own directory: the
+repository root for `development` (Development's link is untouched) and `.railway-link/<environment>/`
+(git-ignored, created by the script at its first CLI call, so a run refused before any call leaves
+nothing on disk) for any other. A Staging run never runs `railway link` in the
+root. For such a run the guard also reads the root's link record before linking, and refuses
+(exit 2) when the link changed it (the CLI keyed the link by an ancestor), naming the command that
+re-links the root (`node scripts/railway/apply.mjs plan` from the repository root), or when it wrote
+no record for the link directory itself.
+
+**Link guard (D1), before any other call.** All three IDs must be set, and the manifest must pass
+every rule (the rules over all of `deploy/railway/` and the edge configurations' included,
+FIX-DEP-002), before the first CLI call; then
+`railway link --workspace <id> --project <id> --environment <id>` runs in the link directory, and
 all of the following must hold:
 
-- `railway status --json` names the manifest's project (`id`) and workspace (`workspaceId`);
-- the manifest's environment is one of that project's (`environments.edges[].node.id`). Status names
-  no linked environment (CLI 5.71.0);
-- the CLI's own link record for exactly the repository root (`projects[<repository root>]` in
+- `railway status --json` names the manifest's project (`id`) and workspace (`workspaceId`), and
+  the project's `name` is the manifest's `project.name`, so IDs pasted into the wrong environment's
+  manifest are refused before any change (the link itself has then already re-linked the directory
+  to that project; correct the IDs and run again);
+- the manifest's environment is one of that project's (`environments.edges[].node.id`) and carries
+  the manifest's `environment.name` (`node.name`). Status names no linked environment (CLI 5.71.0);
+- the CLI's own link record for exactly the link directory (`projects[<directory>]` in
   `~/.railway/config.json`) holds the manifest's project and environment. The CLI lets a directory
   inherit the link of its nearest linked ancestor, and this checkout has inherited another client's
   project that way, so an ancestor's record never counts. Only the two IDs are read from that file
@@ -111,10 +170,10 @@ A `null`, mismatched or unreadable ID refuses with exit 2 before any other call.
 names the project and environment explicitly as well. No mode sets, changes, removes or reads a usage
 limit: `apply.mjs` never calls `railway usage` (D1).
 
-**Every mode re-links this directory, `plan` and `verify` included.** `railway link` changes only the
+**Every mode re-links its link directory, `plan` and `verify` included.** `railway link` changes only the
 CLI's local state on this machine (the record above); it changes nothing in Railway. It runs first
 in every mode because that record is what `railway add` and `railway environment config` act on,
-and only a link made with the manifest's IDs proves the record is Fixora Development's rather than
+and only a link made with the manifest's IDs proves the record is the manifest's project rather than
 an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway.
 
 **apply**, in order, each step read back before the next:
@@ -131,14 +190,15 @@ an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway
    on stdin**:
 
    ```text
-   railway environment edit --project <id> --environment <id> --message "FIX-DEP-001 apply <name>" --json < patch
+   railway environment edit --project <id> --environment <id> --message "<requirement> apply <name>" --json < patch
    {"services":{"<service ID>":{"build":{"buildCommand":"..."},
      "deploy":{"limitOverride":{"containers":{"cpu":1}},
                "multiRegionConfig":{"us-east4-eqdc4a":{"numReplicas":1},"sfo":null}},
      "variables":{"APP_ENV":{"value":"..."}}}}}
    ```
 
-   The patch is keyed by service ID and nests each setting path (`build.buildCommand` becomes
+   The message names the requirement that owns the manifest (`FIX-DEP-001` for Development,
+   `FIX-DEP-002` for Staging). The patch is keyed by service ID and nests each setting path (`build.buildCommand` becomes
    `{"build":{"buildCommand":...}}`). CLI 5.71.0 ignores every `--service-config` flag whenever
    stdin is not a terminal (as under a script or CI) and answers
    `{"committed":false,"message":"No changes to apply"}` with exit 0, so no flag is used and an edit
@@ -167,7 +227,7 @@ an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway
    Record "no TCP proxy on postgres or redis" in the D14 evidence;
 
 4. **the bound custom domains** (FIX-DEP-004 D8): for each public service whose role
-   `deploy/cloudflare/development.json` binds, `railway domain list --service <name> --json` is read
+   `deploy/cloudflare/<environment>.json` binds, `railway domain list --service <name> --json` is read
    and, when the bound hostname is missing,
 
    ```text
@@ -226,45 +286,56 @@ unexpected shape is a refusal or a finding, never a pass.
 
 ## Cost control (D15)
 
-The $50 a month is a **monitored budget, not a hard stop**. Fixora Development shares its workspace
-with other clients' projects, some in production, and Railway sets usage limits per workspace: a
-limit reached would take every one of them offline, databases included. So no usage limit is set,
-changed or removed, now or by any script here.
+The $50 a month is a **monitored budget, not a hard stop**, and **one budget shared by Fixora
+Development and Fixora Staging** (the owner's answer of 2026-11-01, FIX-DEP-002 D9): both manifests
+carry the identical `budget` with `shared: ["development", "staging"]`. Both projects share their
+workspace with other clients' projects, some in production, and Railway sets usage limits per
+workspace: a limit reached would take every one of them offline, databases included. So no usage
+limit is set, changed or removed, now or by any script here.
 
 What bounds the cost instead:
 
 - **Per-service ceilings** (`limits`). At Pro prices ($20 per vCPU-month, $10 per GB-month of
   memory, $0.15 per GB-month of volume, $0.05 per GB of egress) the ten ceilings together allow
-  9 vCPU and 9 GiB, about $270 to $280 a month if every service ran at its ceiling all month with the
-  web clients awake. They bound a runaway; they do not enforce $50, and usage below them is billed
-  the same.
+  9 vCPU and 9 GiB per project, about $270 to $280 a month if every service ran at its ceiling all
+  month with the web clients awake, so about $540 to $560 for both projects. They bound a runaway;
+  they do not enforce $50, and usage below them is billed the same.
 - **Sleeping web clients** (D11) and mostly idle backends. Expected Development usage is an
   estimate until the first readouts: roughly $8 to $15 a month, mostly the always-on `fixora-api`,
   `fixora-worker`, `fixora-ai-worker`, `postgres` and `redis` at low memory and near-zero CPU.
+  Staging is expected to cost about the same, so roughly $16 to $30 a month together, an estimate
+  until the readouts replace it. Staging redeploying every `main` commit doubles the builds.
 - **The readout**, below, refreshed at every delivery and shown on the progress report and the
   progress site's Status tile.
 
 ## scripts/railway/spend.mjs
 
 ```text
-node scripts/railway/spend.mjs            # print Fixora Development's spend against the budget
+node scripts/railway/spend.mjs            # print the shared budget's spend (both projects)
 node scripts/railway/spend.mjs --write    # also refresh the progress report (or --write <report>)
 ```
 
-Exit codes: 0 not provisioned or within budget, 1 projected over or over budget, 2 usage error,
-refusal, CLI failure or unreadable output.
+`--environment` or `--manifest` names the manifest whose budget is read (Development's by default;
+either project gives the same shared readout). Exit codes: 0 not provisioned or within budget, 1
+projected over or over budget, 2 usage error, refusal, CLI failure or unreadable output.
 
-While the manifest's project ID is `null` the status is `not-provisioned` and nothing is called.
-Otherwise it makes two read-only calls in the repository root:
+Every environment of the budget's `shared` list is read from `deploy/railway/<environment>.json`
+and must carry the identical budget (else exit 2, nothing called). A project whose ID is `null` adds
+nothing and is named as not provisioned; while none is provisioned the status is `not-provisioned`
+and nothing is called. Otherwise it makes read-only calls in the repository root (no link is
+needed):
 
-- `railway usage projects --workspace <id> --project <id> --json`: the period-to-date dollars and
-  the billing period, refused unless the answer names exactly the manifest's workspace and project.
-  The dollars are before the workspace's included Pro credit, which other projects share;
-- `railway list --json`, only for the project's `createdAt` (refused when absent).
+- one `railway usage projects --workspace <id> --project <id> --json` per provisioned project: the
+  period-to-date dollars and the billing period, each refused unless the answer names exactly that
+  manifest's workspace and project. The dollars are before the workspace's included Pro credit,
+  which other projects share;
+- one `railway list --json`, only for each project's `createdAt` (refused when absent).
 
-The projection extrapolates the spend over the observed window, from the later of the billing period
-start and the project's creation, to the period end; it is never below the spend and is withheld
-until 24 hours have been observed. The status is `over-budget` when the spend reaches the budget,
+Each project's spend is projected over its own observed window, from the later of the billing
+period start and the project's creation, to the period end; a projection is never below the spend
+and is withheld until 24 hours have been observed. The figures are summed, and the sum's projection
+stays withheld until every provisioned project has one; the projects must report the same billing
+period. The status, judged on the sum, is `over-budget` when the spend reaches the budget,
 `projected-over` when the projection passes it, otherwise `within-budget`; dollars are compared to
 the cent, as printed.
 
@@ -272,9 +343,14 @@ the cent, as printed.
 row of section 1 of `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` and leaves every other byte;
 it refuses (exit 2) when either is missing or appears twice, and a second run changes nothing.
 
-**Output.** Fixora Development's spend, budget, percentage, projection, billing period, read time
-and status, and its services' totals by name. Never another project, the workspace total or its
-name, raw CLI output or a variable value.
+The block keeps its ten keys, with `project: Fixora Development and Fixora Staging`, so the progress
+site reads it unchanged; the "Hosting spend" row splits the sum, for example
+`$4.35 of the $50 monthly budget (8%; Development $3.10, Staging $1.25)`.
+
+**Output.** Each project's spend and its services' totals, named by project (both use the same
+service names), then the budget, percentage, projection, billing period, read time and status of
+the sum. Never another project, a project ID, the workspace total or its name, raw CLI output or a
+variable value.
 
 ## The rules (D13)
 
@@ -300,7 +376,21 @@ The references come from the repository:
   `redis` that has a repository, a build command, a foreign start command or another image. The
   template's own variables are not judged;
 - the cross-field rules the API, the worker and the outbox enforce at start-up, including
-  `API_SSE_HEARTBEAT_MS` shorter than `API_SSE_MAX_LIFETIME_MS`.
+  `API_SSE_HEARTBEAT_MS` shorter than `API_SSE_MAX_LIFETIME_MS`;
+- across every manifest of this directory (FIX-DEP-002 D4, D9): `RAILWAY_ISOLATION` refuses a file
+  whose `environment.name` is not its file name or not `development` or `staging`, a `requirement`
+  other than the environment's owner (`FIX-DEP-001`, `FIX-DEP-002`), any shared-variable Railway
+  reference, and one project ID, environment ID or project name in two files; `RAILWAY_BUDGET`
+  refuses a `shared` list that does not name its own environment, names one with no manifest, or
+  manifests of one shared budget whose budgets differ. Findings name the files, never an ID.
+
+**Isolation (AC-01 of FIX-DEP-002).** The environment secrets of Deployment Manifest section 10 and
+the data stores are per project: each project has its own `postgres` and `redis`, and the
+references resolve only inside it. No manifest holds a secret, so isolation holds by construction;
+the live evidence is Staging's first migration log (all five migrations pending on a fresh
+database) and the Staging-owned service and volume IDs of `postgres` and `redis`. The operator
+credentials (the Railway CLI login, the Cloudflare `fixora-ops` token) serve both environments by
+design and are not environment secrets.
 
 ## Deliberately not here
 
@@ -309,16 +399,21 @@ The references come from the repository:
   edge. Until origin lock-down (OD-SEC-002-07), a custom domain is still reachable around Cloudflare
   through Railway's shared edge; the owner accepted that for Development (OD-DEP-004-05).
 - R2 buckets and credentials: FIX-DEP-005. Turnstile keys: with the client requirements that need them.
-- Staging and Production: FIX-DEP-002 and FIX-DEP-003, and where they live (OD-DEP-001-06).
+- Production: FIX-DEP-003, and where it lives (OD-DEP-001-06 is answered for Staging only).
 - The release pipeline and the release order of migrations, API and workers (finding M13): FIX-DEP-007.
-  The pre-deploy migration of `fixora-api` is a Development-only bootstrap.
-- A separate migration credential (finding M8, OD-DEP-001-04).
+  The pre-deploy migration of `fixora-api` is a non-production interim bootstrap on Development and
+  Staging until then (OD-DEP-002-02 for Staging).
+- A separate migration credential (finding M8, OD-DEP-001-04; deferred for Staging by OD-DEP-002-02,
+  its recorded owners unchanged).
+- The Redis key convention `fixora:<environment>:<queue>` of the IDS: implemented in no environment
+  (finding DEP2-1, owner unassigned). Staging isolates Redis by instance.
 - A usage limit of any kind on the shared workspace (D1). A live spend tile or alert on the progress
   site needs a read-only Railway token stored as a Worker secret (OD-DEP-001-02).
 
 ## Provisioning evidence
 
-After apply, the IDs are written into `development.json` (they are not secret) and the evidence of
+Staging's IDs and its evidence (FIX-DEP-002 D12) go into `staging.json` and section 2 of
+`docs/implementation/FIX-DEP-002-plan.md`. After apply, the IDs are written into `development.json` (they are not secret) and the evidence of
 D14 is recorded in section 2 of `docs/implementation/FIX-DEP-001-plan.md`: each code service's
 successful deployment and health check, the start lines with `service_name`, `environment` and
 `version`, the references resolving to `*.railway.internal` (host only), a clean `apply.mjs verify`

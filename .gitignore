@@ -14,6 +14,9 @@ coverage/
 # local state of the pinned Wrangler CLI (created by pnpm progress-site:dry-run)
 .wrangler/
 
+# the Railway CLI link directory of each environment other than development (FIX-DEP-002 D3)
+.railway-link/
+
 # environment (templates are committed, real values never are)
 .env
 .env.*
