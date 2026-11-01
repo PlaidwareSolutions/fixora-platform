@@ -304,7 +304,11 @@ describe('real repository evidence', () => {
         lifecycleOf(row.id) === LIFECYCLE.NOT_STARTED &&
         row.deps.every((dep) => metrics.done.includes(dep)),
     );
-    assert.ok(candidates.length > 0, 'the Wave 0 sequence still has unstarted, unblocked rows');
+    // None at all is a real state: every unstarted row can wait on one in progress (FIX-DEP-001).
+    if (candidates.length === 0) {
+      assert.equal(metrics.next, null);
+      return;
+    }
     assert.equal(metrics.next, candidates[0].id);
     assert.ok(!metrics.done.includes(metrics.next));
     assert.ok(!metrics.inProgress.includes(metrics.next));

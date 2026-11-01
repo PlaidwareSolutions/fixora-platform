@@ -119,7 +119,7 @@ About 6,400 lines across 33 files, roughly half tests.
 
 ### 2.5 Tests and review
 
-- Tooling: 643 root tooling tests (178 Railway, the hosting-spend site tests included in the site's 293). Each D13 and D15 rule is proven by a deliberate violation (AC-03), and `verify` passes on the live project.
+- Tooling: 647 root tooling tests (178 Railway, the hosting-spend site tests included in the site's 293). Each D13 and D15 rule is proven by a deliberate violation (AC-03), and `verify` passes on the live project.
 - AI worker: unit tests, and the integration suite against the local PostgreSQL and Redis.
 - Reviews: `/code-review` (medium) and an adversarial review workflow on the repository work (`4d34474`); then `/code-review` (medium, ten findings) and a four-lens adversarial workflow with one verifier per finding (six confirmed, two refuted) on the monitored-budget change (`a13eb03`: an unwritable report exiting 1, the over-budget signal; a budget not in whole cents; a floored percentage; ceilings re-sent with the sources; a duplicate finding; wording that claimed the founder had been told); an implementer and an independent verifier on the stdin-patch change (no defects).
 
@@ -139,7 +139,7 @@ About 6,400 lines across 33 files, roughly half tests.
 | `pnpm test:integration --concurrency=1` | 26 of 26 tasks passed against the local PostgreSQL and Redis |
 | `node scripts/railway/apply.mjs plan`, `apply`, `verify` | applied in four runs (section 2.6); `verify: pass (10 services)` |
 | `node scripts/railway/spend.mjs --write` | within-budget, report updated |
-| GitHub Actions `CI` on pull request #118 | green on the head before this record |
+| GitHub Actions `CI` on pull request #118 | failed on `f671a31` and `41e58ba`: `progress-metrics.test.mjs` assumed some unstarted requirement always has all its dependencies merged, untrue once every remaining Wave 0 row waits on FIX-DEP-001; the test now expects no next requirement in that state; green on the merged head |
 
 ### 2.8 Lifecycle, open decisions and follow-ups
 
