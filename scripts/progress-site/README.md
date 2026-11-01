@@ -63,7 +63,10 @@ repository; it is regenerated on every build.
 
 A "Live activity" section comes first in the page and in the contents list. The build writes only
 a placeholder for it (a heading, a note and the report's evidence commit as a data attribute); the
-deployed Worker replaces the placeholder with four panels read from GitHub: **report freshness**
+deployed Worker replaces the placeholder with five panels read from GitHub: **waiting on you**
+(open pull requests labelled `needs-owner` or with a review requested from someone, oldest first,
+with a link to the founder decision runway; the engineering lead labels every pull request that
+needs the owner, such as governance, ADR or spend approvals, `needs-owner`), **report freshness**
 (whether `main` matches the evidence commit or is N commits ahead, so a pending reconciliation is
 visible), **CI on main** (the latest workflow run on `main`), **in-flight work** (open pull
 requests with their requirement ID, branch, draft flag, latest review, CI result and last commit)
@@ -81,8 +84,15 @@ founder decisions, risks and blockers, metrics, change log and appendices. A con
 links every section. Status cells (`DONE`, `IN PROGRESS`, `NOT STARTED`, `BLOCKED`, `OPEN`) become
 badges that keep their text; progress cells of the form `n / m` gain a bar.
 
-The "at a glance" strip ends with two figures derived from the report's own tables at build time.
-The **execution sequence board** lists every requirement of the current wave in order, from the
+The "at a glance" strip ends with four figures derived from the report's own tables at build time.
+The **exit gate** lists the current wave's exit criteria from the `Exit criterion | Requirements`
+table of the Current Wave Detail section; a criterion is met when every requirement mapped to it
+is DONE in the sequence table, otherwise it shows how many are merged and links the ones still to
+merge. The **founder decision runway** lists the open decisions of the Founder Decisions Required
+table, nearest first: for each, the number of requirements still to merge before the wave in its
+"Earliest wave affected" column begins, summed from the roadmap table's per-wave `N / M` counts
+(cross-checked against the claims block); a decision whose wave is the current one reads "needed
+now", and one with no wave named stays last. The **execution sequence board** lists every requirement of the current wave in order, from the
 `Seq | Requirement | Title | Status` table of the Current Wave Detail section (the wave number is
 read from that heading), with its status badge, a link to its requirement file and the claims
 block's `next` requirement flagged. The **delivery timeline** is an inline SVG step chart of
@@ -125,32 +135,40 @@ with a test for the new construct and for its failure mode.
 The build writes nothing unless every check passes. Findings print as
 `progress-site FAIL <CODE> [line N] message`; exit code 1 means findings, 2 means a usage error.
 
-| Code                          | Cause                                                                                                            | Fix                                                                                 |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `SITE_REPORT_MISSING`         | the report is not at `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`                                           | restore the report or pass `--report`                                               |
-| `SITE_UNSUPPORTED_MARKDOWN`   | a construct outside the renderer grammar                                                                         | rewrite the line, or extend the renderer with tests                                 |
-| `SITE_TABLE_MALFORMED`        | a pipe table with inconsistent cells or a bad delimiter row                                                      | fix the table at the reported line                                                  |
-| `SITE_TITLE_MISSING`          | the report does not start with a `#` title                                                                       | keep the level-1 title first                                                        |
-| `SITE_STRUCTURE_INVALID`      | a second `#` title, a sub-heading before any section, a duplicated required section                              | keep one title and one instance of each section                                     |
-| `SITE_CLAIMS_BLOCK_MISSING`   | no `<!-- progress-metrics -->` block                                                                             | keep the claims block (Operating Manual section 24)                                 |
-| `SITE_CLAIMS_KEY_MISSING`     | a required claims key is absent                                                                                  | restore the key                                                                     |
-| `SITE_CLAIMS_VALUE_INVALID`   | a claims value is malformed or internally inconsistent                                                           | reconcile the report with `node scripts/progress-metrics.mjs`                       |
-| `SITE_SECTION_MISSING`        | a level-2 section the site relies on was renamed or removed                                                      | restore the heading, or update `REPORT_SECTIONS` in `report-model.mjs` deliberately |
-| `SITE_IDENTITY_TABLE_MISSING` | the "Report identity" table is missing or not two columns                                                        | restore the table                                                                   |
-| `SITE_IDENTITY_ROW_MISSING`   | a required identity row is missing                                                                               | restore the row                                                                     |
-| `SITE_SNAPSHOT_TABLE_MISSING` | the snapshot section has no two-column table                                                                     | restore the `Item / Value` table                                                    |
-| `SITE_BOARD_TABLE_MISSING`    | the Current Wave Detail heading names no wave, or the section has no Seq/Requirement/Status table                | restore the heading and the sequence table                                          |
-| `SITE_BOARD_ROW_INVALID`      | a sequence row lacks a numeric Seq, a requirement ID or one of the four statuses                                 | fix the row at the reported line                                                    |
-| `SITE_BOARD_SEQUENCE_INVALID` | sequence numbers are not 1..N in order, or a requirement ID repeats                                              | renumber or deduplicate the rows                                                    |
-| `SITE_BOARD_CLAIMS_MISMATCH`  | the sequence table disagrees with the claims block (count, DONE, IN PROGRESS, BLOCKED)                           | reconcile the table and the claims block with `node scripts/progress-metrics.mjs`   |
-| `SITE_TIMELINE_TABLE_MISSING` | the Recent and Upcoming Requirements section has no Requirement/Wave/Status/Evidence table                       | restore the table                                                                   |
-| `SITE_EVIDENCE_DATE_MISSING`  | a DONE row of the current wave has no `merged via pull request #N on YYYY-MM-DD`                                 | add the merge date to the Evidence cell                                             |
-| `SITE_EVIDENCE_DATE_INVALID`  | a merge date is not a calendar date or is after "Last updated", a row names two, or "Last updated" is not a date | fix the date at the reported line                                                   |
-| `SITE_TIMELINE_INCOMPLETE`    | the DONE rows of the recent table do not match the sequence table and the claims block                           | list every DONE requirement of the wave exactly once                                |
-| `SITE_SOURCE_UNSAFE`          | the report contains an email address or a credential-like string                                                 | remove it from the report; the site never publishes it                              |
-| `SITE_OUTPUT_UNSAFE`          | generated output would load or run something, or lost a header                                                   | fix the renderer, stylesheet or `static/` file                                      |
-| `SITE_STATIC_FILE_MISSING`    | `site.css`, `static/404.html` or `static/_headers` is missing                                                    | restore the file                                                                    |
-| `SITE_OUTPUT_DIR_UNSAFE`      | the output directory holds files this build does not own                                                         | use an empty directory or the default `dist/`                                       |
+| Code                           | Cause                                                                                                            | Fix                                                                                 |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `SITE_REPORT_MISSING`          | the report is not at `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`                                           | restore the report or pass `--report`                                               |
+| `SITE_UNSUPPORTED_MARKDOWN`    | a construct outside the renderer grammar                                                                         | rewrite the line, or extend the renderer with tests                                 |
+| `SITE_TABLE_MALFORMED`         | a pipe table with inconsistent cells or a bad delimiter row                                                      | fix the table at the reported line                                                  |
+| `SITE_TITLE_MISSING`           | the report does not start with a `#` title                                                                       | keep the level-1 title first                                                        |
+| `SITE_STRUCTURE_INVALID`       | a second `#` title, a sub-heading before any section, a duplicated required section                              | keep one title and one instance of each section                                     |
+| `SITE_CLAIMS_BLOCK_MISSING`    | no `<!-- progress-metrics -->` block                                                                             | keep the claims block (Operating Manual section 24)                                 |
+| `SITE_CLAIMS_KEY_MISSING`      | a required claims key is absent                                                                                  | restore the key                                                                     |
+| `SITE_CLAIMS_VALUE_INVALID`    | a claims value is malformed or internally inconsistent                                                           | reconcile the report with `node scripts/progress-metrics.mjs`                       |
+| `SITE_SECTION_MISSING`         | a level-2 section the site relies on was renamed or removed                                                      | restore the heading, or update `REPORT_SECTIONS` in `report-model.mjs` deliberately |
+| `SITE_IDENTITY_TABLE_MISSING`  | the "Report identity" table is missing or not two columns                                                        | restore the table                                                                   |
+| `SITE_IDENTITY_ROW_MISSING`    | a required identity row is missing                                                                               | restore the row                                                                     |
+| `SITE_SNAPSHOT_TABLE_MISSING`  | the snapshot section has no two-column table                                                                     | restore the `Item / Value` table                                                    |
+| `SITE_BOARD_TABLE_MISSING`     | the Current Wave Detail heading names no wave, or the section has no Seq/Requirement/Status table                | restore the heading and the sequence table                                          |
+| `SITE_BOARD_ROW_INVALID`       | a sequence row lacks a numeric Seq, a requirement ID or one of the four statuses                                 | fix the row at the reported line                                                    |
+| `SITE_BOARD_SEQUENCE_INVALID`  | sequence numbers are not 1..N in order, or a requirement ID repeats                                              | renumber or deduplicate the rows                                                    |
+| `SITE_BOARD_CLAIMS_MISMATCH`   | the sequence table disagrees with the claims block (count, DONE, IN PROGRESS, BLOCKED)                           | reconcile the table and the claims block with `node scripts/progress-metrics.mjs`   |
+| `SITE_TIMELINE_TABLE_MISSING`  | the Recent and Upcoming Requirements section has no Requirement/Wave/Status/Evidence table                       | restore the table                                                                   |
+| `SITE_EVIDENCE_DATE_MISSING`   | a DONE row of the current wave has no `merged via pull request #N on YYYY-MM-DD`                                 | add the merge date to the Evidence cell                                             |
+| `SITE_EVIDENCE_DATE_INVALID`   | a merge date is not a calendar date or is after "Last updated", a row names two, or "Last updated" is not a date | fix the date at the reported line                                                   |
+| `SITE_TIMELINE_INCOMPLETE`     | the DONE rows of the recent table do not match the sequence table and the claims block                           | list every DONE requirement of the wave exactly once                                |
+| `SITE_ROADMAP_TABLE_MISSING`   | the roadmap section has no Wave/Requirements/Status table                                                        | restore the table                                                                   |
+| `SITE_ROADMAP_ROW_INVALID`     | a roadmap row lacks a wave number, a count or an `N / M` status matching the count                               | fix the row at the reported line                                                    |
+| `SITE_ROADMAP_MISMATCH`        | the roadmap's waves, totals or merged counts disagree with the claims block                                      | reconcile the roadmap with `node scripts/progress-metrics.mjs`                      |
+| `SITE_DECISIONS_TABLE_MISSING` | the Founder Decisions Required section has no ID/Decision/Earliest wave affected/Status table                    | restore the table                                                                   |
+| `SITE_DECISIONS_ROW_INVALID`   | a decision row lacks an `FD-N` id or an upper-case status, or names a wave the roadmap does not have             | fix the row at the reported line                                                    |
+| `SITE_GATE_TABLE_MISSING`      | the Current Wave Detail section has no `Exit criterion                                                           | Requirements` table                                                                 | restore the exit-gate mapping |
+| `SITE_GATE_ROW_INVALID`        | an exit criterion is empty or names a requirement outside the sequence table                                     | fix the row at the reported line                                                    |
+| `SITE_GATE_COVERAGE`           | a sequence requirement is mapped to no exit criterion, or to more than one                                       | map every requirement exactly once                                                  |
+| `SITE_SOURCE_UNSAFE`           | the report contains an email address or a credential-like string                                                 | remove it from the report; the site never publishes it                              |
+| `SITE_OUTPUT_UNSAFE`           | generated output would load or run something, or lost a header                                                   | fix the renderer, stylesheet or `static/` file                                      |
+| `SITE_STATIC_FILE_MISSING`     | `site.css`, `static/404.html` or `static/_headers` is missing                                                    | restore the file                                                                    |
+| `SITE_OUTPUT_DIR_UNSAFE`       | the output directory holds files this build does not own                                                         | use an empty directory or the default `dist/`                                       |
 
 The build deliberately does **not** run `progress-metrics --check`: that check compares the report
 with the current tip of `main` and is expected to fail between a merge and the next reconciliation
@@ -161,7 +179,11 @@ Operating Manual section 24: the Recent and Upcoming Requirements section must l
 requirement of the current wave with a `merged via pull request #N on YYYY-MM-DD` evidence entry
 dated on or before "Last updated", and the Current Wave Detail section must keep the complete
 `Seq | Requirement | Title | Status` table for the wave named in its heading, in order, with the
-four statuses only.
+four statuses only. The exit gate and the runway add three more, which reconciliations must keep:
+the Current Wave Detail section keeps its `Exit criterion | Requirements` table with every
+sequence requirement mapped exactly once (when the next wave's detail replaces this one, its exit
+criteria from that wave's execution sequence come with it); the roadmap keeps an `N / M` count per
+wave; and the Founder Decisions Required table keeps its "Earliest wave affected" column.
 
 ### Runtime codes (shown inside the "Live activity" section)
 

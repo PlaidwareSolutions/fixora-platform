@@ -16,7 +16,9 @@ import {
   externalLink,
   linkCommitSpans,
   linkPullRequests,
+  renderDecisionRunway,
   renderDeliveryTimeline,
+  renderExitGate,
   renderSequenceBoard,
 } from './render-visuals.mjs';
 import { parseReport } from './report-model.mjs';
@@ -319,5 +321,60 @@ describe('repository links', () => {
       TypeError,
     );
     assert.throws(() => externalLink('/local', 'x'), TypeError);
+  });
+});
+
+describe('renderExitGate and renderDecisionRunway', () => {
+  test('the gate lists every criterion with its state and links what is still to merge', () => {
+    const html = renderExitGate(model.visuals.gate);
+    assertSafe(html);
+    assert.ok(html.includes('<figure class="gate-figure" id="wave-0-exit-gate"'));
+    assert.ok(html.includes('Wave 0 exit gate: 1 of 2 criteria met</h3>'));
+    assert.equal(html.match(/<li class="gate-item/g).length, 2);
+    assert.ok(
+      html.includes(
+        '<li class="gate-item gate-met"><span class="gate-criterion">One deterministic monorepo</span> <span class="gate-state gate-state-met">met</span></li>',
+      ),
+    );
+    assert.ok(html.includes('<span class="gate-state">0 of 2 merged</span>'));
+    assert.ok(
+      html.includes(
+        `Still to merge: <a href="${REPOSITORY_URL}/blob/main/docs/requirements/wave-0/FIX-REPO-002.md" rel="noopener"><code class="req">FIX-REPO-002</code></a>`,
+      ),
+    );
+  });
+
+  test('the runway orders open decisions and states each distance in requirements', () => {
+    const runway = {
+      current: 0,
+      open: [
+        { id: 'FD-01', decision: 'Corridor & <market>', earliest: 'Wave 0', wave: 0, runway: 0 },
+        { id: 'FD-02', decision: 'Trades', earliest: 'Wave 1', wave: 1, runway: 1 },
+        { id: 'FD-03', decision: 'AI policy', earliest: 'Wave 2', wave: 2, runway: 17 },
+        { id: 'FD-17', decision: 'Funding', earliest: 'after pilot', wave: null, runway: null },
+      ],
+      closed: [{ id: 'FD-05', status: 'DECIDED' }],
+    };
+    const html = renderDecisionRunway(runway);
+    assertSafe(html);
+    assert.ok(html.includes('<figure class="runway-figure" id="decision-runway"'));
+    assert.ok(html.includes('4 open founder decisions. The nearest, FD-01, is needed now.'));
+    assert.ok(
+      html.includes(
+        '<li class="runway-item runway-now"><code>FD-01</code> <span class="runway-decision">Corridor &amp; &lt;market&gt;</span>',
+      ),
+    );
+    assert.ok(html.includes('<strong>needed now</strong>: Wave 0 is the current wave'));
+    assert.ok(html.includes('needed by Wave 1, <strong>1 requirement</strong> from now'));
+    assert.ok(html.includes('needed by Wave 2, <strong>17 requirements</strong> from now'));
+    assert.ok(html.includes('needed after pilot; no engineering wave named'));
+    assert.ok(html.includes('Not open: FD-05 (DECIDED).'));
+    const none = renderDecisionRunway({ current: 0, open: [], closed: [] });
+    assert.ok(none.includes('No founder decision is open.'));
+    assert.ok(!none.includes('<ol'));
+    const fixture = renderDecisionRunway(model.visuals.runway);
+    assert.ok(
+      fixture.includes('1 open founder decision. The nearest, FD-01, is needed in 2 requirements.'),
+    );
   });
 });

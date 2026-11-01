@@ -42,6 +42,7 @@ function assertSafeFragment(html) {
   assert.ok(html.includes(`<h2 id="${LIVE_ID}-heading">Live activity</h2>`));
   assert.ok(html.includes(`<p class="live-note">${LIVE_NOTE}`));
   for (const anchor of html.match(/<a\b[^>]*>/g) ?? []) {
+    if (anchor === '<a href="#decision-runway">') continue;
     assert.match(anchor, new RegExp(`^<a href="${REPOSITORY_URL}/[^"]*" rel="noopener">$`), anchor);
   }
   assert.ok(!html.includes(EVIL_URL));
@@ -57,9 +58,14 @@ describe('renderLiveSection', () => {
     const model = await modelFor();
     const html = renderLiveSection(model);
     assertSafeFragment(html);
-    for (const key of ['freshness', 'ci', 'in-flight', 'feed']) {
+    for (const key of ['waiting', 'freshness', 'ci', 'in-flight', 'feed']) {
       assert.ok(html.includes(`aria-labelledby="live-${key}-heading"`), key);
     }
+    assert.ok(html.indexOf('live-waiting-heading') < html.indexOf('live-freshness-heading'));
+    assert.ok(html.includes('2 items waiting on you, oldest first'));
+    assert.ok(html.includes('labelled needs-owner, opened <time'));
+    assert.ok(html.includes('review requested from fixture-owner, opened <time'));
+    assert.ok(html.includes('<a href="#decision-runway">founder decision runway</a>'));
     assert.ok(html.includes('<code>main</code> is 2 commits ahead of the report'));
     assert.ok(html.includes('Reconciliation pending'));
     assert.ok(html.includes(`href="${REPOSITORY_URL}/compare/${EVIDENCE_SHA}...main"`));
@@ -128,6 +134,7 @@ describe('renderLiveSection', () => {
     );
     assertSafeFragment(html);
     assert.ok(html.includes('<p class="live-empty">No open pull requests.</p>'));
+    assert.ok(html.includes('<p class="live-value">Nothing is waiting on you.</p>'));
     assert.ok(html.includes('<p class="live-empty">No recent activity returned.</p>'));
     assert.ok(html.includes('No workflow run on <code>main</code> among the last 20 runs.'));
     assert.ok(!html.includes('Fetched <time'), 'no fetch time without a stamp');

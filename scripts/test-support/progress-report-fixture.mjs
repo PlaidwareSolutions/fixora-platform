@@ -92,6 +92,13 @@ export const FIXTURE_SECTIONS = Object.freeze({
     '| 02 | FIX-REPO-003 | Create shared packages | DONE |',
     '| 03 | FIX-REPO-002 | Create eight deployable app workspaces | NOT STARTED |',
     '| 04 | FIX-REPO-004 | Domain package skeletons | NOT STARTED |',
+    '',
+    '**Exit gate mapping.** Each exit criterion with the requirements that deliver it.',
+    '',
+    '| Exit criterion | Requirements |',
+    '|---|---|',
+    '| One deterministic monorepo | FIX-REPO-001, FIX-REPO-003 |',
+    '| Deployables and domains build | FIX-REPO-002, FIX-REPO-004 |',
   ].join('\n'),
   completed: [
     '## 11. Completed Work',
