@@ -10,7 +10,7 @@ import { apiRoutes } from './routes/index.js';
 /**
  * The gate that keeps the running API and the published contract equal (FIX-API-002, decision D7):
  * every route the bootstrap composes is an operation of `contracts/api/openapi.yaml` with the same
- * method, path and operation id, authenticated exactly when the operation names the bearer scheme,
+ * method, path and operation id, authenticated exactly when the operation names the bearer scheme, idempotent exactly when it requires the `Idempotency-Key` header,
  * and nothing is declared on one side only. The document's own validity and its comparison with
  * the last accepted contract are the platform package's contract suite.
  */
@@ -31,6 +31,7 @@ describe('the API and its OpenAPI contract', () => {
         method: route.method,
         path: route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
         authenticated: route.auth === 'authenticated',
+        idempotent: route.idempotency === 'required',
       }))
       .sort((a, b) => (a.path === b.path ? compare(a.method, b.method) : compare(a.path, b.path)));
     const published = contract.operations.map((operation) => ({
@@ -38,6 +39,7 @@ describe('the API and its OpenAPI contract', () => {
       method: operation.method,
       path: operation.path,
       authenticated: operation.security.includes('bearerAuth'),
+      idempotent: operation.idempotent,
     }));
     expect(declared).toEqual(published);
     expect(declared.length).toBeGreaterThan(0);

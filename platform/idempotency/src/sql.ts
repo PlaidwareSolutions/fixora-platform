@@ -15,3 +15,23 @@ export const RELEASE_PROCESSED_EVENT_SQL =
 
 export const CLAIM_PROCESSED_EVENT_SQL =
   "INSERT INTO platform.idempotency_records (operation, idempotency_key, status) VALUES ($1, $2, 'completed') ON CONFLICT (operation, idempotency_key) DO NOTHING";
+
+/** The operation namespace of HTTP idempotency records (FIX-API-003): `http:<operationId>`. */
+export const HTTP_OPERATION_PREFIX = 'http:';
+
+/**
+ * FIX-API-003 statements, all internal. The lock is transaction-scoped and tried, never waited for:
+ * a concurrent request with the same key is answered at once. A hash collision between two keys only
+ * yields a spurious, retryable in-progress answer; the record itself is keyed exactly.
+ */
+export const TRY_KEY_LOCK_SQL =
+  'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked';
+
+export const READ_HTTP_RECORD_SQL =
+  'SELECT request_hash, status, response_snapshot_or_hash FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
+
+export const CLAIM_HTTP_RECORD_SQL =
+  "INSERT INTO platform.idempotency_records (operation, idempotency_key, actor_id, request_hash, status) VALUES ($1, $2, $3, $4, 'in_progress')";
+
+export const COMPLETE_HTTP_RECORD_SQL =
+  "UPDATE platform.idempotency_records SET status = 'completed', response_snapshot_or_hash = $3 WHERE operation = $1 AND idempotency_key = $2";

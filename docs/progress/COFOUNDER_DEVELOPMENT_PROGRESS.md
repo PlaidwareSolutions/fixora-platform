@@ -20,7 +20,7 @@ wave_0_done: 25
 total_done: 25
 done: FIX-API-001,FIX-API-002,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-API-003
 blocked: none
 next: FIX-API-003
 last_completed: FIX-API-002
@@ -95,7 +95,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | FIX-EVT-003 | Outbox dispatcher and retry visibility: the worker now publishes stored events to their queue in order, retries a failed publish with growing delays, keeps every failure visible with its attempts and reason, parks an event that keeps failing into a failure record an operator can retry, and never deletes an event; the worker is Fixora's first running background process | 0 | DONE | merged via pull request #79 on 2026-10-31; implementation record on `main` |
 | FIX-API-001 | API server and `/api/v1` routing foundation: the backend is now a running HTTP process; every request gets its tracing identifiers, is routed under the versioned prefix, is authenticated (and refused while no identity vendor exists), is bounded in size and time, and is answered in the one standard success or error shape with one log line | 0 | DONE | merged via pull request #83 on 2026-10-31; implementation record on `main` |
 | FIX-API-002 | OpenAPI contract pipeline: the machine-readable description of every API endpoint now exists and is checked on every change: it must be well-formed, name every operation once, declare who may call it and how it fails, match the generated artefacts, break nothing a client already relies on, and agree with the running server | 0 | DONE | merged via pull request #85 on 2026-10-31; implementation record on `main` |
-| FIX-API-003 | Idempotency middleware and store: retry protection for externally repeated API calls, so a client that sends the same request twice gets the same answer once | 0 | NOT STARTED | sequence position 26; next in sequence; its dependencies FIX-API-001 and FIX-DATA-003 complete |
+| FIX-API-003 | Idempotency middleware and store: retry protection for externally repeated API calls, so a client that sends the same request twice gets the same answer once | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-API-003-idempotency` (pull request #87), awaiting merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 
 ---
@@ -232,7 +232,7 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 | 23 | FIX-EVT-003 | Outbox dispatcher and retry visibility | DONE |
 | 24 | FIX-API-001 | API server and /api/v1 routing foundation | DONE |
 | 25 | FIX-API-002 | OpenAPI contract pipeline | DONE |
-| 26 | FIX-API-003 | Idempotency middleware/store | NOT STARTED |
+| 26 | FIX-API-003 | Idempotency middleware/store | IN PROGRESS |
 | 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | NOT STARTED |
 | 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | NOT STARTED |
 | 29 | FIX-API-006 | SSE foundation for selected status streams | NOT STARTED |

@@ -286,6 +286,9 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
@@ -1200,6 +1203,9 @@ importers:
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../database
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -1210,9 +1216,6 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../config
-      '@fixora/platform-errors':
-        specifier: workspace:*
-        version: link:../errors
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../observability

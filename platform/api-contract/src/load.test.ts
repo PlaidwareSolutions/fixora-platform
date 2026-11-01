@@ -65,7 +65,13 @@ describe('loadApiContract', () => {
     const contract = loadApiContract({ repositoryRoot: repo.root, baseline: false });
     expect(contract.info).toEqual({ title: 'Fixora API (fixture)', version: '1.0.0' });
     expect(contract.operations).toEqual([
-      { operationId: 'getApiRoot', method: 'GET', path: '/api/v1', security: [] },
+      {
+        operationId: 'getApiRoot',
+        method: 'GET',
+        path: '/api/v1',
+        security: [],
+        idempotent: false,
+      },
     ]);
     expect(contract.baseline).toBe('skipped');
     expect(Object.isFrozen(contract.document)).toBe(true);

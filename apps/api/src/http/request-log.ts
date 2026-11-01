@@ -24,6 +24,8 @@ export interface RequestLogInput {
   readonly error: AppError | undefined;
   /** True when the client went away before the response was delivered. */
   readonly clientDisconnected: boolean;
+  /** On an idempotent route: whether the handler ran (`applied`) or a stored result was returned (`replayed`). */
+  readonly idempotency?: 'applied' | 'replayed' | undefined;
 }
 
 /**
@@ -61,6 +63,7 @@ export function requestLogFields(input: RequestLogInput): LogFields {
     }
   }
   if (input.clientDisconnected) fields.client_disconnected = true;
+  if (input.idempotency !== undefined) fields.idempotency = input.idempotency; // never the key or the fingerprint
   if (input.error !== undefined) Object.assign(fields, describeError(input.error));
   return fields;
 }

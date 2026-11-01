@@ -23,7 +23,7 @@ const route = (path: string, operationId: string, method: RouteInput['method'] =
 describe('defineRoute', () => {
   test('declares a frozen route with body "none" by default', () => {
     const declared = defineRoute(base);
-    expect(declared).toEqual({ ...base, body: 'none' });
+    expect(declared).toEqual({ ...base, body: 'none', idempotency: 'none' });
     expect(Object.isFrozen(declared)).toBe(true);
     expect(defineRoute({ ...base, body: 'json' }).body).toBe('json');
   });
@@ -66,6 +66,23 @@ describe('defineRoute', () => {
       expect(() => defineRoute({ ...base, ...override }), label).toThrow(TypeError);
     }
     expect(() => defineRoute(undefined as never)).toThrow(TypeError);
+  });
+
+  test('idempotency "required" is accepted only on an authenticated mutating route (FIX-API-003)', () => {
+    const idempotent = {
+      ...base,
+      method: 'POST' as const,
+      auth: 'authenticated' as const,
+      idempotency: 'required' as const,
+    };
+    expect(defineRoute(idempotent).idempotency).toBe('required');
+    expect(() => defineRoute({ ...idempotent, auth: 'anonymous' })).toThrow(
+      /authenticated POST, PUT, PATCH or DELETE/,
+    );
+    expect(() => defineRoute({ ...idempotent, method: 'GET' })).toThrow(
+      /authenticated POST, PUT, PATCH or DELETE/,
+    );
+    expect(() => defineRoute({ ...base, idempotency: 'optional' as never })).toThrow(TypeError);
   });
 });
 

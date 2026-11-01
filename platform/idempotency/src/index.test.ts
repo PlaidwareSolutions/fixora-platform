@@ -3,16 +3,32 @@ import { describe, expect, test } from 'vitest';
 import * as entry from './index.js';
 
 describe('the entry point', () => {
-  test('exposes exactly the public contract; the statement stays internal', () => {
+  test('exposes exactly the public contract; the statements stay internal', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'CONSUMER_NAME_PATTERN',
       'CONSUMER_OPERATION_PREFIX',
+      'HTTP_OPERATION_PREFIX',
+      'IDEMPOTENCY_ERRORS',
+      'IDEMPOTENCY_KEY_HEADER',
+      'IDEMPOTENCY_KEY_INVALID',
+      'IDEMPOTENCY_KEY_PATTERN',
+      'IDEMPOTENCY_KEY_REQUIRED',
+      'IDEMPOTENCY_KEY_REUSED',
+      'IDEMPOTENCY_REQUEST_IN_PROGRESS',
       'IDEMPOTENCY_TABLE',
       'MAX_CONSUMER_NAME_LENGTH',
+      'actorScope',
+      'canonicalJson',
       'consumeOnce',
       'consumerOperation',
+      'httpOperation',
       'isConsumerName',
+      'isIdempotencyKey',
+      'requestFingerprint',
+      'requireIdempotencyKey',
+      'runIdempotent',
     ]);
+    expect(entry.HTTP_OPERATION_PREFIX).toBe('http:');
     expect(entry.IDEMPOTENCY_TABLE).toBe('platform.idempotency_records');
     expect(entry.CONSUMER_OPERATION_PREFIX).toBe('event-consumer:');
   });

@@ -43,6 +43,8 @@ export const CONTRACT_GRAMMAR = Object.freeze({
 const LITERAL_SEGMENT = CONTRACT_GRAMMAR.literalSegment;
 const PARAM_SEGMENT = /^\{([a-z][A-Za-z0-9_]*)\}$/;
 const OPERATION_ID = CONTRACT_GRAMMAR.operationId;
+/** The header of an idempotent operation (API & Contract Specification section 4; FIX-API-003). */
+const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 const PARAMETER_LOCATIONS: ReadonlySet<string> = new Set(['path', 'query', 'header']);
 const PARAMETER_KEYS: ReadonlySet<string> = new Set([
   'name',
@@ -87,6 +89,8 @@ export interface OperationSummary {
   readonly path: string;
   /** The security scheme names the operation accepts; empty for an anonymous operation. */
   readonly security: readonly string[];
+  /** Whether the operation requires the `Idempotency-Key` header (FIX-API-003). */
+  readonly idempotent: boolean;
 }
 
 export interface DocumentAnalysis {
@@ -278,7 +282,14 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
         securitySchemes,
         finding,
       );
-      checkParameters(path, item.parameters, operation.parameters, at, opAt, finding);
+      const idempotent = checkParameters(
+        path,
+        item.parameters,
+        operation.parameters,
+        at,
+        opAt,
+        finding,
+      );
       checkRequestBody(operation.requestBody, `${opAt}/requestBody`, finding);
       checkResponses(operation.responses, `${opAt}/responses`, finding);
       if (id !== '') {
@@ -288,6 +299,7 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
             method: method.toUpperCase() as Uppercase<OperationMethod>,
             path,
             security: Object.freeze(security),
+            idempotent,
           }),
         );
       }
@@ -352,8 +364,9 @@ function checkParameters(
   itemAt: string,
   opAt: string,
   finding: Report,
-): void {
+): boolean {
   const declared = new Map<string, string>();
+  let idempotent = false;
   const lists: readonly [unknown, string][] = [
     [itemParameters, `${itemAt}/parameters`],
     [operationParameters, `${opAt}/parameters`],
@@ -389,6 +402,18 @@ function checkParameters(
       if (parameter.required !== undefined && typeof parameter.required !== 'boolean') {
         finding('OAS_SHAPE', `${here}/required`, 'required must be a boolean');
       }
+      if (location === 'header' && name.toLowerCase() === IDEMPOTENCY_KEY_HEADER) {
+        // FIX-API-003: an idempotent operation requires the key; an optional key is never served.
+        if (parameter.required !== true) {
+          finding(
+            'OAS_SHAPE',
+            `${here}/required`,
+            'the Idempotency-Key header of an idempotent operation is required: true',
+          );
+        } else {
+          idempotent = true;
+        }
+      }
       if (location === 'path') {
         if (parameter.required !== true)
           finding('OAS_SHAPE', `${here}/required`, 'a path parameter is required: true');
@@ -409,6 +434,7 @@ function checkParameters(
     if (!carried.includes(name))
       finding('OAS_SHAPE', `${here}/name`, `path parameter "${name}" is not in the path`);
   }
+  return idempotent;
 }
 
 /** Returns the scheme names an operation accepts; `[]` for an explicitly anonymous one. */

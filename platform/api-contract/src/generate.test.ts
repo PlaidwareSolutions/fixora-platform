@@ -29,7 +29,13 @@ describe('the generated artefacts', () => {
   test('the operations table carries the notice and the operations sorted by path then method', () => {
     const operations = analyseDocument(fixtureDocument()).operations;
     const text = renderOperationsJson([
-      { operationId: 'b', method: 'POST', path: '/api/v1/z', security: ['bearerAuth'] },
+      {
+        operationId: 'b',
+        method: 'POST',
+        path: '/api/v1/z',
+        security: ['bearerAuth'],
+        idempotent: true,
+      },
       ...operations,
     ]);
     const parsed = JSON.parse(text) as { $comment: string; operations: unknown[] };
