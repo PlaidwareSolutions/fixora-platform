@@ -160,8 +160,13 @@ those IDs. `verify` makes no change on Railway. `railway/rules.mjs` is the one r
 test and `verify` share, including the monitored budget (a `usageLimit` is refused: Railway limits
 are per workspace and the workspace is shared with other clients' projects) and each service's
 CPU and memory ceilings (`deploy.limitOverride.containers`), which `apply` writes and `verify`
-checks for drift. `apply.mjs` never calls `railway usage`. `railway/manifest.test.mjs` proves each
-rule with a deliberate violation and never calls the CLI. No output carries a variable value.
+checks for drift. `apply` writes each service's settings, ceilings, region and variables as one
+JSON patch, keyed by service ID, on the stdin of `railway environment edit` (CLI 5.71.0 ignores
+`--service-config` whenever stdin is not a terminal) and fails unless Railway answers that it
+committed the patch; every other call gets empty stdin. It never calls `railway scale`: a new
+service starts in the workspace's default region (`sfo`), which the patch removes. `apply.mjs` never
+calls `railway usage`. `railway/manifest.test.mjs` proves each rule with a deliberate violation and
+never calls the CLI. No output carries a variable value.
 
 `railway/spend.mjs [--write [<report>]]` reads Fixora Development's period-to-date spend
 (`railway usage projects --workspace <id> --project <id> --json`, refused unless it names exactly

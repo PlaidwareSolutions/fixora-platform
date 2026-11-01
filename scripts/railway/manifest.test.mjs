@@ -3,9 +3,11 @@
  * violation on a copy of `deploy/railway/development.json`; the same rules on a live-state fixture
  * (a domain on `fixora-worker`, a TCP proxy on `postgres`); the link guard refusing a null or
  * mismatched ID before anything runs; the plan and apply order of `apply.mjs`; the budget and the
- * resource ceilings (D15), and no `railway usage` call in any mode; and no variable value or
- * credential in any output. Every CLI call goes to an in-memory fake of Railway: the tests never
- * call the real CLI. Credential-shaped fixtures are assembled at runtime (`secret-samples.mjs`).
+ * resource ceilings (D15), and no `railway usage` call in any mode; every edit as one stdin patch
+ * per service that must be committed, the region included (never `--service-config`, never
+ * `railway scale`); and no variable value or credential in any output. Every CLI call goes to an
+ * in-memory fake of Railway: the tests never call the real CLI. Credential-shaped fixtures are
+ * assembled at runtime (`secret-samples.mjs`).
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +21,7 @@ import { contentFindings, templateKeys } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 import {
-  displayArgs,
+  displayEdit,
   linkRecord,
   linkedIds,
   listCount,
@@ -141,8 +143,12 @@ const READ_ONLY = [
  * A fake Railway CLI. `link` writes the CLI's link record (`projects[<dir>]` of its config file) for
  * `recordDir` (the repository root unless a test says otherwise) with `recorded` IDs; `status`
  * answers in the CLI 5.71.0 shape (`id`, `workspaceId`, `environments.edges`, no linked
- * environment). `dropDefaults` leaves `false` settings out of the stored configuration, as Railway
- * may; `failTimes` fails a matching call that many times, then lets it through.
+ * environment). A new service starts in the workspace's default region (`sfo`). `environment edit`
+ * behaves as CLI 5.71.0 without a terminal: it applies the stdin patch, keyed by service ID (a
+ * `null` removes a key), answers `committed: true`, and with no input answers "No changes to apply";
+ * `--service-config` and `scale` throw, as the script must never use them. `dropDefaults` leaves
+ * `false` settings out of the stored configuration, as Railway may; `fail` fails a matching call.
+ * `inputs[i]` is the stdin given with `calls[i]`.
  */
 function fakeRailway(state, options = {}) {
   const {
@@ -169,11 +175,31 @@ function fakeRailway(state, options = {}) {
     }),
   );
   const calls = [];
+  const inputs = [];
   const ok = (value) => ({ status: 0, stdout: JSON.stringify(value) });
   const flag = (args, name) => args[args.indexOf(name) + 1];
   const idOf = (name) => state.services.find((service) => service.name === name)?.id;
-  const runner = (args) => {
+  const merge = (target, patch, prefix) => {
+    for (const [key, value] of Object.entries(patch)) {
+      const path = prefix === '' ? key : `${prefix}.${key}`;
+      if (value === null) {
+        Reflect.deleteProperty(target, key);
+      } else if (typeof value === 'object' && !Array.isArray(value)) {
+        merge((target[key] ??= {}), value, path);
+      } else if (dropDefaults && value === false) {
+        // Railway may store the default by leaving the setting out.
+        Reflect.deleteProperty(target, key);
+      } else {
+        const raw = storeRawStrings && !path.startsWith('variables.') && typeof value !== 'string';
+        target[key] = raw ? JSON.stringify(value) : value;
+      }
+    }
+  };
+  const runner = (args, { input } = {}) => {
     calls.push(args);
+    inputs.push(input);
+    if (args.includes('--service-config')) throw new Error('--service-config was passed');
+    if (args[0] === 'scale') throw new Error('railway scale was called');
     if (fail(args)) return { status: 1, stdout: `leaked ${CREDENTIAL_URL}` };
     const words = args.filter((arg) => !arg.startsWith('-')).join(' ');
     if (args[0] === 'link') {
@@ -217,12 +243,15 @@ function fakeRailway(state, options = {}) {
         ? database[0].toUpperCase() + database.slice(1)
         : flag(args, '--service');
       state.services.push({ id, name });
+      // Created in the workspace's default region, whose key Railway records as `sfo`.
+      const deploy = { multiRegionConfig: { sfo: { numReplicas: 1 } } };
       state.config.services[id] = database
         ? {
             source: { image: TEMPLATE_IMAGE[database] },
+            deploy,
             variables: { DATABASE_URL: { value: CREDENTIAL_URL } },
           }
-        : {};
+        : { deploy };
       return ok({ id, name });
     }
     if (args[0] === 'api') {
@@ -232,37 +261,24 @@ function fakeRailway(state, options = {}) {
       state.services.find((service) => service.id === raw.id).name = raw.name;
       return ok({ data: { serviceUpdate: { id: raw.id } } });
     }
-    if (args[0] === 'scale') {
-      const entry = (state.config.services[idOf(flag(args, '--service'))] ??= {});
-      for (const pair of args.filter((arg) => /^[\w-]+=\d+$/.test(arg))) {
-        const [region, replicas] = pair.split('=');
-        setPath(entry, `deploy.multiRegionConfig.${region}`, { numReplicas: Number(replicas) });
-      }
-      return ok({});
-    }
     if (words.startsWith('environment edit')) {
-      args.forEach((arg, index) => {
-        if (arg !== '--service-config') return;
-        const [service, path, value] = args.slice(index + 1, index + 4);
-        const entry = (state.config.services[idOf(service)] ??= {});
-        let stored = value;
-        if (!path.startsWith('variables.') && !storeRawStrings) {
-          try {
-            stored = JSON.parse(value);
-          } catch {
-            stored = value;
-          }
+      if ((input ?? '').trim() === '') {
+        return ok({ committed: false, message: 'No changes to apply', staged: false });
+      }
+      const patch = JSON.parse(input);
+      for (const [id, servicePatch] of Object.entries(patch.services)) {
+        if (!state.services.some((service) => service.id === id)) {
+          throw new Error(`environment edit: the patch is keyed by ${id}, not a service ID`);
         }
-        if (dropDefaults && stored === false) {
-          // Railway may store the default by leaving the setting out.
-          const parts = path.split('.');
-          const parent = parts.slice(0, -1).reduce((target, part) => target?.[part], entry);
-          if (parent !== undefined) Reflect.deleteProperty(parent, parts.at(-1));
-          return;
-        }
-        setPath(entry, path, stored);
+        merge((state.config.services[id] ??= {}), servicePatch, '');
+      }
+      return ok({
+        committed: true,
+        environmentId: flag(args, '--environment'),
+        environmentName: 'development',
+        message: flag(args, '--message'),
+        staged: true,
       });
-      return ok({});
     }
     if (words.startsWith('service source connect')) {
       const entry = (state.config.services[idOf(flag(args, '--service'))] ??= {});
@@ -273,8 +289,16 @@ function fakeRailway(state, options = {}) {
     if (words.startsWith('deployment list')) return ok([{ id: 'dep-1', status: apiStatus }]);
     return { status: 1, stdout: '' };
   };
-  return { runner, calls, state, configPath };
+  return { runner, calls, inputs, state, configPath };
 }
+
+const isEdit = (args) => args[0] === 'environment' && args[1] === 'edit';
+
+/** The service names an edit's stdin patch is keyed by (its keys are service IDs). */
+const patchedNames = (fake, index) =>
+  Object.keys(JSON.parse(fake.inputs[index]).services).map(
+    (id) => fake.state.services.find((service) => service.id === id)?.name ?? id,
+  );
 
 /** Runs `apply.mjs <mode>` on an in-memory manifest against the fake; collects every output line. */
 function run(mode, manifest, fake) {
@@ -965,32 +989,31 @@ describe('plan', () => {
     for (const line of result.lines) assert.deepEqual(contentFindings(line), [], line);
     assert.equal(result.output.includes('${{'), false);
     assert.ok(result.output.includes('variables.API_BODY_LIMIT_BYTES.value <redacted>'));
+    assert.equal(result.output.includes('--service-config'), false);
+    assert.ok(
+      result.output.includes(
+        `railway environment edit --project ${IDS.project} --environment ${IDS.environment} --message "FIX-DEP-001 apply fixora-api" --json < patch fixora-api: `,
+      ),
+    );
     assert.match(
       result.output,
-      /--service-config fixora-api deploy\.limitOverride\.containers\.cpu 1 --service-config fixora-api deploy\.limitOverride\.containers\.memoryBytes 1073741824 /,
+      /< patch fixora-api: .*deploy\.limitOverride\.containers\.cpu 1, deploy\.limitOverride\.containers\.memoryBytes 1073741824, deploy\.multiRegionConfig \{"us-east4-eqdc4a":\{"numReplicas":1\}\}, variables\./,
     );
     for (const name of ['postgres', 'redis']) {
-      const line = result.lines.find((entry) => entry.includes(`--service-config ${name} `));
-      assert.ok(line, `${name}: its ceilings are planned`);
+      const line = result.lines.find((entry) => entry.includes(`< patch ${name}: `));
+      assert.ok(line, `${name}: its ceilings and region are planned`);
       assert.deepEqual(
-        [...line.matchAll(/--service-config \S+ (\S+)/g)].map((match) => match[1]),
-        [LIMIT_SETTINGS.cpu, LIMIT_SETTINGS.memoryBytes],
-        `${name}: only its ceilings`,
+        [...line.matchAll(/(?:: |, )([\w.]+) /g)].map((match) => match[1]),
+        [LIMIT_SETTINGS.cpu, LIMIT_SETTINGS.memoryBytes, 'deploy.multiRegionConfig'],
+        `${name}: only its ceilings and region`,
       );
     }
-    assert.match(
-      result.output,
-      /--service-config redis deploy\.limitOverride\.containers\.cpu 0\.5 /,
-    );
+    assert.match(result.output, /< patch redis: deploy\.limitOverride\.containers\.cpu 0\.5, /);
     // the ceilings go in with the settings, never again with the sources
     const sourceLines = result.lines.filter((line) => / source\.checkSuites /.test(line));
     assert.ok(sourceLines.length > 0);
     for (const line of sourceLines) assert.equal(line.includes('limitOverride'), false, line);
-    assert.ok(
-      result.output.includes(
-        `railway scale --project ${IDS.project} --environment ${IDS.environment} --service postgres us-east4-eqdc4a=1`,
-      ),
-    );
+    assert.equal(result.output.includes('railway scale'), false);
     assert.ok(result.output.includes('railway add --database postgres --json'));
     assert.ok(result.output.includes('railway add --service fixora-api --json'));
     assert.match(
@@ -1031,15 +1054,50 @@ describe('plan', () => {
   });
 
   test('redacts every variable value it shows', () => {
-    const args = [
-      'environment',
-      'edit',
-      '--service-config',
-      'fixora-api',
-      'variables.X.value',
-      'v1',
-    ];
-    assert.deepEqual(displayArgs(args).slice(-1), ['<redacted>']);
+    const shown = displayEdit({
+      name: 'fixora-api',
+      pending: [
+        ['build.buildCommand', 'pnpm build'],
+        ['variables.X.value', 'v1'],
+      ],
+      args: ['environment', 'edit', '--json'],
+    });
+    assert.equal(
+      shown,
+      'railway environment edit --json < patch fixora-api: build.buildCommand "pnpm build", variables.X.value <redacted>',
+    );
+  });
+
+  test('shows the region patch and redacts every variable value on a live project in sfo', () => {
+    const manifest = copy(IDS);
+    const state = appliedState(manifest);
+    for (const entry of Object.values(state.config.services)) {
+      entry.deploy.multiRegionConfig = { sfo: { numReplicas: 1 } };
+      // Every variable pending, so every value would show if one were not redacted.
+      for (const variable of Object.values(entry.variables ?? {})) variable.value = 'stale';
+    }
+    const result = run('plan', manifest, fakeRailway(state));
+    assert.equal(result.code, 0, result.output);
+    const edits = result.lines.filter((line) => line.includes(' < patch '));
+    assert.equal(edits.length, 10, 'one edit per service');
+    for (const line of edits) {
+      assert.ok(
+        line.includes('deploy.multiRegionConfig {"us-east4-eqdc4a":{"numReplicas":1},"sfo":null}'),
+        line,
+      );
+    }
+    const shownValues = [...result.output.matchAll(/variables\.[\w]+\.value (\S+?)(?:,|$)/gm)];
+    assert.ok(shownValues.length > 20);
+    for (const [, value] of shownValues) assert.equal(value, '<redacted>');
+    const names = new Set(manifest.services.map((service) => service.name));
+    for (const service of manifest.services) {
+      for (const value of Object.values(service.variables ?? {})) {
+        // A SERVICE_NAME value is the service's name, which the plan prints by design.
+        if (value.length > 3 && !names.has(value)) {
+          assert.equal(result.output.includes(value), false, service.name);
+        }
+      }
+    }
   });
 });
 
@@ -1057,12 +1115,11 @@ describe('apply', () => {
 
     const edits = fake.calls
       .map((args, index) => ({ args, index }))
-      .filter(({ args }) => args[0] === 'environment' && args[1] === 'edit');
-    const services = (args) => new Set(args.filter((_, i) => args[i - 1] === '--service-config'));
-    assert.deepEqual([...services(edits[0].args)], ['fixora-api']);
+      .filter(({ args }) => isEdit(args));
+    assert.deepEqual(patchedNames(fake, edits[0].index), ['fixora-api']);
     assert.ok(
       commands.slice(edits[0].index + 1, edits[1].index).includes('environment config'),
-      'the staged service is read back before the next edit',
+      'the first committed service is read back before the next edit',
     );
     assert.equal(
       fake.state.services.filter((s) => s.name === 'postgres').length,
@@ -1209,7 +1266,7 @@ describe('apply', () => {
         .length;
     assert.equal(count(['domain', 'list']), 10);
     assert.equal(count(['tcp-proxy', 'list']), 10);
-    // The first read, after creation, the staged service's read-back, before the sources.
+    // The first read, after creation, the first committed service's read-back, before the sources.
     assert.equal(count(['environment', 'config']), 4);
     // The first read, one after each creation, after creation, before the sources.
     assert.equal(count(['service', 'list']), 1 + 10 + 1 + 1);
@@ -1218,9 +1275,9 @@ describe('apply', () => {
   test('stops after the first service when the memory ceiling is not stored as whole bytes', () => {
     const fake = fakeRailway(emptyState());
     const original = fake.runner;
-    const runner = (args) => {
-      const result = original(args);
-      if (args[0] === 'environment' && args[1] === 'edit') {
+    const runner = (args, options) => {
+      const result = original(args, options);
+      if (isEdit(args)) {
         for (const entry of Object.values(fake.state.config.services)) {
           const containers = entry.deploy?.limitOverride?.containers;
           if (containers?.memoryBytes !== undefined) containers.memoryBytes += 0.5;
@@ -1233,6 +1290,111 @@ describe('apply', () => {
     assert.match(
       result.output,
       /fixora-api: stored types differ for deploy\.limitOverride\.containers\.memoryBytes/,
+    );
+  });
+
+  test('every environment edit carries a stdin patch keyed by service ID, never --service-config', () => {
+    const fresh = fakeRailway(emptyState());
+    assert.equal(run('apply', copy(IDS), fresh).code, 0);
+    const edits = fresh.calls.map((args, index) => ({ args, index })).filter((e) => isEdit(e.args));
+    assert.ok(edits.length >= 10);
+    const ids = new Set(fresh.state.services.map((service) => service.id));
+    for (const { args, index } of edits) {
+      assert.equal(args.includes('--service-config'), false);
+      assert.equal(args.includes('--stage'), false);
+      const keys = Object.keys(JSON.parse(fresh.inputs[index]).services);
+      assert.equal(keys.length, 1);
+      assert.ok(ids.has(keys[0]), `${keys[0]} is a service ID`);
+    }
+    assert.equal(
+      fresh.calls.some((args) => args[0] === 'scale'),
+      false,
+    );
+  });
+
+  test('every call other than an edit gets empty stdin, in every mode', () => {
+    const manifest = copy(IDS);
+    const fakes = [fakeRailway(emptyState(), { apiStatus: 'BUILDING' })];
+    run('plan', manifest, fakes[0]);
+    run('apply', manifest, fakes[0]);
+    fakes.push(fakeRailway(fakes[0].state));
+    run('apply', manifest, fakes[1]);
+    run('verify', manifest, fakes[1]);
+    for (const fake of fakes) {
+      fake.calls.forEach((args, index) => {
+        if (!isEdit(args)) assert.equal(fake.inputs[index], '', args.join(' '));
+      });
+    }
+  });
+
+  test('moves a service out of sfo with a null, and verify then passes the region rule', () => {
+    const manifest = copy(IDS);
+    const state = appliedState(manifest);
+    for (const name of ['fixora-worker', 'postgres']) {
+      const id = state.services.find((service) => service.name === name).id;
+      state.config.services[id].deploy.multiRegionConfig = { sfo: { numReplicas: 1 } };
+    }
+    assert.match(run('verify', manifest, fakeRailway(state)).output, /RAILWAY_REGION postgres/);
+    const fake = fakeRailway(state);
+    const result = run('apply', manifest, fake);
+    assert.equal(result.code, 0, result.output);
+    const edits = fake.calls.map((args, index) => ({ args, index })).filter((e) => isEdit(e.args));
+    assert.deepEqual(
+      edits
+        .map(({ index }) => patchedNames(fake, index))
+        .flat()
+        .sort(),
+      ['fixora-worker', 'postgres'],
+    );
+    for (const { index } of edits) {
+      const [patch] = Object.values(JSON.parse(fake.inputs[index]).services);
+      assert.deepEqual(patch, {
+        deploy: { multiRegionConfig: { 'us-east4-eqdc4a': { numReplicas: 1 }, sfo: null } },
+      });
+    }
+    for (const id of Object.keys(state.config.services)) {
+      assert.deepEqual(state.config.services[id].deploy.multiRegionConfig, {
+        'us-east4-eqdc4a': { numReplicas: 1 },
+      });
+    }
+    const verified = run('verify', manifest, fakeRailway(state));
+    assert.equal(verified.code, 0, verified.output);
+  });
+
+  test('an edit Railway does not commit fails apply (exit 1), naming the service', () => {
+    // A CLI that ignores the patch, as CLI 5.71.0 ignores --service-config without a terminal.
+    const ignored = fakeRailway(emptyState());
+    const ignoring = (args, options) =>
+      ignored.runner(args, isEdit(args) ? { ...options, input: '' } : options);
+    const first = run('apply', copy(IDS), { ...ignored, runner: ignoring });
+    assert.equal(first.code, 1, first.output);
+    assert.match(
+      first.output,
+      /FAIL fixora-api: railway environment edit committed nothing \("No changes to apply"\)/,
+    );
+    assert.equal(ignored.calls.filter(isEdit).length, 1, 'no other service is touched');
+
+    // An answer of committed: false on a later service, exit 0 notwithstanding.
+    const fake = fakeRailway(emptyState());
+    const redisLast = (args, options) => {
+      if (
+        isEdit(args) &&
+        fake.state.services.some(
+          (service) => service.name === 'redis' && options.input.includes(service.id),
+        )
+      ) {
+        fake.calls.push(args);
+        fake.inputs.push(options.input);
+        return { status: 0, stdout: JSON.stringify({ committed: false, staged: true }) };
+      }
+      return fake.runner(args, options);
+    };
+    const result = run('apply', copy(IDS), { ...fake, runner: redisLast });
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /FAIL redis: railway environment edit committed nothing;/);
+    assert.equal(
+      fake.calls.some((args) => args[0] === 'service' && args[2] === 'connect'),
+      false,
     );
   });
 

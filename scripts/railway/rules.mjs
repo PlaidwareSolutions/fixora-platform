@@ -136,7 +136,7 @@ export const SETTING_PATHS = Object.freeze([
 
 /**
  * The per-replica resource ceilings of D15: a service's `limits.<key>` in the manifest and the
- * Railway setting `apply` writes it to (`environment edit --service-config`), on every service,
+ * Railway setting `apply` writes it to (in the service's `environment edit` stdin patch), on every service,
  * database templates included. A ceiling bounds a runaway; usage below it is billed the same.
  */
 export const LIMIT_SETTINGS = Object.freeze({

@@ -110,16 +110,34 @@ an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway
    (`Postgres`, `Redis`, with or without a `-N` suffix, any case), left by a run whose rename did not
    happen, is adopted by renaming it instead of adding another database; if there is more than one,
    apply stops (exit 1) and the extra ones are deleted by hand. After each creation only the service
-   list is read again;
-2. the region: `railway scale --project <id> --service <name> us-east4-eqdc4a=1`, any other region
-   set to 0;
-3. the settings, the resource ceilings and the variables through
-   `railway environment edit --service-config <service> <path> <value>`: `fixora-api` first, then
+   list is read again. A new service starts in the workspace's default region, which
+   `deploy.multiRegionConfig` records as `sfo`;
+2. the settings, the resource ceilings, the region and the variables as **one JSON patch per service
+   on stdin**:
+
+   ```text
+   railway environment edit --project <id> --environment <id> --message "FIX-DEP-001 apply <name>" --json < patch
+   {"services":{"<service ID>":{"build":{"buildCommand":"..."},
+     "deploy":{"limitOverride":{"containers":{"cpu":1}},
+               "multiRegionConfig":{"us-east4-eqdc4a":{"numReplicas":1},"sfo":null}},
+     "variables":{"APP_ENV":{"value":"..."}}}}}
+   ```
+
+   The patch is keyed by service ID and nests each setting path (`build.buildCommand` becomes
+   `{"build":{"buildCommand":...}}`). CLI 5.71.0 ignores every `--service-config` flag whenever
+   stdin is not a terminal (as under a script or CI) and answers
+   `{"committed":false,"message":"No changes to apply"}` with exit 0, so no flag is used and an edit
+   passes only on `"committed":true`; anything else stops apply (exit 1) naming the service. The
+   region goes in the same patch whenever a service is not in exactly `us-east4-eqdc4a`: one replica
+   there and every other region key set to `null`, which removes it (the `sfo` of a new service
+   included). `railway scale` is not used: CLI 5.71.0 rejects `sfo` as a region and misreads
+   `--project` on it. `fixora-api` is edited first and committed (not `--stage`d), then
    `railway environment config --json` is read back to confirm the stored types (arrays, numbers,
-   booleans, the memory ceiling in whole bytes) before any other service is changed. The database
-   templates get their ceilings (`deploy.limitOverride.containers.cpu` and `.memoryBytes`) and
-   nothing else;
-4. **remove the templates' public TCP proxies.** Railway's Postgres and Redis templates ship with a
+   booleans, the memory ceiling in whole bytes, replicas in exactly the patched region) before any
+   other service is changed. The database templates get their ceilings
+   (`deploy.limitOverride.containers.cpu` and `.memoryBytes`) and region and nothing else;
+
+3. **remove the templates' public TCP proxies.** Railway's Postgres and Redis templates ship with a
    TCP proxy (their `DATABASE_PUBLIC_URL`/`REDIS_PUBLIC_URL`), which D3 forbids. Before any source
    is connected, apply reads every service's domains and TCP proxies once and stops (exit 1,
    nothing connected) while any service has one. Remove each one, then run apply again:
@@ -132,7 +150,8 @@ an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway
    A public domain is removed in the service's Networking settings in the Railway dashboard.
    Record "no TCP proxy on postgres or redis" in the D14 evidence;
 
-5. the sources (`railway service source connect --repo --branch`, then `source.checkSuites`): the web
+4. the sources (`railway service source connect --repo --branch`, then `source.checkSuites` in a
+   patch as above): the web
    clients and `fixora-api` first. The two workers are connected only once `fixora-api`'s latest
    deployment has succeeded, so the migrations have run (D8). Until then apply ends with
    `INCOMPLETE` (exit 1); run it again after the API is healthy.
@@ -143,8 +162,10 @@ to `false` (or another platform default) that Railway leaves out of `environment
 counts as stored, so apply does not re-issue it on every run.
 
 **Output.** Service names, setting paths, variable keys and pass or fail; never a variable value
-(shown as `<redacted>` in a plan) and never raw CLI output: JSON is parsed in memory and a failed
-call is reported by its command words only.
+and never raw CLI output: JSON is parsed in memory and a failed call is reported by its command
+words only. A plan prints each edit as one line, its patch by service name and setting path, every
+variable value `<redacted>`:
+`railway environment edit ... --json < patch fixora-api: build.buildCommand "...", deploy.multiRegionConfig {"us-east4-eqdc4a":{"numReplicas":1},"sfo":null}, variables.APP_ENV.value <redacted>`.
 
 **Assumptions to confirm at the first run.** The shape of `railway status --json` (`id`,
 `workspaceId`, `environments.edges`) and the `~/.railway/config.json` link record were observed with

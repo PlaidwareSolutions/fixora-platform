@@ -27,18 +27,21 @@
  * `deploy.limitOverride.containers`) and watched against the monitored budget by `spend.mjs` (D15).
  *
  * `plan` reads the live project and prints the CLI calls `apply` would make; `apply` makes them in
- * order: missing resources (database templates as shipped, empty services), the region, then the
- * settings and resource ceilings, one service's read back from `railway environment config --json`
- * to confirm the stored types before the rest (the database templates get their ceilings only),
+ * order: missing resources (database templates as shipped, empty services), then each service's
+ * settings, resource ceilings, region and variables as one JSON patch on the stdin of
+ * `railway environment edit` (CLI 5.71.0 ignores `--service-config` whenever stdin is not a
+ * terminal), one service's read back from `railway environment config --json` to confirm the
+ * stored types before the rest (the database templates get their ceilings and region only),
  * then the sources: the web clients and `fixora-api` first, the two workers only once
  * `fixora-api`'s latest deployment succeeded (D8; run `apply` again after it does). `apply` never deletes, never unsets a setting and
  * never creates a domain or a TCP proxy, and it connects no source while any service has a public
  * domain or a TCP proxy (the database templates ship with one; remove it first, D3). `verify` runs
  * read-only commands only and applies the D13 rules (`rules.mjs`) to the live state.
  *
- * Every CLI call goes through an injectable runner, so the tests never call Railway. The script
- * never prints a variable value or raw CLI output: it parses in memory and prints service names,
- * setting paths, variable keys and pass or fail.
+ * Every CLI call goes through an injectable runner, so the tests never call Railway; each call is
+ * given its stdin explicitly (an edit its patch, every other call empty input), so none reads the
+ * terminal. The script never prints a variable value or raw CLI output: it parses in memory and
+ * prints service names, setting paths, variable keys and pass or fail.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -74,14 +77,17 @@ export const AFTER_API = Object.freeze(['fixora-worker', 'fixora-ai-worker']);
 
 /**
  * The runner of the real CLI, in `cwd` (the repository root, the directory the link guard links):
- * argv in, exit status and stdout out; stderr is never read.
+ * argv and stdin text in, exit status and stdout out; stderr is never read. stdin is always a pipe
+ * holding `input` (empty unless given), never the terminal: `railway environment edit` reads its
+ * patch from a stdin that is not a terminal, and no call may block on or read an inherited one.
  */
 export function createRunner(cwd) {
-  return (args) => {
+  return (args, { input = '' } = {}) => {
     const result = spawnSync('railway', args, {
       cwd,
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
+      input,
+      stdio: ['pipe', 'pipe', 'ignore'],
       maxBuffer: 32 * 1024 * 1024,
     });
     return { status: result.status ?? 1, stdout: result.stdout ?? '' };
@@ -95,18 +101,22 @@ class Refusal extends Error {
   }
 }
 
-/** The argv as printed: every variable value replaced, every argument with a space quoted. */
+/** The argv as printed, every argument with a space quoted. No argv carries a setting's value. */
 export function displayArgs(args) {
-  const shown = [];
-  for (let index = 0; index < args.length; index += 1) {
-    shown.push(args[index]);
-    if (args[index] === '--service-config' && index + 3 < args.length) {
-      const [service, path, value] = args.slice(index + 1, index + 4);
-      shown.push(service, path, path.startsWith('variables.') ? '<redacted>' : value);
-      index += 3;
-    }
-  }
-  return ['railway', ...shown].map((arg) => (/[\s"]/.test(arg) ? JSON.stringify(arg) : arg));
+  return ['railway', ...args].map((arg) => (/[\s"]/.test(arg) ? JSON.stringify(arg) : arg));
+}
+
+/**
+ * An edit as printed: its argv, then its stdin patch by service name (never its ID, which a plan on
+ * a fresh project does not have yet) and setting path, each value as JSON. Every variable value is
+ * `<redacted>`.
+ */
+export function displayEdit(edit) {
+  const settings = edit.pending.map(
+    ([path, value]) =>
+      `${path} ${path.startsWith('variables.') ? '<redacted>' : JSON.stringify(value)}`,
+  );
+  return `${displayArgs(edit.args).join(' ')} < patch ${edit.name}: ${settings.join(', ')}`;
 }
 
 /** A label for a failed call: its leading command words and the service, never a value. */
@@ -116,25 +126,28 @@ function callLabel(args) {
     if (arg.startsWith('-') || !/^[\w-]+$/.test(arg) || words.length === 3) break;
     words.push(arg);
   }
-  const at = args.findIndex((arg) => arg === '--service' || arg === '--service-config');
+  const at = args.indexOf('--service');
   return at === -1 ? words.join(' ') : `${words.join(' ')} (${args[at + 1]})`;
 }
 
-/** Calls the runner and parses JSON stdout in memory; a failure throws without the output. */
-function runJson(runner, args) {
-  const result = runner(args);
+/**
+ * Calls the runner with `input` on stdin (empty unless given) and parses JSON stdout in memory; a
+ * failure throws without the output.
+ */
+function runJson(runner, args, { input = '', label = callLabel(args) } = {}) {
+  const result = runner(args, { input });
   if (result.status !== 0) {
-    throw new Refusal(`${callLabel(args)} exited ${String(result.status)}`, 1);
+    throw new Refusal(`${label} exited ${String(result.status)}`, 1);
   }
   try {
     return JSON.parse(result.stdout);
   } catch {
-    throw new Refusal(`${callLabel(args)} returned output that is not JSON`, 1);
+    throw new Refusal(`${label} returned output that is not JSON`, 1);
   }
 }
 
 function runQuiet(runner, args) {
-  const result = runner(args);
+  const result = runner(args, { input: '' });
   if (result.status !== 0) {
     throw new Refusal(`${callLabel(args)} exited ${String(result.status)}`, 1);
   }
@@ -200,17 +213,20 @@ export function linkGuard(
     );
   }
   const ids = manifestIds(manifest);
-  const link = runner([
-    'link',
-    '--workspace',
-    ids.workspace,
-    '--project',
-    ids.project,
-    '--environment',
-    ids.environment,
-  ]);
+  const link = runner(
+    [
+      'link',
+      '--workspace',
+      ids.workspace,
+      '--project',
+      ids.project,
+      '--environment',
+      ids.environment,
+    ],
+    { input: '' },
+  );
   if (link.status !== 0) throw new Refusal('railway link failed (D1)', 2);
-  const status = runner(['status', '--json']);
+  const status = runner(['status', '--json'], { input: '' });
   let linked;
   try {
     if (status.status !== 0) throw new Error('status failed');
@@ -286,12 +302,37 @@ function networkingCount(value) {
   return typeof value === 'object' ? Object.keys(value).length : 1;
 }
 
-/** Regions with at least one replica in `deploy.multiRegionConfig`. */
-export function liveRegions(config) {
-  const regions = getPath(config, 'deploy.multiRegionConfig') ?? {};
-  return Object.entries(regions)
+/** Where Railway keeps a service's regions: `{ <region key>: { numReplicas } }`. */
+const REGION_PATH = 'deploy.multiRegionConfig';
+
+/** Regions with at least one replica in a `deploy.multiRegionConfig` map. */
+function replicaRegions(map) {
+  return Object.entries(map ?? {})
     .filter(([, value]) => (value?.numReplicas ?? 0) > 0)
     .map(([region]) => region);
+}
+
+/** Regions with at least one replica in `deploy.multiRegionConfig`. */
+export function liveRegions(config) {
+  return replicaRegions(getPath(config, REGION_PATH));
+}
+
+/**
+ * The `deploy.multiRegionConfig` patch that leaves `service` in exactly its manifest region, or
+ * `undefined` when it already is: one replica there and every other region key Railway holds set to
+ * `null`, which removes it. A new service starts in the workspace's default region (`sfo` in this
+ * map), which this removes. `railway scale` is not used: CLI 5.71.0 rejects `sfo` as a region and
+ * misreads `--project` on it.
+ */
+export function regionPatch(service, settings) {
+  const current = getPath(settings, REGION_PATH) ?? {};
+  const regions = replicaRegions(current);
+  if (regions.length === 1 && regions[0] === service.region) return undefined;
+  const others = Object.keys(current).filter((region) => region !== service.region);
+  return {
+    [service.region]: { numReplicas: 1 },
+    ...Object.fromEntries(others.map((region) => [region, null])),
+  };
 }
 
 /** A variable as stored: a string, or `{ value }`. */
@@ -490,11 +531,6 @@ export function verifyLive(live, manifest, context) {
 // Planning
 // ---------------------------------------------------------------------------------------------
 
-/** A setting as one `--service-config` value: strings as is, everything else as JSON. */
-function configValue(value) {
-  return typeof value === 'string' ? value : JSON.stringify(value);
-}
-
 /**
  * Services not in the manifest that carry a database template's display name (`Postgres`,
  * `Postgres-1`, compared case-insensitively): left by an `add --database` whose rename did not
@@ -548,30 +584,10 @@ function createActions(live, manifest) {
     });
 }
 
-function regionActions(live, ids, manifest) {
-  const actions = [];
-  for (const service of manifest.services) {
-    const regions = liveRegions(live.services.get(service.name)?.settings);
-    if (regions.length === 1 && regions[0] === service.region) continue;
-    const others = regions.filter((region) => region !== service.region).map((r) => `${r}=0`);
-    actions.push([
-      'scale',
-      '--project',
-      ids.project,
-      '--environment',
-      ids.environment,
-      '--service',
-      service.name,
-      `${service.region}=1`,
-      ...others,
-    ]);
-  }
-  return actions;
-}
-
 /**
  * `[path, value]` pairs a service still needs: settings first, then its resource ceilings (manifest
- * `limits.<key>` written to `deploy.limitOverride.containers.<key>`), then variables.
+ * `limits.<key>` written to `deploy.limitOverride.containers.<key>`), its region (the whole
+ * `deploy.multiRegionConfig` patch of `regionPatch`), then variables.
  */
 export function pendingSettings(service, settings, paths) {
   const pending = [];
@@ -586,6 +602,10 @@ export function pendingSettings(service, settings, paths) {
     if (desired === null || desired === undefined) continue;
     if (!sameSetting(path, getPath(settings, path), desired)) pending.push([path, desired]);
   }
+  if (service.region !== undefined) {
+    const region = regionPatch(service, settings);
+    if (region !== undefined) pending.push([REGION_PATH, region]);
+  }
   for (const [key, value] of Object.entries(service.variables ?? {})) {
     if (variableValue(settings?.variables?.[key]) !== value) {
       pending.push([`variables.${key}.value`, value]);
@@ -594,30 +614,56 @@ export function pendingSettings(service, settings, paths) {
   return pending;
 }
 
-function editAction(ids, name, pending) {
-  return [
-    'environment',
-    'edit',
-    '--project',
-    ids.project,
-    '--environment',
-    ids.environment,
-    ...pending.flatMap(([path, value]) => ['--service-config', name, path, configValue(value)]),
-    '--message',
-    `FIX-DEP-001 apply ${name}`,
-    '--json',
-  ];
+/** `[path, value]` pairs as the nested object an edit patch holds (`a.b` becomes `{ a: { b } }`). */
+export function patchOf(pending) {
+  const patch = {};
+  for (const [path, value] of pending) {
+    const parts = path.split('.');
+    let target = patch;
+    for (const part of parts.slice(0, -1)) target = target[part] ??= {};
+    target[parts.at(-1)] = value;
+  }
+  return patch;
+}
+
+/**
+ * One service's edit: `railway environment edit` reads `{ services: { <service ID>: patch } }` on
+ * stdin and commits it (no `--stage`). CLI 5.71.0 ignores every `--service-config` flag whenever
+ * stdin is not a terminal, so none is passed. `id` is `undefined` for a service a plan has yet to
+ * create; such an edit is only displayed, never run.
+ */
+function editAction(ids, name, id, pending) {
+  return {
+    name,
+    id,
+    pending,
+    args: [
+      'environment',
+      'edit',
+      '--project',
+      ids.project,
+      '--environment',
+      ids.environment,
+      '--message',
+      `FIX-DEP-001 apply ${name}`,
+      '--json',
+    ],
+  };
 }
 
 const DEPLOY_PATHS = SETTING_PATHS.filter((path) => !path.startsWith('source.'));
 const SOURCE_PATHS = SETTING_PATHS.filter((path) => path.startsWith('source.'));
 
-/** The settings of the code services and the resource ceilings of every service (D5, D15). */
+/**
+ * The settings of the code services, and the resource ceilings and region of every service (D4,
+ * D5, D15).
+ */
 function settingActions(live, ids, manifest) {
   return manifest.services
     .map((service) => ({
       name: service.name,
-      // A database template keeps its shipped settings (D2); only its ceilings are written.
+      // A database template keeps its shipped settings (D2); only its ceilings and region are
+      // written.
       pending: pendingSettings(
         service,
         live.services.get(service.name)?.settings,
@@ -625,7 +671,7 @@ function settingActions(live, ids, manifest) {
       ),
     }))
     .filter(({ pending }) => pending.length > 0)
-    .map(({ name, pending }) => ({ name, pending, args: editAction(ids, name, pending) }));
+    .map(({ name, pending }) => editAction(ids, name, live.services.get(name)?.id, pending));
 }
 
 function sourceActions(live, ids, manifest) {
@@ -635,31 +681,35 @@ function sourceActions(live, ids, manifest) {
     const steps = [];
     let after = settings;
     if (getPath(settings, 'source.repo') !== service.source.repo) {
-      steps.push([
-        'service',
-        'source',
-        'connect',
-        '--repo',
-        service.source.repo,
-        '--branch',
-        service.source.branch,
-        '--service',
-        service.name,
-        '--project',
-        ids.project,
-        '--environment',
-        ids.environment,
-        '--json',
-      ]);
+      steps.push({
+        args: [
+          'service',
+          'source',
+          'connect',
+          '--repo',
+          service.source.repo,
+          '--branch',
+          service.source.branch,
+          '--service',
+          service.name,
+          '--project',
+          ids.project,
+          '--environment',
+          ids.environment,
+          '--json',
+        ],
+      });
       after = { source: { repo: service.source.repo, branch: service.source.branch } };
     }
-    // The ceilings went in with the settings; only the source paths are written here.
+    // The ceilings and the region went in with the settings; only the source paths are written here.
     const pending = pendingSettings(
-      { ...service, variables: {}, limits: undefined },
+      { ...service, variables: {}, limits: undefined, region: undefined },
       after,
       SOURCE_PATHS,
     );
-    if (pending.length > 0) steps.push(editAction(ids, service.name, pending));
+    if (pending.length > 0) {
+      steps.push(editAction(ids, service.name, live.services.get(service.name)?.id, pending));
+    }
     if (steps.length > 0) actions.push({ name: service.name, steps });
   }
   return actions;
@@ -669,18 +719,20 @@ function sourceActions(live, ids, manifest) {
 // Modes
 // ---------------------------------------------------------------------------------------------
 
+/** A step as printed: an edit with its redacted patch, any other call as its argv. */
+const displayStep = (step) =>
+  step.pending === undefined ? displayArgs(step.args).join(' ') : displayEdit(step);
+
 function planMode(live, ids, manifest, out) {
-  const calls = [
-    ...createActions(live, manifest),
-    ...regionActions(live, ids, manifest),
-    ...settingActions(live, ids, manifest).map((action) => action.args),
+  const lines = [
+    ...createActions(live, manifest).map((args) => displayArgs(args).join(' ')),
+    ...settingActions(live, ids, manifest).map(displayEdit),
   ];
-  const lines = calls.map((args) => displayArgs(args).join(' '));
   for (const action of sourceActions(live, ids, manifest)) {
     const note = AFTER_API.includes(action.name)
       ? "  # after fixora-api's first healthy deployment (D8)"
       : '';
-    for (const step of action.steps) lines.push(`${displayArgs(step).join(' ')}${note}`);
+    for (const step of action.steps) lines.push(`${displayStep(step)}${note}`);
   }
   for (const line of lines) out(`${TAG} PLAN ${line}`);
   out(`${TAG} plan: ${String(lines.length)} call(s)`);
@@ -690,14 +742,48 @@ function planMode(live, ids, manifest, out) {
 /**
  * The type of a stored setting matches the manifest's (arrays, numbers, booleans, strings); a
  * setting Railway left out is a match when the manifest's value is the platform default. The
- * memory ceiling must also be stored as a whole number of bytes.
+ * memory ceiling must also be stored as a whole number of bytes, and the region map must hold
+ * replicas in exactly the regions the patch gave one.
  */
 export function storedTypeMatches(path, stored, desired) {
+  if (path === REGION_PATH) {
+    const wanted = Object.keys(desired).filter((region) => desired[region] !== null);
+    const held = replicaRegions(stored);
+    return held.length === wanted.length && wanted.every((region) => held.includes(region));
+  }
   if ((stored === undefined || stored === null) && isPlatformDefault(desired)) return true;
   const value = normaliseSetting(path, stored);
   if (Array.isArray(desired)) return Array.isArray(value);
   if (path === LIMIT_SETTINGS.memoryBytes) return Number.isSafeInteger(value);
   return typeof value === typeof desired;
+}
+
+const NO_CHANGES = 'No changes to apply';
+
+/**
+ * Runs one edit with its patch on stdin and trusts only a committed answer: CLI 5.71.0 exits 0 with
+ * `{"committed":false,"message":"No changes to apply"}` when it read no patch, so exit 0 alone
+ * proves nothing. A change was intended, so anything but `committed: true` fails, naming the service.
+ */
+function runEdit(runner, edit) {
+  if (edit.id === undefined) {
+    throw new Refusal(`${edit.name}: has no service ID to key its patch by`, 1);
+  }
+  const input = JSON.stringify({ services: { [edit.id]: patchOf(edit.pending) } });
+  const answer = runJson(runner, edit.args, { input, label: `environment edit (${edit.name})` });
+  if (answer?.committed !== true) {
+    const reason = answer?.message === NO_CHANGES ? ` ("${NO_CHANGES}")` : '';
+    throw new Refusal(
+      `${edit.name}: railway environment edit committed nothing${reason}; its settings were not applied`,
+      1,
+    );
+  }
+}
+
+/** Runs one source step: an edit, or any other call by its argv. */
+function runStep(runner, step) {
+  if (step.pending === undefined) runQuiet(runner, step.args);
+  else runEdit(runner, step);
 }
 
 function apiHealthy(runner, ids) {
@@ -764,22 +850,17 @@ function applyMode(runner, ids, manifest, out) {
     throw new Refusal(`missing after creation: ${missing.map((s) => s.name).join(', ')}`, 1);
   }
 
-  for (const args of regionActions(live, ids, manifest)) {
-    runQuiet(runner, args);
-    out(`${TAG} APPLY region set on ${args[args.indexOf('--service') + 1]}`);
-  }
-
   const edits = settingActions(live, ids, manifest);
   const ordered = [
     ...edits.filter((edit) => edit.name === 'fixora-api'),
     ...edits.filter((edit) => edit.name !== 'fixora-api'),
   ];
   for (const [index, edit] of ordered.entries()) {
-    runQuiet(runner, edit.args);
+    runEdit(runner, edit);
     out(`${TAG} APPLY ${String(edit.pending.length)} setting(s) on ${edit.name}`);
     if (index === 0) {
-      // Stage one service, then confirm Railway stored the types before touching the rest.
-      const stored = readConfig(runner, ids)?.services?.[live.services.get(edit.name).id] ?? {};
+      // Commit one service first, then confirm Railway stored the types before touching the rest.
+      const stored = readConfig(runner, ids)?.services?.[edit.id] ?? {};
       const wrong = edit.pending
         .filter(([path]) => !path.startsWith('variables.'))
         .filter(([path, value]) => !storedTypeMatches(path, getPath(stored, path), value))
@@ -803,7 +884,7 @@ function applyMode(runner, ids, manifest, out) {
   live = reread();
   const sources = sourceActions(live, ids, manifest);
   const connects = sources.some((action) =>
-    action.steps.some((step) => step[0] === 'service' && step[2] === 'connect'),
+    action.steps.some((step) => step.args[0] === 'service' && step.args[2] === 'connect'),
   );
   if (connects) {
     // D3: no source is connected (no migration runs, no worker starts) while anything is public.
@@ -831,7 +912,7 @@ function applyMode(runner, ids, manifest, out) {
         continue;
       }
     }
-    for (const step of action.steps) runQuiet(runner, step);
+    for (const step of action.steps) runStep(runner, step);
     out(`${TAG} APPLY source of ${action.name} connected`);
   }
   if (pending.length > 0) {
