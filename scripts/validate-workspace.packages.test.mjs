@@ -61,6 +61,7 @@ const CANONICAL_PACKAGES = [
   'platform/outbox',
   'platform/policy',
   'platform/queues',
+  'platform/webhooks',
   'tests/architecture',
 ];
 

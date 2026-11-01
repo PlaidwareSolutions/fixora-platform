@@ -17,6 +17,9 @@ describe('the entry point', () => {
       'IDEMPOTENCY_REQUEST_IN_PROGRESS',
       'IDEMPOTENCY_TABLE',
       'MAX_CONSUMER_NAME_LENGTH',
+      'MAX_WEBHOOK_SOURCE_LENGTH',
+      'WEBHOOK_OPERATION_PREFIX',
+      'WEBHOOK_SOURCE_PATTERN',
       'actorScope',
       'canonicalJson',
       'consumeOnce',
@@ -24,12 +27,16 @@ describe('the entry point', () => {
       'httpOperation',
       'isConsumerName',
       'isIdempotencyKey',
+      'isWebhookSource',
+      'receiveOnce',
       'requestFingerprint',
       'requireIdempotencyKey',
       'runIdempotent',
+      'webhookOperation',
     ]);
     expect(entry.HTTP_OPERATION_PREFIX).toBe('http:');
     expect(entry.IDEMPOTENCY_TABLE).toBe('platform.idempotency_records');
     expect(entry.CONSUMER_OPERATION_PREFIX).toBe('event-consumer:');
+    expect(entry.WEBHOOK_OPERATION_PREFIX).toBe('webhook:');
   });
 });

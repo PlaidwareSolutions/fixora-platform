@@ -35,10 +35,13 @@ describe('defineRoute', () => {
       '/api/v1',
       '/api/v1/home/properties/:propertyId/rooms/:roomId',
       '/health/live',
-      '/webhooks/payments/:provider',
     ]) {
       expect(() => defineRoute({ ...base, path }), path).not.toThrow();
     }
+    // a route under /webhooks is a provider webhook: see http/webhook.test.ts (FIX-API-005)
+    expect(() => defineRoute({ ...base, path: '/webhooks/payments/:provider' })).toThrow(
+      /auth "signature"/,
+    );
   });
 
   test('refuses every ill-formed declaration with a TypeError, before any server exists', () => {

@@ -26,7 +26,11 @@ export interface RequestLogInput {
   readonly clientDisconnected: boolean;
   /** On an idempotent route: whether the handler ran (`applied`) or a stored result was returned (`replayed`). */
   readonly idempotency?: 'applied' | 'replayed' | undefined;
+  /** On a webhook route: a first delivery, a duplicate, or a duplicate whose body differs (FIX-API-005). */
+  readonly webhook?: WebhookLogOutcome | undefined;
 }
+
+export type WebhookLogOutcome = 'accepted' | 'duplicate' | 'duplicate-differs';
 
 /**
  * The fields of the one request log line (FIX-API-001, decision D3; API & Contract Specification
@@ -64,6 +68,7 @@ export function requestLogFields(input: RequestLogInput): LogFields {
   }
   if (input.clientDisconnected) fields.client_disconnected = true;
   if (input.idempotency !== undefined) fields.idempotency = input.idempotency; // never the key or the fingerprint
+  if (input.webhook !== undefined) fields.webhook = input.webhook; // never the signature, a header value or the body
   if (input.error !== undefined) Object.assign(fields, describeError(input.error));
   return fields;
 }

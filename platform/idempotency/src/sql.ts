@@ -39,3 +39,20 @@ export const COMPLETE_HTTP_RECORD_SQL =
 /** Releases a claim whose handler failed, or a stale record nothing executes any more. Internal. */
 export const RELEASE_HTTP_RECORD_SQL =
   'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
+
+/** The operation namespace of webhook receipt markers (FIX-API-005): `webhook:<namespace>.<provider>`. */
+export const WEBHOOK_OPERATION_PREFIX = 'webhook:';
+
+/**
+ * FIX-API-005 statements, all internal. The marker is written `completed` inside the transaction that
+ * carries the handler's effects, as a processed-event marker is; a concurrent delivery of the same id
+ * waits on the uncommitted row and then sees the conflict. The body hash is kept for diagnosis only.
+ */
+export const CLAIM_WEBHOOK_RECEIPT_SQL =
+  "INSERT INTO platform.idempotency_records (operation, idempotency_key, request_hash, status) VALUES ($1, $2, $3, 'completed') ON CONFLICT (operation, idempotency_key) DO NOTHING";
+
+export const READ_WEBHOOK_RECEIPT_SQL =
+  'SELECT request_hash FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
+
+export const RELEASE_WEBHOOK_RECEIPT_SQL =
+  'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';

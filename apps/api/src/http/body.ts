@@ -190,3 +190,25 @@ export async function readJsonBody(
     throw new AppError(API_BODY_INVALID_JSON, { details: { reason: 'malformed' } });
   }
 }
+
+/**
+ * Reads a webhook's body as the exact bytes sent (FIX-API-005, decision D4): any media type, because
+ * a provider signs the bytes, not a parsed document; the same limit as a JSON body, refused before a
+ * byte is read when the declared length exceeds it and enforced again on the bytes received. An empty
+ * body is returned empty: whether it is a valid delivery is the verifier's decision.
+ */
+export async function readRawBody(
+  request: IncomingMessage,
+  limitBytes: number,
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  if (!Number.isSafeInteger(limitBytes) || limitBytes < 1) {
+    throw new TypeError('readRawBody: limitBytes must be a positive integer');
+  }
+  if (!declaresBody(request)) return Buffer.alloc(0);
+  const declared = request.headers['content-length'];
+  if (typeof declared === 'string' && /^\d+$/.test(declared) && Number(declared) > limitBytes) {
+    throw tooLarge(limitBytes);
+  }
+  return collect(request, limitBytes, signal);
+}

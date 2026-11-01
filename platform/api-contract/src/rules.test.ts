@@ -77,7 +77,11 @@ describe('analyseDocument', () => {
     paths(doc)['/webhooks/payments/{provider}'] = {
       post: {
         ...route('g'),
-        responses: op.responses,
+        security: [],
+        responses: {
+          ...(op.responses as Doc),
+          '401': { $ref: '#/components/responses/Unauthorized' },
+        },
         parameters: [{ name: 'provider', in: 'path', required: true, schema: { type: 'string' } }],
       },
     };
@@ -533,5 +537,57 @@ describe('analyseDocument, versioned operations (FIX-API-004)', () => {
       expect(analysis.operations.find((o) => o.operationId === id)?.versioned, id).toBe(true);
     expect(codes(doc)).toContain('OAS_ERROR_RESPONSE /paths/~1api~1v1~1things/post/responses');
     expect(codes(doc)).toContain('OAS_ERROR_RESPONSE /paths/~1api~1v1~1things/patch/responses');
+  });
+});
+
+describe('analyseDocument, webhook operations (FIX-API-005)', () => {
+  test('a webhook is a POST with security [], a 401 and no request body; anything else is refused', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    const unauthorized = { $ref: '#/components/responses/Unauthorized' };
+    const webhook = (overrides: Doc): Doc => ({
+      ...op,
+      security: [],
+      responses: { ...(op.responses as Doc), '401': unauthorized },
+      ...overrides,
+    });
+    (paths(doc) as Doc)['/webhooks/payments/acme'] = {
+      post: webhook({ operationId: 'receiveAcme' }),
+    };
+    expect(codes(doc).filter((c) => c.includes('~1webhooks'))).toEqual([]);
+
+    (paths(doc) as Doc)['/webhooks/payments/acme'] = {
+      get: webhook({ operationId: 'readAcme' }),
+      post: webhook({
+        operationId: 'receiveAcme',
+        responses: Object.fromEntries(
+          Object.entries(op.responses as Doc).filter(([status]) => status !== '401'),
+        ),
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+      }),
+    };
+    (paths(doc) as Doc)['/webhooks/messaging/sms'] = {
+      post: webhook({ operationId: 'receiveSms', security: undefined }),
+    };
+    const found = codes(doc).filter((c) => c.includes('~1webhooks'));
+    expect(found).toEqual(
+      expect.arrayContaining([
+        'OAS_SHAPE /paths/~1webhooks~1payments~1acme/get',
+        'OAS_ERROR_RESPONSE /paths/~1webhooks~1payments~1acme/post/responses',
+        'OAS_SHAPE /paths/~1webhooks~1payments~1acme/post/requestBody',
+      ]),
+    );
+    expect(
+      found.some(
+        (c) =>
+          c.startsWith('OAS_SECURITY /paths/~1webhooks~1messaging~1sms') ||
+          c.startsWith('OAS_SHAPE /paths/~1webhooks~1messaging~1sms'),
+      ),
+    ).toBe(true);
   });
 });

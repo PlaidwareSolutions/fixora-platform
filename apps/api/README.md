@@ -86,17 +86,34 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    idempotent, the update runs in `request.transaction` and a retried command replays its original
    result instead of conflicting with its own update; on any other versioned route the handler's
    domain opens its own transaction for the update.
-8. **Handler under the deadline.** The handler receives a typed request (method, path, params,
+8. **Provider webhooks (FIX-API-005).** A route under `/webhooks` declares `auth: 'signature'`,
+   `body: 'raw'` and `webhook: { namespace, provider, verifier }`, at exactly
+   `/webhooks/<namespace>/<provider>` (namespaces `payments`, `identity`, `messaging`,
+   `integrations`); `defineRoute` refuses any other route there, so none can skip verification. No
+   bearer authentication runs on it: a provider's `Authorization` header is not a Fixora credential and
+   the principal stays anonymous. The exact bytes are read under `API_BODY_LIMIT_BYTES`, whatever the
+   media type, and the provider adapter's `WebhookVerifier` checks them before any statement:
+   `WEBHOOK_SIGNATURE_INVALID` (401) or `WEBHOOK_PAYLOAD_INVALID` (400), and nothing is recorded. A
+   verified delivery opens one transaction: `receiveOnce` of `@fixora/platform-idempotency` records its
+   receipt under the provider's event id and runs the handler, which receives `request.webhook` (the
+   normalised event) and `request.transaction`; the owning domain records its own provider event and
+   appends its own events through the outbox there, and the dispatcher hands them to the worker. The
+   handler only records and appends; slow work belongs to the worker. A repeated delivery is
+   `202 { event_id, duplicate: true }` without the handler; a failed handler rolls the receipt back and
+   answers 500, so the provider retries. The log line carries
+   `webhook: accepted | duplicate | duplicate-differs`, never the signature, a header value or the body.
+   No webhook route is mounted until a provider adapter exists.
+9. **Handler under the deadline.** The handler receives a typed request (method, path, params,
    query, header getter, context, principal, authoriser, body, abort signal) and returns
    `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
    share the `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT`
    (503, retryable) and the handler's late result is discarded.
-9. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
-   Specification section 5); any thrown value is translated by `toErrorResponse` of
-   `@fixora/platform-errors` into `{ error, meta }` with the taxonomy status (section 6); an
-   unexpected throw is `INTERNAL_UNEXPECTED` without its internals. Every response carries
-   `Cache-Control: no-store`.
-10. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
+10. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
+    Specification section 5); any thrown value is translated by `toErrorResponse` of
+    `@fixora/platform-errors` into `{ error, meta }` with the taxonomy status (section 6); an
+    unexpected throw is `INTERNAL_UNEXPECTED` without its internals. Every response carries
+    `Cache-Control: no-store`.
+11. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
     wrong-method request logs the pattern of the route its path matched; an unmatched request logs
     only the shape of its path, `/api/v1/*/*`, never the path), `status` (0 when the client had gone),
     `duration_ms`, `error_code` and the error block on failure, `auth`, `auth_provider` and
@@ -136,8 +153,8 @@ are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_
 - The OpenAPI document itself: it lives in `contracts/api/openapi.yaml` (FIX-API-002) and
   `src/api.contract.test.ts` keeps it equal to the routes `src/routes/index.ts` composes. The
   idempotency middleware (FIX-API-003),
-  the version-conflict standard (FIX-API-004), the webhook framework (FIX-API-005, which needs a
-  bounded raw-bytes body mode for signature checks that `RouteBody` does not offer yet), SSE
+  the version-conflict standard (FIX-API-004) and the webhook framework (FIX-API-005) are described
+  above; a concrete webhook route arrives with the requirement that selects its provider. SSE
   (FIX-API-006, which needs a streaming exception to the request deadline), rate limiting, WAF and
   Turnstile (FIX-SEC-002), Redis in the API (the first requirement that needs it composes
   `redisSection`).

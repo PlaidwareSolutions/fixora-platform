@@ -1,6 +1,14 @@
 import type { Authorizer, Principal } from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
 import type { RequestContext } from '@fixora/platform-observability';
+import {
+  type VerifiedWebhook,
+  type WebhookNamespace,
+  type WebhookVerifier,
+  isWebhookVerifier,
+  webhookPath,
+  webhookSource,
+} from '@fixora/platform-webhooks';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
 import type { HeaderGetter } from './headers.js';
@@ -13,14 +21,34 @@ export function isHttpMethod(value: unknown): value is HttpMethod {
   return HTTP_METHODS.some((method) => method === value);
 }
 
-/** Whether an anonymous principal may use the route; `authenticated` runs `requireAuthenticated`. */
-export type RouteAuth = 'anonymous' | 'authenticated';
+/**
+ * Whether an anonymous principal may use the route; `authenticated` runs `requireAuthenticated`;
+ * `signature` is a provider webhook (FIX-API-005), authenticated by its verifier instead of a bearer
+ * credential: the pipeline runs no bearer authentication and the principal stays anonymous.
+ */
+export type RouteAuth = 'anonymous' | 'authenticated' | 'signature';
 
 /**
- * Whether the pipeline reads and parses a JSON body for the handler. A bounded raw-bytes mode, which
- * a webhook signature check needs, arrives with FIX-API-005.
+ * Whether the pipeline reads and parses a JSON body for the handler, or, on a webhook route only,
+ * reads the exact bytes for the signature check (`raw`, FIX-API-005) under the same size limit.
  */
-export type RouteBody = 'none' | 'json';
+export type RouteBody = 'none' | 'json' | 'raw';
+
+/**
+ * A provider webhook (FIX-API-005, decisions D2 and D3): the namespace and provider fix the one path
+ * the route may have, `/webhooks/<namespace>/<provider>`, and the verifier is the provider adapter
+ * that proves and normalises each delivery before anything is recorded.
+ */
+export interface RouteWebhook {
+  readonly namespace: WebhookNamespace;
+  readonly provider: string;
+  readonly verifier: WebhookVerifier;
+}
+
+/** A webhook route as composed: its marker source (`<namespace>.<provider>`) resolved once. */
+export interface RouteWebhookDefinition extends RouteWebhook {
+  readonly source: string;
+}
 
 /**
  * Whether an externally retried request runs at most once per caller and `Idempotency-Key`
@@ -76,6 +104,11 @@ export interface ApiRequest {
   readonly transaction?: Transaction;
   /** On a route with `concurrency: 'expected-version'` only: the body's validated `expected_version`. */
   readonly expectedVersion?: number;
+  /**
+   * On a webhook route only: the verified, normalised provider event. Its handler runs once per
+   * provider event id, in `request.transaction`, with the receipt marker (FIX-API-005 D6, D7).
+   */
+  readonly webhook?: VerifiedWebhook;
 }
 
 /** What a handler returns: a resource with a success status, or nothing (204). */
@@ -96,6 +129,8 @@ export interface RouteInput {
   readonly idempotency?: RouteIdempotency;
   /** `expected-version` makes the route a versioned command (FIX-API-004); `none` by default. */
   readonly concurrency?: RouteConcurrency;
+  /** Required exactly when `auth` is `signature` (FIX-API-005). */
+  readonly webhook?: RouteWebhook;
   readonly handle: RouteHandler;
 }
 
@@ -107,8 +142,12 @@ export interface RouteDefinition {
   readonly body: RouteBody;
   readonly idempotency: RouteIdempotency;
   readonly concurrency: RouteConcurrency;
+  /** Present exactly on a `signature` route. */
+  readonly webhook: RouteWebhookDefinition | undefined;
   readonly handle: RouteHandler;
 }
+
+const WEBHOOKS_PREFIX = '/webhooks';
 
 /**
  * The grammar of a path and an operation id. The OpenAPI contract pipeline (FIX-API-002) declares the
@@ -169,7 +208,8 @@ function parsePattern(path: string): Segment[] {
 export function defineRoute(input: RouteInput): RouteDefinition {
   const candidate: unknown = input;
   if (!isRecord(candidate)) throw new TypeError('defineRoute: input must be an object');
-  const { method, path, operationId, auth, body, idempotency, concurrency, handle } = candidate;
+  const { method, path, operationId, auth, body, idempotency, concurrency, webhook, handle } =
+    candidate;
   if (!isHttpMethod(method)) {
     throw new TypeError(`defineRoute: method must be one of ${HTTP_METHODS.join(', ')}`);
   }
@@ -184,12 +224,12 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       'defineRoute: operationId must start with a letter and contain letters, digits, ".", "_" or "-" (at most 128 characters)',
     );
   }
-  if (auth !== 'anonymous' && auth !== 'authenticated') {
-    throw new TypeError('defineRoute: auth must be "anonymous" or "authenticated"');
+  if (auth !== 'anonymous' && auth !== 'authenticated' && auth !== 'signature') {
+    throw new TypeError('defineRoute: auth must be "anonymous", "authenticated" or "signature"');
   }
   const bodyKind: unknown = body ?? 'none';
-  if (bodyKind !== 'none' && bodyKind !== 'json') {
-    throw new TypeError('defineRoute: body must be "none" or "json" when given');
+  if (bodyKind !== 'none' && bodyKind !== 'json' && bodyKind !== 'raw') {
+    throw new TypeError('defineRoute: body must be "none", "json" or "raw" when given');
   }
   const idempotencyKind: unknown = idempotency ?? 'none';
   if (idempotencyKind !== 'none' && idempotencyKind !== 'required') {
@@ -209,6 +249,15 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       'defineRoute: concurrency "expected-version" needs a POST, PUT, PATCH or DELETE route with a json body carrying expected_version',
     );
   }
+  const webhookRoute = defineWebhook(
+    method,
+    path,
+    auth,
+    bodyKind,
+    idempotencyKind,
+    concurrencyKind,
+    webhook,
+  );
   if (typeof handle !== 'function') throw new TypeError('defineRoute: handle must be a function');
   const route: RouteDefinition = {
     method,
@@ -218,9 +267,71 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     body: bodyKind,
     idempotency: idempotencyKind,
     concurrency: concurrencyKind,
+    webhook: webhookRoute,
     handle: input.handle,
   };
   return Object.freeze(route);
+}
+
+/**
+ * The webhook rules of `defineRoute` (FIX-API-005, decision D3), so a webhook route without its
+ * verification cannot be composed: a `signature` route is a POST with a `raw` body at exactly
+ * `/webhooks/<namespace>/<provider>` with a verifier, neither idempotent nor versioned (the provider's
+ * event id is its deduplication); every route under `/webhooks` is one, and `raw` is for them only.
+ */
+function defineWebhook(
+  method: HttpMethod,
+  path: string,
+  auth: RouteAuth,
+  bodyKind: RouteBody,
+  idempotencyKind: RouteIdempotency,
+  concurrencyKind: RouteConcurrency,
+  webhook: unknown,
+): RouteWebhookDefinition | undefined {
+  const underWebhooks = underPrefix(path, WEBHOOKS_PREFIX);
+  if (auth !== 'signature') {
+    if (underWebhooks) {
+      throw new TypeError(
+        `defineRoute: a route under ${WEBHOOKS_PREFIX} is a provider webhook and must declare auth "signature"`,
+      );
+    }
+    if (bodyKind === 'raw') {
+      throw new TypeError('defineRoute: body "raw" is for a webhook (auth "signature") route only');
+    }
+    if (webhook !== undefined) {
+      throw new TypeError('defineRoute: webhook is given only with auth "signature"');
+    }
+    return undefined;
+  }
+  if (
+    method !== 'POST' ||
+    bodyKind !== 'raw' ||
+    idempotencyKind !== 'none' ||
+    concurrencyKind !== 'none'
+  ) {
+    throw new TypeError(
+      'defineRoute: a webhook (auth "signature") route is a POST with body "raw", neither idempotent nor versioned',
+    );
+  }
+  if (!isRecord(webhook) || !isWebhookVerifier(webhook.verifier)) {
+    throw new TypeError(
+      'defineRoute: a webhook route needs webhook { namespace, provider, verifier } with a WebhookVerifier',
+    );
+  }
+  const namespace = webhook.namespace as WebhookNamespace;
+  const provider = webhook.provider as string;
+  const expected = webhookPath(namespace, provider); // TypeError for an unknown namespace or a bad label
+  if (path !== expected) {
+    throw new TypeError(
+      `defineRoute: the webhook route of ${namespace}/${provider} has the path ${expected}`,
+    );
+  }
+  return Object.freeze({
+    namespace,
+    provider,
+    verifier: webhook.verifier,
+    source: webhookSource(namespace, provider),
+  });
 }
 
 export type RouteMatch =
@@ -293,8 +404,10 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
     isHttpMethod(value.method) &&
     typeof value.path === 'string' &&
     typeof value.operationId === 'string' &&
-    (value.auth === 'anonymous' || value.auth === 'authenticated') &&
-    (value.body === 'none' || value.body === 'json') &&
+    (value.auth === 'anonymous' || value.auth === 'authenticated' || value.auth === 'signature') &&
+    (value.body === 'none' || value.body === 'json' || value.body === 'raw') &&
+    (value.auth === 'signature') ===
+      (isRecord(value.webhook) && isWebhookVerifier(value.webhook.verifier)) &&
     (value.idempotency === 'none' || value.idempotency === 'required') &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
     typeof value.handle === 'function'

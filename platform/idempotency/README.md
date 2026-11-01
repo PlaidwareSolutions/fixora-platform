@@ -123,6 +123,22 @@ controls; such a route returns identifiers rather than personal data and takes n
 its body (the stored fingerprint is a plain SHA-256 of the request, which a reader of the table could
 test guesses against for low-entropy values), or the retention window is decided before it ships (recorded in the FIX-API-003 implementation record).
 
+## Webhook receipts (FIX-API-005)
+
+`receiveOnce(tx, { source, eventId, fingerprint }, handle)` applies a verified provider delivery once
+per source and provider event id; `apps/api` wires it on webhook routes. The source is
+`<namespace>.<provider>` (`WEBHOOK_SOURCE_PATTERN`), the operation `webhook:<source>`, the key the
+provider's own event id (1 to 255 visible ASCII characters; not a UUID, which is why `consumeOnce`
+does not fit), and `request_hash` the SHA-256 of the raw body. In the caller's transaction one
+`INSERT ... ON CONFLICT DO NOTHING` writes the receipt `completed`; on a first delivery `handle` runs
+in the same transaction and its result is `applied`, so the receipt and the owning domain's effects
+commit or roll back together. An id already recorded runs nothing and is a `duplicate`, with
+`sameBody` telling a resend from a re-signed changed body: the provider's id decides. A handler that
+throws has its receipt released, so the provider's retry applies. A concurrent delivery of the same id
+waits on the uncommitted receipt and then reads as a duplicate. A receipt keeps the id and the body
+hash, never the payload; `expires_at` stays null, and its retention is raised with the owner
+(FIX-API-005 implementation record section 1.6).
+
 ## Tests
 
 `pnpm --filter @fixora/platform-idempotency test` runs the unit suite over the recording fake

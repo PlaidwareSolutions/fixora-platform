@@ -1,25 +1,32 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import type { AuthenticationProvider, Authorizer, Principal } from '@fixora/platform-auth';
+import {
+  ANONYMOUS,
+  type AuthenticationProvider,
+  type Authorizer,
+  type Principal,
+} from '@fixora/platform-auth';
 import { type Database, readExpectedVersion } from '@fixora/platform-database';
 import { AppError, toAppError } from '@fixora/platform-errors';
 import {
   IDEMPOTENCY_KEY_HEADER,
   type IdempotentResult,
   requestFingerprint,
+  receiveOnce,
   requireIdempotencyKey,
   runIdempotent,
 } from '@fixora/platform-idempotency';
 import { CORRELATION_HEADERS, type Logger, runWithContext } from '@fixora/platform-observability';
+import { bodyFingerprint, readVerifiedWebhook } from '@fixora/platform-webhooks';
 import type { JsonValue } from '@fixora/shared-types';
 
 import { authenticateRequest } from './authentication.js';
-import { ClientDisconnected, readJsonBody } from './body.js';
+import { ClientDisconnected, readJsonBody, readRawBody } from './body.js';
 import { readClientHeaders } from './client-headers.js';
 import { API_METHOD_NOT_ALLOWED, API_REQUEST_TIMEOUT, API_ROUTE_NOT_FOUND } from './errors.js';
 import { type HeaderGetter, headerGetter } from './headers.js';
 import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
-import { logRequest } from './request-log.js';
+import { type WebhookLogOutcome, logRequest } from './request-log.js';
 import { writeFailure, writeSuccess } from './respond.js';
 import type { ApiRequest, ApiResponse, RouteDefinition, Router } from './router.js';
 
@@ -36,7 +43,10 @@ export interface PipelineDependencies {
   /** The one authoriser the bootstrap composed; handed to every handler. */
   readonly authorizer: Authorizer;
   readonly settings: PipelineSettings;
-  /** The database an idempotent route's transaction is opened on (FIX-API-003); required when the router has one. */
+  /**
+   * The database an idempotent route's (FIX-API-003) or a webhook route's (FIX-API-005) transaction is
+   * opened on; required when the router has either.
+   */
   readonly database?: Database;
   /** Produces request and correlation identifiers; `randomUUID` by default. Injected for deterministic tests. */
   readonly generateId?: () => string;
@@ -136,9 +146,12 @@ function routingMethod(method: string): string {
 export function createRequestListener(deps: PipelineDependencies): RequestListener {
   const { router, logger, provider, authorizer, settings } = deps;
   const { database } = deps;
-  if (database === undefined && router.routes.some((route) => route.idempotency === 'required')) {
+  if (
+    database === undefined &&
+    router.routes.some((route) => route.idempotency === 'required' || route.auth === 'signature')
+  ) {
     throw new TypeError(
-      'createRequestListener: an idempotent route needs deps.database for its transaction',
+      'createRequestListener: an idempotent or webhook route needs deps.database for its transaction',
     );
   }
   const now = deps.now ?? ((): number => performance.now());
@@ -173,6 +186,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     let status: number;
     let failure: AppError | undefined;
     let idempotency: 'applied' | 'replayed' | undefined;
+    let webhookOutcome: WebhookLogOutcome | undefined;
     try {
       const match =
         url === null
@@ -184,10 +198,15 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: [...match.allowed] } });
       }
       route = match.route;
-      principal = await underDeadline(
-        authenticateRequest(header('authorization'), route.auth, provider),
-        controller.signal,
-      );
+      // A webhook is authenticated by its signature below: a provider's Authorization header is not a
+      // Fixora credential, so no bearer authentication runs and the principal stays anonymous (D3).
+      principal =
+        route.auth === 'signature'
+          ? ANONYMOUS
+          : await underDeadline(
+              authenticateRequest(header('authorization'), route.auth, provider),
+              controller.signal,
+            );
       const key =
         route.idempotency === 'required'
           ? requireIdempotencyKey(header(IDEMPOTENCY_KEY_HEADER))
@@ -196,6 +215,13 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         route.body === 'json'
           ? await underDeadline(
               readJsonBody(request, settings.bodyLimitBytes, controller.signal),
+              controller.signal,
+            )
+          : undefined;
+      const rawBody =
+        route.body === 'raw'
+          ? await underDeadline(
+              readRawBody(request, settings.bodyLimitBytes, controller.signal),
               controller.signal,
             )
           : undefined;
@@ -220,7 +246,47 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         signal: controller.signal,
         ...(expectedVersion === undefined ? {} : { expectedVersion }),
       });
-      if (route.idempotency !== 'required') {
+      if (route.auth === 'signature') {
+        const webhook = route.webhook;
+        if (webhook === undefined || rawBody === undefined || database === undefined) {
+          // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+          throw new Error('a webhook route was reached without its verifier, body or database');
+        }
+        // Verified before any statement: a refused delivery records and applies nothing (D5, D7).
+        const event = readVerifiedWebhook(
+          await underDeadline(
+            webhook.verifier.verify(Object.freeze({ rawBody: new Uint8Array(rawBody), header }), {
+              correlationId: context.correlation_id,
+              cancellation: controller.signal,
+            }),
+            controller.signal,
+          ),
+        );
+        const handle = route.handle;
+        const receipt = {
+          source: webhook.source,
+          eventId: event.eventId,
+          fingerprint: bodyFingerprint(rawBody),
+        };
+        const outcome = await underDeadline(
+          database.transaction((transaction) =>
+            receiveOnce(transaction, receipt, () =>
+              handle(Object.freeze({ ...apiRequest, webhook: event, transaction })),
+            ),
+          ),
+          controller.signal,
+        );
+        if (outcome.outcome === 'applied') {
+          webhookOutcome = 'accepted';
+          status = writeSuccess(response, context, outcome.result);
+        } else {
+          webhookOutcome = outcome.sameBody ? 'duplicate' : 'duplicate-differs';
+          status = writeSuccess(response, context, {
+            status: 202,
+            data: { event_id: event.eventId, duplicate: true },
+          });
+        }
+      } else if (route.idempotency !== 'required') {
         const result = await underDeadline(route.handle(apiRequest), controller.signal);
         status = writeSuccess(response, context, result);
       } else {
@@ -279,6 +345,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       error: failure,
       clientDisconnected: disconnected,
       idempotency,
+      webhook: webhookOutcome,
     });
   }
 
