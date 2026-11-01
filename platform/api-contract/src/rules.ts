@@ -566,20 +566,32 @@ function jsonSchemaOf(
   return { schema: media.schema, at: `${at}${pointer('application/json', 'schema')}` };
 }
 
-/** Whether a request body's schema, a `$ref` to a component schema, lists `expected_version` as required. */
+/**
+ * Whether a request body's schema lists `expected_version` as required, itself or through an `allOf`
+ * member, following `$ref`s to component schemas (each followed once, so a cycle ends).
+ */
 function requiresExpectedVersion(document: Record<string, unknown>, body: unknown): boolean {
   if (!isRecord(body) || !isRecord(body.content)) return false;
   const media = body.content['application/json'];
-  const name = isRecord(media) ? refName(media.schema) : undefined;
-  if (name === undefined) return false;
   const components = isRecord(document.components) ? document.components : undefined;
   const schemas = isRecord(components?.schemas) ? components.schemas : undefined;
-  const schema = schemas?.[name];
-  return (
-    isRecord(schema) &&
-    Array.isArray(schema.required) &&
-    (schema.required as unknown[]).includes('expected_version')
-  );
+  const followed = new Set<string>();
+  const requires = (schema: unknown): boolean => {
+    const name = refName(schema);
+    if (name !== undefined) {
+      if (followed.has(name)) return false;
+      followed.add(name);
+      return requires(schemas?.[name]);
+    }
+    if (!isRecord(schema)) return false;
+    if (
+      Array.isArray(schema.required) &&
+      (schema.required as unknown[]).includes('expected_version')
+    )
+      return true;
+    return Array.isArray(schema.allOf) && (schema.allOf as unknown[]).some(requires);
+  };
+  return isRecord(media) && requires(media.schema);
 }
 
 function checkRequestBody(body: unknown, at: string, finding: Report): void {

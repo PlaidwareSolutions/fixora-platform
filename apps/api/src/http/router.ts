@@ -33,7 +33,7 @@ export type RouteIdempotency = 'none' | 'required';
 /**
  * Whether a command carries the version it read (FIX-API-004; API & Contract Specification section
  * 9). `expected-version` is allowed only on a POST, PUT, PATCH or DELETE route with a `json` body: the
- * body must carry `expected_version`, an integer of at least 1, which reaches the handler as
+ * body must carry `expected_version`, an integer from 1 to 2147483647, which reaches the handler as
  * `request.expectedVersion` for `versionedUpdate` of `@fixora/platform-database`.
  */
 export type RouteConcurrency = 'none' | 'expected-version';

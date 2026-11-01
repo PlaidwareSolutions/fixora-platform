@@ -51,7 +51,8 @@ describe('the concurrency errors and the expected version', () => {
     };
     expect(codeOf(undefined)).toBe('EXPECTED_VERSION_REQUIRED');
     expect(codeOf(null)).toBe('EXPECTED_VERSION_REQUIRED');
-    for (const bad of [0, -1, 1.5, '3', Number.NaN, 2 ** 53, true])
+    expect(readExpectedVersion(2_147_483_647)).toBe(2_147_483_647);
+    for (const bad of [0, -1, 1.5, '3', Number.NaN, 2 ** 31, 2 ** 53, true])
       expect(codeOf(bad), String(bad)).toBe('EXPECTED_VERSION_INVALID');
   });
 });
@@ -77,6 +78,11 @@ describe('the static guard (AC-03)', () => {
         'UPDATE operations.thing SET name = $3, version = version + 1 WHERE id = $1 AND version = $2',
       ),
     ).toEqual(['it does not RETURNING version']);
+    expect(
+      versionedUpdateProblems(
+        'UPDATE operations.thing SET name = $3, version = version + 1 WHERE id = $1 OR version = $2 RETURNING version',
+      ),
+    ).toEqual(['its WHERE clause uses OR']);
     expect(
       versionedUpdateProblems(
         'INSERT INTO operations.thing (version) VALUES (1) RETURNING version',
@@ -124,6 +130,18 @@ describe('versionedUpdate', () => {
       409,
       { current_version: 9 },
     ]);
+  });
+
+  test('no row but the record is at the expected version: not-applied, never a conflict', async () => {
+    expect(
+      await versionedUpdate(fakeTx([], [{ version: 3 }]).tx, { update: UPDATE, current: CURRENT }),
+    ).toEqual({ outcome: 'not-applied', version: 3 });
+    expect(
+      await versionedUpdate(fakeTx([], [{ version: '3' }]).tx, {
+        update: { ...UPDATE, params: ['t1', '3', 'new'] },
+        current: CURRENT,
+      }),
+    ).toEqual({ outcome: 'not-applied', version: 3 });
   });
 
   test('a domain conflict code replaces the standard one; a non-conflict definition is refused', async () => {

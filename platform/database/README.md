@@ -272,13 +272,15 @@ section 9; Data Architecture sections 6 and 7):
   version) is referenced by its id instead, with the domain's own conflict code.
 - **The update.** `versionedUpdate(tx, { update, current, conflict? })` runs the domain's own statement in
   its transaction. The statement must set `version = version + 1`, compare `version = $n` in its `WHERE`
-  clause and `RETURNING version`; a statement missing any of them is refused before it runs
-  (`versionedUpdateProblems` names what is missing). One row returns `{ outcome: 'updated', version }`.
-  No row: the domain's `current` read decides, absent is `{ outcome: 'not-found' }` (answered with the
-  domain's not-found code), present means the client's version was stale: `VERSION_CONFLICT` (CONFLICT
-  409, or the domain's own `conflict`) with `details.current_version`, and nothing was written.
+  clause, use no `OR` there and `RETURNING version`; any other statement is refused before it runs
+  (`versionedUpdateProblems` names what is wrong). One row returns `{ outcome: 'updated', version }`.
+  No row: the domain's `current` read decides. Absent is `{ outcome: 'not-found' }` and still at the
+  expected version is `{ outcome: 'not-applied', version }` (another condition of the update, such as a
+  status filter, refused it); the domain answers both with its own code. Any other version means the
+  client's was stale: `VERSION_CONFLICT` (CONFLICT 409, or the domain's own `conflict`) with
+  `details.current_version`, and nothing was written.
 - **The command.** A command carries `expected_version`; `readExpectedVersion` refuses a missing one
-  (`EXPECTED_VERSION_REQUIRED`) or one that is not an integer of at least 1 (`EXPECTED_VERSION_INVALID`),
+  (`EXPECTED_VERSION_REQUIRED`) or one that is not an integer from 1 to `MAX_VERSION`, 2147483647, the `integer` column's limit (`EXPECTED_VERSION_INVALID`),
   both VALIDATION 400. The API reads it for routes declared `concurrency: 'expected-version'`.
 
 The guard is textual: it proves the clauses are present, not that they address the right row; the

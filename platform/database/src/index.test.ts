@@ -28,6 +28,7 @@ describe('the public entry point', () => {
         'CONCURRENCY_ERRORS',
         'EXPECTED_VERSION_INVALID',
         'EXPECTED_VERSION_REQUIRED',
+        'MAX_VERSION',
         'VERSION_CONFLICT',
         'readExpectedVersion',
         'versionedUpdate',
