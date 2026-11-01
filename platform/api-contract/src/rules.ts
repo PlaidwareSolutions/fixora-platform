@@ -80,6 +80,7 @@ const OPERATION_KEYS: ReadonlySet<string> = new Set([
   'requestBody',
   'responses',
   'deprecated',
+  'x-fixora-stream',
 ]);
 
 /** A summary of one operation, the shape `contracts/generated/api/operations.json` carries. */
@@ -93,6 +94,8 @@ export interface OperationSummary {
   readonly idempotent: boolean;
   /** Whether the request body requires `expected_version` (FIX-API-004). */
   readonly versioned: boolean;
+  /** Whether the operation is a status stream, `x-fixora-stream: sse` (FIX-API-006). */
+  readonly stream: boolean;
 }
 
 export interface DocumentAnalysis {
@@ -307,12 +310,15 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
           'only an authenticated POST, PUT, PATCH or DELETE operation is idempotent (FIX-API-003)',
         );
       }
+      const stream = operation['x-fixora-stream'] !== undefined;
+      if (stream)
+        checkStreamOperation(method, path, security, idempotent, operation, opAt, finding);
       if (path === '/webhooks' || path.startsWith('/webhooks/')) {
         checkWebhookOperation(method, security, idempotent, operation, opAt, finding);
       } else {
         checkRequestBody(operation.requestBody, `${opAt}/requestBody`, finding);
       }
-      checkResponses(operation.responses, `${opAt}/responses`, finding);
+      checkResponses(operation.responses, `${opAt}/responses`, finding, stream);
       if (id !== '') {
         operations.push(
           Object.freeze({
@@ -322,6 +328,7 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
             security: Object.freeze(security),
             idempotent,
             versioned,
+            stream,
           }),
         );
       }
@@ -658,7 +665,63 @@ function checkRequestBody(body: unknown, at: string, finding: Report): void {
   }
 }
 
-function checkResponses(responses: unknown, at: string, finding: Report): void {
+/** The media type of a status stream's 200 response (FIX-API-006). */
+const SSE_MEDIA_TYPE = 'text/event-stream';
+
+/**
+ * A status stream (FIX-API-006, decision D10): marked `x-fixora-stream: sse`, an authenticated GET
+ * under `/api/v1` ending in `/events`, never idempotent, without a request body, declaring the 401,
+ * 403 and 503 a refused or saturated stream returns; its 200 is `text/event-stream` (checked with the
+ * responses).
+ */
+function checkStreamOperation(
+  method: string,
+  path: string,
+  security: readonly string[],
+  idempotent: boolean,
+  operation: Record<string, unknown>,
+  at: string,
+  finding: Report,
+): void {
+  if (operation['x-fixora-stream'] !== 'sse') {
+    finding(
+      'OAS_SHAPE',
+      `${at}/x-fixora-stream`,
+      'x-fixora-stream is "sse" when present (FIX-API-006)',
+    );
+  }
+  if (
+    method !== 'get' ||
+    !(path.startsWith('/api/v1/') && path.endsWith('/events')) ||
+    security.length === 0 ||
+    idempotent ||
+    operation.requestBody !== undefined
+  ) {
+    finding(
+      'OAS_SHAPE',
+      at,
+      'a stream operation is an authenticated GET under /api/v1 ending in /events, without a request body, never idempotent (FIX-API-006)',
+    );
+  }
+  const responses = isRecord(operation.responses) ? operation.responses : {};
+  if (!('200' in responses)) {
+    finding(
+      'OAS_SHAPE',
+      `${at}/responses`,
+      'a stream operation declares its 200 text/event-stream response (FIX-API-006)',
+    );
+  }
+  for (const status of ['401', '403', '503'])
+    if (!(status in responses)) {
+      finding(
+        'OAS_ERROR_RESPONSE',
+        `${at}/responses`,
+        `a stream operation declares the ${status} of a refused or saturated stream (FIX-API-006)`,
+      );
+    }
+}
+
+function checkResponses(responses: unknown, at: string, finding: Report, stream = false): void {
   if (!isRecord(responses) || Object.keys(responses).length === 0) {
     finding('OAS_SHAPE', at, 'responses must be a non-empty mapping of status codes');
     return;
@@ -694,6 +757,22 @@ function checkResponses(responses: unknown, at: string, finding: Report): void {
     }
     if (!isRecord(response) || typeof response.description !== 'string') {
       finding('OAS_SHAPE', here, 'a response is a mapping with a description');
+      continue;
+    }
+    if (status.startsWith('2') && stream) {
+      // a stream answers 200 with the event stream, whose events are described by the realtime package
+      const content = response.content;
+      if (
+        status !== '200' ||
+        !isRecord(content) ||
+        Object.keys(content).join() !== SSE_MEDIA_TYPE
+      ) {
+        finding(
+          'OAS_SHAPE',
+          here,
+          `a stream operation's only success is 200 with ${SSE_MEDIA_TYPE} content (FIX-API-006)`,
+        );
+      }
       continue;
     }
     if (status.startsWith('2')) {

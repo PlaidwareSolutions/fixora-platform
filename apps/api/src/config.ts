@@ -1,6 +1,8 @@
 import { type SectionValues, defineSection, field } from '@fixora/platform-config';
 import { LOG_LEVELS, type LogLevel } from '@fixora/platform-observability';
 
+import type { StreamSettings } from './http/stream.js';
+
 const OWNER = 'FIX-API-001';
 
 /**
@@ -29,6 +31,30 @@ export const apiSection = defineSection('api', {
       'Upper bound on authenticating, reading the body and handling one request, in milliseconds; a slower request is answered with a timeout',
     owner: OWNER,
   }),
+  API_SSE_HEARTBEAT_MS: field
+    .integer({
+      min: 1000,
+      description:
+        'Interval of the comment line that keeps an idle status stream open, in milliseconds; below the edge idle timeout (FIX-API-006). Optional: required with the other two once a stream route is mounted',
+      owner: 'FIX-API-006',
+    })
+    .optional(),
+  API_SSE_MAX_LIFETIME_MS: field
+    .integer({
+      min: 10_000,
+      description:
+        'Longest a status stream stays open before the client reconnects, re-authenticates and is re-authorised, in milliseconds (FIX-API-006). Optional: required with the other two once a stream route is mounted',
+      owner: 'FIX-API-006',
+    })
+    .optional(),
+  API_SSE_MAX_STREAMS: field
+    .integer({
+      min: 1,
+      description:
+        'Most status streams one API process holds open at once; another is refused as API_STREAM_CAPACITY (FIX-API-006). Optional: required with the other two once a stream route is mounted',
+      owner: 'FIX-API-006',
+    })
+    .optional(),
   API_LOG_LEVEL: field
     .enum(LOG_LEVELS, {
       description: 'Minimum level the API process logs; debug shows the identifier replacements',
@@ -45,6 +71,39 @@ export interface ApiSettings {
   readonly bodyLimitBytes: number;
   readonly requestTimeoutMs: number;
   readonly logLevel: LogLevel;
+  /** The status-stream settings (FIX-API-006), when all three are set; absent when none is. */
+  readonly stream: StreamSettings | undefined;
+}
+
+/**
+ * The status-stream settings: all three set, or none. A partial set is a configuration error of the
+ * environment, refused at startup rather than discovered when the first stream opens.
+ */
+function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
+  if (
+    config.API_SSE_HEARTBEAT_MS === undefined &&
+    config.API_SSE_MAX_LIFETIME_MS === undefined &&
+    config.API_SSE_MAX_STREAMS === undefined
+  ) {
+    return undefined;
+  }
+  if (
+    config.API_SSE_HEARTBEAT_MS === undefined ||
+    config.API_SSE_MAX_LIFETIME_MS === undefined ||
+    config.API_SSE_MAX_STREAMS === undefined
+  ) {
+    throw new TypeError(
+      'API_SSE_HEARTBEAT_MS, API_SSE_MAX_LIFETIME_MS and API_SSE_MAX_STREAMS are set together or not at all',
+    );
+  }
+  if (config.API_SSE_HEARTBEAT_MS >= config.API_SSE_MAX_LIFETIME_MS) {
+    throw new TypeError('API_SSE_HEARTBEAT_MS must be shorter than API_SSE_MAX_LIFETIME_MS');
+  }
+  return Object.freeze({
+    heartbeatMs: config.API_SSE_HEARTBEAT_MS,
+    maxLifetimeMs: config.API_SSE_MAX_LIFETIME_MS,
+    maxStreams: config.API_SSE_MAX_STREAMS,
+  });
 }
 
 /** The server's settings from the loaded section; the section's bounds are the one validation. */
@@ -54,6 +113,7 @@ export function apiSettingsFrom(config: ApiConfig): ApiSettings {
     bodyLimitBytes: config.API_BODY_LIMIT_BYTES,
     requestTimeoutMs: config.API_REQUEST_TIMEOUT_MS,
     logLevel: config.API_LOG_LEVEL,
+    stream: streamSettingsFrom(config),
   };
   return Object.freeze(settings);
 }

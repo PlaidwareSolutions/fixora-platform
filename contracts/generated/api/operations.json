@@ -7,7 +7,8 @@
       "path": "/api/v1",
       "security": [],
       "idempotent": false,
-      "versioned": false
+      "versioned": false,
+      "stream": false
     }
   ]
 }

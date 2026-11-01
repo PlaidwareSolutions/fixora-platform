@@ -72,6 +72,7 @@ describe('loadApiContract', () => {
         security: [],
         idempotent: false,
         versioned: false,
+        stream: false,
       },
     ]);
     expect(contract.baseline).toBe('skipped');

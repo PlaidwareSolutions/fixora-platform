@@ -4,6 +4,7 @@ import { type LogFields, type Logger, describeError } from '@fixora/platform-obs
 
 import type { ClientFields } from './client-headers.js';
 import type { RouteDefinition } from './router.js';
+import type { StreamEndReason } from './stream.js';
 
 export interface RequestLogInput {
   /** The method as sent (`HEAD` stays `HEAD` although the `GET` route answered). */
@@ -28,6 +29,8 @@ export interface RequestLogInput {
   readonly idempotency?: 'applied' | 'replayed' | undefined;
   /** On a webhook route: a first delivery, a duplicate, or a duplicate whose body differs (FIX-API-005). */
   readonly webhook?: WebhookLogOutcome | undefined;
+  /** On a status stream that opened: why it ended (FIX-API-006); `duration_ms` is then its lifetime. */
+  readonly stream?: StreamEndReason | undefined;
 }
 
 export type WebhookLogOutcome = 'accepted' | 'duplicate' | 'duplicate-differs';
@@ -69,6 +72,7 @@ export function requestLogFields(input: RequestLogInput): LogFields {
   if (input.clientDisconnected) fields.client_disconnected = true;
   if (input.idempotency !== undefined) fields.idempotency = input.idempotency; // never the key or the fingerprint
   if (input.webhook !== undefined) fields.webhook = input.webhook; // never the signature, a header value or the body
+  if (input.stream !== undefined) fields.stream = input.stream; // never a notice, a token or the URL
   if (input.error !== undefined) Object.assign(fields, describeError(input.error));
   return fields;
 }

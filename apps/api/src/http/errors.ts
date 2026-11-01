@@ -78,6 +78,19 @@ export const API_REQUEST_TIMEOUT = defineError({
   owner: OWNER,
 });
 
+/**
+ * The process already holds its configured number of open status streams (FIX-API-006, decision D3).
+ * Retryable: a stream ends at the latest at its lifetime, so a later attempt can open one.
+ */
+export const API_STREAM_CAPACITY = defineError({
+  code: 'API_STREAM_CAPACITY',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'No status stream can be opened right now.',
+  owner: 'FIX-API-006',
+});
+
 /** Every error definition this deployable owns, for a catalog composition. */
 export const API_ERRORS = Object.freeze([
   API_ROUTE_NOT_FOUND,
@@ -86,4 +99,5 @@ export const API_ERRORS = Object.freeze([
   API_BODY_TOO_LARGE,
   API_BODY_INVALID_JSON,
   API_REQUEST_TIMEOUT,
+  API_STREAM_CAPACITY,
 ] as const);

@@ -1,0 +1,33 @@
+{
+  "name": "@fixora/platform-realtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Realtime status-stream foundation for the Fixora platform (FIX-API-006): the thin status notice, the two SSE event names (sync, changed), the SSE wire formatting and the StatusNotifier port with a process-local implementation. Browser-safe and non-authoritative: a notice tells a client to refetch the authoritative resource and never carries state. No I/O, no Redis, no vendor.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

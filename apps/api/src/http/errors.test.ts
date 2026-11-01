@@ -12,7 +12,7 @@ import {
 } from './errors.js';
 
 describe('the API boundary errors', () => {
-  test('six distinct definitions, each valid under the taxonomy with a permitted status and the FIX-API-001 owner', () => {
+  test('seven distinct definitions, each valid under the taxonomy with a permitted status, owned by FIX-API-001 or (the stream cap) FIX-API-006', () => {
     const codes = API_ERRORS.map((definition) => definition.code);
     expect(codes).toEqual([
       'API_ROUTE_NOT_FOUND',
@@ -21,12 +21,15 @@ describe('the API boundary errors', () => {
       'API_BODY_TOO_LARGE',
       'API_BODY_INVALID_JSON',
       'API_REQUEST_TIMEOUT',
+      'API_STREAM_CAPACITY',
     ]);
-    expect(new Set(codes).size).toBe(6);
+    expect(new Set(codes).size).toBe(7);
     for (const definition of API_ERRORS) {
       expect(isErrorStatus(definition.status), definition.code).toBe(true);
       expect(isErrorCategory(definition.category), definition.code).toBe(true);
-      expect(definition.owner).toBe('FIX-API-001');
+      expect(definition.owner).toBe(
+        definition.code === 'API_STREAM_CAPACITY' ? 'FIX-API-006' : 'FIX-API-001',
+      );
       expect(definition.message.trim()).not.toBe('');
       expect(Object.isFrozen(definition)).toBe(true);
     }

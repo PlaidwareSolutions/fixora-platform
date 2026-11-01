@@ -41,6 +41,7 @@ describe('the repository API contract', () => {
         security: [],
         idempotent: false,
         versioned: false,
+        stream: false,
       },
     );
   });

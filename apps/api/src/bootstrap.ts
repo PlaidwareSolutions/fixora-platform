@@ -94,6 +94,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
         requestTimeoutMs: settings.requestTimeoutMs,
+        ...(settings.stream === undefined ? {} : { stream: settings.stream }),
       },
     });
     const address = await server.listen(settings.port);

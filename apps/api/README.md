@@ -106,17 +106,36 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    `202 { event_id, duplicate }`; the handler's own result is not sent. The log line carries
    `webhook: accepted | duplicate | duplicate-differs`, never the signature, a header value or the
    body. No webhook route is mounted until a provider adapter exists.
-9. **Handler under the deadline.** The handler receives a typed request (method, path, params,
-   query, header getter, context, principal, authoriser, body, abort signal) and returns
-   `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
-   share the `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT`
-   (503, retryable) and the handler's late result is discarded.
-10. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
+9. **Status streams (FIX-API-006).** A route declared with `stream: { permission, resource, notifier }`
+   is an authenticated GET under `/api/v1` ending in `/events`, with no handler; `defineRoute` and
+   `createRouter` refuse anything else, and `HEAD` on it is `API_METHOD_NOT_ALLOWED`. Under the request
+   deadline the pipeline authenticates, calls `authorize` with the declared permission on the
+   resource the route names (so no stream skips authorisation; 401, 403 or 404 as the authoriser
+   decides) and checks the process's cap (`API_STREAM_CAPACITY`, 503, retryable); only then does the
+   stream open and leave the deadline. It answers `200 text/event-stream` with `Cache-Control:
+no-store` and `X-Accel-Buffering: no`, sends `sync` first (fetch the resource now), then `changed`
+   for each notice of `@fixora/platform-realtime`'s notifier on that resource (fetch it again, with the
+   version when known), and a comment line every `API_SSE_HEARTBEAT_MS`. A notice never carries state,
+   there are no event ids and nothing is replayed: `Last-Event-ID` is ignored and every connect starts
+   with `sync`. The stream ends after `API_SSE_MAX_LIFETIME_MS` (the client reconnects and is
+   authorised again), when the client leaves, or at shutdown, which ends every open stream at once and refuses one still
+   being authorised. While the socket cannot take more, heartbeats are skipped and only the newest
+   notice is kept and written when it drains, so the buffer stays bounded. Clients send the `Authorization`
+   header with a fetch-based stream reader: no token in a URL, no cookie, so a plain browser
+   `EventSource` is unsupported until a session mechanism exists. The log line carries `stream:
+client-closed | lifetime | shutdown | failed` and `duration_ms` is the stream's
+   lifetime. No stream is mounted until an owning domain's requirement adds one.
+10. **Handler under the deadline.** The handler receives a typed request (method, path, params,
+    query, header getter, context, principal, authoriser, body, abort signal) and returns
+    `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
+    share the `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT`
+    (503, retryable) and the handler's late result is discarded.
+11. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
     Specification section 5); any thrown value is translated by `toErrorResponse` of
     `@fixora/platform-errors` into `{ error, meta }` with the taxonomy status (section 6); an
     unexpected throw is `INTERNAL_UNEXPECTED` without its internals. Every response carries
     `Cache-Control: no-store`.
-11. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
+12. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
     wrong-method request logs the pattern of the route its path matched; an unmatched request logs
     only the shape of its path, `/api/v1/*/*`, never the path), `status` (0 when the client had gone),
     `duration_ms`, `error_code` and the error block on failure, `auth`, `auth_provider` and
@@ -134,7 +153,9 @@ Specification section 33), which mounts its `defineRoute` definitions under its 
 Deployment Specification section 26) when its requirement arrives.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
-`API_REQUEST_TIMEOUT_MS`, all required and undefaulted; `API_LOG_LEVEL`, defaulting to `info`;
+`API_REQUEST_TIMEOUT_MS`, all required and undefaulted; `API_SSE_HEARTBEAT_MS`,
+`API_SSE_MAX_LIFETIME_MS` and `API_SSE_MAX_STREAMS`, optional and undefaulted, set together or not at
+all, and required once a stream route is mounted; `API_LOG_LEVEL`, defaulting to `info`;
 `REDIS_URL` is listed for the first API requirement that composes Redis). Real values live in
 Railway service configuration per environment and in an untracked `.env` locally.
 
@@ -143,7 +164,8 @@ Railway service configuration per environment and in an untracked `.env` locally
 `src/http/errors.ts`, all FIX-API-001's, within the taxonomy's permitted statuses (405, 413 and 415
 are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_FOUND` (NOT_FOUND
 404), `API_METHOD_NOT_ALLOWED`, `API_UNSUPPORTED_MEDIA_TYPE`, `API_BODY_TOO_LARGE`,
-`API_BODY_INVALID_JSON` (VALIDATION 400) and `API_REQUEST_TIMEOUT` (INTERNAL 503, retryable).
+`API_BODY_INVALID_JSON` (VALIDATION 400) and `API_REQUEST_TIMEOUT` (INTERNAL 503, retryable); and
+FIX-API-006's `API_STREAM_CAPACITY` (INTERNAL 503, retryable).
 
 ## What is deliberately not here
 
@@ -156,9 +178,10 @@ are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_
 - The OpenAPI document itself: it lives in `contracts/api/openapi.yaml` (FIX-API-002) and
   `src/api.contract.test.ts` keeps it equal to the routes `src/routes/index.ts` composes. The
   idempotency middleware (FIX-API-003),
-  the version-conflict standard (FIX-API-004) and the webhook framework (FIX-API-005) are described
-  above; a concrete webhook route arrives with the requirement that selects its provider. SSE
-  (FIX-API-006, which needs a streaming exception to the request deadline), rate limiting, WAF and
+  the version-conflict standard (FIX-API-004), the webhook framework (FIX-API-005) and status streams
+  (FIX-API-006) are described above; a concrete webhook route arrives with the requirement that
+  selects its provider and a concrete stream with the owning domain's requirement. Cross-instance
+  stream fan-out (Redis), rate limiting, WAF and
   Turnstile (FIX-SEC-002), Redis in the API (the first requirement that needs it composes
   `redisSection`).
 - Cross-origin policy (CORS) and the preflight `OPTIONS` answer: FIX-SEC-002, by the owner's

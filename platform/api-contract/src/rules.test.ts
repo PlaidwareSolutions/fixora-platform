@@ -23,6 +23,7 @@ describe('analyseDocument', () => {
         security: [],
         idempotent: false,
         versioned: false,
+        stream: false,
       },
     ]);
     expect(analyseComponentResponses(fixtureDocument())).toEqual([]);
@@ -587,6 +588,92 @@ describe('analyseDocument, webhook operations (FIX-API-005)', () => {
         (c) =>
           c.startsWith('OAS_SECURITY /paths/~1webhooks~1messaging~1sms') ||
           c.startsWith('OAS_SHAPE /paths/~1webhooks~1messaging~1sms'),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('analyseDocument, stream operations (FIX-API-006)', () => {
+  const sse = {
+    description: 'The status stream',
+    content: { 'text/event-stream': { schema: { type: 'string' } } },
+  };
+  const ref = (name: string) => ({ $ref: `#/components/responses/${name}` });
+
+  test('a stream is an authenticated GET ending in /events whose 200 is text/event-stream, declaring 401, 403 and 503', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    const responses = {
+      ...(op.responses as Doc),
+      '200': sse,
+      '401': ref('Unauthorized'),
+      '403': ref('Unauthorized'),
+      '503': ref('Unauthorized'),
+    };
+    (paths(doc) as Doc)['/api/v1/work-orders/{id}/events'] = {
+      get: {
+        ...op,
+        operationId: 'watchWorkOrder',
+        'x-fixora-stream': 'sse',
+        security: [{ bearerAuth: [] }],
+        responses,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      },
+    };
+    const analysis = analyseDocument(doc);
+    expect(analysis.operations.find((o) => o.operationId === 'watchWorkOrder')?.stream).toBe(true);
+    expect(analysis.operations.find((o) => o.operationId === 'getApiRoot')?.stream).toBe(false);
+    expect(codes(doc).filter((c) => c.includes('events'))).toEqual([]);
+  });
+
+  test('anything else is refused, and event-stream content outside a stream operation stays refused', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    (paths(doc) as Doc)['/api/v1/work-orders/{id}/feed'] = {
+      get: {
+        ...op,
+        operationId: 'badStream',
+        'x-fixora-stream': 'websocket',
+        security: [],
+        responses: {
+          ...(op.responses as Doc),
+          '200': {
+            description: 'x',
+            content: { 'application/json': { schema: { type: 'string' } } },
+          },
+        },
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      },
+    };
+    (paths(doc) as Doc)['/api/v1/silent/events'] = {
+      get: {
+        ...op,
+        operationId: 'silentStream',
+        'x-fixora-stream': 'sse',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '401': ref('Unauthorized'),
+          '403': ref('Unauthorized'),
+          '503': ref('Unauthorized'),
+        },
+      },
+    };
+    (paths(doc) as Doc)['/api/v1/plain/events'] = {
+      get: { ...op, operationId: 'unmarked', responses: { ...(op.responses as Doc), '200': sse } },
+    };
+    const found = codes(doc);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        'OAS_SHAPE /paths/~1api~1v1~1work-orders~1{id}~1feed/get/x-fixora-stream',
+        'OAS_SHAPE /paths/~1api~1v1~1work-orders~1{id}~1feed/get',
+        'OAS_ERROR_RESPONSE /paths/~1api~1v1~1work-orders~1{id}~1feed/get/responses',
+        'OAS_SHAPE /paths/~1api~1v1~1work-orders~1{id}~1feed/get/responses/200',
+      ]),
+    );
+    expect(found).toContain('OAS_SHAPE /paths/~1api~1v1~1silent~1events/get/responses');
+    expect(
+      found.some((c) =>
+        c.startsWith('OAS_SHAPE /paths/~1api~1v1~1plain~1events/get/responses/200'),
       ),
     ).toBe(true);
   });
