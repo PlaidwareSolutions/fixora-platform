@@ -92,6 +92,16 @@ All changes are source-controlled. Platform tables belong in `platform`; busines
 
 Objects are private by default. Signed access is authorized by the API; no permanent public URL is business authority.
 
+**Hand-off from FIX-DEP-005 (owner-confirmed 2026-11-01, OD-DEP-005-07 accepted as recommended):**
+this requirement owns the R2 backup and accidental-deletion strategy and the "R2 upload failure"
+runbook (Deployment Manifest :248 "R2 retention/deletion/legal-hold strategy"). R2 has no object
+versioning and the bucket-scoped runtime token can overwrite-protect but not delete-protect, so a
+deleted object is unrecoverable today. FIX-DEP-005 sets no lifecycle or retention rule on any bucket
+(its D7: retention values stay with their owners, FD-14 F-4 and F-6) and its tooling never deletes;
+the buckets are `fixora-development-private` and `fixora-staging-private` in the Cloudflare account
+of `deploy/cloudflare/r2/<environment>.json`. See `docs/implementation/FIX-DEP-005-plan.md` D7 and
+D11.
+
 ## Redis Usage
 
 Only BullMQ, short-lived cache, locks and ephemeral coordination. Define namespace/TTL/ownership.

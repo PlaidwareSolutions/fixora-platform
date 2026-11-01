@@ -6,6 +6,8 @@ Deployment Manifest to hostnames and sets what the edge does in front of them; t
 themselves come from the FIX-SEC-002 edge baseline, `platform/security/edge/baseline.json`, which is
 read and never forked. Only `development.json` exists: Staging is prepared by the rules and written
 by FIX-DEP-002 (D1, pending the owner's confirmation in OD-DEP-004-07); production is refused.
+The private R2 object storage of each environment is in `r2/` (FIX-DEP-005; see "Private R2"
+below).
 
 ## development.json
 
@@ -126,11 +128,150 @@ The zone and hostnames change in `development.json` (with the new zone's ID and 
 `deploy/railway/development.json` (the Railway rules refuse any drift between the two), then both
 `apply` runs. The old zone's records carry the comment and can be found by it.
 
+## Private R2 (`r2/`)
+
+One private R2 bucket per environment, as source-controlled data (FIX-DEP-005, decisions D1 to D13
+in `docs/implementation/FIX-DEP-005-plan.md`). It provisions the bucket `@fixora/platform-storage`
+(FIX-DATA-004) signs links for. `r2/development.json` and `r2/staging.json` exist: the owner
+approved the Staging bucket now so that the isolation between the two is proven here
+(OD-DEP-005-06 option A); FIX-DEP-002 adopts it. Production is refused (FIX-DEP-003).
+
+| Field                 | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `environment`         | `development` or `staging`, and the file's own name (`R2_ENVIRONMENT`).                                                                                                                                                                                                                                                                                                                                                                |
+| `account.id`          | `db356ac44b40bc2b194b6838d03eb84b`: the Cloudflare account owned by `solutions@plaidware.com`, where the owner placed all hosting and storage of Fixora (OD-DEP-005-01, as corrected by the owner on 2026-11-01). `null` is accepted while no account is named, and every live mode then refuses. Unlike the zone file, **the account ID is written here** (D3): every signed link carries it in its host name, so it is not a secret. |
+| `bucket.name`         | Exactly `fixora-<environment>-private` (`fixora-development-private`, `fixora-staging-private`), never one name in two files (D2). The whole name is pinned so `apply` can never adopt another project's bucket in the shared account.                                                                                                                                                                                                 |
+| `bucket.locationHint` | `enam`, a best-effort hint honoured only at creation; the live `location` is reported, never refused (D8).                                                                                                                                                                                                                                                                                                                             |
+| `bucket.jurisdiction` | `default`. A `us` or `eu` jurisdiction is a permanent data-residency guarantee and the owner's choice (D8).                                                                                                                                                                                                                                                                                                                            |
+| `bucket.storageClass` | `Standard` (the free tier excludes Infrequent Access; OD-DEP-005-02).                                                                                                                                                                                                                                                                                                                                                                  |
+| `cors`                | `methods` `PUT` and `GET`, `headers` `content-type` and `if-none-match` (the headers FIX-DATA-004 signs; the browser sets `content-length`), `maxAgeSeconds` 3600. **No origins**: they are derived from the bound web roles of `deploy/cloudflare/<environment>.json`, the same set as `API_CORS_ALLOWED_ORIGINS`; no zone file or no bound web role means no CORS rule (Staging today) (D6).                                         |
+| `lifecycle.expiry`    | Exactly `[]`. Any entry is `R2_LIFECYCLE`, whatever it cites: no owner decision on an object-age rule exists, and FD-14's one-year rule for diagnosis media is application deletion from job close, which an R2 age rule cannot express (D7).                                                                                                                                                                                          |
+
+No token, key or secret is ever written in these files: a field named like one, any 64-hex value
+and any 32-hex run outside `account.id` (the shape of an R2 access key id) are `R2_IDS`.
+
+### The two credentials
+
+| Credential                                                                                         | Created by                                                                                                                          | Reaches                                                                            | Kept                                                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Administrative token** (`CLOUDFLARE_R2_API_TOKEN`)                                               | the owner: an account-owned API token with Workers R2 Storage Read and Edit, 90-day expiry (OD-DEP-005-03)                          | **every bucket of the account**, both environments: a cross-environment credential | the macOS keychain, `fixora-cloudflare-r2-admin`; never Railway, never CI                                                                                                                  |
+| **Runtime keys** of one environment (`R2_<ENVIRONMENT>_ACCESS_KEY`, `R2_<ENVIRONMENT>_SECRET_KEY`) | the owner, after `apply` created the bucket: an R2 token, Object Read & Write, that one bucket only, with an expiry (OD-DEP-005-04) | that environment's bucket only                                                     | the keychain, `fixora-r2-<environment>-access-key` and `-secret-key`, stored with `security add-generic-password -a fixora -s <name> -w` (the command prompts; no value on a command line) |
+
+The administrative token's variable is distinct from the zone token's (`CLOUDFLARE_API_TOKEN`), so
+neither script can pick up the other's credential. Nothing goes to Railway in FIX-DEP-005: no
+service composes the storage section yet, and the Railway rules refuse every `R2_*` variable. The
+first composer receives the runtime keys as sealed variables the owner enters (OD-DEP-005-05).
+
+### scripts/cloudflare/r2.mjs
+
+```text
+CLOUDFLARE_R2_API_TOKEN="$(security find-generic-password -s fixora-cloudflare-r2-admin -w)" \
+  node scripts/cloudflare/r2.mjs plan|apply|verify [--environment development|staging]
+
+R2_DEVELOPMENT_ACCESS_KEY="$(security find-generic-password -s fixora-r2-development-access-key -w)" \
+R2_DEVELOPMENT_SECRET_KEY="$(security find-generic-password -s fixora-r2-development-secret-key -w)" \
+  node scripts/cloudflare/r2.mjs prove [--environment development|staging]
+
+R2_DEVELOPMENT_ACCESS_KEY="$(security find-generic-password -s fixora-r2-development-access-key -w)" \
+R2_DEVELOPMENT_SECRET_KEY="$(security find-generic-password -s fixora-r2-development-secret-key -w)" \
+R2_STAGING_ACCESS_KEY="$(security find-generic-password -s fixora-r2-staging-access-key -w)" \
+R2_STAGING_SECRET_KEY="$(security find-generic-password -s fixora-r2-staging-secret-key -w)" \
+  node scripts/cloudflare/r2.mjs prove --isolation
+```
+
+Each credential is set for that one process only; never `export` it into the shell, where every
+later command would inherit both environments' keys.
+
+Exit codes: 0 ok, 1 findings or a failed proof, 2 usage error or guard refusal.
+
+**Order of a run.** The rules first, across every file of `r2/`, each file under its own name (exit
+1, nothing called; a `production.json`, an expiry entry or a key in a file not targeted stops the run
+too); a `null`
+account refuses (exit 2). Then the **account guard**, which reads only the configured bucket and
+never the bucket list: `GET /accounts/{id}/r2/buckets/{name}` is present (200), absent (404 with the
+bucket-not-found code), `R2_NOT_ENABLED` (R2 not purchased on the account, OD-DEP-005-02), `R2_SCOPE`
+(an authentication or permission code), or anything else; every case but present and absent exits 2.
+
+**apply** creates the bucket only when absent (`POST` with `locationHint` and `storageClass`, the
+default jurisdiction), refuses an existing bucket whose jurisdiction or storage class differs
+(`R2_LOCATION`, exit 2, nothing written), turns the r2.dev managed domain off if it is on (first,
+so a CORS write that fails never leaves it open), then writes the one CORS rule (only over an empty
+set or over one rule of the same methods, headers and preflight cache, as when the zone moves). It
+**never** writes lifecycle (Cloudflare's default abort of
+incomplete multipart uploads after seven days is kept, present or absent), never deletes a bucket,
+an object, a CORS or lifecycle rule or a custom domain (a custom domain stops the run), and never
+reads or touches another bucket. `plan` prints the same calls and writes nothing.
+
+**verify** is read-only: jurisdiction and class strictly, location as a note; CORS equal to the
+derived rule as case-normalised sets (a server-assigned `id` ignored; the no-CORS 404 is an empty
+set); lifecycle empty or the multipart-abort default only; r2.dev off and no custom domain
+(`R2_PUBLIC`); a 401 or 403 with an authentication code on any read is `R2_SCOPE`, never a pass.
+**What verify does not prove:** R2 has no bucket policy or ACL, so private means no public path.
+`verify` cannot see other credentials in the account (an account-wide R2 token, an "all buckets"
+token, a Worker binding), which can read the bucket; the owner confirms which buckets and R2
+tokens the account already holds (OD-DEP-005-01). The administrative token itself reaches every bucket.
+
+**prove** (D13) runs `@fixora/platform-storage`'s own signer, imported from the built
+`platform/storage/dist` and `platform/config/dist` by file path (`pnpm build` first; an unbuilt
+package, or a built file whose own import is unbuilt, refuses, exit 2), against the real bucket with the runtime keys and a 300-second link
+lifetime used by the proof only: a signed `PUT` of a proof object under `proof/fix-dep-005/`,
+`verifyUpload` `verified`, a signed `GET` of the same bytes, a second `PUT` refused with 412
+(`if-none-match`). Negatives, each a refusal (a 4xx other than 404 and 412): an unsigned `GET`
+(else `R2_PUBLIC`), a tampered signature, another `content-type`, one byte more than signed, and a
+1-second link sent only once R2's own `Date` is 15 seconds past its expiry (else inconclusive, a
+failure). It records what the runtime keys get on `ListBuckets` and `GetBucketCors` (an observation,
+never a gate; other buckets are counted, never named) and sends a browser-shaped preflight from each
+bound origin (retried for 30 s) and from an unbound one (which passes only on a real answer
+without `Access-Control-Allow-Origin`; no answer or a 5xx is inconclusive, a failure).
+`prove --isolation` writes one proof object
+in each bucket with its own keys, then sends each environment's `GET`, `HEAD` and `PUT` to the other
+bucket: a 2xx, 404 or 412 is `R2_ISOLATION` (AC-01). **Proof objects** live under the test-only
+prefix `proof/fix-dep-005/`, are listed in section 2 of the implementation record, and are kept
+until their bucket is retired: nothing here deletes.
+
+**Audit.** Each run prints its mode, environment and UTC time; the operator records every live
+`apply` (with its `plan` output and the commit hash), `verify` and `prove` in section 2 of the
+implementation record. Cloudflare's account audit log is the provider-side trail of every
+administrative write.
+
+**Output.** Environments, this configuration's bucket, paths with the account replaced by
+`{account}`, statuses, finding codes and proof object keys. Never a token, a key, a signed link,
+another bucket's name or raw API output.
+
+| Code             | Refused                                                                                                                                                               |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `R2_ENVIRONMENT` | an environment other than `development` and `staging`; a file not named for its environment; one environment in two files                                             |
+| `R2_IDS`         | an account ID neither `null` nor 32 lower-case hex; a field named like a key, secret or token; a 64-hex value; a 32-hex run outside `account.id`; an unknown field    |
+| `R2_BUCKET`      | a name other than `fixora-<environment>-private`, outside the grammar, with another environment's name or `prod`; one name in two files; at run time an absent bucket |
+| `R2_NOT_ENABLED` | at run time, R2 not enabled on the account (exit 2)                                                                                                                   |
+| `R2_SCOPE`       | at run time, an authentication or permission answer on the guard (exit 2), on a read (never a pass) or on a write                                                     |
+| `R2_PUBLIC`      | the r2.dev managed domain on; a custom domain; an unsigned `GET` answered                                                                                             |
+| `R2_CORS`        | written origins; a method other than `PUT`/`GET`; a header outside the two; a `*`, non-https or unbound origin; live CORS other than the derived rule                 |
+| `R2_LIFECYCLE`   | any `expiry` entry; a live rule other than the multipart-abort default                                                                                                |
+| `R2_LOCATION`    | a jurisdiction other than `default`, a class other than `Standard`, an unknown hint; at run time a live jurisdiction or class that differs                            |
+| `R2_ISOLATION`   | a foreign credential's `GET`, `HEAD` or `PUT` on the other environment's bucket answered 2xx, 404 or 412                                                              |
+| `R2_PROOF`       | a step of `prove` that failed or was inconclusive; an unbuilt or unloadable storage package (exit 2)                                                                  |
+
+`scripts/cloudflare/r2.test.mjs` proves each code with a deliberate violation against an in-memory
+Cloudflare account and R2 endpoint behind an injected `fetch`; no test calls either.
+
+**Spend.** R2 is usage-billed with no documented hard cap. Development and Staging are expected to
+stay inside the free tier (10 GB-month of Standard storage, 1 million Class A and 10 million Class B
+operations a month, shared across the account): a few proof objects. The owner reads R2 usage from
+the billing page (the administrative token has no billing permission) and keeps a Cloudflare billing
+notification at an amount the owner chooses (OD-DEP-005-02).
+
 ## Deliberately not here
 
 - WAF content (OD-SEC-002-02, -03), rate limits, the edge body limit, the Turnstile widget, secure
   headers and `/health` exposure (OD-SEC-002-13 hand-offs).
 - Origin lock-down (OD-SEC-002-07, an ADR candidate) and any trust of `cf-connecting-ip`.
 - Cloudflare Access for Operations and Management (OD-SEC-002-06, an ADR candidate).
-- Staging (FIX-DEP-002) and Production (FIX-DEP-003, the owner).
+- The Staging environment on Railway (FIX-DEP-002, which adopts the Staging bucket and
+  `r2/staging.json` above) and Production (FIX-DEP-003, the owner).
 - An infrastructure-as-code tool (OD-DEP-004-08); the scripts follow the `scripts/railway` precedent.
+- Any R2 lifecycle or retention rule (FIX-DEP-005 D7: FD-14 statement 5 is application deletion;
+  F-4 and F-6 are open), the R2 backup and accidental-deletion strategy and the "R2 upload failure"
+  runbook (handed to FIX-DATA-006, OD-DEP-005-07 accepted by the owner on 2026-11-01 and recorded in
+  that requirement), and R2 keys on Railway (the first service that composes the storage section,
+  OD-DEP-005-05).

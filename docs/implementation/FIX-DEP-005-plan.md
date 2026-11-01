@@ -51,14 +51,14 @@ deploy/cloudflare/r2/development.json  (environment, account.id|null, bucket nam
         |
         v
 scripts/cloudflare/r2.mjs plan|apply|verify       CLOUDFLARE_R2_API_TOKEN (keychain fixora-cloudflare-r2-admin; account-wide, off Railway/CI)
-  rules first (R2_*), then guard: GET /accounts/{id}/r2/buckets/{name} only (never the list)
+  rules first (R2_*, every file of r2/), then guard: GET /accounts/{id}/r2/buckets/{name} only (never the list)
      200 present | 404 bucket-not-found absent | 10042 R2_NOT_ENABLED | auth/permission R2_SCOPE | else exit 2
-  apply: POST bucket if absent (enam, Standard, default jurisdiction) -> PUT cors -> managed domain off; never lifecycle
+  apply: POST bucket if absent (enam, Standard, default jurisdiction) -> managed domain off -> PUT cors; never lifecycle
   verify: jurisdiction/class strict, location informational, CORS == derived (404 = empty; normalised sets),
           lifecycle empty or the multipart-abort default only, r2.dev off, no custom domain
   never deletes a bucket, object, rule or domain; never reads or names another bucket; each apply recorded in section 2
 
-scripts/cloudflare/r2.mjs prove                   R2_ACCESS_KEY / R2_SECRET_KEY (keychain, bucket-scoped token)
+scripts/cloudflare/r2.mjs prove                   R2_<ENVIRONMENT>_ACCESS_KEY / _SECRET_KEY (keychain, bucket-scoped token)
   platform/storage/dist + platform/config/dist by path: signUpload -> PUT 200 -> verifyUpload verified -> signRead GET same bytes
   negatives (refusal = 4xx other than 404/412): 412 second PUT; unsigned, tampered, wrong type, N+1 body,
              expired (R2 Date >= expiry + 15 s); preflight: bound origin gets ACAO, unbound gets none (30 s retry)
@@ -90,6 +90,16 @@ Positive cases: the multipart-abort default, present or absent, is neither refus
 
 
 **Owner answers (2026-11-01):** "recommended on all". OD-01, **corrected by the owner the same day:** "all hosting and storage of this application should be done on the Cloudflare account owned by solutions@plaidware.com", so R2 lives on that account (`db356ac44b40bc2b194b6838d03eb84b`, "Solutions@plaidware.com's Account"), not the personal account first recommended; R2 is enabled there by the owner, who also confirms which buckets and R2 tokens the account already holds, because the admin token reaches every bucket in it. OD-02: R2 approved as Fixora's development file storage, Standard storage only, expected cost $0 within the free tier, a Cloudflare billing alert at an amount the owner chooses. OD-03: one account-owned admin token, "Workers R2 Storage" Read and Edit, 90-day expiry, in the keychain as `fixora-cloudflare-r2-admin`. OD-04: per-bucket application tokens created by the owner after the buckets exist and stored with the prompting keychain command. OD-05: application keys reach Railway only when an application first needs them, typed in by the owner as sealed variables. OD-06: option A, the Staging bucket and its token are created now so AC-01 is proven here. OD-07 and OD-08: accepted as recommended. OD-09: the merge still needs the owner's approval on the pull request.
+
+**Amendments after the implementation review (2026-11-01).** Each departs from the decisions above as stated here, and nothing else changes:
+- **D2, bucket names pinned.** The rules require exactly `fixora-<environment>-private`, not only the environment as a whole label: R2 lives in the shared `solutions@plaidware.com` account, and a name such as `plaidware-development` would otherwise let `apply` adopt another project's bucket, turn its r2.dev domain off and write Fixora's CORS rule on it. Another name is an amendment of the rules (OD-DEP-005-08 still lets the owner choose one).
+- **D3, two descriptive fields.** The files also carry top-level `requirement` and `description`, text only, as the zone file does (`scripts/cloudflare/rules.mjs`); the credential rules (field names, 64-hex, 32-hex outside `account.id`, the governed secret patterns) cover them like every other value. Any other field is still `R2_IDS`.
+- **D4 and the design, apply order.** `apply` turns the r2.dev managed domain off before it writes CORS, so a CORS write that fails can never keep a public path open; `plan` prints the calls in that order.
+- **D4 and D12, rules across every file.** `r2.mjs` runs every per-file rule over every file of `deploy/cloudflare/r2/`, each finding named by its file, not only over the targeted one: a `production.json`, an expiry entry or a credential-shaped value in a file not targeted stops every run (exit 1, nothing called), so "Production is refused by the rules" (D1) holds for a file that is never targeted. A test lists the directory.
+- **D12, an eleventh code.** `R2_PROOF` names a step of `prove` that failed or was inconclusive, and an unbuilt or unloadable storage package (exit 2).
+- **D13, credential names and loading.** `prove` reads the runtime keys from `R2_<ENVIRONMENT>_ACCESS_KEY` and `R2_<ENVIRONMENT>_SECRET_KEY` (for example `R2_DEVELOPMENT_ACCESS_KEY`), so `prove --isolation` can hold both environments' keys in one process without one overwriting the other; each is set inline for that one process, never exported into the shell. Beyond the dist-file check, a built file that cannot be loaded (a package it imports, such as `@fixora/platform-adapters` or `@fixora/shared-types`, unbuilt) is the same `R2_PROOF` refusal, exit 2, never a stack trace.
+- **D13, the unbound preflight.** It is judged by `Access-Control-Allow-Origin` only on a real answer (a status below 500); no answer or a 5xx is inconclusive, `R2_PROOF`, never a pass.
+- **D1 and D11, hand-offs recorded.** With OD-06 option A and OD-07 accepted, the hand-offs are recorded in `docs/requirements/wave-0/FIX-DEP-002.md` (it adopts `fixora-staging-private` and `r2/staging.json`) and `docs/requirements/wave-0/FIX-DATA-006.md` (the R2 backup and accidental-deletion strategy and the "R2 upload failure" runbook); "pending OD-07" in risk 4 and the carried list below is read as accepted.
 
 ### 1.6 Size, risks and what is raised with the owner
 

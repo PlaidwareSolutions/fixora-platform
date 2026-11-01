@@ -44,6 +44,6 @@ Server-only. It imports no SDK, creates no table, route, event or bucket, and ch
 
 ## Boundaries
 
-- No bucket is created here; provisioning one private bucket per environment, with a least-privilege token, is FIX-DEP-005's.
+- No bucket is created here; provisioning one private bucket per environment, with a least-privilege token, is FIX-DEP-005's: `deploy/cloudflare/r2/<environment>.json` and `scripts/cloudflare/r2.mjs` (see `deploy/cloudflare/README.md`), whose `prove` runs this package's signer against the real bucket.
 - No limit is chosen: the link lifetime is each environment's, the size and types are each purpose's, retention, deletion and legal hold are FD-14's.
 - No SDK: multipart upload of large video, if a purpose needs it, would add one, which is an owner decision.

@@ -92,6 +92,14 @@ All changes are source-controlled. Platform tables belong in `platform`; busines
 
 Objects are private by default. Signed access is authorized by the API; no permanent public URL is business authority.
 
+**Hand-off from FIX-DEP-005 (owner-confirmed 2026-11-01, OD-DEP-005-06 option A):** the Staging R2
+bucket `fixora-staging-private`, its configuration `deploy/cloudflare/r2/staging.json` and its
+bucket-scoped runtime token are created by FIX-DEP-005, ahead of this requirement, so that the
+two-way isolation from Development is proven there (its AC-01). This requirement adopts that bucket and file
+rather than creating another; no R2 key reaches the Staging Railway environment until a service
+composes the storage section (OD-DEP-005-05). FIX-DEP-007 carries the Staging signed-upload smoke.
+See `docs/implementation/FIX-DEP-005-plan.md` D1 and D10.
+
 ## Redis Usage
 
 Only BullMQ, short-lived cache, locks and ephemeral coordination. Define namespace/TTL/ownership.
