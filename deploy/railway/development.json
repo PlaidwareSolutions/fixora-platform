@@ -1,0 +1,382 @@
+{
+  "requirement": "FIX-DEP-001",
+  "description": "Fixora Development on Railway: the ten resources of the Deployment Manifest section 2 and their settings. Applied and verified by scripts/railway/apply.mjs; see deploy/railway/README.md. Holds no secret: variables are non-secret literals or Railway references.",
+  "workspace": {
+    "name": null,
+    "id": null
+  },
+  "project": {
+    "name": "Fixora Development",
+    "id": null
+  },
+  "environment": {
+    "name": "development",
+    "id": null
+  },
+  "usageLimit": {
+    "target": "workspace",
+    "hardDollars": 50
+  },
+  "services": [
+    {
+      "name": "homeowner-web",
+      "type": "web",
+      "path": "apps/homeowner",
+      "package": "@fixora/homeowner-web",
+      "region": "us-east4-eqdc4a",
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-001-railway-development",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/homeowner-web...",
+        "watchPatterns": [
+          "/apps/homeowner/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "NODE_ENV=production pnpm --filter @fixora/homeowner-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "development",
+        "SERVICE_NAME": "homeowner-web",
+        "SERVICE_VERSION": "${{RAILWAY_GIT_COMMIT_SHA}}",
+        "PUBLIC_APP_ENV": "development",
+        "NEXT_TELEMETRY_DISABLED": "1"
+      }
+    },
+    {
+      "name": "technician-web",
+      "type": "web",
+      "path": "apps/technician",
+      "package": "@fixora/technician-web",
+      "region": "us-east4-eqdc4a",
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-001-railway-development",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/technician-web...",
+        "watchPatterns": [
+          "/apps/technician/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "NODE_ENV=production pnpm --filter @fixora/technician-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "development",
+        "SERVICE_NAME": "technician-web",
+        "SERVICE_VERSION": "${{RAILWAY_GIT_COMMIT_SHA}}",
+        "PUBLIC_APP_ENV": "development",
+        "NEXT_TELEMETRY_DISABLED": "1"
+      }
+    },
+    {
+      "name": "operations-web",
+      "type": "web",
+      "path": "apps/operations",
+      "package": "@fixora/operations-web",
+      "region": "us-east4-eqdc4a",
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-001-railway-development",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/operations-web...",
+        "watchPatterns": [
+          "/apps/operations/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "NODE_ENV=production pnpm --filter @fixora/operations-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "development",
+        "SERVICE_NAME": "operations-web",
+        "SERVICE_VERSION": "${{RAILWAY_GIT_COMMIT_SHA}}",
+        "PUBLIC_APP_ENV": "development",
+        "NEXT_TELEMETRY_DISABLED": "1"
+      }
+    },
+    {
+      "name": "contractor-web",
+      "type": "web",
+      "path": "apps/contractor",
+      "package": "@fixora/contractor-web",
+      "region": "us-east4-eqdc4a",
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-001-railway-development",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/contractor-web...",
+        "watchPatterns": [
+          "/apps/contractor/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "NODE_ENV=production pnpm --filter @fixora/contractor-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "development",
+        "SERVICE_NAME": "contractor-web",
+        "SERVICE_VERSION": "${{RAILWAY_GIT_COMMIT_SHA}}",
+        "PUBLIC_APP_ENV": "development",
+        "NEXT_TELEMETRY_DISABLED": "1"
+      }
+    },
+    {
+      "name": "management-web",
+      "type": "web",
+      "path": "apps/management",
+      "package": "@fixora/management-web",
+      "region": "us-east4-eqdc4a",
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-001-railway-development",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/management-web...",
+        "watchPatterns": [
+          "/apps/management/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "NODE_ENV=production pnpm --filter @fixora/management-web start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": true
+      },
+      "variables": {
+        "APP_ENV": "development",
+        "SERVICE_NAME": "management-web",
+        "SERVICE_VERSION": "${{RAILWAY_GIT_COMMIT_SHA}}",
+        "PUBLIC_APP_ENV": "development",
+        "NEXT_TELEMETRY_DISABLED": "1"
+      }
+    },
+    {
+      "name": "fixora-api",
+      "type": "api",
+      "path": "apps/api",
+      "package": "@fixora/api",
+      "region": "us-east4-eqdc4a",
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-001-railway-development",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/api...",
+        "watchPatterns": [
+          "/apps/api/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "NODE_ENV=production pnpm --filter @fixora/api start",
+        "preDeployCommand": "NODE_ENV=production pnpm --filter @fixora/platform-database db:migrate --plan && NODE_ENV=production pnpm --filter @fixora/platform-database db:migrate",
+        "healthcheckPath": "/health/ready",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": false
+      },
+      "variables": {
+        "APP_ENV": "development",
+        "SERVICE_NAME": "fixora-api",
+        "SERVICE_VERSION": "${{RAILWAY_GIT_COMMIT_SHA}}",
+        "DATABASE_URL": "${{postgres.DATABASE_URL}}",
+        "API_BODY_LIMIT_BYTES": "1048576",
+        "API_REQUEST_TIMEOUT_MS": "10000",
+        "API_HEALTH_CHECK_TIMEOUT_MS": "2000",
+        "API_CORS_ALLOWED_ORIGINS": "none"
+      }
+    },
+    {
+      "name": "fixora-worker",
+      "type": "worker",
+      "path": "apps/worker",
+      "package": "@fixora/worker",
+      "region": "us-east4-eqdc4a",
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-001-railway-development",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/worker...",
+        "watchPatterns": [
+          "/apps/worker/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "NODE_ENV=production pnpm --filter @fixora/worker start",
+        "preDeployCommand": null,
+        "healthcheckPath": "/health/ready",
+        "healthcheckTimeout": 300,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": false
+      },
+      "variables": {
+        "APP_ENV": "development",
+        "SERVICE_NAME": "fixora-worker",
+        "SERVICE_VERSION": "${{RAILWAY_GIT_COMMIT_SHA}}",
+        "DATABASE_URL": "${{postgres.DATABASE_URL}}",
+        "REDIS_URL": "${{redis.REDIS_URL}}",
+        "OUTBOX_DISPATCH_POLL_INTERVAL_MS": "1000",
+        "OUTBOX_DISPATCH_BATCH_SIZE": "50",
+        "OUTBOX_DISPATCH_MAX_ATTEMPTS": "10",
+        "OUTBOX_DISPATCH_BACKOFF_BASE_MS": "1000",
+        "OUTBOX_DISPATCH_BACKOFF_MAX_MS": "60000",
+        "OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS": "5000",
+        "PORT": "8080",
+        "WORKER_HEALTH_PORT": "8080",
+        "WORKER_HEALTH_CHECK_TIMEOUT_MS": "2000"
+      }
+    },
+    {
+      "name": "fixora-ai-worker",
+      "type": "worker",
+      "path": "apps/ai-worker",
+      "package": "@fixora/ai-worker",
+      "region": "us-east4-eqdc4a",
+      "source": {
+        "repo": "PlaidwareSolutions/fixora-platform",
+        "branch": "req/FIX-DEP-001-railway-development",
+        "checkSuites": true
+      },
+      "build": {
+        "buildCommand": "pnpm turbo run build --filter=@fixora/ai-worker...",
+        "watchPatterns": [
+          "/apps/ai-worker/**",
+          "/platform/**",
+          "/packages/**",
+          "/domains/**",
+          "/contracts/**",
+          "/package.json",
+          "/pnpm-lock.yaml",
+          "/pnpm-workspace.yaml",
+          "/turbo.json"
+        ]
+      },
+      "deploy": {
+        "startCommand": "NODE_ENV=production pnpm --filter @fixora/ai-worker start",
+        "preDeployCommand": null,
+        "healthcheckPath": null,
+        "healthcheckTimeout": null,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "sleepApplication": false
+      },
+      "variables": {
+        "APP_ENV": "development",
+        "SERVICE_NAME": "fixora-ai-worker",
+        "SERVICE_VERSION": "${{RAILWAY_GIT_COMMIT_SHA}}",
+        "DATABASE_URL": "${{postgres.DATABASE_URL}}",
+        "REDIS_URL": "${{redis.REDIS_URL}}"
+      }
+    },
+    {
+      "name": "postgres",
+      "type": "postgres",
+      "template": "postgres",
+      "region": "us-east4-eqdc4a"
+    },
+    {
+      "name": "redis",
+      "type": "redis",
+      "template": "redis",
+      "region": "us-east4-eqdc4a"
+    }
+  ]
+}

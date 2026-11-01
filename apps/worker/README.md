@@ -55,7 +55,7 @@ The table of metrics and the convention later domains follow are in the observab
   every interface, as private networking needs; nothing publishes its port. Whether Railway needs it is FIX-DEP-001's.
 - Scheduled work (Deployment Manifest section 18) and the Operations case for a material failure
   (Initial Deployment Specification section 19), which arrive with their owners.
-- Anything of the AI worker: its bootstrap still has no explicit owner (FIX-REPO-002 record).
+- Anything of the AI worker: since FIX-DEP-001 it has a placeholder start-up of its own; its AI and media processing still has no owner.
 
 ## Tests
 

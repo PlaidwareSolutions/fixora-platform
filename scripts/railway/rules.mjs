@@ -1,0 +1,579 @@
+/**
+ * FIX-DEP-001, decision D13 - the one rule set for Fixora's Railway Development project.
+ *
+ * `deploy/railway/development.json` (the manifest) and the live project read by
+ * `scripts/railway/apply.mjs verify` are checked by the same per-service rules, so the repository
+ * cannot describe one topology while Railway runs another. The rules take their references from the
+ * repository, never from a copy:
+ *
+ *   - the ten resource names, their source paths and types from the Deployment Manifest YAML
+ *     (`docs/06-build/railway-cloudflare-deployment-manifest.yaml`) and `APPROVED_DEPLOYABLES`;
+ *   - each backend's configuration keys from the sections its bootstrap composes (`sections: [...]`
+ *     in `apps/<dir>/src/bootstrap.ts`, plus the runtime section every server process loads), read
+ *     from the section sources: a key without `.optional()` or `.withDefault(` is required, and an
+ *     integer key's `min`/`max` bound its value; a web client's keys from its `.env.example`;
+ *   - each health path from the application's own source (a Next.js `src/app/<path>/route.ts`, or
+ *     the quoted path in a backend's non-test source).
+ *
+ * A finding names a service, a setting or a variable key; it never carries a variable value.
+ * Dependency-free, like every script in this directory.
+ */
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { parseYamlSubset } from '../manifest-yaml.mjs';
+import { contentFindings, templateKeys } from '../secret-patterns.mjs';
+import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
+
+export const MANIFEST_PATH = 'deploy/railway/development.json';
+export const DEPLOYMENT_YAML_PATH = 'docs/06-build/railway-cloudflare-deployment-manifest.yaml';
+
+/** US East (Virginia), the owner's region (D4); confirmed on the Fixora workspace before use. */
+export const REGION = 'us-east4-eqdc4a';
+
+/** Railway's deploy-time health check window, in seconds (D9). */
+export const HEALTHCHECK_TIMEOUT_SECONDS = 300;
+
+export const RESTART_POLICY = 'ON_FAILURE';
+
+/** The Development-only migration bootstrap of `fixora-api` (D8); no `--` separator (pnpm 12). */
+export const PRE_DEPLOY_COMMAND =
+  'NODE_ENV=production pnpm --filter @fixora/platform-database db:migrate --plan && NODE_ENV=production pnpm --filter @fixora/platform-database db:migrate';
+
+/** The trees every code service's build reads besides its own application directory (D6). */
+export const SHARED_WATCH_PATTERNS = Object.freeze([
+  '/platform/**',
+  '/packages/**',
+  '/domains/**',
+  '/contracts/**',
+  '/package.json',
+  '/pnpm-lock.yaml',
+  '/pnpm-workspace.yaml',
+  '/turbo.json',
+]);
+
+/** A Railway reference, `${{service.KEY}}` or `${{KEY}}`, assembled so no source line holds one. */
+export const reference = (target) => `$${'{{'}${target}}}`;
+
+/**
+ * The only references a variable may hold, by key (D7): the private database and Redis URLs, never
+ * their public twins, and the commit as the service version.
+ */
+export const ALLOWED_REFERENCES = Object.freeze({
+  DATABASE_URL: reference('postgres.DATABASE_URL'),
+  REDIS_URL: reference('redis.REDIS_URL'),
+  SERVICE_VERSION: reference('RAILWAY_GIT_COMMIT_SHA'),
+});
+
+/** Keys Railway injects at runtime, satisfying a required key without a service variable. */
+export const RAILWAY_INJECTED_KEYS = Object.freeze(['PORT']);
+
+/**
+ * Keys a service may carry although no configuration section of its own declares them: the worker's
+ * `PORT`, the port Railway's health check calls, equal to `WORKER_HEALTH_PORT` (D9); Next.js's own
+ * telemetry switch on the web clients (D7).
+ */
+export const PLATFORM_KEYS = Object.freeze({
+  web: Object.freeze(['NEXT_TELEMETRY_DISABLED']),
+  'fixora-worker': Object.freeze(['PORT']),
+});
+
+/**
+ * The configuration sections a bootstrap may compose, by the identifier it imports, and the file
+ * that defines each. A bootstrap composing an identifier not listed here is a finding, so a new
+ * section cannot reach a service without its keys being checked.
+ */
+export const SECTION_SOURCES = Object.freeze({
+  runtimeSection: 'platform/config/src/sections/runtime.ts',
+  databaseSection: 'platform/database/src/config.ts',
+  redisSection: 'platform/queues/src/config.ts',
+  outboxDispatchSection: 'platform/outbox/src/config.ts',
+  storageSection: 'platform/storage/src/config.ts',
+  apiSection: 'apps/api/src/config.ts',
+  workerHealthSection: 'apps/worker/src/config.ts',
+});
+
+/** The deploy and build settings of D5, in the order `apply` writes them. */
+export const SETTING_PATHS = Object.freeze([
+  'build.buildCommand',
+  'build.watchPatterns',
+  'deploy.startCommand',
+  'deploy.preDeployCommand',
+  'deploy.healthcheckPath',
+  'deploy.healthcheckTimeout',
+  'deploy.restartPolicyType',
+  'deploy.restartPolicyMaxRetries',
+  'deploy.sleepApplication',
+  'source.branch',
+  'source.checkSuites',
+]);
+
+/** Stable finding codes; a finding never quotes a variable value. */
+export const RAILWAY_CODES = Object.freeze([
+  'RAILWAY_IDS',
+  'RAILWAY_SERVICE_SET',
+  'RAILWAY_SOURCE_PATH',
+  'RAILWAY_INGRESS',
+  'RAILWAY_VARIABLE_SECRET',
+  'RAILWAY_VARIABLE_REFERENCE',
+  'RAILWAY_VARIABLE_UNKNOWN',
+  'RAILWAY_VARIABLE_MISSING',
+  'RAILWAY_VARIABLE_INVALID',
+  'RAILWAY_NODE_ENV',
+  'RAILWAY_WORKER_PORT',
+  'RAILWAY_HEALTH',
+  'RAILWAY_PRE_DEPLOY',
+  'RAILWAY_REGION',
+  'RAILWAY_RESTART',
+  'RAILWAY_BUILD',
+  'RAILWAY_SLEEP',
+  'RAILWAY_SOURCE',
+  'RAILWAY_DRIFT',
+  'RAILWAY_USAGE_LIMIT',
+]);
+
+/** `a.b` of an object, or `undefined`. */
+export function getPath(object, path) {
+  let value = object;
+  for (const part of path.split('.')) {
+    if (value === null || typeof value !== 'object') return undefined;
+    value = value[part];
+  }
+  return value;
+}
+
+function finding(code, service, message) {
+  return { code, service, message };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading the references from the repository
+// ---------------------------------------------------------------------------------------------
+
+/** The text between the brace at `open` and its partner. */
+function braceBody(text, open) {
+  let depth = 0;
+  for (let index = open; index < text.length; index += 1) {
+    if (text[index] === '{') depth += 1;
+    else if (text[index] === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(open + 1, index);
+    }
+  }
+  throw new Error('unbalanced braces in a configuration section');
+}
+
+const toInteger = (raw) => (raw === undefined ? undefined : Number(raw.replaceAll('_', '')));
+
+/**
+ * The fields of every `defineSection`/`definePublicSection` in a TypeScript source: key, kind
+ * (`integer`, `string`, `enum` or `other` for a shared field constant), required, and integer bounds.
+ */
+export function parseSectionFields(text) {
+  const fields = [];
+  const start = /define(?:Public)?Section\(\s*'[\w-]+',\s*\{/g;
+  for (const match of text.matchAll(start)) {
+    const body = braceBody(text, match.index + match[0].length - 1);
+    const keys = [...body.matchAll(/^ {2}([A-Z][A-Z0-9_]*):/gm)];
+    keys.forEach((key, index) => {
+      const chunk = body.slice(key.index, keys[index + 1]?.index ?? body.length);
+      const kind = /\bfield\s*\.\s*(integer|string|enum|url|boolean)\(/.exec(chunk)?.[1] ?? 'other';
+      fields.push({
+        key: key[1],
+        kind,
+        required: !/\.optional\(\)/.test(chunk) && !/\.withDefault\(/.test(chunk),
+        min: toInteger(/\bmin:\s*([\d_]+)/.exec(chunk)?.[1]),
+        max: toInteger(/\bmax:\s*([\d_]+)/.exec(chunk)?.[1]),
+      });
+    });
+  }
+  return fields;
+}
+
+/** The section identifiers of `sections: [...]` in a bootstrap source. */
+export function composedSections(text) {
+  const match = /\bsections:\s*\[([^\]]*)\]/.exec(text);
+  if (match === null) return null;
+  return match[1]
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function readRepo(root, rel) {
+  return readFileSync(join(root, rel), 'utf8');
+}
+
+/** Non-test TypeScript sources under a directory, recursively. */
+function sourceFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+}
+
+/**
+ * The configuration keys of one code service: `required` (no default, not optional), `allowed`
+ * (every key it may carry) and `fields` (kind and bounds by key). Backends: the runtime section plus
+ * the sections their bootstrap composes. Web clients: the keys of their `.env.example`, all required.
+ */
+function serviceKeys(root, deployable) {
+  if (deployable.kind === 'web') {
+    const keys = templateKeys(readRepo(root, `apps/${deployable.dir}/.env.example`));
+    return {
+      required: new Set(keys),
+      allowed: new Set([...keys, ...PLATFORM_KEYS.web]),
+      fields: new Map(),
+    };
+  }
+  const bootstrap = `apps/${deployable.dir}/src/bootstrap.ts`;
+  const identifiers = composedSections(readRepo(root, bootstrap));
+  if (identifiers === null) throw new Error(`${bootstrap} composes no sections: [...] list`);
+  const fields = [];
+  for (const identifier of ['runtimeSection', ...identifiers]) {
+    const source = SECTION_SOURCES[identifier];
+    if (source === undefined) {
+      throw new Error(`${bootstrap} composes ${identifier}, which SECTION_SOURCES does not list`);
+    }
+    const parsed = parseSectionFields(readRepo(root, source));
+    if (parsed.length === 0) throw new Error(`${source} declares no configuration field`);
+    fields.push(...parsed);
+  }
+  return {
+    required: new Set(fields.filter((field) => field.required).map((field) => field.key)),
+    allowed: new Set([
+      ...fields.map((field) => field.key),
+      ...(PLATFORM_KEYS[deployable.service] ?? []),
+    ]),
+    fields: new Map(fields.map((field) => [field.key, field])),
+  };
+}
+
+/** True when the application at `apps/<dir>` serves `path`. */
+function servesPath(root, deployable, path) {
+  if (typeof path !== 'string' || !path.startsWith('/')) return false;
+  const app = join(root, 'apps', deployable.dir);
+  if (deployable.kind === 'web') return existsSync(join(app, 'src', 'app', path, 'route.ts'));
+  return sourceFiles(join(app, 'src')).some((file) =>
+    readFileSync(file, 'utf8').includes(`'${path}'`),
+  );
+}
+
+/**
+ * Everything the rules compare against, read from the repository once. Throws when a reference
+ * cannot be read: the rules never pass a manifest they could not check.
+ */
+export function loadContext(root) {
+  const yaml = parseYamlSubset(readRepo(root, DEPLOYMENT_YAML_PATH));
+  const declared = new Map(yaml.services.map((service) => [service.name, service]));
+  const deployables = new Map(APPROVED_DEPLOYABLES.map((app) => [app.service, app]));
+  const keys = new Map();
+  for (const deployable of deployables.values()) {
+    keys.set(deployable.service, serviceKeys(root, deployable));
+  }
+  return {
+    declared,
+    deployables,
+    keys,
+    servesPath: (service, path) => {
+      const deployable = deployables.get(service);
+      return deployable !== undefined && servesPath(root, deployable, path);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The rules
+// ---------------------------------------------------------------------------------------------
+
+const ID_FIELDS = ['workspace', 'project', 'environment'];
+
+/** The IDs the link guard compares; `null` until provisioning. */
+export function manifestIds(manifest) {
+  return Object.fromEntries(ID_FIELDS.map((field) => [field, manifest?.[field]?.id ?? null]));
+}
+
+/** IDs that are not yet set; the guard refuses while any is. */
+export function missingIds(manifest) {
+  return ID_FIELDS.filter((field) => {
+    const id = manifestIds(manifest)[field];
+    return typeof id !== 'string' || id.trim() === '';
+  });
+}
+
+function checkVariables(service, context, keys) {
+  const findings = [];
+  const fail = (code, message) => findings.push(finding(code, service.name, message));
+  const variables = service.variables;
+  if (variables === null || typeof variables !== 'object' || Array.isArray(variables)) {
+    fail('RAILWAY_VARIABLE_MISSING', 'variables must be an object of key to string');
+    return findings;
+  }
+  for (const [key, value] of Object.entries(variables)) {
+    if (key === 'NODE_ENV') {
+      fail('RAILWAY_NODE_ENV', 'NODE_ENV is set in the commands, never as a variable (D7)');
+      continue;
+    }
+    if (!keys.allowed.has(key)) fail('RAILWAY_VARIABLE_UNKNOWN', `${key} is not a key it reads`);
+    if (typeof value !== 'string') {
+      fail('RAILWAY_VARIABLE_INVALID', `${key} is not a string`);
+      continue;
+    }
+    if (contentFindings(value).length > 0 || contentFindings(`${key}=${value}`).length > 0) {
+      fail('RAILWAY_VARIABLE_SECRET', `${key} holds a secret-shaped value`);
+      continue;
+    }
+    const expectedReference = ALLOWED_REFERENCES[key];
+    if (value.includes('${{') || expectedReference !== undefined) {
+      if (value !== expectedReference) {
+        fail('RAILWAY_VARIABLE_REFERENCE', `${key} is not its one allowed Railway reference`);
+      }
+      continue;
+    }
+    const field = keys.fields.get(key);
+    if (field?.kind === 'integer') {
+      const number = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+      if (
+        !Number.isSafeInteger(number) ||
+        (field.min !== undefined && number < field.min) ||
+        (field.max !== undefined && number > field.max)
+      ) {
+        fail('RAILWAY_VARIABLE_INVALID', `${key} is outside its section's integer bounds`);
+      }
+    }
+  }
+  for (const key of keys.required) {
+    if (key === 'NODE_ENV' || RAILWAY_INJECTED_KEYS.includes(key)) continue;
+    if (!Object.hasOwn(variables, key)) fail('RAILWAY_VARIABLE_MISSING', `${key} is required`);
+  }
+  if (variables.APP_ENV !== undefined && variables.APP_ENV !== context.environment) {
+    fail('RAILWAY_VARIABLE_INVALID', `APP_ENV is not ${context.environment}`);
+  }
+  if (variables.PUBLIC_APP_ENV !== undefined && variables.PUBLIC_APP_ENV !== context.environment) {
+    fail('RAILWAY_VARIABLE_INVALID', `PUBLIC_APP_ENV is not ${context.environment}`);
+  }
+  if (variables.SERVICE_NAME !== undefined && variables.SERVICE_NAME !== service.name) {
+    fail('RAILWAY_VARIABLE_INVALID', 'SERVICE_NAME is not the service name');
+  }
+  return [...findings, ...checkCrossField(service, variables)];
+}
+
+/**
+ * The cross-field rules the processes enforce at start-up (`apiSettingsFrom`,
+ * `workerHealthSettingsFrom`, `createOutboxDispatcher`), checked before Railway starts them.
+ */
+function checkCrossField(service, variables) {
+  const findings = [];
+  const fail = (message) =>
+    findings.push(finding('RAILWAY_VARIABLE_INVALID', service.name, message));
+  const int = (key) => (/^\d+$/.test(variables[key] ?? '') ? Number(variables[key]) : undefined);
+  const together = (names) => {
+    const set = names.filter((name) => variables[name] !== undefined).length;
+    if (set !== 0 && set !== names.length)
+      fail(`${names.join(', ')} are set together or not at all`);
+  };
+  const health = int('API_HEALTH_CHECK_TIMEOUT_MS');
+  const request = int('API_REQUEST_TIMEOUT_MS');
+  if (health !== undefined && request !== undefined && health >= request) {
+    fail('API_HEALTH_CHECK_TIMEOUT_MS must be shorter than API_REQUEST_TIMEOUT_MS');
+  }
+  const base = int('OUTBOX_DISPATCH_BACKOFF_BASE_MS');
+  const max = int('OUTBOX_DISPATCH_BACKOFF_MAX_MS');
+  if (base !== undefined && max !== undefined && max < base) {
+    fail('OUTBOX_DISPATCH_BACKOFF_MAX_MS must not be below OUTBOX_DISPATCH_BACKOFF_BASE_MS');
+  }
+  together(['WORKER_HEALTH_PORT', 'WORKER_HEALTH_CHECK_TIMEOUT_MS']);
+  together(['API_SSE_HEARTBEAT_MS', 'API_SSE_MAX_LIFETIME_MS', 'API_SSE_MAX_STREAMS']);
+  return findings;
+}
+
+/** The rules of one code service, in manifest shape (the live state is normalised to it). */
+function checkCodeService(service, context) {
+  const findings = [];
+  const fail = (code, message) => findings.push(finding(code, service.name, message));
+  const deployable = context.deployables.get(service.name);
+  const declared = context.declared.get(service.name);
+  const pkg = deployable.name;
+
+  if (service.path !== declared.source || service.path !== `apps/${deployable.dir}`) {
+    fail('RAILWAY_SOURCE_PATH', `path is not ${declared.source}`);
+  }
+  if (service.package !== pkg) fail('RAILWAY_SOURCE_PATH', `package is not ${pkg}`);
+  if (service.type !== declared.type || service.type !== deployable.kind) {
+    fail('RAILWAY_SOURCE_PATH', `type is not ${declared.type}`);
+  }
+
+  const source = service.source ?? {};
+  if (typeof source.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(source.repo)) {
+    fail('RAILWAY_SOURCE', 'source.repo is not an owner/repository name');
+  }
+  if (typeof source.branch !== 'string' || source.branch === '') {
+    fail('RAILWAY_SOURCE', 'source.branch is not set');
+  }
+  if (source.checkSuites !== true) fail('RAILWAY_SOURCE', 'source.checkSuites is not true');
+  if (source.rootDirectory !== undefined && source.rootDirectory !== null) {
+    if (source.rootDirectory !== '/' && source.rootDirectory !== '') {
+      fail('RAILWAY_SOURCE', 'source.rootDirectory is not the repository root (D6)');
+    }
+  }
+
+  const build = service.build ?? {};
+  if (build.buildCommand !== `pnpm turbo run build --filter=${pkg}...`) {
+    fail('RAILWAY_BUILD', 'build.buildCommand is not the Turborepo build of its package');
+  }
+  const watch = build.watchPatterns;
+  const expectedWatch = [`/apps/${deployable.dir}/**`, ...SHARED_WATCH_PATTERNS];
+  if (
+    !Array.isArray(watch) ||
+    watch.length !== expectedWatch.length ||
+    expectedWatch.some((pattern) => !watch.includes(pattern))
+  ) {
+    fail('RAILWAY_BUILD', 'build.watchPatterns are not its application and the shared trees');
+  }
+
+  const deploy = service.deploy ?? {};
+  if (deploy.startCommand !== `NODE_ENV=production pnpm --filter ${pkg} start`) {
+    fail('RAILWAY_NODE_ENV', 'deploy.startCommand is not NODE_ENV=production and its start script');
+  }
+  const isApi = service.name === 'fixora-api';
+  if (isApi && deploy.preDeployCommand !== PRE_DEPLOY_COMMAND) {
+    fail('RAILWAY_PRE_DEPLOY', 'deploy.preDeployCommand is not the D8 migration command');
+  }
+  if (!isApi && deploy.preDeployCommand !== null && deploy.preDeployCommand !== undefined) {
+    fail('RAILWAY_PRE_DEPLOY', 'only fixora-api carries a pre-deploy command');
+  }
+
+  if (service.name === 'fixora-ai-worker') {
+    const set = (value) => value !== null && value !== undefined;
+    if (set(deploy.healthcheckPath) || set(deploy.healthcheckTimeout)) {
+      fail('RAILWAY_HEALTH', 'the AI worker placeholder has no HTTP health check (D10)');
+    }
+  } else {
+    if (!context.servesPath(service.name, deploy.healthcheckPath)) {
+      fail('RAILWAY_HEALTH', 'deploy.healthcheckPath is not a path the application serves');
+    }
+    if (deploy.healthcheckTimeout !== HEALTHCHECK_TIMEOUT_SECONDS) {
+      fail('RAILWAY_HEALTH', `deploy.healthcheckTimeout is not ${HEALTHCHECK_TIMEOUT_SECONDS}`);
+    }
+  }
+  if (deploy.restartPolicyType !== RESTART_POLICY) {
+    fail('RAILWAY_RESTART', `deploy.restartPolicyType is not ${RESTART_POLICY}`);
+  }
+  if (!Number.isSafeInteger(deploy.restartPolicyMaxRetries) || deploy.restartPolicyMaxRetries < 1) {
+    fail('RAILWAY_RESTART', 'deploy.restartPolicyMaxRetries is not a positive integer');
+  }
+  const sleeps = deploy.sleepApplication === true;
+  if (sleeps !== (service.type === 'web')) {
+    fail('RAILWAY_SLEEP', sleeps ? 'only web clients sleep' : 'a web client sleeps when idle');
+  }
+
+  const keys = context.keys.get(service.name);
+  findings.push(...checkVariables(service, context, keys));
+  if (service.name === 'fixora-worker') {
+    const variables = service.variables ?? {};
+    if (variables.PORT === undefined || variables.PORT !== variables.WORKER_HEALTH_PORT) {
+      fail('RAILWAY_WORKER_PORT', 'PORT must equal WORKER_HEALTH_PORT (D9)');
+    }
+  }
+  return findings;
+}
+
+function checkDatabaseService(service, context) {
+  const findings = [];
+  const fail = (code, message) => findings.push(finding(code, service.name, message));
+  const declared = context.declared.get(service.name);
+  if (service.type !== declared.type || (service.template ?? service.type) !== declared.type) {
+    fail('RAILWAY_SOURCE_PATH', `type is not the ${declared.type} template`);
+  }
+  for (const key of ['path', 'package', 'source', 'build', 'variables']) {
+    if (service[key] !== undefined) {
+      fail('RAILWAY_SOURCE_PATH', `${key} is not set on a database template (D2)`);
+    }
+  }
+  if (service.deploy?.sleepApplication === true) {
+    fail('RAILWAY_SLEEP', 'a database never sleeps (D11)');
+  }
+  return findings;
+}
+
+/**
+ * The rules of one service, manifest or live (normalised to the manifest's shape). `domains` and
+ * `tcpProxies` hold names when present; the manifest never declares any (D3).
+ */
+export function checkService(service, context) {
+  const findings = [];
+  const declared = context.declared.get(service.name);
+  if (declared === undefined) {
+    return [finding('RAILWAY_SERVICE_SET', service.name, 'is not a resource of the manifest YAML')];
+  }
+  for (const [key, label] of [
+    ['domains', 'public domain'],
+    ['tcpProxies', 'TCP proxy'],
+  ]) {
+    const value = service[key];
+    if (value !== undefined && (!Array.isArray(value) || value.length > 0)) {
+      findings.push(finding('RAILWAY_INGRESS', service.name, `has a ${label} (D3)`));
+    }
+  }
+  if (service.region !== REGION) {
+    findings.push(finding('RAILWAY_REGION', service.name, `region is not ${REGION}`));
+  }
+  if (context.deployables.has(service.name)) {
+    findings.push(...checkCodeService(service, context));
+  } else {
+    findings.push(...checkDatabaseService(service, context));
+  }
+  return findings;
+}
+
+/** The service set: exactly the ten names of the manifest YAML, each once. */
+export function checkServiceSet(names, context) {
+  const findings = [];
+  const seen = new Set();
+  for (const name of names) {
+    if (seen.has(name)) findings.push(finding('RAILWAY_SERVICE_SET', name, 'appears twice'));
+    seen.add(name);
+  }
+  for (const name of context.declared.keys()) {
+    if (!seen.has(name)) findings.push(finding('RAILWAY_SERVICE_SET', name, 'is missing'));
+  }
+  return findings;
+}
+
+/** Every rule against the manifest itself (D13). */
+export function checkManifest(manifest, context) {
+  const findings = [];
+  for (const field of ID_FIELDS) {
+    const id = manifest?.[field]?.id;
+    if (id !== null && (typeof id !== 'string' || id.trim() === '')) {
+      findings.push(finding('RAILWAY_IDS', field, 'id is neither null nor a non-empty string'));
+    }
+  }
+  const limit = manifest?.usageLimit;
+  if (
+    limit?.target !== 'workspace' ||
+    !Number.isFinite(limit?.hardDollars) ||
+    limit.hardDollars <= 0
+  ) {
+    findings.push(
+      finding('RAILWAY_USAGE_LIMIT', 'workspace', 'usageLimit is not a workspace hard cap'),
+    );
+  }
+  const services = Array.isArray(manifest?.services) ? manifest.services : [];
+  const scoped = { ...context, environment: manifest?.environment?.name };
+  findings.push(
+    ...checkServiceSet(
+      services.map((service) => service.name),
+      scoped,
+    ),
+  );
+  for (const service of services) findings.push(...checkService(service, scoped));
+  return findings;
+}
+
+/** One finding as a line: code, service and message; never a value. */
+export function formatFinding({ code, service, message }) {
+  return `${code} ${service}: ${message}`;
+}
