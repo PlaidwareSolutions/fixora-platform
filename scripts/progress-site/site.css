@@ -1127,3 +1127,95 @@ td a,
     break-inside: avoid;
   }
 }
+
+/* What each wave delivers (render-visuals.mjs) */
+.delivery-figure {
+  margin: 28px 0 0;
+}
+
+.delivery-figure h3 {
+  font-size: 1.0625rem;
+  margin: 0 0 10px;
+}
+
+.delivery-summary {
+  margin: 0 0 8px;
+}
+
+.delivery-figure figcaption {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  margin-top: 10px;
+}
+
+.delivery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.delivery-item {
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--surface);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.delivery-item p {
+  margin: 0;
+}
+
+.delivery-current {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.delivery-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.delivery-wave {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.delivery-scope {
+  font-weight: 600;
+}
+
+.delivery-state {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.delivery-state-done {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.delivery-outcome {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  margin-top: 6px;
+}
+
+@media print {
+  .delivery-item {
+    border-color: #999;
+    outline: none;
+    break-inside: avoid;
+  }
+}

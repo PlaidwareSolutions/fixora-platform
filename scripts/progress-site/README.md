@@ -63,10 +63,14 @@ repository; it is regenerated on every build.
 
 A "Live activity" section comes first in the page and in the contents list. The build writes only
 a placeholder for it (a heading, a note and the report's evidence commit as a data attribute); the
-deployed Worker replaces the placeholder with five panels read from GitHub: **waiting on you**
+deployed Worker replaces the placeholder with six panels read from GitHub: **waiting on you**
 (open pull requests labelled `needs-owner` or with a review requested from someone, oldest first,
 with a link to the founder decision runway; the engineering lead labels every pull request that
-needs the owner, such as governance, ADR or spend approvals, `needs-owner`), **report freshness**
+needs the owner, such as governance, ADR or spend approvals, `needs-owner`), **momentum** (how
+long ago the newest commit, pull-request update or CI run happened, on any branch, and the oldest
+open pull request; `STALL_AFTER_MS` in `live-model.mjs` is the stall threshold, which is the
+owner's decision and is unset, so the panel states facts and gives no verdict until it is set),
+**report freshness**
 (whether `main` matches the evidence commit or is N commits ahead, so a pending reconciliation is
 visible), **CI on main** (the latest workflow run on `main`), **in-flight work** (open pull
 requests with their requirement ID, branch, draft flag, latest review, CI result and last commit)
@@ -84,8 +88,10 @@ founder decisions, risks and blockers, metrics, change log and appendices. A con
 links every section. Status cells (`DONE`, `IN PROGRESS`, `NOT STARTED`, `BLOCKED`, `OPEN`) become
 badges that keep their text; progress cells of the form `n / m` gain a bar.
 
-The "at a glance" strip ends with four figures derived from the report's own tables at build time.
-The **exit gate** lists the current wave's exit criteria from the `Exit criterion | Requirements`
+The "at a glance" strip ends with five figures derived from the report's own tables at build time.
+**What each wave delivers** shows every wave of the roadmap table with its scope, merged over total
+requirements and the "What the business gets" text, the current wave outlined; a wave reads
+"delivered" only when every one of its requirements is merged. The **exit gate** lists the current wave's exit criteria from the `Exit criterion | Requirements`
 table of the Current Wave Detail section; a criterion is met when every requirement mapped to it
 is DONE in the sequence table, otherwise it shows how many are merged and links the ones still to
 merge. The **founder decision runway** lists the open decisions of the Founder Decisions Required

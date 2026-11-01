@@ -29,6 +29,8 @@ import {
   latestRunFor,
   relativeTime,
   OWNER_LABEL,
+  STALL_AFTER_MS,
+  momentumOf,
   reviewStateOf,
   waitingOnOwnerOf,
 } from './live-model.mjs';
@@ -457,5 +459,35 @@ describe('waiting on the owner', () => {
       items: [],
       error: 'LIVE_GITHUB_HTTP_500',
     });
+  });
+});
+
+describe('momentum', () => {
+  test('reports the newest event anywhere and the oldest open pull request', async () => {
+    const { snapshot } = await snapshotFor();
+    const momentum = momentumOf(snapshot, NOW_MS);
+    assert.equal(momentum.error, null);
+    assert.equal(momentum.latest.iso, '2026-10-31T17:56:00Z');
+    assert.equal(momentum.latest.text, 'CI on docs/reconcile-after-FIX-DATA-005');
+    assert.equal(momentum.idleMs, 4 * 60 * 1000);
+    assert.equal(momentum.openCount, 3);
+    assert.equal(momentum.oldest.number, 74);
+    assert.equal(momentum.oldest.draft, true);
+    assert.equal(momentum.oldest.url, `${REPOSITORY_URL}/pull/74`);
+    assert.equal(momentum.thresholdMs, null);
+    assert.equal(momentum.stalled, null, 'no threshold is set, so no verdict');
+    assert.equal(STALL_AFTER_MS, null);
+  });
+
+  test('applies a threshold only when one is given', async () => {
+    const { snapshot } = await snapshotFor();
+    assert.equal(momentumOf(snapshot, NOW_MS, 60_000).stalled, true);
+    assert.equal(momentumOf(snapshot, NOW_MS, 60 * 60_000).stalled, false);
+    const quiet = momentumOf({ commits: { data: [] }, openPulls: { data: [] } }, NOW_MS, 1);
+    assert.equal(quiet.latest, null);
+    assert.equal(quiet.stalled, null);
+    assert.equal(quiet.oldest, null);
+    const dead = await snapshotFor({}, { fail: { '*': { status: 500 } } });
+    assert.deepEqual(momentumOf(dead.snapshot, NOW_MS), { error: 'LIVE_GITHUB_HTTP_500' });
   });
 });

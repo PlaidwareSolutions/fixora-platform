@@ -317,9 +317,13 @@ export function deriveWaveProgress({ claims, sections }, fail) {
   const waveColumn = columnIndex(table, 'wave');
   const totalColumn = columnIndex(table, 'requirements');
   const statusColumn = columnIndex(table, 'status');
+  const scopeColumn = columnIndex(table, 'scope');
+  const outcomeColumn = columnIndex(table, 'what the business gets');
   let ok = true;
   const waves = [];
   for (const row of table.rows) {
+    const scope = scopeColumn >= 0 ? plain(row.cells[scopeColumn]) : '';
+    const outcome = outcomeColumn >= 0 ? plain(row.cells[outcomeColumn]) : '';
     const wave = plain(row.cells[waveColumn]);
     const total = plain(row.cells[totalColumn]);
     const fraction = FRACTION.exec(plain(row.cells[statusColumn]));
@@ -333,7 +337,14 @@ export function deriveWaveProgress({ claims, sections }, fail) {
       continue;
     }
     const done = Number(fraction[1]);
-    waves.push({ wave: Number(wave), total: Number(total), done, remaining: Number(total) - done });
+    waves.push({
+      wave: Number(wave),
+      total: Number(total),
+      done,
+      remaining: Number(total) - done,
+      scope,
+      outcome,
+    });
   }
   if (!ok) return null;
   const mismatch = (why) => {

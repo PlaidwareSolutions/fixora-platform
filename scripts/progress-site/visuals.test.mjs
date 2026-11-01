@@ -19,6 +19,7 @@ import {
   renderDecisionRunway,
   renderDeliveryTimeline,
   renderExitGate,
+  renderFeatureDelivery,
   renderSequenceBoard,
 } from './render-visuals.mjs';
 import { parseReport } from './report-model.mjs';
@@ -376,5 +377,48 @@ describe('renderExitGate and renderDecisionRunway', () => {
     assert.ok(
       fixture.includes('1 open founder decision. The nearest, FD-01, is needed in 2 requirements.'),
     );
+  });
+});
+
+describe('renderFeatureDelivery', () => {
+  test('shows every wave with scope, merged over total and outcome, delivered only when complete', () => {
+    const progress = {
+      current: 1,
+      waves: [
+        { wave: 0, total: 4, done: 4, remaining: 0, scope: 'Platform', outcome: 'The base' },
+        {
+          wave: 1,
+          total: 6,
+          done: 1,
+          remaining: 5,
+          scope: 'Identity & <home>',
+          outcome: 'Accounts',
+        },
+        { wave: 2, total: 3, done: 0, remaining: 3, scope: 'Diagnosis', outcome: '' },
+      ],
+    };
+    const html = renderFeatureDelivery(progress);
+    assertSafe(html);
+    assert.ok(html.includes('<figure class="delivery-figure" id="feature-delivery"'));
+    assert.ok(
+      html.includes('<p class="delivery-summary">1 of 3 waves delivered. Current wave: 1.</p>'),
+    );
+    assert.equal(html.match(/<li class="delivery-item/g).length, 3);
+    assert.ok(html.includes('<li class="delivery-item delivery-done">'));
+    assert.ok(html.includes('<li class="delivery-item delivery-current" aria-current="step">'));
+    assert.ok(html.includes('<span class="delivery-state delivery-state-done">delivered</span>'));
+    assert.ok(
+      html.includes(
+        '<span class="delivery-scope">Identity &amp; &lt;home&gt;</span> <span class="delivery-state">1 of 6 merged</span>',
+      ),
+    );
+    assert.ok(
+      html.includes('<progress class="bar" value="1" max="6" aria-label="1 of 6"></progress>'),
+    );
+    assert.ok(html.includes('<p class="delivery-outcome">Accounts</p>'));
+    assert.equal(html.match(/delivery-outcome/g).length, 2);
+    const fixture = renderFeatureDelivery(model.visuals.progress);
+    assert.ok(fixture.includes('0 of 2 waves delivered. Current wave: 0.'));
+    assert.ok(fixture.includes('<span class="delivery-scope">Platform Foundation</span>'));
   });
 });

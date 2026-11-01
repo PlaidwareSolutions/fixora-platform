@@ -258,3 +258,45 @@ export function renderDecisionRunway(runway) {
     .filter(Boolean)
     .join('\n');
 }
+
+export const DELIVERY_ID = 'feature-delivery';
+
+/**
+ * What each wave delivers to the business, from the roadmap table, with merged over total and
+ * "delivered" only when every requirement of the wave is merged.
+ */
+export function renderFeatureDelivery(progress) {
+  const isDelivered = (entry) => entry.total > 0 && entry.remaining === 0;
+  const delivered = progress.waves.filter(isDelivered);
+  const items = progress.waves.map((entry) => {
+    const state = isDelivered(entry)
+      ? '<span class="delivery-state delivery-state-done">delivered</span>'
+      : `<span class="delivery-state">${entry.done} of ${entry.total} merged</span>`;
+    const current = entry.wave === progress.current;
+    const classes = [
+      'delivery-item',
+      current ? 'delivery-current' : null,
+      isDelivered(entry) ? 'delivery-done' : null,
+    ].filter(Boolean);
+    return [
+      `<li class="${classes.join(' ')}"${current ? ' aria-current="step"' : ''}>`,
+      `<p class="delivery-head"><span class="delivery-wave">Wave ${entry.wave}</span> <span class="delivery-scope">${escapeHtml(entry.scope)}</span> ${state}</p>`,
+      `<progress class="bar" value="${entry.done}" max="${Math.max(1, entry.total)}" aria-label="${entry.done} of ${entry.total}"></progress>`,
+      entry.outcome ? `<p class="delivery-outcome">${escapeHtml(entry.outcome)}</p>` : '',
+      '</li>',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  });
+  const current = progress.current === null ? '' : ` Current wave: ${progress.current}.`;
+  return [
+    `<figure class="delivery-figure" id="${DELIVERY_ID}" aria-labelledby="${DELIVERY_ID}-heading">`,
+    `<h3 id="${DELIVERY_ID}-heading">What each wave delivers</h3>`,
+    `<p class="delivery-summary">${delivered.length} of ${progress.waves.length} waves delivered.${current}</p>`,
+    '<ol class="delivery">',
+    ...items,
+    '</ol>',
+    '<figcaption>From the Full Development Roadmap table: scope, merged over total requirements, and what the business gets. A wave counts as delivered only when every one of its requirements is merged; nothing here is estimated.</figcaption>',
+    '</figure>',
+  ].join('\n');
+}
