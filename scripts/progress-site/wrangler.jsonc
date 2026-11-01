@@ -5,10 +5,11 @@
   // adds the live-activity section read from GitHub; every other path is answered by the asset
   // layer. The Worker script was added under owner review on 2026-10-31; any further Worker
   // behaviour requires the same review. A cron trigger and a send-email binding (owner decision
-  // of 2026-10-31: email alerts to several addresses) run the alerts in alerts.mjs. No variables,
-  // no secrets, no addresses, no account identifier, no routes and no custom domain live here:
-  // the GITHUB_TOKEN, ALERT_FROM and ALERT_TO secrets, Email Routing, the hostname and the
-  // Cloudflare Access policy are configured in Cloudflare.
+  // of 2026-10-31: alerts by email to several addresses and by Telegram) run the alerts in
+  // alerts.mjs. No variables, no secrets, no addresses, no account identifier, no routes and no
+  // custom domain live here: the GITHUB_TOKEN, ALERT_FROM, ALERT_TO, TELEGRAM_BOT_TOKEN and
+  // TELEGRAM_CHAT_IDS secrets, Email Routing, the hostname and the Cloudflare Access policy are
+  // configured in Cloudflare.
   "name": "fixora-progress-site",
   "main": "./worker.mjs",
   "compatibility_date": "2026-09-28",

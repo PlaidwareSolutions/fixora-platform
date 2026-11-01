@@ -87,20 +87,19 @@ export function createScheduledHandler({ fetchImpl, loadEmailMessage, log = cons
   if (typeof fetchImpl !== 'function') throw new TypeError('fetchImpl is required');
   if (typeof loadEmailMessage !== 'function') throw new TypeError('loadEmailMessage is required');
   return async function scheduled(controller, env) {
-    let result;
-    try {
-      const EmailMessage = await loadEmailMessage();
-      result = await runAlerts({
-        env,
-        scheduledMs: controller.scheduledTime,
-        EmailMessage,
-        loadSnapshot: (token) =>
-          fetchLiveSnapshot(createGitHubClient({ fetchImpl, token }), { maxPullDetails: 0 }),
-      });
-    } catch {
-      result = { code: 'ALERT_INTERNAL', sent: 0 };
-    }
-    log(`progress-site alerts: ${result.code} (sent ${result.sent})`);
+    // Without the runtime email class, email fails per recipient and Telegram still goes out.
+    const EmailMessage = await loadEmailMessage().catch(() => null);
+    const result = await runAlerts({
+      env,
+      scheduledMs: controller.scheduledTime,
+      EmailMessage,
+      fetchImpl,
+      loadSnapshot: (token) =>
+        fetchLiveSnapshot(createGitHubClient({ fetchImpl, token }), { maxPullDetails: 0 }),
+    });
+    log(
+      `progress-site alerts: ${result.code} (email ${result.email.code} ${result.email.sent}, telegram ${result.telegram.code} ${result.telegram.sent})`,
+    );
     return result;
   };
 }
