@@ -33,10 +33,23 @@ const commit = (sha, message, date, parents = 1) => ({
     committer: { name: 'Fixture Author', email: email(), date },
   },
 });
-const pull = ({ number, title, ref, sha, created, updated, merged = null, draft = false }) => ({
+const pull = ({
+  number,
+  title,
+  ref,
+  sha,
+  created,
+  updated,
+  merged = null,
+  draft = false,
+  labels = [],
+  reviewers = [],
+}) => ({
   number,
   title,
   draft,
+  labels: labels.map((name) => ({ name, url: EVIL_URL })),
+  requested_reviewers: reviewers.map((login) => ({ login, html_url: EVIL_URL })),
   state: merged ? 'closed' : 'open',
   html_url: EVIL_URL,
   created_at: created,
@@ -106,6 +119,7 @@ export function fixturePayloads({ evidenceSha = EVIDENCE_SHA, compareStatus = 'a
         sha: DATA_005_SHA,
         created: '2026-10-31T16:40:00Z',
         updated: '2026-10-31T17:48:00Z',
+        reviewers: ['fixture-owner'],
       }),
       pull({
         number: 79,
@@ -123,6 +137,7 @@ export function fixturePayloads({ evidenceSha = EVIDENCE_SHA, compareStatus = 'a
         created: '2026-10-31T12:00:00Z',
         updated: '2026-10-31T12:30:00Z',
         draft: true,
+        labels: ['documentation', 'needs-owner'],
       }),
     ],
     '/pulls?state=closed&sort=updated&direction=desc&per_page=10': [

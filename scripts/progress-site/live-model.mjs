@@ -302,6 +302,42 @@ function feedError(snapshot) {
   return errors.length === sources.length ? errors[0] : null;
 }
 
+/** The label the engineering lead puts on any pull request that needs the owner. */
+export const OWNER_LABEL = 'needs-owner';
+
+/**
+ * Open pull requests waiting on a person: labelled for the owner, or with a review requested.
+ * Oldest first, so the longest wait is on top.
+ */
+export function waitingOnOwnerOf(snapshot) {
+  if (snapshot.openPulls?.error) return { items: [], error: snapshot.openPulls.error };
+  const items = arrayOf(snapshot.openPulls)
+    .filter((pull) => Number.isInteger(pull?.number))
+    .map((pull) => {
+      const labels = Array.isArray(pull.labels) ? pull.labels.map((label) => label?.name) : [];
+      const reviewers = Array.isArray(pull.requested_reviewers)
+        ? pull.requested_reviewers.map((reviewer) => cleanText(reviewer?.login, 40)).filter(Boolean)
+        : [];
+      const reasons = [];
+      if (labels.includes(OWNER_LABEL)) reasons.push(`labelled ${OWNER_LABEL}`);
+      if (reviewers.length > 0 && pull.draft !== true) {
+        reasons.push(`review requested from ${reviewers.join(', ')}`);
+      }
+      return {
+        number: pull.number,
+        url: safe(() => pullRequestUrl(pull.number)),
+        title: cleanText(pull.title),
+        requirementId: extractRequirementId(pull.title, pull.head?.ref),
+        draft: pull.draft === true,
+        reasons,
+        createdIso: typeof pull.created_at === 'string' ? pull.created_at : null,
+      };
+    })
+    .filter((item) => item.reasons.length > 0)
+    .sort((a, b) => (parseIso(a.createdIso) ?? 0) - (parseIso(b.createdIso) ?? 0));
+  return { items, error: null };
+}
+
 /** Builds the complete view model; `nowMs` is the request time, injected by the Worker. */
 export function buildLiveModel(snapshot, { nowMs, evidenceSha }) {
   if (!snapshot || typeof snapshot !== 'object') throw new TypeError('snapshot is required');
@@ -312,6 +348,7 @@ export function buildLiveModel(snapshot, { nowMs, evidenceSha }) {
     fetchedIso: Number.isFinite(snapshot.fetchedAtMs)
       ? new Date(snapshot.fetchedAtMs).toISOString()
       : null,
+    waiting: waitingOnOwnerOf(snapshot),
     freshness: freshnessOf(snapshot, evidenceSha),
     ci: ciOnMain(snapshot),
     inFlight: inFlightOf(snapshot),

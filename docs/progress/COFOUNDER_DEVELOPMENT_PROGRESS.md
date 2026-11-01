@@ -251,6 +251,24 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 
 Wave 0 ends with a synthetic proof that a request travels through authentication, a database transaction, audit, the outbox, a worker and correlated logs and metrics, without any homeowner feature having been built. That proof is the "Wave 1 readiness" gate.
 
+**Exit gate mapping.** Each Wave 0 exit criterion of the execution sequence, with the Wave 0 requirements that deliver it; every requirement of the table above appears exactly once. A criterion is met when all of its requirements are DONE; the published site derives that from this table and the statuses above.
+
+| Exit criterion | Requirements |
+|---|---|
+| One deterministic monorepo | FIX-REPO-001, FIX-REPO-003 |
+| Five clients and three backend deployables build | FIX-REPO-002 |
+| Thirteen domain modules with manifests and architecture tests | FIX-REPO-004, FIX-REPO-005 |
+| Typed configuration, errors, logging and correlation, authentication, authorisation, audit, policy, feature flags, provider adapters and secret guardrails | FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-002, FIX-SEC-001, FIX-PLAT-004, FIX-PLAT-005, FIX-SEC-003, FIX-PLAT-006, FIX-PLAT-007, FIX-PLAT-008 |
+| PostgreSQL schemas, migrations and transactions; Redis; private object storage | FIX-DATA-001, FIX-DATA-002, FIX-DATA-003, FIX-DATA-005, FIX-DATA-004 |
+| Event registry, outbox, dispatcher and consumer idempotency | FIX-EVT-001, FIX-EVT-002, FIX-EVT-004, FIX-EVT-003 |
+| API, OpenAPI, idempotency, concurrency, webhook and SSE foundations | FIX-API-001, FIX-API-002, FIX-API-003, FIX-API-004, FIX-API-005, FIX-API-006 |
+| Health, telemetry and workflow-health metrics | FIX-OBS-001, FIX-OBS-002, FIX-OBS-003 |
+| Continuous-integration architecture gates | FIX-DEP-006 |
+| Railway Development and Staging ten-resource topology | FIX-DEP-001, FIX-DEP-002 |
+| Non-production Cloudflare routing, firewall and rate limits, and private storage isolation | FIX-SEC-002, FIX-DEP-004, FIX-DEP-005 |
+| Staging deployment and smoke flow | FIX-DEP-007 |
+| Backup and restore drill framework | FIX-DATA-006 |
+
 ## 11. Completed Work
 
 **FIX-REPO-001, initialize the monorepo (merged 2026-09-27, pull request #1).** Established the single code repository with a pinned toolchain: the Node.js runtime, the pnpm package manager and Turborepo build orchestrator are fixed to exact versions, so every developer and every future automated build gets identical results. Created the approved folder structure for applications, domains, platform capabilities, contracts, shared packages and tests, each with rules for what may depend on what. Added a validator that fails the build if the structure or the pins are broken, with tests that prove it catches deliberate violations. Business significance: reproducible builds and enforced structure from day one, which protects the boundaries the whole strategy relies on.

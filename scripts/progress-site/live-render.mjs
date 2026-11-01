@@ -110,6 +110,25 @@ function renderCi(model) {
   ].join('\n');
 }
 
+const RUNWAY_LINK = '<a href="#decision-runway">founder decision runway</a>';
+
+function renderWaiting(model) {
+  const { waiting, nowMs } = model;
+  if (waiting.error) return unavailable(waiting.error);
+  if (waiting.items.length === 0) {
+    return `<p class="live-value">Nothing is waiting on you.</p>\n<p class="live-meta">No open pull request is labelled <code>needs-owner</code> or has a review requested. Upcoming founder decisions are in the ${RUNWAY_LINK}.</p>`;
+  }
+  const items = waiting.items.map(
+    (item) =>
+      `<li class="live-item">\n<p class="live-item-title">${requirement(item.requirementId)}${link(item.url, `#${item.number}`)} ${escapeHtml(item.title)}${item.draft ? ` ${badge('draft', 'draft')}` : ''}</p>\n<p class="live-meta">${escapeHtml(item.reasons.join('; '))}, opened ${time(item.createdIso, nowMs)}.</p>\n</li>`,
+  );
+  return [
+    `<p class="live-value">${waiting.items.length} item${waiting.items.length === 1 ? '' : 's'} waiting on you, oldest first</p>`,
+    `<ul class="live-list">\n${items.join('\n')}\n</ul>`,
+    `<p class="live-meta">Upcoming founder decisions are in the ${RUNWAY_LINK}.</p>`,
+  ].join('\n');
+}
+
 function renderInFlight(model) {
   const { inFlight, nowMs } = model;
   if (inFlight.error) return unavailable(inFlight.error);
@@ -154,6 +173,7 @@ export function renderLiveSection(model) {
     `<h2 id="${LIVE_ID}-heading">Live activity</h2>`,
     `<p class="live-note">${LIVE_NOTE}${fetched}</p>`,
     '<div class="live-grid">',
+    panel('waiting', 'Waiting on you', renderWaiting(model), { wide: true }),
     panel('freshness', 'Report freshness', renderFreshness(model)),
     panel('ci', 'CI on main', renderCi(model)),
     panel('in-flight', 'In-flight work', renderInFlight(model), { wide: true }),

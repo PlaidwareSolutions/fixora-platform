@@ -195,3 +195,66 @@ export function renderDeliveryTimeline(timeline) {
     '</figure>',
   ].join('\n');
 }
+
+export const GATE_ID_PREFIX = 'exit-gate';
+export const RUNWAY_ID = 'decision-runway';
+
+const requirementChip = (wave, id) =>
+  externalLink(requirementDocUrl(wave, id), `<code class="req">${escapeHtml(id)}</code>`);
+
+/** The current wave's exit criteria with how many of their requirements are merged. */
+export function renderExitGate(gate) {
+  const id = `wave-${gate.wave}-${GATE_ID_PREFIX}`;
+  const items = gate.criteria.map((entry) => {
+    const state = entry.met
+      ? '<span class="gate-state gate-state-met">met</span>'
+      : `<span class="gate-state">${entry.done} of ${entry.total} merged</span>`;
+    const pending = entry.met
+      ? ''
+      : `<span class="gate-pending">Still to merge: ${entry.pending.map((req) => requirementChip(gate.wave, req)).join(' ')}</span>`;
+    return `<li class="gate-item${entry.met ? ' gate-met' : ''}"><span class="gate-criterion">${escapeHtml(entry.criterion)}</span> ${state}${pending ? ` ${pending}` : ''}</li>`;
+  });
+  return [
+    `<figure class="gate-figure" id="${id}" aria-labelledby="${id}-heading">`,
+    `<h3 id="${id}-heading">Wave ${gate.wave} exit gate: ${gate.met} of ${gate.total} criteria met</h3>`,
+    '<ol class="gate">',
+    ...items,
+    '</ol>',
+    `<figcaption>Criteria from the Wave ${gate.wave} execution sequence; each is met when every requirement the exit-gate table of the Current Wave Detail section maps to it is DONE.</figcaption>`,
+    '</figure>',
+  ].join('\n');
+}
+
+function runwayText(entry) {
+  if (entry.runway === null)
+    return `needed ${escapeHtml(entry.earliest || 'later')}; no engineering wave named`;
+  if (entry.runway === 0)
+    return `<strong>needed now</strong>: Wave ${entry.wave} is the current wave`;
+  return `needed by Wave ${entry.wave}, <strong>${entry.runway} requirement${entry.runway === 1 ? '' : 's'}</strong> from now`;
+}
+
+/** Open founder decisions, nearest first, with the number of requirements left before each is needed. */
+export function renderDecisionRunway(runway) {
+  const nearest = runway.open.find((entry) => entry.runway !== null);
+  const summary = runway.open.length
+    ? `${runway.open.length} open founder decision${runway.open.length === 1 ? '' : 's'}.${nearest ? ` The nearest, ${escapeHtml(nearest.id)}, is ${nearest.runway === 0 ? 'needed now' : `needed in ${nearest.runway} requirement${nearest.runway === 1 ? '' : 's'}`}.` : ''}`
+    : 'No founder decision is open.';
+  const items = runway.open.map(
+    (entry) =>
+      `<li class="runway-item${entry.runway === 0 ? ' runway-now' : ''}"><code>${escapeHtml(entry.id)}</code> <span class="runway-decision">${escapeHtml(entry.decision)}</span> <span class="runway-when">${runwayText(entry)}</span></li>`,
+  );
+  const closed = runway.closed.length
+    ? `<p class="runway-closed">Not open: ${runway.closed.map((entry) => `${escapeHtml(entry.id)} (${escapeHtml(entry.status)})`).join(', ')}.</p>`
+    : '';
+  return [
+    `<figure class="runway-figure" id="${RUNWAY_ID}" aria-labelledby="${RUNWAY_ID}-heading">`,
+    `<h3 id="${RUNWAY_ID}-heading">Founder decision runway</h3>`,
+    `<p class="runway-summary">${summary}</p>`,
+    items.length ? `<ol class="runway">\n${items.join('\n')}\n</ol>` : '',
+    closed,
+    '<figcaption>From the Founder Decisions Required table (earliest wave affected) and the roadmap’s merged counts per wave: the runway is the number of requirements still to merge before that wave begins.</figcaption>',
+    '</figure>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}

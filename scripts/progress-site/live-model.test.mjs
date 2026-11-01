@@ -28,7 +28,9 @@ import {
   latestMainRun,
   latestRunFor,
   relativeTime,
+  OWNER_LABEL,
   reviewStateOf,
+  waitingOnOwnerOf,
 } from './live-model.mjs';
 import { REPOSITORY_URL } from './repository.mjs';
 
@@ -416,5 +418,44 @@ describe('buildLiveModel', () => {
       () => buildLiveModel(snapshot, { nowMs: 'now', evidenceSha: EVIDENCE_SHA }),
       TypeError,
     );
+  });
+});
+
+describe('waiting on the owner', () => {
+  test('lists labelled and review-requested pull requests, oldest first', async () => {
+    const { snapshot } = await snapshotFor();
+    const model = buildLiveModel(snapshot, { nowMs: NOW_MS, evidenceSha: EVIDENCE_SHA });
+    assert.equal(model.waiting.error, null);
+    assert.deepEqual(
+      model.waiting.items.map((item) => [item.number, item.reasons]),
+      [
+        [74, ['labelled needs-owner']],
+        [77, ['review requested from fixture-owner']],
+      ],
+    );
+    assert.equal(model.waiting.items[0].draft, true);
+    assert.equal(model.waiting.items[1].requirementId, 'FIX-DATA-005');
+    assert.equal(model.waiting.items[1].url, `${REPOSITORY_URL}/pull/77`);
+    assert.equal(OWNER_LABEL, 'needs-owner');
+  });
+
+  test('ignores review requests on drafts and reports a failed source', async () => {
+    const draftOnly = waitingOnOwnerOf({
+      openPulls: {
+        data: [
+          { number: 9, title: 't', draft: true, requested_reviewers: [{ login: 'x' }], labels: [] },
+          { number: 10, title: 'u', draft: false, requested_reviewers: [], labels: null },
+        ],
+      },
+    });
+    assert.deepEqual(draftOnly, { items: [], error: null });
+    const failed = await snapshotFor(
+      {},
+      { fail: { '/pulls?state=open&sort=updated&direction=desc&per_page=10': { status: 500 } } },
+    );
+    assert.deepEqual(waitingOnOwnerOf(failed.snapshot), {
+      items: [],
+      error: 'LIVE_GITHUB_HTTP_500',
+    });
   });
 });
