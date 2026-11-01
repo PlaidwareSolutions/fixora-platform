@@ -7,7 +7,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { FIXTURE_SHA, writeReportFixture } from '../test-support/progress-report-fixture.mjs';
+import {
+  FIXTURE_SHA,
+  FIXTURE_SPEND,
+  writeReportFixture,
+} from '../test-support/progress-report-fixture.mjs';
 import {
   FIXTURE_TOKEN,
   HANDLER_TITLE,
@@ -289,6 +293,81 @@ describe('the Now tile in the composed page', () => {
       assert.equal(outsideSlot(body), outsideSlot(page));
       assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
     }
+  });
+});
+
+describe('the hosting spend tile in the live row', () => {
+  const spendBuilt = generate({ root: writeReportFixture({ spend: FIXTURE_SPEND }).root });
+  assert.deepEqual(spendBuilt.findings, []);
+  const spendFiles = spendBuilt.files;
+  const spendPage = spendFiles['index.html'];
+  const SPEND_OPEN = '<div class="tile">\n<p class="tile-label">Hosting spend</p>';
+  const ROW_OPEN = '<div class="status-live-row">';
+  const spendTile = spendPage.slice(
+    spendPage.indexOf(SPEND_OPEN),
+    spendPage.indexOf('</div>', spendPage.indexOf(SPEND_OPEN)) + '</div>'.length,
+  );
+
+  /** Asserts the spend tile sits once, last in the live row, right after the live-status slot. */
+  function assertSpendLast(body) {
+    assert.equal(body.split(SPEND_OPEN).length, 2, 'the spend tile appears once');
+    const status = locateLiveSlot(body, STATUS_LIVE_ID);
+    assert.ok(status, 'the live-status slot is present once');
+    assert.ok(body.lastIndexOf(ROW_OPEN, status.start) !== -1, 'the slot sits in the live row');
+    assert.equal(body.split(ROW_OPEN).length, 2, 'one live row');
+    assert.ok(!body.slice(status.start, status.end).includes('Hosting spend'), 'outside the slot');
+    assert.ok(
+      body.slice(status.end).startsWith(`\n${spendTile}\n</div>\n<div class="status-tiles">`),
+      'last in the live row, before the status tiles row',
+    );
+    return body.slice(status.start, status.end);
+  }
+
+  test('the static page: the placeholder note, then the spend tile', () => {
+    assert.ok(spendTile.startsWith(SPEND_OPEN) && spendTile.endsWith('</div>'));
+    const slotHtml = assertSpendLast(spendPage);
+    assert.ok(slotHtml.includes(STATUS_PLACEHOLDER_NOTE));
+  });
+
+  test('the Worker fills the four live tiles and keeps the static spend tile after them', async () => {
+    const { handler, env, request } = setup({ html: spendPage });
+    const body = await (await handler(request(), env)).text();
+    const slotHtml = assertSpendLast(body);
+    let last = -1;
+    for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
+      const at = slotHtml.indexOf(`class="tile status-tile status-live-${key}"`);
+      assert.ok(at > last, key);
+      last = at;
+    }
+    assert.ok(body.indexOf(SPEND_OPEN) > body.indexOf('status-live-freshness'));
+    assert.ok(!body.includes(STATUS_PLACEHOLDER_NOTE));
+    assert.equal(outsideSlot(body), outsideSlot(spendPage));
+    assert.deepEqual(guardOutput({ ...spendFiles, 'index.html': body }), []);
+  });
+
+  test('without live data the slot says so and the spend tile stays', async () => {
+    for (const [options, expected] of [
+      [{ token: null }, '<p class="live-unavailable">Live status is unavailable'],
+      [{ fail: { '*': 'network' } }, 'Unavailable right now: <code>LIVE_GITHUB_NETWORK</code>'],
+    ]) {
+      const { handler, env, request } = setup({ ...options, html: spendPage });
+      const body = await (await handler(request(), env)).text();
+      const slotHtml = assertSpendLast(body);
+      assert.ok(slotHtml.includes(expected), expected);
+      assert.equal(outsideSlot(body), outsideSlot(spendPage));
+    }
+  });
+
+  test('a Worker that fails outright serves the untouched page, spend tile included', async () => {
+    const { handler, env, request } = setup({ html: spendPage });
+    Object.defineProperty(env, 'GITHUB_TOKEN', {
+      get() {
+        throw new Error('unexpected');
+      },
+    });
+    const body = await (await handler(request(), env)).text();
+    assert.equal(body, spendPage);
+    assertSpendLast(body);
   });
 });
 

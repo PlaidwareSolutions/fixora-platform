@@ -256,7 +256,7 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.includes('<p class="masthead-meta">Updated '));
   });
 
-  test('the delivery timeline is the fifth tile of the status tiles row, and appears once', () => {
+  test('the delivery timeline is the fourth tile of the status tiles row, and appears once', () => {
     const tilesStart = html.indexOf('<div class="status-tiles">');
     const tilesEnd = html.indexOf('</div>\n<ol class="wave-strip"', tilesStart);
     assert.ok(tilesStart > 0 && tilesEnd > tilesStart);
@@ -269,19 +269,19 @@ describe('the page carries the report content and navigation', () => {
     const labels = [...tiles.matchAll(/<p class="tile-label"[^>]*>([^<]+)<\/p>/g)].map(
       (match) => match[1],
     );
-    assert.equal(labels.indexOf('Delivery timeline'), 4, labels.join(' | '));
-    assert.deepEqual(labels.slice(0, 5), [
+    assert.equal(labels.indexOf('Delivery timeline'), 3, labels.join(' | '));
+    assert.deepEqual(labels.slice(0, 4), [
       `Wave ${model.visuals.progress.current} progress`,
       'Exit gate',
       'Whole plan',
-      'Hosting spend',
       'Delivery timeline',
     ]);
+    assert.ok(!labels.includes('Hosting spend'), 'the spend tile is in the live row');
     const openers = [...tiles.matchAll(/<(div|figure) class="tile[^"]*"/g)].map(
       (match) => match[0],
     );
     assert.equal(openers.length, labels.length, 'one label per tile');
-    assert.equal(openers[4], '<figure class="tile timeline-figure"');
+    assert.equal(openers[3], '<figure class="tile timeline-figure"');
     const figure = tiles.slice(
       tiles.indexOf(open),
       tiles.indexOf('</figure>', tiles.indexOf(open)),
@@ -305,6 +305,21 @@ describe('the page carries the report content and navigation', () => {
     }
     assert.ok(!css.includes('.timeline-label'), 'the large-chart labels are gone');
     assert.ok(!css.includes('.timeline-grid'), 'the large-chart grid lines are gone');
+  });
+
+  test('the stylesheet makes the live row one grid that the live slot does not break', () => {
+    const css = generate().files['site.css'];
+    const body = (selector) => {
+      const at = css.indexOf(`${selector} {`);
+      assert.ok(at !== -1, selector);
+      return css.slice(at, css.indexOf('}', at));
+    };
+    assert.match(body('.status-live-row'), /display: grid;/);
+    assert.match(body('.status-live-row'), /grid-template-columns: repeat\(auto-fill,/);
+    assert.match(
+      css,
+      /\.status-live-row > \.live,\n\s*\.status-live-row \.status-live \{\n\s*display: contents;/,
+    );
   });
 
   test('the sequence board, the delivery timeline and repository links render from the report', () => {
@@ -742,5 +757,12 @@ describe('repository integration', () => {
       cwd: repoRoot,
     });
     assert.equal(run.status, 0);
+  });
+
+  test('the live row never prints: its display contents rule is screen only', () => {
+    const css = readFileSync(new URL('./site.css', import.meta.url), 'utf8');
+    const rule = css.indexOf('.status-live-row > .live,');
+    assert.ok(rule > 0);
+    assert.match(css.slice(Math.max(0, rule - 200), rule), /@media screen \{/);
   });
 });
