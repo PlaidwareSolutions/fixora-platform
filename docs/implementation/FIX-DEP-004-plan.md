@@ -124,4 +124,30 @@ Raised with the owner (**blocking** items stop the live part or the close-out; t
 
 ## 2. Phase 2 implementation record
 
-Appended after the implementation is verified.
+Implemented on `req/FIX-DEP-004-cloudflare-routing` (pull request #120, opened as a draft when work began): the plan (`8e63cbd`), the owner's answers (`9602a8c`, `3c1ffe5`, `c6a0d9e`), the repository work with its review fixes (`d929294`) and the declared target port found at provisioning (`a794c3d`).
+
+### 2.1 Files
+
+Created: `deploy/cloudflare/development.json`, `deploy/cloudflare/README.md`; `scripts/cloudflare/rules.mjs`, `apply.mjs`, `cloudflare.test.mjs`. Modified: `deploy/railway/development.json` (one custom domain per public role with `targetPort` 8080, `PORT` 8080 on those four services, `API_CORS_ALLOWED_ORIGINS` the three web origins), `deploy/railway/README.md`, `scripts/railway/{rules,apply}.mjs` and tests (`RAILWAY_INGRESS` allows exactly the bound custom domain; `RAILWAY_PORT`; `RAILWAY_CORS`), `scripts/secret-patterns.mjs` and tests (Cloudflare token prefixes), `scripts/README.md`, the requirement record, the progress report (own rows) and this record. No application code, dependency, deployable, migration or ADR. About 5,300 lines, roughly half tests.
+
+### 2.2 Live evidence, 2026-11-01
+
+- **Zone** `nawazcoded.me` (`adb68d29eba67e604eb1a63ca8568aa7`, Free, the owner's personal account, a temporary domain until the product domain is chosen): `ssl_automatic_mode: custom`, `ssl: full`, `always_use_https: on`, `min_tls_version: 1.2` (were `flexible`, `off`, `1.0`); the cache-bypass rule on the API host; proxied CNAMEs for `nawazcoded.me` (homeowner, flattened at the apex), `fixora-technician`, `fixora-contractor` and `fixora-api`, each with Railway's DNS-only ownership TXT. The owner's `www` record was not touched (it no longer resolves to a site, as the owner was told).
+- **Railway:** the four custom domains verified with valid certificates and `targetPort` 8080 (Railway reports the proxied CNAMEs as "requires update", which is how it sees a Cloudflare-proxied record). Operations, Management, the workers and the databases have no address.
+- **Probes:** `https://nawazcoded.me/health`, `https://fixora-technician.nawazcoded.me/health`, `https://fixora-contractor.nawazcoded.me/health` answer 200 over HTTP/2 with `cf-ray` and `x-railway-request-id` (through Cloudflare to Railway); `https://fixora-api.nawazcoded.me/health/ready` answers 200 and an unknown `/api/v1` path answers the standard error envelope with its `request_id`; plain HTTP answers 301 to HTTPS; a TLS 1.1 handshake is refused. CORS: a preflight from the homeowner or technician origin passes the origin check (404 for the unknown path), one from another origin is refused (403).
+- **`verify`:** `scripts/railway/apply.mjs verify` pass (10 services); `scripts/cloudflare/apply.mjs verify` pass (4 bound hosts), with the standing Development-only acceptance (`CLOUDFLARE_ORIGIN_UNLOCKED` on the four hosts) and WAF stopped while OD-SEC-002-02 and -03 are open, as decided.
+
+### 2.3 Found while provisioning
+
+Railway left each custom domain's `targetPort` null; the script stopped as designed, and the port is now declared (`PORT` 8080 and `targetPort` 8080 on the four public services, `RAILWAY_PORT` requires them equal) and set with `railway domain update --port` (`a794c3d`).
+
+### 2.4 Tests and review
+
+839 root tooling tests (107 Cloudflare, 160 Railway manifest and apply, the scanner's), the full root battery green. Reviews: the plan by a two-lens critique (feasibility, governance); the implementation by three lenses (safety, correctness, plan conformance) with an adversarial verifier per finding: 12 of 13 confirmed and fixed with tests (a failed `railway domain status` could delete a live host's records; host matching failed open; the token reached Railway CLI processes; a flat Railway answer misread; apply and verify disagreeing on a missing port; a stale duplicate record kept; hostnames in two places; a broken README sentence).
+
+### 2.5 Lifecycle, open decisions and follow-ups
+
+- Requirement record DONE with its boxes ticked: AC-01 is met on Development, as the owner decided (OD-DEP-004-07); Staging is bound by FIX-DEP-002 and smoked by FIX-DEP-007. WAF content is deferred by the owner's decision (OD-DEP-004-06, OD-SEC-002-02 and -03 open).
+- **Merge needs the owner's approval** (OD-DEP-004-09: a new kind of infrastructure).
+- Open, not blocking: the product domain (the move is a zone and hostname change in `deploy/cloudflare/development.json`, `apply`, and the new CORS origins); origin lock-down before Staging (OD-SEC-002-07); OD-DEP-004-08.
+- Follow-up from FD-14 (merged in #122): idempotency keys move from unlimited to 30-day retention.
