@@ -146,10 +146,12 @@ function readSnapshot(text: unknown): IdempotentResult {
  * Runs an externally retried operation at most once per caller and key (FIX-API-003, decision D5),
  * inside the caller's transaction, which must also carry every effect of `handle`:
  *
- * 1. a transaction-scoped advisory lock on the scoped key, tried, never waited for: not acquired
- *    means the same key is executing now, `IDEMPOTENCY_REQUEST_IN_PROGRESS` (retryable);
- * 2. an existing record with the same fingerprint returns its stored result as `replayed` without
- *    running `handle`; with another fingerprint it is `IDEMPOTENCY_KEY_REUSED`;
+ * 1. a committed, completed record is answered at once, without any lock: the same fingerprint
+ *    returns its stored result as `replayed` without running `handle`; another fingerprint is
+ *    `IDEMPOTENCY_KEY_REUSED`;
+ * 2. otherwise a transaction-scoped advisory lock on the scoped key is tried, never waited for: not
+ *    acquired means the same key is executing now, `IDEMPOTENCY_REQUEST_IN_PROGRESS` (retryable);
+ *    acquired, the record is read again and answered as in step 1 if it completed meanwhile;
  * 3. otherwise the record is inserted `in_progress`, `handle` runs, and its result is stored
  *    `completed` before the caller commits.
  *
@@ -182,17 +184,33 @@ export async function runIdempotent(
 
   const operation = httpOperation(input.operationId);
   const scopedKey = `${actorScope(input.actor)}:${input.key}`;
+  const read = async () =>
+    (
+      await tx.query<{
+        request_hash: string | null;
+        status: string;
+        response_snapshot_or_hash: string | null;
+      }>(READ_HTTP_RECORD_SQL, [operation, scopedKey])
+    ).rows[0];
+
+  // A committed, completed record never changes, so it is answered without the lock: parallel
+  // retries of a finished request all get the committed result (section 8), never in-progress.
+  const committed = await read();
+  if (committed?.status === 'completed') {
+    if (committed.request_hash !== input.fingerprint) throw new AppError(IDEMPOTENCY_KEY_REUSED);
+    return Object.freeze({
+      outcome: 'replayed',
+      result: readSnapshot(committed.response_snapshot_or_hash),
+    });
+  }
+
   const lock = await tx.query<{ locked: boolean }>(TRY_KEY_LOCK_SQL, [
     `${operation}\n${scopedKey}`,
   ]);
   if (lock.rows[0]?.locked !== true) throw new AppError(IDEMPOTENCY_REQUEST_IN_PROGRESS);
 
-  const existing = await tx.query<{
-    request_hash: string | null;
-    status: string;
-    response_snapshot_or_hash: string | null;
-  }>(READ_HTTP_RECORD_SQL, [operation, scopedKey]);
-  const record = existing.rows[0];
+  // Under the lock, read again: a request that held it may have committed in between.
+  const record = await read();
   if (record !== undefined) {
     if (record.request_hash !== input.fingerprint) throw new AppError(IDEMPOTENCY_KEY_REUSED);
     if (record.status === 'completed') {

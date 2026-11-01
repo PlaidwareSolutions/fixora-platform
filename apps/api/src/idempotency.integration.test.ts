@@ -102,8 +102,12 @@ describe('FIX-API-003 idempotent route against the real database', () => {
       },
       body: JSON.stringify({ name }),
     });
-  const rows = async () =>
-    (await admin?.rows<{ n: string }>(`SELECT count(*)::text AS n FROM ${PROBE}`))?.[0]?.n;
+  const rows = async (name: string) =>
+    (
+      await admin?.rows<{ n: string }>(`SELECT count(*)::text AS n FROM ${PROBE} WHERE name = $1`, [
+        name,
+      ])
+    )?.[0]?.n;
 
   test('a retried request replays the committed result, a reused key with another body is refused, and one row exists', async () => {
     const first = await post('key-00000201', 'a');
@@ -116,7 +120,8 @@ describe('FIX-API-003 idempotent route against the real database', () => {
     const reused = await post('key-00000201', 'b');
     expect(reused.status).toBe(409);
     expect(await reused.json()).toMatchObject({ error: { code: 'IDEMPOTENCY_KEY_REUSED' } });
-    expect(await rows()).toBe('1');
+    expect(await rows('a')).toBe('1');
+    expect(await rows('b')).toBe('0');
   });
 
   test('parallel retries of one request produce one row: one applied, the others replayed or in progress', async () => {
@@ -130,6 +135,6 @@ describe('FIX-API-003 idempotent route against the real database', () => {
         .map(async (a) => ((await a.json()) as { error: { code: string } }).error.code),
     );
     expect(codes.every((code) => code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS')).toBe(true);
-    expect(await rows()).toBe('2');
+    expect(await rows('c')).toBe('1');
   });
 });

@@ -66,13 +66,20 @@ describe('FIX-API-003 HTTP idempotency against a real PostgreSQL', () => {
       `INSERT INTO ${PROBE} (id, request_key, body) VALUES (gen_random_uuid()::text, $1, $2)`,
       [key, body],
     );
-  const execute = (key: string, body: string, gate?: Promise<void>, who = actor) =>
+  const execute = (
+    key: string,
+    body: string,
+    gate?: Promise<void>,
+    who = actor,
+    started?: () => void,
+  ) =>
     db().transaction((tx) =>
       runIdempotent(
         tx,
         { operationId: 'createThing', key, actor: who, fingerprint: fingerprintOf({ body }) },
         async () => {
           await write(tx, key, body);
+          started?.();
           if (gate !== undefined) await gate;
           return { status: 201, data: { body } };
         },
@@ -152,8 +159,12 @@ describe('FIX-API-003 HTTP idempotency against a real PostgreSQL', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const first = execute('key-00000103', 'a', gate);
-    await new Promise((resolve) => setTimeout(resolve, 150)); // the first holds the lock and its uncommitted record
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const first = execute('key-00000103', 'a', gate, actor, started);
+    await running; // the first holds the lock and its uncommitted record
     const startedAt = performance.now();
     expect(await codeOf(execute('key-00000103', 'a'))).toBe('IDEMPOTENCY_REQUEST_IN_PROGRESS');
     expect(performance.now() - startedAt).toBeLessThan(1000); // answered, not blocked on the first
@@ -183,5 +194,16 @@ describe('FIX-API-003 HTTP idempotency against a real PostgreSQL', () => {
     expect(await effects('key-00000104')).toBe('0');
     expect(await execute('key-00000104', 'a')).toMatchObject({ outcome: 'applied' });
     expect(await effects('key-00000104')).toBe('1');
+  });
+
+  test('a committed record that is not completed is stale: the same request executes; parallel replays of a completed key all replay', async () => {
+    await admin?.rows(
+      "INSERT INTO platform.idempotency_records (operation, idempotency_key, actor_id, request_hash, status) VALUES ('http:createThing', $1, 'fake:user-1', $2, 'in_progress')",
+      [`${actorScope(actor)}:key-00000105`, fingerprintOf({ body: 'a' })],
+    );
+    expect(await execute('key-00000105', 'a')).toMatchObject({ outcome: 'applied' });
+    const replays = await Promise.all([1, 2, 3, 4].map(() => execute('key-00000105', 'a')));
+    expect(replays.map((r) => r.outcome)).toEqual(['replayed', 'replayed', 'replayed', 'replayed']);
+    expect(await effects('key-00000105')).toBe('1');
   });
 });

@@ -95,10 +95,12 @@ event, which is the documented cost of this foundation.
 the API's idempotent routes; `apps/api` wires it (the `Idempotency-Key` header, the route option, the
 transaction, the replay header). In the caller's transaction it:
 
-1. tries a transaction-scoped advisory lock on the caller-scoped key, never waiting: not acquired means
-   the same key is executing now, `IDEMPOTENCY_REQUEST_IN_PROGRESS` (CONFLICT 409, retryable);
-2. reads the record of `http:<operationId>` and `<actor scope>:<key>`: the same fingerprint replays the
-   stored result without running `handle`; another fingerprint is `IDEMPOTENCY_KEY_REUSED` (409);
+1. reads the record of `http:<operationId>` and `<actor scope>:<key>`: a completed record is answered
+   at once, without any lock (the same fingerprint replays the stored result without running `handle`;
+   another fingerprint is `IDEMPOTENCY_KEY_REUSED`, 409);
+2. otherwise tries a transaction-scoped advisory lock on the key, never waiting: not acquired means the
+   same key is executing now, `IDEMPOTENCY_REQUEST_IN_PROGRESS` (CONFLICT 409, retryable); acquired, it
+   reads the record again and answers a completed one as in step 1;
 3. otherwise inserts the record `in_progress`, runs `handle`, stores its success result `completed`
    in `response_snapshot_or_hash`; the caller commits the record and the effects together.
 
@@ -117,8 +119,9 @@ released, so a key can never be stuck in progress.
 **Data kept.** A completed record stores the full success body so a retry can be answered with it,
 and `actor_id` stores the verified identity. With retention unlimited for now, an idempotent route
 that returns personal or sensitive data keeps a copy of it here beyond the owning domain's own
-controls; such a route returns identifiers rather than personal data, or the retention window is
-decided before it ships (recorded in the FIX-API-003 implementation record).
+controls; such a route returns identifiers rather than personal data and takes none it does not need in
+its body (the stored fingerprint is a plain SHA-256 of the request, which a reader of the table could
+test guesses against for low-entropy values), or the retention window is decided before it ships (recorded in the FIX-API-003 implementation record).
 
 ## Tests
 

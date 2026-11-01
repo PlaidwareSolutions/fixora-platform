@@ -29,6 +29,9 @@ function fakeStore() {
         const row = rows.get(`${a ?? ''}|${b ?? ''}`);
         result = row === undefined ? [] : [row];
       } else if (sql.startsWith('INSERT')) {
+        if (rows.has(`${a ?? ''}|${b ?? ''}`)) {
+          return Promise.reject(new Error('duplicate key value violates unique constraint'));
+        }
         rows.set(`${a ?? ''}|${b ?? ''}`, {
           actor_id: c,
           request_hash: d,
@@ -229,7 +232,7 @@ describe('runIdempotent', () => {
       ),
     ).toBe('IDEMPOTENCY_REQUEST_IN_PROGRESS');
     expect(runs).toBe(0);
-    expect(store.statements).toEqual(['SELECT']);
+    expect(store.statements).toEqual(['SELECT', 'SELECT']); // the record read, then the lock tried
   });
 
   test('a handler error propagates unchanged and stores no completed result; a non-success result is a programming error', async () => {
@@ -237,9 +240,12 @@ describe('runIdempotent', () => {
     const boom = new Error('handler failed');
     await expect(runIdempotent(store.tx(), input, () => Promise.reject(boom))).rejects.toBe(boom);
     expect([...store.rows.values()].some((row) => row.status === 'completed')).toBe(false); // the caller's rollback removes the claim
+    const nonSuccess = fakeStore();
     await expect(
-      runIdempotent(fakeStore().tx(), input, () => Promise.resolve({ status: 400 })),
+      runIdempotent(nonSuccess.tx(), input, () => Promise.resolve({ status: 400 })),
     ).rejects.toThrow(TypeError);
+    expect(nonSuccess.statements.slice(-2)).toEqual(['INSERT', 'DELETE']); // the claim is released
+    expect(nonSuccess.rows.size).toBe(0);
   });
 
   test('refuses programming errors before any statement', async () => {
@@ -268,6 +274,7 @@ describe('runIdempotent, release and stale records', () => {
     expect(store.statements.slice(statementsBefore)).toEqual([
       'SELECT',
       'SELECT',
+      'SELECT',
       'INSERT',
       'DELETE',
     ]);
@@ -287,6 +294,7 @@ describe('runIdempotent, release and stale records', () => {
     });
     expect(outcome).toMatchObject({ outcome: 'applied' });
     expect(runs).toBe(1);
+    expect(store.statements).toEqual(['SELECT', 'SELECT', 'SELECT', 'DELETE', 'INSERT', 'UPDATE']); // released, then claimed
   });
 
   test('a stale record with another fingerprint is still KEY_REUSED', async () => {
@@ -298,6 +306,36 @@ describe('runIdempotent, release and stale records', () => {
     });
     expect(
       await code(runIdempotent(store.tx(), input, () => Promise.resolve({ status: 200 }))),
+    ).toBe('IDEMPOTENCY_KEY_REUSED');
+  });
+});
+
+describe('runIdempotent, a completed record is answered without the lock', () => {
+  test('a replay of a completed key succeeds even while another transaction holds its lock', async () => {
+    const store = fakeStore();
+    await runIdempotent(store.tx(), input, () =>
+      Promise.resolve({ status: 201, data: { id: 'x' } }),
+    );
+    store.locks.add(`http:createThing\n${actorScope(actor)}:key-00000001`);
+    expect(
+      await runIdempotent(store.tx(), input, () => Promise.reject(new Error('must not run'))),
+    ).toEqual({
+      outcome: 'replayed',
+      result: { status: 201, data: { id: 'x' } },
+    });
+    const other = requestFingerprint({
+      method: 'POST',
+      operationId: 'createThing',
+      params: {},
+      query: [],
+      body: { name: 'b' },
+    });
+    expect(
+      await code(
+        runIdempotent(store.tx(), { ...input, fingerprint: other }, () =>
+          Promise.resolve({ status: 201 }),
+        ),
+      ),
     ).toBe('IDEMPOTENCY_KEY_REUSED');
   });
 });

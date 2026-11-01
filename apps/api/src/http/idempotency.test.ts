@@ -84,7 +84,9 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((server) => server.close(500)));
 });
 
-async function start(handler: (body: unknown) => Promise<{ status: 201; data: JsonValue }>) {
+async function start(
+  handler: (body: unknown) => Promise<{ status: 201; data: JsonValue } | { status: 204 }>,
+) {
   const sink: MemorySink = createMemorySink();
   const store = fakeDatabase();
   const effects: unknown[] = [];
@@ -204,6 +206,17 @@ describe('idempotent routes', () => {
     });
     release();
     expect((await first).status).toBe(201);
+    expect(h.effects).toHaveLength(1);
+  });
+
+  test('a 204 result replays as an empty 204 with Idempotency-Replayed', async () => {
+    const h = await start(() => Promise.resolve({ status: 204 as const }));
+    const first = await h.post({ 'idempotency-key': 'key-00000005' }, { a: 1 });
+    expect(first.status).toBe(204);
+    const again = await h.post({ 'idempotency-key': 'key-00000005' }, { a: 1 });
+    expect(again.status).toBe(204);
+    expect(again.headers.get('idempotency-replayed')).toBe('true');
+    expect(await again.text()).toBe('');
     expect(h.effects).toHaveLength(1);
   });
 
