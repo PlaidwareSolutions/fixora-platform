@@ -40,11 +40,12 @@ Consequences:
 
 ## Commands
 
-| Command                      | What it does                                                                                                      |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `pnpm progress-site:build`   | Renders the report into `scripts/progress-site/dist/` (`--out`, `--root`, `--report`, `--json`)                   |
-| `pnpm progress-site:test`    | Runs this directory's test suite with Node's built-in runner (also part of `pnpm test`)                           |
-| `pnpm progress-site:dry-run` | `wrangler deploy --dry-run` with the pinned Wrangler; bundles `worker.mjs`, validates the config, deploys nothing |
+| Command                                                                       | What it does                                                                                                      |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `pnpm progress-site:build`                                                    | Renders the report into `scripts/progress-site/dist/` (`--out`, `--root`, `--report`, `--json`)                   |
+| `pnpm progress-site:test`                                                     | Runs this directory's test suite with Node's built-in runner (also part of `pnpm test`)                           |
+| `pnpm progress-site:dry-run`                                                  | `wrangler deploy --dry-run` with the pinned Wrangler; bundles `worker.mjs`, validates the config, deploys nothing |
+| `node scripts/progress-site/now.mjs --pr <n> --step <step> --detail "<text>"` | Sets the "Now" status block in an open pull request's description (see "The Now tile")                            |
 
 The build needs only Node.js (22 or later; the repository pins 24.21.0) and reads exactly one input
 file. It uses no third-party package, no git command, no environment variable, no network request
@@ -65,7 +66,8 @@ repository; it is regenerated on every build.
 details below). Under a compact masthead (title, last updated, evidence commit, a link to "About
 this report") a full-width **Status** section holds: a one-line summary (current wave, merged over
 total, exit criteria met, next requirement, whether anything is blocked); four compact live tiles
-filled by the Worker from the same GitHub snapshot as the details (**waiting on you** with up to
+filled by the Worker from the same GitHub snapshot as the details (**Now**, first and full width, only while an open pull request carries a
+status block, see "The Now tile" below; **waiting on you** with up to
 three items, **momentum** moving or stalled against `STALL_AFTER_MS`, **CI on main**, and
 **report** freshness against `main`); the headline figures from the claims block and the derived
 visuals (Wave 0 progress, exit gate, whole plan, next up with the last merge and any work in
@@ -168,6 +170,79 @@ text carries the meaning. The bar stops at the budget while its label keeps the 
 build only reads the block; it never calls Railway, and `progress-metrics --check` never sees the
 block, because its claims parser stops at the claims block's own `-->`.
 
+### The Now tile
+
+The owner asked on 2026-11-01 to see what the engineering lead is doing right now, not only
+merges and CI. The engineering lead opens the draft pull request when work on a requirement begins
+and keeps one machine-readable block in its description current at every step change (research
+started, a workflow finished, CI failed, a merge), using the helper below. GitHub hides HTML
+comments in the rendered description; the pull-request list the Worker already reads returns the
+raw body, so the tile needs no extra request, access or secret.
+
+```text
+<!-- fixora-now
+step: research
+detail: 2 of 3 research agents done; plan draft and critique follow
+updated: 2026-11-01T15:10Z
+waiting: <only with step waiting: the question the owner must answer>
+log: 2026-11-01T14:52Z research | research started
+log: 2026-11-01T15:10Z plan | plan draft started
+-->
+```
+
+- The opening marker stands alone at the start of its line (not indented, quoted or after other
+  text, and not inside a fenced code block) and the block is closed by `-->`; one block per
+  description. `step`, `detail` and `updated` are required, once each; `log` lines are optional,
+  at most five, newest last, each `time step | text`. No other key is allowed.
+- `step` is one of the track `research`, `plan`, `implement`, `checks`, `review`, `fixes`,
+  `ready`, `merge`, `reconcile`, or `waiting` (blocked on the owner), which needs a `waiting` line
+  with the question; no other step may carry one.
+- Times are UTC `YYYY-MM-DDTHH:MMZ` and must name a real minute. The Worker refuses a block with
+  a time more than ten minutes (`NOW_FUTURE_MAX_MS`) ahead of the request time, so a future time
+  can neither win the selection nor hide staleness; the helper always writes the current time.
+- `detail`, `waiting` and log texts are short plain text: 1 to 200 characters, no control or
+  direction characters, no comment marker, and nothing the page's output guard would refuse once
+  escaped (an absolute URL outside the repository, a handler-shaped word such as `onload=`, an
+  `href=` or `src=`, a credential or an email address). A block the page could not show is
+  therefore refused as a whole instead of rejecting the status fragment.
+
+`live-now.mjs` is the one implementation of the format: the Worker and the helper import it, so
+they cannot drift. Among the open pull requests the Worker shows the valid block with the newest
+`updated` time (ties: the more recently updated pull request, then the higher number). The tile
+comes first in the live status, across the full width: the requirement ID (from the pull request
+title or branch) and the step, the detail, "Updated N min ago on #N" linked to the pull request,
+the step track (past steps carry a check mark and hidden "finished" text, the current one an
+outline, `aria-current="step"` and hidden "current step" text, later ones are muted and dashed),
+and the log lines with their times, newest first. While `waiting`, the value reads "Waiting on
+you", the question stands out in its own line and the track marks the newest track step the log
+records; when the log records none, no step is current and a "Paused" note above the track says
+why. When `updated` is older than `STALL_AFTER_MS` (four hours, the same limit as the momentum
+tile) a "stale" badge adds "No update for more than 4 hours, the agreed limit." (the momentum
+tile's wording). Everything is escaped and the only link is the pull request's repository URL.
+
+Without any block there is no tile. A malformed block is never shown: the tile is absent and the
+line under the live tiles names the pull request and the code (table below); the other tiles and
+the page are unaffected. Do not paste a literal example block into a pull request description: it
+would be read as that pull request's status.
+
+The helper (zero dependencies, `gh` must be authenticated):
+
+```sh
+node scripts/progress-site/now.mjs --pr <n> --step <step> --detail "<text>" \
+  [--waiting "<question>"] [--log "<text>"]
+```
+
+It validates everything before any `gh` call, reads the description with
+`gh pr view <n> -R PlaidwareSolutions/fixora-platform --json body`, replaces the block in place
+(or appends one; duplicates are removed, and a malformed block is replaced with a note; an
+unclosed block is refused with `LIVE_NOW_UNCLOSED`, because where it ends cannot be known), sets
+`updated` to now to the minute, appends a log line (its text `--log`, else the question while
+waiting, else the detail), keeps the newest five, parses the result back and writes it with
+`gh pr edit <n> -R PlaidwareSolutions/fixora-platform --body-file -` on stdin. A failed `gh` call
+prints the first line of its stderr (for example an authentication or not-found message), never the
+description. Exit codes: 0 updated, 1 a `gh` call failed, 2 usage error or refusal (nothing
+edited).
+
 ## Report Markdown renderer
 
 `markdown.mjs` is a **Fixora progress-report Markdown renderer**, not a general Markdown
@@ -266,6 +341,25 @@ response body or token text is shown.
 | `LIVE_EVIDENCE_SHA_UNKNOWN`                     | the report's evidence commit is not on GitHub (rewritten history)  | reconcile the report against the current `main`                       |
 | `LIVE_FRAGMENT_REJECTED`                        | the rendered section failed the output guard (hostile GitHub text) | inspect recent pull-request titles, branch names and commit subjects  |
 | `LIVE_INTERNAL`                                 | an unexpected failure inside the Worker                            | check the Worker logs in the Cloudflare dashboard                     |
+
+The "Now" tile adds its own codes. They appear in the line under the live tiles, name the pull
+request whose block cannot be read, and affect nothing else.
+
+| Code                          | Cause                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| `LIVE_NOW_DUPLICATE`          | the description holds more than one block                                             |
+| `LIVE_NOW_UNCLOSED`           | the block has no closing `-->` (the helper refuses it: close or remove it by hand)    |
+| `LIVE_NOW_LINE_INVALID`       | a line is not `key: value`, a key is unknown or repeated, or a log line is malformed  |
+| `LIVE_NOW_KEY_MISSING`        | `step`, `detail` or `updated` is missing                                              |
+| `LIVE_NOW_STEP_UNKNOWN`       | a step (of the block or a log line) is not one of the ten steps                       |
+| `LIVE_NOW_TIME_INVALID`       | a time is not `YYYY-MM-DDTHH:MMZ`, names no real minute, or is over 10 min ahead      |
+| `LIVE_NOW_TEXT_INVALID`       | a text is empty, longer than 200 characters, or holds something the page may not show |
+| `LIVE_NOW_WAITING_MISSING`    | `step: waiting` without a `waiting` line                                              |
+| `LIVE_NOW_WAITING_UNEXPECTED` | a `waiting` line with another step                                                    |
+| `LIVE_NOW_LOG_LIMIT`          | more than five log lines                                                              |
+
+Fix any of them by running the helper again for that pull request: it replaces the block. An
+unclosed block is the exception: add its `-->` or delete it in the description first.
 
 A section showing the build's placeholder text ("This copy was served without it") means the Worker
 did not run for the request: check `run_worker_first` in `wrangler.jsonc` and the deploy logs.
@@ -526,6 +620,8 @@ place.
 | `live-github.mjs`     | GitHub REST client and snapshot fetcher (Worker only)                                                   |
 | `live-model.mjs`      | snapshot to view model: text cleaning, CI and review mapping, the feed                                  |
 | `live-render.mjs`     | view model to the injected HTML fragment (Worker only)                                                  |
+| `live-now.mjs`        | the "Now" status block format: parse, validate, format, update and select (Worker and helper)           |
+| `now.mjs`             | command-line helper that sets the "Now" block in a pull request description through `gh`                |
 | `live-memo.mjs`       | one-minute memo with in-flight sharing and negative caching                                             |
 | `site.css`, `static/` | the stylesheet, the not-found page and the response headers file                                        |
 | `wrangler.jsonc`      | Worker and static assets configuration                                                                  |

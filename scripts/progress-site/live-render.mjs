@@ -5,9 +5,10 @@
  * Site-authored wording here never uses a requirement lifecycle status word.
  */
 import { LIVE_ID, STATUS_LIVE_ID, liveSectionOpenTag } from './live-slot.mjs';
+import { NOW_TRACK, STEP_LABELS } from './live-now.mjs';
 import { relativeTime } from './live-model.mjs';
 import { escapeHtml } from './markdown.mjs';
-import { commitUrl, isRepositoryUrl } from './repository.mjs';
+import { commitUrl, isRepositoryUrl, pullRequestUrl } from './repository.mjs';
 
 export const LIVE_NOTE =
   'Live facts read from GitHub by the deployment layer about once a minute. This section is not part of the authoritative report, records no requirement lifecycle status, and nothing in the report below depends on it. Open pull requests are unmerged work; a requirement counts as complete only when the report on <code>main</code> records it.';
@@ -238,6 +239,73 @@ function statusTile(key, label, value, meta) {
     .join('\n');
 }
 
+function nowTrack(item) {
+  const steps = NOW_TRACK.map((step, index) => {
+    const label = escapeHtml(STEP_LABELS[step]);
+    if (item.trackIndex < 0 || index > item.trackIndex) {
+      return `<li class="now-step now-later">${label}</li>`;
+    }
+    if (index < item.trackIndex) {
+      return `<li class="now-step now-past"><span aria-hidden="true">✓ </span>${label}<span class="visually-hidden"> (finished)</span></li>`;
+    }
+    return `<li class="now-step now-current" aria-current="step">${label}<span class="visually-hidden"> (current step)</span></li>`;
+  });
+  // Waiting with no track step in the recent log: no step is current, and the note says why.
+  const note = item.paused
+    ? '<p class="tile-hint now-track-note"><span class="live-kind">Paused</span> No step of the track in the recent log; the work waits on the question above.</p>\n'
+    : '';
+  const label = item.paused ? 'Requirement steps, none current' : 'Requirement steps';
+  return `${note}<ol class="now-track${item.paused ? ' now-track-paused' : ''}" aria-label="${label}">\n${steps.join('\n')}\n</ol>`;
+}
+
+/** The "Now" tile, first in the status view; empty when no open pull request carries a block. */
+function statusNow(model) {
+  const item = model.now?.item;
+  if (!item) return '';
+  const { nowMs } = model;
+  const subject = item.requirementId
+    ? `<code class="req">${escapeHtml(item.requirementId)}</code>`
+    : `#${item.number}`;
+  const value = item.waiting !== null ? badge('open', item.stepLabel) : escapeHtml(item.stepLabel);
+  const lines = [
+    `<div class="tile status-tile status-live-now${item.waiting !== null ? ' now-is-waiting' : ''}" role="group" aria-labelledby="status-now-label">`,
+    `<p class="tile-label" id="status-now-label">Now</p>`,
+    `<p class="status-value">${subject} · ${value}</p>`,
+    item.waiting !== null
+      ? `<p class="now-waiting"><strong>Waiting on you:</strong> ${escapeHtml(item.waiting)}</p>`
+      : '',
+    `<p class="tile-hint now-detail">${escapeHtml(item.detail)}</p>`,
+    `<p class="tile-hint">Updated ${time(item.updatedIso, nowMs)} on ${link(item.url, `#${item.number}`)}.</p>`,
+    item.stale
+      ? `<p class="tile-hint now-stale">${badge('fail', 'stale')} No update for more than ${durationText(item.thresholdMs)}, the agreed limit.</p>`
+      : '',
+    nowTrack(item),
+    item.log.length > 0
+      ? `<ol class="now-log" aria-label="Recent steps, newest first">\n${item.log
+          .map(
+            (entry) =>
+              `<li>${time(entry.iso, nowMs)} <span class="live-kind">${escapeHtml(entry.stepLabel)}</span> ${escapeHtml(entry.text)}</li>`,
+          )
+          .join('\n')}\n</ol>`
+      : '',
+    '</div>',
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+/** Why the "Now" tile is absent, when an open pull request carries a block that cannot be read. */
+function nowIssue(model) {
+  const issue = model.now?.item ? null : model.now?.issue;
+  if (!issue) return '';
+  let pull = `#${issue.number}`;
+  try {
+    pull = link(pullRequestUrl(issue.number), pull);
+  } catch {
+    // An invalid number is shown as text.
+  }
+  return ` The status block on ${pull} cannot be read: <code>${escapeHtml(issue.code)}</code>.`;
+}
+
 const statusUnavailable = (code) => `Unavailable right now: <code>${escapeHtml(code)}</code>`;
 
 function statusWaiting(model) {
@@ -359,14 +427,17 @@ export function renderLiveStatus(model) {
     liveSectionOpenTag(model.evidenceSha, STATUS_LIVE_ID),
     `<h3 class="visually-hidden" id="${STATUS_LIVE_ID}-heading">Live status</h3>`,
     '<div class="status-live">',
+    statusNow(model),
     statusWaiting(model),
     statusMomentum(model),
     statusCi(model),
     statusFreshness(model),
     '</div>',
-    `<p class="status-live-note">Live from GitHub${fetched}. Not part of the authoritative report.</p>`,
+    `<p class="status-live-note">Live from GitHub${fetched}. Not part of the authoritative report.${nowIssue(model)}</p>`,
     '</section>',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 /** The compact live status when live data cannot be produced. */

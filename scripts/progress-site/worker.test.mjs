@@ -17,6 +17,7 @@ import {
   fakeClock,
   fakeGitHub,
   fixturePayloads,
+  nowBody,
 } from '../test-support/github-fixture.mjs';
 import { generate } from './build.mjs';
 import { createMemo } from './live-memo.mjs';
@@ -190,6 +191,56 @@ describe('the live section degrades inside the page', () => {
     assert.ok(body.includes('<code>LIVE_FRAGMENT_REJECTED</code>'));
     assert.ok(!body.includes('onerror'));
     assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
+  });
+});
+
+describe('the Now tile in the composed page', () => {
+  test('an open pull request with a status block shows the tile first among the live tiles', async () => {
+    const payloads = fixturePayloads({ evidenceSha: FIXTURE_SHA, bodies: { 77: nowBody() } });
+    const { handler, env, request, github } = setup({ payloads });
+    const body = await (await handler(request(), env)).text();
+    const status = body.slice(body.indexOf('<div class="status-live">'));
+    assert.ok(
+      status.startsWith('<div class="status-live">\n<div class="tile status-tile status-live-now"'),
+    );
+    assert.ok(body.includes('<code class="req">FIX-DATA-005</code> · Research</p>'));
+    assert.ok(body.includes('class="tile status-tile status-live-waiting"'));
+    assert.equal(outsideSlot(body), outsideSlot(page));
+    assert.equal(github.calls.length, 5 + 2 * 3, 'no extra GitHub request');
+    assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
+  });
+
+  test('no status block means no tile', async () => {
+    const { handler, env, request } = setup();
+    const body = await (await handler(request(), env)).text();
+    assert.ok(!body.includes('status-live-now'));
+    assert.ok(body.includes('class="tile status-tile status-live-waiting"'));
+  });
+
+  test('a malformed block leaves the page and the other tiles intact', async () => {
+    for (const lines of [
+      ['step: research'],
+      ['step: research', 'detail: see https://example.invalid/x', 'updated: 2026-10-31T17:52Z'],
+      ['step: research', 'detail: x onerror=alert(1)', 'updated: 2026-10-31T17:52Z'],
+    ]) {
+      const payloads = fixturePayloads({
+        evidenceSha: FIXTURE_SHA,
+        bodies: { 77: nowBody(lines) },
+      });
+      const { handler, env, request } = setup({ payloads });
+      const response = await handler(request(), env);
+      assert.equal(response.status, 200);
+      const body = await response.text();
+      assert.ok(!body.includes('status-live-now'));
+      assert.ok(!body.includes('LIVE_FRAGMENT_REJECTED'), 'the status fragment is not rejected');
+      assert.match(body, /The status block on <a [^>]*>#77<\/a> cannot be read: <code>LIVE_NOW_/);
+      for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
+        assert.ok(body.includes(`status-live-${key}`), key);
+      }
+      assert.ok(body.includes('aria-labelledby="live-feed-heading"'));
+      assert.equal(outsideSlot(body), outsideSlot(page));
+      assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
+    }
   });
 });
 
