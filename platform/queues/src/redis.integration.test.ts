@@ -9,6 +9,7 @@ import { redisSection } from './config.js';
 import { Queue } from 'bullmq';
 
 import { createBullmqEventPublisher } from './bullmq-publisher.js';
+import { createQueueDepthReader } from './depth.js';
 import { createRedisStore } from './ioredis-store.js';
 import { createQueueConnection } from './queue-connection.js';
 import { redisKey } from './keys.js';
@@ -192,6 +193,46 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
     } finally {
       for (const queue of opened) await queue.obliterate({ force: true });
       await publisher.close();
+      await connection.close();
+    }
+  });
+
+  test('FIX-OBS-003: the depth reader counts waiting and delayed jobs per approved queue', async () => {
+    const connection = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(redisUrl()) },
+      logger,
+    });
+    const prefix = `fixora:development:queue:${RUN}-depth`;
+    const opened: Queue[] = [];
+    const reader = createQueueDepthReader({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: (name) => {
+        const queue = new Queue(name, { connection: connection.client, prefix });
+        opened.push(queue);
+        return queue;
+      },
+    });
+    const writer = new Queue('core-jobs', { connection: connection.client, prefix });
+    try {
+      await writer.add('event.dispatch', { fixture: true }, { jobId: `${RUN}-now` });
+      await writer.add(
+        'event.dispatch',
+        { fixture: true },
+        { jobId: `${RUN}-later`, delay: 60_000 },
+      );
+      const depth = await reader.read();
+      expect(depth).toEqual([
+        { queue: 'core-jobs', counts: { waiting: 1, active: 0, delayed: 1, failed: 0 } },
+        { queue: 'ai-media', counts: { waiting: 0, active: 0, delayed: 0, failed: 0 } },
+        { queue: 'notifications', counts: { waiting: 0, active: 0, delayed: 0, failed: 0 } },
+        { queue: 'payments', counts: { waiting: 0, active: 0, delayed: 0, failed: 0 } },
+      ]);
+    } finally {
+      await writer.obliterate({ force: true });
+      await writer.close();
+      await reader.close();
       await connection.close();
     }
   });

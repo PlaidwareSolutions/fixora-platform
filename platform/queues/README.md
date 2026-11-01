@@ -151,6 +151,13 @@ winds down. BullMQ's own queue errors are reported through the structured logger
 `QUEUE_PUBLISH_FAILED` (never printed raw), and `isAvailable()` tells the dispatcher to skip a tick
 while the connection is reconnecting, so an outage never burns a row's attempts. No worker, job processor, scheduler or consumer exists here.
 
+`createQueueDepthReader({ connection, environment, logger })` (FIX-OBS-003) reads the depth of the
+approved queues: `read()` returns BullMQ's `waiting`, `active`, `delayed` and `failed` counts for each
+queue in `QUEUE_NAMES` under the environment prefix, opening each queue once and keeping it until
+`close()` (the connection stays the caller's). A failed or malformed reading is
+`REDIS_COMMAND_FAILED` with the cause attached; queue errors are logged the same way. Read-only; no
+threshold lives here.
+
 ## Bounds
 
 No queue, job, worker, dispatcher, rate limiter, presence or fan-out primitive; no business cache;

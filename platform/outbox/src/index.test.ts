@@ -21,6 +21,7 @@ describe('the entry points', () => {
       'readDispatchFailures',
       'readOpenJobFailures',
       'readOutboxBacklog',
+      'readOutboxHealth',
       'recordDispatchFailure',
       'recordJobFailure',
       'resolveJobFailure',

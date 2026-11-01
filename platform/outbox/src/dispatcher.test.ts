@@ -144,7 +144,14 @@ describe('createOutboxDispatcher', () => {
       onTick: (r) => ticks.push(r),
     });
     const result = await dispatcher.tick();
-    expect(result).toEqual({ claimed: 2, published: 2, failed: 0, parked: 0 });
+    // recorded at 09:15:01 and 09:15:02, published at 12:00:00: the dispatch latency (FIX-OBS-003 D3)
+    expect(result).toEqual({
+      claimed: 2,
+      published: 2,
+      failed: 0,
+      parked: 0,
+      latenciesMs: [9_899_000, 9_898_000],
+    });
     expect(Object.isFrozen(result)).toBe(true);
     expect(transactions()).toBe(1);
     expect(publisher.published.map((e) => e.event_id)).toEqual([ids(1), ids(2)]);
@@ -165,7 +172,7 @@ describe('createOutboxDispatcher', () => {
     publisher.failNext(new AppError(PUBLISH_FAILED));
     const dispatcher = createOutboxDispatcher({ database, publisher, logger, settings, now });
     const result = await dispatcher.tick();
-    expect(result).toEqual({ claimed: 1, published: 0, failed: 1, parked: 0 });
+    expect(result).toEqual({ claimed: 1, published: 0, failed: 1, parked: 0, latenciesMs: [] });
     const failure = statements[1];
     expect(failure?.sql).toContain('attempt_count = attempt_count + 1');
     expect(failure?.params).toEqual([
@@ -190,7 +197,13 @@ describe('createOutboxDispatcher', () => {
     const publisher = createMemoryEventPublisher();
     publisher.failNext(new Error('socket hang up at 10.0.0.1'));
     const dispatcher = createOutboxDispatcher({ database, publisher, logger, settings, now });
-    expect(await dispatcher.tick()).toEqual({ claimed: 1, published: 0, failed: 0, parked: 1 });
+    expect(await dispatcher.tick()).toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 0,
+      parked: 1,
+      latenciesMs: [],
+    });
     expect(statements[1]?.sql).toContain('parked_at = $3');
     expect(statements[1]?.params).toEqual([ids(4), 'UNKNOWN', now().toISOString()]);
     expect(statements[2]?.sql).toContain('INSERT INTO platform.job_failures');
@@ -220,7 +233,13 @@ describe('createOutboxDispatcher', () => {
       settings: { ...settings, publishTimeoutMs: 20 },
       now,
     });
-    expect(await dispatcher.tick()).toEqual({ claimed: 1, published: 0, failed: 1, parked: 0 });
+    expect(await dispatcher.tick()).toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 1,
+      parked: 0,
+      latenciesMs: [],
+    });
     expect(statements[1]?.params?.[1]).toBe('OUTBOX_PUBLISH_TIMEOUT');
   });
 
@@ -228,7 +247,13 @@ describe('createOutboxDispatcher', () => {
     const { database, statements, transactions } = fakeDatabase([storedRow(10)]);
     const publisher = Object.assign(createMemoryEventPublisher(), { isAvailable: () => false });
     const dispatcher = createOutboxDispatcher({ database, publisher, logger, settings, now });
-    expect(await dispatcher.tick()).toEqual({ claimed: 0, published: 0, failed: 0, parked: 0 });
+    expect(await dispatcher.tick()).toEqual({
+      claimed: 0,
+      published: 0,
+      failed: 0,
+      parked: 0,
+      latenciesMs: [],
+    });
     expect(transactions()).toBe(0);
     expect(statements).toEqual([]);
     expect(sink.records.at(-1)?.message).toBe(

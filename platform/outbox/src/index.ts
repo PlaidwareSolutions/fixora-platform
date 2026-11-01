@@ -15,8 +15,8 @@
  * dispatcher it is given. The statements are internal. Test fakes live on
  * `@fixora/platform-outbox/testing`.
  */
-export { readOutboxBacklog } from './backlog.js';
-export type { OutboxBacklog } from './backlog.js';
+export { readOutboxBacklog, readOutboxHealth } from './backlog.js';
+export type { OutboxBacklog, OutboxHealth } from './backlog.js';
 export { dispatchSettingsFrom, outboxDispatchSection } from './config.js';
 export type { OutboxDispatchConfig } from './config.js';
 export {

@@ -23,7 +23,7 @@ export const TELEMETRY_UNITS = Object.freeze(['1', 'ms', 'By'] as const);
 export type TelemetryUnit = (typeof TELEMETRY_UNITS)[number];
 
 export interface InstrumentDefinition {
-  readonly kind: 'counter' | 'histogram';
+  readonly kind: 'counter' | 'histogram' | 'gauge';
   readonly name: string;
   readonly unit: TelemetryUnit;
   readonly description: string;
@@ -68,6 +68,14 @@ export function defineHistogram(input: InstrumentInput): InstrumentDefinition {
   return define('histogram', input);
 }
 
+/**
+ * A level sampled at a moment, which goes up and down: a backlog, an age, a count of open failures
+ * (FIX-OBS-003, decision D1).
+ */
+export function defineGauge(input: InstrumentInput): InstrumentDefinition {
+  return define('gauge', input);
+}
+
 export type TelemetryLabels = Readonly<Record<string, string>>;
 
 /** What every record carries: the deployable and the request it belongs to (D2). */
@@ -86,7 +94,7 @@ interface Correlation {
 export type TelemetryRecord =
   | ({
       readonly kind: 'metric';
-      readonly instrument: 'counter' | 'histogram';
+      readonly instrument: 'counter' | 'histogram' | 'gauge';
       readonly name: string;
       readonly unit: TelemetryUnit;
       readonly value: number;
@@ -151,9 +159,15 @@ export interface Histogram {
   record(value: number, labels?: TelemetryLabels): void;
 }
 
+export interface Gauge {
+  /** The level now; the last value set is the current one. */
+  set(value: number, labels?: TelemetryLabels): void;
+}
+
 export interface Telemetry {
   counter(definition: InstrumentDefinition): Counter;
   histogram(definition: InstrumentDefinition): Histogram;
+  gauge(definition: InstrumentDefinition): Gauge;
   /**
    * Times `fn` as a span nested under the current one; its rejection is recorded and rethrown. When
    * `fn` resolves, `errorOf` may name the error its result stands for (a request answered 5xx), which
@@ -250,6 +264,14 @@ export function createTelemetry(options: CreateTelemetryOptions): Telemetry {
         },
       });
     },
+    gauge(definition: InstrumentDefinition): Gauge {
+      if (definition.kind !== 'gauge') throw new TypeError('gauge: needs a defineGauge definition');
+      return Object.freeze({
+        set: (value: number, labels: TelemetryLabels = {}) => {
+          metric(definition, value, labels);
+        },
+      });
+    },
     async span<T>(
       name: string,
       fn: () => Promise<T>,
@@ -320,6 +342,10 @@ export const NOOP_TELEMETRY: Telemetry = Object.freeze({
       throw new TypeError('histogram: needs a defineHistogram definition');
     }
     return Object.freeze({ record: () => undefined });
+  },
+  gauge(definition: InstrumentDefinition): Gauge {
+    if (definition.kind !== 'gauge') throw new TypeError('gauge: needs a defineGauge definition');
+    return Object.freeze({ set: () => undefined });
   },
   span: <T>(_name: string, fn: () => Promise<T>): Promise<T> => fn(),
   reportError: () => undefined,

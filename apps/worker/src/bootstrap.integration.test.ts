@@ -94,8 +94,10 @@ describe('fixora-worker bootstrap against real services', () => {
     });
     await run;
     expect(ticks.length).toBeGreaterThanOrEqual(2);
-    expect(ticks[0]).toEqual({ claimed: 0, published: 0, failed: 0, parked: 0 });
+    expect(ticks[0]).toEqual({ claimed: 0, published: 0, failed: 0, parked: 0, latenciesMs: [] });
     const messages = sink.records.map((r) => r.message);
+    // FIX-OBS-003: the sampler read the outbox and the queues after each tick and drained before close
+    expect(messages).not.toContain('workflow health sample failed');
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(messages.at(-1)).toBe('fixora-worker stopped');
     expect(JSON.stringify(sink.records)).not.toContain(required('REDIS_URL'));

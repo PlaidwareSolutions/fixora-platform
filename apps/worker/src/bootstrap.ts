@@ -14,15 +14,17 @@ import {
   createOutboxDispatcher,
   dispatchSettingsFrom,
   outboxDispatchSection,
+  readOutboxHealth,
 } from '@fixora/platform-outbox';
 import {
   createBullmqEventPublisher,
   createQueueConnection,
+  createQueueDepthReader,
   redisSection,
 } from '@fixora/platform-queues';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
-import { tickRecorder } from './telemetry.js';
+import { tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 
 export interface WorkerBootstrapOptions {
@@ -42,7 +44,8 @@ export interface WorkerBootstrapOptions {
  * The `fixora-worker` process (FIX-EVT-003, decision D1): load and validate the configuration
  * (runtime, database, redis, outbox), create the logger, the database handle (asserting the schema
  * baseline, never creating structure), the queue connection and the publisher, run the outbox
- * dispatcher until the signal aborts, then close the publisher, the connection and the database.
+ * dispatcher until the signal aborts, sampling the workflow health after each tick (FIX-OBS-003),
+ * then close the publisher, the connection and the database.
  * A configuration error throws before anything is opened; nothing here reads a secret except the
  * two adapters that need it.
  */
@@ -60,9 +63,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   });
   const database = createDatabase({ config: config.database, logger });
   // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
-  const recordTick = tickRecorder(
-    createTelemetry({ identity, exporter: createLogExporter(logger) }),
-  );
+  const telemetry = createTelemetry({ identity, exporter: createLogExporter(logger) });
+  const recordTick = tickRecorder(telemetry);
   try {
     await database.assertSchemas();
     const connection = createQueueConnection({ config: config.redis, logger });
@@ -70,6 +72,18 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       const publisher = createBullmqEventPublisher({
         connection,
         environment: config.runtime.APP_ENV,
+        logger,
+      });
+      const depth = createQueueDepthReader({
+        connection,
+        environment: config.runtime.APP_ENV,
+        logger,
+      });
+      // FIX-OBS-003: workflow health gauges sampled after each tick, at the dispatch poll interval
+      const sampler = workflowHealthSampler({
+        telemetry,
+        readOutbox: () => database.transaction((tx) => readOutboxHealth(tx)),
+        readQueues: () => depth.read(),
         logger,
       });
       try {
@@ -80,6 +94,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           settings,
           onTick: (result) => {
             recordTick(result); // FIX-OBS-002
+            sampler.sample(); // FIX-OBS-003
             options.onTick?.(result);
           },
         });
@@ -119,6 +134,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           await health?.close();
         }
       } finally {
+        await sampler.drain(); // a sample still reading must finish before its handles close
+        await depth.close();
         await publisher.close();
       }
     } finally {

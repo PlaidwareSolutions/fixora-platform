@@ -37,6 +37,11 @@ export interface TickResult {
   readonly published: number;
   readonly failed: number;
   readonly parked: number;
+  /**
+   * For each row published in this tick, the milliseconds from its `recorded_at` to its publication:
+   * the dispatch latency of the canonical event catalog section 29 (FIX-OBS-003, decision D3).
+   */
+  readonly latenciesMs: readonly number[];
 }
 
 export interface DispatcherOptions {
@@ -180,9 +185,10 @@ export function createOutboxDispatcher(options: DispatcherOptions): OutboxDispat
     async tick() {
       const startedAt = now();
       const counts = { claimed: 0, published: 0, failed: 0, parked: 0 };
+      const latenciesMs: number[] = [];
       if (publisher.isAvailable?.() === false) {
         logger.warn('outbox dispatch tick skipped: the queue connection is not available');
-        const skipped: TickResult = Object.freeze({ ...counts });
+        const skipped: TickResult = Object.freeze({ ...counts, latenciesMs: Object.freeze([]) });
         onTick?.(skipped);
         return skipped;
       }
@@ -237,15 +243,22 @@ export function createOutboxDispatcher(options: DispatcherOptions): OutboxDispat
               }
               return;
             }
-            await markPublished(tx, envelope.event_id, now());
+            const publishedAt = now();
+            await markPublished(tx, envelope.event_id, publishedAt);
             counts.published += 1;
+            latenciesMs.push(
+              Math.max(0, publishedAt.getTime() - new Date(envelope.recorded_at).getTime()),
+            );
           });
         }
       });
-      const result: TickResult = Object.freeze({ ...counts });
+      const result: TickResult = Object.freeze({
+        ...counts,
+        latenciesMs: Object.freeze([...latenciesMs]),
+      });
       const level = result.claimed === 0 ? 'debug' : 'info';
       logger[level]('outbox dispatch tick', {
-        ...result,
+        ...counts,
         duration_ms: now().getTime() - startedAt.getTime(),
       });
       onTick?.(result);
