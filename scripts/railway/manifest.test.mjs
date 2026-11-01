@@ -935,6 +935,21 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_BUILD fixora-api',
     ],
     ['an ID that is not a string', (m) => (m.project.id = 42), 'RAILWAY_IDS project'],
+    // FIX-DATA-006 D7: the declared backup posture, exactly.
+    ['no recovery block', (m) => delete m.recovery, 'RAILWAY_RECOVERY recovery'],
+    [
+      'a provider backup schedule',
+      (m) => (m.recovery.providerBackups = 'daily'),
+      'RAILWAY_RECOVERY recovery',
+    ],
+    ['point-in-time recovery on', (m) => (m.recovery.pitr = true), 'RAILWAY_RECOVERY recovery'],
+    ['an unknown recovery key', (m) => (m.recovery.retentionDays = 7), 'RAILWAY_RECOVERY recovery'],
+    [
+      'another drill',
+      (m) => (m.recovery.drill = 'scripts/recovery/other.mjs'),
+      'RAILWAY_RECOVERY recovery',
+    ],
+    ['a recovery list', (m) => (m.recovery = []), 'RAILWAY_RECOVERY recovery'],
     ['no budget', (m) => delete m.budget, 'RAILWAY_BUDGET budget'],
     [
       'a budget enforced as a hard stop',
@@ -1104,6 +1119,20 @@ describe('deploy/railway/development.json', () => {
     });
     assert.equal(Object.hasOwn(manifest, 'usageLimit'), false);
     assert.equal(manifest.workspace.id, 'eece5d7a-956f-48b0-8eb0-fab7422b1cba');
+  });
+
+  test('declares no provider backups and no point-in-time recovery, and names the drill (FIX-DATA-006 D7)', () => {
+    for (const manifest of [
+      copy(),
+      JSON.parse(readFileSync(join(repoRoot, 'deploy/railway/staging.json'), 'utf8')),
+    ]) {
+      assert.deepEqual(manifest.recovery, {
+        providerBackups: 'none',
+        pitr: false,
+        drill: 'scripts/recovery/restore-drill.mjs',
+      });
+      assert.ok(existsSync(join(repoRoot, manifest.recovery.drill)));
+    }
   });
 
   test('every finding code is exercised by a violation', () => {
@@ -2419,6 +2448,13 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       'a budget of its own beside the shared one',
       (m) => delete m.budget.shared,
       'RAILWAY_BUDGET development.json, staging.json',
+    ],
+    ['no recovery block', (m) => delete m.recovery, 'RAILWAY_RECOVERY recovery'],
+    ['point-in-time recovery on', (m) => (m.recovery.pitr = true), 'RAILWAY_RECOVERY recovery'],
+    [
+      'an unknown recovery key',
+      (m) => (m.recovery.schedule = 'weekly'),
+      'RAILWAY_RECOVERY recovery',
     ],
   ];
   for (const [label, mutate, expected] of stagingViolations) {

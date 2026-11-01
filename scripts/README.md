@@ -265,6 +265,29 @@ against an in-memory Cloudflare account and R2 endpoint behind an injected `fetc
 stand-in for the storage functions (the tests run before the build). See
 `deploy/cloudflare/README.md`.
 
+## recovery/ (FIX-DATA-006)
+
+`recovery/restore-drill.mjs plan|run|cleanup --environment <development|staging>` rehearses a
+PostgreSQL restore without touching the source: it dumps the environment's own database and
+restores it into a scratch database `restore_drill_<YYYYMMDDHHMM>` on the same server, marked with a
+`COMMENT ON DATABASE`, compares the `platform.schema_versions` rows and every approved-schema
+table's row count, runs `migrate --plan` against the copy, drops it (`DROP DATABASE ... WITH
+(FORCE)`, only on a marked database whose name matches the pattern) and prints one evidence record.
+Any other environment, `production` included, is refused before anything runs. `run` and `cleanup`
+pass the link guard of `railway/apply.mjs`, then reach `postgres` and `fixora-api` over `railway
+ssh`; each remote script ends with its own `DRILL step=N rc=` line, every call has a 600-second
+timeout, and only the drill's own `DRILL` lines and the one `database.migrate.plan` log line are read
+from remote output. Exit 0 passed, 1 `RESTORE_DRILL_MISMATCH` or `RESTORE_DRILL_MIGRATION`, 2 usage
+error, refusal or inconclusive (`RESTORE_DRILL_ENVIRONMENT`, `RESTORE_DRILL_TARGET`,
+`RESTORE_DRILL_STALE`, `RESTORE_DRILL_TOOLING`, `RESTORE_DRILL_DEPLOYING`,
+`RESTORE_DRILL_INCONCLUSIVE`, and the link guard's refusal as `RAILWAY_LINK_GUARD`).
+`recovery/restore-drill-rules.mjs` holds the pure parts (scripts, parsing, comparisons, codes).
+`recovery/restore-drill.test.mjs` proves each guard with a deliberate violation against an in-memory
+server and CLI; `recovery/restore-drill.integration.mjs` (`pnpm test:integration:recovery`, run by
+CI in the integration step) rehearses the same steps on a real PostgreSQL through the local
+transport, on a synthetic source database it creates and drops, and fails closed without
+`DATABASE_URL`. See `docs/runbooks/restore-drill.md`.
+
 ## progress-metrics.mjs (governance)
 
 Derives factual development-progress metrics from repository evidence and checks the co-founder

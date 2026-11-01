@@ -107,8 +107,10 @@ jobs:
       # One task at a time: the database, audit, outbox and idempotency integration suites share the
       # one test database and drop the schemas they own (FIX-SEC-003 finding S-11, decision D-11); in
       # parallel they break each other's statements. The Redis suite (FIX-DATA-005) uses the redis
-      # service through REDIS_URL and touches only its own run-specific keys.
-      - run: pnpm test:integration --concurrency=1
+      # service through REDIS_URL and touches only its own run-specific keys. Then, in the same step
+      # and after them, the restore drill rehearsal (FIX-DATA-006 D5): it creates, restores and drops
+      # its own databases on the same server and touches no schema of the shared test database.
+      - run: pnpm test:integration --concurrency=1 && pnpm test:integration:recovery
         if: steps.scope.outputs.docs_only != 'true'
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test

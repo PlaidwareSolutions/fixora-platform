@@ -383,6 +383,8 @@ The references come from the repository:
   reference, and one project ID, environment ID or project name in two files; `RAILWAY_BUDGET`
   refuses a `shared` list that does not name its own environment, names one with no manifest, or
   manifests of one shared budget whose budgets differ. Findings name the files, never an ID.
+- the declared backup posture (FIX-DATA-006 D7): `RAILWAY_RECOVERY` refuses a missing `recovery`
+  block, a provider backup schedule, `pitr: true`, another drill or any other key (see "Recovery").
 
 **Isolation (AC-01 of FIX-DEP-002).** The environment secrets of Deployment Manifest section 10 and
 the data stores are per project: each project has its own `postgres` and `redis`, and the
@@ -391,6 +393,24 @@ the live evidence is Staging's first migration log (all five migrations pending 
 database) and the Staging-owned service and volume IDs of `postgres` and `redis`. The operator
 credentials (the Railway CLI login, the Cloudflare `fixora-ops` token) serve both environments by
 design and are not environment secrets.
+
+## Recovery (FIX-DATA-006)
+
+Each manifest declares its backup posture in `recovery`: `providerBackups` `"none"`, `pitr` `false`,
+and `drill` `scripts/recovery/restore-drill.mjs` (D7). The rule `RAILWAY_RECOVERY` refuses any other
+value, so turning provider backups or point-in-time recovery on is an owner decision that amends the
+rule (OD-DATA-006-02: none in Development or Staging; a schedule also chooses Railway's fixed
+retention). The block is **declared, not checked live**: `apply` never writes a backup setting and
+`verify` reads no backup schedule or PITR state; the actual state is read once, read-only, during
+the drill's live run and recorded in the FIX-DATA-006 record.
+
+The restore drill (`node scripts/recovery/restore-drill.mjs plan|run|cleanup --environment
+<development|staging>`) passes this directory's link guard, then dumps the environment's own
+database and restores it into a marked scratch database `restore_drill_<12 digits>` on the same
+`postgres` service over `railway ssh`, checks it and drops it: no new service, no TCP proxy, nothing
+leaves Railway, and no data crosses environments. Staging stays synthetic: never restore into it a
+backup or dump that did not come from Staging itself. See `docs/runbooks/restore-drill.md` and
+`docs/runbooks/postgresql-restore.md`.
 
 ## Deliberately not here
 

@@ -38,6 +38,12 @@
  * no file holds a `shared.` Railway reference (`RAILWAY_ISOLATION`); the manifests of one shared
  * monitored budget carry the same budget (`RAILWAY_BUDGET`).
  *
+ * FIX-DATA-006 (D7) adds the declared backup posture (`RAILWAY_RECOVERY`): each manifest carries
+ * exactly `recovery: { providerBackups: "none", pitr: false, drill: "scripts/recovery/restore-drill.mjs" }`.
+ * It is declared, not read live (`verify` reads no backup schedule or PITR state), and records that
+ * no owner decision turns provider backups on (OD-DATA-006-02); the first approved posture amends
+ * this rule under its own decision.
+ *
  * A finding names a service, a setting, a variable key, a hostname or a manifest file; it never
  * carries a variable value or an ID. Dependency-free, like every script in this directory.
  */
@@ -244,6 +250,7 @@ export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_BUDGET',
   'RAILWAY_CORS',
   'RAILWAY_ISOLATION',
+  'RAILWAY_RECOVERY',
 ]);
 
 /** `a.b` of an object, or `undefined`. */
@@ -968,6 +975,39 @@ export function checkBudget(manifest) {
   return findings;
 }
 
+/**
+ * The declared backup posture of a non-production manifest (FIX-DATA-006 D7): no provider backups,
+ * no point-in-time recovery, and the restore drill that rehearses a restore. Declared only: `verify`
+ * does not read it live. A schedule would also choose Railway's fixed retention, an owner decision.
+ */
+export const RECOVERY_POSTURE = Object.freeze({
+  providerBackups: 'none',
+  pitr: false,
+  drill: 'scripts/recovery/restore-drill.mjs',
+});
+
+/** `RAILWAY_RECOVERY`: the manifest's `recovery` block is exactly `RECOVERY_POSTURE`. */
+export function checkRecovery(manifest) {
+  const recovery = manifest?.recovery;
+  const block = recovery !== null && typeof recovery === 'object' && !Array.isArray(recovery);
+  const keys = block ? Object.keys(recovery) : [];
+  const expected = Object.keys(RECOVERY_POSTURE);
+  const exact =
+    block &&
+    keys.length === expected.length &&
+    keys.every((key) => expected.includes(key)) &&
+    expected.every((key) => recovery[key] === RECOVERY_POSTURE[key]);
+  return exact
+    ? []
+    : [
+        finding(
+          'RAILWAY_RECOVERY',
+          'recovery',
+          `recovery must be exactly { providerBackups: "none", pitr: false, drill: "${RECOVERY_POSTURE.drill}" }: no backup schedule or point-in-time recovery without an owner decision (FIX-DATA-006 D7, OD-DATA-006-02)`,
+        ),
+      ];
+}
+
 /** The environments one manifest's budget covers: its `shared` list, or its own environment. */
 export function budgetEnvironments(manifest) {
   const shared = manifest?.budget?.shared;
@@ -1091,6 +1131,7 @@ export function checkManifest(manifest, context) {
     }
   }
   findings.push(...checkBudget(manifest));
+  findings.push(...checkRecovery(manifest));
   if (Array.isArray(context.manifests)) {
     // The cross-file rules, with this manifest in the place of its file.
     const fileName = context.fileName ?? `${String(manifest?.environment?.name)}.json`;

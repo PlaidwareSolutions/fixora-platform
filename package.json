@@ -30,6 +30,7 @@
     "test": "pnpm run workspace:test && turbo run test",
     "test:architecture": "turbo run test:architecture",
     "test:integration": "turbo run test:integration",
+    "test:integration:recovery": "node --test scripts/recovery/restore-drill.integration.mjs",
     "test:contract": "turbo run test:contract",
     "test:e2e": "turbo run test:e2e",
     "build": "turbo run build",

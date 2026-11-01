@@ -1,0 +1,780 @@
+/**
+ * FIX-DATA-006, decisions D3 to D6 - the pure rules of the non-production restore drill: the
+ * scratch database's name and marker, the remote scripts each step runs, the parsing of the
+ * drill's own `DRILL key=value` lines and of the one `database.migrate.plan` log line, the
+ * comparisons, the refusal codes and the evidence record. Nothing here runs a command; the CLI
+ * (`restore-drill.mjs`) does, through a transport.
+ *
+ * Every script is POSIX `sh`, run as `sh -s` with the script on stdin (or `sh -c`), wrapped in one
+ * function so the shell reads the whole text before running any of it, with stdin closed for every
+ * command it runs. It ends with `echo "DRILL step=N rc=$?"`: the transport's own exit code is never
+ * trusted, and a missing `rc` line is inconclusive. SQL travels in quoted here-documents, so the
+ * shell expands nothing inside it. A script never prints a connection string, a password, a host
+ * name or row content; only the lines this module parses are ever read from its output, and a
+ * `DRILL` line whose values are not plain identifiers is rejected, never printed.
+ *
+ * The scratch name is the only input that reaches a script, and every builder that takes it checks
+ * it against `^restore_drill_\d{12}$` first, so no unchecked text reaches a shell. The drop script
+ * checks the marker again inside the server, in the same statement that builds the `DROP`, so an
+ * unmarked database is never dropped whatever the caller believed. Dependency-free.
+ */
+import { COMMAND_ENV } from '../railway/rules.mjs';
+
+export const TAG = 'restore-drill';
+
+/**
+ * The environments the drill accepts (D2): `development` and `staging`; production never. A list of
+ * its own, not `RAILWAY_ENVIRONMENTS`: that list names the environments a manifest may describe and
+ * grows with FIX-DEP-003, while the owner's approval (OD-DATA-006-01) covers these two only.
+ */
+export const DRILL_ENVIRONMENTS = Object.freeze(['development', 'staging']);
+
+/** The environments the drill refuses by name, whatever any list says (D2). */
+export const REFUSED_ENVIRONMENTS = Object.freeze(['production']);
+
+/** Whether the drill may run against `environment` (D2): on the list, and never production. */
+export const isDrillEnvironment = (environment) =>
+  typeof environment === 'string' &&
+  !REFUSED_ENVIRONMENTS.includes(environment) &&
+  DRILL_ENVIRONMENTS.includes(environment);
+
+/** A scratch database the drill creates and may drop (D3, D4). */
+export const SCRATCH_PATTERN = /^restore_drill_\d{12}$/;
+
+/** The marker every scratch database carries (`COMMENT ON DATABASE`); the drop requires it (D4). */
+export const DRILL_MARKER = 'fixora restore drill FIX-DATA-006';
+
+/** Per-step timeout (D5; an engineering choice listed in OD-DATA-006-07). */
+export const STEP_TIMEOUT_MS = 600_000;
+
+/** The image working directory of `fixora-api` (D3; unconfirmed until the first live run). */
+export const DEFAULT_API_WORKDIR = '/app';
+
+/** The services the Railway transport reaches over `railway ssh` (D3). */
+export const DATABASE_SERVICE = 'postgres';
+export const API_SERVICE = 'fixora-api';
+
+/** The services whose deployment must be idle before a run (D3 step 1). */
+export const WATCHED_SERVICES = Object.freeze(['fixora-api', 'fixora-worker']);
+
+/** Railway deployment statuses: settled ones, and ones meaning a deployment is under way. */
+export const SETTLED_STATUSES = Object.freeze([
+  'SUCCESS',
+  'FAILED',
+  'CRASHED',
+  'REMOVED',
+  'SKIPPED',
+  'SLEEPING',
+]);
+export const IN_PROGRESS_STATUSES = Object.freeze([
+  'BUILDING',
+  'DEPLOYING',
+  'INITIALIZING',
+  'QUEUED',
+  'WAITING',
+  'REMOVING',
+  'NEEDS_APPROVAL',
+]);
+
+/**
+ * The fourteen approved schemas (Data Architecture section 3), whose tables the drill counts; a
+ * transcription of `SCHEMA_NAMES` in `platform/database/src/schemas.ts`, held equal by the test.
+ */
+export const APPROVED_SCHEMAS = Object.freeze([
+  'identity',
+  'home',
+  'diagnosis',
+  'supply',
+  'fulfillment',
+  'service',
+  'commerce',
+  'risk',
+  'engagement',
+  'growth',
+  'operations',
+  'intelligence',
+  'ecosystem',
+  'platform',
+]);
+
+/** The label the evidence record carries with the restore duration (D6). */
+export const LOGICAL_RESTORE_LABEL = 'logical restore duration, not an RTO measurement';
+
+/** The refusal and failure codes (D4) and the exit code of each. */
+export const DRILL_CODES = Object.freeze({
+  RESTORE_DRILL_ENVIRONMENT: 2,
+  RESTORE_DRILL_TARGET: 2,
+  RESTORE_DRILL_STALE: 2,
+  RESTORE_DRILL_TOOLING: 2,
+  RESTORE_DRILL_DEPLOYING: 2,
+  RESTORE_DRILL_INCONCLUSIVE: 2,
+  RESTORE_DRILL_MISMATCH: 1,
+  RESTORE_DRILL_MIGRATION: 1,
+});
+
+/**
+ * The code a refusal of the existing link guard (`scripts/railway/apply.mjs`, FIX-DEP-001 D1) is
+ * reported under; the guard and its message are reused unchanged.
+ */
+export const LINK_GUARD_CODE = 'RAILWAY_LINK_GUARD';
+
+/** The drill's steps (D3), by number. */
+export const STEPS = Object.freeze({
+  1: 'preflight',
+  2: 'create',
+  3: 'restore',
+  4: 'compare',
+  5: 'migrate-plan',
+  6: 'drop',
+});
+
+/** A refusal or failure with its stable code; its message never carries a value from output. */
+export class DrillError extends Error {
+  constructor(code, message) {
+    super(message);
+    if (!Object.hasOwn(DRILL_CODES, code)) throw new TypeError(`unknown drill code ${code}`);
+    this.code = code;
+    this.exitCode = DRILL_CODES[code];
+  }
+}
+
+const pad = (value, width = 2) => String(value).padStart(width, '0');
+
+/** `restore_drill_<YYYYMMDDHHMM>` of a `Date`, in UTC (D3 step 2). */
+export function scratchNameAt(date) {
+  const stamp = `${String(date.getUTCFullYear())}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}`;
+  return `restore_drill_${stamp}`;
+}
+
+/** Throws `RESTORE_DRILL_TARGET` unless `name` is a scratch name (D4). */
+export function assertScratchName(name) {
+  if (typeof name !== 'string' || !SCRATCH_PATTERN.test(name)) {
+    throw new DrillError(
+      'RESTORE_DRILL_TARGET',
+      'the scratch database name does not match restore_drill_<12 digits>; nothing was run against it',
+    );
+  }
+  return name;
+}
+
+/** Throws `RESTORE_DRILL_TARGET` unless `name` is a scratch name other than the source's (D4). */
+export function checkTarget(name, source) {
+  assertScratchName(name);
+  if (name === source) {
+    throw new DrillError(
+      'RESTORE_DRILL_TARGET',
+      "the scratch database name is the source database's name; nothing was run against it",
+    );
+  }
+  return name;
+}
+
+/** An absolute image path with plain characters only (it reaches the `fixora-api` script). */
+export function assertWorkdir(path) {
+  if (typeof path !== 'string' || !/^\/[A-Za-z0-9_./-]{0,200}$/.test(path) || path.includes('..')) {
+    throw new DrillError(
+      'RESTORE_DRILL_TARGET',
+      'the fixora-api working directory is not a plain absolute path',
+    );
+  }
+  return path;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The scripts
+// ---------------------------------------------------------------------------------------------
+
+/** One step's script: a function the shell reads whole, run with stdin closed, then its rc line. */
+function wrap(step, body) {
+  return [
+    'drill() {',
+    body.trimEnd(),
+    '}',
+    'drill </dev/null',
+    `echo "DRILL step=${String(step)} rc=$?"`,
+    '',
+  ].join('\n');
+}
+
+/** A psql run whose SQL is a quoted here-document; `extra` adds options such as `--dbname`. */
+function psql(sql, { extra = '', onError }) {
+  const options = ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', extra]
+    .filter(Boolean)
+    .join(' ');
+  return [`  psql ${options} <<'SQL' || return ${String(onError)}`, sql.trim(), 'SQL'].join('\n');
+}
+
+const schemaList = APPROVED_SCHEMAS.map((schema) => `'${schema}'`).join(', ');
+
+/**
+ * The exact row count of every table in the approved schemas, one line per table, and the number
+ * of tables, so a lost line is seen (D3 step 3). Read-only: `count(*)` through `query_to_xml`.
+ */
+function countSql(phase) {
+  const where = `table_type = 'BASE TABLE' AND table_schema IN (${schemaList})`;
+  return [
+    `SELECT 'DRILL tables=' || count(*) || ' phase=${phase}' FROM information_schema.tables WHERE ${where};`,
+    `SELECT 'DRILL table=' || format('%I.%I', table_schema, table_name) || ' phase=${phase} rows=' || (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', table_schema, table_name), false, true, '')))[1]::text FROM information_schema.tables WHERE ${where} ORDER BY 1;`,
+  ].join('\n');
+}
+
+/** The ledger rows (versions and checksums) of the connected database, or `present=no` (D3 step 4). */
+function ledgerSql(side) {
+  return [
+    "SELECT to_regclass('platform.schema_versions') IS NOT NULL AS drill_ledger_present \\gset",
+    '\\if :drill_ledger_present',
+    `SELECT 'DRILL ledger=${side} present=yes';`,
+    `SELECT 'DRILL ledger=${side} version=' || version || ' checksum=' || checksum FROM platform.schema_versions ORDER BY version;`,
+    '\\else',
+    `SELECT 'DRILL ledger=${side} present=no';`,
+    '\\endif',
+  ].join('\n');
+}
+
+/** The leftover scratch databases on the server, each with whether it carries the marker. */
+const leftoverSql = `SELECT 'DRILL leftover=' || datname || ' marked=' || CASE WHEN shobj_description(oid, 'pg_database') = '${DRILL_MARKER}' THEN 'yes' ELSE 'no' END FROM pg_database WHERE datname ~ '^restore_drill_[0-9]{12}$' ORDER BY datname;`;
+
+/**
+ * Step 1 on the database side: the probe, the client tools and their majors, the server's major,
+ * the source database's name and every leftover scratch database (D3 step 1).
+ */
+export function preflightScript() {
+  const body = [
+    '  echo "DRILL probe=ok"',
+    '  for tool in psql pg_dump pg_restore; do',
+    '    command -v "$tool" >/dev/null 2>&1 || echo "DRILL tool_missing=$tool"',
+    '  done',
+    `  dump_major=$(pg_dump --version 2>/dev/null | sed -n 's/^[^0-9]*\\([0-9][0-9]*\\).*/\\1/p' | head -n 1)`,
+    `  restore_major=$(pg_restore --version 2>/dev/null | sed -n 's/^[^0-9]*\\([0-9][0-9]*\\).*/\\1/p' | head -n 1)`,
+    '  echo "DRILL dump_major=${dump_major:-none} restore_major=${restore_major:-none}"',
+    psql(
+      [
+        "SELECT 'DRILL server_major=' || (current_setting('server_version_num')::int / 10000);",
+        "SELECT 'DRILL source=' || current_database();",
+        leftoverSql,
+      ].join('\n'),
+      { onError: 10 },
+    ),
+  ].join('\n');
+  return wrap(1, body);
+}
+
+/** Cleanup's listing: the probe and every leftover scratch database (D4, `cleanup`). */
+export function leftoverScript() {
+  const body = [
+    '  echo "DRILL probe=ok"',
+    psql(["SELECT 'DRILL source=' || current_database();", leftoverSql].join('\n'), {
+      onError: 10,
+    }),
+  ].join('\n');
+  return wrap(1, body);
+}
+
+/** Step 1 on `fixora-api` (Railway transport): probe, deployed commit, working directory and pnpm. */
+export function apiPreflightScript(workdir = DEFAULT_API_WORKDIR) {
+  assertWorkdir(workdir);
+  const body = [
+    '  echo "DRILL probe=ok"',
+    '  echo "DRILL commit=${RAILWAY_GIT_COMMIT_SHA:-none}"',
+    `  if [ -d '${workdir}' ] && command -v pnpm >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then`,
+    '    echo "DRILL api_tools=ok"',
+    '  else',
+    '    echo "DRILL api_tools=missing"',
+    '  fi',
+    // Step 5 rewrites this URL to the scratch name; it must be there and parse (never printed).
+    `  if command -v node >/dev/null 2>&1 && node -e 'new URL(process.env.DATABASE_URL)' >/dev/null 2>&1; then`,
+    '    echo "DRILL api_database_url=ok"',
+    '  else',
+    '    echo "DRILL api_database_url=unreadable"',
+    '  fi',
+  ].join('\n');
+  return wrap(1, body);
+}
+
+/** Step 2: create the scratch database from `template0` and mark it (D3 step 2). */
+export function createScript(name) {
+  assertScratchName(name);
+  const body = psql(
+    [
+      `CREATE DATABASE "${name}" TEMPLATE template0;`,
+      `COMMENT ON DATABASE "${name}" IS '${DRILL_MARKER}';`,
+    ].join('\n'),
+    { onError: 20 },
+  );
+  return wrap(2, body);
+}
+
+/**
+ * Step 3: the source's counts and ledger, then `pg_dump --format=custom --no-owner` of the source
+ * piped to `pg_restore --no-owner --exit-on-error` into the scratch database, timed on the server's
+ * clock, then the source's counts and ledger again (D3 step 3). Step 4 compares the scratch database
+ * against what is read here, never against the live source, so a change to the source after the dump
+ * is never a mismatch. `pg_dump`'s own status is kept through a file, since POSIX `sh` has no
+ * `pipefail`.
+ */
+export function restoreScript(name) {
+  assertScratchName(name);
+  const body = [
+    psql(
+      [
+        countSql('before'),
+        ledgerSql('before'),
+        "SELECT 'DRILL restore_start_ms=' || (extract(epoch from clock_timestamp()) * 1000)::bigint;",
+      ].join('\n'),
+      { onError: 30 },
+    ),
+    '  status_file=$(mktemp) || return 31',
+    `  { pg_dump --format=custom --no-owner; echo "$?" > "$status_file"; } | pg_restore --no-owner --exit-on-error --dbname='${name}'`,
+    '  restore_rc=$?',
+    '  dump_rc=$(cat "$status_file")',
+    '  rm -f "$status_file"',
+    '  echo "DRILL dump_rc=${dump_rc:-none} restore_rc=$restore_rc"',
+    psql(
+      [
+        "SELECT 'DRILL restore_end_ms=' || (extract(epoch from clock_timestamp()) * 1000)::bigint;",
+        countSql('after'),
+        ledgerSql('after'),
+      ].join('\n'),
+      { onError: 32 },
+    ),
+    '  [ "$dump_rc" = 0 ] && [ "$restore_rc" = 0 ] || return 33',
+  ].join('\n');
+  return wrap(3, body);
+}
+
+/**
+ * Step 4: the scratch database's ledger and counts (D3 step 4); the source side is step 3's, read
+ * before and after the dump, so nothing of the source is read here.
+ */
+export function compareScript(name) {
+  assertScratchName(name);
+  const body = psql([ledgerSql('scratch'), countSql('scratch')].join('\n'), {
+    extra: `--dbname='${name}'`,
+    onError: 41,
+  });
+  return wrap(4, body);
+}
+
+/** The line step 5 prints just before `migrate --plan` starts; without it, its rc is the wrapper's. */
+export const MIGRATE_STARTED = 'DRILL migrate_started=yes';
+
+/**
+ * Step 5 on `fixora-api` (Railway transport): `migrate --plan` against the scratch database, in the
+ * image's working directory, with the command prefix of `rules.mjs` (`COMMAND_ENV`). The container's
+ * `DATABASE_URL` is rewritten to the scratch name inside the container and never printed (D3). The
+ * wrapper's own failures (125: no working directory; 126: the URL cannot be rewritten) come before
+ * `MIGRATE_STARTED`, so they are inconclusive, never `RESTORE_DRILL_MIGRATION`.
+ */
+export function railwayMigrateScript(name, workdir = DEFAULT_API_WORKDIR) {
+  assertScratchName(name);
+  assertWorkdir(workdir);
+  const body = [
+    `  cd '${workdir}' || return 125`,
+    '  echo "DRILL commit=${RAILWAY_GIT_COMMIT_SHA:-none}"',
+    `  scratch_url=$(node -e 'const u = new URL(process.env.DATABASE_URL); u.pathname = "/${name}"; process.stdout.write(u.href)') || return 126`,
+    '  [ -n "$scratch_url" ] || return 126',
+    `  echo "${MIGRATE_STARTED}"`,
+    `  ${COMMAND_ENV} DATABASE_URL="$scratch_url" pnpm --filter @fixora/platform-database db:migrate --plan`,
+  ].join('\n');
+  return wrap(5, body);
+}
+
+/**
+ * Step 5 on the local transport: the database package's CLI (what `db:migrate` runs) with
+ * `--plan`; the runtime keys and the scratch `DATABASE_URL` come from the child's environment.
+ */
+export function localMigrateScript() {
+  return wrap(
+    5,
+    [`  echo "${MIGRATE_STARTED}"`, '  "$DRILL_NODE" "$DRILL_DATABASE_CLI" migrate --plan'].join(
+      '\n',
+    ),
+  );
+}
+
+/**
+ * Step 6: report whether the database carries the marker, then drop it `WITH (FORCE)` only if its
+ * name matches the pattern, it carries the marker and it is not the connected database; the check
+ * and the drop are one statement on the server (`\gexec`). Then report whether it remains (D4).
+ */
+export function dropScript(name) {
+  assertScratchName(name);
+  const body = psql(
+    [
+      `SELECT 'DRILL target=' || CASE WHEN shobj_description(oid, 'pg_database') = '${DRILL_MARKER}' THEN 'marked' ELSE 'unmarked' END FROM pg_database WHERE datname = '${name}';`,
+      `SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname = '${name}' AND datname ~ '^restore_drill_[0-9]{12}$' AND shobj_description(oid, 'pg_database') = '${DRILL_MARKER}' AND datname <> current_database() \\gexec`,
+      `SELECT 'DRILL remaining=' || count(*) FROM pg_database WHERE datname = '${name}';`,
+    ].join('\n'),
+    { onError: 60 },
+  );
+  return wrap(6, body);
+}
+
+/**
+ * `text` as one single-quoted word of a POSIX shell, each `'` written `'\''`: the form a remote
+ * shell parses back into exactly `text` (the `--delivery argument` command string, D3).
+ */
+export const shellQuote = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
+
+/**
+ * The one quoted remote command string of `--delivery argument` (D3): `sh -c '<script>'`. An SSH
+ * client joins the words of a remote command with spaces and the remote login shell parses the
+ * result again, so the script must reach it quoted; sent bare, its first line is a syntax error.
+ */
+export const remoteCommand = (script) => `sh -c ${shellQuote(script)}`;
+
+// ---------------------------------------------------------------------------------------------
+// Parsing
+// ---------------------------------------------------------------------------------------------
+
+const DRILL_LINE = /^DRILL(?: [a-z_]+=[A-Za-z0-9_.:-]{1,128})+$/;
+
+/**
+ * The drill's own lines of a step's output: `records`, one object per `DRILL key=value ...` line,
+ * and `rejected`, the number of lines starting `DRILL ` whose values are not plain identifiers.
+ * Nothing else of the output is kept.
+ */
+export function parseDrillOutput(text) {
+  const records = [];
+  let rejected = 0;
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (!line.startsWith('DRILL ')) continue;
+    if (!DRILL_LINE.test(line)) {
+      rejected += 1;
+      continue;
+    }
+    const record = {};
+    for (const pair of line.slice('DRILL '.length).split(' ')) {
+      const at = pair.indexOf('=');
+      record[pair.slice(0, at)] = pair.slice(at + 1);
+    }
+    records.push(record);
+  }
+  return { records, rejected };
+}
+
+/** The first value of `key` among the records, or `undefined`. */
+export const valueOf = (records, key) =>
+  records.find((record) => Object.hasOwn(record, key))?.[key];
+
+/**
+ * A step's output checked for completeness: the transport did not time out, every `DRILL` line was
+ * readable, and the step's `rc` line is there. Returns the parsed records and the step's `rc`
+ * (the transport's own exit code is never read). Throws `RESTORE_DRILL_INCONCLUSIVE` otherwise.
+ */
+export function stepOutput(step, result, { probe = false } = {}) {
+  const label = `step ${String(step)} (${STEPS[step]})`;
+  if (result?.timedOut) {
+    throw new DrillError('RESTORE_DRILL_INCONCLUSIVE', `${label} passed its timeout`);
+  }
+  const { records, rejected } = parseDrillOutput(result?.stdout);
+  if (rejected > 0) {
+    throw new DrillError(
+      'RESTORE_DRILL_INCONCLUSIVE',
+      `${label} printed ${String(rejected)} DRILL line(s) that could not be read`,
+    );
+  }
+  if (probe && valueOf(records, 'probe') !== 'ok') {
+    throw new DrillError(
+      'RESTORE_DRILL_INCONCLUSIVE',
+      `${label}: the probe line is missing; the remote side did not run the script`,
+    );
+  }
+  const rcLine = records.find(
+    (record) => record.step === String(step) && Object.hasOwn(record, 'rc'),
+  );
+  if (rcLine === undefined || !/^\d{1,3}$/.test(rcLine.rc)) {
+    throw new DrillError(
+      'RESTORE_DRILL_INCONCLUSIVE',
+      `${label}: its DRILL step=${String(step)} rc= line is missing`,
+    );
+  }
+  return { records, rc: Number(rcLine.rc) };
+}
+
+const majorOf = (value) => (/^\d{1,3}$/.test(value ?? '') ? Number(value) : undefined);
+
+/**
+ * The client tools against the server (D4 `RESTORE_DRILL_TOOLING`): every tool present; on the
+ * local transport (`at-least`) each client major not lower than the server's, on the Railway
+ * transport (`exact`) equal to it. Returns the server major.
+ */
+export function checkTooling(records, rule) {
+  const missing = records.filter((record) => Object.hasOwn(record, 'tool_missing'));
+  if (missing.length > 0) {
+    throw new DrillError(
+      'RESTORE_DRILL_TOOLING',
+      `client tool(s) missing: ${missing.map((record) => record.tool_missing).join(', ')}`,
+    );
+  }
+  const server = majorOf(valueOf(records, 'server_major'));
+  const dump = majorOf(valueOf(records, 'dump_major'));
+  const restore = majorOf(valueOf(records, 'restore_major'));
+  if (server === undefined) {
+    throw new DrillError(
+      'RESTORE_DRILL_INCONCLUSIVE',
+      "the server's major version was not reported",
+    );
+  }
+  if (dump === undefined || restore === undefined) {
+    throw new DrillError(
+      'RESTORE_DRILL_TOOLING',
+      'the pg_dump or pg_restore version is unreadable',
+    );
+  }
+  const fits = (major) => (rule === 'exact' ? major === server : major >= server);
+  if (!fits(dump) || !fits(restore)) {
+    throw new DrillError(
+      'RESTORE_DRILL_TOOLING',
+      `client tools ${String(dump)}/${String(restore)} against server ${String(server)}: the ${rule === 'exact' ? 'Railway transport needs exactly' : 'local transport needs at least'} the server's major`,
+    );
+  }
+  return server;
+}
+
+/** The leftover scratch databases of a listing: `{ name, marked }`; names checked by the pattern. */
+export function leftoversOf(records) {
+  return records
+    .filter((record) => Object.hasOwn(record, 'leftover'))
+    .map((record) => ({ name: record.leftover, marked: record.marked === 'yes' }));
+}
+
+/** `{ table: rows }` of one phase's count lines, checked against its `tables` line. */
+export function countsOf(records, phase) {
+  const declared = records.find(
+    (record) => record.phase === phase && Object.hasOwn(record, 'tables'),
+  );
+  const lines = records.filter(
+    (record) =>
+      record.phase === phase && Object.hasOwn(record, 'table') && Object.hasOwn(record, 'rows'),
+  );
+  const counts = {};
+  for (const line of lines) {
+    if (!/^\d+$/.test(line.rows) || Object.hasOwn(counts, line.table)) {
+      throw new DrillError('RESTORE_DRILL_INCONCLUSIVE', `a ${phase} row count cannot be read`);
+    }
+    counts[line.table] = Number(line.rows);
+  }
+  if (declared === undefined || Number(declared.tables) !== Object.keys(counts).length) {
+    throw new DrillError(
+      'RESTORE_DRILL_INCONCLUSIVE',
+      `the ${phase} counts are incomplete: ${String(Object.keys(counts).length)} table line(s) for ${declared === undefined ? 'an unreported number of' : declared.tables} table(s)`,
+    );
+  }
+  return counts;
+}
+
+/** The ledger of one side: `{ present, rows: [{ version, checksum }] }`. */
+export function ledgerOf(records, side) {
+  const own = records.filter((record) => record.ledger === side);
+  const present = own.filter((record) => Object.hasOwn(record, 'present'));
+  if (present.length !== 1) {
+    throw new DrillError('RESTORE_DRILL_INCONCLUSIVE', `the ${side} ledger was not reported`);
+  }
+  const rows = own
+    .filter((record) => Object.hasOwn(record, 'version'))
+    .map((record) => ({ version: record.version, checksum: record.checksum ?? null }));
+  return { present: present[0].present === 'yes', rows };
+}
+
+/** Two `{ table: rows }` maps that differ: the tables named, never their content. */
+function differingTables(expected, actual) {
+  const tables = new Set([...Object.keys(expected), ...Object.keys(actual)]);
+  return [...tables].filter((table) => expected[table] !== actual[table]).sort();
+}
+
+/**
+ * The before-and-after source counts and ledger (D3 step 3), each `{ counts, ledger }`: a change
+ * means a write or a migration landed during the dump, so the run is inconclusive (exit 2, retry),
+ * never a mismatch.
+ */
+export function checkSourceSteady(before, after) {
+  const changed = differingTables(before.counts, after.counts);
+  if (changed.length > 0) {
+    throw new DrillError(
+      'RESTORE_DRILL_INCONCLUSIVE',
+      `the source changed during the dump (${String(changed.length)} table(s): ${changed.join(', ')}); run the drill again`,
+    );
+  }
+  if (ledgerKey(before.ledger) !== ledgerKey(after.ledger)) {
+    throw new DrillError(
+      'RESTORE_DRILL_INCONCLUSIVE',
+      "the source's platform.schema_versions rows changed during the dump (a migration ran); run the drill again",
+    );
+  }
+}
+
+const ledgerKey = (ledger) => JSON.stringify([ledger.present, ledger.rows]);
+
+/**
+ * Source against scratch (D3 step 4): the ledger rows exact, and every table's row count, both
+ * against the source as step 3 read it. Returns what was compared.
+ */
+export function compareRestore({ source, scratch, sourceLedger, scratchLedger }) {
+  if (ledgerKey(sourceLedger) !== ledgerKey(scratchLedger)) {
+    throw new DrillError(
+      'RESTORE_DRILL_MISMATCH',
+      'the platform.schema_versions rows of the scratch database differ from the source',
+    );
+  }
+  const differing = differingTables(source, scratch);
+  if (differing.length > 0) {
+    throw new DrillError(
+      'RESTORE_DRILL_MISMATCH',
+      `row counts differ between source and scratch in ${String(differing.length)} table(s): ${differing.join(', ')}`,
+    );
+  }
+  return {
+    tables: Object.keys(source).length,
+    rows: Object.values(source).reduce((sum, rows) => sum + rows, 0),
+    ledgerVersions: sourceLedger.rows.map((row) => row.version.padStart(4, '0')),
+  };
+}
+
+/**
+ * The one `operation: "database.migrate.plan"` JSON line of step 5's output, its fields only, or
+ * `undefined`; `drift` when a `database.migrate.run` failure names `DATABASE_MIGRATION_DRIFT`.
+ * Every other line is discarded.
+ */
+export function parseMigrateOutput(text) {
+  const plans = [];
+  let drift = false;
+  for (const line of String(text ?? '').split('\n')) {
+    if (!line.trimStart().startsWith('{')) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (record?.operation === 'database.migrate.plan') {
+      plans.push({
+        result: typeof record.result === 'string' ? record.result : undefined,
+        ledgerPresent: record.ledger_present,
+        pendingCount: record.pending_count,
+      });
+    } else if (
+      record?.operation === 'database.migrate.run' &&
+      record?.error_code === 'DATABASE_MIGRATION_DRIFT'
+    ) {
+      drift = true;
+    }
+  }
+  return { plan: plans.length === 1 ? plans[0] : undefined, plans: plans.length, drift };
+}
+
+/**
+ * Step 5's verdict (D3): exit 0 with `up-to-date`, the ledger present and nothing pending passes;
+ * a non-zero exit (drift among them), a pending migration or a missing ledger is
+ * `RESTORE_DRILL_MIGRATION`; exit 0 without the one plan line is `RESTORE_DRILL_INCONCLUSIVE`.
+ */
+export function classifyMigratePlan(rc, parsed) {
+  if (rc !== 0) {
+    throw new DrillError(
+      'RESTORE_DRILL_MIGRATION',
+      parsed.drift
+        ? 'migrate --plan reports drift (DATABASE_MIGRATION_DRIFT) on the scratch database'
+        : `migrate --plan exited ${String(rc)} on the scratch database`,
+    );
+  }
+  const plan = parsed.plan;
+  if (plan === undefined) {
+    throw new DrillError(
+      'RESTORE_DRILL_INCONCLUSIVE',
+      `migrate --plan printed ${String(parsed.plans)} database.migrate.plan line(s); exactly one is required`,
+    );
+  }
+  if (plan.ledgerPresent !== true) {
+    throw new DrillError(
+      'RESTORE_DRILL_MIGRATION',
+      'migrate --plan finds no ledger in the scratch database',
+    );
+  }
+  if (plan.result !== 'up-to-date' || plan.pendingCount !== 0) {
+    throw new DrillError(
+      'RESTORE_DRILL_MIGRATION',
+      `migrate --plan reports ${String(plan.pendingCount)} pending migration(s) on the scratch database`,
+    );
+  }
+  return plan;
+}
+
+/**
+ * The statuses of `railway deployment list --json` (its array, or a `deployments` or `edges`
+ * wrapper), or `undefined` when the shape is not one of those or a status is not a string.
+ */
+export function deploymentStatuses(json) {
+  const list = Array.isArray(json)
+    ? json
+    : Array.isArray(json?.deployments)
+      ? json.deployments
+      : Array.isArray(json?.edges)
+        ? json.edges.map((edge) => edge?.node)
+        : undefined;
+  if (list === undefined) return undefined;
+  const statuses = list.map((entry) => entry?.status);
+  return statuses.every((status) => typeof status === 'string') ? statuses : undefined;
+}
+
+/**
+ * Throws `RESTORE_DRILL_DEPLOYING` when a deployment is in progress, or its state cannot be read: an
+ * unknown shape or a status that is neither settled nor in progress (D4).
+ */
+export function checkDeploymentsIdle(service, statuses) {
+  if (statuses === undefined) {
+    throw new DrillError(
+      'RESTORE_DRILL_DEPLOYING',
+      `the deployment state of ${service} cannot be read`,
+    );
+  }
+  const busy = statuses.filter((status) => IN_PROGRESS_STATUSES.includes(status));
+  if (busy.length > 0) {
+    throw new DrillError('RESTORE_DRILL_DEPLOYING', `a deployment of ${service} is in progress`);
+  }
+  if (statuses.some((status) => !SETTLED_STATUSES.includes(status))) {
+    throw new DrillError(
+      'RESTORE_DRILL_DEPLOYING',
+      `the deployment state of ${service} is not one the drill knows`,
+    );
+  }
+}
+
+/** A deployed commit as printed: a hex SHA, else `unknown`. */
+export const commitOf = (value) => (/^[0-9a-f]{7,40}$/.test(value ?? '') ? value : 'unknown');
+
+/**
+ * The evidence record of one run (D6): no connection string, password, host name or row content;
+ * the restore duration labelled as what it is, compared against nothing.
+ */
+export function evidenceRecord(state) {
+  return {
+    tool: TAG,
+    event: 'evidence',
+    environment: state.environment,
+    transport: state.transport,
+    drill_commit: commitOf(state.drillCommit),
+    deployed_commit: state.deployedCommit === null ? null : commitOf(state.deployedCommit),
+    started_at: state.startedAt,
+    ended_at: state.endedAt,
+    scratch_database: state.scratch,
+    postgres_major: state.serverMajor ?? null,
+    step_durations_ms: state.durations,
+    logical_restore_ms: state.restoreMs ?? null,
+    logical_restore_label: LOGICAL_RESTORE_LABEL,
+    ledger_versions: state.compared?.ledgerVersions ?? null,
+    tables_compared: state.compared?.tables ?? null,
+    rows_compared: state.compared?.rows ?? null,
+    migrate_plan:
+      state.plan === undefined
+        ? null
+        : {
+            result: state.plan.result,
+            ledger_present: state.plan.ledgerPresent,
+            pending_count: state.plan.pendingCount,
+          },
+    scratch_dropped: state.dropped,
+    result: state.result,
+    code: state.code ?? null,
+  };
+}
