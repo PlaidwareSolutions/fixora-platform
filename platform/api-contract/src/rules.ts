@@ -290,6 +290,13 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
         opAt,
         finding,
       );
+      if (idempotent && (method === 'get' || security.length === 0)) {
+        finding(
+          'OAS_SHAPE',
+          `${opAt}/parameters`,
+          'only an authenticated POST, PUT, PATCH or DELETE operation is idempotent (FIX-API-003)',
+        );
+      }
       checkRequestBody(operation.requestBody, `${opAt}/requestBody`, finding);
       checkResponses(operation.responses, `${opAt}/responses`, finding);
       if (id !== '') {
@@ -401,6 +408,17 @@ function checkParameters(
         finding('OAS_SHAPE', `${here}/schema`, 'a parameter declares a schema');
       if (parameter.required !== undefined && typeof parameter.required !== 'boolean') {
         finding('OAS_SHAPE', `${here}/required`, 'required must be a boolean');
+      }
+      if (
+        location === 'header' &&
+        name.toLowerCase() === IDEMPOTENCY_KEY_HEADER &&
+        at === `${itemAt}/parameters`
+      ) {
+        finding(
+          'OAS_SHAPE',
+          `${here}/name`,
+          'the Idempotency-Key header is declared on the idempotent operation, not on the path item it shares with other methods',
+        );
       }
       if (location === 'header' && name.toLowerCase() === IDEMPOTENCY_KEY_HEADER) {
         // FIX-API-003: an idempotent operation requires the key; an optional key is never served.

@@ -35,6 +35,8 @@ function fakeStore() {
           status: 'in_progress',
           response_snapshot_or_hash: null,
         });
+      } else if (sql.startsWith('DELETE')) {
+        rows.delete(`${a ?? ''}|${b ?? ''}`);
       } else if (sql.startsWith('UPDATE')) {
         const row = rows.get(`${a ?? ''}|${b ?? ''}`);
         if (row !== undefined)
@@ -253,5 +255,49 @@ describe('runIdempotent', () => {
       await expect(runIdempotent(bad[0], bad[1], ok)).rejects.toThrow(TypeError);
     }
     expect(store.statements).toEqual([]);
+  });
+});
+
+describe('runIdempotent, release and stale records', () => {
+  test('a handler error releases the claim, so a caller that swallows it commits no in-progress record', async () => {
+    const store = fakeStore();
+    const statementsBefore = store.statements.length;
+    await expect(
+      runIdempotent(store.tx(), input, () => Promise.reject(new Error('x'))),
+    ).rejects.toThrow('x');
+    expect(store.statements.slice(statementsBefore)).toEqual([
+      'SELECT',
+      'SELECT',
+      'INSERT',
+      'DELETE',
+    ]);
+  });
+
+  test('a committed record that is not completed is stale: it is released and the request executes', async () => {
+    const store = fakeStore();
+    store.rows.set(`http:createThing|${actorScope(actor)}:key-00000001`, {
+      request_hash: fingerprint,
+      status: 'failed',
+      response_snapshot_or_hash: null,
+    });
+    let runs = 0;
+    const outcome = await runIdempotent(store.tx(), input, () => {
+      runs += 1;
+      return Promise.resolve({ status: 201, data: { id: 'x' } });
+    });
+    expect(outcome).toMatchObject({ outcome: 'applied' });
+    expect(runs).toBe(1);
+  });
+
+  test('a stale record with another fingerprint is still KEY_REUSED', async () => {
+    const store = fakeStore();
+    store.rows.set(`http:createThing|${actorScope(actor)}:key-00000001`, {
+      request_hash: 'f'.repeat(64),
+      status: 'in_progress',
+      response_snapshot_or_hash: null,
+    });
+    expect(
+      await code(runIdempotent(store.tx(), input, () => Promise.resolve({ status: 200 }))),
+    ).toBe('IDEMPOTENCY_KEY_REUSED');
   });
 });

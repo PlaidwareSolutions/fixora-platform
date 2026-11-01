@@ -452,5 +452,19 @@ describe('analyseDocument, idempotent operations (FIX-API-003)', () => {
     );
     expect(analysis.operations.find((o) => o.operationId === 'getApiRoot')?.idempotent).toBe(false);
     expect(codes(doc)).toContain('OAS_SHAPE /paths/~1api~1v1~1things/put/parameters/0/required');
+    const misplaced = fixtureDocument();
+    (paths(misplaced) as Doc)['/api/v1/items'] = {
+      parameters: [key(true)],
+      post: { ...op, operationId: 'createItem', security: [{ bearerAuth: [] }] },
+    };
+    (paths(misplaced) as Doc)['/api/v1/reads'] = {
+      get: { ...op, operationId: 'readThing', parameters: [key(true)] },
+    };
+    expect(codes(misplaced)).toEqual(
+      expect.arrayContaining([
+        'OAS_SHAPE /paths/~1api~1v1~1items/parameters/0/name',
+        'OAS_SHAPE /paths/~1api~1v1~1reads/get/parameters',
+      ]),
+    );
   });
 });

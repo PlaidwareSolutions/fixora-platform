@@ -71,7 +71,10 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    gets the committed result again with `Idempotency-Replayed: true` and the handler does not run; the
    same key with another request is `IDEMPOTENCY_KEY_REUSED` (409); a concurrent retry is
    `IDEMPOTENCY_REQUEST_IN_PROGRESS` (409, retryable). A failed handler stores nothing, so a retry
-   executes again. The log line carries `idempotency: applied | replayed`, never the key. The protocol
+   executes again. A request that outlives its deadline answers `API_REQUEST_TIMEOUT`
+   (retryable) while its transaction may still commit: the client retries with the same key, which
+   is answered in progress until the outcome is known and then replays it; a new key could apply the
+   effect twice. The log line carries `idempotency: applied | replayed`, never the key. The protocol
    is `runIdempotent` of `@fixora/platform-idempotency`; the bootstrap hands the pipeline its database.
 7. **Handler under the deadline.** The handler receives a typed request (method, path, params,
    query, header getter, context, principal, authoriser, body, abort signal) and returns

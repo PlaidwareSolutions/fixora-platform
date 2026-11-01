@@ -110,7 +110,15 @@ hexadecimal characters of SHA-256 over the verified identity; `requestFingerprin
 canonical JSON of the method, the operation id, the path parameters, the sorted query and the body.
 `expires_at` stays null: the retention window is the owner's decision, kept unlimited for now
 (2026-10-31). An effect outside the database is not covered; it needs the claim-then-complete protocol
-with a lease that FIX-EVT-004 decision D4 recorded.
+with a lease that FIX-EVT-004 decision D4 recorded. A claim whose handler throws is released before the error
+propagates, and a committed record that is not completed is stale (nothing holds its lock) and is
+released, so a key can never be stuck in progress.
+
+**Data kept.** A completed record stores the full success body so a retry can be answered with it,
+and `actor_id` stores the verified identity. With retention unlimited for now, an idempotent route
+that returns personal or sensitive data keeps a copy of it here beyond the owning domain's own
+controls; such a route returns identifiers rather than personal data, or the retention window is
+decided before it ships (recorded in the FIX-API-003 implementation record).
 
 ## Tests
 

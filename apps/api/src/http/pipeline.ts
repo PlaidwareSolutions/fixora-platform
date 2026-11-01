@@ -11,6 +11,7 @@ import {
   runIdempotent,
 } from '@fixora/platform-idempotency';
 import { CORRELATION_HEADERS, type Logger, runWithContext } from '@fixora/platform-observability';
+import type { JsonValue } from '@fixora/shared-types';
 
 import { authenticateRequest } from './authentication.js';
 import { ClientDisconnected, readJsonBody } from './body.js';
@@ -101,17 +102,20 @@ export function underDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise
   });
 }
 
-/** A handler's response as the idempotency record stores it. */
+/** A handler's response as the idempotency record stores it, exactly, so a replay writes the same envelope. */
 function asStored(response: ApiResponse): IdempotentResult {
   if (response.status === 204) return { status: 204 };
-  return { status: response.status ?? 200, data: response.data };
+  const data: unknown = response.data;
+  return data === undefined
+    ? { status: response.status ?? 200 }
+    : { status: response.status ?? 200, data: response.data };
 }
 
-/** A stored result as the success writer takes it. */
+/** A stored result as the success writer takes it: the same status and data as the first answer. */
 function asResponse(result: IdempotentResult): ApiResponse {
   if (result.status === 204) return { status: 204 };
-  const status = result.status === 201 || result.status === 202 ? result.status : 200;
-  return { status, data: result.data ?? null };
+  // `data` may be absent, exactly as it was in the first answer; the writer then omits it again.
+  return { status: result.status as 200 | 201 | 202, data: result.data as JsonValue };
 }
 
 /**
@@ -207,10 +211,14 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         body,
         signal: controller.signal,
       });
-      if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
+      if (route.idempotency !== 'required') {
         const result = await underDeadline(route.handle(apiRequest), controller.signal);
         status = writeSuccess(response, context, result);
       } else {
+        if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
+          // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+          throw new Error('an idempotent route was reached without its key, database or identity');
+        }
         const actor = principal.identity;
         const handle = route.handle;
         const operationId = route.operationId;

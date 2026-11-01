@@ -2,6 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONTRACT_GRAMMAR, PATH_PREFIXES, loadApiContract } from '@fixora/platform-api-contract';
+import { IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
 import { describe, expect, test } from 'vitest';
 
 import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.js';
@@ -51,5 +52,6 @@ describe('the API and its OpenAPI contract', () => {
     expect(ROUTE_GRAMMAR.parameterName.source).toBe(CONTRACT_GRAMMAR.parameterName.source);
     expect(ROUTE_GRAMMAR.operationId.source).toBe(CONTRACT_GRAMMAR.operationId.source);
     expect([API_PREFIX, ...UNVERSIONED_PREFIXES]).toEqual([...PATH_PREFIXES]);
+    expect(IDEMPOTENCY_KEY_HEADER).toBe('idempotency-key'); // the header name the contract rule recognises
   });
 });

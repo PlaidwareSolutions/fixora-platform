@@ -13,6 +13,7 @@ import {
 import {
   CLAIM_HTTP_RECORD_SQL,
   COMPLETE_HTTP_RECORD_SQL,
+  RELEASE_HTTP_RECORD_SQL,
   HTTP_OPERATION_PREFIX,
   READ_HTTP_RECORD_SQL,
   TRY_KEY_LOCK_SQL,
@@ -41,12 +42,15 @@ export function requireIdempotencyKey(header: string | undefined): string {
   return header;
 }
 
+/** Code-point order, the same on every machine. */
+const compare = (a: string, b: string): number => (a === b ? 0 : a < b ? -1 : 1);
+
 /** JSON with every object's keys sorted, so the same value always has the same text. */
 export function canonicalJson(value: unknown): string {
   if (value === undefined) return 'null';
   if (Array.isArray(value)) return `[${(value as unknown[]).map(canonicalJson).join(',')}]`;
   if (isRecord(value)) {
-    const keys = Object.keys(value).sort((a, b) => (a === b ? 0 : a < b ? -1 : 1));
+    const keys = Object.keys(value).sort(compare);
     return `{${keys
       .filter((key) => value[key] !== undefined)
       .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
@@ -73,11 +77,7 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
  * caller are not part of it; the caller scopes the key instead.
  */
 export function requestFingerprint(input: FingerprintInput): string {
-  const query = [...input.query]
-    .map(([name, value]) => [name, value] as const)
-    .sort((a, b) =>
-      a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1,
-    );
+  const query = [...input.query].sort((a, b) => compare(a[0], b[0]) || compare(a[1], b[1]));
   return sha256(
     canonicalJson({
       method: input.method,
@@ -153,8 +153,9 @@ function readSnapshot(text: unknown): IdempotentResult {
  * 3. otherwise the record is inserted `in_progress`, `handle` runs, and its result is stored
  *    `completed` before the caller commits.
  *
- * A `handle` that throws leaves the transaction to roll back, the record with it, so only committed
- * successes are ever replayed (section 8). Programming errors are `TypeError`s before any statement.
+ * A `handle` that throws has its claim released and leaves the transaction to roll back, so only
+ * committed successes are ever replayed (section 8); a committed record that is not completed is
+ * stale (nothing holds its lock) and is released, so a key can never be stuck in progress. Programming errors are `TypeError`s before any statement.
  */
 export async function runIdempotent(
   tx: Transaction,
@@ -194,11 +195,16 @@ export async function runIdempotent(
   const record = existing.rows[0];
   if (record !== undefined) {
     if (record.request_hash !== input.fingerprint) throw new AppError(IDEMPOTENCY_KEY_REUSED);
-    if (record.status !== 'completed') throw new AppError(IDEMPOTENCY_REQUEST_IN_PROGRESS);
-    return Object.freeze({
-      outcome: 'replayed',
-      result: readSnapshot(record.response_snapshot_or_hash),
-    });
+    if (record.status === 'completed') {
+      return Object.freeze({
+        outcome: 'replayed',
+        result: readSnapshot(record.response_snapshot_or_hash),
+      });
+    }
+    // Holding the lock means nothing executes this key now, so a committed record that is not
+    // completed (left by a caller that swallowed its handler's error, or marked failed) recorded no
+    // success: it is released and the request executes, rather than answering in-progress forever.
+    await tx.query(RELEASE_HTTP_RECORD_SQL, [operation, scopedKey]);
   }
 
   await tx.query(CLAIM_HTTP_RECORD_SQL, [
@@ -207,13 +213,23 @@ export async function runIdempotent(
     `${input.actor.provider}:${input.actor.subject}`,
     input.fingerprint,
   ]);
-  const result = await handle();
+  let result: IdempotentResult;
+  try {
+    result = await handle();
+  } catch (error) {
+    // Release the claim before the error propagates, as consumeOnce does: a caller that swallows the
+    // error and commits then stores no in-progress record. After a failed statement the transaction
+    // is aborted and the release fails too, which is fine: that transaction cannot commit.
+    await tx.query(RELEASE_HTTP_RECORD_SQL, [operation, scopedKey]).catch(() => undefined);
+    throw error;
+  }
   if (
     !isRecord(result) ||
     typeof result.status !== 'number' ||
     result.status < 200 ||
     result.status > 299
   ) {
+    await tx.query(RELEASE_HTTP_RECORD_SQL, [operation, scopedKey]).catch(() => undefined);
     throw new TypeError('runIdempotent: handle must resolve a success result { status, data? }');
   }
   const snapshot = JSON.stringify(

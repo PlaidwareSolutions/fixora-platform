@@ -35,3 +35,7 @@ export const CLAIM_HTTP_RECORD_SQL =
 
 export const COMPLETE_HTTP_RECORD_SQL =
   "UPDATE platform.idempotency_records SET status = 'completed', response_snapshot_or_hash = $3 WHERE operation = $1 AND idempotency_key = $2";
+
+/** Releases a claim whose handler failed, or a stale record nothing executes any more. Internal. */
+export const RELEASE_HTTP_RECORD_SQL =
+  'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
