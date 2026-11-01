@@ -4,9 +4,11 @@
   // deployables. It is a Worker with static assets: the script in `main` runs for `/` only and
   // adds the live-activity section read from GitHub; every other path is answered by the asset
   // layer. The Worker script was added under owner review on 2026-10-31; any further Worker
-  // behaviour requires the same review. No variables, no secrets, no account identifier, no
-  // routes and no custom domain live here: the GITHUB_TOKEN secret, the hostname and the
-  // Cloudflare Access policy are configured in the Cloudflare dashboard.
+  // behaviour requires the same review. A cron trigger and a send-email binding (owner decision
+  // of 2026-10-31: email alerts to several addresses) run the alerts in alerts.mjs. No variables,
+  // no secrets, no addresses, no account identifier, no routes and no custom domain live here:
+  // the GITHUB_TOKEN, ALERT_FROM and ALERT_TO secrets, Email Routing, the hostname and the
+  // Cloudflare Access policy are configured in Cloudflare.
   "name": "fixora-progress-site",
   "main": "./worker.mjs",
   "compatibility_date": "2026-09-28",
@@ -21,6 +23,11 @@
     // Only the page itself goes through the Worker; the stylesheet and the not-found page do not.
     "run_worker_first": ["/"],
   },
+  // Every thirty minutes; must equal ALERT_CRON in alerts.mjs (a test holds them together).
+  "triggers": { "crons": ["*/30 * * * *"] },
+  // Sends alerts only to destination addresses verified in Cloudflare Email Routing; the
+  // recipients themselves are the ALERT_TO secret.
+  "send_email": [{ "name": "ALERT_EMAIL" }],
   // Conservative exposure: no public *.workers.dev hostname and no preview URLs until Cloudflare
   // Access protects the Worker. Enabling either one is a deliberate post-Access decision.
   "workers_dev": false,

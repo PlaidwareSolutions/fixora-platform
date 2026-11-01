@@ -7,7 +7,12 @@
  * path serves the untouched page: a missing token or an unreachable GitHub becomes a short
  * "unavailable" note inside the section, and anything unexpected returns the asset as is.
  * `createHandler` takes its clock and fetch so tests run without a network or a real clock.
+ *
+ * The cron trigger (`triggers.crons`) calls `scheduled`, which runs the email alerts in
+ * alerts.mjs through the `ALERT_EMAIL` send-email binding. It never throws; it logs one result
+ * code per run.
  */
+import { runAlerts } from './alerts.mjs';
 import { createGitHubClient, fetchLiveSnapshot } from './live-github.mjs';
 import { createMemo, DEFAULT_TTL_MS } from './live-memo.mjs';
 import { buildLiveModel } from './live-model.mjs';
@@ -74,9 +79,38 @@ export function createHandler({ fetchImpl, now, ttlMs = DEFAULT_TTL_MS } = {}) {
   };
 }
 
+/**
+ * The cron entry. `loadEmailMessage` resolves the runtime's EmailMessage class; it is injected so
+ * tests never import the `cloudflare:email` module, which exists only inside the Workers runtime.
+ */
+export function createScheduledHandler({ fetchImpl, loadEmailMessage, log = console.log } = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('fetchImpl is required');
+  if (typeof loadEmailMessage !== 'function') throw new TypeError('loadEmailMessage is required');
+  return async function scheduled(controller, env) {
+    let result;
+    try {
+      const EmailMessage = await loadEmailMessage();
+      result = await runAlerts({
+        env,
+        scheduledMs: controller.scheduledTime,
+        EmailMessage,
+        loadSnapshot: (token) =>
+          fetchLiveSnapshot(createGitHubClient({ fetchImpl, token }), { maxPullDetails: 0 }),
+      });
+    } catch {
+      result = { code: 'ALERT_INTERNAL', sent: 0 };
+    }
+    log(`progress-site alerts: ${result.code} (sent ${result.sent})`);
+    return result;
+  };
+}
+
+const realFetch = (...args) => globalThis.fetch(...args);
+
 export default {
-  fetch: createHandler({
-    fetchImpl: (...args) => globalThis.fetch(...args),
-    now: () => Date.now(),
+  fetch: createHandler({ fetchImpl: realFetch, now: () => Date.now() }),
+  scheduled: createScheduledHandler({
+    fetchImpl: realFetch,
+    loadEmailMessage: async () => (await import('cloudflare:email')).EmailMessage,
   }),
 };

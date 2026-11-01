@@ -246,14 +246,78 @@ by mistake:
 Repository tests prove the content of `_headers` and of the page. They cannot prove what the edge
 returns: verify response headers after deployment (see below).
 
+## Email alerts
+
+The owner decided on 2026-10-31 to be told by email, at several addresses, when development needs
+them. The Worker's cron trigger (`triggers.crons`, every thirty minutes) calls `scheduled` in
+`worker.mjs`, which runs `alerts.mjs`. Each run reads the same GitHub lists as the live panel
+(commits on `main`, open and closed pull requests, workflow runs: four requests) and sends one
+plain-text email per recipient when either rule is due:
+
+| Rule           | First email                                                                                       | Reminder                      |
+| -------------- | ------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Waiting on you | the run after a pull request opens labelled `needs-owner` or with a review requested from someone | every 24 hours while it waits |
+| Stalled        | the run after four hours pass with no commit, pull-request update or CI run (`STALL_AFTER_MS`)    | every 24 hours while it lasts |
+
+Every email lists everything currently waiting on the owner (oldest first, each with its pull
+request link and how long it has waited) and the momentum line, so one email is a full picture.
+Decisions are stateless: a run looks only at the half-hour window ending at its scheduled time, so
+each crossing lands in exactly one run and no storage is needed. Two limits follow from that: a
+label or review request added to a pull request after it was opened is first reported at its next
+24-hour mark rather than at once, and a cron run that Cloudflare skips loses that window's alert.
+Nothing is sent when nothing is due; there is no daily all-clear.
+
+The alerts are facts about GitHub, like the live panel: they carry no lifecycle status, link only
+into the repository, and contain no token. Subjects are built from fixed words and numbers only,
+GitHub text appears only in the body after `cleanText`, and the sender and recipients come from
+secrets, so no address is in the repository.
+
+**Owner setup (one time).** Email Routing and cron triggers are part of Cloudflare's free plan.
+
+1. **Choose a sending domain without disturbing existing mail.** In the Cloudflare dashboard open
+   the `plaidware.com` zone, then **Email**, **Email Routing**. If `plaidware.com` already receives
+   mail through another provider, do not enable Email Routing on the apex domain: it replaces the
+   domain's MX records. Add a subdomain instead (Email Routing, **Settings**, **Subdomains**, for
+   example `alerts.plaidware.com`), which adds DNS records for that subdomain only.
+2. **Verify every recipient.** Under **Destination addresses**, add each address that should get
+   alerts; each recipient clicks the verification link Cloudflare sends. The binding sends only to
+   verified destination addresses.
+3. **Set two secrets** from the repository root with the pinned Wrangler:
+
+   ```text
+   pnpm exec wrangler secret put ALERT_FROM --config scripts/progress-site/wrangler.jsonc
+   pnpm exec wrangler secret put ALERT_TO --config scripts/progress-site/wrangler.jsonc
+   ```
+
+   `ALERT_FROM` is one sender address on the domain or subdomain from step 1 (for example
+   `progress` at that subdomain). `ALERT_TO` is the recipients separated by commas, at most ten.
+
+4. **Check it.** `pnpm exec wrangler tail --config scripts/progress-site/wrangler.jsonc` shows one
+   line per run, `progress-site alerts: <code> (sent <n>)`; the Worker's Settings, Triggers page
+   lists past cron events. Labelling a new pull request `needs-owner` produces an email within
+   thirty minutes.
+
+| Code                                  | Meaning                                                        | Fix                                                          |
+| ------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
+| `ALERT_SENT`                          | every recipient's message was accepted                         | none                                                         |
+| `ALERT_NOTHING_DUE`                   | no rule was due in this window                                 | none                                                         |
+| `ALERT_NOT_CONFIGURED`                | `ALERT_FROM` or `ALERT_TO` is not set                          | set both secrets (step 3)                                    |
+| `ALERT_ADDRESS_INVALID`               | a secret holds something that is not a plain address           | reset the secret with bare addresses separated by commas     |
+| `ALERT_TOO_MANY_RECIPIENTS`           | more than ten recipients                                       | shorten `ALERT_TO`                                           |
+| `ALERT_BINDING_MISSING`               | the `ALERT_EMAIL` binding is absent from the deployment        | redeploy from `main`; check `send_email` in `wrangler.jsonc` |
+| `ALERT_SEND_FAILED`                   | at least one recipient was refused; the others were still sent | verify that address in Email Routing; check `ALERT_FROM`     |
+| `LIVE_TOKEN_MISSING`, `LIVE_GITHUB_*` | GitHub could not be read; same meaning as in the live section  | see the runtime codes table above                            |
+| `ALERT_INTERNAL`                      | an unexpected failure                                          | check the Worker logs                                        |
+
 ## Cloudflare target: Workers Static Assets
 
 `wrangler.jsonc` describes a **Worker with static assets** named `fixora-progress-site`: the script
 `worker.mjs` runs for `/` only (`assets.run_worker_first: ["/"]`) and reads the built page through
 the `ASSETS` binding; `/site.css`, the not-found page and every unknown path are answered by the
-asset layer without the script. There are no variables, no other bindings, no account identifier,
-no routes and no domain in the file; the one secret, `GITHUB_TOKEN`, is set in the Cloudflare
-dashboard and never named here. It sets `workers_dev: false` and `preview_urls: false`, so a deploy
+asset layer without the script. A cron trigger every thirty minutes and the `ALERT_EMAIL`
+send-email binding run the email alerts (see "Email alerts"). There are no variables, no other
+bindings, no addresses, no account identifier, no routes and no domain in the file; the secrets
+`GITHUB_TOKEN`, `ALERT_FROM` and `ALERT_TO` are set with Wrangler and never named there. It sets `workers_dev: false` and `preview_urls: false`, so a deploy
 exposes nothing until a hostname and Cloudflare Access are attached deliberately. The Worker
 exists for the one need static assets cannot meet, live GitHub facts, and was added under owner
 review on 2026-10-31; any further Worker behaviour requires the same review.
@@ -369,7 +433,8 @@ place.
 | `output-guard.mjs`    | fail-closed input and output guard, shared with the Worker at request time                              |
 | `repository.mjs`      | the repository URL constant and the validated link builders                                             |
 | `live-slot.mjs`       | the live-activity placeholder the build writes and the Worker replaces                                  |
-| `worker.mjs`          | the Worker entry: composes `/`, serves the untouched page on any failure                                |
+| `worker.mjs`          | the Worker entry: composes `/`, serves the untouched page on any failure, runs the cron alerts          |
+| `alerts.mjs`          | email alert rules, message composition and the cron run (Worker only)                                   |
 | `live-github.mjs`     | GitHub REST client and snapshot fetcher (Worker only)                                                   |
 | `live-model.mjs`      | snapshot to view model: text cleaning, CI and review mapping, the feed                                  |
 | `live-render.mjs`     | view model to the injected HTML fragment (Worker only)                                                  |
