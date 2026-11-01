@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * FIX-DEP-001, decisions D1, D2, D4, D5, D8, D12 and D13 - apply and verify the Fixora Development
- * project on Railway from `deploy/railway/development.json`.
+ * FIX-DEP-001, decisions D1, D2, D4, D5, D8, D12, D13 and D15 - apply and verify the Fixora
+ * Development project on Railway from `deploy/railway/development.json`.
  *
  *   node scripts/railway/apply.mjs plan   [--manifest <path>] [--root <dir>]
  *   node scripts/railway/apply.mjs apply  [--manifest <path>] [--root <dir>]
@@ -21,15 +21,20 @@
  * unreadable ID refuses with exit 2. Every mode re-links this directory: that changes the local CLI
  * state only, never the Railway project.
  *
+ * The project shares its workspace with other clients' projects, and Railway sets usage limits per
+ * workspace, so this script never sets, changes or removes a usage limit and never calls
+ * `railway usage` (D1). Cost is bounded by each service's resource ceilings (`limits`, written to
+ * `deploy.limitOverride.containers`) and watched against the monitored budget by `spend.mjs` (D15).
+ *
  * `plan` reads the live project and prints the CLI calls `apply` would make; `apply` makes them in
- * order: the workspace hard limit (read back), missing resources (database templates as shipped,
- * empty services), the region, then one service's settings read back from
- * `railway environment config --json` to confirm the stored types before the rest, then the sources:
- * the web clients and `fixora-api` first, the two workers only once `fixora-api`'s latest deployment
- * succeeded (D8; run `apply` again after it does). `apply` never deletes, never unsets a setting and
+ * order: missing resources (database templates as shipped, empty services), the region, then the
+ * settings and resource ceilings, one service's read back from `railway environment config --json`
+ * to confirm the stored types before the rest (the database templates get their ceilings only),
+ * then the sources: the web clients and `fixora-api` first, the two workers only once
+ * `fixora-api`'s latest deployment succeeded (D8; run `apply` again after it does). `apply` never deletes, never unsets a setting and
  * never creates a domain or a TCP proxy, and it connects no source while any service has a public
- * domain or a TCP proxy (the database templates ship with one; remove it first, D3). `verify` runs read-only commands only and applies the D13
- * rules (`rules.mjs`) to the live state.
+ * domain or a TCP proxy (the database templates ship with one; remove it first, D3). `verify` runs
+ * read-only commands only and applies the D13 rules (`rules.mjs`) to the live state.
  *
  * Every CLI call goes through an injectable runner, so the tests never call Railway. The script
  * never prints a variable value or raw CLI output: it parses in memory and prints service names,
@@ -43,6 +48,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import {
+  LIMIT_SETTINGS,
   MANIFEST_PATH,
   SETTING_PATHS,
   checkManifest,
@@ -329,22 +335,6 @@ function readConfig(runner, ids) {
   return runJson(runner, ['environment', 'config', '--environment', ids.environment, '--json']);
 }
 
-/** The workspace hard limit (one read-only call). */
-function readLimit(runner, ids) {
-  return hardLimitOf(
-    runJson(runner, [
-      'usage',
-      'limit',
-      'status',
-      '--workspace',
-      ids.workspace,
-      '--target',
-      'workspace',
-      '--json',
-    ]),
-  );
-}
-
 /** One service's domains and TCP proxies from `domain list` and `tcp-proxy list` (two calls). */
 function listedIngress(runner, ids, name) {
   const scoped = ['--service', name, ...scopeOf(ids), '--json'];
@@ -355,8 +345,8 @@ function listedIngress(runner, ids, name) {
 }
 
 /**
- * Reads the live project with read-only commands: the service list, the environment configuration
- * and the workspace limit. With `ingress`, also each service's domains and TCP proxies through
+ * Reads the live project with read-only commands: the service list and the environment
+ * configuration. With `ingress`, also each service's domains and TCP proxies through
  * `domain list` and `tcp-proxy list` (two calls per service); without it, only the networking the
  * environment configuration records is counted.
  */
@@ -377,24 +367,14 @@ export function readLive(runner, ids, { ingress = true } = {}) {
       tcpProxies: networkingCount(settings?.networking?.tcpProxies) + listed.tcpProxies,
     });
   }
-  return {
-    services: byName,
-    names: services.map((service) => service.name),
-    hardLimit: readLimit(runner, ids),
-  };
+  return { services: byName, names: services.map((service) => service.name) };
 }
 
-/** The hard limit in dollars in `usage limit status --json`, wherever it is nested. */
-export function hardLimitOf(json) {
-  if (json === null || typeof json !== 'object') return undefined;
-  for (const [key, value] of Object.entries(json)) {
-    if (/^hard(?:Limit)?$/i.test(key) && typeof value === 'number') return value;
-  }
-  for (const value of Object.values(json)) {
-    const found = typeof value === 'object' ? hardLimitOf(value) : undefined;
-    if (found !== undefined) return found;
-  }
-  return undefined;
+/** The resource ceilings Railway holds, in the manifest's `limits` shape (absent: `undefined`). */
+function liveLimits(settings) {
+  return Object.fromEntries(
+    Object.entries(LIMIT_SETTINGS).map(([key, path]) => [key, getPath(settings, path)]),
+  );
 }
 
 /** A live service in the manifest's shape, so `checkService` judges it exactly as the manifest. */
@@ -410,6 +390,7 @@ export function normaliseLive(entry, desired) {
       { length: entry.tcpProxies },
       (_, index) => `proxy ${String(index + 1)}`,
     ),
+    limits: liveLimits(settings),
     deploy: { sleepApplication: settings?.deploy?.sleepApplication ?? false },
   };
   if (desired.template !== undefined) {
@@ -454,11 +435,19 @@ export function normaliseLive(entry, desired) {
   };
 }
 
-/** The differences the per-service rules do not pin exactly: values, the branch, retries. */
+/**
+ * The differences the per-service rules do not pin exactly: the resource ceilings (every service),
+ * then values, the branch and retries (code services).
+ */
 function drift(live, desired) {
   const findings = [];
   const fail = (message) =>
     findings.push({ code: 'RAILWAY_DRIFT', service: desired.name, message });
+  for (const key of Object.keys(LIMIT_SETTINGS)) {
+    const value = live.limits?.[key];
+    if (value === undefined || value === null) fail(`limits.${key} is not set`);
+    else if (value !== desired.limits?.[key]) fail(`limits.${key} differs from the manifest`);
+  }
   if (desired.template !== undefined) return findings;
   for (const path of ['source.repo', 'source.branch', 'deploy.restartPolicyMaxRetries']) {
     if (getPath(live, path) !== getPath(desired, path)) fail(`${path} differs from the manifest`);
@@ -492,13 +481,6 @@ export function verifyLive(live, manifest, context) {
       });
     }
   }
-  if (live.hardLimit !== manifest.usageLimit.hardDollars) {
-    findings.push({
-      code: 'RAILWAY_USAGE_LIMIT',
-      service: 'workspace',
-      message: `the hard limit is not ${String(manifest.usageLimit.hardDollars)} dollars`,
-    });
-  }
   return findings;
 }
 
@@ -509,24 +491,6 @@ export function verifyLive(live, manifest, context) {
 /** A setting as one `--service-config` value: strings as is, everything else as JSON. */
 function configValue(value) {
   return typeof value === 'string' ? value : JSON.stringify(value);
-}
-
-function usageActions(live, ids, manifest) {
-  if (live.hardLimit === manifest.usageLimit.hardDollars) return [];
-  return [
-    [
-      'usage',
-      'limit',
-      'set',
-      '--workspace',
-      ids.workspace,
-      '--target',
-      'workspace',
-      '--hard',
-      String(manifest.usageLimit.hardDollars),
-      '--json',
-    ],
-  ];
 }
 
 /**
@@ -603,12 +567,20 @@ function regionActions(live, ids, manifest) {
   return actions;
 }
 
-/** `[path, value]` pairs a service still needs, settings first, then variables. */
+/**
+ * `[path, value]` pairs a service still needs: settings first, then its resource ceilings (manifest
+ * `limits.<key>` written to `deploy.limitOverride.containers.<key>`), then variables.
+ */
 export function pendingSettings(service, settings, paths) {
   const pending = [];
   for (const path of paths) {
     const desired = getPath(service, path);
     // `null` means "unset"; apply never unsets, `verify` reports a stray value.
+    if (desired === null || desired === undefined) continue;
+    if (!sameSetting(path, getPath(settings, path), desired)) pending.push([path, desired]);
+  }
+  for (const [key, path] of Object.entries(LIMIT_SETTINGS)) {
+    const desired = service.limits?.[key];
     if (desired === null || desired === undefined) continue;
     if (!sameSetting(path, getPath(settings, path), desired)) pending.push([path, desired]);
   }
@@ -638,12 +610,17 @@ function editAction(ids, name, pending) {
 const DEPLOY_PATHS = SETTING_PATHS.filter((path) => !path.startsWith('source.'));
 const SOURCE_PATHS = SETTING_PATHS.filter((path) => path.startsWith('source.'));
 
+/** The settings of the code services and the resource ceilings of every service (D5, D15). */
 function settingActions(live, ids, manifest) {
   return manifest.services
-    .filter((service) => service.template === undefined)
     .map((service) => ({
       name: service.name,
-      pending: pendingSettings(service, live.services.get(service.name)?.settings, DEPLOY_PATHS),
+      // A database template keeps its shipped settings (D2); only its ceilings are written.
+      pending: pendingSettings(
+        service,
+        live.services.get(service.name)?.settings,
+        service.template === undefined ? DEPLOY_PATHS : [],
+      ),
     }))
     .filter(({ pending }) => pending.length > 0)
     .map(({ name, pending }) => ({ name, pending, args: editAction(ids, name, pending) }));
@@ -687,7 +664,6 @@ function sourceActions(live, ids, manifest) {
 
 function planMode(live, ids, manifest, out) {
   const calls = [
-    ...usageActions(live, ids, manifest),
     ...createActions(live, manifest),
     ...regionActions(live, ids, manifest),
     ...settingActions(live, ids, manifest).map((action) => action.args),
@@ -706,12 +682,14 @@ function planMode(live, ids, manifest, out) {
 
 /**
  * The type of a stored setting matches the manifest's (arrays, numbers, booleans, strings); a
- * setting Railway left out is a match when the manifest's value is the platform default.
+ * setting Railway left out is a match when the manifest's value is the platform default. The
+ * memory ceiling must also be stored as a whole number of bytes.
  */
-function storedTypeMatches(path, stored, desired) {
+export function storedTypeMatches(path, stored, desired) {
   if ((stored === undefined || stored === null) && isPlatformDefault(desired)) return true;
   const value = normaliseSetting(path, stored);
   if (Array.isArray(desired)) return Array.isArray(value);
+  if (path === LIMIT_SETTINGS.memoryBytes) return Number.isSafeInteger(value);
   return typeof value === typeof desired;
 }
 
@@ -737,16 +715,6 @@ function applyMode(runner, ids, manifest, out) {
   // Domains and TCP proxies are read once, before the sources: no other step depends on them.
   const reread = () => readLive(runner, ids, { ingress: false });
   let live = reread();
-
-  const limitActions = usageActions(live, ids, manifest);
-  for (const args of limitActions) {
-    runQuiet(runner, args);
-    out(`${TAG} APPLY workspace hard limit set`);
-  }
-  const hardLimit = limitActions.length === 0 ? live.hardLimit : readLimit(runner, ids);
-  if (hardLimit !== manifest.usageLimit.hardDollars) {
-    throw new Refusal('the workspace hard limit did not read back as the manifest cap', 1);
-  }
 
   // Creation: after each one only the service list is read again, never the whole project.
   let entries = [...live.services].map(([name, { id }]) => ({ id, name }));

@@ -1,31 +1,33 @@
 # deploy/railway/
 
-The Railway configuration of Fixora, as source-controlled data (FIX-DEP-001, decisions D1 to D14 in
+The Railway configuration of Fixora, as source-controlled data (FIX-DEP-001, decisions D1 to D15 in
 `docs/implementation/FIX-DEP-001-plan.md`). Railway's Config as Code (`railway.json`) is not used:
 new services can no longer adopt it and it stops being read on 2026-12-01. Whether to move to
 Railway's Infrastructure as Code later is open with the owner (OD-DEP-001-03).
 
 ## development.json
 
-The **Fixora Development** project in the owner-created Fixora workspace: exactly the ten
+The **Fixora Development** project in the existing workspace "Plaidware Solutions's Projects",
+which it shares with other clients' projects: exactly the ten
 resources of the Deployment Manifest section 2 (`docs/06-build/railway-cloudflare-deployment-manifest.yaml`)
 and, per code service, every setting `scripts/railway/apply.mjs` writes:
 
-| Field                                                        | Meaning                                                                                                                                                                  |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `workspace.id`, `project.id`, `environment.id`               | Railway IDs (not secret). `null` until provisioning; the script refuses to run anything while one is `null`.                                                             |
-| `usageLimit`                                                 | The workspace hard limit, $50 a month (owner decision). Railway limits are per workspace; reaching it takes every workload in the workspace offline, databases included. |
-| `name`, `type`, `path`, `package`                            | The Railway service name and the deployable it runs (`APPROVED_DEPLOYABLES`, the manifest YAML).                                                                         |
-| `region`                                                     | `us-east4-eqdc4a` (US East) on all ten, set before the databases hold data.                                                                                              |
-| `source`                                                     | The GitHub repository, the branch Railway deploys and `checkSuites: true` (wait for CI). The branch is the FIX-DEP-001 pull request's until merge, then `main` (D12).    |
-| `build.buildCommand`, `build.watchPatterns`                  | `pnpm turbo run build --filter=<package>...` from the repository root; a rebuild only when the app, a shared tree or a root build file (`.npmrc` included) changes (D6). |
-| `deploy.startCommand`                                        | `NODE_ENV=production pnpm --filter <package> start`.                                                                                                                     |
-| `deploy.preDeployCommand`                                    | `fixora-api` only: the migration plan, then the migrations (D8). `null` elsewhere.                                                                                       |
-| `deploy.healthcheckPath`, `deploy.healthcheckTimeout`        | Railway's deploy-time check, 300 s: `/health/ready` on the API and the worker, `/health` on the web clients, none on the AI worker placeholder (D9, D10).                |
-| `deploy.restartPolicyType`, `deploy.restartPolicyMaxRetries` | `ON_FAILURE`, 10 retries.                                                                                                                                                |
-| `deploy.sleepApplication`                                    | `true` on the five web clients only (D11).                                                                                                                               |
-| `variables`                                                  | Non-secret literals or Railway references. Never a secret.                                                                                                               |
-| `template` (`postgres`, `redis`)                             | Railway's database templates as shipped (D2); only their region is set. Versions are recorded at provisioning beside CI's PostgreSQL 16 and Redis 7 (OD-DEP-001-07).     |
+| Field                                                        | Meaning                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `workspace.id`, `project.id`, `environment.id`               | Railway IDs (not secret). The workspace's is set (the shared client workspace); the project's and environment's are `null` until provisioning. `apply.mjs` refuses to run anything while one is `null`.                                                                  |
+| `budget`                                                     | `{ monthlyDollars: 50, enforcement: "monitored" }`: a monitored budget, never a hard stop (D15). There is no `usageLimit`, and the rules refuse one: Railway limits are per workspace, and a limit reached would stop every project in the shared workspace (D1).        |
+| `name`, `type`, `path`, `package`                            | The Railway service name and the deployable it runs (`APPROVED_DEPLOYABLES`, the manifest YAML).                                                                                                                                                                         |
+| `region`                                                     | `us-east4-eqdc4a` (US East) on all ten, set before the databases hold data.                                                                                                                                                                                              |
+| `limits`                                                     | Per-replica ceilings on all ten, written to `deploy.limitOverride.containers.cpu` (vCPU) and `.memoryBytes` (whole bytes): 1 vCPU and 1 GiB, or 0.5 vCPU and 512 MiB on `fixora-ai-worker` and `redis`. They bound a runaway; usage below them is billed the same (D15). |
+| `source`                                                     | The GitHub repository, the branch Railway deploys and `checkSuites: true` (wait for CI). The branch is the FIX-DEP-001 pull request's until merge, then `main` (D12).                                                                                                    |
+| `build.buildCommand`, `build.watchPatterns`                  | `pnpm turbo run build --filter=<package>...` from the repository root; a rebuild only when the app, a shared tree or a root build file (`.npmrc` included) changes (D6).                                                                                                 |
+| `deploy.startCommand`                                        | `NODE_ENV=production pnpm --filter <package> start`.                                                                                                                                                                                                                     |
+| `deploy.preDeployCommand`                                    | `fixora-api` only: the migration plan, then the migrations (D8). `null` elsewhere.                                                                                                                                                                                       |
+| `deploy.healthcheckPath`, `deploy.healthcheckTimeout`        | Railway's deploy-time check, 300 s: `/health/ready` on the API and the worker, `/health` on the web clients, none on the AI worker placeholder (D9, D10).                                                                                                                |
+| `deploy.restartPolicyType`, `deploy.restartPolicyMaxRetries` | `ON_FAILURE`, 10 retries.                                                                                                                                                                                                                                                |
+| `deploy.sleepApplication`                                    | `true` on the five web clients only (D11).                                                                                                                                                                                                                               |
+| `variables`                                                  | Non-secret literals or Railway references. Never a secret.                                                                                                                                                                                                               |
+| `template` (`postgres`, `redis`)                             | Railway's database templates as shipped (D2); only their region and ceilings are set. Versions are recorded at provisioning beside CI's PostgreSQL 16 and Redis 7 (OD-DEP-001-07).                                                                                       |
 
 `null` means "must be unset". There is no `domains` or TCP proxy field: no service gets a public
 address in this requirement (D3).
@@ -91,8 +93,8 @@ all of the following must hold:
 
 A `null`, mismatched or unreadable ID refuses with exit 2 before any other call. Commands such as
 `railway add` and `railway environment config` act only on the linked project. Every other call
-names the project and environment explicitly as well; the usage limit is always set and read with
-`--workspace <id>`.
+names the project and environment explicitly as well. No mode sets, changes, removes or reads a usage
+limit: `apply.mjs` never calls `railway usage` (D1).
 
 **Every mode re-links this directory, `plan` and `verify` included.** `railway link` changes only the
 CLI's local state on this machine (the record above); it changes nothing in Railway. It runs first
@@ -102,21 +104,22 @@ an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway
 
 **apply**, in order, each step read back before the next:
 
-1. the workspace hard limit (`railway usage limit set --workspace <id> --target workspace --hard 50`),
-   read back with `railway usage limit status --workspace <id>`; nothing is created unless it matches;
-2. missing resources: `railway add --database postgres|redis` (renamed from Railway's display name
+1. missing resources: `railway add --database postgres|redis` (renamed from Railway's display name
    to `postgres`/`redis` through `railway api` when needed) and empty services
    (`railway add --service <name>`). A service that still carries the template's display name
    (`Postgres`, `Redis`, with or without a `-N` suffix, any case), left by a run whose rename did not
    happen, is adopted by renaming it instead of adding another database; if there is more than one,
    apply stops (exit 1) and the extra ones are deleted by hand. After each creation only the service
    list is read again;
-3. the region: `railway scale --project <id> --service <name> us-east4-eqdc4a=1`, any other region
+2. the region: `railway scale --project <id> --service <name> us-east4-eqdc4a=1`, any other region
    set to 0;
-4. the settings and variables through `railway environment edit --service-config <service> <path> <value>`:
-   `fixora-api` first, then `railway environment config --json` is read back to confirm the stored
-   types (arrays, numbers, booleans) before any other service is changed;
-5. **remove the templates' public TCP proxies.** Railway's Postgres and Redis templates ship with a
+3. the settings, the resource ceilings and the variables through
+   `railway environment edit --service-config <service> <path> <value>`: `fixora-api` first, then
+   `railway environment config --json` is read back to confirm the stored types (arrays, numbers,
+   booleans, the memory ceiling in whole bytes) before any other service is changed. The database
+   templates get their ceilings (`deploy.limitOverride.containers.cpu` and `.memoryBytes`) and
+   nothing else;
+4. **remove the templates' public TCP proxies.** Railway's Postgres and Redis templates ship with a
    TCP proxy (their `DATABASE_PUBLIC_URL`/`REDIS_PUBLIC_URL`), which D3 forbids. Before any source
    is connected, apply reads every service's domains and TCP proxies once and stops (exit 1,
    nothing connected) while any service has one. Remove each one, then run apply again:
@@ -129,7 +132,7 @@ an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway
    A public domain is removed in the service's Networking settings in the Railway dashboard.
    Record "no TCP proxy on postgres or redis" in the D14 evidence;
 
-6. the sources (`railway service source connect --repo --branch`, then `source.checkSuites`): the web
+5. the sources (`railway service source connect --repo --branch`, then `source.checkSuites`): the web
    clients and `fixora-api` first. The two workers are connected only once `fixora-api`'s latest
    deployment has succeeded, so the migrations have run (D8). Until then apply ends with
    `INCOMPLETE` (exit 1); run it again after the API is healthy.
@@ -147,12 +150,66 @@ call is reported by its command words only.
 `workspaceId`, `environments.edges`) and the `~/.railway/config.json` link record were observed with
 CLI 5.71.0 on another project. The shapes of `railway service list --json`,
 `railway environment config --json` (settings keyed by service ID, a template's image at
-`source.image`), `railway usage limit status --json`, the template's display name, the template
+`source.image`; a ceiling at `deploy.limitOverride.containers.{cpu,memoryBytes}`, left out when
+unset), `railway usage projects --json` and `railway list --json` (read by `spend.mjs`), the
+template's display name, the template
 images (`ghcr.io/railwayapp-templates/postgres-ssl` or `postgres`; `redis`, `bitnami/redis` or
 `ghcr.io/railwayapp-templates/redis`), a template's own start command (allowed only when it runs
 `postgres` or `redis-server`) and the shell interpretation of the start and pre-deploy commands follow
 Railway's documentation but have not been observed against a Fixora project yet. Each reader fails closed: an
 unexpected shape is a refusal or a finding, never a pass.
+
+## Cost control (D15)
+
+The $50 a month is a **monitored budget, not a hard stop**. Fixora Development shares its workspace
+with other clients' projects, some in production, and Railway sets usage limits per workspace: a
+limit reached would take every one of them offline, databases included. So no usage limit is set,
+changed or removed, now or by any script here.
+
+What bounds the cost instead:
+
+- **Per-service ceilings** (`limits`). At Pro prices ($20 per vCPU-month, $10 per GB-month of
+  memory, $0.15 per GB-month of volume, $0.05 per GB of egress) the ten ceilings together allow
+  9 vCPU and 9 GiB, about $270 to $280 a month if every service ran at its ceiling all month with the
+  web clients awake. They bound a runaway; they do not enforce $50, and usage below them is billed
+  the same.
+- **Sleeping web clients** (D11) and mostly idle backends. Expected Development usage is an
+  estimate until the first readouts: roughly $8 to $15 a month, mostly the always-on `fixora-api`,
+  `fixora-worker`, `fixora-ai-worker`, `postgres` and `redis` at low memory and near-zero CPU.
+- **The readout**, below, refreshed at every delivery and shown on the progress report and the
+  progress site's Status tile.
+
+## scripts/railway/spend.mjs
+
+```text
+node scripts/railway/spend.mjs            # print Fixora Development's spend against the budget
+node scripts/railway/spend.mjs --write    # also refresh the progress report (or --write <report>)
+```
+
+Exit codes: 0 not provisioned or within budget, 1 projected over or over budget, 2 usage error,
+refusal, CLI failure or unreadable output.
+
+While the manifest's project ID is `null` the status is `not-provisioned` and nothing is called.
+Otherwise it makes two read-only calls in the repository root:
+
+- `railway usage projects --workspace <id> --project <id> --json`: the period-to-date dollars and
+  the billing period, refused unless the answer names exactly the manifest's workspace and project.
+  The dollars are before the workspace's included Pro credit, which other projects share;
+- `railway list --json`, only for the project's `createdAt` (refused when absent).
+
+The projection extrapolates the spend over the observed window, from the later of the billing period
+start and the project's creation, to the period end; it is never below the spend and is withheld
+until 24 hours have been observed. The status is `over-budget` when the spend reaches the budget,
+`projected-over` when the projection passes it, otherwise `within-budget`; dollars are compared to
+the cent, as printed.
+
+`--write` replaces, in place, the one `<!-- hosting-spend ... -->` block and the one "Hosting spend"
+row of section 1 of `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` and leaves every other byte;
+it refuses (exit 2) when either is missing or appears twice, and a second run changes nothing.
+
+**Output.** Fixora Development's spend, budget, percentage, projection, billing period, read time
+and status, and its services' totals by name. Never another project, the workspace total or its
+name, raw CLI output or a variable value.
 
 ## The rules (D13)
 
@@ -186,13 +243,14 @@ The references come from the repository:
 - The release pipeline and the release order of migrations, API and workers (finding M13): FIX-DEP-007.
   The pre-deploy migration of `fixora-api` is a Development-only bootstrap.
 - A separate migration credential (finding M8, OD-DEP-001-04).
-- A soft usage alert (OD-DEP-001-02).
+- A usage limit of any kind on the shared workspace (D1). A live spend tile or alert on the progress
+  site needs a read-only Railway token stored as a Worker secret (OD-DEP-001-02).
 
 ## Provisioning evidence
 
 After apply, the IDs are written into `development.json` (they are not secret) and the evidence of
 D14 is recorded in section 2 of `docs/implementation/FIX-DEP-001-plan.md`: each code service's
 successful deployment and health check, the start lines with `service_name`, `environment` and
-`version`, the references resolving to `*.railway.internal` (host only), a clean `apply.mjs verify`,
-the workspace limit read back and Fixora Development's usage. No variable value or credential is
-ever recorded.
+`version`, the references resolving to `*.railway.internal` (host only), a clean `apply.mjs verify`
+(the ceilings included) and a `spend.mjs --write` readout of Fixora Development's spend. No variable
+value or credential is ever recorded.

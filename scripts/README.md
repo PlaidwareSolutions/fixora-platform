@@ -157,8 +157,21 @@ manifest's workspace, project and environment (local CLI state only), then refus
 `railway status --json` names that project and workspace, the environment belongs to the project,
 and the CLI's link record for exactly the repository root (never an inherited ancestor link) holds
 those IDs. `verify` makes no change on Railway. `railway/rules.mjs` is the one rule set the manifest
-test and `verify` share; `railway/manifest.test.mjs` proves each rule with a deliberate violation and
-never calls the CLI. No output carries a variable value. See `deploy/railway/README.md`.
+test and `verify` share, including the monitored budget (a `usageLimit` is refused: Railway limits
+are per workspace and the workspace is shared with other clients' projects) and each service's
+CPU and memory ceilings (`deploy.limitOverride.containers`), which `apply` writes and `verify`
+checks for drift. `apply.mjs` never calls `railway usage`. `railway/manifest.test.mjs` proves each
+rule with a deliberate violation and never calls the CLI. No output carries a variable value.
+
+`railway/spend.mjs [--write [<report>]]` reads Fixora Development's period-to-date spend
+(`railway usage projects --workspace <id> --project <id> --json`, refused unless it names exactly
+the manifest's workspace and project; the project's `createdAt` from `railway list --json`),
+projects it to the end of the billing period once 24 hours are observed, and compares both with the
+$50 monitored budget. Exit 0 not provisioned (no CLI call while the project ID is `null`) or within
+budget, 1 projected over or over budget, 2 usage error, refusal or CLI failure. `--write` replaces
+the progress report's `hosting-spend` block and its section 1 "Hosting spend" row in place, nothing
+else. It never prints another project, the workspace total or name, or raw CLI output;
+`railway/spend.test.mjs` covers it with a fake CLI. See `deploy/railway/README.md`.
 
 ## progress-metrics.mjs (governance)
 

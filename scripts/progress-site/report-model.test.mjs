@@ -53,6 +53,15 @@ describe('the authoritative report satisfies the model', () => {
     assert.ok(result.model.sections.find((section) => section.key === 'snapshot').snapshotTable);
   });
 
+  test('the hosting-spend block names the monitored Railway budget for Fixora Development', () => {
+    const { spend } = result.model;
+    assert.ok(spend, 'the report carries the hosting-spend block');
+    assert.equal(spend.provider, 'Railway');
+    assert.equal(spend.project, 'Fixora Development');
+    assert.equal(spend.budget, 50);
+    assert.equal(spend.enforcement, 'monitored');
+  });
+
   test('the identity table carries every required row', () => {
     const labels = result.model.identity.map((row) => row.label.toLowerCase());
     for (const required of REQUIRED_IDENTITY_ROWS)

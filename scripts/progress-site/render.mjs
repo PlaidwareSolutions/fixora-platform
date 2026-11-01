@@ -38,9 +38,9 @@ export const CONTENT_SECURITY_POLICY =
 const STATUS_PATTERN = /^(DONE|IN PROGRESS|NOT STARTED|BLOCKED|OPEN)(?![A-Za-z])([\s\S]*)$/;
 const PROGRESS_PATTERN = /^(\d+)\s*\/\s*(\d+)(?![\d/])([\s\S]*)$/;
 
-function meter(value, max, extraClass = '') {
+function meter(value, max, extraClass = '', label = `${value} of ${max}`) {
   const classes = extraClass ? `bar ${extraClass}` : 'bar';
-  return `<progress class="${classes}" value="${value}" max="${max}" aria-label="${value} of ${max}"></progress>`;
+  return `<progress class="${classes}" value="${value}" max="${max}" aria-label="${escapeHtml(label)}"></progress>`;
 }
 
 /**
@@ -107,6 +107,51 @@ function renderGlance(model) {
   ].join('\n');
 }
 
+const usd = (amount) => `$${amount.toFixed(2)}`;
+const budgetText = (budget) => (Number.isInteger(budget) ? `$${budget}` : usd(budget));
+/** `2026-11-01T14:05Z` as `2026-11-01 14:05 UTC`. */
+const readAtText = (readAt) => readAt.replace('T', ' ').replace(/Z$/, ' UTC');
+
+/** Over-budget states: the badge text carries the meaning; the bar colour only echoes it. */
+const SPEND_WARNINGS = Object.freeze({
+  'projected-over': { text: 'Projected over budget', badge: 'open', bar: 'bar-warn' },
+  'over-budget': { text: 'Over budget', badge: 'blocked', bar: 'bar-over' },
+});
+
+/** The hosting spend tile, from the report's hosting-spend block; null when the block is absent. */
+function spendTile(spend) {
+  if (!spend) return null;
+  const provider = escapeHtml(spend.provider);
+  const budget = budgetText(spend.budget);
+  if (spend.status === 'not-provisioned') {
+    return tile({
+      label: 'Hosting spend',
+      value: 'Not yet provisioned',
+      hint: `Budget ${budget} a month on ${provider}, monitored`,
+    });
+  }
+  const warning = SPEND_WARNINGS[spend.status] ?? null;
+  const projection =
+    spend.projected === null
+      ? 'too early to project'
+      : `on course for about ${usd(spend.projected)}`;
+  return tile({
+    label: 'Hosting spend',
+    value: `${usd(spend.spent)} of ${budget}`,
+    // A <progress> element clamps at its max, so the bar fills when spend passes the budget.
+    bar: meter(
+      Math.min(spend.spent, spend.budget),
+      spend.budget,
+      warning?.bar ?? '',
+      `${usd(spend.spent)} of the ${budget} budget`,
+    ),
+    extra: warning
+      ? `<p class="chips"><span class="badge badge-${warning.badge}">${warning.text}</span></p>`
+      : '',
+    hint: `${provider}, this billing period (${spend.periodStart} to ${spend.periodEnd}); ${projection}; read ${readAtText(spend.readAt)}`,
+  });
+}
+
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** The founder decisions tile: how many are open and which are needed first. */
@@ -165,7 +210,7 @@ function renderWaveStrip(progress) {
  * wave. Everything here also appears, in full, further down the page.
  */
 function renderStatus(model) {
-  const { claims, visuals } = model;
+  const { claims, visuals, spend } = model;
   const progress = visuals?.progress ?? null;
   const gate = visuals?.gate ?? null;
   const counts = visuals?.board?.counts ?? null;
@@ -211,6 +256,7 @@ function renderStatus(model) {
         ? `Requirements merged across all ${progress.waves.length} waves`
         : 'Requirements merged across the catalog',
     }),
+    spendTile(spend ?? null),
     tile({
       label: 'Next up',
       value: claims.next ? chip(claims.next) : 'None',

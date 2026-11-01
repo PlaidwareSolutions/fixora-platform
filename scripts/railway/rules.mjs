@@ -31,7 +31,7 @@ import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 export const MANIFEST_PATH = 'deploy/railway/development.json';
 export const DEPLOYMENT_YAML_PATH = 'docs/06-build/railway-cloudflare-deployment-manifest.yaml';
 
-/** US East (Virginia), the owner's region (D4); confirmed on the Fixora workspace before use. */
+/** US East (Virginia), the owner's region (D4); confirmed on the workspace before use. */
 export const REGION = 'us-east4-eqdc4a';
 
 /** Railway's deploy-time health check window, in seconds (D9). */
@@ -134,6 +134,26 @@ export const SETTING_PATHS = Object.freeze([
   'source.checkSuites',
 ]);
 
+/**
+ * The per-replica resource ceilings of D15: a service's `limits.<key>` in the manifest and the
+ * Railway setting `apply` writes it to (`environment edit --service-config`), on every service,
+ * database templates included. A ceiling bounds a runaway; usage below it is billed the same.
+ */
+export const LIMIT_SETTINGS = Object.freeze({
+  cpu: 'deploy.limitOverride.containers.cpu',
+  memoryBytes: 'deploy.limitOverride.containers.memoryBytes',
+});
+
+/** The bounds a ceiling must lie in (D15): vCPU in (0, 2], memory 256 MiB to 2 GiB. */
+export const LIMIT_BOUNDS = Object.freeze({
+  cpuMax: 2,
+  memoryBytesMin: 268_435_456,
+  memoryBytesMax: 2_147_483_648,
+});
+
+/** The only enforcement the manifest's budget may name (D1, D15): monitored, never a hard stop. */
+export const BUDGET_ENFORCEMENT = 'monitored';
+
 /** Stable finding codes; a finding never quotes a variable value. */
 export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_IDS',
@@ -155,7 +175,8 @@ export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_SLEEP',
   'RAILWAY_SOURCE',
   'RAILWAY_DRIFT',
-  'RAILWAY_USAGE_LIMIT',
+  'RAILWAY_LIMITS',
+  'RAILWAY_BUDGET',
 ]);
 
 /** `a.b` of an object, or `undefined`. */
@@ -565,6 +586,32 @@ function checkDatabaseService(service, context) {
 }
 
 /**
+ * The resource ceilings of one service, manifest or live (D15): `limits.cpu` a vCPU count in
+ * (0, 2], `limits.memoryBytes` a whole number of bytes from 256 MiB to 2 GiB.
+ */
+function checkLimits(service) {
+  const findings = [];
+  const fail = (message) => findings.push(finding('RAILWAY_LIMITS', service.name, message));
+  const limits = service.limits;
+  if (limits === null || typeof limits !== 'object' || Array.isArray(limits)) {
+    fail('limits (cpu, memoryBytes) are not set (D15)');
+    return findings;
+  }
+  const { cpu, memoryBytes } = limits;
+  if (!Number.isFinite(cpu) || cpu <= 0 || cpu > LIMIT_BOUNDS.cpuMax) {
+    fail(`limits.cpu is not a vCPU count above 0 and at most ${String(LIMIT_BOUNDS.cpuMax)} (D15)`);
+  }
+  if (
+    !Number.isSafeInteger(memoryBytes) ||
+    memoryBytes < LIMIT_BOUNDS.memoryBytesMin ||
+    memoryBytes > LIMIT_BOUNDS.memoryBytesMax
+  ) {
+    fail('limits.memoryBytes is not a whole number of bytes from 256 MiB to 2 GiB (D15)');
+  }
+  return findings;
+}
+
+/**
  * The rules of one service, manifest or live (normalised to the manifest's shape). `domains` and
  * `tcpProxies` hold names when present; the manifest never declares any (D3).
  */
@@ -586,6 +633,7 @@ export function checkService(service, context) {
   if (service.region !== REGION) {
     findings.push(finding('RAILWAY_REGION', service.name, `region is not ${REGION}`));
   }
+  findings.push(...checkLimits(service));
   if (context.deployables.has(service.name)) {
     findings.push(...checkCodeService(service, context));
   } else {
@@ -608,6 +656,39 @@ export function checkServiceSet(names, context) {
   return findings;
 }
 
+/**
+ * The budget (D1, D15): a monitored monthly amount, never a Railway usage limit. Railway sets limits
+ * per workspace, and Fixora Development shares its workspace with other clients' projects, so a
+ * limit reached would stop every one of them.
+ */
+function checkBudget(manifest) {
+  const findings = [];
+  if (manifest !== null && typeof manifest === 'object' && Object.hasOwn(manifest, 'usageLimit')) {
+    findings.push(
+      finding(
+        'RAILWAY_BUDGET',
+        'budget',
+        'usageLimit must not be set: Railway limits are per workspace, and a limit on the shared workspace would stop every project in it (D1)',
+      ),
+    );
+  }
+  const budget = manifest?.budget;
+  if (
+    !Number.isFinite(budget?.monthlyDollars) ||
+    budget.monthlyDollars <= 0 ||
+    budget.enforcement !== BUDGET_ENFORCEMENT
+  ) {
+    findings.push(
+      finding(
+        'RAILWAY_BUDGET',
+        'budget',
+        `budget is not a positive monthlyDollars with enforcement "${BUDGET_ENFORCEMENT}" (D15)`,
+      ),
+    );
+  }
+  return findings;
+}
+
 /** Every rule against the manifest itself (D13). */
 export function checkManifest(manifest, context) {
   const findings = [];
@@ -617,16 +698,7 @@ export function checkManifest(manifest, context) {
       findings.push(finding('RAILWAY_IDS', field, 'id is neither null nor a non-empty string'));
     }
   }
-  const limit = manifest?.usageLimit;
-  if (
-    limit?.target !== 'workspace' ||
-    !Number.isFinite(limit?.hardDollars) ||
-    limit.hardDollars <= 0
-  ) {
-    findings.push(
-      finding('RAILWAY_USAGE_LIMIT', 'workspace', 'usageLimit is not a workspace hard cap'),
-    );
-  }
+  findings.push(...checkBudget(manifest));
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
   const scoped = { ...context, environment: manifest?.environment?.name };
   findings.push(

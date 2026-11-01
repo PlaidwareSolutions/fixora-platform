@@ -2,8 +2,9 @@
  * FIX-DEP-001, decision D13 (AC-03, AC-05): every rule of `rules.mjs` caught by a deliberate
  * violation on a copy of `deploy/railway/development.json`; the same rules on a live-state fixture
  * (a domain on `fixora-worker`, a TCP proxy on `postgres`); the link guard refusing a null or
- * mismatched ID before anything runs; the plan and apply order of `apply.mjs`; and no variable value
- * or credential in any output. Every CLI call goes to an in-memory fake of Railway: the tests never
+ * mismatched ID before anything runs; the plan and apply order of `apply.mjs`; the budget and the
+ * resource ceilings (D15), and no `railway usage` call in any mode; and no variable value or
+ * credential in any output. Every CLI call goes to an in-memory fake of Railway: the tests never
  * call the real CLI. Credential-shaped fixtures are assembled at runtime (`secret-samples.mjs`).
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,9 +18,18 @@ import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
-import { displayArgs, linkRecord, linkedIds, listCount, main, templateOrphans } from './apply.mjs';
+import {
+  displayArgs,
+  linkRecord,
+  linkedIds,
+  listCount,
+  main,
+  storedTypeMatches,
+  templateOrphans,
+} from './apply.mjs';
 import {
   DEPLOYMENT_YAML_PATH,
+  LIMIT_SETTINGS,
   MANIFEST_PATH,
   PLATFORM_KEYS,
   PRE_DEPLOY_COMMAND,
@@ -90,7 +100,12 @@ function appliedState(manifest) {
   }));
   const config = { services: {} };
   manifest.services.forEach((service, index) => {
-    const entry = { deploy: { multiRegionConfig: { [service.region]: { numReplicas: 1 } } } };
+    const entry = {
+      deploy: {
+        multiRegionConfig: { [service.region]: { numReplicas: 1 } },
+        limitOverride: { containers: { ...service.limits } },
+      },
+    };
     if (service.template === undefined) {
       entry.source = { ...service.source };
       entry.build = structuredClone(service.build);
@@ -107,10 +122,10 @@ function appliedState(manifest) {
     }
     config.services[services[index].id] = entry;
   });
-  return { services, config, hardLimit: manifest.usageLimit.hardDollars };
+  return { services, config };
 }
 
-const emptyState = () => ({ services: [], config: { services: {} }, hardLimit: null });
+const emptyState = () => ({ services: [], config: { services: {} } });
 
 const READ_ONLY = [
   'link',
@@ -119,7 +134,6 @@ const READ_ONLY = [
   'environment config',
   'domain list',
   'tcp-proxy list',
-  'usage limit status',
   'deployment list',
 ];
 
@@ -193,13 +207,6 @@ function fakeRailway(state, options = {}) {
     if (words.startsWith('environment config')) return ok(state.config);
     if (words.startsWith('domain list')) return ok(domains[flag(args, '--service')] ?? []);
     if (words.startsWith('tcp-proxy list')) return ok(proxies[flag(args, '--service')] ?? []);
-    if (words.startsWith('usage limit status')) {
-      return ok({ workspace: { hardLimit: state.hardLimit, softLimit: null } });
-    }
-    if (words.startsWith('usage limit set')) {
-      state.hardLimit = Number(flag(args, '--hard'));
-      return ok({});
-    }
     if (args[0] === 'add') {
       // Unique across fakes sharing one state, as Railway's service IDs are.
       createdIds += 1;
@@ -662,10 +669,46 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_BUILD fixora-api',
     ],
     ['an ID that is not a string', (m) => (m.project.id = 42), 'RAILWAY_IDS project'],
+    ['no budget', (m) => delete m.budget, 'RAILWAY_BUDGET budget'],
     [
-      'a project usage limit',
-      (m) => (m.usageLimit.target = 'project'),
-      'RAILWAY_USAGE_LIMIT workspace',
+      'a budget enforced as a hard stop',
+      (m) => (m.budget.enforcement = 'hard'),
+      'RAILWAY_BUDGET budget',
+    ],
+    ['a zero budget', (m) => (m.budget.monthlyDollars = 0), 'RAILWAY_BUDGET budget'],
+    ['a negative budget', (m) => (m.budget.monthlyDollars = -50), 'RAILWAY_BUDGET budget'],
+    ['a budget that is a string', (m) => (m.budget.monthlyDollars = '50'), 'RAILWAY_BUDGET budget'],
+    [
+      'a workspace usage limit',
+      (m) => (m.usageLimit = { target: 'workspace', hardDollars: 50 }),
+      'RAILWAY_BUDGET budget',
+    ],
+    ['no ceilings', (m) => delete byName(m, 'fixora-api').limits, 'RAILWAY_LIMITS fixora-api'],
+    ['no ceilings on a database', (m) => delete byName(m, 'redis').limits, 'RAILWAY_LIMITS redis'],
+    [
+      'a zero vCPU ceiling',
+      (m) => (byName(m, 'postgres').limits.cpu = 0),
+      'RAILWAY_LIMITS postgres',
+    ],
+    [
+      'a vCPU ceiling above 2',
+      (m) => (byName(m, 'fixora-worker').limits.cpu = 3),
+      'RAILWAY_LIMITS fixora-worker',
+    ],
+    [
+      'a memory ceiling that is not whole bytes',
+      (m) => (byName(m, 'homeowner-web').limits.memoryBytes = 536870912.5),
+      'RAILWAY_LIMITS homeowner-web',
+    ],
+    [
+      'a memory ceiling below 256 MiB',
+      (m) => (byName(m, 'fixora-ai-worker').limits.memoryBytes = 268435455),
+      'RAILWAY_LIMITS fixora-ai-worker',
+    ],
+    [
+      'a memory ceiling above 2 GiB',
+      (m) => (byName(m, 'fixora-api').limits.memoryBytes = 2147483649),
+      'RAILWAY_LIMITS fixora-api',
     ],
   ];
 
@@ -714,6 +757,35 @@ describe('deploy/railway/development.json', () => {
     }
   });
 
+  test('a usage limit alone is the finding, with the reason a shared workspace cannot carry one', () => {
+    const manifest = copy();
+    manifest.usageLimit = { target: 'workspace', hardDollars: 50 };
+    const findings = checkManifest(manifest, { ...context });
+    assert.deepEqual(
+      findings.map((item) => item.code),
+      ['RAILWAY_BUDGET'],
+    );
+    assert.match(findings[0].message, /would stop every project in it/);
+  });
+
+  test('the ceilings: 1 vCPU and 1 GiB, 0.5 vCPU and 512 MiB on the AI worker and Redis', () => {
+    for (const service of copy().services) {
+      const small = ['fixora-ai-worker', 'redis'].includes(service.name);
+      assert.deepEqual(
+        service.limits,
+        small ? { cpu: 0.5, memoryBytes: 536870912 } : { cpu: 1, memoryBytes: 1073741824 },
+        service.name,
+      );
+    }
+  });
+
+  test('the budget is $50 a month, monitored; the workspace is the shared one, no limit', () => {
+    const manifest = copy();
+    assert.deepEqual(manifest.budget, { monthlyDollars: 50, enforcement: 'monitored' });
+    assert.equal(Object.hasOwn(manifest, 'usageLimit'), false);
+    assert.equal(manifest.workspace.id, 'eece5d7a-956f-48b0-8eb0-fab7422b1cba');
+  });
+
   test('every finding code is exercised by a violation', () => {
     const exercised = new Set(violations.map(([, , expected]) => expected.split(' ')[0]));
     const liveOnly = ['RAILWAY_DRIFT'];
@@ -734,16 +806,22 @@ describe('the link guard', () => {
       const result = run(mode, copy(), fake);
       assert.equal(result.code, 2);
       assert.deepEqual(fake.calls, []);
-      assert.match(result.output, /REFUSED .*workspace, project, environment/);
+      // The committed manifest names the shared workspace; the project and environment wait.
+      assert.match(
+        result.output,
+        /REFUSED the manifest's project, environment ID\(s\) are not set/,
+      );
     });
   }
 
-  test('one null ID is enough to refuse', () => {
-    const manifest = copy(IDS);
-    manifest.environment.id = null;
-    const fake = fakeRailway(emptyState());
-    assert.equal(run('verify', manifest, fake).code, 2);
-    assert.deepEqual(fake.calls, []);
+  test('one null ID is enough to refuse, the workspace included', () => {
+    for (const field of ['workspace', 'project', 'environment']) {
+      const manifest = copy(IDS);
+      manifest[field].id = null;
+      const fake = fakeRailway(emptyState());
+      assert.equal(run('verify', manifest, fake).code, 2, field);
+      assert.deepEqual(fake.calls, [], field);
+    }
   });
 
   const guardCases = [
@@ -880,10 +958,22 @@ describe('plan', () => {
     for (const line of result.lines) assert.deepEqual(contentFindings(line), [], line);
     assert.equal(result.output.includes('${{'), false);
     assert.ok(result.output.includes('variables.API_BODY_LIMIT_BYTES.value <redacted>'));
-    assert.ok(
-      result.output.includes(
-        `railway usage limit set --workspace ${IDS.workspace} --target workspace --hard 50 --json`,
-      ),
+    assert.match(
+      result.output,
+      /--service-config fixora-api deploy\.limitOverride\.containers\.cpu 1 --service-config fixora-api deploy\.limitOverride\.containers\.memoryBytes 1073741824 /,
+    );
+    for (const name of ['postgres', 'redis']) {
+      const line = result.lines.find((entry) => entry.includes(`--service-config ${name} `));
+      assert.ok(line, `${name}: its ceilings are planned`);
+      assert.deepEqual(
+        [...line.matchAll(/--service-config \S+ (\S+)/g)].map((match) => match[1]),
+        [LIMIT_SETTINGS.cpu, LIMIT_SETTINGS.memoryBytes],
+        `${name}: only its ceilings`,
+      );
+    }
+    assert.match(
+      result.output,
+      /--service-config redis deploy\.limitOverride\.containers\.cpu 0\.5 /,
     );
     assert.ok(
       result.output.includes(
@@ -943,7 +1033,7 @@ describe('plan', () => {
 });
 
 describe('apply', () => {
-  test('sets the limit first, stages one service, waits for the API, then connects the workers', () => {
+  test('creates first, stages one service, waits for the API, then connects the workers', () => {
     const manifest = copy(IDS);
     const fake = fakeRailway(emptyState(), { apiStatus: 'BUILDING' });
     const first = run('apply', manifest, fake);
@@ -952,8 +1042,7 @@ describe('apply', () => {
 
     const commands = fake.calls.map((args) => args.slice(0, 2).join(' '));
     const firstMutation = fake.calls.findIndex((args) => !isReadOnly(args));
-    assert.deepEqual(fake.calls[firstMutation].slice(0, 3), ['usage', 'limit', 'set']);
-    assert.ok(firstMutation < fake.calls.findIndex((args) => args[0] === 'add'));
+    assert.equal(fake.calls[firstMutation][0], 'add');
 
     const edits = fake.calls
       .map((args, index) => ({ args, index }))
@@ -974,6 +1063,11 @@ describe('apply', () => {
       .map((args) => args[args.indexOf('--service') + 1]);
     assert.equal(connected.includes('fixora-worker'), false);
     assert.ok(connected.includes('fixora-api'));
+    const postgres = fake.state.services.find((service) => service.name === 'postgres').id;
+    assert.deepEqual(fake.state.config.services[postgres].deploy.limitOverride.containers, {
+      cpu: 1,
+      memoryBytes: 1073741824,
+    });
 
     const second = fakeRailway(fake.state, { apiStatus: 'SUCCESS' });
     const rerun = run('apply', manifest, second);
@@ -1110,15 +1204,59 @@ describe('apply', () => {
     assert.equal(count(['service', 'list']), 1 + 10 + 1 + 1);
   });
 
-  test('stops before creating anything when the hard limit does not read back', () => {
-    const fake = fakeRailway(emptyState(), {
-      fail: (args) => args.slice(0, 3).join(' ') === 'usage limit set',
-    });
-    const result = run('apply', copy(IDS), fake);
-    assert.equal(result.code, 1);
-    assert.equal(
-      fake.calls.some((args) => args[0] === 'add'),
-      false,
+  test('stops after the first service when the memory ceiling is not stored as whole bytes', () => {
+    const fake = fakeRailway(emptyState());
+    const original = fake.runner;
+    const runner = (args) => {
+      const result = original(args);
+      if (args[0] === 'environment' && args[1] === 'edit') {
+        for (const entry of Object.values(fake.state.config.services)) {
+          const containers = entry.deploy?.limitOverride?.containers;
+          if (containers?.memoryBytes !== undefined) containers.memoryBytes += 0.5;
+        }
+      }
+      return result;
+    };
+    const result = run('apply', copy(IDS), { ...fake, runner });
+    assert.equal(result.code, 1, result.output);
+    assert.match(
+      result.output,
+      /fixora-api: stored types differ for deploy\.limitOverride\.containers\.memoryBytes/,
+    );
+  });
+
+  test('a stored ceiling is typed: cpu a number, memoryBytes whole bytes', () => {
+    assert.ok(storedTypeMatches(LIMIT_SETTINGS.cpu, 0.5, 0.5));
+    assert.ok(storedTypeMatches(LIMIT_SETTINGS.cpu, 1, 1));
+    assert.equal(storedTypeMatches(LIMIT_SETTINGS.cpu, '1', 1), false);
+    assert.equal(storedTypeMatches(LIMIT_SETTINGS.cpu, undefined, 1), false);
+    assert.ok(storedTypeMatches(LIMIT_SETTINGS.memoryBytes, 1073741824, 1073741824));
+    assert.equal(storedTypeMatches(LIMIT_SETTINGS.memoryBytes, 1073741824.5, 1073741824), false);
+    assert.equal(storedTypeMatches(LIMIT_SETTINGS.memoryBytes, '1073741824', 1073741824), false);
+    assert.equal(storedTypeMatches(LIMIT_SETTINGS.memoryBytes, undefined, 1073741824), false);
+  });
+});
+
+describe('the workspace usage limit is never touched', () => {
+  test('no call of plan, apply (fresh and re-run) or verify starts with "usage"', () => {
+    const manifest = copy(IDS);
+    const fakes = [];
+    const fresh = fakeRailway(emptyState(), { apiStatus: 'BUILDING' });
+    fakes.push(fresh);
+    assert.equal(run('plan', manifest, fresh).code, 0);
+    assert.equal(run('apply', manifest, fresh).code, 1);
+    const rerun = fakeRailway(fresh.state);
+    fakes.push(rerun);
+    assert.equal(run('apply', manifest, rerun).code, 0);
+    const verified = fakeRailway(rerun.state);
+    fakes.push(verified);
+    assert.equal(run('plan', manifest, verified).code, 0);
+    assert.equal(run('verify', manifest, verified).code, 0);
+    const calls = fakes.flatMap((fake) => fake.calls);
+    assert.ok(calls.length > 50);
+    assert.deepEqual(
+      calls.filter((args) => args[0] === 'usage'),
+      [],
     );
   });
 });
@@ -1159,14 +1297,14 @@ describe('verify', () => {
     assert.match(liveFindings(state).output, /RAILWAY_INGRESS fixora-api/);
   });
 
-  test('catches drift, an extra service and the limit, naming keys only', () => {
+  test('catches drift, an extra service and a changed ceiling, naming keys only', () => {
     const state = appliedState(copy(IDS));
     const id = state.services.find((service) => service.name === 'fixora-worker').id;
     state.config.services[id].variables.OUTBOX_DISPATCH_BATCH_SIZE = { value: '51' };
     state.config.services[id].variables.EXTRA_FLAG = { value: 'on' };
     state.config.services[id].deploy.multiRegionConfig['us-west2'] = { numReplicas: 1 };
     state.services.push({ id: 'svc-x', name: 'scratch' });
-    state.hardLimit = 500;
+    state.config.services[id].deploy.limitOverride.containers.cpu = 2;
     const result = liveFindings(state);
     assert.equal(result.code, 1);
     for (const expected of [
@@ -1175,7 +1313,7 @@ describe('verify', () => {
       'RAILWAY_VARIABLE_UNKNOWN fixora-worker: EXTRA_FLAG',
       'RAILWAY_REGION fixora-worker',
       'RAILWAY_SERVICE_SET scratch',
-      'RAILWAY_USAGE_LIMIT workspace',
+      'RAILWAY_DRIFT fixora-worker: limits.cpu differs from the manifest',
     ]) {
       assert.ok(result.output.includes(expected), expected);
     }
@@ -1203,6 +1341,28 @@ describe('verify', () => {
       entry.variables.REDIS_PASSWORD = { value: 'generated' };
     });
     assert.match(shipped, /verify: pass/);
+  });
+
+  test('a ceiling missing or out of bounds on a code service or a database is a finding', () => {
+    const tamper = (name, change) => {
+      const state = appliedState(copy(IDS));
+      const id = state.services.find((service) => service.name === name).id;
+      change(state.config.services[id].deploy);
+      return liveFindings(state).output;
+    };
+    const unset = tamper('fixora-api', (deploy) => delete deploy.limitOverride);
+    assert.match(unset, /RAILWAY_DRIFT fixora-api: limits\.cpu is not set/);
+    assert.match(unset, /RAILWAY_DRIFT fixora-api: limits\.memoryBytes is not set/);
+    assert.match(unset, /RAILWAY_LIMITS fixora-api/);
+    const redis = tamper('redis', (deploy) => delete deploy.limitOverride.containers.memoryBytes);
+    assert.match(redis, /RAILWAY_DRIFT redis: limits\.memoryBytes is not set/);
+    assert.match(redis, /RAILWAY_LIMITS redis: limits\.memoryBytes/);
+    const postgres = tamper('postgres', (deploy) => (deploy.limitOverride.containers.cpu = 8));
+    assert.match(postgres, /RAILWAY_LIMITS postgres: limits\.cpu/);
+    assert.match(postgres, /RAILWAY_DRIFT postgres: limits\.cpu differs from the manifest/);
+    const lower = tamper('postgres', (deploy) => (deploy.limitOverride.containers.cpu = 0.5));
+    assert.match(lower, /RAILWAY_DRIFT postgres: limits\.cpu differs from the manifest/);
+    assert.doesNotMatch(lower, /RAILWAY_LIMITS/);
   });
 
   test('a missing resource is a finding', () => {

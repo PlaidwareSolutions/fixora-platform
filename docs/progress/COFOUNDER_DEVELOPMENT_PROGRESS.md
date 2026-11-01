@@ -29,6 +29,19 @@ last_completed: FIX-SEC-002
 rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd220c02ba2a430
 -->
 
+<!-- hosting-spend
+provider: Railway
+project: Fixora Development
+budget_dollars: 50
+enforcement: monitored
+status: not-provisioned
+spent_dollars: none
+projected_dollars: none
+period_start: none
+period_end: none
+read_at: none
+-->
+
 ---
 
 ## 1. Current Development Snapshot
@@ -43,6 +56,7 @@ rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd2
 | Client strategy | Five web applications; the homeowner and technician apps are installable web apps (PWA-first), so customers and technicians reach Fixora from a link, QR code or search result without an app store |
 | Deployment strategy | Railway hosting with three separate environments (development, staging, production), each running ten services; Cloudflare provides the public edge, security and private file storage |
 | Production status | Not deployed. No development, staging or production environment has been created yet |
+| Hosting spend | Railway, Fixora Development: not provisioned yet. Budget $50 a month, monitored rather than a hard stop; refreshed from Railway at every delivery by `node scripts/railway/spend.mjs --write` |
 | Current blockers | None |
 | Founder decisions required now | None required for current Wave 0 work. 17 register decisions remain open; see section 2 for which become actionable next |
 
@@ -507,7 +521,7 @@ One entry per merged requirement, written when it merges, oldest first. The shor
 - This report never changes an authoritative document to make itself agree. Discrepancies are surfaced in section 8 and Appendix H.
 - A private, read-only website is rendered from this report by `scripts/progress-site` (Operating Manual section 24, "Published view"). It is derived presentation only: the Markdown on `main` remains the single source of truth, and publishing changes no status or count.
 - **Layout.** Sections 1 to 4 say what is true now and what needs the founders; sections 5 to 10 hold the plan, the current wave ledger, decisions, risks, metrics and the recent change log; the appendices hold reference material that changes rarely.
-- **What a reconciliation updates.** The claims block and report identity; section 1 (snapshot); section 3 (dashboard counts); section 4 (move the merged requirement into the recent merges, keep the five newest, refresh the next three); section 6 (status and dated merge evidence in the ledger); section 9 (metrics); section 10 (add the entry, move the oldest to the archive); and a new Appendix E entry for the merged requirement. Sections 2, 5, 7 and 8 change only when their subject changes.
+- **What a reconciliation updates.** The claims block and report identity; section 1 (snapshot); section 3 (dashboard counts); section 4 (move the merged requirement into the recent merges, keep the five newest, refresh the next three); section 6 (status and dated merge evidence in the ledger); section 9 (metrics); section 10 (add the entry, move the oldest to the archive); and a new Appendix E entry for the merged requirement. Sections 2, 5, 7 and 8 change only when their subject changes. The hosting spend (the `hosting-spend` block under the claims block and the "Hosting spend" row of section 1) is refreshed at every delivery with `node scripts/railway/spend.mjs --write docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`; it reads only the Fixora Development project's usage, never another project's. The $50 a month is a monitored budget, not a hard stop: when the command exits with 1, the spend is projected to go over the budget or already has, and the founder is told.
 
 ## Appendix H. Known Documentation Gaps (recorded, not repaired here)
 

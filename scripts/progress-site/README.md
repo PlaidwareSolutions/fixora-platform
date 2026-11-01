@@ -69,8 +69,8 @@ filled by the Worker from the same GitHub snapshot as the details (**waiting on 
 three items, **momentum** moving or stalled against `STALL_AFTER_MS`, **CI on main**, and
 **report** freshness against `main`); the headline figures from the claims block and the derived
 visuals (Wave 0 progress, exit gate, whole plan, next up with the last merge and any work in
-progress, founder decisions with the first ones needed, and a Blocked tile only when something is
-blocked); one cell per roadmap wave; and links to the details. The build writes a second
+progress, the hosting spend, founder decisions with the first ones needed, and a Blocked tile only
+when something is blocked); one cell per roadmap wave; and links to the details. The build writes a second
 placeholder for the live tiles (`id="live-status"`, same evidence-commit attribute); without the
 Worker it shows a short note and the rest of the view is complete.
 
@@ -126,6 +126,48 @@ navigation and table regions, captions and scoped column headers on every table,
 system fonts, a dark palette through `prefers-color-scheme`, a print stylesheet, and no client-side
 JavaScript at all.
 
+### Hosting spend
+
+The owner asked on 2026-11-01 to see the hosting spend on the progress report. The report carries
+an optional second machine-readable block, placed after the claims block, which
+`node scripts/railway/spend.mjs --write docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` refreshes
+from Railway at every delivery together with the "Hosting spend" row of report section 1:
+
+```text
+<!-- hosting-spend
+provider: Railway
+project: Fixora Development
+budget_dollars: 50
+enforcement: monitored
+status: not-provisioned
+spent_dollars: none
+projected_dollars: none
+period_start: none
+period_end: none
+read_at: none
+-->
+```
+
+`status` is `not-provisioned`, `within-budget`, `projected-over` or `over-budget`. Dollars carry
+exactly two decimal places or read `none`; `budget_dollars` is a positive whole number or a
+two-place decimal; `enforcement` is `monitored` (the budget is watched, never a hard stop);
+`period_start` and `period_end` are the UTC dates of the billing period; `read_at` is
+`YYYY-MM-DDTHH:MMZ`. While not provisioned every reading is `none`; otherwise the spend, the period
+and the read time are required and the projection may be `none` (fewer than 24 hours observed). The
+model recomputes the status from the figures (over budget when spent reaches the budget, projected
+over when the projection exceeds it, otherwise within budget) and rejects a block that disagrees.
+Key order is free; every key is required.
+
+`report-model.mjs` reads the block into `model.spend` (`null` when the block is absent, so older
+reports and fixtures keep building). The status view then shows a **Hosting spend** tile between
+"Whole plan" and "Next up": "Not yet provisioned" with the budget, or the spend against the budget
+with a bar, the billing period, the projection ("too early to project" without one) and the read
+time in UTC. When the spend is projected over or over the budget the tile adds a "Projected over
+budget" or "Over budget" badge and the bar turns amber or red (`bar-warn`, `bar-over`); the badge
+text carries the meaning. The bar stops at the budget while its label keeps the real figure. The
+build only reads the block; it never calls Railway, and `progress-metrics --check` never sees the
+block, because its claims parser stops at the claims block's own `-->`.
+
 ## Report Markdown renderer
 
 `markdown.mjs` is a **Fixora progress-report Markdown renderer**, not a general Markdown
@@ -162,6 +204,10 @@ The build writes nothing unless every check passes. Findings print as
 | `SITE_CLAIMS_BLOCK_MISSING`    | no `<!-- progress-metrics -->` block                                                                             | keep the claims block (Operating Manual section 24)                                 |
 | `SITE_CLAIMS_KEY_MISSING`      | a required claims key is absent                                                                                  | restore the key                                                                     |
 | `SITE_CLAIMS_VALUE_INVALID`    | a claims value is malformed or internally inconsistent                                                           | reconcile the report with `node scripts/progress-metrics.mjs`                       |
+| `SITE_SPEND_DUPLICATE`         | more than one `<!-- hosting-spend -->` block, or a key repeated inside it                                        | keep one block with each key once                                                   |
+| `SITE_SPEND_KEY_MISSING`       | the hosting-spend block lacks a key or leaves one empty                                                          | restore the key; rerun `node scripts/railway/spend.mjs --write`                     |
+| `SITE_SPEND_KEY_UNKNOWN`       | a hosting-spend line is not one of the ten keys in `key: value` form                                             | remove the line                                                                     |
+| `SITE_SPEND_VALUE_INVALID`     | a hosting-spend value breaks a format or state rule, or the status disagrees with the figures                    | rerun `node scripts/railway/spend.mjs --write`; never edit the figures by hand      |
 | `SITE_SECTION_MISSING`         | a level-2 section the site relies on was renamed or removed                                                      | restore the heading, or update `REPORT_SECTIONS` in `report-model.mjs` deliberately |
 | `SITE_IDENTITY_TABLE_MISSING`  | the "Report identity" table is missing or not two columns                                                        | restore the table                                                                   |
 | `SITE_IDENTITY_ROW_MISSING`    | a required identity row is missing                                                                               | restore the row                                                                     |
@@ -467,7 +513,7 @@ place.
 | File                  | Role                                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------------------- |
 | `build.mjs`           | command-line entry: read, validate, render, guard, write                                                |
-| `report-model.mjs`    | structural model of the report and its stable failure codes                                             |
+| `report-model.mjs`    | structural model of the report, its hosting-spend block and their stable failure codes                  |
 | `markdown.mjs`        | the report Markdown renderer                                                                            |
 | `render.mjs`          | page assembly: masthead, status view, charts, navigation, sections, about, badges, bars, links          |
 | `derive.mjs`          | the sequence board and the delivery timeline derived from the report's tables, with their failure codes |

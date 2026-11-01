@@ -30,6 +30,25 @@ export function claimsBlock(claims = FIXTURE_CLAIMS) {
   return `<!-- progress-metrics\n${lines.join('\n')}\n-->`;
 }
 
+/** A hosting-spend block before provisioning, as the report first carries it. */
+export const FIXTURE_SPEND = Object.freeze({
+  provider: 'Railway',
+  project: 'Fixora Development',
+  budget_dollars: '50',
+  enforcement: 'monitored',
+  status: 'not-provisioned',
+  spent_dollars: 'none',
+  projected_dollars: 'none',
+  period_start: 'none',
+  period_end: 'none',
+  read_at: 'none',
+});
+
+export function spendBlock(spend = FIXTURE_SPEND) {
+  const lines = Object.entries(spend).map(([key, value]) => `${key}: ${value}`);
+  return `<!-- hosting-spend\n${lines.join('\n')}\n-->`;
+}
+
 export const FIXTURE_IDENTITY = [
   '| Report identity | |',
   '|---|---|',
@@ -157,6 +176,7 @@ export const FIXTURE_SECTIONS = Object.freeze({
  * Builds a fixture report. Options:
  *   title      first line (default a level-1 heading; null omits it)
  *   claims     claims object (default FIXTURE_CLAIMS; null omits the block)
+ *   spend      hosting-spend object placed after the claims block (default null omits it)
  *   identity   Markdown for the identity table (null omits it)
  *   sections   overrides by key (a string replaces that section; null omits it)
  *   preamble   extra Markdown placed after the identity table
@@ -165,6 +185,7 @@ export const FIXTURE_SECTIONS = Object.freeze({
 export function makeReport({
   title = '# Fixture Development Plan and Progress Report',
   claims = FIXTURE_CLAIMS,
+  spend = null,
   identity = FIXTURE_IDENTITY,
   sections = {},
   preamble = '',
@@ -177,6 +198,7 @@ export function makeReport({
   parts.push('This report is a **derived management view**; the authoritative document wins.');
   if (preamble) parts.push(preamble);
   if (claims !== null) parts.push(claimsBlock(claims));
+  if (spend !== null) parts.push(spendBlock(spend));
   parts.push('---');
   for (const [key, markdown] of Object.entries(FIXTURE_SECTIONS)) {
     const override = Object.hasOwn(sections, key) ? sections[key] : markdown;

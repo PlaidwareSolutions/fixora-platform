@@ -1,9 +1,9 @@
 {
   "requirement": "FIX-DEP-001",
-  "description": "Fixora Development on Railway: the ten resources of the Deployment Manifest section 2 and their settings. Applied and verified by scripts/railway/apply.mjs; see deploy/railway/README.md. Holds no secret: variables are non-secret literals or Railway references.",
+  "description": "Fixora Development on Railway: the ten resources of the Deployment Manifest section 2 and their settings. Applied and verified by scripts/railway/apply.mjs, its spend read against the monitored budget by scripts/railway/spend.mjs; see deploy/railway/README.md. Holds no secret: variables are non-secret literals or Railway references.",
   "workspace": {
-    "name": null,
-    "id": null
+    "name": "Plaidware Solutions's Projects",
+    "id": "eece5d7a-956f-48b0-8eb0-fab7422b1cba"
   },
   "project": {
     "name": "Fixora Development",
@@ -13,9 +13,9 @@
     "name": "development",
     "id": null
   },
-  "usageLimit": {
-    "target": "workspace",
-    "hardDollars": 50
+  "budget": {
+    "monthlyDollars": 50,
+    "enforcement": "monitored"
   },
   "services": [
     {
@@ -24,6 +24,10 @@
       "path": "apps/homeowner",
       "package": "@fixora/homeowner-web",
       "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
         "branch": "req/FIX-DEP-001-railway-development",
@@ -67,6 +71,10 @@
       "path": "apps/technician",
       "package": "@fixora/technician-web",
       "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
         "branch": "req/FIX-DEP-001-railway-development",
@@ -110,6 +118,10 @@
       "path": "apps/operations",
       "package": "@fixora/operations-web",
       "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
         "branch": "req/FIX-DEP-001-railway-development",
@@ -153,6 +165,10 @@
       "path": "apps/contractor",
       "package": "@fixora/contractor-web",
       "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
         "branch": "req/FIX-DEP-001-railway-development",
@@ -196,6 +212,10 @@
       "path": "apps/management",
       "package": "@fixora/management-web",
       "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
         "branch": "req/FIX-DEP-001-railway-development",
@@ -239,6 +259,10 @@
       "path": "apps/api",
       "package": "@fixora/api",
       "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
         "branch": "req/FIX-DEP-001-railway-development",
@@ -285,6 +309,10 @@
       "path": "apps/worker",
       "package": "@fixora/worker",
       "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
         "branch": "req/FIX-DEP-001-railway-development",
@@ -337,6 +365,10 @@
       "path": "apps/ai-worker",
       "package": "@fixora/ai-worker",
       "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 0.5,
+        "memoryBytes": 536870912
+      },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
         "branch": "req/FIX-DEP-001-railway-development",
@@ -378,13 +410,21 @@
       "name": "postgres",
       "type": "postgres",
       "template": "postgres",
-      "region": "us-east4-eqdc4a"
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 1,
+        "memoryBytes": 1073741824
+      }
     },
     {
       "name": "redis",
       "type": "redis",
       "template": "redis",
-      "region": "us-east4-eqdc4a"
+      "region": "us-east4-eqdc4a",
+      "limits": {
+        "cpu": 0.5,
+        "memoryBytes": 536870912
+      }
     }
   ]
 }
