@@ -204,9 +204,11 @@ const spendOf = (spent, overrides = {}) =>
 // ---------------------------------------------------------------------------------------------
 
 describe('not provisioned', () => {
-  test('the committed manifest (project ID null) reports not-provisioned without a CLI call', () => {
+  test('a manifest without a project ID reports not-provisioned without a CLI call', () => {
     const fake = fakeRailway();
-    const result = run([], { manifest: JSON.parse(manifestText), fake });
+    const manifest = JSON.parse(manifestText);
+    manifest.project.id = null;
+    const result = run([], { manifest, fake });
     assert.equal(result.code, 0, result.output);
     assert.deepEqual(fake.calls, []);
     assert.match(result.output, /status: not-provisioned/);

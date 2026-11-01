@@ -807,11 +807,13 @@ describe('deploy/railway/development.json', () => {
 describe('the link guard', () => {
   for (const mode of ['plan', 'apply', 'verify']) {
     test(`${mode} refuses with exit 2 and calls nothing while an ID is null`, () => {
+      const manifest = copy();
+      manifest.project.id = null;
+      manifest.environment.id = null;
       const fake = fakeRailway(emptyState());
-      const result = run(mode, copy(), fake);
+      const result = run(mode, manifest, fake);
       assert.equal(result.code, 2);
       assert.deepEqual(fake.calls, []);
-      // The committed manifest names the shared workspace; the project and environment wait.
       assert.match(
         result.output,
         /REFUSED the manifest's project, environment ID\(s\) are not set/,
