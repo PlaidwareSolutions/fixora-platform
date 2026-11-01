@@ -21,13 +21,22 @@ import { STALL_AFTER_MS, buildLiveModel } from './live-model.mjs';
 import {
   LIVE_NOTE,
   durationText,
+  renderLiveNow,
+  renderLiveNowUnavailable,
   renderLiveSection,
   renderLiveStatus,
   renderLiveStatusUnavailable,
   renderLiveUnavailable,
   repoHref,
 } from './live-render.mjs';
-import { LIVE_ID, STATUS_LIVE_ID, liveSectionOpenTag, locateLiveSlot } from './live-slot.mjs';
+import {
+  LIVE_ID,
+  NOW_LIVE_ID,
+  STATUS_LIVE_ID,
+  liveSectionOpenTag,
+  locateLiveSlot,
+  renderLiveNowSlot,
+} from './live-slot.mjs';
 import { escapeHtml } from './markdown.mjs';
 import { guardHtmlFragment } from './output-guard.mjs';
 import { REPOSITORY_URL } from './repository.mjs';
@@ -318,9 +327,11 @@ describe('renderLiveStatus', () => {
 
 describe('the Now tile', () => {
   const statusFor = async (lines, number = 77) =>
-    renderLiveStatus(await modelFor({ bodies: { [number]: nowBody(lines) } }));
+    renderLiveNow(await modelFor({ bodies: { [number]: nowBody(lines) } }));
   const assertSafe = (html) => {
     assert.deepEqual(guardHtmlFragment(html), []);
+    assert.ok(html.endsWith('</section>'));
+    assert.equal(locateLiveSlot(html, NOW_LIVE_ID).evidenceSha, EVIDENCE_SHA);
     for (const anchor of html.match(/<a\b[^>]*>/g) ?? []) {
       if (anchor === `<a href="#${LIVE_ID}">`) continue;
       assert.match(
@@ -337,13 +348,24 @@ describe('the Now tile', () => {
     return html.slice(start, html.indexOf('</div>', start) + '</div>'.length);
   };
 
-  test('comes first in the live status, with value, detail, time, link, track and log', async () => {
-    const html = await statusFor(undefined);
+  test('fills its own slot, with value, detail, time, link, track and log', async () => {
+    const model = await modelFor({ bodies: { 77: nowBody() } });
+    const html = renderLiveNow(model);
     assertSafe(html);
     const tile = tileOf(html);
-    assert.ok(html.indexOf('status-live-now') < html.indexOf('status-live-waiting'));
     assert.ok(
-      html.includes('<div class="status-live">\n<div class="tile status-tile status-live-now"'),
+      html.startsWith(
+        `${liveSectionOpenTag(EVIDENCE_SHA, NOW_LIVE_ID)}\n<h3 class="visually-hidden" id="${NOW_LIVE_ID}-heading">`,
+      ),
+    );
+    assert.ok(html.includes('</h3>\n<div class="tile status-tile status-live-now"'));
+    assert.ok(!html.includes('status-live-waiting'));
+    const status = renderLiveStatus(model);
+    assert.ok(!status.includes('status-live-now'), 'the live status no longer holds the tile');
+    assert.ok(
+      status.includes(
+        '<div class="status-live">\n<div class="tile status-tile status-live-waiting"',
+      ),
     );
     assert.ok(tile.includes('<p class="tile-label" id="status-now-label">Now</p>'));
     assert.ok(
@@ -449,7 +471,7 @@ describe('the Now tile', () => {
   });
 
   test('escapes hostile text from the block and the pull request title', async () => {
-    const html = renderLiveStatus(
+    const html = renderLiveNow(
       await modelFor({
         bodies: {
           79: nowBody([
@@ -474,27 +496,42 @@ describe('the Now tile', () => {
     assert.ok(tile.includes(`${REPOSITORY_URL}/pull/79`));
   });
 
-  test('shows no tile without a block, and names a malformed one in the note', async () => {
-    const none = renderLiveStatus(await modelFor());
+  test('without a block the slot stays hidden, as the build wrote it', async () => {
+    const none = renderLiveNow(await modelFor());
     assertSafe(none);
+    assert.equal(none, renderLiveNowSlot(EVIDENCE_SHA));
+    assert.ok(none.startsWith(liveSectionOpenTag(EVIDENCE_SHA, NOW_LIVE_ID, { hidden: true })));
+    assert.ok(none.includes(' hidden>'));
     assert.ok(!none.includes('status-live-now'));
     assert.ok(!none.includes('status block'));
-    assert.ok(none.includes('Not part of the authoritative report.</p>'));
+    const status = renderLiveStatus(await modelFor());
+    assert.ok(status.includes('Not part of the authoritative report.</p>'));
+  });
 
-    const broken = renderLiveStatus(
-      await modelFor({
-        bodies: { 74: nowBody(['step: deploy', 'detail: x', 'updated: 2026-10-31T17:00Z']) },
-      }),
-    );
+  test('a malformed block shows a visible line in the slot and leaves the live status alone', async () => {
+    const model = await modelFor({
+      bodies: { 74: nowBody(['step: deploy', 'detail: x', 'updated: 2026-10-31T17:00Z']) },
+    });
+    const broken = renderLiveNow(model);
     assertSafe(broken);
+    assert.ok(broken.startsWith(liveSectionOpenTag(EVIDENCE_SHA, NOW_LIVE_ID)));
     assert.ok(!broken.includes('status-live-now'));
     assert.ok(
       broken.includes(
-        `The status block on <a href="${REPOSITORY_URL}/pull/74" rel="noopener">#74</a> cannot be read: <code>LIVE_NOW_STEP_UNKNOWN</code>.</p>`,
+        `<p class="status-live-note">The status block on <a href="${REPOSITORY_URL}/pull/74" rel="noopener">#74</a> cannot be read: <code>LIVE_NOW_STEP_UNKNOWN</code>.</p>`,
       ),
     );
+    const status = renderLiveStatus(model);
+    assert.ok(!status.includes('status block'));
     for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
-      assert.ok(broken.includes(`status-live-${key}`), key);
+      assert.ok(status.includes(`status-live-${key}`), key);
     }
+  });
+
+  test('the unavailable form is a visible line in the slot and passes the guard', () => {
+    const html = renderLiveNowUnavailable('LIVE_FRAGMENT_REJECTED', EVIDENCE_SHA);
+    assertSafe(html);
+    assert.ok(html.startsWith(liveSectionOpenTag(EVIDENCE_SHA, NOW_LIVE_ID)));
+    assert.ok(html.includes('<code>LIVE_FRAGMENT_REJECTED</code>'));
   });
 });

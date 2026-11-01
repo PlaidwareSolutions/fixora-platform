@@ -4,7 +4,13 @@
  * the same opening tag as the build's placeholder so anchors and the navigation keep working.
  * Site-authored wording here never uses a requirement lifecycle status word.
  */
-import { LIVE_ID, STATUS_LIVE_ID, liveSectionOpenTag } from './live-slot.mjs';
+import {
+  LIVE_ID,
+  NOW_HEADING,
+  NOW_LIVE_ID,
+  STATUS_LIVE_ID,
+  liveSectionOpenTag,
+} from './live-slot.mjs';
 import { NOW_TRACK, STEP_LABELS } from './live-now.mjs';
 import { relativeTime } from './live-model.mjs';
 import { escapeHtml } from './markdown.mjs';
@@ -258,7 +264,7 @@ function nowTrack(item) {
   return `${note}<ol class="now-track${item.paused ? ' now-track-paused' : ''}" aria-label="${label}">\n${steps.join('\n')}\n</ol>`;
 }
 
-/** The "Now" tile, first in the status view; empty when no open pull request carries a block. */
+/** The "Now" tile under the status view's wave row; empty when no open pull request carries a block. */
 function statusNow(model) {
   const item = model.now?.item;
   if (!item) return '';
@@ -303,7 +309,7 @@ function nowIssue(model) {
   } catch {
     // An invalid number is shown as text.
   }
-  return ` The status block on ${pull} cannot be read: <code>${escapeHtml(issue.code)}</code>.`;
+  return `The status block on ${pull} cannot be read: <code>${escapeHtml(issue.code)}</code>.`;
 }
 
 const statusUnavailable = (code) => `Unavailable right now: <code>${escapeHtml(code)}</code>`;
@@ -427,13 +433,12 @@ export function renderLiveStatus(model) {
     liveSectionOpenTag(model.evidenceSha, STATUS_LIVE_ID),
     `<h3 class="visually-hidden" id="${STATUS_LIVE_ID}-heading">Live status</h3>`,
     '<div class="status-live">',
-    statusNow(model),
     statusWaiting(model),
     statusMomentum(model),
     statusCi(model),
     statusFreshness(model),
     '</div>',
-    `<p class="status-live-note">Live from GitHub${fetched}. Not part of the authoritative report.${nowIssue(model)}</p>`,
+    `<p class="status-live-note">Live from GitHub${fetched}. Not part of the authoritative report.</p>`,
     '</section>',
   ]
     .filter(Boolean)
@@ -446,6 +451,34 @@ export function renderLiveStatusUnavailable(code, evidenceSha) {
     liveSectionOpenTag(evidenceSha, STATUS_LIVE_ID),
     `<h3 class="visually-hidden" id="${STATUS_LIVE_ID}-heading">Live status</h3>`,
     `<p class="live-unavailable">Live status is unavailable right now: <code>${escapeHtml(String(code))}</code>.</p>`,
+    '</section>',
+  ].join('\n');
+}
+
+/**
+ * The "Now" slot under the status view's wave row: the Now tile, or the line naming a status block
+ * that cannot be read, or, when neither applies, the hidden slot the build wrote.
+ */
+export function renderLiveNow(model) {
+  const tile = statusNow(model);
+  const issue = tile ? '' : nowIssue(model);
+  const body = tile || (issue ? `<p class="status-live-note">${issue}</p>` : '');
+  return [
+    liveSectionOpenTag(model.evidenceSha, NOW_LIVE_ID, { hidden: body === '' }),
+    NOW_HEADING,
+    body,
+    '</section>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** The "Now" slot when its fragment cannot be shown: a quiet line with the code. */
+export function renderLiveNowUnavailable(code, evidenceSha) {
+  return [
+    liveSectionOpenTag(evidenceSha, NOW_LIVE_ID),
+    NOW_HEADING,
+    `<p class="status-live-note">The Now tile is unavailable right now: <code>${escapeHtml(String(code))}</code>.</p>`,
     '</section>',
   ].join('\n');
 }

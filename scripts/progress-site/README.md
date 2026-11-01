@@ -66,15 +66,19 @@ repository; it is regenerated on every build.
 details below). Under a compact masthead (title, last updated, evidence commit, a link to "About
 this report") a full-width **Status** section holds: a one-line summary (current wave, merged over
 total, exit criteria met, next requirement, whether anything is blocked); four compact live tiles
-filled by the Worker from the same GitHub snapshot as the details (**Now**, first and full width, only while an open pull request carries a
-status block, see "The Now tile" below; **waiting on you** with up to
+filled by the Worker from the same GitHub snapshot as the details (**waiting on you** with up to
 three items, **momentum** moving or stalled against `STALL_AFTER_MS`, **CI on main**, and
 **report** freshness against `main`); the headline figures from the claims block and the derived
-visuals (Wave 0 progress, exit gate, whole plan, next up with the last merge and any work in
-progress, the hosting spend, founder decisions with the first ones needed, and a Blocked tile only
-when something is blocked); one cell per roadmap wave; and links to the details. The build writes a second
-placeholder for the live tiles (`id="live-status"`, same evidence-commit attribute); without the
-Worker it shows a short note and the rest of the view is complete.
+visuals (Wave 0 progress, exit gate, whole plan, the hosting spend, next up with the last merge and
+any work in progress, a Blocked tile only when something is blocked, founder decisions with the
+first ones needed, and last the **delivery timeline** chart, on a line of its own at full width
+(caption beside the chart from 1024px)); one cell per roadmap wave; under that row the **Now** tile,
+full width, only while an open pull request carries a status block (see "The Now tile" below);
+and links to the details (layout by owner request of 2026-11-01). The build writes two more
+placeholders, each with the same evidence-commit attribute: one for the live tiles
+(`id="live-status"`; without the Worker it shows a short note) and one for the Now tile under the
+wave row (`id="live-now"`, carrying the `hidden` attribute, so without the Worker, or without a
+status block, nothing shows there). The rest of the view is complete without either.
 
 The details follow, beside the contents navigation. A "Live activity" section comes first among
 them. The build writes only a placeholder for it (a heading, a note and the report's evidence commit as a data attribute); the
@@ -93,7 +97,8 @@ and **recent activity** (the last fifteen merges, commits, pull-request events a
 first). Every item links into the Fixora repository and nothing else. Nothing in the section is a
 requirement lifecycle status, and the note above it says so.
 
-Then the "Progress charts" section (the five derived figures below); then every level-2 section
+Then the "Progress charts" section (four of the derived figures below; the delivery timeline sits
+in the status view); then every level-2 section
 of the report in order (snapshot as cards, founder decisions, dashboard, recent and next
 requirements, roadmap, current wave ledger, decisions, risks, metrics, change log and the
 appendices); and last "About this report", with the "Report identity" rows (last updated,
@@ -102,7 +107,8 @@ statements. A contents navigation
 links every section. Status cells (`DONE`, `IN PROGRESS`, `NOT STARTED`, `BLOCKED`, `OPEN`) become
 badges that keep their text; progress cells of the form `n / m` gain a bar.
 
-The "Progress charts" section holds five figures derived from the report's own tables at build time.
+Five figures are derived from the report's own tables at build time; the "Progress charts"
+section holds four of them and the delivery timeline is the last tile of the status view.
 **What each wave delivers** shows every wave of the roadmap table with its scope, merged over total
 requirements and the "What the business gets" text, the current wave outlined; a wave reads
 "delivered" only when every one of its requirements is merged. The **exit gate** lists the current wave's exit criteria from the `Exit criterion | Requirements`
@@ -115,7 +121,8 @@ table, nearest first: for each, the number of requirements still to merge before
 now", and one with no wave named stays last. The **execution sequence board** lists every requirement of the current wave in order, from the
 `Seq | Requirement | Title | Status | Evidence` ledger of the Current Wave Detail section (the wave number is
 read from that heading), with its status badge, a link to its requirement file and the claims
-block's `next` requirement flagged. The **delivery timeline** is an inline SVG step chart of
+block's `next` requirement flagged. The **delivery timeline** (a tile labelled "Delivery
+timeline" in the status view) is an inline SVG step chart of
 cumulative merges: for every DONE row of the Current Wave Detail ledger, the date in `merged via pull request #N on YYYY-MM-DD` is the merge date; same-day merges
 form one step; the x-axis runs from the first merge to the "Last updated" date and the y-axis from
 0 to the wave total. Each step carries a hover title and a visually hidden list repeats every step
@@ -209,7 +216,7 @@ log: 2026-11-01T15:10Z plan | plan draft started
 `live-now.mjs` is the one implementation of the format: the Worker and the helper import it, so
 they cannot drift. Among the open pull requests the Worker shows the valid block with the newest
 `updated` time (ties: the more recently updated pull request, then the higher number). The tile
-comes first in the live status, across the full width: the requirement ID (from the pull request
+fills its own slot (`id="live-now"`) under the status view's wave row, across the full width: the requirement ID (from the pull request
 title or branch) and the step, the detail, "Updated N min ago on #N" linked to the pull request,
 the step track (past steps carry a check mark and hidden "finished" text, the current one an
 outline, `aria-current="step"` and hidden "current step" text, later ones are muted and dashed),
@@ -220,9 +227,11 @@ why. When `updated` is older than `STALL_AFTER_MS` (four hours, the same limit a
 tile) a "stale" badge adds "No update for more than 4 hours, the agreed limit." (the momentum
 tile's wording). Everything is escaped and the only link is the pull request's repository URL.
 
-Without any block there is no tile. A malformed block is never shown: the tile is absent and the
-line under the live tiles names the pull request and the code (table below); the other tiles and
-the page are unaffected. Do not paste a literal example block into a pull request description: it
+Without any block there is no tile and the slot stays hidden. A malformed block is never shown:
+the tile is absent and a line in its slot names the pull request and the code (table below); the
+other tiles and the page are unaffected. If the rendered tile ever failed the output guard, the
+slot would show `LIVE_FRAGMENT_REJECTED` instead; without a token or a GitHub snapshot the slot
+stays hidden, because the live status above already names the code. Do not paste a literal example block into a pull request description: it
 would be read as that pull request's status.
 
 The helper (zero dependencies, `gh` must be authenticated):
@@ -342,8 +351,8 @@ response body or token text is shown.
 | `LIVE_FRAGMENT_REJECTED`                        | the rendered section failed the output guard (hostile GitHub text) | inspect recent pull-request titles, branch names and commit subjects  |
 | `LIVE_INTERNAL`                                 | an unexpected failure inside the Worker                            | check the Worker logs in the Cloudflare dashboard                     |
 
-The "Now" tile adds its own codes. They appear in the line under the live tiles, name the pull
-request whose block cannot be read, and affect nothing else.
+The "Now" tile adds its own codes. They appear in a line in the Now slot under the wave row, name
+the pull request whose block cannot be read, and affect nothing else.
 
 | Code                          | Cause                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------- |
@@ -614,7 +623,7 @@ place.
 | `render-visuals.mjs`  | board and timeline markup (inline SVG) and the repository link helpers                                  |
 | `output-guard.mjs`    | fail-closed input and output guard, shared with the Worker at request time                              |
 | `repository.mjs`      | the repository URL constant and the validated link builders                                             |
-| `live-slot.mjs`       | the live-activity placeholder the build writes and the Worker replaces                                  |
+| `live-slot.mjs`       | the live placeholders (status, Now, activity) the build writes and the Worker replaces                  |
 | `worker.mjs`          | the Worker entry: composes `/`, serves the untouched page on any failure, runs the cron alerts          |
 | `alerts.mjs`          | alert rules, email and Telegram messages, and the cron run (Worker only)                                |
 | `live-github.mjs`     | GitHub REST client and snapshot fetcher (Worker only)                                                   |

@@ -159,13 +159,18 @@ describe('renderDeliveryTimeline', () => {
   };
   const longHtml = renderDeliveryTimeline(long);
 
-  test('is a step chart whose geometry comes from the timeline only', () => {
-    assertSafe(longHtml);
+  test('is a status tile labelled "Delivery timeline" holding the chart', () => {
     assert.ok(
-      longHtml.includes(
-        `<figure class="timeline-figure" id="${TIMELINE_ID}" aria-labelledby="${TIMELINE_ID}-heading">`,
+      longHtml.startsWith(
+        `<figure class="tile timeline-figure" id="${TIMELINE_ID}" aria-labelledby="${TIMELINE_ID}-heading">\n<p class="tile-label" id="${TIMELINE_ID}-heading">Delivery timeline</p>\n<svg class="timeline"`,
       ),
     );
+    assert.ok(longHtml.endsWith('</figcaption>\n</figure>'));
+    assert.ok(!longHtml.includes('<h3'));
+  });
+
+  test('is a step chart whose geometry comes from the timeline only', () => {
+    assertSafe(longHtml);
     assert.ok(
       longHtml.includes(
         '<svg class="timeline" viewBox="0 0 480 240" role="img" aria-labelledby="delivery-timeline-title delivery-timeline-desc">',
@@ -223,7 +228,7 @@ describe('renderDeliveryTimeline', () => {
     assert.ok(longHtml.includes('<li>2026-10-31: 11 merged (FIX-PLAT-008); 21 of 41</li>'));
     assert.ok(
       longHtml.includes(
-        '<figcaption>21 of 41 merged by 2026-10-31, from the Evidence column of the Current Wave Detail ledger',
+        '<figcaption>Wave 0: 21 of 41 merged by 2026-10-31, from the Evidence column of the Current Wave Detail ledger',
       ),
     );
     assert.ok(!longHtml.includes('<table'));
