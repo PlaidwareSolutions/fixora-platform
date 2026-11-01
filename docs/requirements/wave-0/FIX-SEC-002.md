@@ -149,6 +149,8 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 Only implementation choices genuinely delegated to Wave 0 may be decided. Material deviations require ADR.
 
+**Scope addition approved by the owner on 2026-10-31:** this requirement also owns the API's cross-origin (CORS) policy (API & Contract Specification section 28, "CORS restricted to intended clients where relevant"): which origins of the five web clients may call `fixora-api` from a browser, and the answer to a preflight `OPTIONS` request, which the router of FIX-API-001 does not serve until then. The allowed origins are per-environment configuration, not hard-coded.
+
 ## Definition of Done
 
 - [ ] Acceptance criteria pass.
