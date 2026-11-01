@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `1908734752a6ebceb7a33d969cf29ba71717b282`, 2026-11-01. Progress: 38 / 41 DONE, 1 IN PROGRESS.
+**As of `main`:** `38fa1a1fe7783f99e2214d0782c0e3088799e286`, 2026-11-01. Progress: 39 / 41 DONE, 0 IN PROGRESS.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -21,7 +21,8 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
-| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | next (dependencies; FIX-DEP-007 waits on FIX-DEP-006) | none recorded |
+| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | next (sequence) | none recorded |
+| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | after FIX-DEP-007 (sequence); Phase 1 plan in review on PR #133 | none recorded |
 
 Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claude-code-handover-assessment.md`.
 
@@ -63,13 +64,13 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | observability | DONE | FIX-PLAT-002 | done | plan and completion record on `main` | merged | PR #110, 2026-11-01 (implementation commits `39db6a5`, `305dc02`); 11 unit tests across observability, API and worker, the review stack recorded; CI gate green | four founder questions raised, none blocking | none |
 | 33 | FIX-OBS-003 | Business workflow health metrics foundation | observability | DONE | FIX-OBS-002, FIX-EVT-003 | done | plan and completion record on `main` | merged | PR #113, 2026-11-01 (implementation commits `50e433b`, `0111e3e`); 9 unit and 1 integration tests across observability, queues and worker, the outbox and smoke suites extended, the review stack recorded; CI gate green | three founder questions raised, none blocking | none |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | security/edge | DONE | FIX-API-001 | done | plan and completion record on `main` | merged | PR #116, 2026-11-01 (implementation commits `9009120`, `ba092d4`); 89 unit, 6 integration and 6 tooling tests across security, queues and API, the review stack recorded; CI gate green | fifteen founder questions raised (OD-SEC-002-01 to 15), none blocking | none |
-| 35 | FIX-DEP-006 | CI pipeline and protected main branch | ci | IN_PROGRESS | FIX-REPO-001, FIX-REPO-005 | in progress (pulled forward) | on `main` | merged (PR #65, 2026-10-31); CI runs on every pull request | run 41180225291 green end to end, including 48 integration tests | branch protection needs the GitHub plan upgrade (owner) | configure protection, require `checks`, prove with a failing PR, close to DONE |
+| 35 | FIX-DEP-006 | CI pipeline and protected main branch | ci | DONE | FIX-REPO-001, FIX-REPO-005 | done | plan and completion record on `main` | merged | PR #65, 2026-10-31 (pipeline; run 41180225291 green end to end, including 48 integration tests); closed to DONE via PR #135, 2026-11-01 (closure commit `7e12ade`): branch protection on `main` per D3 after the owner's GitHub Pro upgrade, deliberately failing PR #134 refused (CI run 41354756296) and closed unmerged | none | none |
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | deployment | DONE | FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001, FIX-DATA-005 | done | plan and completion record on `main` | merged | PR #118, 2026-11-01 (implementation commits `51ff938`, `8216547`, `522ce36`, `3e5027d`, `f671a31`); Fixora Development live on Railway (ten services, US East, verify pass); 178 tooling, 7 unit and 2 integration tests, the review stack recorded; CI gate green | OD-DEP-001-02 to -07 raised, none blocking | none |
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | deployment/edge | DONE | FIX-DEP-001, FIX-SEC-002 | done | plan and completion record on `main` | merged | PR #120, 2026-11-01 (implementation commits `d929294`, `a794c3d`, `bf536a0`); four addresses live over HTTPS through Cloudflare on the temporary domain, verify pass on both sides; 114 Cloudflare and Railway rule tests added, the review stack recorded; CI gate green | WAF content and origin lock-down deferred by the founder (OD-SEC-002-02, -03, -07) | none |
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | deployment/storage | DONE | FIX-DEP-001, FIX-DATA-004 | done | plan and completion record on `main` | merged | PR #125, 2026-11-01 (implementation commits `0149c08`, `d8b76d1`, `a74eb9e`); two private buckets live, prove 13, 10 and 6 isolation checks; 103 tooling tests and one storage fix, the review stack recorded; CI gate green | OD-DEP-005-05 (runtime keys to Railway when first needed) open, not blocking | none |
 | 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | deployment | DONE | FIX-DEP-001, FIX-DEP-005 | done | plan and completion record on `main` | merged | PR #130, 2026-11-01 (implementation commits `5dfbaeb`, `32ba931`, `63370e4`), merged by the founder; Staging live and verified (4 addresses, own data stores, storage proof 13 of 13); Staging deploys from main (PR #131); CI gate green | Staging accepted for synthetic data only (OD-DEP-002-01, -02) | none |
-| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | cd | READY | FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | blocked by FIX-DEP-006 | none | not started | none | none | wait for FIX-DEP-006 |
-| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | recovery | READY | FIX-DEP-002, FIX-DATA-002 | ELIGIBLE | none | not started | none | none | next |
+| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | cd | READY | FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | ELIGIBLE | none | not started | none | none | next |
+| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | recovery | READY | FIX-DEP-002, FIX-DATA-002 | ELIGIBLE | in review on branch (PR #133), not on `main` | not started | none | none | after FIX-DEP-007 |
 
 ## Work outside the numbered sequence
 
