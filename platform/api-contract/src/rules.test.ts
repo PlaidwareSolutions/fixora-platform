@@ -22,6 +22,7 @@ describe('analyseDocument', () => {
         path: '/api/v1',
         security: [],
         idempotent: false,
+        versioned: false,
       },
     ]);
     expect(analyseComponentResponses(fixtureDocument())).toEqual([]);
@@ -466,5 +467,71 @@ describe('analyseDocument, idempotent operations (FIX-API-003)', () => {
         'OAS_SHAPE /paths/~1api~1v1~1reads/get/parameters',
       ]),
     );
+  });
+});
+
+describe('analyseDocument, versioned operations (FIX-API-004)', () => {
+  test('a request requiring expected_version marks the operation versioned, and it must declare a 409', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    (components(doc).schemas as Doc).RenameThingRequest = {
+      type: 'object',
+      required: ['name', 'expected_version'],
+      properties: { name: { type: 'string' }, expected_version: { type: 'integer', minimum: 1 } },
+    };
+    const body = {
+      required: true,
+      content: {
+        'application/json': { schema: { $ref: '#/components/schemas/RenameThingRequest' } },
+      },
+    };
+    (paths(doc) as Doc)['/api/v1/things'] = {
+      patch: {
+        ...op,
+        operationId: 'renameThing',
+        requestBody: body,
+        responses: {
+          ...(op.responses as Doc),
+          '409': { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+      put: { ...op, operationId: 'replaceThing', requestBody: body },
+    };
+    const analysis = analyseDocument(doc);
+    expect(analysis.operations.find((o) => o.operationId === 'renameThing')?.versioned).toBe(true);
+    expect(analysis.operations.find((o) => o.operationId === 'getApiRoot')?.versioned).toBe(false);
+    expect(codes(doc)).toContain('OAS_ERROR_RESPONSE /paths/~1api~1v1~1things/put/responses');
+    expect(codes(doc).filter((c) => c.includes('/patch/responses'))).toEqual([]);
+  });
+
+  test('expected_version required through an allOf member, inline or referenced, is versioned too', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    const schemas = components(doc).schemas as Doc;
+    schemas.VersionedRequest = {
+      type: 'object',
+      required: ['expected_version'],
+      properties: { expected_version: { type: 'integer', minimum: 1 } },
+    };
+    schemas.ArchiveThingRequest = { allOf: [{ $ref: '#/components/schemas/VersionedRequest' }] };
+    schemas.CloseThingRequest = {
+      allOf: [
+        { $ref: '#/components/schemas/CloseThingRequest' },
+        { required: ['expected_version'] },
+      ],
+    };
+    const bodyOf = (name: string) => ({
+      required: true,
+      content: { 'application/json': { schema: { $ref: `#/components/schemas/${name}` } } },
+    });
+    (paths(doc) as Doc)['/api/v1/things'] = {
+      post: { ...op, operationId: 'archiveThing', requestBody: bodyOf('ArchiveThingRequest') },
+      patch: { ...op, operationId: 'closeThing', requestBody: bodyOf('CloseThingRequest') },
+    };
+    const analysis = analyseDocument(doc);
+    for (const id of ['archiveThing', 'closeThing'])
+      expect(analysis.operations.find((o) => o.operationId === id)?.versioned, id).toBe(true);
+    expect(codes(doc)).toContain('OAS_ERROR_RESPONSE /paths/~1api~1v1~1things/post/responses');
+    expect(codes(doc)).toContain('OAS_ERROR_RESPONSE /paths/~1api~1v1~1things/patch/responses');
   });
 });

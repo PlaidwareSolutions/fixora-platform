@@ -33,6 +33,7 @@ describe('the API and its OpenAPI contract', () => {
         path: route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
         authenticated: route.auth === 'authenticated',
         idempotent: route.idempotency === 'required',
+        versioned: route.concurrency === 'expected-version',
       }))
       .sort((a, b) => (a.path === b.path ? compare(a.method, b.method) : compare(a.path, b.path)));
     const published = contract.operations.map((operation) => ({
@@ -41,6 +42,7 @@ describe('the API and its OpenAPI contract', () => {
       path: operation.path,
       authenticated: operation.security.includes('bearerAuth'),
       idempotent: operation.idempotent,
+      versioned: operation.versioned,
     }));
     expect(declared).toEqual(published);
     expect(declared.length).toBeGreaterThan(0);

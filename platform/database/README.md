@@ -262,6 +262,30 @@ assembled SQL, a name consumed through a function such as `nextval`, and any ind
 evade it; human review of every repository remains required; database-level role enforcement
 remains deferred.
 
+## Optimistic concurrency (FIX-API-004)
+
+The standard every domain applies to a concurrency-sensitive record (API & Contract Specification
+section 9; Data Architecture sections 6 and 7):
+
+- **The column.** `version integer NOT NULL DEFAULT 1 CHECK (version >= 1)`, incremented by exactly one
+  on every successful update and never set by a client. An immutable version record (a scope or estimate
+  version) is referenced by its id instead, with the domain's own conflict code.
+- **The update.** `versionedUpdate(tx, { update, current, conflict? })` runs the domain's own statement in
+  its transaction. The statement must set `version = version + 1`, compare `version = $n` in its `WHERE`
+  clause, use no `OR` there and `RETURNING version`; any other statement is refused before it runs
+  (`versionedUpdateProblems` names what is wrong). One row returns `{ outcome: 'updated', version }`.
+  No row: the domain's `current` read decides. Absent is `{ outcome: 'not-found' }` and still at the
+  expected version is `{ outcome: 'not-applied', version }` (another condition of the update, such as a
+  status filter, refused it); the domain answers both with its own code. Any other version means the
+  client's was stale: `VERSION_CONFLICT` (CONFLICT 409, or the domain's own `conflict`) with
+  `details.current_version`, and nothing was written.
+- **The command.** A command carries `expected_version`; `readExpectedVersion` refuses a missing one
+  (`EXPECTED_VERSION_REQUIRED`) or one that is not an integer from 1 to `MAX_VERSION`, 2147483647, the `integer` column's limit (`EXPECTED_VERSION_INVALID`),
+  both VALIDATION 400. The API reads it for routes declared `concurrency: 'expected-version'`.
+
+The guard is textual: it proves the clauses are present, not that they address the right row; the
+owning domain's review of its SQL remains required.
+
 ## Migrations (FIX-DATA-002)
 
 ### Commands

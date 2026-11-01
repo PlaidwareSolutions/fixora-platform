@@ -6,7 +6,8 @@
       "method": "GET",
       "path": "/api/v1",
       "security": [],
-      "idempotent": false
+      "idempotent": false,
+      "versioned": false
     }
   ]
 }

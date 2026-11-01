@@ -71,6 +71,7 @@ describe('loadApiContract', () => {
         path: '/api/v1',
         security: [],
         idempotent: false,
+        versioned: false,
       },
     ]);
     expect(contract.baseline).toBe('skipped');

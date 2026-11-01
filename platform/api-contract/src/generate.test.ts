@@ -35,6 +35,7 @@ describe('the generated artefacts', () => {
         path: '/api/v1/z',
         security: ['bearerAuth'],
         idempotent: true,
+        versioned: false,
       },
       ...operations,
     ]);

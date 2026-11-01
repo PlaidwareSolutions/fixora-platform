@@ -91,6 +91,8 @@ export interface OperationSummary {
   readonly security: readonly string[];
   /** Whether the operation requires the `Idempotency-Key` header (FIX-API-003). */
   readonly idempotent: boolean;
+  /** Whether the request body requires `expected_version` (FIX-API-004). */
+  readonly versioned: boolean;
 }
 
 export interface DocumentAnalysis {
@@ -290,6 +292,14 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
         opAt,
         finding,
       );
+      const versioned = requiresExpectedVersion(raw, operation.requestBody);
+      if (versioned && !(isRecord(operation.responses) && '409' in operation.responses)) {
+        finding(
+          'OAS_ERROR_RESPONSE',
+          `${opAt}/responses`,
+          'a versioned operation (its request requires expected_version) declares the 409 conflict response (FIX-API-004)',
+        );
+      }
       if (idempotent && (method === 'get' || security.length === 0)) {
         finding(
           'OAS_SHAPE',
@@ -307,6 +317,7 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
             path,
             security: Object.freeze(security),
             idempotent,
+            versioned,
           }),
         );
       }
@@ -553,6 +564,34 @@ function jsonSchemaOf(
     return undefined;
   }
   return { schema: media.schema, at: `${at}${pointer('application/json', 'schema')}` };
+}
+
+/**
+ * Whether a request body's schema lists `expected_version` as required, itself or through an `allOf`
+ * member, following `$ref`s to component schemas (each followed once, so a cycle ends).
+ */
+function requiresExpectedVersion(document: Record<string, unknown>, body: unknown): boolean {
+  if (!isRecord(body) || !isRecord(body.content)) return false;
+  const media = body.content['application/json'];
+  const components = isRecord(document.components) ? document.components : undefined;
+  const schemas = isRecord(components?.schemas) ? components.schemas : undefined;
+  const followed = new Set<string>();
+  const requires = (schema: unknown): boolean => {
+    const name = refName(schema);
+    if (name !== undefined) {
+      if (followed.has(name)) return false;
+      followed.add(name);
+      return requires(schemas?.[name]);
+    }
+    if (!isRecord(schema)) return false;
+    if (
+      Array.isArray(schema.required) &&
+      (schema.required as unknown[]).includes('expected_version')
+    )
+      return true;
+    return Array.isArray(schema.allOf) && (schema.allOf as unknown[]).some(requires);
+  };
+  return isRecord(media) && requires(media.schema);
 }
 
 function checkRequestBody(body: unknown, at: string, finding: Report): void {
