@@ -1296,6 +1296,85 @@ td a,
   gap: 12px;
 }
 
+/*
+ * The "Now" tile: the engineering lead's current step, read from the status block of the open
+ * requirement pull request. Full width, first among the live tiles. The step track marks past
+ * steps with a check and hidden text, the current one with an outline and aria-current, and
+ * later ones muted, so colour never carries the meaning alone.
+ */
+.status-live-now {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+}
+
+.status-live-now .status-value,
+.status-live-now .tile-hint {
+  margin-top: 0;
+}
+
+.now-is-waiting {
+  border-color: var(--status-open);
+}
+
+.now-waiting {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--status-open) 16%, var(--surface));
+}
+
+.now-detail {
+  overflow-wrap: anywhere;
+}
+
+.now-track {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.8125rem;
+}
+
+.now-step {
+  padding: 0.1em 0.6em;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+
+.now-past {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--status-done) 12%, var(--surface));
+}
+
+.now-current {
+  color: var(--ink);
+  font-weight: 700;
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+}
+
+.now-later {
+  color: var(--ink-2);
+  border-style: dashed;
+}
+
+.now-log {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
 .status-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -1407,6 +1486,16 @@ progress.bar-wave {
   .status {
     border-color: #999;
     padding: 0 0 12px;
+  }
+
+  .now-step,
+  .now-waiting {
+    background: #fff;
+    border-color: #999;
+  }
+
+  .now-current {
+    outline-color: #000;
   }
 
   .wave-cell {

@@ -44,9 +44,11 @@ const pull = ({
   draft = false,
   labels = [],
   reviewers = [],
+  body = null,
 }) => ({
   number,
   title,
+  body,
   draft,
   labels: labels.map((name) => ({ name, url: EVIL_URL })),
   requested_reviewers: reviewers.map((login) => ({ login, html_url: EVIL_URL })),
@@ -77,8 +79,40 @@ const run = ({ id, name = 'CI', branch, sha, status, conclusion, started, update
 export const XSS_TITLE = '<script>alert(1)</script> "quoted" & <b>bold</b> reconcile FIX-DATA-005';
 export const HANDLER_TITLE = 'x onerror=alert(1) FIX-DATA-005';
 
-/** Canned payloads keyed by the request path under /repos/<owner>/<repo>. */
-export function fixturePayloads({ evidenceSha = EVIDENCE_SHA, compareStatus = 'ahead' } = {}) {
+/**
+ * A pull request description holding a "Now" status block (scripts/progress-site/live-now.mjs).
+ * `lines` are the block's own lines; the default is a valid research step 8 minutes before NOW.
+ */
+export function nowBody(
+  lines = [
+    'step: research',
+    'detail: 2 of 3 research agents done; plan draft and critique follow',
+    'updated: 2026-10-31T17:52Z',
+    'log: 2026-10-31T17:30Z research | research started',
+    'log: 2026-10-31T17:52Z research | second research agent finished',
+  ],
+) {
+  return [
+    '## Summary',
+    '',
+    'Fixture description.',
+    '',
+    '<!-- fixora-now',
+    ...lines,
+    '-->',
+    '',
+  ].join('\n');
+}
+
+/**
+ * Canned payloads keyed by the request path under /repos/<owner>/<repo>. `bodies` maps an open
+ * pull request number (77, 79 or 74) to its description; the default is none.
+ */
+export function fixturePayloads({
+  evidenceSha = EVIDENCE_SHA,
+  compareStatus = 'ahead',
+  bodies = {},
+} = {}) {
   const compare =
     compareStatus === 'identical'
       ? { status: 'identical', ahead_by: 0, behind_by: 0 }
@@ -114,6 +148,7 @@ export function fixturePayloads({ evidenceSha = EVIDENCE_SHA, compareStatus = 'a
     '/pulls?state=open&sort=updated&direction=desc&per_page=10': [
       pull({
         number: 77,
+        body: bodies[77] ?? null,
         title: 'FIX-DATA-005 Redis namespace/cache/lock foundation',
         ref: 'req/FIX-DATA-005-redis-foundation',
         sha: DATA_005_SHA,
@@ -123,6 +158,7 @@ export function fixturePayloads({ evidenceSha = EVIDENCE_SHA, compareStatus = 'a
       }),
       pull({
         number: 79,
+        body: bodies[79] ?? null,
         title: XSS_TITLE,
         ref: 'docs/reconcile-after-FIX-DATA-005',
         sha: XSS_SHA,
@@ -131,6 +167,7 @@ export function fixturePayloads({ evidenceSha = EVIDENCE_SHA, compareStatus = 'a
       }),
       pull({
         number: 74,
+        body: bodies[74] ?? null,
         title: 'docs: operating model amendment, plan decisions delegated',
         ref: 'docs/operating-model-amendment',
         sha: AMENDMENT_SHA,
