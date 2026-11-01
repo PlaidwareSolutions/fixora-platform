@@ -1,6 +1,6 @@
 /**
  * Tests for the derived visuals' rendering and the repository links: the board lists every
- * requirement with its status and flags the next one, the timeline is a deterministic step chart
+ * requirement with its status and flags the next one, the timeline is a deterministic sparkline
  * with a text alternative, pull-request mentions and commit SHAs become repository links, and no
  * link can point anywhere but the repository.
  */
@@ -159,21 +159,27 @@ describe('renderDeliveryTimeline', () => {
   };
   const longHtml = renderDeliveryTimeline(long);
 
-  test('is a status tile labelled "Delivery timeline" holding the chart', () => {
+  test('is a status tile labelled "Delivery timeline": count, sparkline, hidden list, dates', () => {
     assert.ok(
       longHtml.startsWith(
-        `<figure class="tile timeline-figure" id="${TIMELINE_ID}" aria-labelledby="${TIMELINE_ID}-heading">\n<p class="tile-label" id="${TIMELINE_ID}-heading">Delivery timeline</p>\n<svg class="timeline"`,
+        `<figure class="tile timeline-figure" id="${TIMELINE_ID}" aria-labelledby="${TIMELINE_ID}-heading">\n<p class="tile-label" id="${TIMELINE_ID}-heading">Delivery timeline</p>\n<p class="tile-value">21 of 41</p>\n<svg class="timeline"`,
       ),
     );
-    assert.ok(longHtml.endsWith('</figcaption>\n</figure>'));
+    assert.ok(
+      longHtml.endsWith(
+        '</ol>\n<figcaption class="tile-hint">Wave 0 merges, 2026-09-27 to 2026-10-31</figcaption>\n</figure>',
+      ),
+    );
     assert.ok(!longHtml.includes('<h3'));
+    assert.ok(!/grid-column|span|style=/.test(longHtml), 'one grid cell, no spanning');
+    assert.ok(!longHtml.includes('<text'), 'no SVG text: labels are HTML and never scale');
   });
 
-  test('is a step chart whose geometry comes from the timeline only', () => {
+  test('is a compact step sparkline whose geometry comes from the timeline only', () => {
     assertSafe(longHtml);
     assert.ok(
       longHtml.includes(
-        '<svg class="timeline" viewBox="0 0 480 240" role="img" aria-labelledby="delivery-timeline-title delivery-timeline-desc">',
+        '<svg class="timeline" viewBox="0 0 160 56" role="img" aria-labelledby="delivery-timeline-title delivery-timeline-desc">',
       ),
     );
     assert.ok(
@@ -189,34 +195,16 @@ describe('renderDeliveryTimeline', () => {
     const path = /<path class="timeline-line" d="([^"]+)"/.exec(longHtml)[1];
     assert.equal(path.match(/V/g).length, long.steps.length);
     assert.equal(path.match(/H/g).length, long.steps.length);
-    // Plot: 372 x 184 inside a 480 x 240 view box with padding 16/72/40/36; baseline at y=200.
-    assert.equal(path, 'M36 200 V191 H47 V178 H58 V160 H156 V155 H408 V106 H408');
+    // Plot: 153 x 49 inside a 160 x 56 view box with padding 5/5/2/2; baseline at y=54.
+    assert.equal(path, 'M2 54 V51.6 H6.5 V48 H11 V43.2 H51.5 V42 H155 V28.9 H155');
     assert.ok(/^[MVH0-9 .-]+$/.test(path));
-    assert.ok(longHtml.includes(`<path class="timeline-area" d="${path} V200 Z"></path>`));
+    assert.ok(longHtml.includes(`<path class="timeline-area" d="${path} V54 Z"></path>`));
     assert.ok(
-      longHtml.includes('<circle class="timeline-point" cx="408" cy="106" r="4.5"></circle>'),
+      longHtml.includes('<circle class="timeline-point" cx="155" cy="28.9" r="3"></circle>'),
     );
-    assert.ok(
-      longHtml.includes(
-        '<text class="timeline-label timeline-label-final" x="418" y="110" text-anchor="start">21 of 41</text>',
-      ),
-    );
-    assert.ok(longHtml.includes('<line class="timeline-axis" x1="36" x2="408" y1="200" y2="200">'));
-    assert.ok(longHtml.includes('<line class="timeline-axis" x1="36" x2="36" y1="16" y2="200">'));
-    assert.ok(
-      longHtml.includes('<rect class="timeline-hit" x="36" y="16" width="11" height="184">'),
-    );
-    for (const tick of ['0', '10', '20', '30', '41']) {
-      assert.ok(longHtml.includes(`text-anchor="end">${tick}</text>`), tick);
-    }
-    assert.ok(
-      !longHtml.includes('text-anchor="end">40</text>'),
-      'the top tick is the total, not a colliding 40',
-    );
-    assert.equal(longHtml.match(/<line class="timeline-grid"/g).length, 4);
-    assert.equal(longHtml.match(/<line class="timeline-axis"/g).length, 2);
-    assert.ok(longHtml.includes('text-anchor="start">2026-09-27</text>'));
-    assert.ok(longHtml.includes('text-anchor="end">2026-10-31</text>'));
+    assert.ok(longHtml.includes('<line class="timeline-axis" x1="2" x2="155" y1="54" y2="54">'));
+    assert.equal(longHtml.match(/<line class="timeline-axis"/g).length, 1);
+    assert.ok(longHtml.includes('<rect class="timeline-hit" x="2" y="5" width="4.5" height="49">'));
     assert.equal(longHtml.match(/<rect class="timeline-hit"/g).length, long.steps.length);
     assert.ok(
       longHtml.includes(
@@ -226,27 +214,18 @@ describe('renderDeliveryTimeline', () => {
     assert.ok(longHtml.includes('<ol class="visually-hidden timeline-steps">'));
     assert.equal(longHtml.match(/<li>/g).length, long.steps.length);
     assert.ok(longHtml.includes('<li>2026-10-31: 11 merged (FIX-PLAT-008); 21 of 41</li>'));
-    assert.ok(
-      longHtml.includes(
-        '<figcaption>Wave 0: 21 of 41 merged by 2026-10-31, from the Evidence column of the Current Wave Detail ledger',
-      ),
-    );
     assert.ok(!longHtml.includes('<table'));
     assert.equal(renderDeliveryTimeline(long), longHtml);
   });
 
-  test('a one-day span still spans the plot, with a date label at each end and small ticks', () => {
+  test('a one-day span still spans the plot from the first to the last date', () => {
     assertSafe(fixtureHtml);
-    assert.ok(fixtureHtml.includes('text-anchor="start">2026-09-27</text>'));
-    assert.ok(fixtureHtml.includes('text-anchor="end">2026-09-28</text>'));
-    assert.ok(!fixtureHtml.includes('text-anchor="middle"'));
-    assert.ok(fixtureHtml.includes('<circle class="timeline-point" cx="408" cy="108" r="4.5">'));
-    for (const tick of ['0', '2', '4'])
-      assert.ok(fixtureHtml.includes(`text-anchor="end">${tick}</text>`), tick);
-    assert.ok(fixtureHtml.includes('>2 of 4</text>'));
+    assert.ok(fixtureHtml.includes('<p class="tile-value">2 of 4</p>'));
+    assert.ok(fixtureHtml.includes('>Wave 0 merges, 2026-09-27 to 2026-09-28</figcaption>'));
+    assert.ok(fixtureHtml.includes('<circle class="timeline-point" cx="155" cy="29.5" r="3">'));
     assert.ok(fixtureHtml.includes('Step chart rising from 0 to 2 of 4 across 2 merge dates'));
     const path = /<path class="timeline-line" d="([^"]+)"/.exec(fixtureHtml)[1];
-    assert.equal(path.match(/V/g).length, 2);
+    assert.equal(path, 'M2 54 V41.8 H155 V29.5 H155');
   });
 
   test('an empty wave still renders a flat baseline', () => {
@@ -262,12 +241,12 @@ describe('renderDeliveryTimeline', () => {
     };
     const html = renderDeliveryTimeline(empty);
     assertSafe(html);
-    assert.ok(html.includes('0 of 23 merged by 2026-11-01'));
+    assert.ok(html.includes('<p class="tile-value">0 of 23</p>'));
     assert.ok(html.includes('across 0 merge dates'));
     assert.ok(!html.includes('<rect class="timeline-hit"'));
-    assert.ok(html.includes('<path class="timeline-line" d="M36 200 H36"></path>'));
-    assert.ok(html.includes('text-anchor="middle">2026-11-01</text>'), 'one date, not "x to x"');
-    assert.ok(html.includes('>0 of 23</text>'));
+    assert.ok(html.includes('<path class="timeline-line" d="M2 54 H2"></path>'));
+    assert.ok(html.includes('>Wave 1 merges, 2026-11-01</figcaption>'), 'one date, not "x to x"');
+    assert.ok(html.includes('requirements merged, 2026-11-01</title>'));
   });
 });
 
