@@ -16,8 +16,13 @@ import { runAlerts } from './alerts.mjs';
 import { createGitHubClient, fetchLiveSnapshot } from './live-github.mjs';
 import { createMemo, DEFAULT_TTL_MS } from './live-memo.mjs';
 import { buildLiveModel } from './live-model.mjs';
-import { renderLiveSection, renderLiveUnavailable } from './live-render.mjs';
-import { locateLiveSlot, replaceLiveSlot } from './live-slot.mjs';
+import {
+  renderLiveSection,
+  renderLiveStatus,
+  renderLiveStatusUnavailable,
+  renderLiveUnavailable,
+} from './live-render.mjs';
+import { STATUS_LIVE_ID, locateLiveSlot, replaceLiveSlot } from './live-slot.mjs';
 import { guardHtmlFragment } from './output-guard.mjs';
 
 /** Headers that describe the original asset body and must not survive composition. */
@@ -36,26 +41,43 @@ export function createHandler({ fetchImpl, now, ttlMs = DEFAULT_TTL_MS } = {}) {
   if (typeof now !== 'function') throw new TypeError('now is required');
   const memo = createMemo({ ttlMs, now });
 
-  async function liveFragment(env, evidenceSha) {
+  /** A rendered fragment that passed the output guard, or its "unavailable" form. */
+  function guarded(fragment, unavailable) {
+    if (guardHtmlFragment(fragment).length === 0) return fragment;
+    const fallback = unavailable('LIVE_FRAGMENT_REJECTED');
+    if (guardHtmlFragment(fallback).length > 0) throw new Error('fallback fragment rejected');
+    return fallback;
+  }
+
+  /** Both live fragments, the activity details and the compact status, from one snapshot. */
+  async function liveFragments(env, evidenceSha) {
+    const activityUnavailable = (code) => renderLiveUnavailable(code, evidenceSha);
+    const statusUnavailable = (code) => renderLiveStatusUnavailable(code, evidenceSha);
     const token = env?.GITHUB_TOKEN;
-    let fragment;
+    let activity;
+    let status;
     if (typeof token !== 'string' || token.trim() === '') {
-      fragment = renderLiveUnavailable('LIVE_TOKEN_MISSING', evidenceSha);
+      activity = activityUnavailable('LIVE_TOKEN_MISSING');
+      status = statusUnavailable('LIVE_TOKEN_MISSING');
     } else {
       const snapshot = await memo.get(evidenceSha, async () => {
         const client = createGitHubClient({ fetchImpl, token });
         const loaded = await fetchLiveSnapshot(client, { evidenceSha });
         return { ...loaded, fetchedAtMs: now() };
       });
-      fragment = snapshot.error
-        ? renderLiveUnavailable(snapshot.error, evidenceSha)
-        : renderLiveSection(buildLiveModel(snapshot, { nowMs: now(), evidenceSha }));
+      if (snapshot.error) {
+        activity = activityUnavailable(snapshot.error);
+        status = statusUnavailable(snapshot.error);
+      } else {
+        const model = buildLiveModel(snapshot, { nowMs: now(), evidenceSha });
+        activity = renderLiveSection(model);
+        status = renderLiveStatus(model);
+      }
     }
-    if (guardHtmlFragment(fragment).length > 0) {
-      fragment = renderLiveUnavailable('LIVE_FRAGMENT_REJECTED', evidenceSha);
-      if (guardHtmlFragment(fragment).length > 0) throw new Error('fallback fragment rejected');
-    }
-    return fragment;
+    return {
+      activity: guarded(activity, activityUnavailable),
+      status: guarded(status, statusUnavailable),
+    };
   }
 
   return async function handle(request, env) {
@@ -68,8 +90,19 @@ export function createHandler({ fetchImpl, now, ttlMs = DEFAULT_TTL_MS } = {}) {
       const html = await asset.text();
       const slot = locateLiveSlot(html);
       if (!slot) return fallback;
-      const fragment = await liveFragment(env, slot.evidenceSha);
-      return new Response(replaceLiveSlot(html, slot, fragment), {
+      const { activity, status } = await liveFragments(env, slot.evidenceSha);
+      // The status slot sits above the activity slot; replacing the later one first keeps the
+      // earlier one's offsets valid. A page without a status slot still gets its activity.
+      let composed = replaceLiveSlot(html, slot, activity);
+      const statusSlot = locateLiveSlot(html, STATUS_LIVE_ID);
+      if (
+        statusSlot &&
+        statusSlot.end <= slot.start &&
+        statusSlot.evidenceSha === slot.evidenceSha
+      ) {
+        composed = replaceLiveSlot(composed, statusSlot, status);
+      }
+      return new Response(composed, {
         status: 200,
         headers: copyAssetHeaders(asset.headers),
       });

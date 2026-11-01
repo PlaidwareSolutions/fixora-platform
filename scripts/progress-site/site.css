@@ -1219,3 +1219,186 @@ td a,
     break-inside: avoid;
   }
 }
+
+/* Masthead meta line: last updated, evidence commit, link to the report identity. */
+.masthead h1 {
+  margin: 4px 0 6px;
+}
+
+.masthead-meta {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+
+.masthead-meta a {
+  color: var(--accent-ink);
+}
+
+/*
+ * Status view: one screen of high-level status above the details. Full width, under the masthead;
+ * the details (navigation, live activity, charts, report) follow in the layout grid.
+ */
+.status {
+  border-bottom: 1px solid var(--hairline);
+  padding: 20px var(--gutter) 24px;
+}
+
+.status-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: grid;
+  gap: 12px;
+}
+
+.status h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.status-summary {
+  margin: 0;
+  font-size: 1.0625rem;
+  max-width: 90ch;
+}
+
+.status .live {
+  margin: 0;
+}
+
+.status .live-note,
+.status-live-note {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+}
+
+.status-live {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.status-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.status-tiles .tile-hero {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 640px) {
+  .status-tiles .tile-hero {
+    grid-column: span 2;
+  }
+}
+
+.status-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.status-value .badge {
+  font-size: 0.9375rem;
+}
+
+.status .tile-hint {
+  margin-top: 6px;
+}
+
+.status .hero-number {
+  font-size: 2.75rem;
+}
+
+/* One cell per roadmap wave. */
+.wave-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+}
+
+.wave-cell {
+  display: grid;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.wave-current {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.wave-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (min-width: 900px) {
+  .wave-strip {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: none;
+  }
+}
+
+.wave-count {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.wave-scope {
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+progress.bar-wave {
+  height: 6px;
+  margin: 4px 0 2px;
+}
+
+.status-links {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+
+.status-links a {
+  color: var(--accent-ink);
+}
+
+/* The report identity now sits at the bottom of the page. */
+.about .identity {
+  margin-top: 12px;
+}
+
+@media print {
+  .status {
+    border-color: #999;
+    padding: 0 0 12px;
+  }
+
+  .wave-cell {
+    background: #fff;
+    border-color: #999;
+    break-inside: avoid;
+  }
+
+  .wave-current {
+    outline-color: #000;
+  }
+}

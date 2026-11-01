@@ -61,8 +61,21 @@ repository; it is regenerated on every build.
 
 ## What the page contains
 
-A "Live activity" section comes first in the page and in the contents list. The build writes only
-a placeholder for it (a heading, a note and the report's evidence commit as a data attribute); the
+**The status view comes first** (owner request of 2026-11-01: high-level status in one view, the
+details below). Under a compact masthead (title, last updated, evidence commit, a link to "About
+this report") a full-width **Status** section holds: a one-line summary (current wave, merged over
+total, exit criteria met, next requirement, whether anything is blocked); four compact live tiles
+filled by the Worker from the same GitHub snapshot as the details (**waiting on you** with up to
+three items, **momentum** moving or stalled against `STALL_AFTER_MS`, **CI on main**, and
+**report** freshness against `main`); the headline figures from the claims block and the derived
+visuals (Wave 0 progress, exit gate, whole plan, next up with the last merge and any work in
+progress, founder decisions with the first ones needed, and a Blocked tile only when something is
+blocked); one cell per roadmap wave; and links to the details. The build writes a second
+placeholder for the live tiles (`id="live-status"`, same evidence-commit attribute); without the
+Worker it shows a short note and the rest of the view is complete.
+
+The details follow, beside the contents navigation. A "Live activity" section comes first among
+them. The build writes only a placeholder for it (a heading, a note and the report's evidence commit as a data attribute); the
 deployed Worker replaces the placeholder with six panels read from GitHub: **waiting on you**
 (open pull requests labelled `needs-owner` or with a review requested from someone, oldest first,
 with a link to the founder decision runway; the engineering lead labels every pull request that
@@ -78,17 +91,16 @@ and **recent activity** (the last fifteen merges, commits, pull-request events a
 first). Every item links into the Fixora repository and nothing else. Nothing in the section is a
 requirement lifecycle status, and the note above it says so.
 
-Masthead with the report title and its "Report identity" rows (last updated, authoritative view,
-evidence commit, evidence); an "at a glance" strip (Wave 0 progress, overall progress, completed
-requirements, in implementation, blocked, next requirement, last completed, evidence commit);
-the report's audience and derived-view statements; then every level-2 section of the report in
-order, including the executive dashboard, current snapshot (as cards), roadmap, current wave
-detail, completed work, current development, upcoming work, architecture and product decisions,
-founder decisions, risks and blockers, metrics, change log and appendices. A contents navigation
+Then the "Progress charts" section (the five derived figures below); then every level-2 section
+of the report in order (snapshot as cards, founder decisions, dashboard, recent and next
+requirements, roadmap, current wave ledger, decisions, risks, metrics, change log and the
+appendices); and last "About this report", with the "Report identity" rows (last updated,
+authoritative view, evidence commit, evidence) and the report's audience and derived-view
+statements. A contents navigation
 links every section. Status cells (`DONE`, `IN PROGRESS`, `NOT STARTED`, `BLOCKED`, `OPEN`) become
 badges that keep their text; progress cells of the form `n / m` gain a bar.
 
-The "at a glance" strip ends with five figures derived from the report's own tables at build time.
+The "Progress charts" section holds five figures derived from the report's own tables at build time.
 **What each wave delivers** shows every wave of the roadmap table with its scope, merged over total
 requirements and the "What the business gets" text, the current wave outlined; a wave reads
 "delivered" only when every one of its requirements is merged. The **exit gate** lists the current wave's exit criteria from the `Exit criterion | Requirements`
@@ -457,7 +469,7 @@ place.
 | `build.mjs`           | command-line entry: read, validate, render, guard, write                                                |
 | `report-model.mjs`    | structural model of the report and its stable failure codes                                             |
 | `markdown.mjs`        | the report Markdown renderer                                                                            |
-| `render.mjs`          | page assembly: masthead, at-a-glance strip, navigation, sections, badges, bars, links                   |
+| `render.mjs`          | page assembly: masthead, status view, charts, navigation, sections, about, badges, bars, links          |
 | `derive.mjs`          | the sequence board and the delivery timeline derived from the report's tables, with their failure codes |
 | `render-visuals.mjs`  | board and timeline markup (inline SVG) and the repository link helpers                                  |
 | `output-guard.mjs`    | fail-closed input and output guard, shared with the Worker at request time                              |

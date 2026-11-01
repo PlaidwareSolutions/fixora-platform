@@ -4,7 +4,7 @@
  * the same opening tag as the build's placeholder so anchors and the navigation keep working.
  * Site-authored wording here never uses a requirement lifecycle status word.
  */
-import { LIVE_ID, liveSectionOpenTag } from './live-slot.mjs';
+import { LIVE_ID, STATUS_LIVE_ID, liveSectionOpenTag } from './live-slot.mjs';
 import { relativeTime } from './live-model.mjs';
 import { escapeHtml } from './markdown.mjs';
 import { commitUrl, isRepositoryUrl } from './repository.mjs';
@@ -218,6 +218,163 @@ export function renderLiveUnavailable(code, evidenceSha) {
     `<h2 id="${LIVE_ID}-heading">Live activity</h2>`,
     `<p class="live-note">${LIVE_NOTE}</p>`,
     `<p class="live-unavailable">Live activity is unavailable right now: <code>${escapeHtml(String(code))}</code>. The report below is unaffected.</p>`,
+    '</section>',
+  ].join('\n');
+}
+
+/* Compact live status for the status view at the top of the page. */
+
+const STATUS_WAITING_SHOWN = 3;
+
+function statusTile(key, label, value, meta) {
+  return [
+    `<div class="tile status-tile status-live-${key}" role="group" aria-labelledby="status-${key}-label">`,
+    `<p class="tile-label" id="status-${key}-label">${label}</p>`,
+    `<p class="status-value">${value}</p>`,
+    meta ? `<p class="tile-hint">${meta}</p>` : '',
+    '</div>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+const statusUnavailable = (code) => `Unavailable right now: <code>${escapeHtml(code)}</code>`;
+
+function statusWaiting(model) {
+  const { waiting } = model;
+  if (waiting.error)
+    return statusTile('waiting', 'Waiting on you', 'Unknown', statusUnavailable(waiting.error));
+  const count = waiting.items.length;
+  if (count === 0) {
+    return statusTile(
+      'waiting',
+      'Waiting on you',
+      'Nothing',
+      'No pull request needs your decision or review.',
+    );
+  }
+  const shown = waiting.items
+    .slice(0, STATUS_WAITING_SHOWN)
+    .map((item) => `${link(item.url, `#${item.number}`)} ${escapeHtml(item.title)}`);
+  const more = count > STATUS_WAITING_SHOWN ? `; ${count - STATUS_WAITING_SHOWN} more below` : '';
+  return statusTile(
+    'waiting',
+    'Waiting on you',
+    `${badge('open', `${count} item${count === 1 ? '' : 's'}`)}`,
+    `${shown.join('; ')}${more}. <a href="#${LIVE_ID}">Details</a>.`,
+  );
+}
+
+function statusMomentum(model) {
+  const { momentum, nowMs } = model;
+  if (!momentum || momentum.error) {
+    return statusTile(
+      'momentum',
+      'Momentum',
+      'Unknown',
+      statusUnavailable(momentum?.error ?? 'LIVE_INTERNAL'),
+    );
+  }
+  const value =
+    momentum.stalled === true
+      ? badge('fail', 'stalled')
+      : momentum.stalled === false
+        ? badge('pass', 'moving')
+        : 'No limit set';
+  const limit = durationText(momentum.thresholdMs);
+  const last = momentum.latest
+    ? `Last activity ${time(momentum.latest.iso, nowMs)}`
+    : 'No recent activity returned';
+  const meta = momentum.stalled === true ? `${last}; the limit is ${limit}.` : `${last}.`;
+  return statusTile('momentum', 'Momentum', value, meta);
+}
+
+function statusCi(model) {
+  const { ci, nowMs } = model;
+  if (ci.state === 'unavailable') {
+    return statusTile(
+      'ci',
+      'CI on main',
+      'Unknown',
+      statusUnavailable(ci.error ?? 'LIVE_INTERNAL'),
+    );
+  }
+  if (ci.state === 'none')
+    return statusTile(
+      'ci',
+      'CI on main',
+      'No run',
+      'No workflow run on main among the last 20 runs.',
+    );
+  const started = ci.startedIso ? `Started ${time(ci.startedIso, nowMs)}. ` : '';
+  return statusTile(
+    'ci',
+    'CI on main',
+    badge(ci.state, ci.label),
+    `${started}${link(ci.url, 'View run')}.`,
+  );
+}
+
+function statusFreshness(model) {
+  const { freshness } = model;
+  switch (freshness.state) {
+    case 'match':
+      return statusTile(
+        'freshness',
+        'Report',
+        'Up to date',
+        'The report describes the tip of main.',
+      );
+    case 'ahead': {
+      const count = freshness.aheadBy ?? 0;
+      return statusTile(
+        'freshness',
+        'Report',
+        `${count} commit${count === 1 ? '' : 's'} behind main`,
+        `Reconciliation pending. ${link(freshness.compareUrl, 'Compare')}.`,
+      );
+    }
+    case 'behind':
+    case 'diverged':
+      return statusTile(
+        'freshness',
+        'Report',
+        'Check needed',
+        `Evidence commit is ${escapeHtml(freshness.state)} relative to main.`,
+      );
+    default:
+      return statusTile(
+        'freshness',
+        'Report',
+        'Unknown',
+        statusUnavailable(freshness.error ?? 'LIVE_INTERNAL'),
+      );
+  }
+}
+
+/** The compact live status that replaces the placeholder inside the status view. */
+export function renderLiveStatus(model) {
+  const fetched = model.fetchedIso ? `, fetched ${time(model.fetchedIso, model.nowMs)}` : '';
+  return [
+    liveSectionOpenTag(model.evidenceSha, STATUS_LIVE_ID),
+    `<h3 class="visually-hidden" id="${STATUS_LIVE_ID}-heading">Live status</h3>`,
+    '<div class="status-live">',
+    statusWaiting(model),
+    statusMomentum(model),
+    statusCi(model),
+    statusFreshness(model),
+    '</div>',
+    `<p class="status-live-note">Live from GitHub${fetched}. Not part of the authoritative report.</p>`,
+    '</section>',
+  ].join('\n');
+}
+
+/** The compact live status when live data cannot be produced. */
+export function renderLiveStatusUnavailable(code, evidenceSha) {
+  return [
+    liveSectionOpenTag(evidenceSha, STATUS_LIVE_ID),
+    `<h3 class="visually-hidden" id="${STATUS_LIVE_ID}-heading">Live status</h3>`,
+    `<p class="live-unavailable">Live status is unavailable right now: <code>${escapeHtml(String(code))}</code>.</p>`,
     '</section>',
   ].join('\n');
 }

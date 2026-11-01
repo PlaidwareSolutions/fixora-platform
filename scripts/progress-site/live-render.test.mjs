@@ -21,10 +21,12 @@ import {
   LIVE_NOTE,
   durationText,
   renderLiveSection,
+  renderLiveStatus,
+  renderLiveStatusUnavailable,
   renderLiveUnavailable,
   repoHref,
 } from './live-render.mjs';
-import { LIVE_ID, liveSectionOpenTag, locateLiveSlot } from './live-slot.mjs';
+import { LIVE_ID, STATUS_LIVE_ID, liveSectionOpenTag, locateLiveSlot } from './live-slot.mjs';
 import { escapeHtml } from './markdown.mjs';
 import { guardHtmlFragment } from './output-guard.mjs';
 import { REPOSITORY_URL } from './repository.mjs';
@@ -233,5 +235,82 @@ describe('renderLiveUnavailable and repoHref', () => {
       TypeError,
     );
     assert.throws(() => repoHref(null), TypeError);
+  });
+});
+
+describe('renderLiveStatus', () => {
+  const assertSafeStatus = (html) => {
+    assert.deepEqual(guardHtmlFragment(html), []);
+    assert.ok(html.startsWith(liveSectionOpenTag(EVIDENCE_SHA, STATUS_LIVE_ID)));
+    assert.ok(html.endsWith('</section>'));
+    for (const anchor of html.match(/<a\b[^>]*>/g) ?? []) {
+      if (anchor === `<a href="#${LIVE_ID}">`) continue;
+      assert.match(
+        anchor,
+        new RegExp(`^<a href="${REPOSITORY_URL}/[^"]*" rel="noopener">$`),
+        anchor,
+      );
+    }
+    assert.ok(!LIFECYCLE_WORDS.test(html), 'no lifecycle status words');
+    assert.ok(!html.includes(EVIL_URL));
+    assert.equal(locateLiveSlot(html, STATUS_LIVE_ID).evidenceSha, EVIDENCE_SHA);
+  };
+
+  test('renders four compact tiles from the same model as the details', async () => {
+    const model = await modelFor();
+    const html = renderLiveStatus(model);
+    assertSafeStatus(html);
+    for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
+      assert.ok(html.includes(`class="tile status-tile status-live-${key}"`), key);
+    }
+    assert.ok(html.includes('<span class="badge badge-open">2 items</span>'));
+    assert.ok(html.includes(`<a href="${REPOSITORY_URL}/pull/74" rel="noopener">#74</a>`));
+    assert.ok(html.includes('<span class="badge badge-pass">moving</span>'));
+    assert.ok(html.includes('commits behind main') || html.includes('commit behind main'));
+    assert.ok(html.includes('Not part of the authoritative report.'));
+  });
+
+  test('escapes GitHub text and caps the waiting list at three', async () => {
+    const model = await modelFor();
+    const items = Array.from({ length: 5 }, (_, index) => ({
+      ...model.waiting.items[0],
+      number: 200 + index,
+      url: `${REPOSITORY_URL}/pull/${200 + index}`,
+      title: XSS_TITLE,
+    }));
+    const html = renderLiveStatus({ ...model, waiting: { items, error: null } });
+    assertSafeStatus(html);
+    assert.ok(!html.includes('<script>'));
+    assert.ok(html.includes(escapeHtml(XSS_TITLE)));
+    assert.equal(html.match(/\/pull\/20\d"/g).length, 3);
+    assert.ok(html.includes('2 more below'));
+  });
+
+  test('says nothing is waiting, names a stall, and survives unavailable sources', async () => {
+    const model = await modelFor();
+    const quiet = renderLiveStatus({ ...model, waiting: { items: [], error: null } });
+    assert.ok(quiet.includes('<p class="status-value">Nothing</p>'));
+    const stalled = renderLiveStatus({
+      ...model,
+      momentum: { ...model.momentum, stalled: true },
+    });
+    assertSafeStatus(stalled);
+    assert.ok(stalled.includes('<span class="badge badge-fail">stalled</span>'));
+    assert.ok(stalled.includes('the limit is 4 hours'));
+    const broken = renderLiveStatus({
+      ...model,
+      waiting: { items: [], error: 'LIVE_GITHUB_HTTP_500' },
+      momentum: { error: 'LIVE_GITHUB_HTTP_500' },
+      ci: { state: 'unavailable', error: 'LIVE_GITHUB_HTTP_500' },
+      freshness: { state: 'unavailable', error: 'LIVE_GITHUB_HTTP_500' },
+    });
+    assertSafeStatus(broken);
+    assert.equal(broken.match(/<code>LIVE_GITHUB_HTTP_500<\/code>/g).length, 4);
+  });
+
+  test('the unavailable form keeps the slot shell and passes the guard', () => {
+    const html = renderLiveStatusUnavailable('LIVE_TOKEN_MISSING', EVIDENCE_SHA);
+    assertSafeStatus(html);
+    assert.ok(html.includes('<code>LIVE_TOKEN_MISSING</code>'));
   });
 });

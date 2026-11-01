@@ -1,15 +1,16 @@
 /**
  * Page assembly for the progress site (governance tooling, see README.md).
  *
- * Turns the report model into one static, script-free HTML document: masthead with the report
- * identity, the live-activity placeholder the deployed Worker fills in, an "at a glance" strip
- * read from the claims block, the section navigation, and every level-2 section of the report in
- * document order. All substantive text comes from the report; the only site-authored text is
+ * Turns the report model into one static, script-free HTML document: a compact masthead; the
+ * status view (a one-line summary, the live-status placeholder the deployed Worker fills in, the
+ * headline figures and one cell per wave); then, beside the section navigation, the live-activity
+ * placeholder, the progress charts, every level-2 section of the report in document order, and
+ * the report identity at the bottom. All substantive text comes from the report; the only site-authored text is
  * chrome (labels, the derived-view notice, the footer). Table cells whose column is a status or
  * progress column gain a badge or a progress bar; the text is always kept, so colour never
  * carries meaning alone.
  */
-import { LIVE_ID, renderLiveSlot } from './live-slot.mjs';
+import { LIVE_ID, renderLiveSlot, renderLiveStatusSlot } from './live-slot.mjs';
 import { escapeHtml, renderInline, renderToken } from './markdown.mjs';
 import { ALLOWED_LINK_TAGS } from './output-guard.mjs';
 import {
@@ -28,6 +29,8 @@ import { REPORT_PATH, plainText } from './report-model.mjs';
 
 export const SITE_TITLE = 'Fixora Development Progress';
 export const GLANCE_ID = 'at-a-glance';
+export const STATUS_ID = 'status';
+export const ABOUT_ID = 'about-this-report';
 /** Mirrors `_headers`; `frame-ancestors` is omitted because browsers ignore it in a meta tag. */
 export const CONTENT_SECURITY_POLICY =
   "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'";
@@ -88,68 +91,6 @@ function tile({ label, value, hint, bar = '', extra = '', hero = false }) {
 
 function renderGlance(model) {
   const { claims, visuals } = model;
-  const wave0Total = claims.waveTotals[0];
-  const implementing = [...claims.inProgress, ...claims.awaitingMerge];
-  const tiles = [
-    tile({
-      hero: true,
-      label: 'Wave 0 progress',
-      value: `<span class="hero-number">${claims.wave0Done}</span> <span class="hero-of">of ${wave0Total}</span>`,
-      bar: meter(claims.wave0Done, wave0Total, 'bar-hero'),
-      hint: 'Wave 0 requirements merged into main; no estimates or percentages',
-    }),
-    tile({
-      label: 'Overall progress',
-      value: `${claims.totalDone} of ${claims.catalogTotal}`,
-      bar: meter(claims.totalDone, claims.catalogTotal),
-      hint: 'Merged requirements across the whole catalog',
-    }),
-    tile({
-      label: 'Completed requirements',
-      value: String(claims.done.length),
-      extra: chips(claims.done.map(chip)),
-      hint: 'DONE: merged into main with a reachable implementation commit',
-    }),
-    tile({
-      label: 'In implementation',
-      value: implementing.length ? String(implementing.length) : 'None',
-      extra: chips([
-        ...claims.inProgress.map(chip),
-        ...claims.awaitingMerge.map(
-          (id) => `${chip(id)} <span class="chip-note">awaiting merge</span>`,
-        ),
-      ]),
-      hint: implementing.length
-        ? 'IN PROGRESS, including work finished on a branch but not yet merged'
-        : 'No requirement is being implemented or awaiting merge',
-    }),
-    tile({
-      label: 'Blocked',
-      value: claims.blocked.length ? String(claims.blocked.length) : 'None',
-      extra: chips(claims.blocked.map(chip)),
-      hint: claims.blocked.length
-        ? 'Implementation stopped pending a decision or dependency'
-        : 'Nothing is stopped pending a decision or dependency',
-    }),
-    tile({
-      label: 'Next requirement',
-      value: claims.next ? chip(claims.next) : 'None',
-      hint: 'First unstarted requirement in the execution sequence whose dependencies are complete',
-    }),
-    tile({
-      label: 'Last completed',
-      value: claims.lastCompleted ? chip(claims.lastCompleted) : 'None',
-      hint: 'Most recently merged requirement',
-    }),
-    tile({
-      label: 'Evidence commit',
-      value: externalLink(
-        commitUrl(claims.mainSha),
-        `<code>${escapeHtml(claims.mainSha.slice(0, 7))}</code>`,
-      ),
-      hint: 'The main commit whose evidence this report describes',
-    }),
-  ];
   const figures = [
     visuals?.progress ? renderFeatureDelivery(visuals.progress) : '',
     visuals?.gate ? renderExitGate(visuals.gate) : '',
@@ -159,17 +100,185 @@ function renderGlance(model) {
   ].filter(Boolean);
   return [
     `<section class="glance" id="${GLANCE_ID}" aria-labelledby="${GLANCE_ID}-heading">`,
-    `<h2 id="${GLANCE_ID}-heading">At a glance</h2>`,
-    '<p class="glance-note">Figures are read from the report’s machine-readable evidence block and its own tables. Progress is merged requirements over total requirements; nothing here is estimated.</p>',
-    '<div class="tiles">',
-    ...tiles,
-    '</div>',
+    `<h2 id="${GLANCE_ID}-heading">Progress charts</h2>`,
+    '<p class="glance-note">Every figure is read from the report’s machine-readable evidence block and its own tables. Progress is merged requirements over total requirements; nothing here is estimated.</p>',
     ...figures,
     '</section>',
   ].join('\n');
 }
 
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** The founder decisions tile: how many are open and which are needed first. */
+function decisionsTile(runway) {
+  if (!runway) return null;
+  const open = runway.open;
+  if (open.length === 0) {
+    return tile({
+      label: 'Founder decisions',
+      value: 'None open',
+      hint: 'Every register decision is recorded',
+    });
+  }
+  const first = open[0];
+  const firstGroup = open.filter(
+    (entry) => entry.runway === first.runway && entry.wave === first.wave,
+  );
+  const ids = firstGroup.map((entry) => chip(entry.id)).join(' ');
+  let when;
+  if (first.wave === null) when = 'no wave named yet';
+  else if (first.wave === runway.current) when = `needed now, for Wave ${first.wave}`;
+  else when = `needed by Wave ${first.wave}, ${plural(first.runway, 'requirement')} from now`;
+  return tile({
+    label: 'Founder decisions',
+    value: `${open.length} open`,
+    hint: `First: ${ids}, ${when}. <a href="#decision-runway">Runway</a>.`,
+  });
+}
+
+/** One cell per roadmap wave: merged over total, the current wave outlined. */
+function renderWaveStrip(progress) {
+  if (!progress) return '';
+  const cells = progress.waves.map((wave) => {
+    const classes = ['wave-cell'];
+    if (wave.wave === progress.current) classes.push('wave-current');
+    if (wave.total > 0 && wave.done === wave.total) classes.push('wave-delivered');
+    return [
+      `<li class="${classes.join(' ')}"${wave.wave === progress.current ? ' aria-current="step"' : ''}>`,
+      `<span class="wave-name">Wave ${wave.wave}</span>`,
+      `<span class="wave-count">${wave.done} / ${wave.total}</span>`,
+      meter(wave.done, wave.total, 'bar-wave'),
+      `<span class="wave-scope">${escapeHtml(wave.scope)}</span>`,
+      '</li>',
+    ].join('');
+  });
+  return [
+    '<ol class="wave-strip" aria-label="Merged requirements by wave">',
+    ...cells,
+    '</ol>',
+  ].join('\n');
+}
+
+/**
+ * The status view at the top of the page: a one-line summary, the live status slot the Worker
+ * fills in, the headline figures from the claims block and the derived visuals, and one cell per
+ * wave. Everything here also appears, in full, further down the page.
+ */
+function renderStatus(model) {
+  const { claims, visuals } = model;
+  const progress = visuals?.progress ?? null;
+  const gate = visuals?.gate ?? null;
+  const counts = visuals?.board?.counts ?? null;
+  const wave = progress?.current ?? 0;
+  const current = progress?.waves.find((entry) => entry.wave === wave) ?? null;
+  const waveTotal = claims.waveTotals[wave] ?? 0;
+  const waveDone = wave === 0 ? claims.wave0Done : (current?.done ?? 0);
+  const implementing = [...claims.inProgress, ...claims.awaitingMerge];
+
+  const summary = [
+    `<strong>Wave ${wave}${current ? `, ${escapeHtml(current.scope)}` : ''}:</strong> ${waveDone} of ${waveTotal} requirements merged`,
+    gate ? `, ${gate.met} of ${gate.total} exit criteria met` : '',
+    '. ',
+    claims.next ? `Next: ${chip(claims.next)}. ` : '',
+    claims.blocked.length
+      ? `${plural(claims.blocked.length, 'requirement')} blocked.`
+      : 'Nothing is blocked.',
+  ].join('');
+
+  const tiles = [
+    tile({
+      hero: true,
+      label: `Wave ${wave} progress`,
+      value: `<span class="hero-number">${waveDone}</span> <span class="hero-of">of ${waveTotal} merged</span>`,
+      bar: meter(waveDone, waveTotal, 'bar-hero'),
+      hint: counts
+        ? `${counts['IN PROGRESS']} in progress, ${counts['NOT STARTED']} not started, ${counts.BLOCKED} blocked`
+        : null,
+    }),
+    gate
+      ? tile({
+          label: 'Exit gate',
+          value: `${gate.met} of ${gate.total}`,
+          bar: meter(gate.met, gate.total),
+          hint: `Criteria met; Wave ${gate.wave + 1} starts when all are. <a href="#wave-${gate.wave}-exit-gate">Gate</a>.`,
+        })
+      : null,
+    tile({
+      label: 'Whole plan',
+      value: `${claims.totalDone} of ${claims.catalogTotal}`,
+      bar: meter(claims.totalDone, claims.catalogTotal),
+      hint: progress
+        ? `Requirements merged across all ${progress.waves.length} waves`
+        : 'Requirements merged across the catalog',
+    }),
+    tile({
+      label: 'Next up',
+      value: claims.next ? chip(claims.next) : 'None',
+      hint: [
+        claims.lastCompleted ? `Last merged: ${chip(claims.lastCompleted)}` : null,
+        implementing.length ? `also in progress: ${implementing.map(chip).join(' ')}` : null,
+      ]
+        .filter(Boolean)
+        .join('; '),
+    }),
+    // The summary line already says when nothing is blocked; a tile appears only when something is.
+    claims.blocked.length
+      ? tile({
+          label: 'Blocked',
+          value: String(claims.blocked.length),
+          extra: chips(claims.blocked.map(chip)),
+          hint: 'Stopped pending a decision or dependency',
+        })
+      : null,
+    decisionsTile(visuals?.runway ?? null),
+  ].filter(Boolean);
+
+  const firstSection = model.sections[0];
+  return [
+    `<section class="status" id="${STATUS_ID}" aria-labelledby="${STATUS_ID}-heading">`,
+    '<div class="status-inner">',
+    `<h2 id="${STATUS_ID}-heading">Status</h2>`,
+    `<p class="status-summary">${summary}</p>`,
+    renderLiveStatusSlot(claims.mainSha),
+    '<div class="status-tiles">',
+    ...tiles,
+    '</div>',
+    renderWaveStrip(progress),
+    '<p class="status-links">Details below: ' +
+      [
+        `<a href="#${LIVE_ID}">Live activity</a>`,
+        `<a href="#${GLANCE_ID}">Progress charts</a>`,
+        firstSection ? `<a href="#${firstSection.id}">Full report</a>` : null,
+        `<a href="#${ABOUT_ID}">About this report</a>`,
+      ]
+        .filter(Boolean)
+        .join(' · ') +
+      '</p>',
+    '</div>',
+    '</section>',
+  ].join('\n');
+}
+
+function identityText(model, label) {
+  return model.identity.find((row) => row.label.toLowerCase() === label)?.text ?? '';
+}
+
 function renderMasthead(model) {
+  const updated = identityText(model, 'last updated');
+  const sha = model.claims.mainSha;
+  return [
+    '<header class="masthead">',
+    '<div class="masthead-inner">',
+    '<p class="brand">Fixora</p>',
+    `<h1>${renderInline(model.title, 1)}</h1>`,
+    `<p class="masthead-meta">Updated ${escapeHtml(updated)} · describes <code>main</code> at ${externalLink(commitUrl(sha), `<code>${escapeHtml(sha.slice(0, 7))}</code>`)} · <a href="#${ABOUT_ID}">About this report</a></p>`,
+    '</div>',
+    '</header>',
+  ].join('\n');
+}
+
+/** The report identity, the derived-view notice and the preamble, at the bottom of the page. */
+function renderAbout(model) {
   const identity = model.identity
     .map((row) => {
       const value =
@@ -178,17 +287,18 @@ function renderMasthead(model) {
     })
     .join('\n');
   return [
-    '<header class="masthead">',
-    '<div class="masthead-inner">',
-    '<p class="brand">Fixora</p>',
-    `<h1>${renderInline(model.title, 1)}</h1>`,
+    `<section class="report-section about" id="${ABOUT_ID}" aria-labelledby="${ABOUT_ID}-heading">`,
+    `<h2 id="${ABOUT_ID}-heading">About this report</h2>`,
     `<p class="masthead-note">Private co-founder view generated from <code>${escapeHtml(REPORT_PATH)}</code> on <code>main</code>. The Markdown report is the authoritative record; this page is regenerated from it and is never edited by hand.</p>`,
     '<dl class="identity">',
     identity,
     '</dl>',
-    '</div>',
-    '</header>',
-  ].join('\n');
+    renderPreamble(model),
+    '<p class="back-to-top"><a href="#top">Back to top</a></p>',
+    '</section>',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function sectionLabel(section) {
@@ -199,13 +309,15 @@ function sectionLabel(section) {
 
 function renderNav(model) {
   const items = [
+    `<li><a href="#${STATUS_ID}">Status</a></li>`,
     `<li><a href="#${LIVE_ID}">Live activity</a></li>`,
-    `<li><a href="#${GLANCE_ID}">At a glance</a></li>`,
+    `<li><a href="#${GLANCE_ID}">Progress charts</a></li>`,
     ...model.sections.map((section) => {
       const label = sectionLabel(section);
       const number = label ? `<span class="toc-number">${escapeHtml(label)}</span> ` : '';
       return `<li><a href="#${section.id}">${number}${renderInline(section.title, section.line)}</a></li>`;
     }),
+    `<li><a href="#${ABOUT_ID}">About this report</a></li>`,
   ];
   return [
     '<nav class="toc" aria-label="Page sections">',
@@ -295,15 +407,18 @@ export function renderSite(model) {
     '<body id="top">',
     '<a class="skip-link" href="#main">Skip to main content</a>',
     renderMasthead(model),
+    '<main id="main">',
+    renderStatus(model),
     '<div class="layout">',
     renderNav(model),
-    '<main id="main" class="content">',
+    '<div class="content">',
     renderLiveSlot(model.claims.mainSha),
     renderGlance(model),
-    renderPreamble(model),
     ...model.sections.map((section) => renderSection(section)),
-    '</main>',
+    renderAbout(model),
     '</div>',
+    '</div>',
+    '</main>',
     renderFooter(),
     '</body>',
     '</html>',
