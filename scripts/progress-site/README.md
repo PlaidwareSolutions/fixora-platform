@@ -69,10 +69,10 @@ total, exit criteria met, next requirement, whether anything is blocked); four c
 filled by the Worker from the same GitHub snapshot as the details (**waiting on you** with up to
 three items, **momentum** moving or stalled against `STALL_AFTER_MS`, **CI on main**, and
 **report** freshness against `main`); the headline figures from the claims block and the derived
-visuals (Wave 0 progress, exit gate, whole plan, the hosting spend, next up with the last merge and
-any work in progress, a Blocked tile only when something is blocked, founder decisions with the
-first ones needed, and last the **delivery timeline** chart, on a line of its own at full width
-(caption beside the chart from 1024px)); one cell per roadmap wave; under that row the **Now** tile,
+visuals (Wave 0 progress, exit gate, whole plan, the hosting spend, fifth the **delivery
+timeline**, a tile the same size as its neighbours, next up with the last merge and any work in
+progress, a Blocked tile only when something is blocked, and founder decisions with the first ones
+needed); one cell per roadmap wave; under that row the **Now** tile,
 full width, only while an open pull request carries a status block (see "The Now tile" below);
 and links to the details (layout by owner request of 2026-11-01). The build writes two more
 placeholders, each with the same evidence-commit attribute: one for the live tiles
@@ -108,7 +108,7 @@ links every section. Status cells (`DONE`, `IN PROGRESS`, `NOT STARTED`, `BLOCKE
 badges that keep their text; progress cells of the form `n / m` gain a bar.
 
 Five figures are derived from the report's own tables at build time; the "Progress charts"
-section holds four of them and the delivery timeline is the last tile of the status view.
+section holds four of them and the delivery timeline is the fifth tile of the status view.
 **What each wave delivers** shows every wave of the roadmap table with its scope, merged over total
 requirements and the "What the business gets" text, the current wave outlined; a wave reads
 "delivered" only when every one of its requirements is merged. The **exit gate** lists the current wave's exit criteria from the `Exit criterion | Requirements`
@@ -121,12 +121,15 @@ table, nearest first: for each, the number of requirements still to merge before
 now", and one with no wave named stays last. The **execution sequence board** lists every requirement of the current wave in order, from the
 `Seq | Requirement | Title | Status | Evidence` ledger of the Current Wave Detail section (the wave number is
 read from that heading), with its status badge, a link to its requirement file and the claims
-block's `next` requirement flagged. The **delivery timeline** (a tile labelled "Delivery
-timeline" in the status view) is an inline SVG step chart of
-cumulative merges: for every DONE row of the Current Wave Detail ledger, the date in `merged via pull request #N on YYYY-MM-DD` is the merge date; same-day merges
-form one step; the x-axis runs from the first merge to the "Last updated" date and the y-axis from
-0 to the wave total. Each step carries a hover title and a visually hidden list repeats every step
-in text. Every plotted value traces to a report row and is cross-checked against the claims block,
+block's `next` requirement flagged. The **delivery timeline** (the fifth tile of the status view,
+labelled "Delivery timeline" and sized like the other tiles, owner request of 2026-11-01) shows the
+merged count over the wave total, a compact inline SVG step sparkline of cumulative merges and,
+under it, the first and last dates: for every DONE row of the Current Wave Detail ledger, the date
+in `merged via pull request #N on YYYY-MM-DD` is the merge date; same-day merges form one step;
+the sparkline runs from the first merge to the "Last updated" date and from 0 to the wave total.
+Its text is HTML, never SVG text, so it stays legible at tile size, and the SVG keeps its aspect
+ratio at the tile's width so it cannot overflow. The SVG carries an accessible title and
+description, each step a hover title, and a visually hidden list repeats every step in text. Every plotted value traces to a report row and is cross-checked against the claims block,
 and the build fails rather than approximates. Mentions of `pull request #N` in evidence,
 change-log and snapshot cells, and the evidence commit, link to the repository.
 
@@ -620,7 +623,7 @@ place.
 | `markdown.mjs`        | the report Markdown renderer                                                                            |
 | `render.mjs`          | page assembly: masthead, status view, charts, navigation, sections, about, badges, bars, links          |
 | `derive.mjs`          | the sequence board and the delivery timeline derived from the report's tables, with their failure codes |
-| `render-visuals.mjs`  | board and timeline markup (inline SVG) and the repository link helpers                                  |
+| `render-visuals.mjs`  | board and timeline markup (inline SVG sparkline) and the repository link helpers                        |
 | `output-guard.mjs`    | fail-closed input and output guard, shared with the Worker at request time                              |
 | `repository.mjs`      | the repository URL constant and the validated link builders                                             |
 | `live-slot.mjs`       | the live placeholders (status, Now, activity) the build writes and the Worker replaces                  |

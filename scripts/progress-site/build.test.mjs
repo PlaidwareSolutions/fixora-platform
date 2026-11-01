@@ -256,7 +256,7 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.includes('<p class="masthead-meta">Updated '));
   });
 
-  test('the delivery timeline is the last tile of the status tiles row, and appears once', () => {
+  test('the delivery timeline is the fifth tile of the status tiles row, and appears once', () => {
     const tilesStart = html.indexOf('<div class="status-tiles">');
     const tilesEnd = html.indexOf('</div>\n<ol class="wave-strip"', tilesStart);
     assert.ok(tilesStart > 0 && tilesEnd > tilesStart);
@@ -265,17 +265,46 @@ describe('the page carries the report content and navigation', () => {
     assert.equal(html.split(open).length, 2, 'once in the page');
     assert.equal(html.split('id="delivery-timeline"').length, 2);
     assert.equal(html.match(/<svg class="timeline"/g).length, 1);
-    assert.ok(tiles.includes(open));
-    assert.ok(tiles.endsWith('</figcaption>\n</figure>\n'), 'last in the row');
-    assert.ok(tiles.indexOf('<p class="tile-label">Founder decisions</p>') < tiles.indexOf(open));
-    assert.ok(
-      tiles.includes('<p class="tile-label" id="delivery-timeline-heading">Delivery timeline</p>'),
+    // Every tile opens with its label; the hero counts as one tile.
+    const labels = [...tiles.matchAll(/<p class="tile-label"[^>]*>([^<]+)<\/p>/g)].map(
+      (match) => match[1],
     );
+    assert.equal(labels.indexOf('Delivery timeline'), 4, labels.join(' | '));
+    assert.deepEqual(labels.slice(0, 5), [
+      `Wave ${model.visuals.progress.current} progress`,
+      'Exit gate',
+      'Whole plan',
+      'Hosting spend',
+      'Delivery timeline',
+    ]);
+    const openers = [...tiles.matchAll(/<(div|figure) class="tile[^"]*"/g)].map(
+      (match) => match[0],
+    );
+    assert.equal(openers.length, labels.length, 'one label per tile');
+    assert.equal(openers[4], '<figure class="tile timeline-figure"');
+    const figure = tiles.slice(
+      tiles.indexOf(open),
+      tiles.indexOf('</figure>', tiles.indexOf(open)),
+    );
+    assert.ok(!/tile-hero|grid-column|style=/.test(figure), 'one grid cell, no spanning');
+    assert.ok(figure.includes('<desc id="delivery-timeline-desc">Step chart rising from 0 to '));
+    assert.ok(figure.includes('<ol class="visually-hidden timeline-steps">'));
     const glance = html.slice(
       html.indexOf(`id="${GLANCE_ID}"`),
       html.indexOf('<div class="preamble">'),
     );
     assert.ok(!glance.includes('timeline'), 'gone from the progress charts');
+  });
+
+  test('the stylesheet gives the timeline tile no column span', () => {
+    const css = generate().files['site.css'];
+    const rules = [...css.matchAll(/([^{}]*\.timeline-figure[^{}]*)\{([^}]*)\}/g)];
+    assert.ok(rules.length > 0);
+    for (const [, selector, body] of rules) {
+      assert.ok(!/grid-column|grid-template/.test(body), selector.trim());
+    }
+    assert.ok(!css.includes('.timeline-label'), 'the large-chart labels are gone');
+    assert.ok(!css.includes('.timeline-grid'), 'the large-chart grid lines are gone');
   });
 
   test('the sequence board, the delivery timeline and repository links render from the report', () => {
@@ -286,11 +315,11 @@ describe('the page carries the report content and navigation', () => {
     );
     assert.ok(glance.includes(`<figure class="board-figure" id="wave-${board.wave}-board"`));
     assert.equal(html.match(/<li class="board-item/g).length, board.items.length);
-    assert.ok(html.includes('<svg class="timeline" viewBox="0 0 480 240" role="img"'));
-    assert.ok(html.includes(`>${timeline.final} of ${timeline.total}</text>`));
+    assert.ok(html.includes('<svg class="timeline" viewBox="0 0 160 56" role="img"'));
+    assert.ok(html.includes(`<p class="tile-value">${timeline.final} of ${timeline.total}</p>`));
     assert.ok(
       html.includes(
-        `<figcaption>Wave ${timeline.wave}: ${timeline.final} of ${timeline.total} merged by ${timeline.end},`,
+        `<figcaption class="tile-hint">Wave ${timeline.wave} merges, ${timeline.start} to ${timeline.end}</figcaption>`,
       ),
     );
     assert.equal(html.match(/<rect class="timeline-hit"/g).length, timeline.steps.length);

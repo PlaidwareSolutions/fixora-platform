@@ -3,8 +3,8 @@
  *
  * Turns the report model into one static, script-free HTML document: a compact masthead; the
  * status view (a one-line summary, the live-status placeholder the deployed Worker fills in, the
- * headline figures ending with the delivery timeline, one cell per wave, and the hidden "Now"
- * placeholder the Worker fills in); then, beside the section navigation, the live-activity
+ * headline figures with the delivery timeline as the fifth tile, one cell per wave, and the
+ * hidden "Now" placeholder the Worker fills in); then, beside the section navigation, the live-activity
  * placeholder, the progress charts, every level-2 section of the report in document order, and
  * the report identity at the bottom. All substantive text comes from the report; the only site-authored text is
  * chrome (labels, the derived-view notice, the footer). Table cells whose column is a status or
@@ -206,9 +206,9 @@ function renderWaveStrip(progress) {
 
 /**
  * The status view at the top of the page: a one-line summary, the live status slot the Worker
- * fills in, the headline figures from the claims block and the derived visuals ending with the
- * delivery timeline, one cell per wave, and under it the "Now" slot the Worker fills in. Apart
- * from the timeline, everything here also appears, in full, further down the page.
+ * fills in, the headline figures from the claims block and the derived visuals (the delivery
+ * timeline is the fifth tile), one cell per wave, and under it the "Now" slot the Worker fills
+ * in. Apart from the timeline, everything here also appears, in full, further down the page.
  */
 function renderStatus(model) {
   const { claims, visuals, spend } = model;
@@ -258,6 +258,9 @@ function renderStatus(model) {
         : 'Requirements merged across the catalog',
     }),
     spendTile(spend),
+    // The delivery timeline is the fifth tile, sized like its neighbours (owner request of
+    // 2026-11-01); it appears nowhere else.
+    visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : null,
     tile({
       label: 'Next up',
       value: claims.next ? chip(claims.next) : 'None',
@@ -278,8 +281,6 @@ function renderStatus(model) {
         })
       : null,
     decisionsTile(visuals?.runway ?? null),
-    // The delivery timeline closes the row (owner request of 2026-11-01); it appears nowhere else.
-    visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : null,
   ].filter(Boolean);
 
   const firstSection = model.sections[0];
