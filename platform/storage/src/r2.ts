@@ -156,6 +156,9 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
       try {
         response = await http(url, {
           method: 'HEAD',
+          // Uncompressed: Cloudflare compresses an answer the client accepts compressed and then
+          // drops Content-Length, which inspect needs (found against R2 by FIX-DEP-005).
+          headers: { 'accept-encoding': 'identity' },
           redirect: 'error',
           ...(isAbortSignal(cancellation) ? { signal: cancellation } : {}),
         });

@@ -386,6 +386,26 @@ describe('server verification against an R2 stand-in (D7, AC-01)', () => {
 });
 
 describe('review hardening', () => {
+  test('inspect asks for an uncompressed answer, so Content-Length survives Cloudflare (FIX-DEP-005)', async () => {
+    let sent: RequestInit | undefined;
+    const store = createR2ObjectStore({
+      settings: settings(),
+      now: () => NOW,
+      fetch: (_url, init) => {
+        sent = init;
+        return Promise.resolve(
+          new Response(null, {
+            status: 200,
+            headers: { 'content-length': '7', 'content-type': 'image/jpeg' },
+          }),
+        );
+      },
+    });
+    const found = await store.inspect(KEY, CONTEXT);
+    expect(found).toMatchObject({ exists: true, sizeBytes: 7 });
+    expect(new Headers(sent?.headers).get('accept-encoding')).toBe('identity');
+  });
+
   test('a cancelled caller sends no request; a lifetime outside 1 to 604800 seconds is refused at construction', async () => {
     let calls = 0;
     const store = createR2ObjectStore({
