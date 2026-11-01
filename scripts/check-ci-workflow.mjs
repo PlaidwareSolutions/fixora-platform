@@ -46,6 +46,42 @@ export const REQUIRED_COMMANDS = Object.freeze([
   'pnpm test:integration --concurrency=1',
 ]);
 
+/**
+ * The preparation step (owner decision of 2026-11-01 on CI cycle time): it runs right after the
+ * install, decides the documentation-only scope and prunes the task cache. It is not one of the
+ * required root commands but the only other `pnpm` command the gate may run.
+ */
+export const PREPARE_COMMAND = 'pnpm ci:prepare';
+
+/** The one condition a step may carry: skipped for a documentation-only pull request. */
+export const DOCS_ONLY_CONDITION = "if: steps.scope.outputs.docs_only != 'true'";
+
+/** The commands a documentation-only pull request may skip; every other command always runs. */
+export const SKIPPABLE_COMMANDS = Object.freeze([
+  'pnpm typecheck',
+  'pnpm test:architecture',
+  'pnpm build',
+  'pnpm bundles:check',
+  'pnpm contracts:validate',
+  'pnpm db:validate',
+  'pnpm test:integration --concurrency=1',
+]);
+
+/** Each `if:` line with the `run:` command of the step it belongs to (`undefined` when none). */
+export function conditions(text) {
+  const lines = text.split('\n');
+  const found = [];
+  let command;
+  for (const raw of lines) {
+    const run = /^\s*-\s*run:\s*(.+?)\s*$/.exec(raw);
+    if (run) command = run[1];
+    else if (/^\s*-\s/.test(raw)) command = undefined; // a new step without run
+    const condition = /^\s*(?:-\s*)?(if:.*?)\s*$/.exec(raw);
+    if (condition) found.push({ condition: condition[1], command });
+  }
+  return found;
+}
+
 /** `run:` lines of the workflow, in file order, trimmed. */
 export function runCommands(text) {
   return text
@@ -86,7 +122,30 @@ export function checkWorkflow(text) {
   }
 
   const commands = runCommands(text);
-  const pnpmCommands = commands.filter((command) => command.startsWith('pnpm '));
+  const prepareAt = commands.indexOf(PREPARE_COMMAND);
+  if (
+    prepareAt !== -1 &&
+    (prepareAt !== 1 || commands.lastIndexOf(PREPARE_COMMAND) !== prepareAt)
+  ) {
+    fail('CI_PREPARE_MISPLACED', `${PREPARE_COMMAND} runs once, right after the frozen install`);
+  }
+  for (const { condition, command } of conditions(text)) {
+    if (condition !== DOCS_ONLY_CONDITION || !SKIPPABLE_COMMANDS.includes(command)) {
+      fail(
+        'CI_CONDITION_NOT_ALLOWED',
+        `only the code-only steps may carry "${DOCS_ONLY_CONDITION}"; lint, format:check, test and the install always run (found "${condition}" on ${command ?? 'a step without run'})`,
+      );
+    }
+  }
+  if (conditions(text).length > 0 && !/^\s*id:\s*scope\s*$/m.test(text)) {
+    fail(
+      'CI_CONDITION_NOT_ALLOWED',
+      'the documentation-only condition needs the ci:prepare step with id: scope',
+    );
+  }
+  const pnpmCommands = commands.filter(
+    (command) => command.startsWith('pnpm ') && command !== PREPARE_COMMAND,
+  );
   const expected = [...REQUIRED_COMMANDS];
   if (pnpmCommands.length !== expected.length || pnpmCommands.some((c, i) => c !== expected[i])) {
     fail(

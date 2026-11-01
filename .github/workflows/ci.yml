@@ -8,8 +8,9 @@
 # database without any credential in this file or in the repository.
 #
 # `scripts/check-ci-workflow.mjs` validates this file's shape (run by `pnpm test`); the contract it
-# enforces is the list of required commands below, their order, read-only permissions and a frozen
-# install. Branch protection that makes the `checks` status required is configured in GitHub,
+# enforces is the list of required commands below, their order, read-only permissions, a frozen
+# install, and (since 2026-11-01) the one documentation-only condition, which may skip only the
+# code-only steps and never lint, format:check or test. Branch protection that makes the `checks` status required is configured in GitHub,
 # outside this file (FIX-DEP-006 implementation record).
 
 name: CI
@@ -71,21 +72,44 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # Turborepo's own task cache, restored from the previous run and saved after this one (owner
+      # decision of 2026-11-01 on CI cycle time): a task whose inputs are unchanged, as most packages
+      # are in most pull requests, is replayed from the cache instead of run again. Turborepo hashes
+      # every input, so a hit is exact and a miss runs the task; no task's result can be stale.
+      - uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
+      # The scope (scripts/ci-prepare.mjs): a pull request that changes documentation only still runs
+      # lint, format:check and test (the secret scan, the progress-report and planning checks among
+      # them) and skips the code-only steps below it cannot affect; anything else, a push to main, or
+      # a diff the script cannot read runs every step. It also removes cache entries written more than a week ago.
+      - run: pnpm ci:prepare
+        id: scope
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
+        if: steps.scope.outputs.docs_only != 'true'
       - run: pnpm test:architecture
+        if: steps.scope.outputs.docs_only != 'true'
       - run: pnpm test
       - run: pnpm build
+        if: steps.scope.outputs.docs_only != 'true'
       - run: pnpm bundles:check
+        if: steps.scope.outputs.docs_only != 'true'
       - run: pnpm contracts:validate
+        if: steps.scope.outputs.docs_only != 'true'
       - run: pnpm db:validate
+        if: steps.scope.outputs.docs_only != 'true'
       # One task at a time: the database, audit, outbox and idempotency integration suites share the
       # one test database and drop the schemas they own (FIX-SEC-003 finding S-11, decision D-11); in
       # parallel they break each other's statements. The Redis suite (FIX-DATA-005) uses the redis
       # service through REDIS_URL and touches only its own run-specific keys.
       - run: pnpm test:integration --concurrency=1
+        if: steps.scope.outputs.docs_only != 'true'
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
           REDIS_URL: redis://localhost:6379/0

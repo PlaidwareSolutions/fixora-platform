@@ -18,6 +18,7 @@
     "workspace:test": "node --test \"scripts/**/*.test.mjs\"",
     "secrets:scan": "node scripts/scan-secrets.mjs",
     "bundles:check": "node scripts/check-browser-bundles.mjs",
+    "ci:prepare": "node scripts/ci-prepare.mjs",
     "progress-site:build": "node scripts/progress-site/build.mjs",
     "progress-site:test": "node --test \"scripts/progress-site/**/*.test.mjs\"",
     "progress-site:dry-run": "wrangler deploy --dry-run --config scripts/progress-site/wrangler.jsonc",
