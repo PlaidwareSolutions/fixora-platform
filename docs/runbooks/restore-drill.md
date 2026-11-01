@@ -109,3 +109,10 @@ whether the copy was dropped.
 
 | Date (UTC) | Environment | Command | Drill commit | Deployed commit | Outcome | Notes |
 | ---------- | ----------- | ------- | ------------ | --------------- | ------- | ----- |
+| 2026-11-01 23:00 | staging | run | `cf09750` | `0ee4da6` | passed | the first live run; all six steps; scratch dropped |
+| 2026-11-01 23:00 | development | run | `cf09750` | `21dea1b` | refused, `RESTORE_DRILL_INCONCLUSIVE` | step 2: the `DRILL step=2 rc=` line never arrived over `railway ssh` (78 s); `cleanup` then found 0 scratch databases |
+| 2026-11-01 23:02 | staging | run | `cf09750` | unknown | refused, `RESTORE_DRILL_INCONCLUSIVE` | step 1: the probe line never arrived (transport); nothing created |
+| 2026-11-01 23:02 | development | run | `cf09750` | `21dea1b` | passed | `restore_drill_202611012302`, PostgreSQL 18, logical restore 280 ms, ledger 0001 to 0005, 5 tables and 5 rows compared, `migrate --plan` up to date, scratch dropped |
+| 2026-11-01 23:03 | staging | run | `cf09750` | unknown | refused, `RESTORE_DRILL_INCONCLUSIVE` | step 1: the probe line never arrived (transport); nothing created |
+| 2026-11-01 23:04 | staging | run | `cf09750` | `0ee4da6` | passed | `restore_drill_202611012304`, PostgreSQL 18, logical restore 165 ms, ledger 0001 to 0005, 5 tables and 5 rows compared, `migrate --plan` up to date, scratch dropped |
+| 2026-11-01 23:05 | development, staging | cleanup | `cf09750` | n/a | clean | 0 scratch databases in each (one earlier development `cleanup` refused at the probe, transport) |

@@ -119,4 +119,34 @@ Raised with the owner (**blocking** items stop the live part, the merge or the c
 
 ## 2. Phase 2 implementation record
 
-To be written as the work lands: files created and modified, size, live evidence (D12), tests and review, anything found during the first live run (each unconfirmed point of D3), the backup-state reads, the SSH key's registration and removal if any, commands executed and results, lifecycle and follow-ups.
+Implemented on `req/FIX-DATA-006-backup-restore` (pull request #133, opened as a draft when work began): the plan (`36d1fd8`), the owner's answers (`bcfac48`) and the runbooks, drill and CI rehearsal with their review fixes (`cf09750`).
+
+### 2.1 Files
+
+Created: `docs/runbooks/postgresql-restore.md` (with the Redis position), `docs/runbooks/restore-drill.md` (with the drill log), `docs/runbooks/r2-deletion-and-recovery.md`, `docs/runbooks/r2-upload-failure.md`; `scripts/recovery/restore-drill.mjs`, `restore-drill-rules.mjs`, `restore-drill.test.mjs`, `restore-drill.integration.mjs`. Modified: `docs/runbooks/README.md` (index), `deploy/railway/{development,staging}.json` (the declared `recovery` block, `RAILWAY_RECOVERY` in `scripts/railway/rules.mjs` and tests), `package.json` (`test:integration:recovery`), `.github/workflows/ci.yml` (the existing integration step only: `pnpm test:integration --concurrency=1 && pnpm test:integration:recovery`, no new job), `scripts/check-ci-workflow.mjs` and test (the required command list), the scripts, deploy and database READMEs (pointers), the requirement record and this record. No application code, dependency, migration or ADR.
+
+**Amendments to D3 and D4 made in review, recorded here:** the manifest rules (`checkManifest` with the cross-file rules) run before any `railway link`, so a manifest holding another environment's IDs never re-links a directory; production is refused by name, not only by the environment list; step 2 verifies the scratch database it created and reports any database it may have left; the source ledger and counts are read before and after the dump in step 4, and step 5 reports its own setup failures as inconclusive, never as a migration failure.
+
+### 2.2 Live evidence (D12), 2026-11-01, drill commit `cf09750`, under the owner's standing approval
+
+| Environment | Deployed commit | Scratch database | Logical restore | Compared | `migrate --plan` | Dropped |
+| --- | --- | --- | --- | --- | --- | --- |
+| Staging | `0ee4da6` | `restore_drill_202611012304` | 165 ms (logical restore duration, not an RTO measurement) | ledger 0001 to 0005, 5 tables, 5 rows, identical | up to date, ledger present, 0 pending | yes |
+| Development | `21dea1b` | `restore_drill_202611012302` | 280 ms | ledger 0001 to 0005, 5 tables, 5 rows, identical | up to date, ledger present, 0 pending | yes |
+
+PostgreSQL 18 in both (Railway's template). Staging's first run (23:00 UTC) also passed. `cleanup` then found 0 scratch databases in each environment. The transport was the existing SSH key already registered on the owner's Railway account (`railway-tunnel`); no key was added.
+
+### 2.3 Found during the first live runs
+
+`railway ssh` is intermittent: three runs and one `cleanup` ended with a `DRILL` line that never arrived (once after step 2 took 78 s, three times at the step-1 probe). Each was refused as `RESTORE_DRILL_INCONCLUSIVE` (exit 2) before or without a change, `cleanup` confirmed nothing was left, and a retry passed. This is the behaviour D3 requires (an answer the drill cannot classify is never a pass); every run is in the drill log of `docs/runbooks/restore-drill.md`.
+
+### 2.4 Tests and review
+
+1,148 root tooling tests (83 drill unit tests), `test:integration:recovery` 9 of 9 against the local PostgreSQL 16 (it creates and drops its own source database and leaves no `restore_drill_%` database), 26 of 26 integration tasks, the full root battery green. Reviews: a two-lens plan critique; three implementation lenses with a verifier per finding (10 confirmed and fixed with tests, 1 refuted; among them: production refused only through a shared list, a possible scratch database left unreported after a failed create, and the manifest rules not run before linking).
+
+### 2.5 Lifecycle, open decisions and follow-ups
+
+- Requirement record DONE with its boxes ticked. Merged under the delegated rule after this live evidence (OD-DATA-006-01 answered yes).
+- Open, as the owner decided: no Development or Staging backups or PITR (IDS item 16 met at Production); RPO, RTO, frequency and retention in the production-readiness specification from FIX-PROD-001's restore times; a deleted Development or Staging R2 file is lost; the FD-14 follow-up on deleted data in backups before beta (OD-05); backup encryption once backups exist.
+- Finding DATA6-1 (recorded in section 1) goes to the progress report with the reconciliation.
+- The single application database login the drill relies on stays approved for Development and Staging until FIX-DEP-008 (OD-DEP-007-01 b).

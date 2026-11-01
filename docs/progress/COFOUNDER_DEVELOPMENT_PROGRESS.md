@@ -22,7 +22,7 @@ wave_0_done: 38
 total_done: 38
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DEP-001,FIX-DEP-002,FIX-DEP-004,FIX-DEP-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-DATA-006
 blocked: none
 next: FIX-DATA-006
 last_completed: FIX-DEP-002
@@ -122,7 +122,7 @@ The five most recent merges, the work in progress and the next three requirement
 | FIX-DEP-005 | Configure environment-isolated private R2: separate private file storage per environment for photos and documents; depends on FIX-DEP-001 and FIX-DATA-004 | 0 | DONE | merged via pull request #125 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-002 | Create Railway Staging project and ten resources: a second hosted environment where a release is tried before production; depends on FIX-DEP-001 and FIX-DEP-005; needs the founder's approval of its hosting spend | 0 | DONE | merged via pull request #130 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
-| FIX-DATA-006 | Backup/restore runbook and restore drill framework: how the database and stored files are backed up and restored, and a practised restore; depends on FIX-DEP-002 and FIX-DATA-002 | 0 | NOT STARTED | next by dependencies, position 41 |
+| FIX-DATA-006 | Backup/restore runbook and restore drill framework: how the database and stored files are backed up and restored, and a practised restore; depends on FIX-DEP-002 and FIX-DATA-002 | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-DATA-006-backup-restore` (pull request #133): the restore runbooks and a restore drill proven live on Staging and Development with test data; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-007 | CD staging promotion and smoke checks: each merged change promoted to Staging automatically and checked there; depends on FIX-DEP-002, FIX-DEP-004, FIX-DEP-006 and FIX-OBS-001 | 0 | NOT STARTED | sequence position 40; waits on FIX-DEP-006 |
 
 ---
@@ -194,7 +194,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | DONE | merged via pull request #125 on 2026-11-01; implementation record on `main` |
 | 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | DONE | merged via pull request #130 on 2026-11-01; implementation record on `main` |
 | 40 | FIX-DEP-007 | CD staging promotion and smoke checks | NOT STARTED | none yet |
-| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | NOT STARTED | sequence position 41; next in sequence; its dependencies FIX-DEP-002 and FIX-DATA-002 complete; position 40, FIX-DEP-007, waits on FIX-DEP-006 |
+| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | IN PROGRESS | implemented and verified on branch `req/FIX-DATA-006-backup-restore` (pull request #133), awaiting merge |
 
 Wave 0 ends with a synthetic proof that a request travels through authentication, a database transaction, audit, the outbox, a worker and correlated logs and metrics, without any homeowner feature having been built. That proof is the "Wave 1 readiness" gate.
 
