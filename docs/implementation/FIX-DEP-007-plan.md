@@ -152,4 +152,15 @@ Raised with the owner (**blocking** items stop the merge or the closure; the rep
 
 ### 2.4 Live evidence (D11)
 
-Not yet run.
+The implementation merged through pull request #137 (CI run 41361819785 green on `89c0393`) as `f816a2f`; CI passed on `main`, Development and Staging redeployed from it with the worker gate active, and the smoke check ran locally at that commit (`node scripts/railway/smoke.mjs --environment <env> --sha f816a2f`), its output posted on pull request #137:
+
+| Environment | Result | Passed | Failed | Refused | At (UTC) |
+| --- | --- | --- | --- | --- | --- |
+| Staging | PASS | 46 | 0 | 0 | 2026-11-01 23:32 |
+| Development | PASS | 46 | 0 | 0 | 2026-11-01 23:32 |
+
+Per environment: the four bound hosts answer through Cloudflare, each request traced to the expected Railway deployment by its request ID; the API's success envelope, unknown-route 404 and the CORS preflights (the three bound origins allowed, a foreign origin refused); Operations, Management and an undeclared name do not resolve; `fixora-api`, `fixora-worker` and `fixora-ai-worker` run `f816a2f` in the right environment with the migration ledger at 0005 equal to the build (the worker gate passed), and the API's pre-deploy line reports the migrations up to date. The signed-upload check through the Staging API stays with FIX-HO-005 (OD-DEP-007-04); FIX-DEP-005's direct proof is the interim evidence.
+
+### 2.5 Closure
+
+AC-01 is met on Development and Staging with the owner's answers to OD-DEP-007-03 (the clients redeploying with the API, a recorded deviation) and OD-04 (the upload check named to FIX-HO-005). Requirement record DONE with its boxes ticked by this closure; M8 (the separate migration credential) is named to FIX-DEP-008 (OD-01 b); OD-05 (an immutable artefact for Production) is decided with FIX-DEP-008; OD-07 (a failed Staging check stops new work, in the process documents) follows as a separate governance pull request with `needs-owner`.
