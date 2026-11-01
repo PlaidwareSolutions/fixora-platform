@@ -7,7 +7,8 @@
  * effects only on a first delivery, so duplicate delivery creates one effect (Constitution sections
  * 6 and 10; Catalog sections 6 and 8). Server-only. Nothing here dispatches, retries or publishes
  * (FIX-EVT-003). Since FIX-API-003 it also holds HTTP idempotency: `runIdempotent`, the key grammar,
- * the request fingerprint and the four `IDEMPOTENCY_*` errors. The statement is internal: a processed-event
+ * the request fingerprint and the four `IDEMPOTENCY_*` errors; since FIX-API-005 webhook receipts:
+ * `receiveOnce` keyed by the provider's event id. The statement is internal: a processed-event
  * marker enters the table only through `consumeOnce`.
  */
 export {
@@ -23,7 +24,12 @@ export type {
   ConsumerHandler,
   ProcessedEvent,
 } from './consume.js';
-export { CONSUMER_OPERATION_PREFIX, HTTP_OPERATION_PREFIX, IDEMPOTENCY_TABLE } from './sql.js';
+export {
+  CONSUMER_OPERATION_PREFIX,
+  HTTP_OPERATION_PREFIX,
+  IDEMPOTENCY_TABLE,
+  WEBHOOK_OPERATION_PREFIX,
+} from './sql.js';
 
 /*
  * HTTP idempotency (FIX-API-003): externally retried operations run at most once per caller and key,
@@ -54,3 +60,15 @@ export {
   IDEMPOTENCY_KEY_REUSED,
   IDEMPOTENCY_REQUEST_IN_PROGRESS,
 } from './http-errors.js';
+
+/*
+ * Webhook receipts (FIX-API-005): a verified delivery applies once per source and provider event id,
+ * inside the transaction that carries the owning domain's effects; the HTTP wiring lives in apps/api.
+ */
+export {
+  MAX_WEBHOOK_SOURCE_LENGTH,
+  isWebhookSource,
+  receiveOnce,
+  webhookOperation,
+} from './webhook.js';
+export type { ReceiveOnceInput, ReceiveOutcome } from './webhook.js';

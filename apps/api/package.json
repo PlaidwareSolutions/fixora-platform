@@ -21,11 +21,14 @@
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-idempotency": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-webhooks": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
+    "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",

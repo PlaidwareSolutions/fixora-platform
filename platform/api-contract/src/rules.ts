@@ -307,7 +307,11 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
           'only an authenticated POST, PUT, PATCH or DELETE operation is idempotent (FIX-API-003)',
         );
       }
-      checkRequestBody(operation.requestBody, `${opAt}/requestBody`, finding);
+      if (path === '/webhooks' || path.startsWith('/webhooks/')) {
+        checkWebhookOperation(method, security, idempotent, operation, opAt, finding);
+      } else {
+        checkRequestBody(operation.requestBody, `${opAt}/requestBody`, finding);
+      }
       checkResponses(operation.responses, `${opAt}/responses`, finding);
       if (id !== '') {
         operations.push(
@@ -592,6 +596,43 @@ function requiresExpectedVersion(document: Record<string, unknown>, body: unknow
     return Array.isArray(schema.allOf) && (schema.allOf as unknown[]).some(requires);
   };
   return isRecord(media) && requires(media.schema);
+}
+
+/**
+ * A provider webhook (FIX-API-005, decision D9): a POST the server authenticates by verifying the
+ * provider's signature, so `security: []`, with the 401 that a refused signature returns; never
+ * idempotent (the provider's event id is its deduplication); and no request body schema, because the
+ * provider defines the body and the server reads its raw bytes.
+ */
+function checkWebhookOperation(
+  method: string,
+  security: readonly string[],
+  idempotent: boolean,
+  operation: Record<string, unknown>,
+  at: string,
+  finding: Report,
+): void {
+  if (method !== 'post' || security.length !== 0 || idempotent) {
+    finding(
+      'OAS_SHAPE',
+      at,
+      'a webhook operation (under /webhooks) is a POST with security: [] (the server verifies the provider signature) and is not idempotent (FIX-API-005)',
+    );
+  }
+  if (!(isRecord(operation.responses) && '401' in operation.responses)) {
+    finding(
+      'OAS_ERROR_RESPONSE',
+      `${at}/responses`,
+      'a webhook operation declares the 401 response of a refused signature (FIX-API-005)',
+    );
+  }
+  if (operation.requestBody !== undefined) {
+    finding(
+      'OAS_SHAPE',
+      `${at}/requestBody`,
+      'a webhook operation describes no request body: the provider defines it and the server reads the raw bytes (FIX-API-005)',
+    );
+  }
 }
 
 function checkRequestBody(body: unknown, at: string, finding: Report): void {

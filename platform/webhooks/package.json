@@ -1,0 +1,40 @@
+{
+  "name": "@fixora/platform-webhooks",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Inbound webhook verification foundation for the Fixora backend (FIX-API-005): the WebhookVerifier port a provider adapter implements, the normalised verified event, the WEBHOOK_SIGNATURE_INVALID and WEBHOOK_PAYLOAD_INVALID codes, the four webhook namespaces, constant-time signature comparison and a test-only HMAC verifier. Server-only and vendor-neutral: it selects no provider, imports no SDK, reads no configuration and opens no transaction.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

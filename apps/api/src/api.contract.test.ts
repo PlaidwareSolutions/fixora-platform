@@ -45,6 +45,11 @@ describe('the API and its OpenAPI contract', () => {
       versioned: operation.versioned,
     }));
     expect(declared).toEqual(published);
+    // a provider webhook is exactly a signature route, and only one lives under /webhooks (FIX-API-005)
+    for (const route of apiRoutes(identity))
+      expect(route.auth === 'signature', route.operationId).toBe(
+        route.path.startsWith('/webhooks/'),
+      );
     expect(declared.length).toBeGreaterThan(0);
     expect(new Set(declared.map((route) => route.operationId)).size).toBe(declared.length);
   });
