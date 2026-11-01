@@ -302,6 +302,97 @@ function feedError(snapshot) {
   return errors.length === sources.length ? errors[0] : null;
 }
 
+/**
+ * After how long without any activity the momentum panel flags a stall. Null means never: the
+ * threshold is the owner's decision and is not set, so the panel shows facts only.
+ */
+export const STALL_AFTER_MS = null;
+
+/**
+ * Facts about momentum: the newest event anywhere in the snapshot (commit to main, pull request
+ * opened, updated or merged, CI run started or finished on any branch) and the oldest open pull
+ * request. With a threshold set, `stalled` says whether the newest event is older than it.
+ */
+export function momentumOf(snapshot, nowMs, stallAfterMs = STALL_AFTER_MS) {
+  const events = [];
+  const add = (iso, text) => {
+    const ms = parseIso(iso);
+    if (ms !== null) events.push({ ms, iso, text });
+  };
+  for (const commit of arrayOf(snapshot.commits)) {
+    add(commit?.commit?.committer?.date, `commit to main ${firstLine(commit?.commit?.message)}`);
+  }
+  for (const pull of [...arrayOf(snapshot.openPulls), ...arrayOf(snapshot.closedPulls)]) {
+    if (!Number.isInteger(pull?.number)) continue;
+    add(pull.updated_at, `#${pull.number} ${cleanText(pull.title, 80)} updated`);
+  }
+  for (const run of runsOf(snapshot.runs)) {
+    add(run?.updated_at, `${cleanText(run?.name, 40)} on ${cleanText(run?.head_branch, 60)}`);
+  }
+  const sources = ['commits', 'openPulls', 'closedPulls', 'runs'];
+  const errors = sources.map((name) => snapshot[name]?.error).filter(Boolean);
+  if (errors.length === sources.length) return { error: errors[0] };
+  const latest = events.sort((a, b) => b.ms - a.ms)[0] ?? null;
+  const open = arrayOf(snapshot.openPulls)
+    .filter((pull) => Number.isInteger(pull?.number) && parseIso(pull.created_at) !== null)
+    .sort((a, b) => parseIso(a.created_at) - parseIso(b.created_at));
+  const oldest = open[0]
+    ? {
+        number: open[0].number,
+        url: safe(() => pullRequestUrl(open[0].number)),
+        title: cleanText(open[0].title),
+        createdIso: open[0].created_at,
+        draft: open[0].draft === true,
+      }
+    : null;
+  const idleMs = latest ? Math.max(0, nowMs - latest.ms) : null;
+  return {
+    error: null,
+    latest: latest ? { iso: latest.iso, text: latest.text } : null,
+    idleMs,
+    openCount: open.length,
+    oldest,
+    thresholdMs: Number.isFinite(stallAfterMs) ? stallAfterMs : null,
+    stalled: Number.isFinite(stallAfterMs) && idleMs !== null ? idleMs > stallAfterMs : null,
+  };
+}
+
+/** The label the engineering lead puts on any pull request that needs the owner. */
+export const OWNER_LABEL = 'needs-owner';
+
+/**
+ * Open pull requests waiting on a person: labelled for the owner, or with a review requested.
+ * Oldest first, so the longest wait is on top.
+ */
+export function waitingOnOwnerOf(snapshot) {
+  if (snapshot.openPulls?.error) return { items: [], error: snapshot.openPulls.error };
+  const items = arrayOf(snapshot.openPulls)
+    .filter((pull) => Number.isInteger(pull?.number))
+    .map((pull) => {
+      const labels = Array.isArray(pull.labels) ? pull.labels.map((label) => label?.name) : [];
+      const reviewers = Array.isArray(pull.requested_reviewers)
+        ? pull.requested_reviewers.map((reviewer) => cleanText(reviewer?.login, 40)).filter(Boolean)
+        : [];
+      const reasons = [];
+      if (labels.includes(OWNER_LABEL)) reasons.push(`labelled ${OWNER_LABEL}`);
+      if (reviewers.length > 0 && pull.draft !== true) {
+        reasons.push(`review requested from ${reviewers.join(', ')}`);
+      }
+      return {
+        number: pull.number,
+        url: safe(() => pullRequestUrl(pull.number)),
+        title: cleanText(pull.title),
+        requirementId: extractRequirementId(pull.title, pull.head?.ref),
+        draft: pull.draft === true,
+        reasons,
+        createdIso: typeof pull.created_at === 'string' ? pull.created_at : null,
+      };
+    })
+    .filter((item) => item.reasons.length > 0)
+    .sort((a, b) => (parseIso(a.createdIso) ?? 0) - (parseIso(b.createdIso) ?? 0));
+  return { items, error: null };
+}
+
 /** Builds the complete view model; `nowMs` is the request time, injected by the Worker. */
 export function buildLiveModel(snapshot, { nowMs, evidenceSha }) {
   if (!snapshot || typeof snapshot !== 'object') throw new TypeError('snapshot is required');
@@ -312,6 +403,8 @@ export function buildLiveModel(snapshot, { nowMs, evidenceSha }) {
     fetchedIso: Number.isFinite(snapshot.fetchedAtMs)
       ? new Date(snapshot.fetchedAtMs).toISOString()
       : null,
+    waiting: waitingOnOwnerOf(snapshot),
+    momentum: momentumOf(snapshot, nowMs),
     freshness: freshnessOf(snapshot, evidenceSha),
     ci: ciOnMain(snapshot),
     inFlight: inFlightOf(snapshot),

@@ -290,5 +290,231 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
 export function deriveVisuals(model, fail) {
   const board = deriveSequenceBoard(model, fail);
   const timeline = deriveDeliveryTimeline(model, board, fail);
-  return { board, timeline };
+  const progress = deriveWaveProgress(model, fail);
+  const runway = deriveDecisionRunway(model, progress, fail);
+  const gate = deriveExitGate(model, board, fail);
+  return { board, timeline, progress, runway, gate };
+}
+
+const FRACTION = /\b(\d+)\s*\/\s*(\d+)\b/;
+
+/**
+ * Merged and total requirements per wave, from the roadmap table, cross-checked against the
+ * claims block. Returns null after reporting findings.
+ */
+export function deriveWaveProgress({ claims, sections }, fail) {
+  const section = sections.find((candidate) => candidate.key === 'roadmap');
+  if (!section) return null;
+  const table = findTable(section, ['wave', 'requirements', 'status']);
+  if (!table) {
+    fail(
+      'SITE_ROADMAP_TABLE_MISSING',
+      'the Full Development Roadmap section must contain a table with Wave, Requirements and Status columns',
+      section.line,
+    );
+    return null;
+  }
+  const waveColumn = columnIndex(table, 'wave');
+  const totalColumn = columnIndex(table, 'requirements');
+  const statusColumn = columnIndex(table, 'status');
+  const scopeColumn = columnIndex(table, 'scope');
+  const outcomeColumn = columnIndex(table, 'what the business gets');
+  let ok = true;
+  const waves = [];
+  for (const row of table.rows) {
+    const scope = scopeColumn >= 0 ? plain(row.cells[scopeColumn]) : '';
+    const outcome = outcomeColumn >= 0 ? plain(row.cells[outcomeColumn]) : '';
+    const wave = plain(row.cells[waveColumn]);
+    const total = plain(row.cells[totalColumn]);
+    const fraction = FRACTION.exec(plain(row.cells[statusColumn]));
+    if (!/^\d+$/.test(wave) || !/^\d+$/.test(total) || !fraction || fraction[2] !== total) {
+      fail(
+        'SITE_ROADMAP_ROW_INVALID',
+        'roadmap row must carry a wave number, a requirement count and "N / M" with M equal to the count',
+        row.line,
+      );
+      ok = false;
+      continue;
+    }
+    const done = Number(fraction[1]);
+    waves.push({
+      wave: Number(wave),
+      total: Number(total),
+      done,
+      remaining: Number(total) - done,
+      scope,
+      outcome,
+    });
+  }
+  if (!ok) return null;
+  const mismatch = (why) => {
+    fail(
+      'SITE_ROADMAP_MISMATCH',
+      `the roadmap table disagrees with the claims block: ${why}`,
+      table.line,
+    );
+    ok = false;
+  };
+  const claimed = Object.keys(claims.waveTotals)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const listed = waves.map((entry) => entry.wave);
+  if (JSON.stringify(claimed) !== JSON.stringify(listed)) {
+    mismatch(`waves [${listed.join(', ')}] but wave_totals lists [${claimed.join(', ')}]`);
+  }
+  for (const entry of waves) {
+    if (entry.done > entry.total) mismatch(`wave ${entry.wave} has more merged than total`);
+    if (
+      claims.waveTotals[entry.wave] !== undefined &&
+      claims.waveTotals[entry.wave] !== entry.total
+    ) {
+      mismatch(
+        `wave ${entry.wave} lists ${entry.total} requirements, wave_totals says ${claims.waveTotals[entry.wave]}`,
+      );
+    }
+  }
+  const wave0 = waves.find((entry) => entry.wave === 0);
+  if (wave0 && wave0.done !== claims.wave0Done) {
+    mismatch(`wave 0 shows ${wave0.done} merged, wave_0_done is ${claims.wave0Done}`);
+  }
+  const sum = waves.reduce((total, entry) => total + entry.done, 0);
+  if (sum !== claims.totalDone)
+    mismatch(`merged counts add up to ${sum}, total_done is ${claims.totalDone}`);
+  if (!ok) return null;
+  const current = waves.find((entry) => entry.remaining > 0)?.wave ?? null;
+  return { waves, current, line: table.line };
+}
+
+const DECISION_ID = /^FD-\d+$/;
+
+/**
+ * Open founder decisions ordered by how soon the build reaches the wave they first shape:
+ * the runway is the number of requirements still to merge before that wave begins.
+ */
+export function deriveDecisionRunway({ sections }, progress, fail) {
+  const section = sections.find((candidate) => candidate.key === 'founderDecisions');
+  if (!section || !progress) return null;
+  const table = findTable(section, ['id', 'decision', 'earliest wave affected', 'status']);
+  if (!table) {
+    fail(
+      'SITE_DECISIONS_TABLE_MISSING',
+      'the Founder Decisions Required section must contain a table with ID, Decision, Earliest wave affected and Status columns',
+      section.line,
+    );
+    return null;
+  }
+  const idColumn = columnIndex(table, 'id');
+  const decisionColumn = columnIndex(table, 'decision');
+  const waveColumn = columnIndex(table, 'earliest wave affected');
+  const statusColumn = columnIndex(table, 'status');
+  const known = new Set(progress.waves.map((entry) => entry.wave));
+  let ok = true;
+  const decisions = [];
+  for (const row of table.rows) {
+    const id = plain(row.cells[idColumn]);
+    const status = plain(row.cells[statusColumn]).split(/[\s,]/)[0];
+    const earliest = plain(row.cells[waveColumn]);
+    const waveMatch = WAVE_HEADING.exec(earliest);
+    const wave = waveMatch ? Number(waveMatch[1]) : null;
+    if (!DECISION_ID.test(id) || !/^[A-Z]+$/.test(status) || (wave !== null && !known.has(wave))) {
+      fail(
+        'SITE_DECISIONS_ROW_INVALID',
+        'founder decision row must carry an FD-N id, a known wave or none, and an upper-case status',
+        row.line,
+      );
+      ok = false;
+      continue;
+    }
+    const runway =
+      wave === null
+        ? null
+        : progress.waves
+            .filter((entry) => entry.wave < wave)
+            .reduce((total, entry) => total + entry.remaining, 0);
+    decisions.push({
+      id,
+      decision: plain(row.cells[decisionColumn]),
+      earliest,
+      wave,
+      status,
+      open: status === 'OPEN',
+      runway,
+      line: row.line,
+    });
+  }
+  if (!ok) return null;
+  const rank = (entry) => (entry.runway === null ? Number.MAX_SAFE_INTEGER : entry.runway);
+  const open = decisions.filter((entry) => entry.open).sort((a, b) => rank(a) - rank(b));
+  const closed = decisions.filter((entry) => !entry.open);
+  return { open, closed, current: progress.current };
+}
+
+/**
+ * The current wave's exit criteria, each mapped in the report to the requirements that deliver
+ * it; a criterion is met when every mapped requirement is DONE. Every sequence requirement must
+ * appear under exactly one criterion.
+ */
+export function deriveExitGate({ sections }, board, fail) {
+  const section = sections.find((candidate) => candidate.key === 'waveDetail');
+  if (!section || !board) return null;
+  const table = findTable(section, ['exit criterion', 'requirements']);
+  if (!table) {
+    fail(
+      'SITE_GATE_TABLE_MISSING',
+      'the Current Wave Detail section must contain an exit-gate table with Exit criterion and Requirements columns',
+      section.line,
+    );
+    return null;
+  }
+  const criterionColumn = columnIndex(table, 'exit criterion');
+  const idsColumn = columnIndex(table, 'requirements');
+  const byId = new Map(board.items.map((item) => [item.id, item]));
+  const seen = new Map();
+  let ok = true;
+  const criteria = [];
+  for (const row of table.rows) {
+    const criterion = plain(row.cells[criterionColumn]);
+    const ids = plain(row.cells[idsColumn])
+      .split(/[,\s]+/)
+      .filter(Boolean);
+    const unknown = ids.filter((id) => !byId.has(id));
+    if (!criterion || ids.length === 0 || unknown.length > 0) {
+      fail(
+        'SITE_GATE_ROW_INVALID',
+        `exit criterion must name at least one requirement of the sequence table${unknown.length ? ` (unknown: ${unknown.join(', ')})` : ''}`,
+        row.line,
+      );
+      ok = false;
+      continue;
+    }
+    for (const id of ids) seen.set(id, (seen.get(id) ?? 0) + 1);
+    const items = ids.map((id) => byId.get(id));
+    const pending = items.filter((item) => item.status !== 'DONE').map((item) => item.id);
+    criteria.push({
+      criterion,
+      ids,
+      done: items.length - pending.length,
+      total: items.length,
+      pending,
+      met: pending.length === 0,
+      line: row.line,
+    });
+  }
+  if (!ok) return null;
+  const unmapped = board.items.filter((item) => !seen.has(item.id)).map((item) => item.id);
+  const repeated = [...seen].filter(([, count]) => count > 1).map(([id]) => id);
+  if (unmapped.length || repeated.length) {
+    fail(
+      'SITE_GATE_COVERAGE',
+      `every sequence requirement must appear under exactly one exit criterion: unmapped [${unmapped.join(', ')}], repeated [${repeated.join(', ')}]`,
+      table.line,
+    );
+    return null;
+  }
+  return {
+    wave: board.wave,
+    criteria,
+    met: criteria.filter((entry) => entry.met).length,
+    total: criteria.length,
+  };
 }

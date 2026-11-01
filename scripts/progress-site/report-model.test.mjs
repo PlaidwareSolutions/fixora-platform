@@ -407,3 +407,197 @@ describe('derived visuals fail closed with stable codes', () => {
     expectCodes({ sections: { recent: null } }, ['SITE_SECTION_MISSING']);
   });
 });
+
+describe('exit gate, wave progress and decision runway', () => {
+  const gateTable = (rows) =>
+    [
+      '## 10. Current Wave Detail: Wave 0, Platform Foundation',
+      '',
+      '| Seq | Requirement | Title | Status |',
+      '|---:|---|---|---|',
+      '| 01 | FIX-REPO-001 | Initialize the monorepo | DONE |',
+      '| 02 | FIX-REPO-003 | Create shared packages | DONE |',
+      '| 03 | FIX-REPO-002 | Create eight deployable app workspaces | NOT STARTED |',
+      '| 04 | FIX-REPO-004 | Domain package skeletons | NOT STARTED |',
+      '',
+      '| Exit criterion | Requirements |',
+      '|---|---|',
+      ...rows,
+    ].join('\n');
+  const findingCodes = (options) => parseReport(makeReport(options)).findings.map((f) => f.code);
+
+  test('the fixture derives a gate, per-wave progress and a runway', () => {
+    const { visuals } = parseReport(makeReport()).model;
+    assert.deepEqual(
+      visuals.gate.criteria.map((entry) => [entry.criterion, entry.done, entry.total, entry.met]),
+      [
+        ['One deterministic monorepo', 2, 2, true],
+        ['Deployables and domains build', 0, 2, false],
+      ],
+    );
+    assert.deepEqual(visuals.gate.criteria[1].pending, ['FIX-REPO-002', 'FIX-REPO-004']);
+    assert.equal(visuals.gate.met, 1);
+    assert.equal(visuals.gate.total, 2);
+    assert.deepEqual(visuals.progress.waves, [
+      {
+        wave: 0,
+        total: 4,
+        done: 2,
+        remaining: 2,
+        scope: 'Platform Foundation',
+        outcome: 'The engineering base',
+      },
+      {
+        wave: 1,
+        total: 6,
+        done: 0,
+        remaining: 6,
+        scope: 'Identity',
+        outcome: 'Accounts and households',
+      },
+    ]);
+    assert.equal(visuals.progress.current, 0);
+    assert.deepEqual(
+      visuals.runway.open.map((entry) => [entry.id, entry.wave, entry.runway]),
+      [['FD-01', 1, 2]],
+    );
+    assert.deepEqual(visuals.runway.closed, []);
+  });
+
+  test('the real report maps every Wave 0 requirement to exactly one criterion', () => {
+    const text = readFileSync(join(repoRoot, REPORT_PATH), 'utf8');
+    const { visuals, claims } = parseReport(text).model;
+    const mapped = visuals.gate.criteria.flatMap((entry) => entry.ids);
+    assert.equal(mapped.length, claims.waveTotals[0]);
+    assert.equal(new Set(mapped).size, mapped.length);
+    assert.equal(
+      visuals.gate.criteria.reduce((total, entry) => total + entry.done, 0),
+      claims.wave0Done,
+    );
+    const wave0 = visuals.progress.waves.find((entry) => entry.wave === 0);
+    assert.equal(wave0.done, claims.wave0Done);
+    for (const entry of visuals.runway.open) {
+      if (entry.wave === 1) assert.equal(entry.runway, wave0.remaining);
+    }
+  });
+
+  test('gate rows that are unknown, unmapped or repeated fail closed', () => {
+    assert.ok(
+      findingCodes({
+        sections: {
+          waveDetail: gateTable([
+            '| A | FIX-REPO-001, FIX-REPO-003 |',
+            '| B | FIX-REPO-002, FIX-REPO-009 |',
+          ]),
+        },
+      }).includes('SITE_GATE_ROW_INVALID'),
+    );
+    assert.ok(
+      findingCodes({
+        sections: { waveDetail: gateTable(['| A | FIX-REPO-001, FIX-REPO-003 |']) },
+      }).includes('SITE_GATE_COVERAGE'),
+    );
+    assert.ok(
+      findingCodes({
+        sections: {
+          waveDetail: gateTable([
+            '| A | FIX-REPO-001, FIX-REPO-003, FIX-REPO-002 |',
+            '| B | FIX-REPO-002, FIX-REPO-004 |',
+          ]),
+        },
+      }).includes('SITE_GATE_COVERAGE'),
+    );
+    const noGate = gateTable([]).split('\n').slice(0, 8).join('\n');
+    assert.ok(
+      findingCodes({ sections: { waveDetail: noGate } }).includes('SITE_GATE_TABLE_MISSING'),
+    );
+  });
+
+  test('a roadmap that disagrees with the claims block fails closed', () => {
+    const roadmap = (rows) =>
+      [
+        '## 9. Full Development Roadmap: Wave 0 through Wave 1',
+        '',
+        '| Wave | Scope | Requirements | Status | What the business gets |',
+        '|---|---|---|---|---|',
+        ...rows,
+      ].join('\n');
+    assert.ok(
+      findingCodes({
+        sections: {
+          roadmap: roadmap([
+            '| 0 | Platform Foundation | 4 | IN PROGRESS, 3 / 4 DONE | x |',
+            '| 1 | Identity | 6 | NOT STARTED, 0 / 6 | y |',
+          ]),
+        },
+      }).includes('SITE_ROADMAP_MISMATCH'),
+    );
+    assert.ok(
+      findingCodes({
+        sections: {
+          roadmap: roadmap([
+            '| 0 | Platform Foundation | 4 | IN PROGRESS | x |',
+            '| 1 | Identity | 6 | NOT STARTED, 0 / 6 | y |',
+          ]),
+        },
+      }).includes('SITE_ROADMAP_ROW_INVALID'),
+    );
+    assert.ok(
+      findingCodes({
+        sections: {
+          roadmap: roadmap(['| 0 | Platform Foundation | 4 | IN PROGRESS, 2 / 4 DONE | x |']),
+        },
+      }).includes('SITE_ROADMAP_MISMATCH'),
+    );
+  });
+
+  test('decision rows are validated and ordered by runway; closed ones are kept apart', () => {
+    const decisions = (rows) =>
+      [
+        '## 15. Founder Decisions Required',
+        '',
+        '| ID | Decision | Register timing | Earliest wave affected | Status |',
+        '|---|---|---|---|---|',
+        ...rows,
+      ].join('\n');
+    const runway = parseReport(
+      makeReport({
+        sections: {
+          founderDecisions: decisions([
+            '| FD-17 | Funding path | Later gate | after pilot | OPEN |',
+            '| FD-02 | Trades | Before MVP | Wave 1 | OPEN |',
+            '| FD-01 | Corridor | Before pilot | Wave 0 | OPEN |',
+            '| FD-05 | Contractor model | Before supply | Wave 1 | DECIDED |',
+          ]),
+        },
+      }),
+    ).model.visuals.runway;
+    assert.deepEqual(
+      runway.open.map((entry) => [entry.id, entry.runway]),
+      [
+        ['FD-01', 0],
+        ['FD-02', 2],
+        ['FD-17', null],
+      ],
+    );
+    assert.deepEqual(
+      runway.closed.map((entry) => [entry.id, entry.status]),
+      [['FD-05', 'DECIDED']],
+    );
+    assert.ok(
+      findingCodes({
+        sections: { founderDecisions: decisions(['| X-1 | Bad | t | Wave 1 | OPEN |']) },
+      }).includes('SITE_DECISIONS_ROW_INVALID'),
+    );
+    assert.ok(
+      findingCodes({
+        sections: { founderDecisions: decisions(['| FD-01 | Corridor | t | Wave 7 | OPEN |']) },
+      }).includes('SITE_DECISIONS_ROW_INVALID'),
+    );
+    assert.ok(
+      findingCodes({
+        sections: { founderDecisions: '## 15. Founder Decisions Required\n\nNo table.' },
+      }).includes('SITE_DECISIONS_TABLE_MISSING'),
+    );
+  });
+});
