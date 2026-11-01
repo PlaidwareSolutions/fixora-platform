@@ -1,0 +1,41 @@
+{
+  "name": "@fixora/platform-storage",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Private object storage foundation for the Fixora backend (FIX-DATA-004): the ObjectStore port, the object metadata contract the owning domains store, scoped object keys, short-lived signed upload and read links (AWS Signature Version 4 on node:crypto, no SDK), server verification of an upload, the Cloudflare R2 adapter and its storage configuration section, and an in-memory store for tests. Server-only. No table, route, event or bucket is created here.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

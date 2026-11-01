@@ -1,0 +1,57 @@
+import type { ProviderCallContext } from '@fixora/platform-adapters';
+import type { SecretValue } from '@fixora/platform-config';
+
+/**
+ * The port of private object storage (FIX-DATA-004, decisions D4 and D7; FIX-PLAT-008 conventions).
+ * The owning domain authorises the caller on its metadata first; the store only signs and inspects.
+ * A link is a bearer credential: it is a `SecretValue`, revealed only into the response that hands it
+ * to the client, never logged.
+ */
+export interface SignUploadInput {
+  readonly key: string;
+  /** The media type the client must send; the owning domain's per purpose. */
+  readonly contentType: string;
+  /** The exact size the client must send, in bytes; the owning domain bounds it per purpose. */
+  readonly contentLength: number;
+  /** At most the configured lifetime; the configured lifetime when absent. */
+  readonly expiresInSeconds?: number;
+}
+
+export interface SignReadInput {
+  readonly key: string;
+  readonly expiresInSeconds?: number;
+  /** How a browser presents the download; `inline` when absent. */
+  readonly disposition?: 'inline' | 'attachment';
+}
+
+export interface SignedUpload {
+  readonly method: 'PUT';
+  readonly url: SecretValue;
+  /** The headers the client must send unchanged: the signature covers them. */
+  readonly headers: Readonly<Record<'content-type' | 'content-length', string>>;
+  readonly expiresAt: Date;
+}
+
+export interface SignedRead {
+  readonly method: 'GET';
+  readonly url: SecretValue;
+  readonly expiresAt: Date;
+}
+
+export type StoredObject =
+  | { readonly exists: false }
+  | {
+      readonly exists: true;
+      readonly sizeBytes: number;
+      readonly contentType: string | undefined;
+      readonly etag: string | undefined;
+    };
+
+export interface ObjectStore {
+  /** The bucket this store signs for: the value a metadata row records. */
+  readonly bucket: string;
+  signUpload(input: SignUploadInput): SignedUpload;
+  signRead(input: SignReadInput): SignedRead;
+  /** What is stored under a key; a `PROVIDER_*` failure when the provider cannot say. */
+  inspect(key: string, context: ProviderCallContext): Promise<StoredObject>;
+}
