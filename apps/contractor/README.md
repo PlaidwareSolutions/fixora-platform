@@ -34,7 +34,10 @@ Everything below is owned by later requirements and must not be added ahead of t
   configuration, Node-only code or `process.env`, or that names a `NEXT_PUBLIC_` key, and
   `pnpm bundles:check` inspects the built output after `pnpm build`.
 - Health check path, deployment output mode, headers and edge configuration (FIX-OBS-001,
-  FIX-DEP-001, FIX-DEP-004, FIX-SEC-002).
+  FIX-DEP-001, FIX-DEP-004). FIX-SEC-002 declares this client's edge controls in
+  `platform/security/edge/baseline.json` (applied at Cloudflare by FIX-DEP-004) and lets the API
+  answer this client's browser calls only once its origin is listed in the API's
+  `API_CORS_ALLOWED_ORIGINS`; the origin itself is an owner decision per environment.
 
 ## Boundaries
 

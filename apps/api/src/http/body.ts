@@ -65,8 +65,9 @@ function isDisconnect(error: unknown): boolean {
  * Reads the rest of the body and discards it, as Node does for a body nobody read (`_dump`), so the
  * connection stays correctly framed for its next request (RFC 9112 section 9.3: a server reads the
  * whole body or closes). Closing instead would reset the connection before the client has read the
- * refusal; the bandwidth of a refused body is bounded by Node's request timeout, and an edge limit
- * on request size belongs to FIX-SEC-002.
+ * refusal; the bandwidth of a refused body is bounded by Node's request timeout. The edge limit on
+ * request size is declared in the FIX-SEC-002 edge baseline as an unresolved owner decision
+ * (linked to API_BODY_LIMIT_BYTES, not equal to it) and applied at Cloudflare by FIX-DEP-004.
  */
 function drain(request: IncomingMessage): void {
   request.on('data', () => undefined);

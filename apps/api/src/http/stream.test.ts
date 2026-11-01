@@ -10,6 +10,7 @@ import { type MemorySink, createLogger, createMemorySink } from '@fixora/platfor
 import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { parseCorsOrigins } from './cors.js';
 import { createRequestListener } from './pipeline.js';
 import { type RouteInput, createRouter, defineRoute } from './router.js';
 import { type ApiServer, createApiServer } from './server.js';
@@ -30,6 +31,8 @@ const READ_WORK_ORDER = definePermission({
   owner: 'FIX-API-006',
   description: 'Watch a test work order',
 });
+/** The browser origin the stream harness allows (FIX-SEC-002, decision D9). */
+const APP_ORIGIN = 'https://app.fixora.invalid';
 const open: ApiServer[] = [];
 afterEach(async () => {
   await Promise.all(open.splice(0).map((server) => server.close(500)));
@@ -68,7 +71,12 @@ async function start(settings = { heartbeatMs: 60, maxLifetimeMs: 2000, maxStrea
         },
       ],
     }),
-    settings: { bodyLimitBytes: 1024, requestTimeoutMs: 1000, stream: settings },
+    settings: {
+      bodyLimitBytes: 1024,
+      requestTimeoutMs: 1000,
+      stream: settings,
+      cors: parseCorsOrigins(APP_ORIGIN, 'development'),
+    },
   });
   const address = await server.listen(0);
   open.push(server);
@@ -313,6 +321,35 @@ describe('an open stream (D4 to D6, AC-01)', () => {
       operation_id: 'watchWorkOrder',
     });
     expect(h.lines()[0]?.client_disconnected).toBeUndefined();
+  });
+
+  test('a stream opened from an allowed origin carries the CORS headers on its 200; its preflight lists GET alone, never HEAD (FIX-SEC-002 D9)', async () => {
+    const h = await start();
+    const stream = await connect(h.base, { origin: APP_ORIGIN });
+    expect(stream.response.status).toBe(200);
+    expect(stream.response.headers.get('access-control-allow-origin')).toBe(APP_ORIGIN);
+    expect(stream.response.headers.get('access-control-expose-headers')).toBe(
+      'x-request-id, x-correlation-id, idempotency-replayed, retry-after',
+    );
+    expect(stream.response.headers.get('vary')).toBe('Origin');
+    expect(stream.response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+    await stream.until((t) => t.startsWith('event: sync'));
+    await stream.close();
+    const other = await connect(h.base, { origin: 'https://evil.fixora.invalid' });
+    expect(other.response.status).toBe(200);
+    expect(other.response.headers.get('access-control-allow-origin')).toBeNull();
+    expect(other.response.headers.get('vary')).toBe('Origin');
+    await other.close();
+    const preflight = await fetch(`${h.base}/api/v1/work-orders/wo-1/events`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: APP_ORIGIN,
+        'access-control-request-method': 'GET',
+        'access-control-request-headers': 'authorization',
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-methods')).toBe('GET');
   });
 
   test('AC-01: a reconnect with Last-Event-ID starts with sync again and replays nothing it missed', async () => {

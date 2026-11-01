@@ -27,14 +27,14 @@ runtime `APP_ENV`; `entity`, `id` and `version` are lower-case segments of lette
 and `-`, never containing `:`, at most 128 characters. `purpose` is one of the closed set in
 `REDIS_PURPOSES`, each with its owner, its TTL rule and the statement that it is not authoritative:
 
-| Purpose      | Owner                                                    | TTL               | Holds                                          |
-| ------------ | -------------------------------------------------------- | ----------------- | ---------------------------------------------- |
-| `queue`      | the dispatcher and worker requirements (BullMQ topology) | managed by BullMQ | queue state under `fixora:{environment}:queue` |
-| `cache`      | the capability that caches a derived value               | required          | short-lived derived data                       |
-| `lock`       | the capability that coordinates a step                   | required          | single-instance leases, coordination only      |
-| `rate-limit` | the API requirement that introduces rate limiting        | required          | request counters per window                    |
-| `presence`   | service execution                                        | required          | temporary technician presence and status       |
-| `fanout`     | the realtime capability                                  | required          | transient SSE fan-out assistance               |
+| Purpose      | Owner                                                         | TTL               | Holds                                                                |
+| ------------ | ------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------- |
+| `queue`      | the dispatcher and worker requirements (BullMQ topology)      | managed by BullMQ | queue state under `fixora:{environment}:queue`                       |
+| `cache`      | the capability that caches a derived value                    | required          | short-lived derived data                                             |
+| `lock`       | the capability that coordinates a step                        | required          | single-instance leases, coordination only                            |
+| `rate-limit` | FIX-SEC-002 (the rate limiter of `@fixora/platform-security`) | required          | request counters per fixed window, keyed by a digest of the identity |
+| `presence`   | service execution                                             | required          | temporary technician presence and status                             |
+| `fanout`     | the realtime capability                                       | required          | transient SSE fan-out assistance                                     |
 
 The port refuses a key outside the namespace before any command, and every write carries an explicit
 finite TTL; nothing lives in Redis without one. `redisKeyPrefix(environment, 'queue')` is the prefix
@@ -78,8 +78,15 @@ if (lease.acquired) {
 }
 ```
 
-`RedisStore` has five commands: `get`, `setWithTtl(key, value, ttlMs, { onlyIfAbsent? })`,
-`delete`, `deleteIfValue(key, value)` (atomic compare-and-delete) and `ping`, plus `close`. The
+`RedisStore` has six commands: `get`, `setWithTtl(key, value, ttlMs, { onlyIfAbsent? })`,
+`delete`, `deleteIfValue(key, value)` (atomic compare-and-delete), `incrementWithTtl(key, ttlMs)` and
+`ping`, plus `close`. `incrementWithTtl` (added by **FIX-SEC-002**, decision D10) is the fixed-window
+counter of the rate limiter in `@fixora/platform-security`: one Lua script through the client's
+`eval` runs `INCR`, then `PEXPIRE` only while the key has no expiry (a new counter, or one written
+without a TTL, which is repaired), and answers `{ count, ttlMs }` from the same atomic step. The
+window is fixed by the first increment and never extended, and replicas sharing Redis count
+together, with no get-then-set race. A value that is not an integer is a failed command
+(`REDIS_COMMAND_FAILED`), as Redis answers it; the in-memory store behaves the same on its clock. The
 cache is a derived, reconstructible copy: a miss is normal and the authoritative value is read from
 PostgreSQL. The lock is a single-instance lease for coordination only, never a correctness mechanism
 (Constitution section 10 item 6): the lease expires on its own, a holder that outlives it holds
@@ -121,8 +128,9 @@ connection not at all without `commandTimeoutMs`.
 `pnpm --filter @fixora/platform-queues test` runs the unit suite over the in-memory store (a
 controllable clock proves expiry) and a scripted client (the adapter's commands and error mapping).
 `REDIS_URL=redis://... pnpm --filter @fixora/platform-queues test:integration` runs the real-Redis
-proof: round trips, TTL expiry, compare-and-delete, lock contention and lease expiry, an unreachable
-server. The suite writes only keys under its own run-specific entity and deletes exactly those; CI
+proof: round trips, TTL expiry, compare-and-delete, lock contention and lease expiry, 200 concurrent
+counter increments answering 1 to 200 exactly once under one expiry, a counter's window restart and
+the repair of a counter without an expiry (FIX-SEC-002), an unreachable server. The suite writes only keys under its own run-specific entity and deletes exactly those; CI
 provides a `redis:7` service.
 
 ## The queue topology (FIX-EVT-003)

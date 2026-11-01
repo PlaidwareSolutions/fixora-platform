@@ -1,13 +1,20 @@
-import { type SectionValues, defineSection, field } from '@fixora/platform-config';
+import {
+  type AppEnvironment,
+  type SectionValues,
+  defineSection,
+  field,
+} from '@fixora/platform-config';
 import { LOG_LEVELS, type LogLevel } from '@fixora/platform-observability';
 
+import { type CorsPolicy, parseCorsOrigins } from './http/cors.js';
 import type { StreamSettings } from './http/stream.js';
 
 const OWNER = 'FIX-API-001';
 
 /**
  * The `api` configuration category (FIX-API-001, decision D6): the three operational settings of
- * the HTTP process, each required with no default, and the minimum log level, which defaults to
+ * the HTTP process, each required with no default, the browser origins of `/api/v1` (FIX-SEC-002),
+ * required with no default (`none` is the explicit deny), and the minimum log level, which defaults to
  * `info` so the debug diagnostics of the pipeline can be switched on per environment (the FIX-PLAT-002
  * hand-off to the bootstrap owner). Composed by `fixora-api` only. None is a founder, legal or
  * commercial threshold; each environment states its own values.
@@ -61,6 +68,11 @@ export const apiSection = defineSection('api', {
       owner: 'FIX-API-006',
     })
     .optional(),
+  API_CORS_ALLOWED_ORIGINS: field.string({
+    description:
+      'The browser origins that may call /api/v1 (FIX-SEC-002): the literal none, or a comma-separated list of exact origins (scheme://host[:port]); https only, except a loopback http origin when APP_ENV is development; never * or null. Required with no default',
+    owner: 'FIX-SEC-002',
+  }),
   API_LOG_LEVEL: field
     .enum(LOG_LEVELS, {
       description: 'Minimum level the API process logs; debug shows the identifier replacements',
@@ -81,6 +93,8 @@ export interface ApiSettings {
   readonly healthCheckTimeoutMs: number;
   /** The status-stream settings (FIX-API-006), when all three are set; absent when none is. */
   readonly stream: StreamSettings | undefined;
+  /** The browser origins `/api/v1` answers cross-origin (FIX-SEC-002, decision D8); none for `none`. */
+  readonly cors: CorsPolicy;
 }
 
 /**
@@ -114,8 +128,12 @@ function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
   });
 }
 
-/** The server's settings from the loaded section; the section's bounds are the one validation. */
-export function apiSettingsFrom(config: ApiConfig): ApiSettings {
+/**
+ * The server's settings from the loaded section; the section's bounds are the one validation, beside
+ * the cross-field rules and the origin list, whose `http` loopback exception depends on the runtime
+ * `APP_ENV` (FIX-SEC-002, decision D8). A refusal is a `TypeError` that names the key, never a value.
+ */
+export function apiSettingsFrom(config: ApiConfig, environment: AppEnvironment): ApiSettings {
   if (config.API_HEALTH_CHECK_TIMEOUT_MS >= config.API_REQUEST_TIMEOUT_MS) {
     throw new TypeError('API_HEALTH_CHECK_TIMEOUT_MS must be shorter than API_REQUEST_TIMEOUT_MS');
   }
@@ -126,6 +144,7 @@ export function apiSettingsFrom(config: ApiConfig): ApiSettings {
     logLevel: config.API_LOG_LEVEL,
     healthCheckTimeoutMs: config.API_HEALTH_CHECK_TIMEOUT_MS,
     stream: streamSettingsFrom(config),
+    cors: parseCorsOrigins(config.API_CORS_ALLOWED_ORIGINS, environment),
   };
   return Object.freeze(settings);
 }

@@ -2,12 +2,18 @@
  * @fixora/platform-queues/testing (FIX-DATA-005).
  *
  * An in-memory `RedisStore` with a controllable clock for unit tests of this package and of
- * anything that caches or coordinates through the port: the same namespace, TTL and
- * compare-and-delete semantics as the Redis adapter, no I/O. Test-only by contract; the shared lint
+ * anything that caches, coordinates or counts through the port: the same namespace, TTL,
+ * compare-and-delete and fixed-window counter semantics as the Redis adapter, no I/O. Test-only by contract; the shared lint
  * preset refuses the import outside test files.
  */
+import { AppError } from '@fixora/platform-errors';
+
+import { REDIS_COMMAND_FAILED } from './errors.js';
 import { assertRedisKey } from './keys.js';
 import { type RedisStore, type SetOptions, assertTtl, assertValue } from './store.js';
+
+/** What Redis INCR accepts: a base-10 signed 64-bit integer; the fake keeps to safe integers. */
+const INTEGER_VALUE = /^-?(0|[1-9][0-9]*)$/;
 
 export interface MemoryRedisStoreOptions {
   /** The clock, in milliseconds; `Date.now` by default. Tests pass their own to expire entries. */
@@ -78,6 +84,29 @@ export function createMemoryRedisStore(options: MemoryRedisStoreOptions = {}): M
         if (live(key)?.value !== value) return false;
         entries.delete(key);
         return true;
+      }),
+    incrementWithTtl: (key, ttlMs) =>
+      guarded(() => {
+        assertOpen('store.incrementWithTtl');
+        assertRedisKey(key, 'store.incrementWithTtl');
+        assertTtl(ttlMs, 'store.incrementWithTtl');
+        const entry = live(key);
+        if (entry === undefined) {
+          entries.set(key, { value: '1', expiresAt: now() + ttlMs });
+          return Object.freeze({ count: 1, ttlMs });
+        }
+        // Redis answers INCR on a non-integer value with an error reply; so does the fake.
+        const current = Number(entry.value);
+        // a counter the adapter would refuse to report (below 1 after the increment) is refused here too
+        if (
+          !INTEGER_VALUE.test(entry.value) ||
+          !Number.isSafeInteger(current + 1) ||
+          current + 1 < 1
+        ) {
+          throw new AppError(REDIS_COMMAND_FAILED);
+        }
+        entry.value = String(current + 1);
+        return Object.freeze({ count: current + 1, ttlMs: entry.expiresAt - now() });
       }),
     ping: () =>
       guarded(() => {

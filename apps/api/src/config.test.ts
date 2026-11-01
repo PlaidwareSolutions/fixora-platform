@@ -2,6 +2,7 @@ import { ConfigError, loadServerConfig } from '@fixora/platform-config';
 import { describe, expect, test } from 'vitest';
 
 import { apiSection, apiSettingsFrom } from './config.js';
+import { NO_CORS_ORIGINS } from './http/cors.js';
 
 const runtime = {
   APP_ENV: 'development',
@@ -15,10 +16,11 @@ const complete = {
   API_BODY_LIMIT_BYTES: '1024',
   API_REQUEST_TIMEOUT_MS: '100',
   API_HEALTH_CHECK_TIMEOUT_MS: '50',
+  API_CORS_ALLOWED_ORIGINS: 'none',
 };
 
 describe('the api configuration section', () => {
-  test('declares three required integer settings and one defaulted log level owned by FIX-API-001, and three optional stream settings owned by FIX-API-006, none secret', () => {
+  test('declares three required integer settings and one defaulted log level owned by FIX-API-001, three optional stream settings owned by FIX-API-006 and the required origin list owned by FIX-SEC-002, none secret', () => {
     expect(apiSection.name).toBe('api');
     expect(Object.keys(apiSection.fields)).toEqual([
       'PORT',
@@ -28,6 +30,7 @@ describe('the api configuration section', () => {
       'API_SSE_HEARTBEAT_MS',
       'API_SSE_MAX_LIFETIME_MS',
       'API_SSE_MAX_STREAMS',
+      'API_CORS_ALLOWED_ORIGINS',
       'API_LOG_LEVEL',
     ]);
     for (const key of [
@@ -56,16 +59,27 @@ describe('the api configuration section', () => {
         'FIX-API-006',
       ]);
     }
+    const origins = apiSection.fields.API_CORS_ALLOWED_ORIGINS.spec;
+    expect([origins.kind, origins.presence, origins.defaultValue, origins.owner]).toEqual([
+      'string',
+      'required',
+      undefined,
+      'FIX-SEC-002',
+    ]);
     for (const [key, field] of Object.entries(apiSection.fields)) {
       expect(field.spec.secret).toBe(false);
-      if (!key.startsWith('API_SSE_') && key !== 'API_HEALTH_CHECK_TIMEOUT_MS')
+      if (
+        !key.startsWith('API_SSE_') &&
+        key !== 'API_HEALTH_CHECK_TIMEOUT_MS' &&
+        key !== 'API_CORS_ALLOWED_ORIGINS'
+      )
         expect(field.spec.owner).toBe('FIX-API-001');
     }
   });
 
   test('loads beside the runtime section and maps to the frozen server settings, the log level defaulting to info', () => {
     const { config } = loadServerConfig({ source: complete, sections: [apiSection] });
-    const settings = apiSettingsFrom(config.api);
+    const settings = apiSettingsFrom(config.api, 'development');
     expect(settings).toEqual({
       port: 0,
       bodyLimitBytes: 1024,
@@ -73,6 +87,7 @@ describe('the api configuration section', () => {
       logLevel: 'info',
       healthCheckTimeoutMs: 50,
       stream: undefined,
+      cors: NO_CORS_ORIGINS,
     });
     expect(Object.isFrozen(settings)).toBe(true);
     const explicit = loadServerConfig({
@@ -85,7 +100,7 @@ describe('the api configuration section', () => {
       sections: [apiSection],
     });
     expect(explicit.config.api.PORT).toBe(65535);
-    expect(apiSettingsFrom(explicit.config.api).logLevel).toBe('debug');
+    expect(apiSettingsFrom(explicit.config.api, 'development').logLevel).toBe('debug');
   });
 
   test('refuses a missing, non-integer, out-of-range or unknown-level setting at start-up, naming the key', () => {
@@ -100,6 +115,10 @@ describe('the api configuration section', () => {
       API_BODY_LIMIT_BYTES: { ...complete, API_BODY_LIMIT_BYTES: '1023' },
       API_REQUEST_TIMEOUT_MS: { ...complete, API_REQUEST_TIMEOUT_MS: '99' },
       API_LOG_LEVEL: { ...complete, API_LOG_LEVEL: 'verbose' },
+      API_CORS_ALLOWED_ORIGINS: Object.fromEntries(
+        Object.entries(complete).filter(([key]) => key !== 'API_CORS_ALLOWED_ORIGINS'),
+      ),
+      'API_CORS_ALLOWED_ORIGINS empty': { ...complete, API_CORS_ALLOWED_ORIGINS: '  ' },
     };
     for (const [label, source] of Object.entries(bad)) {
       const key = label.split(' ')[0] ?? label;
@@ -118,6 +137,7 @@ describe('the api configuration section', () => {
     const load = (extra: Record<string, string>) =>
       apiSettingsFrom(
         loadServerConfig({ source: { ...complete, ...extra }, sections: [apiSection] }).config.api,
+        'development',
       );
     expect(
       load({
@@ -150,7 +170,58 @@ describe('the api configuration section', () => {
           source: { ...complete, API_HEALTH_CHECK_TIMEOUT_MS: '100' },
           sections: [apiSection],
         }).config.api,
+        'development',
       ),
     ).toThrow(/shorter than API_REQUEST_TIMEOUT_MS/);
+  });
+
+  test('the origin list is none or exact origins, refused at start-up otherwise, naming the key and the position, never the value (FIX-SEC-002 D8)', () => {
+    const load = (origins: string, environment: 'development' | 'staging' = 'development') =>
+      apiSettingsFrom(
+        loadServerConfig({
+          source: { ...complete, APP_ENV: environment, API_CORS_ALLOWED_ORIGINS: origins },
+          sections: [apiSection],
+        }).config.api,
+        environment,
+      ).cors;
+    expect(load('none').origins.size).toBe(0);
+    expect([
+      ...load('https://app.fixora.invalid, https://ops.fixora.invalid:8443').origins,
+    ]).toEqual(['https://app.fixora.invalid', 'https://ops.fixora.invalid:8443']);
+    expect([...load('http://localhost:3000,http://127.0.0.1:3001').origins]).toHaveLength(2);
+    const refused: Record<string, string> = {
+      wildcard: '*',
+      'null origin': 'null',
+      path: 'https://app.fixora.invalid/app',
+      'trailing slash': 'https://app.fixora.invalid/',
+      userinfo: 'https://user:pass@app.fixora.invalid',
+      query: 'https://app.fixora.invalid?x=1',
+      'upper case': 'https://App.fixora.invalid',
+      'default port spelled out': 'https://app.fixora.invalid:443',
+      duplicate: 'https://app.fixora.invalid,https://app.fixora.invalid',
+      'empty item': 'https://app.fixora.invalid,,https://ops.fixora.invalid',
+      'none among origins': 'none,https://app.fixora.invalid',
+      'not a URL': 'app.fixora.invalid',
+      'http host': 'http://app.fixora.invalid',
+      'other scheme': 'ftp://app.fixora.invalid',
+    };
+    for (const [label, origins] of Object.entries(refused)) {
+      let thrown: unknown;
+      try {
+        load(origins);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown, label).toBeInstanceOf(TypeError);
+      const message = (thrown as TypeError).message;
+      expect(message, label).toContain('API_CORS_ALLOWED_ORIGINS');
+      expect(message, label).not.toContain('fixora.invalid');
+      expect(message, label).not.toContain('pass');
+    }
+    // http on loopback is a development convenience only
+    expect(() => load('http://localhost:3000', 'staging')).toThrow(/https/);
+    expect([...load('https://localhost:3000', 'staging').origins]).toEqual([
+      'https://localhost:3000',
+    ]);
   });
 });

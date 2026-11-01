@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   COMPARE_AND_DELETE_SCRIPT,
+  INCREMENT_WITH_TTL_SCRIPT,
   type RedisCommandClient,
   createRedisStoreOverClient,
 } from './ioredis-store.js';
@@ -99,5 +100,39 @@ describe('the ioredis adapter over a scripted client', () => {
     await expect(store.get(KEY)).rejects.toThrow(TypeError); // a closed store serves nothing, it never hangs
     await expect(store.ping()).rejects.toThrow(TypeError);
     expect(failingQuit.calls).toHaveLength(before);
+  });
+
+  test('incrementWithTtl runs the one counter script and reads its reply (FIX-SEC-002, decision D10)', async () => {
+    const { client, calls } = fakeClient({ eval: [3, 1_200] });
+    const store = createRedisStoreOverClient(client);
+    expect(await store.incrementWithTtl(KEY, 1_500)).toEqual({ count: 3, ttlMs: 1_200 });
+    expect(calls).toEqual([['eval', INCREMENT_WITH_TTL_SCRIPT, 1, KEY, '1500']]);
+    // INCR, then PEXPIRE only while the key has no expiry: a new counter, or one to repair.
+    expect(INCREMENT_WITH_TTL_SCRIPT).toMatch(/incr.*pttl.*if ttl < 0 then.*pexpire/s);
+  });
+
+  test('incrementWithTtl refuses bad arguments before any command and an unexpected reply as a failed command', async () => {
+    const { client, calls } = fakeClient({ eval: [1, 10] });
+    const store = createRedisStoreOverClient(client);
+    await expect(store.incrementWithTtl('counter', 10)).rejects.toThrow(TypeError);
+    await expect(store.incrementWithTtl(KEY, 0)).rejects.toThrow(TypeError);
+    await expect(store.incrementWithTtl(KEY, '10' as never)).rejects.toThrow(TypeError);
+    expect(calls).toEqual([]);
+    for (const reply of [1, null, [], [0, 10], [1, -1], [1], ['1', 10], [1, 10, 3], [1.5, 10]]) {
+      const odd = createRedisStoreOverClient(fakeClient({ eval: reply }).client);
+      await expect(odd.incrementWithTtl(KEY, 10), JSON.stringify(reply)).rejects.toMatchObject({
+        code: 'REDIS_COMMAND_FAILED',
+      });
+    }
+    const reply = Object.assign(new Error('ERR value is not an integer'), { name: 'ReplyError' });
+    const wrong = createRedisStoreOverClient(fakeClient({}, reply).client);
+    await expect(wrong.incrementWithTtl(KEY, 10)).rejects.toMatchObject({
+      code: 'REDIS_COMMAND_FAILED',
+    });
+    const connection = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    const down = createRedisStoreOverClient(fakeClient({}, connection).client);
+    await expect(down.incrementWithTtl(KEY, 10)).rejects.toMatchObject({
+      code: 'REDIS_UNAVAILABLE',
+    });
   });
 });

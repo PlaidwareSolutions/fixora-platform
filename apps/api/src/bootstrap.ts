@@ -55,8 +55,9 @@ function causeCode(error: unknown): string | undefined {
  * The `fixora-api` process (FIX-API-001, decisions D1, D5 and D6): load and validate the
  * configuration (runtime, database, api), create the logger, the database handle (asserting the
  * fourteen-schema baseline, never creating structure; held for the domain modules), the router with
- * the API root, and the server with the unselected authentication provider and the deny-all
- * authoriser; listen until the signal aborts; then stop accepting, give in-flight requests the
+ * the API root, and the server with the unselected authentication provider, the deny-all
+ * authoriser and the cross-origin policy of `API_CORS_ALLOWED_ORIGINS` (FIX-SEC-002; no rate limiter
+ * is composed while no route binds a bucket); listen until the signal aborts; then stop accepting, give in-flight requests the
  * request deadline, close the remaining connections and the database. A configuration error throws
  * before anything is opened; a stop signal during start-up ends the process without listening; a
  * start-up failure is logged as one, with its cause's code and never a value. Nothing here reads a
@@ -67,7 +68,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     source: options.source,
     sections: [databaseSection, apiSection],
   });
-  const settings = apiSettingsFrom(config.api);
+  const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
   const identity = serviceIdentityFrom(config.runtime);
   const logger = createLogger({
     identity,
@@ -109,6 +110,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
         requestTimeoutMs: settings.requestTimeoutMs,
+        cors: settings.cors,
         ...(settings.stream === undefined ? {} : { stream: settings.stream }),
       },
     });
@@ -125,6 +127,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         auth_provider: UNSELECTED_PROVIDER.name,
         authorizer: DENY_ALL_AUTHORIZER.name,
         routes: router.routes.length,
+        cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
       });
       logger.warn(
         'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',

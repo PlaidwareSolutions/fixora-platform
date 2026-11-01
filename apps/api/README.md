@@ -35,7 +35,24 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
 2. **Client headers.** `x-fixora-client`, `x-fixora-client-version` and `x-fixora-build-id` are read
    under a strict grammar for the request log line only; an ill-formed value is dropped. They never
    influence authentication, authorisation or a business decision.
-3. **Routing.** The request target must be the origin form (`/path?query`) or a proxy's absolute
+3. **Cross-origin policy (FIX-SEC-002).** Under `/api/v1` only (`src/http/cors.ts`). A preflight
+   (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) is answered here, before routing
+   and authentication: from an origin `API_CORS_ALLOWED_ORIGINS` lists, for a known path, a method a
+   route declares there (`HEAD` beside a `GET` that is not a stream) and request headers the API
+   reads (`authorization`, `content-type`, `idempotency-key`, the identifier and client headers), it
+   is `204` with the origin echoed, the path's methods and the requested headers, and `Vary` on all
+   three. Refusals carry no `Access-Control-Allow-Origin`: another origin is
+   `API_CORS_ORIGIN_NOT_ALLOWED` (403), an unknown path `API_ROUTE_NOT_FOUND`, a method or header
+   outside the lists `API_CORS_PREFLIGHT_REFUSED` (400, `details.reason` `method` or `headers`). Every
+   answer to an actual request from a listed origin, success, error envelope, status stream and the
+   unexpected-failure fallback alike, carries `Access-Control-Allow-Origin` and exposes
+   `x-request-id`, `x-correlation-id`, `idempotency-replayed` and `retry-after`; any other origin, or
+   none, is served normally without them, because an origin is not authority (the request is
+   authenticated and authorised as any other). Every `/api/v1` response carries `Vary: Origin`. No
+   `Access-Control-Allow-Credentials` (the credential is a bearer header, never a cookie) and no
+   `Max-Age` yet. `/health` and `/webhooks` have no CORS answer. Headers set by the edge
+   (`cf-connecting-ip`, `cf-access-*`, `cf-turnstile-response`) carry no authority anywhere.
+4. **Routing.** The request target must be the origin form (`/path?query`) or a proxy's absolute
    form; anything else (a scheme-relative `//host/path`, a backslash) matches no route and is never
    rewritten. A route is declared once with `defineRoute({ method, path, operationId, auth, body?, handle })`
    (`src/http/router.ts`): GET, POST, PUT, PATCH or DELETE; an absolute pattern with `:param`
@@ -45,9 +62,9 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    `json` body or none. A literal segment is matched before a parameter at the same position, so
    `/users/me` and `/users/:id` coexist whatever their registration order. `HEAD` is answered by the
    `GET` route of the same path without the body. An unknown path is `API_ROUTE_NOT_FOUND` (404); a
-   known path with another method, `OPTIONS` included until a requirement owns cross-origin policy,
-   is `API_METHOD_NOT_ALLOWED` (400, `details.allowed`).
-4. **Authentication.** Every request runs `authenticate` of `@fixora/platform-auth` with the raw
+   known path with another method, an `OPTIONS` that is not an `/api/v1` preflight included, is
+   `API_METHOD_NOT_ALLOWED` (400, `details.allowed`).
+5. **Authentication.** Every request runs `authenticate` of `@fixora/platform-auth` with the raw
    `Authorization` header and the one provider the bootstrap composed: no credential is anonymous,
    presented material is verified or refused and never degrades to anonymous; an `authenticated`
    route then requires an identity (`AUTH_REQUIRED` otherwise). Until the identity vendor is
@@ -57,14 +74,24 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    authoriser composed is `DENY_ALL_AUTHORIZER` (FIX-PLAT-005), on the request for a privileged
    handler to pass to `authorize`; no rule yet enforces that a mutating handler does (FIX-PLAT-005
    finding Z-8, recorded open).
-5. **Body.** On a `json` route the body must be `application/json` (UTF-8; no other parameter), is
+6. **Rate limit (FIX-SEC-002).** A route declared with `rateLimit: { bucket }` (only an
+   authenticated route that is neither a stream nor a probe; `createRequestListener` refuses a bucket
+   the composed `RateLimiter` of `@fixora/platform-security` has no rule for, or no limiter) counts
+   the request against the verified identity, after authentication and before the idempotency key
+   and the body, under the request deadline. Over the limit it is `RATE_LIMITED` (429, retryable)
+   with `Retry-After` in whole seconds; a count that fails or outlives the deadline is
+   `RATE_LIMIT_UNAVAILABLE` (503, retryable): the request is refused, never let through, and there
+   is no fail-open switch. Either way the handler never runs. No route binds a bucket and the
+   bootstrap composes no limiter and no Redis yet: the first requirement that binds a route supplies
+   the rule, its variable and the Redis composition.
+7. **Body.** On a `json` route the body must be `application/json` (UTF-8; no other parameter), is
    bounded by `API_BODY_LIMIT_BYTES` while it streams (a declared or an actual size over the limit is
    `API_BODY_TOO_LARGE`), and must be a JSON document (`API_BODY_INVALID_JSON`, with the reason).
    The parsed value reaches the handler as `unknown`; validating its shape is the handler's. A
    refused or cut-short body is read out and discarded, as Node does for a body nobody read, so the
    connection stays correctly framed for its next request; a client that leaves mid-body gets no
    answer and is logged as disconnected.
-6. **Idempotency (FIX-API-003).** A route declared with `idempotency: 'required'` (only an authenticated
+8. **Idempotency (FIX-API-003).** A route declared with `idempotency: 'required'` (only an authenticated
    POST, PUT, PATCH or DELETE) needs the `Idempotency-Key` header (`IDEMPOTENCY_KEY_REQUIRED` or
    `IDEMPOTENCY_KEY_INVALID`, 400) and runs its handler inside one transaction the pipeline opens,
    passed as `request.transaction`; every effect goes through it. A retry with the same key and request
@@ -76,7 +103,7 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    is answered in progress until the outcome is known and then replays it; a new key could apply the
    effect twice. The log line carries `idempotency: applied | replayed`, never the key. The protocol
    is `runIdempotent` of `@fixora/platform-idempotency`; the bootstrap hands the pipeline its database.
-7. **Versioned commands (FIX-API-004).** A route declared with `concurrency: 'expected-version'` (a
+9. **Versioned commands (FIX-API-004).** A route declared with `concurrency: 'expected-version'` (a
    POST, PUT, PATCH or DELETE with a `json` body) requires the body's `expected_version`, an integer from
    1 to 2147483647 (`EXPECTED_VERSION_REQUIRED` or `EXPECTED_VERSION_INVALID`, 400), and gives it to the
    handler as `request.expectedVersion`; the handler applies `versionedUpdate` of
@@ -86,61 +113,64 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    idempotent, the update runs in `request.transaction` and a retried command replays its original
    result instead of conflicting with its own update; on any other versioned route the handler's
    domain opens its own transaction for the update.
-8. **Provider webhooks (FIX-API-005).** A route under `/webhooks` declares `auth: 'signature'`,
-   `body: 'raw'` and `webhook: { namespace, provider, verifier }`, at exactly
-   `/webhooks/<namespace>/<provider>` (namespaces `payments`, `identity`, `messaging`,
-   `integrations`); `defineRoute` refuses any other route there, so none can skip verification. No
-   bearer authentication runs on it: a provider's `Authorization` header is not a Fixora credential and
-   the principal stays anonymous. The exact bytes are read under `API_BODY_LIMIT_BYTES`, whatever the
-   media type, and the provider adapter's `WebhookVerifier` checks them before any statement:
-   `WEBHOOK_SIGNATURE_INVALID` (401) or `WEBHOOK_PAYLOAD_INVALID` (400), and nothing is recorded. A
-   verified delivery opens one transaction: `receiveOnce` of `@fixora/platform-idempotency` answers a
-   committed receipt for the provider's event id as a duplicate without any lock, refuses a delivery
-   another request is applying right now with `WEBHOOK_DELIVERY_IN_PROGRESS` (409, retryable; never a
-   wait), and otherwise records the receipt and runs the handler, which receives `request.webhook` (the
-   normalised event) and `request.transaction`. The owning domain records its own provider event and
-   appends its own events through the outbox there, and the dispatcher hands them to the worker. The
-   handler only records and appends; slow work belongs to the worker. A delivery the domain rejects for
-   good is recorded as rejected and the handler returns normally: a thrown error rolls the receipt back
-   and answers 500, so the provider retries. Every accepted delivery, first or repeated, is answered
-   `202 { event_id, duplicate }`; the handler's own result is not sent. The log line carries
-   `webhook: accepted | duplicate | duplicate-differs`, never the signature, a header value or the
-   body. No webhook route is mounted until a provider adapter exists.
-9. **Status streams (FIX-API-006).** A route declared with `stream: { permission, resource, notifier }`
-   is an authenticated GET under `/api/v1` ending in `/events`, with no handler; `defineRoute` and
-   `createRouter` refuse anything else, and `HEAD` on it is `API_METHOD_NOT_ALLOWED`. Under the request
-   deadline the pipeline authenticates, calls `authorize` with the declared permission on the
-   resource the route names (so no stream skips authorisation; 401, 403 or 404 as the authoriser
-   decides) and checks the process's cap (`API_STREAM_CAPACITY`, 503, retryable); only then does the
-   stream open and leave the deadline. It answers `200 text/event-stream` with `Cache-Control:
+10. **Provider webhooks (FIX-API-005).** A route under `/webhooks` declares `auth: 'signature'`,
+    `body: 'raw'` and `webhook: { namespace, provider, verifier }`, at exactly
+    `/webhooks/<namespace>/<provider>` (namespaces `payments`, `identity`, `messaging`,
+    `integrations`); `defineRoute` refuses any other route there, so none can skip verification. No
+    bearer authentication runs on it: a provider's `Authorization` header is not a Fixora credential and
+    the principal stays anonymous. The exact bytes are read under `API_BODY_LIMIT_BYTES`, whatever the
+    media type, and the provider adapter's `WebhookVerifier` checks them before any statement:
+    `WEBHOOK_SIGNATURE_INVALID` (401) or `WEBHOOK_PAYLOAD_INVALID` (400), and nothing is recorded. A
+    verified delivery opens one transaction: `receiveOnce` of `@fixora/platform-idempotency` answers a
+    committed receipt for the provider's event id as a duplicate without any lock, refuses a delivery
+    another request is applying right now with `WEBHOOK_DELIVERY_IN_PROGRESS` (409, retryable; never a
+    wait), and otherwise records the receipt and runs the handler, which receives `request.webhook` (the
+    normalised event) and `request.transaction`. The owning domain records its own provider event and
+    appends its own events through the outbox there, and the dispatcher hands them to the worker. The
+    handler only records and appends; slow work belongs to the worker. A delivery the domain rejects for
+    good is recorded as rejected and the handler returns normally: a thrown error rolls the receipt back
+    and answers 500, so the provider retries. Every accepted delivery, first or repeated, is answered
+    `202 { event_id, duplicate }`; the handler's own result is not sent. The log line carries
+    `webhook: accepted | duplicate | duplicate-differs`, never the signature, a header value or the
+    body. No webhook route is mounted until a provider adapter exists.
+11. **Status streams (FIX-API-006).** A route declared with `stream: { permission, resource, notifier }`
+    is an authenticated GET under `/api/v1` ending in `/events`, with no handler; `defineRoute` and
+    `createRouter` refuse anything else, and `HEAD` on it is `API_METHOD_NOT_ALLOWED`. Under the request
+    deadline the pipeline authenticates, calls `authorize` with the declared permission on the
+    resource the route names (so no stream skips authorisation; 401, 403 or 404 as the authoriser
+    decides) and checks the process's cap (`API_STREAM_CAPACITY`, 503, retryable); only then does the
+    stream open and leave the deadline. It answers `200 text/event-stream` with `Cache-Control:
 no-store` and `X-Accel-Buffering: no`, sends `sync` first (fetch the resource now), then `changed`
-   for each notice of `@fixora/platform-realtime`'s notifier on that resource (fetch it again, with the
-   version when known), and a comment line every `API_SSE_HEARTBEAT_MS`. A notice never carries state,
-   there are no event ids and nothing is replayed: `Last-Event-ID` is ignored and every connect starts
-   with `sync`. The stream ends after `API_SSE_MAX_LIFETIME_MS` (the client reconnects and is
-   authorised again), when the client leaves, or at shutdown, which ends every open stream at once and refuses one still
-   being authorised. While the socket cannot take more, heartbeats are skipped and only the newest
-   notice is kept and written when it drains, so the buffer stays bounded. Clients send the `Authorization`
-   header with a fetch-based stream reader: no token in a URL, no cookie, so a plain browser
-   `EventSource` is unsupported until a session mechanism exists. The log line carries `stream:
+    for each notice of `@fixora/platform-realtime`'s notifier on that resource (fetch it again, with the
+    version when known), and a comment line every `API_SSE_HEARTBEAT_MS`. A notice never carries state,
+    there are no event ids and nothing is replayed: `Last-Event-ID` is ignored and every connect starts
+    with `sync`. The stream ends after `API_SSE_MAX_LIFETIME_MS` (the client reconnects and is
+    authorised again), when the client leaves, or at shutdown, which ends every open stream at once and refuses one still
+    being authorised. While the socket cannot take more, heartbeats are skipped and only the newest
+    notice is kept and written when it drains, so the buffer stays bounded. Clients send the `Authorization`
+    header with a fetch-based stream reader: no token in a URL, no cookie, so a plain browser
+    `EventSource` is unsupported until a session mechanism exists. The log line carries `stream:
 client-closed | lifetime | shutdown | failed` and `duration_ms` is the stream's
-   lifetime. No stream is mounted until an owning domain's requirement adds one.
-10. **Handler under the deadline.** The handler receives a typed request (method, path, params,
+    lifetime. No stream is mounted until an owning domain's requirement adds one.
+12. **Handler under the deadline.** The handler receives a typed request (method, path, params,
     query, header getter, context, principal, authoriser, body, abort signal) and returns
     `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
     share the `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT`
     (503, retryable) and the handler's late result is discarded.
-11. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
+13. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
     Specification section 5); any thrown value is translated by `toErrorResponse` of
     `@fixora/platform-errors` into `{ error, meta }` with the taxonomy status (section 6); an
     unexpected throw is `INTERNAL_UNEXPECTED` without its internals. Every response carries
     `Cache-Control: no-store`.
-12. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
+14. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
     wrong-method request logs the pattern of the route its path matched; an unmatched request logs
     only the shape of its path, `/api/v1/*/*`, never the path), `status` (0 when the client had gone),
     `duration_ms`, `error_code` and the error block on failure, `auth`, `auth_provider` and
     `auth_subject` for an authenticated request, the three client fields when well-formed,
-    `client_disconnected` when the client left first. Never the `Authorization` header, never a body.
+    `client_disconnected` when the client left first, `cors` (`preflight-allowed`,
+    `preflight-refused:<reason>`, `applied`) and `rate_limit` (`limited`, `unavailable`) when they
+    acted (FIX-SEC-002). Never the `Authorization` header, never a body, never an `Origin` value or a
+    rate-limit key.
     Level: `error` for an unexpected or non-retryable server failure, `warn` for a retryable one, `info`
     otherwise. A request Node's parser refuses before any route exists (malformed, headers over the
     bound, stalled past the headers timeout) is answered with the parser's own status (400, 431, 408)
@@ -161,7 +191,10 @@ Specification section 33), which mounts its `defineRoute` definitions under its 
 Deployment Specification section 26) when its requirement arrives.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
-`API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted; `API_SSE_HEARTBEAT_MS`,
+`API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted;
+`API_CORS_ALLOWED_ORIGINS`, required and undefaulted: `none` or exact `https` origins, `http` only
+for a loopback origin when `APP_ENV` is `development`, refused at start-up otherwise, and logged at
+start-up as a count only; `API_SSE_HEARTBEAT_MS`,
 `API_SSE_MAX_LIFETIME_MS` and `API_SSE_MAX_STREAMS`, optional and undefaulted, set together or not at
 all, and required once a stream route is mounted; `API_LOG_LEVEL`, defaulting to `info`;
 `REDIS_URL` is listed for the first API requirement that composes Redis). Real values live in
@@ -174,11 +207,14 @@ bootstrap sends them to the log at `debug` until a vendor is selected.
 
 ## Errors this deployable owns
 
-`src/http/errors.ts`, all FIX-API-001's, within the taxonomy's permitted statuses (405, 413 and 415
+`src/http/errors.ts`, FIX-API-001's unless named otherwise, within the taxonomy's permitted statuses (405, 413 and 415
 are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_FOUND` (NOT_FOUND
 404), `API_METHOD_NOT_ALLOWED`, `API_UNSUPPORTED_MEDIA_TYPE`, `API_BODY_TOO_LARGE`,
 `API_BODY_INVALID_JSON` (VALIDATION 400) and `API_REQUEST_TIMEOUT` (INTERNAL 503, retryable);
-FIX-API-006's `API_STREAM_CAPACITY` and FIX-OBS-001's `API_NOT_READY` (both INTERNAL 503, retryable).
+FIX-API-006's `API_STREAM_CAPACITY` and FIX-OBS-001's `API_NOT_READY` (both INTERNAL 503, retryable);
+FIX-SEC-002's `API_CORS_ORIGIN_NOT_ALLOWED` (POLICY 403) and `API_CORS_PREFLIGHT_REFUSED`
+(VALIDATION 400). A rate-limited route answers `RATE_LIMITED` (429) and `RATE_LIMIT_UNAVAILABLE`
+(503), which `@fixora/platform-security` owns.
 
 ## What is deliberately not here
 
@@ -187,18 +223,26 @@ FIX-API-006's `API_STREAM_CAPACITY` and FIX-OBS-001's `API_NOT_READY` (both INTE
   request and response abstraction above, so a framework, if ever selected, becomes an adapter under
   it (an ADR then). Nothing here depends on that decision.
 - Redis in readiness: the API composes no Redis yet; the first requirement that does adds its check.
-  Edge rules for `/health` are FIX-SEC-002's, and Railway's probe settings FIX-DEP-001's.
+  Whether `/health` is restricted at the edge is an owner decision the FIX-SEC-002 edge baseline
+  records as unresolved (applied by FIX-DEP-004); Railway's probe settings are FIX-DEP-001's.
 - The OpenAPI document itself: it lives in `contracts/api/openapi.yaml` (FIX-API-002) and
   `src/api.contract.test.ts` keeps it equal to the routes `src/routes/index.ts` composes. The
   idempotency middleware (FIX-API-003),
   the version-conflict standard (FIX-API-004), the webhook framework (FIX-API-005) and status streams
   (FIX-API-006) are described above; a concrete webhook route arrives with the requirement that
   selects its provider and a concrete stream with the owning domain's requirement. Cross-instance
-  stream fan-out (Redis), rate limiting, WAF and
-  Turnstile (FIX-SEC-002), Redis in the API (the first requirement that needs it composes
+  stream fan-out (Redis); Redis in the API (the first requirement that needs it composes
   `redisSection`).
-- Cross-origin policy (CORS) and the preflight `OPTIONS` answer: FIX-SEC-002, by the owner's
-  decision of 2026-10-31. Until it lands, `OPTIONS` is a method the router does not know.
+- A bound rate limit: FIX-SEC-002 built the step, the limiter and the 429 contract, but no route
+  binds a bucket, no rate-limit variable exists and no limiter is composed; the first requirement
+  that binds a route does all three. Anonymous or per-address limiting waits for the owner's
+  decision on trusting a proxy client address (OD-07).
+- WAF, edge rate limits, the edge body limit and the Turnstile widget: declared by FIX-SEC-002 in
+  `platform/security/edge/baseline.json` with every threshold an unresolved owner decision, and
+  applied at Cloudflare by FIX-DEP-004. A Turnstile check in the pipeline arrives with the first
+  flow that needs it (the verifier port and adapter are in `@fixora/platform-security`).
+- A preflight `Max-Age`, secure headers such as HSTS and `nosniff` (owner question OD-15), and the
+  client origins themselves, which each environment states in `API_CORS_ALLOWED_ORIGINS`.
 - The 13 domain modules and any business endpoint; the mapping of a provider identity to an internal
   actor (`actor_id` in the log arrives with the Customer & Identity domain).
 
@@ -213,14 +257,23 @@ wrong method, every authentication outcome including the unselected provider, th
 a declared and a streamed oversize and the connection kept usable, error translation without
 internals, the deadline for a handler and for a stalled body, 204, HEAD, a non-origin request
 target, requests the parser refuses, a client that disconnects, and the server lifecycle including
-a shutdown that converges once the in-flight request finishes.
+a shutdown that converges once the in-flight request finishes. For FIX-SEC-002: the origin list's
+parsing and refusals, the preflight evaluation and a drift guard that keeps the allowed request
+headers equal to the header constants; over `node:http`, an allowed and every refused preflight,
+OPTIONS outside `/api/v1` unchanged, CORS headers on success, 401, 429, a stream and the
+unexpected-failure fallback, another origin served without them and still authenticated, `cf-*`
+headers that authenticate nothing, 429 with `Retry-After` before the key and the body, and a store
+that fails or hangs answered `RATE_LIMIT_UNAVAILABLE` with the handler never run.
 `pnpm --filter @fixora/api test:contract` (also under `pnpm test`) compares every route of
 `src/routes/index.ts` with the operations of `contracts/api/openapi.yaml`: same method, path and
 operation id, authenticated exactly when the operation names the bearer scheme (FIX-API-002).
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap
 against the dedicated test database on `PORT=0`, the root route, an unknown route and a credentialed
-request probed over HTTP, a clean stop on the signal, a stop signal during start-up, and no secret
-in any log record. CI runs it with the other integration suites one task at a time.
+request probed over HTTP, a configured browser origin answered cross-origin, a clean stop on the
+signal, a stop signal during start-up, and no secret or origin in any log record. With `REDIS_URL`
+as well, two API listeners on separate Redis connections stand in for two replicas and must count
+one caller together (FIX-SEC-002). CI runs them with the other integration suites one task at a
+time.
 
 ## Boundaries
 

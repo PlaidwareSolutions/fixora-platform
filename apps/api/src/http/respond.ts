@@ -36,12 +36,15 @@ function writeJson(
 /**
  * Writes the standard error envelope for any thrown value (API & Contract Specification section 6)
  * with the taxonomy status and the echoed headers, and returns the translation for the log. The
- * context comes from the request; `toErrorResponse` never invents an identifier.
+ * context comes from the request; `toErrorResponse` never invents an identifier. `extraHeaders` are
+ * the request's CORS headers and, on a rate-limit refusal, `Retry-After` (FIX-SEC-002, decision D9),
+ * so a browser can read the error it was refused with.
  */
 export function writeFailure(
   response: ServerResponse,
   context: RequestContext,
   thrown: unknown,
+  extraHeaders: Readonly<Record<string, string>> = {},
 ): ErrorResponse {
   const translated = toErrorResponse(thrown, context);
   let payload: Buffer;
@@ -49,9 +52,9 @@ export function writeFailure(
     payload = Buffer.from(JSON.stringify(translated.body), 'utf8');
   } catch (serialisation) {
     // details that cannot be serialised are a programming error of the thrower; the client gets the fallback
-    return writeFailure(response, context, serialisation);
+    return writeFailure(response, context, serialisation, extraHeaders);
   }
-  writeJson(response, translated.status, baseHeaders(context), payload);
+  writeJson(response, translated.status, { ...baseHeaders(context), ...extraHeaders }, payload);
   return translated;
 }
 

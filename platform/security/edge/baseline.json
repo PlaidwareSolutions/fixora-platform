@@ -1,0 +1,473 @@
+{
+  "version": 1,
+  "requirement": "FIX-SEC-002",
+  "description": "Edge baseline for development and staging, applied by FIX-DEP-004. Hosts are Deployment Manifest service roles, never hostnames. Every threshold stays an owner decision until decided. Edge controls never replace server authentication or authorisation.",
+  "environments": ["development", "staging"],
+  "plan": {
+    "unresolved": "OD-SEC-002-03"
+  },
+  "roles": [
+    {
+      "role": "fixora-api",
+      "kind": "api",
+      "access": "unrestricted",
+      "originLock": {
+        "unresolved": "OD-SEC-002-07"
+      },
+      "bodyLimit": {
+        "unresolved": "OD-SEC-002-14"
+      },
+      "secureHeaders": {
+        "unresolved": "OD-SEC-002-15"
+      },
+      "surfaces": [
+        {
+          "id": "api-auth",
+          "status": "active",
+          "match": {
+            "prefix": "/api/v1/auth"
+          },
+          "authentication": "anonymous-allowed",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
+          "cache": "bypass",
+          "interactiveChallenge": "never",
+          "tier": "standard",
+          "turnstile": {
+            "eligibleFlows": ["signup", "password-recovery", "suspicious-unauthenticated"],
+            "verification": "server",
+            "enabled": {
+              "unresolved": "OD-SEC-002-11"
+            }
+          }
+        },
+        {
+          "id": "api-ops",
+          "status": "active",
+          "match": {
+            "prefix": "/api/v1/ops"
+          },
+          "authentication": "authenticated",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
+          "cache": "bypass",
+          "interactiveChallenge": "never",
+          "tier": "strict"
+        },
+        {
+          "id": "api-manage",
+          "status": "active",
+          "match": {
+            "prefix": "/api/v1/manage"
+          },
+          "authentication": "authenticated",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
+          "cache": "bypass",
+          "interactiveChallenge": "never",
+          "tier": "strictest"
+        },
+        {
+          "id": "api-partner",
+          "status": "active",
+          "match": {
+            "prefix": "/api/v1/ecosystem"
+          },
+          "authentication": "authenticated",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
+          "cache": "bypass",
+          "interactiveChallenge": "never",
+          "tier": "standard"
+        },
+        {
+          "id": "api-upload-initiation",
+          "status": "pending",
+          "match": {
+            "prefix": "/api/v1",
+            "lastSegment": "upload-requests"
+          },
+          "authentication": "authenticated",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
+          "cache": "bypass",
+          "interactiveChallenge": "never",
+          "tier": "standard"
+        },
+        {
+          "id": "api-general",
+          "status": "active",
+          "match": {
+            "prefix": "/api/v1"
+          },
+          "authentication": "anonymous-allowed",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
+          "cache": "bypass",
+          "interactiveChallenge": "never",
+          "tier": "standard",
+          "turnstile": {
+            "eligibleFlows": [
+              "signup",
+              "password-recovery",
+              "public-lead-form",
+              "suspicious-unauthenticated"
+            ],
+            "verification": "server",
+            "enabled": {
+              "unresolved": "OD-SEC-002-11"
+            }
+          }
+        },
+        {
+          "id": "webhooks",
+          "status": "active",
+          "match": {
+            "prefix": "/webhooks"
+          },
+          "authentication": "signature",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
+          "cache": "bypass",
+          "interactiveChallenge": "never",
+          "tier": "standard"
+        },
+        {
+          "id": "health",
+          "status": "active",
+          "match": {
+            "prefix": "/health"
+          },
+          "authentication": "probe",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "rateLimit": {
+            "requests": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "period": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "characteristic": {
+              "unresolved": "OD-SEC-002-01"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-01"
+            }
+          },
+          "cache": "bypass",
+          "interactiveChallenge": "never",
+          "tier": "standard",
+          "exposure": {
+            "unresolved": "OD-SEC-002-05"
+          }
+        }
+      ]
+    },
+    {
+      "role": "homeowner-web",
+      "kind": "web",
+      "access": "unrestricted",
+      "originLock": {
+        "unresolved": "OD-SEC-002-07"
+      },
+      "surfaces": [
+        {
+          "id": "homeowner-site",
+          "status": "active",
+          "match": {
+            "prefix": "/"
+          },
+          "authentication": "anonymous-allowed",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "cache": "static-only",
+          "tier": "standard"
+        }
+      ]
+    },
+    {
+      "role": "technician-web",
+      "kind": "web",
+      "access": "unrestricted",
+      "originLock": {
+        "unresolved": "OD-SEC-002-07"
+      },
+      "surfaces": [
+        {
+          "id": "technician-site",
+          "status": "active",
+          "match": {
+            "prefix": "/"
+          },
+          "authentication": "anonymous-allowed",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "cache": "static-only",
+          "tier": "standard"
+        }
+      ]
+    },
+    {
+      "role": "operations-web",
+      "kind": "web",
+      "access": "restricted",
+      "originLock": {
+        "unresolved": "OD-SEC-002-07"
+      },
+      "accessMechanism": {
+        "unresolved": "OD-SEC-002-06"
+      },
+      "surfaces": [
+        {
+          "id": "operations-site",
+          "status": "active",
+          "match": {
+            "prefix": "/"
+          },
+          "authentication": "anonymous-allowed",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "cache": "static-only",
+          "tier": "strict"
+        }
+      ]
+    },
+    {
+      "role": "contractor-web",
+      "kind": "web",
+      "access": "unrestricted",
+      "originLock": {
+        "unresolved": "OD-SEC-002-07"
+      },
+      "surfaces": [
+        {
+          "id": "contractor-site",
+          "status": "active",
+          "match": {
+            "prefix": "/"
+          },
+          "authentication": "anonymous-allowed",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "cache": "static-only",
+          "tier": "standard"
+        }
+      ]
+    },
+    {
+      "role": "management-web",
+      "kind": "web",
+      "access": "highly_restricted",
+      "originLock": {
+        "unresolved": "OD-SEC-002-07"
+      },
+      "accessMechanism": {
+        "unresolved": "OD-SEC-002-06"
+      },
+      "surfaces": [
+        {
+          "id": "management-site",
+          "status": "active",
+          "match": {
+            "prefix": "/"
+          },
+          "authentication": "anonymous-allowed",
+          "waf": {
+            "managed": "required",
+            "sensitivity": {
+              "unresolved": "OD-SEC-002-02"
+            },
+            "action": {
+              "unresolved": "OD-SEC-002-02"
+            }
+          },
+          "cache": "static-only",
+          "tier": "strictest"
+        }
+      ]
+    }
+  ]
+}

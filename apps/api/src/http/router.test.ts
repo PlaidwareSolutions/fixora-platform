@@ -1,3 +1,6 @@
+import { definePermission } from '@fixora/platform-auth';
+import { createLocalStatusNotifier } from '@fixora/platform-realtime';
+import { createTestWebhookVerifier } from '@fixora/platform-webhooks/testing';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -109,6 +112,76 @@ describe('defineRoute', () => {
       /json body carrying expected_version/,
     );
     expect(() => defineRoute({ ...base, concurrency: 'optimistic' as never })).toThrow(TypeError);
+  });
+
+  test('rateLimit binds a bucket only on an authenticated route that is neither a stream nor a probe (FIX-SEC-002 D12)', () => {
+    const limited = {
+      ...base,
+      method: 'POST' as const,
+      auth: 'authenticated' as const,
+      rateLimit: { bucket: 'things-write' },
+    };
+    const declared = defineRoute(limited);
+    expect(declared.rateLimit).toEqual({ bucket: 'things-write' });
+    expect(Object.isFrozen(declared.rateLimit)).toBe(true);
+    expect(defineRoute(base).rateLimit).toBeUndefined();
+    expect(createRouter([declared]).routes[0]?.rateLimit).toEqual({ bucket: 'things-write' });
+
+    const onlyAuthenticated = /only on an authenticated route that is neither a stream nor a probe/;
+    expect(() => defineRoute({ ...limited, auth: 'anonymous' })).toThrow(onlyAuthenticated);
+    expect(() =>
+      defineRoute({
+        method: 'POST',
+        path: '/webhooks/payments/acme',
+        operationId: 'receiveAcmePaymentsWebhook',
+        auth: 'signature',
+        body: 'raw',
+        webhook: {
+          namespace: 'payments',
+          provider: 'acme',
+          verifier: createTestWebhookVerifier({ secret: 'x' }),
+        },
+        handle: ok,
+        rateLimit: { bucket: 'webhooks' },
+      }),
+    ).toThrow(onlyAuthenticated);
+    expect(() =>
+      defineRoute({
+        method: 'GET',
+        path: '/api/v1/things/:id/events',
+        operationId: 'watchThing',
+        auth: 'authenticated',
+        stream: {
+          permission: definePermission({
+            key: 'test.thing.read',
+            owner: 'FIX-SEC-002',
+            description: 'Watch a test thing',
+          }),
+          resource: (request) => ({ type: 'thing', id: request.params.id ?? '' }),
+          notifier: createLocalStatusNotifier(),
+        },
+        rateLimit: { bucket: 'streams' },
+      }),
+    ).toThrow(onlyAuthenticated);
+    expect(() =>
+      defineRoute({ ...limited, method: 'GET', path: '/health/live', probe: true }),
+    ).toThrow(onlyAuthenticated);
+    for (const rateLimit of [
+      'things-write',
+      {},
+      { bucket: '' },
+      { bucket: 'Things' },
+      { bucket: 'a b' },
+      { bucket: 'x'.repeat(129) },
+    ]) {
+      expect(() => defineRoute({ ...limited, rateLimit: rateLimit as never })).toThrow(
+        /rateLimit must be \{ bucket \}/,
+      );
+    }
+    // a forged definition is refused by the router as well
+    expect(() =>
+      createRouter([{ ...defineRoute(base), rateLimit: { bucket: 'things-write' } }]),
+    ).toThrow(TypeError);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   type FakeAuthenticationProvider,
   createFakeAuthenticationProvider,
 } from '@fixora/platform-auth/testing';
+import type { Database } from '@fixora/platform-database';
 import { AppError, defineError } from '@fixora/platform-errors';
 import {
   type MemorySink,
@@ -12,11 +13,15 @@ import {
   createMemorySink,
   getContext,
 } from '@fixora/platform-observability';
+import type { RedisStore } from '@fixora/platform-queues';
+import { createMemoryRedisStore } from '@fixora/platform-queues/testing';
+import { type RateLimiter, createRateLimiter } from '@fixora/platform-security';
 import type { JsonValue } from '@fixora/shared-types';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { UNSELECTED_PROVIDER } from './authentication.js';
-import type { PipelineSettings } from './pipeline.js';
+import { parseCorsOrigins } from './cors.js';
+import { type PipelineSettings, createRequestListener } from './pipeline.js';
 import { type RouteDefinition, createRouter, defineRoute } from './router.js';
 import { type ApiServer, createApiServer } from './server.js';
 
@@ -735,5 +740,434 @@ describe('the API server end to end', () => {
     expect(await json(response)).toMatchObject({ data: 'late' });
     await h.server.close(10);
     await expect(fetch(`${h.base}/api/v1/things/1`)).rejects.toThrow();
+  });
+});
+
+/**
+ * The cross-origin policy and the rate limit end to end (FIX-SEC-002, decisions D7, D9, D12 and D13):
+ * one allowed origin, a fake identity provider, the real limiter over the in-memory Redis port, and a
+ * handler spy so a refused request is shown never to reach its handler.
+ */
+describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', () => {
+  const APP = 'https://app.fixora.invalid';
+  const EVIL = 'https://evil.fixora.invalid';
+  const BUCKET = 'notes-write';
+  const EDGE_TOKENS = { 'token-1': { subject: 'user-1' }, 'token-2': { subject: 'user-2' } };
+  /** No route here reaches the database: the idempotent route is refused before its transaction. */
+  const UNUSED_DATABASE = {
+    transaction: () => Promise.reject(new Error('the database must not be reached')),
+  } as unknown as Database;
+
+  function edgeRoutes(calls: string[]): RouteDefinition[] {
+    const handled =
+      (name: string, status: 200 | 201 = 200) =>
+      () => {
+        calls.push(name);
+        return Promise.resolve({ status, data: { handled: name } });
+      };
+    return [
+      defineRoute({
+        method: 'GET',
+        path: '/api/v1/notes/:id',
+        operationId: 'getNote',
+        auth: 'authenticated',
+        handle: handled('getNote'),
+      }),
+      defineRoute({
+        method: 'POST',
+        path: '/api/v1/notes',
+        operationId: 'createNote',
+        auth: 'authenticated',
+        body: 'json',
+        rateLimit: { bucket: BUCKET },
+        handle: handled('createNote', 201),
+      }),
+      defineRoute({
+        method: 'PUT',
+        path: '/api/v1/notes/:id',
+        operationId: 'replaceNote',
+        auth: 'authenticated',
+        body: 'json',
+        idempotency: 'required',
+        rateLimit: { bucket: BUCKET },
+        handle: handled('replaceNote'),
+      }),
+      defineRoute({
+        method: 'GET',
+        path: '/health/live',
+        operationId: 'getHealthLive',
+        auth: 'anonymous',
+        probe: true,
+        handle: handled('getHealthLive'),
+      }),
+    ];
+  }
+
+  async function startEdge(
+    options: {
+      store?: RedisStore;
+      requestTimeoutMs?: number;
+      generateId?: () => string;
+    } = {},
+  ) {
+    const sink = createMemorySink();
+    const calls: string[] = [];
+    const provider = createFakeAuthenticationProvider({ credentials: EDGE_TOKENS });
+    const store = options.store ?? createMemoryRedisStore({ now: () => 1_000_000 });
+    const server = createApiServer({
+      router: createRouter(edgeRoutes(calls)),
+      logger: createLogger({ identity, sink, level: 'debug' }),
+      provider,
+      authorizer: DENY_ALL_AUTHORIZER,
+      database: UNUSED_DATABASE,
+      rateLimiter: createRateLimiter({
+        store,
+        environment: 'development',
+        rules: { [BUCKET]: { limit: 1, windowMs: 60_000 } },
+      }),
+      settings: {
+        bodyLimitBytes: 1024,
+        requestTimeoutMs: options.requestTimeoutMs ?? 2000,
+        cors: parseCorsOrigins(APP, 'development'),
+      },
+      generateId: options.generateId ?? sequence(),
+    });
+    const address = await server.listen(0);
+    open.push(server);
+    const base = `http://127.0.0.1:${String(address.port)}`;
+    return {
+      calls,
+      provider,
+      sink,
+      request: (path: string, init: RequestInit = {}) => fetch(`${base}${path}`, init),
+      lines: () => sink.records.filter((record) => record.message === 'api request'),
+    };
+  }
+
+  const preflight = (origin: string, method: string, requested?: string): RequestInit => ({
+    method: 'OPTIONS',
+    headers: {
+      origin,
+      'access-control-request-method': method,
+      ...(requested === undefined ? {} : { 'access-control-request-headers': requested }),
+    },
+  });
+  const errorOf = async (response: Response): Promise<unknown> =>
+    ((await json(response)) as { error: unknown }).error;
+
+  test('a preflight from an allowed origin is answered 204 before authentication, with the path methods and the requested headers, no credentials and no max-age', async () => {
+    const h = await startEdge();
+    const answer = await h.request(
+      '/api/v1/notes',
+      preflight(APP, 'POST', 'Authorization, Content-Type, X-Fixora-Client'),
+    );
+    expect(answer.status).toBe(204);
+    expect(answer.headers.get('access-control-allow-origin')).toBe(APP);
+    expect(answer.headers.get('access-control-allow-methods')).toBe('POST');
+    expect(answer.headers.get('access-control-allow-headers')).toBe(
+      'authorization, content-type, x-fixora-client',
+    );
+    expect(answer.headers.get('vary')).toBe(
+      'Origin, Access-Control-Request-Method, Access-Control-Request-Headers',
+    );
+    expect(answer.headers.get('access-control-allow-credentials')).toBeNull();
+    expect(answer.headers.get('access-control-max-age')).toBeNull();
+    expect(answer.headers.get('x-request-id')).toMatch(UUID);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(await answer.text()).toBe('');
+    const item = await h.request('/api/v1/notes/7', preflight(APP, 'PUT', 'idempotency-key'));
+    expect(item.status).toBe(204);
+    expect(item.headers.get('access-control-allow-methods')).toBe('GET, HEAD, PUT');
+    expect(h.provider.verificationCount).toBe(0);
+    expect(h.calls).toEqual([]);
+    expect(h.lines()[0]).toMatchObject({
+      level: 'info',
+      method: 'OPTIONS',
+      status: 204,
+      route: '/api/v1/notes',
+      cors: 'preflight-allowed',
+    });
+    expect(JSON.stringify(h.sink.records)).not.toContain('fixora.invalid');
+  });
+
+  test('a refused preflight carries no Access-Control-Allow-Origin: 403 for the origin, 400 for the method or the headers, 404 for an unknown path', async () => {
+    const h = await startEdge();
+    const origin = await h.request('/api/v1/notes', preflight(EVIL, 'POST'));
+    expect(origin.status).toBe(403);
+    expect(await errorOf(origin)).toEqual({
+      code: 'API_CORS_ORIGIN_NOT_ALLOWED',
+      message: 'This origin may not call the API from a browser.',
+      retryable: false,
+    });
+    const method = await h.request('/api/v1/notes', preflight(APP, 'DELETE'));
+    expect(method.status).toBe(400);
+    expect(await errorOf(method)).toMatchObject({
+      code: 'API_CORS_PREFLIGHT_REFUSED',
+      details: { reason: 'method' },
+    });
+    const headers = await h.request('/api/v1/notes', preflight(APP, 'POST', 'x-custom, cookie'));
+    expect(headers.status).toBe(400);
+    expect(await errorOf(headers)).toMatchObject({
+      code: 'API_CORS_PREFLIGHT_REFUSED',
+      details: { reason: 'headers' },
+    });
+    const missing = await h.request('/api/v1/nowhere', preflight(APP, 'GET'));
+    expect(missing.status).toBe(404);
+    expect(await errorOf(missing)).toMatchObject({ code: 'API_ROUTE_NOT_FOUND' });
+    for (const response of [origin, method, headers, missing]) {
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      expect(response.headers.get('access-control-allow-methods')).toBeNull();
+      expect(response.headers.get('vary')).toContain('Origin');
+      expect(response.headers.get('x-request-id')).toMatch(UUID);
+    }
+    expect(h.lines().map((line) => line.cors)).toEqual([
+      'preflight-refused:origin',
+      'preflight-refused:method',
+      'preflight-refused:headers',
+      'preflight-refused:not-found',
+    ]);
+    expect(h.calls).toEqual([]);
+    expect(JSON.stringify(h.sink.records)).not.toContain('fixora.invalid');
+  });
+
+  test('OPTIONS outside /api/v1 and a non-preflight OPTIONS keep their answers, and /health carries no CORS header', async () => {
+    const h = await startEdge();
+    const health = await h.request('/health/live', preflight(APP, 'GET'));
+    expect(health.status).toBe(400);
+    expect(await errorOf(health)).toMatchObject({ code: 'API_METHOD_NOT_ALLOWED' });
+    const webhooks = await h.request('/webhooks/payments/acme', preflight(EVIL, 'POST'));
+    expect(webhooks.status).toBe(404);
+    expect(await errorOf(webhooks)).toMatchObject({ code: 'API_ROUTE_NOT_FOUND' });
+    const live = await h.request('/health/live', { headers: { origin: APP } });
+    expect(live.status).toBe(200);
+    for (const response of [health, webhooks, live]) {
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      expect(response.headers.get('vary')).toBeNull();
+    }
+    const plain = await h.request('/api/v1/notes/1', { method: 'OPTIONS' });
+    expect(plain.status).toBe(400);
+    expect(await errorOf(plain)).toMatchObject({
+      code: 'API_METHOD_NOT_ALLOWED',
+      details: { allowed: ['GET', 'PUT'] },
+    });
+    expect(plain.headers.get('vary')).toBe('Origin');
+    expect(plain.headers.get('access-control-allow-origin')).toBeNull();
+    expect(h.lines().every((line) => line.cors === undefined)).toBe(true);
+  });
+
+  test('an actual request from the allowed origin reads its answer, success or failure; another origin, or none, is served without CORS headers and still authenticated (D7)', async () => {
+    const h = await startEdge();
+    const exposed = 'x-request-id, x-correlation-id, idempotency-replayed, retry-after';
+    const ok = await h.request('/api/v1/notes/1', {
+      headers: { origin: APP, authorization: 'Bearer token-1' },
+    });
+    expect(ok.status).toBe(200);
+    const refused = await h.request('/api/v1/notes/1', { headers: { origin: APP } });
+    expect(refused.status).toBe(401);
+    expect(await errorOf(refused)).toMatchObject({ code: 'AUTH_REQUIRED' });
+    for (const response of [ok, refused]) {
+      expect(response.headers.get('access-control-allow-origin')).toBe(APP);
+      expect(response.headers.get('access-control-expose-headers')).toBe(exposed);
+      expect(response.headers.get('vary')).toBe('Origin');
+      expect(response.headers.get('access-control-allow-credentials')).toBeNull();
+    }
+    const evilAnonymous = await h.request('/api/v1/notes/1', { headers: { origin: EVIL } });
+    expect(evilAnonymous.status).toBe(401);
+    const evilCredentialed = await h.request('/api/v1/notes/1', {
+      headers: { origin: EVIL, authorization: 'Bearer token-1' },
+    });
+    expect(evilCredentialed.status).toBe(200); // the origin is not a gate: the browser simply cannot read it
+    const noOrigin = await h.request('/api/v1/notes/1', {
+      headers: { authorization: 'Bearer token-1' },
+    });
+    expect(noOrigin.status).toBe(200);
+    for (const response of [evilAnonymous, evilCredentialed, noOrigin]) {
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      expect(response.headers.get('access-control-expose-headers')).toBeNull();
+      expect(response.headers.get('vary')).toBe('Origin');
+    }
+    expect(h.lines().map((line) => line.cors)).toEqual([
+      'applied',
+      'applied',
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(JSON.stringify(h.sink.records)).not.toContain('fixora.invalid');
+  });
+
+  test('edge headers carry no authority: cf-* identity, access and Turnstile headers never authenticate a request (AC-01, D7)', async () => {
+    const h = await startEdge();
+    const edge = {
+      'cf-connecting-ip': '203.0.113.7',
+      'cf-access-jwt-assertion': 'token-1',
+      'cf-access-authenticated-user-email': 'owner@fixora.invalid',
+      'cf-turnstile-response': 'token-1',
+      'x-forwarded-for': '203.0.113.7',
+    };
+    const anonymous = await h.request('/api/v1/notes/1', { headers: { origin: APP, ...edge } });
+    expect(anonymous.status).toBe(401);
+    expect(await errorOf(anonymous)).toMatchObject({ code: 'AUTH_REQUIRED' });
+    expect(anonymous.headers.get('access-control-allow-origin')).toBe(APP);
+    const invalid = await h.request('/api/v1/notes/1', {
+      headers: { ...edge, authorization: 'Bearer forged' },
+    });
+    expect(invalid.status).toBe(401);
+    expect(await errorOf(invalid)).toMatchObject({ code: 'AUTH_CREDENTIAL_INVALID' });
+    const limited = await h.request('/api/v1/notes', {
+      method: 'POST',
+      headers: { ...edge, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(limited.status).toBe(401); // a rate-limited route authenticates first; edge headers do not count
+    expect(h.calls).toEqual([]);
+    const text = JSON.stringify(h.sink.records);
+    for (const leaked of ['203.0.113.7', 'owner@fixora.invalid'])
+      expect(text).not.toContain(leaked);
+  });
+
+  test('a limited request is 429 RATE_LIMITED with Retry-After, before its idempotency key or body is read, and its handler never runs; another identity still counts on its own', async () => {
+    const h = await startEdge();
+    const post = (token: string, body = '{"text":"a"}') =>
+      h.request('/api/v1/notes', {
+        method: 'POST',
+        headers: {
+          origin: APP,
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+        },
+        body,
+      });
+    expect((await post('token-1')).status).toBe(201);
+    const limited = await post('token-1');
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toBe('60');
+    expect(limited.headers.get('access-control-allow-origin')).toBe(APP);
+    expect(limited.headers.get('access-control-expose-headers')).toContain('retry-after');
+    expect(await errorOf(limited)).toEqual({
+      code: 'RATE_LIMITED',
+      message: 'Too many requests. Retry after the time the Retry-After header gives.',
+      retryable: true,
+    });
+    // the same bucket on an idempotent route: refused before the missing key and the malformed body
+    const unkeyed = await h.request('/api/v1/notes/1', {
+      method: 'PUT',
+      headers: { authorization: 'Bearer token-1', 'content-type': 'application/json' },
+      body: '{"broken":',
+    });
+    expect(unkeyed.status).toBe(429);
+    expect(await errorOf(unkeyed)).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(unkeyed.headers.get('retry-after')).toBe('60');
+    expect(unkeyed.headers.get('access-control-allow-origin')).toBeNull();
+    const oversized = await post('token-1', `{"pad":"${'x'.repeat(4000)}"}`);
+    expect(oversized.status).toBe(429);
+    expect(h.calls).toEqual(['createNote']);
+    expect((await post('token-2')).status).toBe(201);
+    expect(h.calls).toEqual(['createNote', 'createNote']);
+    const lines = h.lines();
+    expect(lines.map((line) => [line.status, line.level, line.rate_limit])).toEqual([
+      [201, 'info', undefined],
+      [429, 'info', 'limited'],
+      [429, 'info', 'limited'],
+      [429, 'info', 'limited'],
+      [201, 'info', undefined],
+    ]);
+    expect(lines[1]).toMatchObject({ error_code: 'RATE_LIMITED', operation_id: 'createNote' });
+    const text = JSON.stringify(h.sink.records);
+    expect(text).not.toContain('rate-limit:');
+    expect(text).not.toContain('xxxx');
+  });
+
+  test('fails closed: a store that rejects is 503 RATE_LIMIT_UNAVAILABLE, one that hangs is the request timeout, and the handler never runs (D13)', async () => {
+    const failing = (incrementWithTtl: RedisStore['incrementWithTtl']): RedisStore => ({
+      ...createMemoryRedisStore(),
+      incrementWithTtl,
+    });
+    const rejecting = await startEdge({
+      store: failing(() => Promise.reject(new Error('connection to redis at 10.0.0.9 refused'))),
+    });
+    const hanging = await startEdge({
+      store: failing(() => new Promise(() => undefined)),
+      requestTimeoutMs: 150,
+    });
+    const send = (h: typeof rejecting) =>
+      h.request('/api/v1/notes', {
+        method: 'POST',
+        headers: {
+          origin: APP,
+          authorization: 'Bearer token-1',
+          'content-type': 'application/json',
+        },
+        body: '{}',
+      });
+    const refused = await send(rejecting);
+    expect(refused.status).toBe(503);
+    expect(await errorOf(refused)).toEqual({
+      code: 'RATE_LIMIT_UNAVAILABLE',
+      message: 'The request could not be checked against its rate limit. Retry later.',
+      retryable: true,
+    });
+    expect(refused.headers.get('access-control-allow-origin')).toBe(APP);
+    expect(refused.headers.get('retry-after')).toBeNull();
+    expect(rejecting.lines()[0]).toMatchObject({
+      level: 'warn',
+      status: 503,
+      error_code: 'RATE_LIMIT_UNAVAILABLE',
+      rate_limit: 'unavailable',
+    });
+    expect(JSON.stringify(rejecting.sink.records)).not.toContain('10.0.0.9');
+    // the deadline keeps its own answer: the time may have gone to authentication, not to Redis
+    const timedOut = await send(hanging);
+    expect(await errorOf(timedOut)).toMatchObject({ code: 'API_REQUEST_TIMEOUT' });
+    expect(timedOut.headers.get('access-control-allow-origin')).toBe(APP);
+    expect(hanging.lines()[0]).not.toHaveProperty('rate_limit');
+    for (const h of [rejecting, hanging]) expect(h.calls).toEqual([]);
+  });
+
+  test('an answer of the outer catch carries the CORS headers too', async () => {
+    const h = await startEdge({
+      generateId: () => {
+        throw new Error('identifier generator broke');
+      },
+    });
+    const response = await h.request('/api/v1/notes/1', { headers: { origin: APP } });
+    expect(response.status).toBe(500);
+    expect(await errorOf(response)).toMatchObject({ code: 'INTERNAL_UNEXPECTED' });
+    expect(response.headers.get('access-control-allow-origin')).toBe(APP);
+    expect(response.headers.get('vary')).toBe('Origin');
+    expect(
+      h.sink.records.find((record) => record.message === 'api request pipeline failed'),
+    ).toMatchObject({ level: 'error', status: 500 });
+  });
+
+  test('a listener refuses a rate-limited route without a limiter, or whose limiter has no rule for its bucket (D12)', () => {
+    const base = {
+      router: createRouter(edgeRoutes([])),
+      logger: createLogger({ identity, sink: createMemorySink() }),
+      provider: createFakeAuthenticationProvider({ credentials: {} }),
+      authorizer: DENY_ALL_AUTHORIZER,
+      database: UNUSED_DATABASE,
+      settings: { bodyLimitBytes: 1024, requestTimeoutMs: 1000 },
+    };
+    expect(() => createRequestListener(base)).toThrow(/needs deps\.rateLimiter/);
+    const other: RateLimiter = createRateLimiter({
+      store: createMemoryRedisStore(),
+      environment: 'development',
+      rules: { 'other-bucket': { limit: 1, windowMs: 1000 } },
+    });
+    expect(() => createRequestListener({ ...base, rateLimiter: other })).toThrow(
+      /route createNote counts against a bucket the rate limiter has no rule for/,
+    );
+    expect(() =>
+      createRequestListener({
+        ...base,
+        settings: { ...base.settings, cors: { origins: ['*'] } as never },
+        rateLimiter: createRateLimiter({
+          store: createMemoryRedisStore(),
+          environment: 'development',
+          rules: { [BUCKET]: { limit: 1, windowMs: 1000 } },
+        }),
+      }),
+    ).toThrow(/settings\.cors must come from parseCorsOrigins/);
   });
 });

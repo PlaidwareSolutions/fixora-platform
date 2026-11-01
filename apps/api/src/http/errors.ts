@@ -105,6 +105,35 @@ export const API_NOT_READY = defineError({
   owner: 'FIX-OBS-001',
 });
 
+/**
+ * A preflight came from an origin `API_CORS_ALLOWED_ORIGINS` does not list (FIX-SEC-002, decisions D9
+ * and D14). The answer carries no `Access-Control-Allow-Origin`, so the browser refuses the actual
+ * request; nothing about the origin is disclosed. Only a preflight is refused this way: an actual
+ * request from such an origin is served without CORS headers, because the origin is not authority.
+ */
+export const API_CORS_ORIGIN_NOT_ALLOWED = defineError({
+  code: 'API_CORS_ORIGIN_NOT_ALLOWED',
+  category: 'POLICY',
+  status: 403,
+  retryable: false,
+  message: 'This origin may not call the API from a browser.',
+  owner: 'FIX-SEC-002',
+});
+
+/**
+ * A preflight from an allowed origin asked for a method the path does not accept or a request header
+ * the API does not read (FIX-SEC-002, decisions D9 and D14); `details.reason` is `method` or `headers`.
+ * The answer carries no `Access-Control-Allow-Origin`.
+ */
+export const API_CORS_PREFLIGHT_REFUSED = defineError({
+  code: 'API_CORS_PREFLIGHT_REFUSED',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The cross-origin request this preflight describes is not allowed.',
+  owner: 'FIX-SEC-002',
+});
+
 /** Every error definition this deployable owns, for a catalog composition. */
 export const API_ERRORS = Object.freeze([
   API_ROUTE_NOT_FOUND,
@@ -115,4 +144,6 @@ export const API_ERRORS = Object.freeze([
   API_REQUEST_TIMEOUT,
   API_STREAM_CAPACITY,
   API_NOT_READY,
+  API_CORS_ORIGIN_NOT_ALLOWED,
+  API_CORS_PREFLIGHT_REFUSED,
 ] as const);

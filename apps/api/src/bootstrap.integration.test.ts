@@ -26,6 +26,8 @@ function required(name: 'DATABASE_URL'): string {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const json = (response: Response): Promise<unknown> => response.json();
+/** A loopback http origin, allowed only because APP_ENV is development (FIX-SEC-002 D8). */
+const BROWSER_ORIGIN = 'http://localhost:3000';
 const source = (version: string): Record<string, string> => ({
   APP_ENV: 'development',
   NODE_ENV: 'test',
@@ -36,6 +38,7 @@ const source = (version: string): Record<string, string> => ({
   API_BODY_LIMIT_BYTES: '65536',
   API_REQUEST_TIMEOUT_MS: '5000',
   API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+  API_CORS_ALLOWED_ORIGINS: BROWSER_ORIGIN,
 });
 
 describe('fixora-api bootstrap against the real database', () => {
@@ -104,6 +107,21 @@ describe('fixora-api bootstrap against the real database', () => {
         },
       });
 
+      // FIX-SEC-002: the configured origin is answered cross-origin, from the real configuration
+      const preflight = await fetch(`${base}/api/v1`, {
+        method: 'OPTIONS',
+        headers: {
+          origin: BROWSER_ORIGIN,
+          'access-control-request-method': 'GET',
+          'access-control-request-headers': 'authorization',
+        },
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get('access-control-allow-origin')).toBe(BROWSER_ORIGIN);
+      const crossOrigin = await fetch(`${base}/api/v1`, { headers: { origin: BROWSER_ORIGIN } });
+      expect(crossOrigin.status).toBe(200);
+      expect(crossOrigin.headers.get('access-control-allow-origin')).toBe(BROWSER_ORIGIN);
+
       const missing = await fetch(`${base}/api/v1/nothing/here`);
       expect(missing.status).toBe(404);
       expect(await json(missing)).toMatchObject({
@@ -147,13 +165,15 @@ describe('fixora-api bootstrap against the real database', () => {
       authorizer: 'deny-all',
       log_level: 'info',
       port: bound?.port,
+      cors_allowed_origins: 1,
     });
     // the two successful probes are logged at debug, below this logger's info level (D5)
-    expect(messages.filter((message) => message === 'api request')).toHaveLength(3);
+    expect(messages.filter((message) => message === 'api request')).toHaveLength(5);
     expect(messages.at(-1)).toBe('fixora-api stopped');
     const text = JSON.stringify(sink.records);
     expect(text).not.toContain(required('DATABASE_URL'));
     expect(text).not.toContain('smoke-token-that-no-provider-can-verify');
+    expect(text).not.toContain(BROWSER_ORIGIN); // the start line counts origins; no line names one
   });
 
   test('a stop signal during start-up ends the process without listening', async () => {

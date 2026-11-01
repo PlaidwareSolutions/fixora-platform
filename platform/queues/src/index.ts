@@ -81,4 +81,4 @@ export {
   queuePrefix,
 } from './topology.js';
 export type { QueueName } from './topology.js';
-export type { RedisStore, SetOptions } from './store.js';
+export type { IncrementResult, RedisStore, SetOptions } from './store.js';

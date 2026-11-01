@@ -84,6 +84,20 @@ export type RouteIdempotency = 'none' | 'required';
  */
 export type RouteConcurrency = 'none' | 'expected-version';
 
+/**
+ * The rate-limit bucket an authenticated route counts against (FIX-SEC-002, decision D12). The
+ * composed `RateLimiter` holds the bucket's rule; `createRequestListener` refuses a bucket it has no
+ * rule for. The pipeline counts after authentication and before the idempotency key and the body, so
+ * a limited request is refused before anything is read or run. No route binds a bucket yet: the
+ * first requirement that does supplies its rule and composes the limiter.
+ */
+export interface RouteRateLimit {
+  readonly bucket: string;
+}
+
+/** A bucket name: the Redis key-segment grammar of `@fixora/platform-queues`, at most 128 characters. */
+const RATE_LIMIT_BUCKET = /^[a-z0-9][a-z0-9_.-]{0,127}$/;
+
 /** The versioned prefix of the transactional API (API & Contract Specification section 2). */
 export const API_PREFIX = '/api/v1';
 
@@ -157,6 +171,11 @@ export interface RouteInput {
   readonly stream?: RouteStream;
   /** A health probe (FIX-OBS-001, decision D5): its successful request line is logged at debug. */
   readonly probe?: boolean;
+  /**
+   * Counts each request against a rate-limit bucket (FIX-SEC-002, decision D12); only on an
+   * authenticated route that is neither a stream nor a probe.
+   */
+  readonly rateLimit?: RouteRateLimit;
   /** Required on every route except a stream route. */
   readonly handle?: RouteHandler;
 }
@@ -175,6 +194,8 @@ export interface RouteDefinition {
   readonly stream: RouteStream | undefined;
   /** True on a health probe route. */
   readonly probe: boolean;
+  /** The bucket a rate-limited route counts against; absent otherwise. */
+  readonly rateLimit: RouteRateLimit | undefined;
   /** On a stream route a function that is never called: the pipeline runs the stream itself. */
   readonly handle: RouteHandler;
 }
@@ -251,6 +272,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     webhook,
     stream,
     probe,
+    rateLimit,
     handle,
   } = candidate;
   if (!isHttpMethod(method)) {
@@ -318,6 +340,12 @@ export function defineRoute(input: RouteInput): RouteDefinition {
   if (probe !== undefined && typeof probe !== 'boolean') {
     throw new TypeError('defineRoute: probe must be a boolean when given');
   }
+  const rateLimitRoute = defineRateLimit(
+    auth,
+    streamRoute !== undefined,
+    probe === true,
+    rateLimit,
+  );
   const route: RouteDefinition = {
     method,
     path,
@@ -329,9 +357,40 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     webhook: webhookRoute,
     stream: streamRoute,
     probe: probe === true,
+    rateLimit: rateLimitRoute,
     handle: input.handle ?? STREAM_HANDLE,
   };
   return Object.freeze(route);
+}
+
+/**
+ * The rate-limit rules of `defineRoute` (FIX-SEC-002, decision D12): a bucket only on an
+ * authenticated route, because the count is keyed by the verified identity and an anonymous or
+ * webhook caller has none the API may trust (no client address is trusted, OD-07); never on a stream
+ * (it holds one connection, not a request rate) or a probe (the platform must always reach it).
+ */
+function defineRateLimit(
+  auth: RouteAuth,
+  isStream: boolean,
+  isProbe: boolean,
+  rateLimit: unknown,
+): RouteRateLimit | undefined {
+  if (rateLimit === undefined) return undefined;
+  if (!isRecord(rateLimit) || !isRateLimitBucket(rateLimit.bucket)) {
+    throw new TypeError(
+      'defineRoute: rateLimit must be { bucket } with a lower-case bucket name (letters, digits, "_", "." or "-", at most 128 characters)',
+    );
+  }
+  if (auth !== 'authenticated' || isStream || isProbe) {
+    throw new TypeError(
+      'defineRoute: rateLimit is allowed only on an authenticated route that is neither a stream nor a probe; the count is keyed by the verified identity',
+    );
+  }
+  return Object.freeze({ bucket: rateLimit.bucket });
+}
+
+function isRateLimitBucket(value: unknown): value is string {
+  return typeof value === 'string' && RATE_LIMIT_BUCKET.test(value);
 }
 
 /** The `handle` of a stream route: the pipeline runs the stream and never calls it. */
@@ -556,6 +615,13 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         value.concurrency === 'none' &&
         isStreamPath(value.path))) &&
     typeof value.probe === 'boolean' &&
+    // the rate-limit rules of defineRoute, again (FIX-SEC-002 D12)
+    (value.rateLimit === undefined ||
+      (isRecord(value.rateLimit) &&
+        isRateLimitBucket(value.rateLimit.bucket) &&
+        value.auth === 'authenticated' &&
+        value.stream === undefined &&
+        !value.probe)) &&
     (value.idempotency === 'none' || value.idempotency === 'required') &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
     typeof value.handle === 'function'
