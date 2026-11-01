@@ -106,7 +106,11 @@ export interface ApiRequest {
   readonly expectedVersion?: number;
   /**
    * On a webhook route only: the verified, normalised provider event. Its handler runs once per
-   * provider event id, in `request.transaction`, with the receipt marker (FIX-API-005 D6, D7).
+   * provider event id, in `request.transaction`, with the receipt marker (FIX-API-005 D6, D7). The
+   * handler records the owning domain's provider event and appends its events; a delivery the domain
+   * rejects for good is recorded as rejected and returned normally, because a thrown error rolls the
+   * receipt back and makes the provider retry. Its result is not sent: every accepted delivery is
+   * answered `202 { event_id, duplicate }`.
    */
   readonly webhook?: VerifiedWebhook;
 }
@@ -397,6 +401,18 @@ function matchSegments(
   return Object.freeze(params);
 }
 
+/** A composed webhook: a verifier and the source its namespace and provider resolve to. */
+function isWebhookDefinition(value: unknown): boolean {
+  if (!isRecord(value) || !isWebhookVerifier(value.verifier)) return false;
+  try {
+    return (
+      value.source === webhookSource(value.namespace as WebhookNamespace, value.provider as string)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Runtime guard for a JavaScript caller or an unsafe cast; a TypeScript caller is checked by the type. */
 function isRouteDefinition(value: unknown): value is RouteDefinition {
   return (
@@ -406,8 +422,11 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
     typeof value.operationId === 'string' &&
     (value.auth === 'anonymous' || value.auth === 'authenticated' || value.auth === 'signature') &&
     (value.body === 'none' || value.body === 'json' || value.body === 'raw') &&
-    (value.auth === 'signature') ===
-      (isRecord(value.webhook) && isWebhookVerifier(value.webhook.verifier)) &&
+    // the webhook rules of defineRoute, again, for a route that did not come from it (D3)
+    (value.auth === 'signature') === underPrefix(value.path, WEBHOOKS_PREFIX) &&
+    (value.auth === 'signature') === (value.body === 'raw') &&
+    (value.auth !== 'signature' ||
+      (value.method === 'POST' && isWebhookDefinition(value.webhook))) &&
     (value.idempotency === 'none' || value.idempotency === 'required') &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
     typeof value.handle === 'function'

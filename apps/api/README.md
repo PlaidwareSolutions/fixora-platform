@@ -94,15 +94,18 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    the principal stays anonymous. The exact bytes are read under `API_BODY_LIMIT_BYTES`, whatever the
    media type, and the provider adapter's `WebhookVerifier` checks them before any statement:
    `WEBHOOK_SIGNATURE_INVALID` (401) or `WEBHOOK_PAYLOAD_INVALID` (400), and nothing is recorded. A
-   verified delivery opens one transaction: `receiveOnce` of `@fixora/platform-idempotency` records its
-   receipt under the provider's event id and runs the handler, which receives `request.webhook` (the
-   normalised event) and `request.transaction`; the owning domain records its own provider event and
+   verified delivery opens one transaction: `receiveOnce` of `@fixora/platform-idempotency` answers a
+   committed receipt for the provider's event id as a duplicate without any lock, refuses a delivery
+   another request is applying right now with `WEBHOOK_DELIVERY_IN_PROGRESS` (409, retryable; never a
+   wait), and otherwise records the receipt and runs the handler, which receives `request.webhook` (the
+   normalised event) and `request.transaction`. The owning domain records its own provider event and
    appends its own events through the outbox there, and the dispatcher hands them to the worker. The
-   handler only records and appends; slow work belongs to the worker. A repeated delivery is
-   `202 { event_id, duplicate: true }` without the handler; a failed handler rolls the receipt back and
-   answers 500, so the provider retries. The log line carries
-   `webhook: accepted | duplicate | duplicate-differs`, never the signature, a header value or the body.
-   No webhook route is mounted until a provider adapter exists.
+   handler only records and appends; slow work belongs to the worker. A delivery the domain rejects for
+   good is recorded as rejected and the handler returns normally: a thrown error rolls the receipt back
+   and answers 500, so the provider retries. Every accepted delivery, first or repeated, is answered
+   `202 { event_id, duplicate }`; the handler's own result is not sent. The log line carries
+   `webhook: accepted | duplicate | duplicate-differs`, never the signature, a header value or the
+   body. No webhook route is mounted until a provider adapter exists.
 9. **Handler under the deadline.** The handler receives a typed request (method, path, params,
    query, header getter, context, principal, authoriser, body, abort signal) and returns
    `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler

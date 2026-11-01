@@ -46,6 +46,9 @@ function fakeDatabase() {
             const hash = pending.get(id);
             out = hash === undefined ? [] : [{ request_hash: hash }];
             count = out.length;
+          } else if (sql.includes('pg_try_advisory_xact_lock')) {
+            out = [{ locked: true }];
+            count = 1;
           } else if (sql.startsWith('DELETE')) {
             count = pending.delete(id) ? 1 : 0;
           }
@@ -172,6 +175,30 @@ describe('webhook route declarations (D3)', () => {
         },
       }),
     ).toThrow(/webhook/);
+  });
+
+  test('createRouter applies the same rules to a route that did not come from defineRoute', () => {
+    const anonymous = defineRoute({
+      method: 'POST',
+      path: '/api/v1/things',
+      operationId: 'x',
+      auth: 'anonymous',
+      handle: ok,
+    });
+    const webhook = webhookRoute(ok);
+    for (const forged of [
+      { ...anonymous, path: '/webhooks/payments/acme' },
+      { ...webhook, body: 'none' },
+      { ...webhook, method: 'PUT' },
+      { ...webhook, webhook: { ...webhook.webhook, source: 'payments.other' } },
+      {
+        ...webhook,
+        webhook: { namespace: 'payments', provider: 'acme', verifier: webhook.webhook?.verifier },
+      },
+    ])
+      expect(() => createRouter([forged as never]), JSON.stringify(Object.keys(forged))).toThrow(
+        TypeError,
+      );
   });
 
   test('a router with a webhook route needs the pipeline database', () => {

@@ -10,6 +10,7 @@ import {
   createDatabaseTestAdmin,
   migrationSql,
 } from '@fixora/platform-database/testing';
+import { isAppError } from '@fixora/platform-errors';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -106,11 +107,49 @@ describe('FIX-API-005 webhook receipts against a real PostgreSQL', () => {
     expect(marker).toEqual([{ status: 'completed', request_hash: HASH, expires_at: null }]);
   });
 
-  test('AC-01: five parallel deliveries of one event produce one effect', async () => {
-    const outcomes = await Promise.all(Array.from({ length: 5 }, () => deliver('evt_parallel')));
-    expect(outcomes.filter((o) => o.outcome === 'applied')).toHaveLength(1);
-    expect(outcomes.filter((o) => o.outcome === 'duplicate')).toHaveLength(4);
+  test('AC-01: five parallel deliveries of one event produce one effect; none waits on another', async () => {
+    const settled = await Promise.allSettled(
+      Array.from({ length: 5 }, () => deliver('evt_parallel')),
+    );
+    const applied = settled.filter(
+      (s) => s.status === 'fulfilled' && s.value.outcome === 'applied',
+    );
+    expect(applied).toHaveLength(1);
+    for (const s of settled) {
+      if (s.status === 'fulfilled') expect(['applied', 'duplicate']).toContain(s.value.outcome);
+      else expect(isAppError(s.reason) && s.reason.code).toBe('WEBHOOK_DELIVERY_IN_PROGRESS');
+    }
     expect(await effects('evt_parallel')).toBe('1');
+  });
+
+  test('a delivery of an event another transaction is applying is answered in progress at once', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const first = db().transaction((tx) =>
+      receiveOnce(tx, { source: SOURCE, eventId: 'evt_held', fingerprint: HASH }, async (t) => {
+        started();
+        await gate;
+        return record('evt_held')(t);
+      }),
+    );
+    await running;
+    const at = performance.now();
+    const second = await deliver('evt_held').catch((e: unknown) => e);
+    expect(performance.now() - at).toBeLessThan(1000);
+    expect(isAppError(second) && [second.code, second.retryable]).toEqual([
+      'WEBHOOK_DELIVERY_IN_PROGRESS',
+      true,
+    ]);
+    release();
+    expect((await first).outcome).toBe('applied');
+    expect(await deliver('evt_held')).toEqual({ outcome: 'duplicate', sameBody: true });
+    expect(await effects('evt_held')).toBe('1');
   });
 
   test('a failed handler rolls back its effect and its receipt, so the retry applies', async () => {

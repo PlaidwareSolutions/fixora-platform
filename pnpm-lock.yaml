@@ -1215,6 +1215,9 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../errors
+      '@fixora/platform-webhooks':
+        specifier: workspace:*
+        version: link:../webhooks
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

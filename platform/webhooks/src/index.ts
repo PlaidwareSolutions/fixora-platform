@@ -4,7 +4,12 @@
  * pipeline verifies a delivery with it and deduplicates through `receiveOnce` of
  * `@fixora/platform-idempotency`; tests use `@fixora/platform-webhooks/testing`.
  */
-export { WEBHOOK_ERRORS, WEBHOOK_PAYLOAD_INVALID, WEBHOOK_SIGNATURE_INVALID } from './errors.js';
+export {
+  WEBHOOK_DELIVERY_IN_PROGRESS,
+  WEBHOOK_ERRORS,
+  WEBHOOK_PAYLOAD_INVALID,
+  WEBHOOK_SIGNATURE_INVALID,
+} from './errors.js';
 export { bodyFingerprint, hmacSha256, signaturesEqual } from './crypto.js';
 export {
   MAX_WEBHOOK_PROVIDER_LENGTH,

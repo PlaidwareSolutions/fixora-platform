@@ -252,10 +252,12 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
           throw new Error('a webhook route was reached without its verifier, body or database');
         }
+        // The fingerprint is taken before the verifier sees the bytes, so nothing it does can change it.
+        const fingerprint = bodyFingerprint(rawBody);
         // Verified before any statement: a refused delivery records and applies nothing (D5, D7).
         const event = readVerifiedWebhook(
           await underDeadline(
-            webhook.verifier.verify(Object.freeze({ rawBody: new Uint8Array(rawBody), header }), {
+            webhook.verifier.verify(Object.freeze({ rawBody, header }), {
               correlationId: context.correlation_id,
               cancellation: controller.signal,
             }),
@@ -263,11 +265,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           ),
         );
         const handle = route.handle;
-        const receipt = {
-          source: webhook.source,
-          eventId: event.eventId,
-          fingerprint: bodyFingerprint(rawBody),
-        };
+        const receipt = { source: webhook.source, eventId: event.eventId, fingerprint };
         const outcome = await underDeadline(
           database.transaction((transaction) =>
             receiveOnce(transaction, receipt, () =>
@@ -276,16 +274,18 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           ),
           controller.signal,
         );
-        if (outcome.outcome === 'applied') {
-          webhookOutcome = 'accepted';
-          status = writeSuccess(response, context, outcome.result);
-        } else {
-          webhookOutcome = outcome.sameBody ? 'duplicate' : 'duplicate-differs';
-          status = writeSuccess(response, context, {
-            status: 202,
-            data: { event_id: event.eventId, duplicate: true },
-          });
-        }
+        // One acknowledgement for every accepted delivery, first or repeated, so a provider sees the
+        // same answer whatever the timing; the handler's own result is not sent (D8, amended in review).
+        const duplicate = outcome.outcome === 'duplicate';
+        webhookOutcome = !duplicate
+          ? 'accepted'
+          : outcome.sameBody
+            ? 'duplicate'
+            : 'duplicate-differs';
+        status = writeSuccess(response, context, {
+          status: 202,
+          data: { event_id: event.eventId, duplicate },
+        });
       } else if (route.idempotency !== 'required') {
         const result = await underDeadline(route.handle(apiRequest), controller.signal);
         status = writeSuccess(response, context, result);

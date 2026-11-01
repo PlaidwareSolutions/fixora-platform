@@ -94,9 +94,25 @@ export const WEBHOOK_EVENT_ID_PATTERN = /^[\x21-\x7e]{1,255}$/;
 /** An event type as providers spell them (`payment_intent.succeeded`, `message.delivered`). */
 export const WEBHOOK_EVENT_TYPE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 
+const MAX_PAYLOAD_DEPTH = 64;
+
+/** Plain JSON only: what a domain record or an outbox payload can hold unchanged. */
+function isJson(value: unknown, depth = 0): boolean {
+  if (depth > MAX_PAYLOAD_DEPTH) return false;
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every((item) => isJson(item, depth + 1));
+  if (!isRecord(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  return Object.values(value).every((item) => isJson(item, depth + 1));
+}
+
 /**
  * Checks what a verifier returned and freezes it. An id or type the framework cannot key on came from
- * the provider's content, so it is `WEBHOOK_PAYLOAD_INVALID`, not a server failure.
+ * the provider's content, so it is `WEBHOOK_PAYLOAD_INVALID`, not a server failure; so is a payload
+ * that is not plain JSON (a date, a bigint, a class instance, a non-finite number, nesting deeper than
+ * 64 levels), which no domain record or outbox payload could hold unchanged.
  */
 export function readVerifiedWebhook(value: unknown): VerifiedWebhook {
   if (
@@ -105,7 +121,7 @@ export function readVerifiedWebhook(value: unknown): VerifiedWebhook {
     !WEBHOOK_EVENT_ID_PATTERN.test(value.eventId) ||
     typeof value.eventType !== 'string' ||
     !WEBHOOK_EVENT_TYPE_PATTERN.test(value.eventType) ||
-    value.payload === undefined
+    !isJson(value.payload)
   ) {
     throw new AppError(WEBHOOK_PAYLOAD_INVALID);
   }

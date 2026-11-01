@@ -175,11 +175,21 @@ describe('FIX-API-005 webhook delivery against the real database', () => {
       expect(await again.json()).toMatchObject({ data: { duplicate: true } });
     }
     const parallel = await Promise.all(Array.from({ length: 5 }, () => deliver('evt_parallel')));
-    expect(parallel.map((r) => r.status)).toEqual([202, 202, 202, 202, 202]);
     const bodies = (await Promise.all(parallel.map((r) => r.json()))) as {
-      data: { duplicate: boolean };
+      data?: { duplicate: boolean };
+      error?: { code: string; retryable: boolean };
     }[];
-    expect(bodies.filter((b) => !b.data.duplicate)).toHaveLength(1);
+    // each copy is accepted once, answered as a duplicate, or told at once to retry (never left waiting)
+    expect(bodies.filter((b) => b.data?.duplicate === false)).toHaveLength(1);
+    for (const [index, body] of bodies.entries()) {
+      if (body.error === undefined) expect(parallel[index]?.status).toBe(202);
+      else
+        expect([parallel[index]?.status, body.error.code, body.error.retryable]).toEqual([
+          409,
+          'WEBHOOK_DELIVERY_IN_PROGRESS',
+          true,
+        ]);
+    }
     expect(await records('evt_once')).toBe('1');
     expect(await records('evt_parallel')).toBe('1');
     expect(await events()).toBe('2'); // handed off once each, for the dispatcher to deliver asynchronously

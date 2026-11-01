@@ -44,10 +44,15 @@ export const RELEASE_HTTP_RECORD_SQL =
 export const WEBHOOK_OPERATION_PREFIX = 'webhook:';
 
 /**
- * FIX-API-005 statements, all internal. The marker is written `completed` inside the transaction that
- * carries the handler's effects, as a processed-event marker is; a concurrent delivery of the same id
- * waits on the uncommitted row and then sees the conflict. The body hash is kept for diagnosis only.
+ * FIX-API-005 statements, all internal. A committed receipt is read without any lock; an unfinished
+ * one is behind the same tried, never-waited transaction-scoped advisory lock as an HTTP key, so a
+ * concurrent delivery is answered at once and never waits on the other transaction's row (D6, amended
+ * in review). The marker is written `completed` inside the transaction that carries the handler's
+ * effects. The body hash is kept for diagnosis only.
  */
+export const TRY_WEBHOOK_LOCK_SQL =
+  'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked';
+
 export const CLAIM_WEBHOOK_RECEIPT_SQL =
   "INSERT INTO platform.idempotency_records (operation, idempotency_key, request_hash, status) VALUES ($1, $2, $3, 'completed') ON CONFLICT (operation, idempotency_key) DO NOTHING";
 

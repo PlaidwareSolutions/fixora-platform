@@ -1,10 +1,13 @@
 import type { QueryResult, QueryRow, Transaction } from '@fixora/platform-database';
 import { describe, expect, test } from 'vitest';
 
+import { isAppError } from '@fixora/platform-errors';
+
 import {
   CLAIM_WEBHOOK_RECEIPT_SQL,
   READ_WEBHOOK_RECEIPT_SQL,
   RELEASE_WEBHOOK_RECEIPT_SQL,
+  TRY_WEBHOOK_LOCK_SQL,
 } from './sql.js';
 import { isWebhookSource, receiveOnce, webhookOperation } from './webhook.js';
 
@@ -13,7 +16,7 @@ const HASH_B = 'b'.repeat(64);
 const input = { source: 'payments.acme-pay', eventId: 'evt_123', fingerprint: HASH_A };
 
 /** A store keyed like the table: the insert refuses a duplicate as PostgreSQL's ON CONFLICT does. */
-function fakeStore() {
+function fakeStore(options: { locked?: boolean } = {}) {
   const rows = new Map<string, string>();
   const sent: string[] = [];
   const tx: Transaction = {
@@ -29,6 +32,8 @@ function fakeStore() {
       } else if (sql === READ_WEBHOOK_RECEIPT_SQL) {
         const hash = rows.get(key);
         result = hash === undefined ? result : { rows: [{ request_hash: hash }], rowCount: 1 };
+      } else if (sql === TRY_WEBHOOK_LOCK_SQL) {
+        result = { rows: [{ locked: options.locked ?? true }], rowCount: 1 };
       } else if (sql === RELEASE_WEBHOOK_RECEIPT_SQL) {
         result = { rows: [], rowCount: rows.delete(key) ? 1 : 0 };
       }
@@ -48,10 +53,12 @@ describe('webhook sources', () => {
       'payments.Acme',
       'payments.a_b',
       'a.b.c',
-      `p.${'x'.repeat(99)}`,
+      'billing.acme',
+      `payments.${'x'.repeat(65)}`,
       3,
     ])
       expect(isWebhookSource(bad), String(bad)).toBe(false);
+    expect(isWebhookSource(`payments.${'x'.repeat(64)}`)).toBe(true);
     expect(webhookOperation('payments.acme-pay')).toBe('webhook:payments.acme-pay');
     expect(() => webhookOperation('bad')).toThrow(TypeError);
   });
@@ -84,6 +91,31 @@ describe('receiveOnce (D6)', () => {
       sameBody: false,
     });
     expect(runs).toBe(1);
+  });
+
+  test('an unfinished delivery held by another request is WEBHOOK_DELIVERY_IN_PROGRESS at once, recording and running nothing', async () => {
+    const { tx, rows, sent } = fakeStore({ locked: false });
+    let runs = 0;
+    const error = await receiveOnce(tx, input, () => {
+      runs += 1;
+      return Promise.resolve(1);
+    }).catch((e: unknown) => e);
+    expect(isAppError(error) && [error.code, error.status, error.retryable]).toEqual([
+      'WEBHOOK_DELIVERY_IN_PROGRESS',
+      409,
+      true,
+    ]);
+    expect(runs).toBe(0);
+    expect(rows.size).toBe(0);
+    expect(sent).toEqual([READ_WEBHOOK_RECEIPT_SQL, TRY_WEBHOOK_LOCK_SQL]);
+  });
+
+  test('a committed receipt is answered before any lock', async () => {
+    const { tx, sent } = fakeStore();
+    await receiveOnce(tx, input, () => Promise.resolve(1));
+    sent.length = 0;
+    expect((await receiveOnce(tx, input, () => Promise.resolve(2))).outcome).toBe('duplicate');
+    expect(sent).toEqual([READ_WEBHOOK_RECEIPT_SQL]);
   });
 
   test('ids are per source: another provider with the same id is a first delivery', async () => {

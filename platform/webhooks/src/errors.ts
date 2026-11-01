@@ -29,8 +29,23 @@ export const WEBHOOK_PAYLOAD_INVALID = defineError({
     'The signature was valid but the payload carries no usable event id or type; nothing is recorded or applied.',
 });
 
+/**
+ * A delivery of a provider event that another request is applying right now (decision D6, amended in
+ * review): answered at once instead of waiting on the other transaction, so a stalled handler cannot
+ * make every retry hold a database connection. Retryable: the provider's retry then finds the outcome.
+ */
+export const WEBHOOK_DELIVERY_IN_PROGRESS = defineError({
+  code: 'WEBHOOK_DELIVERY_IN_PROGRESS',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: true,
+  message: 'A delivery of this provider event is still being processed.',
+  owner: OWNER,
+});
+
 /** Every error definition of the webhook foundation. */
 export const WEBHOOK_ERRORS = Object.freeze([
   WEBHOOK_SIGNATURE_INVALID,
   WEBHOOK_PAYLOAD_INVALID,
+  WEBHOOK_DELIVERY_IN_PROGRESS,
 ] as const);

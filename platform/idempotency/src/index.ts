@@ -67,7 +67,6 @@ export {
  */
 export {
   MAX_WEBHOOK_SOURCE_LENGTH,
-  WEBHOOK_SOURCE_PATTERN,
   isWebhookSource,
   receiveOnce,
   webhookOperation,

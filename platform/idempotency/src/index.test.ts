@@ -19,7 +19,6 @@ describe('the entry point', () => {
       'MAX_CONSUMER_NAME_LENGTH',
       'MAX_WEBHOOK_SOURCE_LENGTH',
       'WEBHOOK_OPERATION_PREFIX',
-      'WEBHOOK_SOURCE_PATTERN',
       'actorScope',
       'canonicalJson',
       'consumeOnce',

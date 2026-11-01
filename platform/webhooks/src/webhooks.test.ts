@@ -33,6 +33,7 @@ describe('the entry point and the errors', () => {
     expect(Object.keys(entry).sort()).toEqual(
       [
         'MAX_WEBHOOK_PROVIDER_LENGTH',
+        'WEBHOOK_DELIVERY_IN_PROGRESS',
         'WEBHOOK_ERRORS',
         'WEBHOOK_EVENT_ID_PATTERN',
         'WEBHOOK_EVENT_TYPE_PATTERN',
@@ -54,11 +55,12 @@ describe('the entry point and the errors', () => {
     expect(entry.WEBHOOK_NAMESPACES).toEqual(['payments', 'identity', 'messaging', 'integrations']);
   });
 
-  test('two definitions owned by FIX-API-005, neither retryable', () => {
+  test('three definitions owned by FIX-API-005; only the in-progress answer is retryable', () => {
     expect(WEBHOOK_ERRORS.map((d) => [d.code, d.category, d.status, d.retryable, d.owner])).toEqual(
       [
         ['WEBHOOK_SIGNATURE_INVALID', 'AUTH', 401, false, 'FIX-API-005'],
         ['WEBHOOK_PAYLOAD_INVALID', 'VALIDATION', 400, false, 'FIX-API-005'],
+        ['WEBHOOK_DELIVERY_IN_PROGRESS', 'CONFLICT', 409, true, 'FIX-API-005'],
       ],
     );
   });
@@ -120,11 +122,15 @@ describe('readVerifiedWebhook', () => {
       { eventId: 'é', eventType: 't', payload: null },
       { eventId: 'e', eventType: '', payload: null },
       { eventId: 'e', eventType: 't' },
+      { eventId: 'e', eventType: 't', payload: { at: new Date() } },
+      { eventId: 'e', eventType: 't', payload: { n: 10n } },
+      { eventId: 'e', eventType: 't', payload: [Number.NaN] },
+      { eventId: 'e', eventType: 't', payload: new Map() },
     ];
-    for (const value of bad)
+    for (const [index, value] of bad.entries())
       expect(
         await codeOf(Promise.resolve().then(() => readVerifiedWebhook(value))),
-        JSON.stringify(value),
+        `case ${String(index)}`,
       ).toBe('WEBHOOK_PAYLOAD_INVALID');
   });
 });

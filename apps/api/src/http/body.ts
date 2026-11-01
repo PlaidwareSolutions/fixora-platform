@@ -41,6 +41,14 @@ function declaresBody(request: IncomingMessage): boolean {
   return request.headers['transfer-encoding'] !== undefined;
 }
 
+/** A declared length over the limit is refused before a byte is read; Node then discards the body. */
+function refuseDeclaredOverLimit(request: IncomingMessage, limitBytes: number): void {
+  const declared = request.headers['content-length'];
+  if (typeof declared === 'string' && /^\d+$/.test(declared) && Number(declared) > limitBytes) {
+    throw tooLarge(limitBytes);
+  }
+}
+
 function tooLarge(limitBytes: number): AppError {
   return new AppError(API_BODY_TOO_LARGE, { details: { limit_bytes: limitBytes } });
 }
@@ -177,10 +185,7 @@ export async function readJsonBody(
   if (contentType === undefined || !isJsonMediaType(contentType)) {
     throw new AppError(API_UNSUPPORTED_MEDIA_TYPE);
   }
-  const declared = request.headers['content-length'];
-  if (typeof declared === 'string' && /^\d+$/.test(declared) && Number(declared) > limitBytes) {
-    throw tooLarge(limitBytes);
-  }
+  refuseDeclaredOverLimit(request, limitBytes);
   const text = (await collect(request, limitBytes, signal)).toString('utf8');
   if (text.trim() === '')
     throw new AppError(API_BODY_INVALID_JSON, { details: { reason: 'empty' } });
@@ -206,9 +211,6 @@ export async function readRawBody(
     throw new TypeError('readRawBody: limitBytes must be a positive integer');
   }
   if (!declaresBody(request)) return Buffer.alloc(0);
-  const declared = request.headers['content-length'];
-  if (typeof declared === 'string' && /^\d+$/.test(declared) && Number(declared) > limitBytes) {
-    throw tooLarge(limitBytes);
-  }
+  refuseDeclaredOverLimit(request, limitBytes);
   return collect(request, limitBytes, signal);
 }

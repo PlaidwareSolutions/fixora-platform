@@ -1,29 +1,35 @@
 import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import {
+  MAX_WEBHOOK_PROVIDER_LENGTH,
+  WEBHOOK_DELIVERY_IN_PROGRESS,
+  WEBHOOK_EVENT_ID_PATTERN,
+  isWebhookNamespace,
+  isWebhookProvider,
+} from '@fixora/platform-webhooks';
 import { isRecord } from '@fixora/shared-types';
 
 import {
   CLAIM_WEBHOOK_RECEIPT_SQL,
   READ_WEBHOOK_RECEIPT_SQL,
   RELEASE_WEBHOOK_RECEIPT_SQL,
+  TRY_WEBHOOK_LOCK_SQL,
   WEBHOOK_OPERATION_PREFIX,
 } from './sql.js';
 
 /**
- * A webhook source, `<namespace>.<provider>`: a lower-case namespace, a dot and a lower-case path
- * label (`payments.acme-pay`); at most 100 characters. `webhookSource` of `@fixora/platform-webhooks`
- * builds it.
+ * A webhook source, `<namespace>.<provider>` as `webhookSource` of `@fixora/platform-webhooks` builds
+ * it: one of its namespaces, a dot and a provider label in its grammar. The grammar is that package's,
+ * so the two can never disagree.
  */
-export const WEBHOOK_SOURCE_PATTERN = /^[a-z][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/;
-export const MAX_WEBHOOK_SOURCE_LENGTH = 100;
-/** The provider's own event id: 1 to 255 visible ASCII characters. */
-const EVENT_ID = /^[\x21-\x7e]{1,255}$/;
+export const MAX_WEBHOOK_SOURCE_LENGTH = 'integrations.'.length + MAX_WEBHOOK_PROVIDER_LENGTH;
 const FINGERPRINT = /^[0-9a-f]{64}$/;
 
 export function isWebhookSource(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const dot = value.indexOf('.');
   return (
-    typeof value === 'string' &&
-    value.length <= MAX_WEBHOOK_SOURCE_LENGTH &&
-    WEBHOOK_SOURCE_PATTERN.test(value)
+    dot > 0 && isWebhookNamespace(value.slice(0, dot)) && isWebhookProvider(value.slice(dot + 1))
   );
 }
 
@@ -56,18 +62,39 @@ function isTransaction(value: unknown): value is Transaction {
   return isRecord(value) && typeof value.query === 'function';
 }
 
+async function readReceipt(
+  tx: Transaction,
+  operation: string,
+  key: string,
+  fingerprint: string,
+): Promise<ReceiveOutcome<never> | undefined> {
+  const existing = await tx.query<{ request_hash: string | null }>(READ_WEBHOOK_RECEIPT_SQL, [
+    operation,
+    key,
+  ]);
+  const row = existing.rows[0];
+  return row === undefined
+    ? undefined
+    : Object.freeze({ outcome: 'duplicate', sameBody: row.request_hash === fingerprint });
+}
+
 /**
  * Applies a verified webhook delivery once per source and provider event id (FIX-API-005, decision
- * D6). In the caller's transaction it records the receipt; on a first delivery the handler runs in
- * the same transaction and its result is `applied`, so the marker and the handler's effects (the
- * owning domain's record and its outbox events) commit or roll back together. A delivery whose id is
- * already recorded runs nothing and is a `duplicate`, whatever its body: the provider's id decides,
- * and `sameBody` tells a resend from a changed body. A handler that throws has its marker released
- * before the error propagates, so the provider's retry applies. A concurrent delivery of the same id
- * waits for the first transaction and then finds the marker, or proceeds if it rolled back. The
- * marker keeps the id and the body hash, never the payload; `expires_at` stays null (retention is
- * the owner's open question, FIX-API-005 section 1.6). Programming errors are `TypeError`s before any
- * statement.
+ * D6, amended in review). In the caller's transaction it:
+ *
+ * 1. reads the receipt: a committed one is a `duplicate`, answered without any lock, whatever the body
+ *    (the provider's id decides; `sameBody` tells a resend from a re-signed changed body);
+ * 2. otherwise tries a transaction-scoped advisory lock on the id, never waiting: not acquired means
+ *    another request is applying this event now, `WEBHOOK_DELIVERY_IN_PROGRESS` (409, retryable), so
+ *    a stalled handler can never make its retries wait and hold connections;
+ * 3. otherwise records the receipt `completed` (a receipt committed since step 1 makes it a
+ *    `duplicate`) and runs the handler in the same transaction: the receipt and the owning domain's
+ *    effects commit or roll back together.
+ *
+ * A handler that throws has its receipt released before the error propagates, so the provider's retry
+ * applies; the caller's transaction must roll back with it, as for `consumeOnce`. A receipt keeps the
+ * id and the body hash, never the payload; `expires_at` stays null (retention is the owner's open
+ * question, FIX-API-005 section 1.6). Programming errors are `TypeError`s before any statement.
  */
 export async function receiveOnce<T>(
   tx: Transaction,
@@ -80,7 +107,7 @@ export async function receiveOnce<T>(
   if (!isRecord(input) || !isWebhookSource(input.source)) {
     throw new TypeError('receiveOnce: input.source must be namespace.provider in lower case');
   }
-  if (typeof input.eventId !== 'string' || !EVENT_ID.test(input.eventId)) {
+  if (typeof input.eventId !== 'string' || !WEBHOOK_EVENT_ID_PATTERN.test(input.eventId)) {
     throw new TypeError('receiveOnce: input.eventId must be 1 to 255 visible ASCII characters');
   }
   if (typeof input.fingerprint !== 'string' || !FINGERPRINT.test(input.fingerprint)) {
@@ -91,16 +118,14 @@ export async function receiveOnce<T>(
   }
   const operation = webhookOperation(input.source);
   const key = input.eventId;
+  const committed = await readReceipt(tx, operation, key, input.fingerprint);
+  if (committed !== undefined) return committed;
+  const lock = await tx.query<{ locked: boolean }>(TRY_WEBHOOK_LOCK_SQL, [`${operation}|${key}`]);
+  if (lock.rows[0]?.locked !== true) throw new AppError(WEBHOOK_DELIVERY_IN_PROGRESS);
   const claimed = await tx.query(CLAIM_WEBHOOK_RECEIPT_SQL, [operation, key, input.fingerprint]);
   if (claimed.rowCount === 0) {
-    const existing = await tx.query<{ request_hash: string | null }>(READ_WEBHOOK_RECEIPT_SQL, [
-      operation,
-      key,
-    ]);
-    return Object.freeze({
-      outcome: 'duplicate',
-      sameBody: existing.rows[0]?.request_hash === input.fingerprint,
-    });
+    // committed between the read and the lock: a duplicate after all, and nothing to wait for
+    return (await readReceipt(tx, operation, key, input.fingerprint)) ?? DUPLICATE_UNKNOWN;
   }
   if (claimed.rowCount !== 1) {
     throw new Error(
@@ -117,3 +142,8 @@ export async function receiveOnce<T>(
   }
   return Object.freeze({ outcome: 'applied', result });
 }
+
+const DUPLICATE_UNKNOWN: ReceiveOutcome<never> = Object.freeze({
+  outcome: 'duplicate',
+  sameBody: false,
+});

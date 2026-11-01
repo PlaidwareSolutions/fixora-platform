@@ -129,15 +129,17 @@ test guesses against for low-entropy values), or the retention window is decided
 per source and provider event id; `apps/api` wires it on webhook routes. The source is
 `<namespace>.<provider>` (`WEBHOOK_SOURCE_PATTERN`), the operation `webhook:<source>`, the key the
 provider's own event id (1 to 255 visible ASCII characters; not a UUID, which is why `consumeOnce`
-does not fit), and `request_hash` the SHA-256 of the raw body. In the caller's transaction one
-`INSERT ... ON CONFLICT DO NOTHING` writes the receipt `completed`; on a first delivery `handle` runs
-in the same transaction and its result is `applied`, so the receipt and the owning domain's effects
-commit or roll back together. An id already recorded runs nothing and is a `duplicate`, with
-`sameBody` telling a resend from a re-signed changed body: the provider's id decides. A handler that
-throws has its receipt released, so the provider's retry applies. A concurrent delivery of the same id
-waits on the uncommitted receipt and then reads as a duplicate. A receipt keeps the id and the body
-hash, never the payload; `expires_at` stays null, and its retention is raised with the owner
-(FIX-API-005 implementation record section 1.6).
+does not fit), and `request_hash` the SHA-256 of the raw body. In the caller's transaction it reads the receipt first: a committed one is a
+`duplicate`, answered without any lock, with `sameBody` telling a resend from a re-signed changed
+body (the provider's id decides). Otherwise it tries the same transaction-scoped advisory lock as an
+HTTP key, never waiting: not acquired means another request is applying this event now,
+`WEBHOOK_DELIVERY_IN_PROGRESS` (409, retryable), so a stalled handler can never make its retries wait
+and hold connections. Acquired, it records the receipt `completed` and runs `handle` in the same
+transaction, whose result is `applied`; the receipt and the owning domain's effects commit or roll back
+together. A handler that throws has its receipt released, so the provider's retry applies; the
+caller's transaction rolls back with it. A receipt keeps the id and the body hash, never the payload;
+`expires_at` stays null, and its retention is raised with the owner (FIX-API-005 implementation record
+section 1.6).
 
 ## Tests
 

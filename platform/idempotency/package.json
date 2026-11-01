@@ -24,6 +24,7 @@
     "@fixora/event-types": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-webhooks": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
