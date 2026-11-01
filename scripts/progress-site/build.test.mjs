@@ -19,6 +19,7 @@ import {
   writeReportFixture,
 } from '../test-support/progress-report-fixture.mjs';
 import { APPROVED_DEPLOYABLES, validateWorkspace } from '../validate-workspace.mjs';
+import { ALERT_CRON, ALERT_INTERVAL_MS } from './alerts.mjs';
 import { STATIC_FILES, generate, writeOutput } from './build.mjs';
 import { LIVE_ID, LIVE_PLACEHOLDER_NOTE, locateLiveSlot } from './live-slot.mjs';
 import { EXPECTED_OUTPUT_FILES, REQUIRED_RESPONSE_HEADERS } from './output-guard.mjs';
@@ -514,7 +515,9 @@ describe('Wrangler configuration', () => {
       'main',
       'name',
       'preview_urls',
+      'send_email',
       'send_metrics',
+      'triggers',
       'workers_dev',
     ]);
     assert.equal(config.name, 'fixora-progress-site');
@@ -550,7 +553,6 @@ describe('Wrangler configuration', () => {
       'hyperdrive',
       'secrets_store_secrets',
       'env',
-      'triggers',
       'build',
       'site',
       'browser',
@@ -564,6 +566,13 @@ describe('Wrangler configuration', () => {
         readFileSync(join(here, 'wrangler.jsonc'), 'utf8'),
       ),
     );
+  });
+
+  test('runs the email alerts on the cron the alert windows assume, through one email binding', () => {
+    assert.deepEqual(config.triggers, { crons: [ALERT_CRON] });
+    assert.equal(ALERT_INTERVAL_MS, 30 * 60 * 1000);
+    assert.match(ALERT_CRON, /^\*\/30 /);
+    assert.deepEqual(config.send_email, [{ name: 'ALERT_EMAIL' }]);
   });
 
   test('keeps the production and preview exposure conservative', () => {
