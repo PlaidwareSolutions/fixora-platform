@@ -68,14 +68,16 @@ describe('FIX-API-004 versioned updates against a real PostgreSQL', () => {
         {
           name: PROBE,
           columns:
-            'id text PRIMARY KEY, name text NOT NULL, version integer NOT NULL DEFAULT 1 CHECK (version >= 1)',
+            "id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'open', version integer NOT NULL DEFAULT 1 CHECK (version >= 1)",
         },
       ],
     });
     await admin.assertDedicated();
     await admin.tearDown();
     await admin.setUp();
-    await admin.rows(`INSERT INTO ${PROBE} (id, name) VALUES ('a', 'first'), ('b', 'first')`);
+    await admin.rows(
+      `INSERT INTO ${PROBE} (id, name, status) VALUES ('a', 'first', 'open'), ('b', 'first', 'open'), ('c', 'first', 'closed')`,
+    );
   });
 
   afterAll(async () => {
@@ -109,5 +111,19 @@ describe('FIX-API-004 versioned updates against a real PostgreSQL', () => {
     const final = await row('b');
     expect(final?.version).toBe(2);
     expect(['left', 'right']).toContain(final?.name);
+  });
+
+  test('another condition of the update refusing it at the expected version is not-applied, never a conflict', async () => {
+    const outcome = await db().transaction((tx) =>
+      versionedUpdate(tx, {
+        update: {
+          sql: `UPDATE ${PROBE} SET name = $3, version = version + 1 WHERE id = $1 AND version = $2 AND status = 'open' RETURNING version`,
+          params: ['c', 1, 'renamed'],
+        },
+        current: current('c'),
+      }),
+    );
+    expect(outcome).toEqual({ outcome: 'not-applied', version: 1 });
+    expect(await row('c')).toEqual({ name: 'first', version: 1 });
   });
 });

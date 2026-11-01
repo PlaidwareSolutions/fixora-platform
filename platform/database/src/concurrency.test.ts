@@ -142,6 +142,12 @@ describe('versionedUpdate', () => {
         current: CURRENT,
       }),
     ).toEqual({ outcome: 'not-applied', version: 3 });
+    expect(
+      await versionedUpdate(fakeTx([], [{ version: 3 }]).tx, {
+        update: { ...UPDATE, params: ['t1', 3n, 'new'] },
+        current: CURRENT,
+      }),
+    ).toEqual({ outcome: 'not-applied', version: 3 });
   });
 
   test('a domain conflict code replaces the standard one; a non-conflict definition is refused', async () => {

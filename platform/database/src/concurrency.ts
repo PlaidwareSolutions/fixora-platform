@@ -111,8 +111,9 @@ const RETURNING_VERSION = /\breturning\b[\s\S]*\bversion\b/i;
  * `UPDATE` that increments the version, compares it with a parameter and returns it, and its `WHERE`
  * clause has no `OR`, which could let a row match without the version comparison. A statement
  * failing any of these could overwrite newer state silently, so it is refused before it runs.
- * Textual: it proves the clauses are present, not that they address the right row (a comparison
- * placed only inside a subquery passes); the owning domain's review of its SQL remains required.
+ * Textual: it proves the clauses are present, not that they mean what they say (a comparison placed
+ * only inside a subquery, or negated with `NOT`, passes); the owning domain's review of its SQL
+ * remains required.
  */
 export function versionedUpdateProblems(sql: string): string[] {
   const problems: string[] = [];
@@ -151,7 +152,10 @@ function readVersion(row: unknown): number {
 function expectedVersionOf(update: Statement): number | undefined {
   const index = Number(WHERE_VERSION.exec(update.sql)?.[1]);
   const value: unknown = update.params?.[index - 1];
-  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  const parsed =
+    typeof value === 'bigint' || (typeof value === 'string' && value.trim() !== '')
+      ? Number(value)
+      : value;
   return isVersion(parsed) ? parsed : undefined;
 }
 

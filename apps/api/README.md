@@ -81,8 +81,11 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    1 to 2147483647 (`EXPECTED_VERSION_REQUIRED` or `EXPECTED_VERSION_INVALID`, 400), and gives it to the
    handler as `request.expectedVersion`; the handler applies `versionedUpdate` of
    `@fixora/platform-database`, so a stale command is `VERSION_CONFLICT` (409, `details.current_version`)
-   and overwrites nothing. On a route that is also idempotent, a retried command replays its original
-   result instead of conflicting with its own update.
+   and overwrites nothing. `expected_version` is checked with the body, before the idempotency key is
+   looked up, so a request missing it is a 400 even under a reused key. On a route that is also
+   idempotent, the update runs in `request.transaction` and a retried command replays its original
+   result instead of conflicting with its own update; on any other versioned route the handler's
+   domain opens its own transaction for the update.
 8. **Handler under the deadline.** The handler receives a typed request (method, path, params,
    query, header getter, context, principal, authoriser, body, abort signal) and returns
    `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
