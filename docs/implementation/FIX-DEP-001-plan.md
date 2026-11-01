@@ -80,4 +80,70 @@ Raised with the owner:
 
 ## 2. Phase 2 implementation record
 
-Appended after the implementation is verified.
+Implemented on `req/FIX-DEP-001-railway-development` from `main` `44b791e`, in the same pull request (#118) as the plan. The repository work came first (`51ff938`, review fixes `4d34474`); the owner then chose the existing workspace with a monitored budget (`8216547`, review fixes `a13eb03`); provisioning followed (`af531bd` onwards), and four Railway behaviours found while provisioning were fixed in the script and its tests before the project was finished (section 2.6).
+
+### 2.1 Files created
+
+| Path | Purpose |
+| --- | --- |
+| `deploy/railway/development.json`, `deploy/railway/README.md` | D5: the manifest (IDs, ten services, settings, ceilings, budget) and its guide |
+| `scripts/railway/rules.mjs`, `apply.mjs` | D1, D5, D13, D15: the shared rules; `plan`, `apply`, `verify` behind the link guard |
+| `scripts/railway/spend.mjs` | D15: Fixora Development's own spend, printed and written to the progress report |
+| `scripts/railway/manifest.test.mjs`, `spend.test.mjs` | 141 and 37 tests against an in-memory Railway |
+| `apps/ai-worker/src/bootstrap.ts`, tests, Vitest configs | D10: the placeholder start-up |
+| `scripts/progress-site/hosting-spend.test.mjs` | the site's hosting-spend block and tile |
+
+### 2.2 Files modified
+
+| Path | Change |
+| --- | --- |
+| `apps/ai-worker/src/main.ts`, `package.json`, `.env.example`, `README.md`; `apps/worker/README.md`; `platform/{config,database,observability}/README.md`; `scripts/README.md` | D9, D10 and the deployment notes |
+| `scripts/progress-site/{report-model,render}.mjs`, `site.css`, `README.md`, tests; `scripts/test-support/progress-report-fixture.mjs` | the optional `hosting-spend` block (`SITE_SPEND_*` codes) and the Status tile "Hosting spend" |
+| `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` | the hosting-spend block and section 1 row (written by `spend.mjs --write`), the Appendix G rule, this requirement's own rows (IN PROGRESS, awaiting merge) |
+| `docs/requirements/wave-0/FIX-DEP-001.md`, this record | status DONE with the eleven boxes ticked; section 2 |
+
+No new dependency, deployable, endpoint, migration or governance-document edit.
+
+### 2.3 Size
+
+About 6,400 lines across 33 files, roughly half tests.
+
+### 2.4 Live evidence (D14), 2026-11-01
+
+- **Workspace and project:** workspace `eece5d7a-956f-48b0-8eb0-fab7422b1cba` (the existing one; no usage limit set, read or changed); project **Fixora Development** `14e0684c-b272-4e9e-8bd2-7ccb5b084f23`; environment **development** `eb68a434-c582-4c80-a5ad-8cbe7952fda3`. Railway named the project's first environment `production`; the CLI cannot rename one, so `development` was created and the empty `production` environment deleted.
+- **Ten services**, all in `us-east4-eqdc4a` only, each with its CPU and memory ceiling, no public domain and no TCP proxy: `homeowner-web`, `technician-web`, `operations-web`, `contractor-web`, `management-web`, `fixora-api`, `fixora-worker`, `fixora-ai-worker`, `postgres` (template image `postgres-ssl:18`), `redis` (`redis:8.2`). CI runs PostgreSQL 16 and Redis 7; the template majors differ and are recorded under OD-DEP-001-07, not patched (D2).
+- **Deployments:** `fixora-api` SUCCESS: the pre-deploy step ran the migration plan (five pending) and applied `0001` to `0005`; the API verified all fourteen schemas and passed its `/health/ready` check. `fixora-worker` SUCCESS: schemas verified, outbox dispatcher running, health listener on 8080, `/health/ready` check passed. `fixora-ai-worker` SUCCESS: schemas verified, Redis reached, "started (placeholder: no AI or media processing)". The five web clients passed `/health` and are SLEEPING (D11).
+- **Start lines** carry `service_name`, `environment="development"` and `service_version` = the deployed commit.
+- **Private networking:** `DATABASE_URL` resolves to host `postgres.railway.internal`, `REDIS_URL` to `redis.railway.internal` (hosts only were read).
+- **`apply.mjs verify`:** pass (10 services). **`spend.mjs`:** $0.00 of $50, too early to project, status within-budget; written to the report.
+
+### 2.5 Tests and review
+
+- Tooling: 643 root tooling tests (178 Railway, the hosting-spend site tests included in the site's 293). Each D13 and D15 rule is proven by a deliberate violation (AC-03), and `verify` passes on the live project.
+- AI worker: unit tests, and the integration suite against the local PostgreSQL and Redis.
+- Reviews: `/code-review` (medium) and an adversarial review workflow on the repository work (`4d34474`); then `/code-review` (medium, ten findings) and a four-lens adversarial workflow with one verifier per finding (six confirmed, two refuted) on the monitored-budget change (`a13eb03`: an unwritable report exiting 1, the over-budget signal; a budget not in whole cents; a floored percentage; ceilings re-sent with the sources; a duplicate finding; wording that claimed the founder had been told); an implementer and an independent verifier on the stdin-patch change (no defects).
+
+### 2.6 Found while provisioning, fixed before completion
+
+1. Railway CLI 5.71.0 ignores `--service-config` whenever stdin is not a terminal and answers "No changes to apply" with exit 0. Every edit is now one JSON patch per service on stdin, keyed by service ID, and anything but `committed: true` fails (`522ce36`).
+2. New services start in the workspace's default region `sfo`, which `railway scale` neither accepts nor, with `--project`, parses; the region is now set inside the same patch, other regions nulled (`522ce36`).
+3. Railway does not store a restart policy equal to its default (`ON_FAILURE`, 10 retries); an absent value now reads as that default (`bc511db`).
+4. `${{RAILWAY_GIT_COMMIT_SHA}}` resolves to empty text in a variable, so the first migration refused to start; every start and pre-deploy command now sets `SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA`, and the rules refuse `SERVICE_VERSION` as a variable (`3e5027d`). The stale variables were removed once by hand, since `apply` never unsets.
+5. The workers waited for the API's newest deployment, which a later push leaves waiting for CI; any successful deployment now counts (`8dbf4bb`).
+
+### 2.7 Commands executed and results
+
+| Command | Result |
+| --- | --- |
+| Root `pnpm format:check`, `lint`, `typecheck`, `build`, `test`, `test:architecture`, `bundles:check`, `contracts:validate`, `db:validate`, `progress-site:build`; the planning-doc checker | all passed on the final tree |
+| `pnpm test:integration --concurrency=1` | 26 of 26 tasks passed against the local PostgreSQL and Redis |
+| `node scripts/railway/apply.mjs plan`, `apply`, `verify` | applied in four runs (section 2.6); `verify: pass (10 services)` |
+| `node scripts/railway/spend.mjs --write` | within-budget, report updated |
+| GitHub Actions `CI` on pull request #118 | green on the head before this record |
+
+### 2.8 Lifecycle, open decisions and follow-ups
+
+- Requirement record: DONE with 11 of 11 boxes ticked; founder-facing DONE arrives at merge, followed by the section 24 reconciliation. **The merge needs the owner's approval** (OD-DEP-001-05). At merge the code services are switched from this branch to `main` (D12) with `apply`.
+- ADR: none created or needed (section 1.2 boundary check).
+- Open with the owner, not blocking: OD-DEP-001-02 (a live spend tile or alert needs a read-only Railway token), -03, -04, -06, -07 (section 1.6).
+- Follow-ups: FIX-DEP-004 (Cloudflare and public hostnames, then `API_CORS_ALLOWED_ORIGINS`), FIX-DEP-007 (release order and the pre-deploy step), FIX-DEP-002 and FIX-DEP-003 (Staging and Production, each needing its own approval). The spend usage line shows one "(unnamed service)" at $0.00, Railway's label for usage it cannot attribute to a current service.

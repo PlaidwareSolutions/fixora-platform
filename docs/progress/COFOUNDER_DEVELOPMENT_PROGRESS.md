@@ -22,7 +22,7 @@ wave_0_done: 34
 total_done: 34
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-DEP-001
 blocked: none
 next: FIX-DEP-001
 last_completed: FIX-SEC-002
@@ -34,12 +34,12 @@ provider: Railway
 project: Fixora Development
 budget_dollars: 50
 enforcement: monitored
-status: not-provisioned
-spent_dollars: none
+status: within-budget
+spent_dollars: 0.00
 projected_dollars: none
-period_start: none
-period_end: none
-read_at: none
+period_start: 2026-10-27
+period_end: 2026-11-27
+read_at: 2026-11-01T14:28Z
 -->
 
 ---
@@ -56,7 +56,7 @@ read_at: none
 | Client strategy | Five web applications; the homeowner and technician apps are installable web apps (PWA-first), so customers and technicians reach Fixora from a link, QR code or search result without an app store |
 | Deployment strategy | Railway hosting with three separate environments (development, staging, production), each running ten services; Cloudflare provides the public edge, security and private file storage |
 | Production status | Not deployed. No development, staging or production environment has been created yet |
-| Hosting spend | Railway, Fixora Development: not provisioned yet. Budget $50 a month, monitored rather than a hard stop; refreshed from Railway at every delivery by `node scripts/railway/spend.mjs --write` |
+| Hosting spend | Railway, Fixora Development: $0.00 of the $50 monthly budget (0%) in the billing period 2026-10-27 to 2026-11-27; too early to project; read 2026-11-01 14:28 UTC. A monitored budget, not a hard stop; usage before the workspace's included credit. |
 | Current blockers | None |
 | Founder decisions required now | None required for current Wave 0 work. 17 register decisions remain open; see section 2 for which become actionable next |
 
@@ -122,7 +122,7 @@ The five most recent merges, the work in progress and the next three requirement
 | FIX-OBS-003 | Business workflow health metrics foundation: measures of whether the business flows are healthy (backlogs, lag, failures), not just whether servers are up; depends on FIX-OBS-002 and FIX-EVT-003 | 0 | DONE | merged via pull request #113 on 2026-11-01; implementation record on `main` |
 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline: protection at the edge against abuse: a web application firewall, request rate limits and a human check on sensitive forms, plus the cross-origin rules the browser apps need; depends on FIX-API-001 | 0 | DONE | merged via pull request #116 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
-| FIX-DEP-001 | Create Railway Development project and ten resources: the first hosted environment, the API, the workers, the five apps, PostgreSQL and Redis running on Railway for development; needs the founder's approval of the hosting spend | 0 | NOT STARTED | next in sequence, position 36; waits on a founder decision |
+| FIX-DEP-001 | Create Railway Development project and ten resources: the first hosted environment, the API, the workers, the five apps, PostgreSQL and Redis running on Railway for development; needs the founder's approval of the hosting spend | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-DEP-001-railway-development` (pull request #118): Fixora Development runs on Railway in the existing workspace under a monitored $50 monthly budget; awaiting the founder's approval to merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing: the public addresses of the apps and the API, with encrypted connections and the edge protection in front of them; depends on FIX-DEP-001 and FIX-SEC-002 | 0 | NOT STARTED | sequence position 37 |
 | FIX-DEP-005 | Configure environment-isolated private R2: separate private file storage per environment for photos and documents; depends on FIX-DEP-001 and FIX-DATA-004 | 0 | NOT STARTED | sequence position 38 |
 
@@ -190,7 +190,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 33 | FIX-OBS-003 | Business workflow health metrics foundation | DONE | merged via pull request #113 on 2026-11-01; implementation record on `main` |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | DONE | merged via pull request #116 on 2026-11-01; implementation record on `main` |
 | 35 | FIX-DEP-006 | CI pipeline and protected main branch | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
-| 36 | FIX-DEP-001 | Create Railway Development project and ten resources | NOT STARTED | sequence position 36; next in sequence; its dependencies FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001 and FIX-DATA-005 complete; waits on the founder's approval of the Railway spend |
+| 36 | FIX-DEP-001 | Create Railway Development project and ten resources | IN PROGRESS | implemented and verified on branch `req/FIX-DEP-001-railway-development` (pull request #118), awaiting the founder's approval to merge |
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | NOT STARTED | none yet |
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | NOT STARTED | none yet |
 | 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | NOT STARTED | none yet |
