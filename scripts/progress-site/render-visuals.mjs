@@ -113,7 +113,7 @@ export function renderSequenceBoard(board, claims) {
 const coord = (value) => Math.round(value * 10) / 10;
 
 /**
- * Cumulative merges over time as a compact step sparkline, rendered as the fifth tile of the
+ * Cumulative merges over time as a compact step sparkline, rendered as the fourth tile of the
  * status view's tiles row and sized like its neighbours: the count as the tile value, the chart,
  * and the first and last dates as the hint. Text stays in HTML, so it never scales with the view
  * box; every number comes from the derived timeline.

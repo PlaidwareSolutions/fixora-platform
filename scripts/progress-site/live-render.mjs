@@ -438,7 +438,7 @@ export function renderLiveStatus(model) {
     statusCi(model),
     statusFreshness(model),
     '</div>',
-    `<p class="status-live-note">Live from GitHub${fetched}. Not part of the authoritative report.</p>`,
+    `<p class="status-live-note">Live from GitHub${fetched}: waiting on you, momentum, CI on main and report freshness. Not part of the authoritative report.</p>`,
     '</section>',
   ]
     .filter(Boolean)

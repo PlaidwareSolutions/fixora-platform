@@ -941,7 +941,7 @@ td {
 }
 
 /*
- * The delivery timeline is the fifth tile of the status view's tiles row, one grid cell like its
+ * The delivery timeline is the fourth tile of the status view's tiles row, one grid cell like its
  * neighbours: a step sparkline whose text (count, dates) is HTML, so nothing scales with the view
  * box. The SVG keeps its aspect ratio at the tile's width and cannot overflow it. One series, so
  * no legend: the accent carries the line, text stays ink.
@@ -1279,10 +1279,41 @@ td a,
   font-size: 0.8125rem;
 }
 
-.status-live {
+/*
+ * The live row: the four live tiles the Worker fills in, then the static hosting spend tile, as
+ * one grid of same-size cells (owner request of 2026-11-01). The Worker replaces only the slot
+ * section, so the slot and its tile wrapper use `display: contents` and their tiles become cells
+ * of this grid beside the spend tile. auto-fill keeps a lone spend tile one cell wide when the
+ * slot holds only a note (no Worker, or live data unavailable). Notes span the row: the
+ * placeholder and unavailable notes come first, in source order; the live note follows the row.
+ */
+.status-live-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
+}
+
+/* Screen only: in print every .live section stays hidden (the print rules), as before. */
+@media screen {
+  .status-live-row > .live,
+  .status-live-row .status-live {
+    display: contents;
+  }
+}
+
+.status-live-row > .live > .live-note,
+.status-live-row > .live > .live-unavailable,
+.status-live-row > .live > .status-live-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.status-live-row > .live > .status-live-note {
+  order: 1;
+}
+
+.status-live-row > .tile .tile-value {
+  font-size: 1.25rem;
 }
 
 /*
@@ -1384,7 +1415,7 @@ td a,
   }
 }
 
-/* Desktop: the hero takes one column, so the seven status tiles share the first row. */
+/* Desktop: the hero takes one column, so the status tiles (six, seven with Blocked) share a row. */
 @media (min-width: 1024px) {
   .status-tiles .tile-hero {
     grid-column: auto;

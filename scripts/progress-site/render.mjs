@@ -2,8 +2,9 @@
  * Page assembly for the progress site (governance tooling, see README.md).
  *
  * Turns the report model into one static, script-free HTML document: a compact masthead; the
- * status view (a one-line summary, the live-status placeholder the deployed Worker fills in, the
- * headline figures with the delivery timeline as the fifth tile, one cell per wave, and the
+ * status view (a one-line summary, the live row with the live-status placeholder the deployed Worker
+ * fills in and the hosting spend tile after it, the headline figures with the delivery timeline as
+ * the fourth tile, one cell per wave, and the
  * hidden "Now" placeholder the Worker fills in); then, beside the section navigation, the live-activity
  * placeholder, the progress charts, every level-2 section of the report in document order, and
  * the report identity at the bottom. All substantive text comes from the report; the only site-authored text is
@@ -205,10 +206,11 @@ function renderWaveStrip(progress) {
 }
 
 /**
- * The status view at the top of the page: a one-line summary, the live status slot the Worker
- * fills in, the headline figures from the claims block and the derived visuals (the delivery
- * timeline is the fifth tile), one cell per wave, and under it the "Now" slot the Worker fills
- * in. Apart from the timeline, everything here also appears, in full, further down the page.
+ * The status view at the top of the page: a one-line summary; the live row, holding the live
+ * status slot the Worker fills in and, last, the static hosting spend tile; the headline figures
+ * from the claims block and the derived visuals (the delivery timeline is the fourth tile); one
+ * cell per wave, and under it the "Now" slot the Worker fills in. Apart from the timeline and the
+ * hosting spend, everything here also appears, in full, further down the page.
  */
 function renderStatus(model) {
   const { claims, visuals, spend } = model;
@@ -257,8 +259,7 @@ function renderStatus(model) {
         ? `Requirements merged across all ${progress.waves.length} waves`
         : 'Requirements merged across the catalog',
     }),
-    spendTile(spend),
-    // The delivery timeline is the fifth tile, sized like its neighbours (owner request of
+    // The delivery timeline is the fourth tile, sized like its neighbours (owner request of
     // 2026-11-01); it appears nowhere else.
     visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : null,
     tile({
@@ -289,7 +290,13 @@ function renderStatus(model) {
     '<div class="status-inner">',
     `<h2 id="${STATUS_ID}-heading">Status</h2>`,
     `<p class="status-summary">${summary}</p>`,
+    // The live row: the Worker replaces only the slot; the hosting spend tile is static (from the
+    // report) and sits after the slot in the same grid, so it shows with or without the Worker
+    // (owner request of 2026-11-01).
+    '<div class="status-live-row">',
     renderLiveStatusSlot(claims.mainSha),
+    ...[spendTile(spend)].filter(Boolean),
+    '</div>',
     '<div class="status-tiles">',
     ...tiles,
     '</div>',
