@@ -7,7 +7,11 @@
  * WAF translator built and tested offline against decided fixtures, while the real baseline writes
  * nothing; and no token, TXT value or record target in any output. Every Cloudflare call goes to an
  * in-memory fake behind an injected `fetch`, and every Railway call to a fake CLI: the tests never
- * call either. The token is assembled at runtime (`secret-samples.mjs`).
+ * call either. The token is assembled at runtime (`secret-samples.mjs`). FIX-DEP-002 (D7, D8):
+ * `deploy/cloudflare/staging.json` on the same zone, each environment binding under its own owner
+ * decision, and one zone holding two configurations: a run for one never deletes, rewrites or
+ * reports the other's records or cache rule, both build the identical cache phase, and a sibling
+ * that would break that (`CLOUDFLARE_ZONE_SHARED`) refuses before any Cloudflare call.
  */
 import {
   chmodSync,
@@ -26,7 +30,8 @@ import { fileURLToPath } from 'node:url';
 
 import { contentFindings } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
-import { createRunner } from '../railway/apply.mjs';
+import { STAGING_HOSTS, boundStagingEdge } from '../test-support/staging-binding.mjs';
+import { createRunner, linkDirOf } from '../railway/apply.mjs';
 import { main, pathLabel, withoutToken } from './apply.mjs';
 import {
   BASELINE_PATH,
@@ -39,6 +44,7 @@ import {
   checkConfig,
   checkLiveDns,
   checkPhases,
+  checkZoneShared,
   corsValue,
   desiredRecords,
   expressionMatchesHost,
@@ -47,9 +53,11 @@ import {
   patternMatchesHost,
   planDns,
   routingNameKind,
+  siblingNames,
   surfaceExpression,
   translateCache,
   translateWaf,
+  zoneCacheRules,
 } from './rules.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -126,7 +134,13 @@ const configDir = mkdtempSync(join(tmpdir(), 'fixora-cloudflare-test-'));
 after(() => rmSync(configDir, { recursive: true, force: true }));
 let configFiles = 0;
 
-function fakeRailway({ statuses, missing = [], linked = IDS } = {}) {
+function fakeRailway({
+  statuses,
+  missing = [],
+  linked = IDS,
+  recordDir = repoRoot,
+  names = { project: railwayManifest.project.name, environment: railwayManifest.environment.name },
+} = {}) {
   configFiles += 1;
   const configPath = join(configDir, `railway-${String(configFiles)}.json`);
   writeFileSync(configPath, JSON.stringify({ projects: {} }));
@@ -139,7 +153,7 @@ function fakeRailway({ statuses, missing = [], linked = IDS } = {}) {
       writeFileSync(
         configPath,
         JSON.stringify({
-          projects: { [repoRoot]: { project: linked.project, environment: linked.environment } },
+          projects: { [recordDir]: { project: linked.project, environment: linked.environment } },
         }),
       );
       return ok({});
@@ -147,8 +161,9 @@ function fakeRailway({ statuses, missing = [], linked = IDS } = {}) {
     if (args[0] === 'status') {
       return ok({
         id: linked.project,
+        name: names.project,
         workspaceId: railwayManifest.workspace.id,
-        environments: { edges: [{ node: { id: linked.environment } }] },
+        environments: { edges: [{ node: { id: linked.environment, name: names.environment } }] },
       });
     }
     if (args[0] === 'domain' && args[1] === 'status') {
@@ -329,6 +344,8 @@ async function run(
     root = repoRoot,
     makeRunner,
     args = [],
+    siblings,
+    railwayManifest: railwayFor = railwayManifest,
   } = {},
 ) {
   const lines = [];
@@ -342,8 +359,9 @@ async function run(
     config,
     baseline,
     validate,
-    railwayManifest,
+    railwayManifest: railwayFor,
     railwayConfig: railway.configPath,
+    siblings,
   });
   return { code, lines, output: lines.join('\n'), cloudflare, railway };
 }
@@ -537,6 +555,19 @@ describe('deploy/cloudflare/development.json', () => {
       'CLOUDFLARE_INTERIM interimAcceptance',
     ],
     [
+      "a Development acceptance naming Staging's decision",
+      set('interimAcceptance.decision', 'OD-DEP-002-01'),
+      'CLOUDFLARE_INTERIM interimAcceptance',
+    ],
+    [
+      'an acceptance in a production configuration',
+      (config) => {
+        config.environment = 'production';
+        config.interimAcceptance.environment = 'production';
+      },
+      'CLOUDFLARE_INTERIM interimAcceptance',
+    ],
+    [
       'an acceptance naming accessMechanism',
       (config) => config.interimAcceptance.controls.push('accessMechanism'),
       'CLOUDFLARE_INTERIM interimAcceptance',
@@ -612,6 +643,8 @@ describe('deploy/cloudflare/development.json', () => {
       'CLOUDFLARE_FOREIGN_RULE',
       'CLOUDFLARE_PLAN_LIMIT',
       'CLOUDFLARE_ORIGIN_UNLOCKED',
+      // FIX-DEP-002 D8: a property of two configurations, exercised in "one zone, two configurations".
+      'CLOUDFLARE_ZONE_SHARED',
     ];
     for (const code of CLOUDFLARE_CODES) {
       assert.ok(exercised.has(code) || elsewhere.includes(code), code);
@@ -1272,7 +1305,8 @@ describe('plan and apply', () => {
   test('zone-wide writes need dedicatedNonProduction: true', async () => {
     const config = copyConfig();
     config.zone.dedicatedNonProduction = false;
-    const result = await run('apply', { config });
+    // Alone on its zone: with Staging beside it the difference is CLOUDFLARE_ZONE_SHARED first.
+    const result = await run('apply', { config, siblings: [] });
     assert.equal(result.code, 1);
     assert.match(
       result.output,
@@ -1741,5 +1775,486 @@ describe('the output guard', () => {
     const refused = desiredRecords('fixora-api', API_HOST, inZoneTarget, ZONE);
     assert.equal(refused.records.length, 0);
     assert.equal(JSON.stringify(refused.findings).includes('loop.'), false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Fixora Staging (FIX-DEP-002 D7)
+// ---------------------------------------------------------------------------------------------
+
+const stagingText = readFileSync(join(repoRoot, 'deploy/cloudflare/staging.json'), 'utf8');
+const copyStaging = () => JSON.parse(stagingText);
+const stagingBound = () => boundStagingEdge(copyStaging(), copyConfig());
+const stagingRailway = JSON.parse(
+  readFileSync(join(repoRoot, 'deploy/railway/staging.json'), 'utf8'),
+);
+const STAGING_IDS = Object.freeze({ project: 'prj-staging', environment: 'env-staging' });
+/** The Staging Railway manifest as provisioning will fill it in. */
+const stagingRailwayWithIds = () => {
+  const manifest = structuredClone(stagingRailway);
+  manifest.project.id = STAGING_IDS.project;
+  manifest.environment.id = STAGING_IDS.environment;
+  return manifest;
+};
+/** A fake Railway for Staging: linked in `.railway-link/staging`, answering its bound hosts. */
+const stagingRailwayFake = () =>
+  fakeRailway({
+    linked: STAGING_IDS,
+    recordDir: linkDirOf(repoRoot, 'staging'),
+    names: { project: stagingRailway.project.name, environment: stagingRailway.environment.name },
+    statuses: new Map(Object.values(STAGING_HOSTS).map((host) => [host, railwayStatus(host)])),
+  });
+
+describe('deploy/cloudflare/staging.json (FIX-DEP-002)', () => {
+  test('satisfies every rule and binds nothing: no record, no cache rule, CORS none', () => {
+    const config = copyStaging();
+    assert.deepEqual(findingsOf(config), []);
+    assert.equal(config.environment, 'staging');
+    assert.ok(Object.values(config.hosts).every((host) => host === null));
+    assert.deepEqual(Object.keys(config.hosts), Object.keys(copyConfig().hosts));
+    assert.equal(Object.hasOwn(config, 'interimAcceptance'), false);
+    assert.deepEqual(config.cache, []);
+    assert.deepEqual(translateCache(context.baseline, config), []);
+    assert.equal(corsValue(config, context.publicRoles), 'none');
+    assert.equal(
+      config.requirement,
+      'FIX-DEP-004',
+      'the tooling and record comment are FIX-DEP-004',
+    );
+  });
+
+  test("shares Development's zone, TLS settings and foreign records", () => {
+    const [staging, development] = [copyStaging(), copyConfig()];
+    assert.deepEqual(
+      [staging.zone.id, staging.zone.name, staging.zone.dedicatedNonProduction],
+      [development.zone.id, development.zone.name, development.zone.dedicatedNonProduction],
+    );
+    assert.deepEqual(staging.tls, development.tls);
+    assert.deepEqual(
+      staging.foreignRecords.map((record) => [record.name, record.type]),
+      development.foreignRecords.map((record) => [record.name, record.type]),
+    );
+  });
+
+  test('holds no account ID, token or secret-shaped string', () => {
+    for (const line of stagingText.split('\n')) assert.deepEqual(contentFindings(line), [], line);
+  });
+
+  test('the approved binding passes under OD-DEP-002-01, its own decision', () => {
+    const config = stagingBound();
+    assert.deepEqual(findingsOf(config), []);
+    assert.equal(
+      corsValue(config, context.publicRoles),
+      ['homeowner-web', 'technician-web', 'contractor-web']
+        .map((role) => `https://${STAGING_HOSTS[role]}`)
+        .join(','),
+    );
+    for (const host of Object.values(STAGING_HOSTS)) {
+      assert.equal(routingNameKind(host, ZONE), 'label', host);
+    }
+  });
+
+  const set = (mutate) => () => {
+    const config = stagingBound();
+    mutate(config);
+    return findingsOf(config);
+  };
+  const stagingViolations = [
+    [
+      'a Staging binding without an acceptance',
+      set((config) => delete config.interimAcceptance),
+      'CLOUDFLARE_UNRESOLVED fixora-api',
+    ],
+    [
+      "a Staging acceptance naming Development's decision (OD-DEP-004-05)",
+      set((config) => (config.interimAcceptance.decision = 'OD-DEP-004-05')),
+      'CLOUDFLARE_INTERIM interimAcceptance',
+    ],
+    [
+      'a Staging acceptance for development',
+      set((config) => (config.interimAcceptance.environment = 'development')),
+      'CLOUDFLARE_INTERIM interimAcceptance',
+    ],
+    [
+      'a Staging acceptance missing a surface',
+      set((config) => config.interimAcceptance.surfaces.pop()),
+      'CLOUDFLARE_INTERIM interimAcceptance',
+    ],
+    [
+      'a hostname on operations-web with OD-SEC-002-06 open',
+      set((config) => (config.hosts['operations-web'] = `fixora-staging-operations.${ZONE}`)),
+      'CLOUDFLARE_ACCESS_UNRESOLVED operations-web',
+    ],
+    [
+      'a binding without the API cache bypass',
+      set((config) => (config.cache = [])),
+      'CLOUDFLARE_CACHE cache',
+    ],
+  ];
+  for (const [label, findings, expected] of stagingViolations) {
+    test(`catches ${label}`, () => {
+      const found = findings();
+      assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
+    });
+  }
+
+  test("Staging's cache ref carries the environment; Development's stays as it is live", () => {
+    assert.deepEqual(
+      translateCache(context.baseline, stagingBound()).map((rule) => [rule.ref, rule.description]),
+      [
+        [
+          'fixora-cache-bypass-staging-fixora-api',
+          `${RECORD_COMMENT} cache bypass staging fixora-api`,
+        ],
+      ],
+    );
+    assert.deepEqual(
+      translateCache(context.baseline, copyConfig()).map((rule) => [rule.ref, rule.description]),
+      [['fixora-cache-bypass-fixora-api', `${RECORD_COMMENT} cache bypass fixora-api`]],
+    );
+  });
+
+  test('--environment selects the configuration; an unknown or mismatched one is refused', async () => {
+    for (const args of [
+      ['--environment', 'production'],
+      ['--environment', 'staging', '--config', 'deploy/cloudflare/staging.json'],
+    ]) {
+      const result = await run('plan', { args });
+      assert.equal(result.code, 2, args.join(' '));
+      assert.deepEqual(result.cloudflare.requests, [], args.join(' '));
+    }
+    const mismatched = await run('plan', { args: ['--environment', 'staging'] });
+    assert.equal(mismatched.code, 2);
+    assert.match(mismatched.output, /the configuration's environment is not staging/);
+    assert.deepEqual(mismatched.cloudflare.requests, []);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// One zone, two configurations (FIX-DEP-002 D8)
+// ---------------------------------------------------------------------------------------------
+
+describe('one zone, two configurations (FIX-DEP-002 D8)', () => {
+  const DEV_SIBLING = () => [{ fileName: 'development.json', config: copyConfig() }];
+  const STAGING_SIBLING = () => [{ fileName: 'staging.json', config: stagingBound() }];
+  const ids = (records) => records.map((record) => record.id).sort();
+
+  /** The zone with Development applied, then Staging's records and bypass added as apply writes them. */
+  function bothApplied() {
+    const zone = appliedZone();
+    for (const [role, host] of Object.entries(STAGING_HOSTS)) {
+      for (const record of desiredRecords(role, host, railwayStatus(host), ZONE).records) {
+        recordIds += 1;
+        zone.records.push({
+          id: String(recordIds).padStart(32, 'c'),
+          type: record.type,
+          name: record.name,
+          content: record.type === 'TXT' ? `"${record.content}"` : record.content,
+          proxied: record.proxied,
+          ttl: 1,
+          comment: RECORD_COMMENT,
+        });
+      }
+    }
+    zone.phases[PHASES.cache] = zoneCacheRules(context.baseline, [
+      ...DEV_SIBLING(),
+      ...STAGING_SIBLING(),
+    ]).map((rule) => ({ id: `rule-${rule.ref}`, ...rule }));
+    return zone;
+  }
+
+  const runStaging = (mode, cloudflare, options = {}) =>
+    run(mode, {
+      config: stagingBound(),
+      cloudflare,
+      railway: stagingRailwayFake(),
+      railwayManifest: stagingRailwayWithIds(),
+      siblings: DEV_SIBLING(),
+      ...options,
+    });
+  const runDevelopment = (mode, cloudflare, options = {}) =>
+    run(mode, { cloudflare, siblings: STAGING_SIBLING(), ...options });
+
+  test('both configurations build the identical cache phase, files by name, roles in order', () => {
+    const forDevelopment = zoneCacheRules(context.baseline, [
+      ...STAGING_SIBLING(),
+      { fileName: 'development.json', config: copyConfig() },
+    ]);
+    const forStaging = zoneCacheRules(context.baseline, [
+      ...DEV_SIBLING(),
+      { fileName: 'staging.json', config: stagingBound() },
+    ]);
+    assert.deepEqual(forDevelopment, forStaging);
+    assert.deepEqual(
+      forStaging.map((rule) => rule.ref),
+      ['fixora-cache-bypass-fixora-api', 'fixora-cache-bypass-staging-fixora-api'],
+    );
+    // With Staging unbound, the phase is Development's alone, exactly as before FIX-DEP-002.
+    assert.deepEqual(
+      zoneCacheRules(context.baseline, [
+        { fileName: 'staging.json', config: copyStaging() },
+        { fileName: 'development.json', config: copyConfig() },
+      ]),
+      translateCache(context.baseline, copyConfig()),
+    );
+  });
+
+  test('the committed pair shares the zone without a refusal', () => {
+    assert.deepEqual(
+      checkZoneShared(copyConfig(), [{ fileName: 'staging.json', config: copyStaging() }], context),
+      [],
+    );
+    assert.deepEqual(checkZoneShared(stagingBound(), DEV_SIBLING(), context), []);
+  });
+
+  const sharedViolations = [
+    [
+      'a host bound in both',
+      (staging) => (staging.hosts['fixora-api'] = API_HOST),
+      `CLOUDFLARE_ZONE_SHARED ${API_HOST}`,
+    ],
+    [
+      'different tls settings',
+      (staging) => (staging.tls.min_tls_version = '1.3'),
+      'CLOUDFLARE_ZONE_SHARED staging.json',
+    ],
+    [
+      'a different dedicatedNonProduction',
+      (staging) => (staging.zone.dedicatedNonProduction = false),
+      'CLOUDFLARE_ZONE_SHARED staging.json',
+    ],
+    [
+      'a sibling that breaks its own rules',
+      (staging) => delete staging.interimAcceptance,
+      'CLOUDFLARE_ZONE_SHARED staging.json',
+    ],
+    [
+      'a sibling declaring the same environment',
+      (staging) => {
+        staging.environment = 'development';
+        staging.interimAcceptance.environment = 'development';
+        staging.interimAcceptance.decision = 'OD-DEP-004-05';
+      },
+      'CLOUDFLARE_ZONE_SHARED staging.json',
+    ],
+  ];
+  for (const [label, mutate, expected] of sharedViolations) {
+    test(`catches ${label}`, () => {
+      const staging = stagingBound();
+      mutate(staging);
+      const found = checkZoneShared(
+        copyConfig(),
+        [{ fileName: 'staging.json', config: staging }],
+        context,
+      ).map((item) => `${item.code} ${item.subject}`);
+      assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
+    });
+  }
+
+  test('a run while a sibling would break the shared zone refuses (exit 2) before any Cloudflare call', async () => {
+    for (const [, mutate] of sharedViolations) {
+      const staging = stagingBound();
+      mutate(staging);
+      const result = await run('plan', {
+        siblings: [{ fileName: 'staging.json', config: staging }],
+      });
+      assert.equal(result.code, 2, result.output);
+      assert.match(result.output, /REFUSED CLOUDFLARE_ZONE_SHARED zone: \d+ refusal\(s\)/);
+      assert.deepEqual(result.cloudflare.requests, [], 'no Cloudflare call');
+      assert.deepEqual(result.railway.calls, [], 'no Railway call');
+    }
+  });
+
+  test('a configuration on another zone is not a sibling', async () => {
+    const other = stagingBound();
+    other.zone.id = '0'.repeat(32);
+    other.hosts['fixora-api'] = API_HOST;
+    const result = await run('plan', {
+      cloudflare: fakeCloudflare(appliedZone()),
+      siblings: [{ fileName: 'staging.json', config: other }],
+    });
+    assert.equal(result.code, 0, result.output);
+    assert.match(result.output, /plan: 0 call\(s\)/);
+  });
+
+  test("Staging's plan and apply keep every Development record and its cache rule; verify then passes both ways", async () => {
+    const cloudflare = fakeCloudflare(appliedZone());
+    const developmentRecords = ids(cloudflare.state.records);
+    const planned = await runStaging('plan', cloudflare);
+    assert.equal(planned.code, 0, planned.output);
+    const batch = planned.lines.find((line) => line.includes('dns_records/batch'));
+    assert.equal(/ delete /.test(batch), false, batch);
+    assert.match(
+      planned.output,
+      /PUT zones\/nawazcoded\.me\/rulesets\/phases\/http_request_cache_settings\/entrypoint rules: fixora-cache-bypass-fixora-api, fixora-cache-bypass-staging-fixora-api/,
+    );
+    // No settings change: Development already wrote the zone-wide TLS settings.
+    assert.equal(
+      planned.lines.some((line) => line.includes('/settings/')),
+      false,
+    );
+
+    const applied = await runStaging('apply', cloudflare);
+    assert.equal(applied.code, 0, applied.output);
+    for (const id of developmentRecords) {
+      assert.ok(
+        cloudflare.state.records.some((record) => record.id === id),
+        id,
+      );
+    }
+    assert.deepEqual(
+      cloudflare.state.phases[PHASES.cache].map((rule) => rule.ref),
+      ['fixora-cache-bypass-fixora-api', 'fixora-cache-bypass-staging-fixora-api'],
+    );
+    for (const host of Object.values(STAGING_HOSTS)) {
+      assert.ok(
+        cloudflare.state.records.some((record) => record.name === host),
+        host,
+      );
+    }
+    assertNoValues(applied.output);
+
+    const stagingVerify = await runStaging('verify', cloudflare);
+    assert.equal(stagingVerify.code, 0, stagingVerify.output);
+    const developmentVerify = await runDevelopment('verify', cloudflare);
+    assert.equal(developmentVerify.code, 0, developmentVerify.output);
+    const developmentPlan = await runDevelopment('plan', cloudflare);
+    assert.equal(developmentPlan.code, 0, developmentPlan.output);
+    assert.match(developmentPlan.output, /plan: 0 call\(s\)/);
+    const stagingPlan = await runStaging('plan', cloudflare);
+    assert.match(stagingPlan.output, /plan: 0 call\(s\)/);
+  });
+
+  test("Development's apply keeps every Staging record and the Staging bypass", async () => {
+    const cloudflare = fakeCloudflare(bothApplied());
+    const before = structuredClone(cloudflare.state);
+    const applied = await runDevelopment('apply', cloudflare);
+    assert.equal(applied.code, 0, applied.output);
+    assert.deepEqual(cloudflare.writes, [], 'nothing to write');
+    assert.deepEqual(ids(cloudflare.state.records), ids(before.records));
+    assert.deepEqual(cloudflare.state.phases[PHASES.cache], before.phases[PHASES.cache]);
+  });
+
+  test('the hold: without the Staging configuration, a Development run would delete its records and bypass', async () => {
+    // Why no Development Cloudflare apply runs from a checkout without D8 and the bound staging.json
+    // while Staging is bound before the merge (FIX-DEP-002 D8 hold).
+    const cloudflare = fakeCloudflare(bothApplied());
+    const blind = await runDevelopment('plan', cloudflare, { siblings: [] });
+    assert.equal(blind.code, 0, blind.output);
+    const batch = blind.lines.find((line) => line.includes('dns_records/batch'));
+    for (const host of Object.values(STAGING_HOSTS)) {
+      assert.ok(batch.includes(`delete CNAME ${host}`), host);
+    }
+    assert.match(blind.output, /entrypoint rules: fixora-cache-bypass-fixora-api$/m);
+    assert.deepEqual(cloudflare.writes, [], 'plan only reads');
+  });
+
+  test("verify skips a sibling's names completely, and reports them without the sibling", () => {
+    const zone = bothApplied();
+    const desired = bound().flatMap(
+      ([role, host]) => desiredRecords(role, host, railwayStatus(host), ZONE).records,
+    );
+    const names = siblingNames(STAGING_SIBLING(), ZONE);
+    for (const host of Object.values(STAGING_HOSTS)) {
+      assert.ok(names.includes(host), host);
+      assert.ok(names.includes(`_acme-challenge.${host}`), host);
+    }
+    assert.deepEqual(checkLiveDns(zone.records, desired, copyConfig(), { siblings: names }), []);
+    const blind = checkLiveDns(zone.records, desired, copyConfig()).map(
+      (item) => `${item.code} ${item.subject}`,
+    );
+    assert.ok(blind.includes(`CLOUDFLARE_DNS ${STAGING_HOSTS['fixora-api']}`), blind.join('; '));
+  });
+
+  test('planDns keeps every sibling name, and still replaces a stale record of its own', () => {
+    const zone = bothApplied();
+    const desired = bound().flatMap(
+      ([role, host]) => desiredRecords(role, host, railwayStatus(host), ZONE).records,
+    );
+    const keep = siblingNames(STAGING_SIBLING(), ZONE);
+    assert.deepEqual(planDns(zone.records, desired, ZONE, { keep }).deletes, []);
+    const stale = zone.records.find((record) => record.name === API_HOST);
+    stale.content = 'stale-target.example.net';
+    const plan = planDns(zone.records, desired, ZONE, { keep });
+    assert.deepEqual(plan.deletes, []);
+    assert.deepEqual(
+      plan.patches.map((entry) => entry.id),
+      [stale.id],
+    );
+  });
+
+  test("Staging's Railway reads run in its own link directory, never the repository root", async () => {
+    const railway = stagingRailwayFake();
+    const built = [];
+    const result = await run('plan', {
+      config: stagingBound(),
+      cloudflare: fakeCloudflare(appliedZone()),
+      railway,
+      railwayManifest: stagingRailwayWithIds(),
+      siblings: DEV_SIBLING(),
+      makeRunner: (cwd) => {
+        built.push(cwd);
+        return railway.runner;
+      },
+    });
+    assert.equal(result.code, 0, result.output);
+    assert.deepEqual(built, [linkDirOf(repoRoot, 'staging')]);
+    const domainCalls = railway.calls.filter((args) => args[0] === 'domain');
+    assert.equal(domainCalls.length, Object.keys(STAGING_HOSTS).length);
+    for (const args of domainCalls) {
+      assert.equal(args[args.indexOf('--project') + 1], STAGING_IDS.project);
+      assert.equal(args[args.indexOf('--environment') + 1], STAGING_IDS.environment);
+    }
+  });
+
+  test('--config names a file of any name, which replaces its environment file and is never its sibling', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fixora-cloudflare-config-'));
+    try {
+      const path = join(dir, 'development.edited.json');
+      copyFileSync(join(repoRoot, 'deploy/cloudflare/development.json'), path);
+      const cloudflare = fakeCloudflare(appliedZone());
+      const railway = fakeRailway();
+      const lines = [];
+      const code = await main(['plan', '--config', path], {
+        fetch: cloudflare.fetch,
+        env: { CLOUDFLARE_API_TOKEN: TOKEN },
+        runner: railway.runner,
+        out: (line) => lines.push(line),
+        root: repoRoot,
+        validate: () => [],
+        railwayManifest,
+        railwayConfig: railway.configPath,
+      });
+      assert.equal(code, 0, lines.join('\n'));
+      assert.equal(lines.join('\n').includes('CLOUDFLARE_ZONE_SHARED'), false);
+      assert.ok(cloudflare.requests.length > 0, 'the run reached Cloudflare');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the real CLI's runner creates the link directory at its first call, for Staging only", async () => {
+    const built = [];
+    for (const [config, railway, railwayFor, siblings] of [
+      [copyConfig(), fakeRailway(), railwayManifest, STAGING_SIBLING()],
+      [stagingBound(), stagingRailwayFake(), stagingRailwayWithIds(), DEV_SIBLING()],
+    ]) {
+      const result = await run('plan', {
+        config,
+        cloudflare: fakeCloudflare(appliedZone()),
+        railway,
+        railwayManifest: railwayFor,
+        siblings,
+        makeRunner: (cwd, options) => {
+          built.push([cwd, options.createDir]);
+          return railway.runner;
+        },
+      });
+      assert.equal(result.code, 0, result.output);
+    }
+    assert.deepEqual(built, [
+      [repoRoot, false],
+      [linkDirOf(repoRoot, 'staging'), true],
+    ]);
   });
 });

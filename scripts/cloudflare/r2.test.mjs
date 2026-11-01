@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 import { contentFindings } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
+import { STAGING_HOSTS, boundStagingEdge } from '../test-support/staging-binding.mjs';
 import {
   API_BASE,
   R2_CODES,
@@ -599,7 +600,22 @@ describe('deploy/cloudflare/r2', () => {
       origins: [...DEV_ORIGINS],
       zoneFile: true,
     });
-    assert.deepEqual(corsOriginsOf(repoRoot, 'staging'), { origins: [], zoneFile: false });
+    // FIX-DEP-002 wrote deploy/cloudflare/staging.json with nothing bound yet: no origin.
+    assert.deepEqual(corsOriginsOf(repoRoot, 'staging'), { origins: [], zoneFile: true });
+    // Once its web roles are bound (the last live step before PR #130 merges), their origins.
+    const zone = (environment) =>
+      JSON.parse(readFileSync(join(repoRoot, `deploy/cloudflare/${environment}.json`), 'utf8'));
+    assert.deepEqual(
+      corsOriginsOf(repoRoot, 'staging', {
+        zoneConfig: boundStagingEdge(zone('staging'), zone('development')),
+      }),
+      {
+        origins: ['homeowner-web', 'technician-web', 'contractor-web'].map(
+          (role) => `https://${STAGING_HOSTS[role]}`,
+        ),
+        zoneFile: true,
+      },
+    );
     assert.deepEqual(desiredCors(copyConfig('staging'), []), []);
     const rule = desiredCors(copyConfig(), DEV_ORIGINS)[0];
     assert.deepEqual(rule.allowed.origins, [...DEV_ORIGINS]);

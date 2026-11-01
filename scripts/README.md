@@ -149,7 +149,7 @@ aliases, tags, block scalars, non-empty flow collections, multi-line scalars, du
 bare scalar documents are rejected with a `YamlSubsetError` that names the line. `pnpm-workspace.yaml`
 is outside the subset (quoted keys) and keeps its own minimal reader in the validator.
 
-## railway/ (FIX-DEP-001)
+## railway/ (FIX-DEP-001, FIX-DEP-002)
 
 `railway/apply.mjs plan|apply|verify` applies `deploy/railway/development.json` to the Railway
 Development project through the `railway` CLI. Every mode first runs `railway link` for the
@@ -186,20 +186,36 @@ be exactly the https origins of the bound web roles, or `none` (`RAILWAY_CORS`).
 configuration's own rules must pass before anything runs. With every host `null` the behaviour is
 FIX-DEP-001's.
 
-`railway/spend.mjs [--write [<report>]]` reads Fixora Development's period-to-date spend
-(`railway usage projects --workspace <id> --project <id> --json`, refused unless it names exactly
-the manifest's workspace and project; the project's `createdAt` from `railway list --json`),
-projects it to the end of the billing period once 24 hours are observed, and compares both with the
-$50 monitored budget. Exit 0 not provisioned (no CLI call while the project ID is `null`) or within
+FIX-DEP-002 (D3, D4, D9) makes the environment a parameter: `--environment development|staging`
+(default `development`) reads `deploy/railway/<environment>.json`, and the run links its own
+directory, the repository root for Development and the git-ignored `.railway-link/<environment>/`
+otherwise; a Staging run refuses (exit 2) when its link changed the root's link record or wrote none
+for its directory. Edits carry the manifest's own requirement (`FIX-DEP-002 apply <service>` on
+Staging). Rules over every manifest together: `RAILWAY_ISOLATION` (each file names its own
+environment and owning requirement, no shared-variable reference, no project ID, environment ID or
+project name in two files) and the shared `RAILWAY_BUDGET` (`budget.shared`, identical in each
+manifest of one budget).
+
+`railway/spend.mjs [--environment <name> | --manifest <path>] [--write [<report>]]` reads the
+period-to-date spend of every project in the manifest's budget (by default Fixora Development's and
+Fixora Staging's, which share the $50; `railway usage projects --workspace <id> --project <id>
+--json`, refused unless it names exactly that manifest's workspace and project; each project's
+`createdAt` from `railway list --json`), projects it to the end of the billing period once 24 hours
+are observed, and compares both with the $50 monitored budget. A budget shared by several projects (FIX-DEP-002 D9: Development and Staging)
+is read project by project, each answer refused unless it names exactly that project, and summed;
+an unprovisioned project adds nothing and is named, and the projection waits until every provisioned
+project has one. The block keeps its ten keys (`project: Fixora Development and Fixora Staging`) and
+the row splits the sum by project. Exit 0 not provisioned (no CLI call while the project ID is `null`) or within
 budget, 1 projected over or over budget, 2 usage error, refusal or CLI failure. `--write` replaces
 the progress report's `hosting-spend` block and its section 1 "Hosting spend" row in place, nothing
-else. It never prints another project, the workspace total or name, or raw CLI output;
+else. It never prints a project outside the budget, the workspace total or name, or raw CLI output;
 `railway/spend.test.mjs` covers it with a fake CLI. See `deploy/railway/README.md`.
 
 ## cloudflare/ (FIX-DEP-004, FIX-DEP-005)
 
-`cloudflare/apply.mjs plan|apply|verify` applies `deploy/cloudflare/development.json` to the owner's
-non-production Cloudflare zone through the Cloudflare REST API v4 over the global `fetch` (no
+`cloudflare/apply.mjs plan|apply|verify [--environment <name>]` applies
+`deploy/cloudflare/<environment>.json` (Development's by default; Staging's from FIX-DEP-002) to the
+owner's non-production Cloudflare zone through the Cloudflare REST API v4 over the global `fetch` (no
 Wrangler, no dependency). The token comes only from `CLOUDFLARE_API_TOKEN`, goes only in the
 `Authorization` header and is never printed. Before any call, the edge baseline must validate with
 `validateEdgeBaseline` from the built `@fixora/platform-security` (an unbuilt package refuses, exit 2) and the configuration must pass `cloudflare/rules.mjs`; then the zone guard
@@ -215,6 +231,12 @@ the API host, Bot Fight Mode; a 403 on any read is `CLOUDFLARE_SCOPE`, never a p
 lock-down and the open WAF decisions are reported as standing lines. Exit 0 ok, 1 findings or an
 incomplete apply, 2 usage error or guard refusal. Output carries hostnames, record types, setting
 names, phases, rule references and codes; never a token, TXT value or record target.
+FIX-DEP-002 (D7, D8): each environment binds under its own owner decision (Development
+OD-DEP-004-05, Staging OD-DEP-002-01), and one zone may hold several configurations: a sibling's
+names are kept by `apply` and skipped by `verify`, the cache phase is the union of every
+configuration's rules in one fixed order, and a sibling that breaks its own rules, declares the same
+environment, differs in `tls` or `dedicatedNonProduction` or binds a host of this one refuses the
+run (`CLOUDFLARE_ZONE_SHARED`, exit 2, before any call).
 `cloudflare/cloudflare.test.mjs` proves each `CLOUDFLARE_*` code with a deliberate violation against
 an in-memory Cloudflare behind an injected `fetch` and a fake Railway CLI. See
 `deploy/cloudflare/README.md`.

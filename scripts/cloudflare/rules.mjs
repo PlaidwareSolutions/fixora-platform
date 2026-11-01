@@ -13,10 +13,20 @@
  *   - the records a bound host needs from Railway's own answer (`railway domain status --json`),
  *     read at run time and never written into the repository (D6).
  *
- * A finding names a role, a hostname, a record type, a setting, a phase or a rule reference; it
- * never carries a token, a TXT value or a record target. Dependency-free, like every script here.
+ * FIX-DEP-002 (D7, D8): one zone may hold several configurations (`nawazcoded.me` holds Development
+ * and Staging). Zone-wide state is then the union of every `deploy/cloudflare/*.json` on the same
+ * zone ID: the other configurations' names are kept by `planDns` and skipped by `checkLiveDns`; the
+ * cache phase is built from every configuration's rules, files sorted by name and roles in
+ * configuration order, so each run builds the same list; and `checkZoneShared` refuses a host bound
+ * twice, differing `tls` or `dedicatedNonProduction`, or a sibling that breaks its own rules
+ * (`CLOUDFLARE_ZONE_SHARED`). Each non-production environment binds under its own owner decision
+ * (`INTERIM_DECISIONS`).
+ *
+ * A finding names a role, a hostname, a record type, a setting, a phase, a rule reference or a
+ * configuration file; it never carries a token, a TXT value or a record target. Dependency-free, like
+ * every script here.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseYamlSubset } from '../manifest-yaml.mjs';
@@ -37,9 +47,15 @@ export const RECORD_COMMENT = 'fixora FIX-DEP-004';
 /** Every ruleset rule this requirement writes has a `ref` with this prefix (D5). */
 export const RULE_REF_PREFIX = 'fixora-';
 
-/** The owner decision an interim acceptance names, and the one environment it may cover (D13). */
-export const INTERIM_DECISION = 'OD-DEP-004-05';
-export const INTERIM_ENVIRONMENT = 'development';
+/**
+ * The owner decision an interim acceptance names, by the environment it covers (D13): Development's
+ * OD-DEP-004-05, and Staging's OD-DEP-002-01 (option A, 2026-11-01: the same controls, while Staging
+ * holds synthetic data only). Production has none and is refused.
+ */
+export const INTERIM_DECISIONS = Object.freeze({
+  development: 'OD-DEP-004-05',
+  staging: 'OD-DEP-002-01',
+});
 
 /**
  * The controls an interim acceptance may name (D13): each one runs on a provider default (or a
@@ -142,6 +158,7 @@ export const CLOUDFLARE_CODES = Object.freeze([
   'CLOUDFLARE_FOREIGN_RULE',
   'CLOUDFLARE_PLAN_LIMIT',
   'CLOUDFLARE_ORIGIN_UNLOCKED',
+  'CLOUDFLARE_ZONE_SHARED',
 ]);
 
 export function finding(code, subject, message) {
@@ -533,22 +550,29 @@ function checkAcceptance(config, baseline, fail) {
     fail('CLOUDFLARE_INTERIM', at, 'must be { decision, environment, controls, surfaces }');
     return;
   }
-  if (config.environment !== INTERIM_ENVIRONMENT) {
+  const decision = Object.hasOwn(INTERIM_DECISIONS, config.environment)
+    ? INTERIM_DECISIONS[config.environment]
+    : undefined;
+  if (decision === undefined) {
     fail(
       'CLOUDFLARE_INTERIM',
       at,
-      `an interim acceptance covers ${INTERIM_ENVIRONMENT} only (D13)`,
+      `an interim acceptance covers ${Object.keys(INTERIM_DECISIONS).join(' and ')} only, each under its own owner decision (D13, FIX-DEP-002 D7)`,
     );
   }
   for (const key of Object.keys(acceptance)) {
     if (!ACCEPTANCE_FIELDS.includes(key))
       fail('CLOUDFLARE_INTERIM', at, `${key} is not a field of it`);
   }
-  if (acceptance.decision !== INTERIM_DECISION) {
-    fail('CLOUDFLARE_INTERIM', at, `decision is not ${INTERIM_DECISION}`);
+  if (decision !== undefined && acceptance.decision !== decision) {
+    fail(
+      'CLOUDFLARE_INTERIM',
+      at,
+      `decision is not ${decision}, the owner decision for ${String(config.environment)}`,
+    );
   }
-  if (acceptance.environment !== INTERIM_ENVIRONMENT) {
-    fail('CLOUDFLARE_INTERIM', at, `environment is not ${INTERIM_ENVIRONMENT}`);
+  if (acceptance.environment !== config.environment) {
+    fail('CLOUDFLARE_INTERIM', at, "environment is not the configuration's own");
   }
   const controls = Array.isArray(acceptance.controls) ? acceptance.controls : [];
   const surfaces = Array.isArray(acceptance.surfaces) ? acceptance.surfaces : [];
@@ -660,9 +684,15 @@ export function surfaceExpression(host, match) {
   return `(${hostTest} and (${path} eq ${quote(prefix)} or starts_with(${path}, ${quote(`${prefix}/`)})))`;
 }
 
-/** The cache rule(s) of `http_request_cache_settings` for the bound roles (D10). */
+/**
+ * The cache rule(s) of `http_request_cache_settings` for the bound roles (D10). The refs of an
+ * environment other than `development` carry it (`fixora-cache-bypass-staging-fixora-api`), so two
+ * configurations on one zone never share a ref and Development's live refs stay as they are
+ * (FIX-DEP-002 D8).
+ */
 export function translateCache(baseline, config) {
   const hosts = boundHosts(config);
+  const scope = config?.environment === 'development' ? '' : `${String(config?.environment)}-`;
   const rules = [];
   for (const entry of expectedCache(baseline, config)) {
     const host = hosts.get(entry.role);
@@ -674,8 +704,8 @@ export function translateCache(baseline, config) {
             .map((surface) => surfaceExpression(host, surface.match))
             .join(' or ');
     rules.push({
-      ref: `${RULE_REF_PREFIX}cache-bypass-${entry.role}`,
-      description: `${RECORD_COMMENT} cache bypass ${entry.role}`,
+      ref: `${RULE_REF_PREFIX}cache-bypass-${scope}${entry.role}`,
+      description: `${RECORD_COMMENT} cache bypass ${scope.replace('-', ' ')}${entry.role}`,
       expression,
       action: 'set_cache_settings',
       action_parameters: { cache: false },
@@ -1008,9 +1038,12 @@ export function recordBody(record) {
  * The live DNS against the declared names (D6, D14): every desired record present exactly; no
  * routing-type record (A, AAAA, CNAME) on a name that is not declared (a bound host, a support name
  * or a declared foreign record); no record of ours left on an undeclared name, nor a stale
- * duplicate of ours beside the record a declared name keeps.
+ * duplicate of ours beside the record a declared name keeps. A name in `siblings` (another
+ * configuration's on the same zone, `siblingNames`, FIX-DEP-002 D8) that this configuration does
+ * not declare is skipped completely: that configuration's own `verify` judges it.
  */
-export function checkLiveDns(liveRecords, desired, config) {
+export function checkLiveDns(liveRecords, desired, config, { siblings = [] } = {}) {
+  const sibling = new Set(siblings);
   const findings = [];
   const fail = (subject, message) => findings.push(finding('CLOUDFLARE_DNS', subject, message));
   const matched = new Set();
@@ -1043,6 +1076,7 @@ export function checkLiveDns(liveRecords, desired, config) {
   ]);
   for (const record of liveRecords) {
     const name = canonicalName(record.name);
+    if (sibling.has(name) && !declared.has(name)) continue;
     if (declared.has(name)) {
       if (isOurs(record) && !matched.has(record.id)) {
         fail(
@@ -1376,4 +1410,106 @@ export function standingFindings(baseline, config) {
     }
   }
   return findings;
+}
+
+// ---------------------------------------------------------------------------------------------
+// One zone, several configurations (FIX-DEP-002 D8)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Every configuration of `deploy/cloudflare/` (the top level only; `r2/` is FIX-DEP-005's) as
+ * `[{ fileName, config }]`, sorted by file name. Throws, naming the file, when one cannot be read.
+ */
+export function loadZoneConfigs(root) {
+  const dir = join(root, CONFIG_DIR);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+    .map((entry) => entry.name)
+    .sort()
+    .map((fileName) => {
+      try {
+        return { fileName, config: JSON.parse(readFileSync(join(dir, fileName), 'utf8')) };
+      } catch {
+        throw new Error(`${CONFIG_DIR}/${fileName} cannot be read as JSON`);
+      }
+    });
+}
+
+/** The other configurations on the zone of `config` (`entries` from `loadZoneConfigs`). */
+export function zoneSiblings(entries, config, fileName) {
+  const zoneId = config?.zone?.id;
+  if (typeof zoneId !== 'string') return [];
+  return entries.filter(
+    (entry) => entry.fileName !== fileName && entry.config?.zone?.id === zoneId,
+  );
+}
+
+/**
+ * The refusals of a run for `config` while `siblings` share its zone (`CLOUDFLARE_ZONE_SHARED`): a
+ * sibling breaking its own rules (its records and cache rules are part of this run), one declaring
+ * the same environment, `tls` or `dedicatedNonProduction` differing, and a host bound in both.
+ * `context` is the edge context the configuration rules take.
+ */
+export function checkZoneShared(config, siblings, context) {
+  const findings = [];
+  const fail = (subject, message) =>
+    findings.push(finding('CLOUDFLARE_ZONE_SHARED', subject, message));
+  const hosts = boundHosts(config);
+  for (const { fileName, config: other } of siblings) {
+    const own = checkConfig(other, context);
+    if (own.length > 0) {
+      fail(
+        fileName,
+        `shares the zone and breaks ${String(own.length)} rule(s) of its own; its records and cache rules are part of every run on this zone (FIX-DEP-002 D8)`,
+      );
+    }
+    if (other?.environment === config.environment) {
+      fail(fileName, 'shares the zone and declares the same environment');
+    }
+    const settings = (value) =>
+      JSON.stringify(TLS_SETTINGS.map(([name]) => (isObject(value) ? value[name] : undefined)));
+    if (settings(other?.tls) !== settings(config.tls)) {
+      fail(fileName, 'shares the zone with different tls settings, which are zone-wide');
+    }
+    if (other?.zone?.dedicatedNonProduction !== config.zone?.dedicatedNonProduction) {
+      fail(fileName, 'shares the zone with a different dedicatedNonProduction');
+    }
+    for (const [role, host] of boundHosts(other)) {
+      if ([...hosts.values()].includes(host)) {
+        fail(shownName(host), `is bound here and to ${String(role)} in ${fileName}`);
+      }
+    }
+  }
+  return findings;
+}
+
+/**
+ * The names the sibling configurations hold in the zone: each bound host's routing and support
+ * names (`hostNames`) and their declared foreign records. `planDns` keeps them; `checkLiveDns`
+ * skips them.
+ */
+export function siblingNames(siblings, zone) {
+  const names = new Set();
+  for (const { config } of siblings) {
+    for (const host of boundHosts(config).values()) {
+      if (inZone(host, zone)) for (const name of hostNames(host, zone)) names.add(name);
+    }
+    for (const record of Array.isArray(config?.foreignRecords) ? config.foreignRecords : []) {
+      if (typeof record?.name === 'string') names.add(canonicalName(record.name));
+    }
+  }
+  return [...names];
+}
+
+/**
+ * The cache phase of a zone shared by `entries` (`[{ fileName, config }]`, this configuration
+ * included): every configuration's bypass rules, files sorted by name and roles in configuration
+ * order, so every configuration's run builds the identical list (`samePhaseRules` compares refs in
+ * order).
+ */
+export function zoneCacheRules(baseline, entries) {
+  return [...entries]
+    .sort((a, b) => (a.fileName < b.fileName ? -1 : a.fileName > b.fileName ? 1 : 0))
+    .flatMap((entry) => translateCache(baseline, entry.config));
 }

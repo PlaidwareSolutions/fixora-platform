@@ -64,6 +64,23 @@ No business state-machine transition is introduced. Infrastructure lifecycle sta
 - Secrets never enter source control/browser bundles.
 - Do not hardcode unresolved founder/legal/commercial thresholds.
 
+**Hand-offs to this requirement (owner-confirmed, recorded by FIX-DEP-002 D10):**
+
+- **Staging routing proof** (from FIX-DEP-004 D1, OD-DEP-004-07 confirmed 2026-11-01): the bound
+  Staging hosts `fixora-staging-<role>.nawazcoded.me` route only to their intended services over TLS,
+  proven by FIX-DEP-002's binding and smoked here.
+- **Staging signed-upload smoke** (from FIX-DEP-005 D1, OD-DEP-005-06 option A, 2026-11-01): a
+  signed upload to `fixora-staging-private` through the Staging API, once a service composes the
+  storage section (Deployment Manifest DoD "R2 signed upload works").
+- **Release order and the release pre-deploy step** (finding M13, from FIX-DEP-001 D8): the order of
+  migrations, API and workers on a release, replacing the `fixora-api` pre-deploy migration
+  bootstrap that Development and Staging run as a non-production interim.
+
+**Deploy trigger in force until this requirement sets its own** (FIX-DEP-002 D6, proposed there and
+answered by the owner as OD-DEP-002-03 on 2026-11-01): Staging redeploys every `main` commit once CI
+passes, as Development does, and each redeploy runs the pre-deploy migrations against Staging. This
+requirement may replace it with promotion.
+
 ## Policy Decisions
 
 Do not invent policy thresholds. Use version-aware policy/configuration interfaces when relevant.

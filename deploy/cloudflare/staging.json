@@ -1,0 +1,34 @@
+{
+  "requirement": "FIX-DEP-004",
+  "description": "Cloudflare edge of Fixora Staging, written by FIX-DEP-002 (D7) on the tooling FIX-DEP-004 owns (hence its requirement and the record comment): the same temporary zone as Development, which holds both non-production configurations (FIX-DEP-002 D8), the D7 TLS settings and no bound role yet. Nothing is published while every host is null: no record, no cache rule, CORS none. The owner accepted the interim edge controls for Staging (OD-DEP-002-01 option A, 2026-11-01) while Staging holds synthetic data only; that acceptance is written here with the binding, the last live step before PR #130 merges. The edge controls come from the baseline. No account ID, token or secret.",
+  "environment": "staging",
+  "baseline": "platform/security/edge/baseline.json",
+  "zone": {
+    "name": "nawazcoded.me",
+    "id": "07734747d69fc7e33b6fdf915539436b",
+    "dedicatedNonProduction": true,
+    "note": "The temporary zone until the product domain is chosen (OD-DEP-004-01), on the account owned by solutions@plaidware.com, shared with deploy/cloudflare/development.json: Staging's names are fixora-staging-<role>.nawazcoded.me (the owner's answer of 2026-11-01)."
+  },
+  "hosts": {
+    "homeowner-web": null,
+    "technician-web": null,
+    "operations-web": null,
+    "contractor-web": null,
+    "management-web": null,
+    "fixora-api": null
+  },
+  "foreignRecords": [
+    {
+      "name": "www.nawazcoded.me",
+      "type": "CNAME",
+      "note": "The owner's, not Fixora's, if the owner adds it again: never changed or deleted."
+    }
+  ],
+  "tls": {
+    "ssl_automatic_mode": "custom",
+    "ssl": "full",
+    "always_use_https": "on",
+    "min_tls_version": "1.2"
+  },
+  "cache": []
+}

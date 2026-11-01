@@ -4,8 +4,11 @@
  * the observed window starting at the project's creation when it was created mid-period; refusals
  * (another workspace or project in the answer, no `createdAt`, a failed or non-JSON call); output
  * that never names another project, the workspace or its total; and `--write`, which replaces the
- * report's hosting-spend block and "Hosting spend" row in place and nothing else. Every CLI call
- * goes to an in-memory fake: the tests never call the real CLI.
+ * report's hosting-spend block and "Hosting spend" row in place and nothing else. FIX-DEP-002 D9:
+ * one budget shared by Fixora Development and Fixora Staging, read project by project and summed,
+ * the projection withheld until every provisioned project has one, an unprovisioned project named,
+ * a third project refused, and a block the progress site parses. Every CLI call goes to an
+ * in-memory fake: the tests never call the real CLI.
  */
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,9 +17,12 @@ import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
-import { MANIFEST_PATH } from './rules.mjs';
+import { makeReport } from '../test-support/progress-report-fixture.mjs';
+import { parseReport } from '../progress-site/report-model.mjs';
+import { MANIFEST_PATH, manifestPathOf } from './rules.mjs';
 import {
   REPORT_PATH,
+  computeSharedSpend,
   computeSpend,
   formatBlock,
   formatRow,
@@ -27,6 +33,10 @@ import {
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const manifestText = readFileSync(join(repoRoot, MANIFEST_PATH), 'utf8');
+const stagingText = readFileSync(join(repoRoot, manifestPathOf('staging')), 'utf8');
+/** The project phrase of the one budget Development and Staging share (FIX-DEP-002 D9). */
+const SHARED = 'Fixora Development and Fixora Staging';
+const STAGING_PROJECT = 'prj-fixora-staging';
 
 const WORKSPACE = 'eece5d7a-956f-48b0-8eb0-fab7422b1cba';
 const WORKSPACE_NAME = "Plaidware Solutions's Projects";
@@ -43,6 +53,14 @@ function manifestWith(projectId = null) {
   const manifest = JSON.parse(manifestText);
   manifest.project.id = projectId;
   if (projectId !== null) manifest.environment.id = 'env-fixora-dev';
+  return manifest;
+}
+
+/** A fresh copy of the committed Staging manifest, provisioned when `projectId` is given. */
+function stagingWith(projectId = null) {
+  const manifest = JSON.parse(stagingText);
+  manifest.project.id = projectId;
+  if (projectId !== null) manifest.environment.id = 'env-fixora-staging';
   return manifest;
 }
 
@@ -105,14 +123,23 @@ function listFixture(createdAt = '2026-10-20T00:00:00Z') {
   ];
 }
 
-/** A fake Railway CLI answering the two read-only calls; `answer` overrides one by its first word. */
-function fakeRailway({ usage = usageFixture(), list = listFixture(), answer = {} } = {}) {
+/**
+ * A fake Railway CLI answering the two read-only calls; `answer` overrides one by its first word,
+ * and `usages` answers `usage projects` by the `--project` asked for (Staging's, FIX-DEP-002 D9).
+ */
+function fakeRailway({
+  usage = usageFixture(),
+  list = listFixture(),
+  answer = {},
+  usages = {},
+} = {}) {
   const calls = [];
   const runner = (args) => {
     calls.push(args);
     if (answer[args[0]] !== undefined) return answer[args[0]];
     if (args[0] === 'usage' && args[1] === 'projects') {
-      return { status: 0, stdout: JSON.stringify(usage) };
+      const asked = usages[args[args.indexOf('--project') + 1]];
+      return { status: 0, stdout: JSON.stringify(asked ?? usage) };
     }
     if (args[0] === 'list') return { status: 0, stdout: JSON.stringify(list) };
     return { status: 1, stdout: '' };
@@ -123,7 +150,12 @@ function fakeRailway({ usage = usageFixture(), list = listFixture(), answer = {}
 /** Runs `spend.mjs` with the fake; collects every output line. */
 function run(
   argv,
-  { manifest = manifestWith(PROJECT), fake = fakeRailway(), root = repoRoot } = {},
+  {
+    manifest = manifestWith(PROJECT),
+    staging = stagingWith(null),
+    fake = fakeRailway(),
+    root = repoRoot,
+  } = {},
 ) {
   const lines = [];
   const code = main(['--now', NOW, ...argv], {
@@ -131,14 +163,15 @@ function run(
     out: (line) => lines.push(line),
     root,
     manifest,
+    manifests: { staging },
   });
   return { code, lines, output: lines.join('\n') };
 }
 
 /** The interface text of the not-provisioned block and row, exactly. */
-const NOT_PROVISIONED_BLOCK = `<!-- hosting-spend
+const notProvisionedBlock = (project) => `<!-- hosting-spend
 provider: Railway
-project: Fixora Development
+project: ${project}
 budget_dollars: 50
 enforcement: monitored
 status: not-provisioned
@@ -148,8 +181,11 @@ period_start: none
 period_end: none
 read_at: none
 -->`;
-const NOT_PROVISIONED_ROW =
-  '| Hosting spend | Railway, Fixora Development: not provisioned yet. Budget $50 a month, monitored rather than a hard stop; refreshed from Railway at every delivery by `node scripts/railway/spend.mjs --write` |';
+const notProvisionedRow = (project) =>
+  `| Hosting spend | Railway, ${project}: not provisioned yet. Budget $50 a month, monitored rather than a hard stop; refreshed from Railway at every delivery by \`node scripts/railway/spend.mjs --write\` |`;
+/** The report's block and row while neither project of the shared budget is provisioned. */
+const NOT_PROVISIONED_BLOCK = notProvisionedBlock(SHARED);
+const NOT_PROVISIONED_ROW = notProvisionedRow(SHARED);
 
 /** A report with the progress-metrics block, the hosting-spend block and the section 1 table. */
 function reportFixture({ block = NOT_PROVISIONED_BLOCK, row = NOT_PROVISIONED_ROW } = {}) {
@@ -217,8 +253,11 @@ describe('not provisioned', () => {
 
   test('the generated block and row are exactly the interface text', () => {
     const spend = notProvisioned('Fixora Development', 50);
-    assert.equal(formatBlock(spend), NOT_PROVISIONED_BLOCK);
-    assert.equal(formatRow(spend), NOT_PROVISIONED_ROW);
+    assert.equal(formatBlock(spend), notProvisionedBlock('Fixora Development'));
+    assert.equal(formatRow(spend), notProvisionedRow('Fixora Development'));
+    const shared = notProvisioned(SHARED, 50);
+    assert.equal(formatBlock(shared), NOT_PROVISIONED_BLOCK);
+    assert.equal(formatRow(shared), NOT_PROVISIONED_ROW);
   });
 
   test('--write on a not-provisioned report changes nothing', () => {
@@ -489,7 +528,7 @@ describe('--write', () => {
     assert.match(written, /read_at: 2026-11-01T14:05Z\n-->/);
     assert.match(
       written,
-      /\| Production status \| Not deployed \|\n\| Hosting spend \| Railway, Fixora Development: \$3\.10 of the \$50 monthly budget \(6%\)/,
+      /\| Production status \| Not deployed \|\n\| Hosting spend \| Railway, Fixora Development and Fixora Staging: \$3\.10 of the \$50 monthly budget \(6%; Development \$3\.10, Staging not provisioned yet\)/,
     );
     // Everything outside the block and the row is unchanged.
     const strip = (text) =>
@@ -591,5 +630,320 @@ describe('--write', () => {
     const result = run(['--write', join(tempDir, 'missing.md')]);
     assert.equal(result.code, 2);
     assert.match(result.output, /report cannot be read/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// One budget shared by Fixora Development and Fixora Staging (FIX-DEP-002 D9)
+// ---------------------------------------------------------------------------------------------
+
+describe('a shared budget (FIX-DEP-002 D9)', () => {
+  const stagingUsage = (overrides = {}) =>
+    usageFixture({
+      project: { id: STAGING_PROJECT, name: 'Fixora Staging', deletedAt: null },
+      currentUsageDollars: 1.25,
+      services: [
+        { id: 's9', name: 'fixora-api', totalDollars: 0.75 },
+        { id: 's8', name: 'postgres', totalDollars: 0.5 },
+      ],
+      ...overrides,
+    });
+  const bothListed = (stagingCreatedAt = '2026-10-30T14:05:00Z') => [
+    ...listFixture(),
+    {
+      id: STAGING_PROJECT,
+      name: 'Fixora Staging',
+      createdAt: stagingCreatedAt,
+      workspace: { id: WORKSPACE, name: WORKSPACE_NAME },
+    },
+  ];
+  const bothFake = (options = {}) =>
+    fakeRailway({
+      list: bothListed(),
+      usages: { [STAGING_PROJECT]: stagingUsage() },
+      ...options,
+    });
+  const runBoth = (argv, options = {}) =>
+    run(argv, { staging: stagingWith(STAGING_PROJECT), fake: bothFake(), ...options });
+
+  test('both manifests carry the identical budget, shared by development and staging', () => {
+    assert.deepEqual(manifestWith().budget, stagingWith().budget);
+    assert.deepEqual(manifestWith().budget.shared, ['development', 'staging']);
+  });
+
+  test('reads each project once, exactly, then the project list once, and sums them', () => {
+    const fake = bothFake();
+    const result = run([], { staging: stagingWith(STAGING_PROJECT), fake });
+    assert.equal(result.code, 0, result.output);
+    assert.deepEqual(fake.calls, [
+      ['usage', 'projects', '--workspace', WORKSPACE, '--project', PROJECT, '--json'],
+      ['usage', 'projects', '--workspace', WORKSPACE, '--project', STAGING_PROJECT, '--json'],
+      ['list', '--json'],
+    ]);
+    // $3.10 + $1.25; each projected over its own window: $17.58 + $17.21.
+    assert.match(
+      result.output,
+      new RegExp(`${SHARED}: \\$4\\.35 of the \\$50 monthly budget \\(8%\\)`),
+    );
+    assert.match(result.output, /projection: about \$34\.79 by 2026-11-27/);
+    assert.match(result.output, /status: within-budget/);
+  });
+
+  test('printed lines carry the project name, since both use the same service names', () => {
+    const result = runBoth([]);
+    assert.match(result.output, /Fixora Development: \$3\.10\n/);
+    assert.match(result.output, /Fixora Development service fixora-api: \$1\.20/);
+    assert.match(result.output, /Fixora Staging: \$1\.25\n/);
+    assert.match(result.output, /Fixora Staging service fixora-api: \$0\.75/);
+    assert.equal(/^railway-spend service /m.test(result.output), false, 'no unnamed service line');
+    for (const hidden of [
+      'Acme',
+      'fixorata',
+      WORKSPACE_NAME,
+      WORKSPACE,
+      PROJECT,
+      STAGING_PROJECT,
+      '987.65',
+      '{',
+    ]) {
+      assert.equal(result.output.includes(hidden), false, hidden);
+    }
+  });
+
+  test('the status is judged on the sum: two projects each under the budget can be over it', () => {
+    const fake = bothFake({
+      usage: usageFixture({ currentUsageDollars: 30 }),
+      usages: { [STAGING_PROJECT]: stagingUsage({ currentUsageDollars: 21 }) },
+    });
+    const result = run([], { staging: stagingWith(STAGING_PROJECT), fake });
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /status: over-budget/);
+  });
+
+  test('the projection stays none while one provisioned project has under 24 hours', () => {
+    const fake = bothFake({ list: bothListed('2026-11-01T00:00:00Z') });
+    const result = run([], { staging: stagingWith(STAGING_PROJECT), fake });
+    assert.equal(result.code, 0, result.output);
+    assert.match(result.output, /projection: too early/);
+    const spend = computeSharedSpend({
+      budget: 50,
+      now: new Date(NOW),
+      projects: [
+        {
+          project: 'Fixora Development',
+          environment: 'development',
+          usage: {
+            spent: 3.1,
+            periodStart: new Date(PERIOD.start),
+            periodEnd: new Date(PERIOD.end),
+            createdAt: new Date('2026-10-20T00:00:00Z'),
+          },
+        },
+        {
+          project: 'Fixora Staging',
+          environment: 'staging',
+          usage: {
+            spent: 1.25,
+            periodStart: new Date(PERIOD.start),
+            periodEnd: new Date(PERIOD.end),
+            createdAt: new Date('2026-11-01T00:00:00Z'),
+          },
+        },
+      ],
+    });
+    assert.equal(spend.projected, null);
+    assert.equal(spend.spent, 4.35);
+  });
+
+  test('an unprovisioned project adds nothing, is named, and is not called', () => {
+    const fake = fakeRailway();
+    const result = run([], { fake });
+    assert.equal(result.code, 0, result.output);
+    assert.equal(
+      fake.calls.some((args) => args.includes(STAGING_PROJECT)),
+      false,
+    );
+    assert.match(
+      result.output,
+      /Fixora Staging: not provisioned yet \(no project ID\); no Railway call made/,
+    );
+    assert.match(
+      result.output,
+      new RegExp(`${SHARED}: \\$3\\.10 of the \\$50 monthly budget \\(6%\\)`),
+    );
+  });
+
+  test('the row splits the sum by project; the block keeps its ten keys', () => {
+    const path = writeTemp(reportFixture());
+    const result = runBoth(['--write', path]);
+    assert.equal(result.code, 0, result.output);
+    const written = readFileSync(path, 'utf8');
+    assert.ok(
+      written.includes(
+        `| Hosting spend | Railway, ${SHARED}: $4.35 of the $50 monthly budget (8%; Development $3.10, Staging $1.25) in the billing period 2026-10-27 to 2026-11-27; on course for about $34.79; read 2026-11-01 14:05 UTC. A monitored budget, not a hard stop; usage before the workspace's included credit. |`,
+      ),
+      written,
+    );
+    const block = /<!-- hosting-spend\n([\s\S]*?)\n-->/.exec(written)[1];
+    assert.deepEqual(
+      block.split('\n').map((line) => line.split(':')[0]),
+      [
+        'provider',
+        'project',
+        'budget_dollars',
+        'enforcement',
+        'status',
+        'spent_dollars',
+        'projected_dollars',
+        'period_start',
+        'period_end',
+        'read_at',
+      ],
+    );
+    assert.match(block, new RegExp(`^project: ${SHARED}$`, 'm'));
+  });
+
+  test("the progress site's report model parses the summed block, unchanged in format", () => {
+    const path = writeTemp(reportFixture());
+    runBoth(['--write', path]);
+    const block = /<!-- hosting-spend\n([\s\S]*?)\n-->/.exec(readFileSync(path, 'utf8'))[1];
+    const spend = Object.fromEntries(
+      block
+        .split('\n')
+        .map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 2)]),
+    );
+    const { model, findings } = parseReport(makeReport({ spend }));
+    assert.deepEqual(findings, []);
+    assert.equal(model.spend.project, SHARED);
+    assert.equal(model.spend.spent, 4.35);
+    assert.equal(model.spend.projected, 34.79);
+    assert.equal(model.spend.status, 'within-budget');
+  });
+
+  test('refuses (exit 2) a Staging answer naming another project, printing no figure', () => {
+    const fake = bothFake({
+      usages: {
+        [STAGING_PROJECT]: stagingUsage({
+          project: { id: 'prj-acme', name: 'Acme Client Production' },
+        }),
+      },
+    });
+    const result = run([], { staging: stagingWith(STAGING_PROJECT), fake });
+    assert.equal(result.code, 2, result.output);
+    assert.match(result.output, /names another workspace or project/);
+    assert.doesNotMatch(result.output, /\$|status:|Acme/);
+  });
+
+  test('refuses (exit 2) differing billing periods, and a Staging project missing from the list', () => {
+    const periods = bothFake({
+      usages: {
+        [STAGING_PROJECT]: stagingUsage({
+          billingPeriod: { start: '2026-10-01T00:00:00Z', end: '2026-11-01T00:00:00Z' },
+        }),
+      },
+    });
+    const differ = run([], { staging: stagingWith(STAGING_PROJECT), fake: periods });
+    assert.equal(differ.code, 2, differ.output);
+    assert.match(differ.output, /billing periods differ/);
+    const unlisted = run([], {
+      staging: stagingWith(STAGING_PROJECT),
+      fake: bothFake({ list: listFixture() }),
+    });
+    assert.equal(unlisted.code, 2, unlisted.output);
+    assert.match(unlisted.output, /does not hold the manifest's project/);
+  });
+
+  test('refuses (exit 2) and calls nothing when the manifests carry different budgets', () => {
+    for (const change of [
+      (m) => (m.budget.monthlyDollars = 60),
+      (m) => delete m.budget.shared,
+      (m) => (m.budget.enforcement = 'hard'),
+    ]) {
+      const staging = stagingWith(STAGING_PROJECT);
+      change(staging);
+      const fake = bothFake();
+      const result = run([], { staging, fake });
+      assert.equal(result.code, 2, result.output);
+      assert.match(result.output, /carry different budgets/);
+      assert.deepEqual(fake.calls, []);
+    }
+  });
+
+  test('refuses (exit 2) a Staging manifest that names another environment or no project', () => {
+    const other = stagingWith(STAGING_PROJECT);
+    other.environment.name = 'development';
+    const named = run([], { staging: other, fake: bothFake() });
+    assert.equal(named.code, 2);
+    assert.match(named.output, /is not the staging manifest/);
+    const nameless = stagingWith(STAGING_PROJECT);
+    nameless.project.name = '';
+    const unnamed = run([], { staging: nameless, fake: bothFake() });
+    assert.equal(unnamed.code, 2);
+    assert.match(unnamed.output, /staging names no project/);
+  });
+
+  test('a budget of one project keeps the single-project text', () => {
+    const alone = manifestWith(PROJECT);
+    delete alone.budget.shared;
+    const path = writeTemp(reportFixture());
+    const result = run(['--write', path], { manifest: alone });
+    assert.equal(result.code, 0, result.output);
+    assert.match(result.output, /^railway-spend service fixora-api: \$1\.20$/m);
+    const written = readFileSync(path, 'utf8');
+    assert.match(written, /^project: Fixora Development$/m);
+    assert.match(
+      written,
+      /\| Railway, Fixora Development: \$3\.10 of the \$50 monthly budget \(6%\) in/,
+    );
+  });
+
+  test('--environment staging reads the Staging manifest, and Development from the repository', () => {
+    const devId = JSON.parse(manifestText).project.id;
+    const fake = fakeRailway({
+      usage: usageFixture({ project: { id: devId, name: 'Fixora Development' } }),
+      list: listFixture().map((entry) => (entry.id === PROJECT ? { ...entry, id: devId } : entry)),
+    });
+    const lines = [];
+    const code = main(['--environment', 'staging', '--now', NOW], {
+      runner: fake.runner,
+      out: (line) => lines.push(line),
+      root: repoRoot,
+    });
+    const output = lines.join('\n');
+    assert.equal(code, 0, output);
+    assert.deepEqual(
+      fake.calls.map((args) => args.slice(0, 2).join(' ')),
+      ['usage projects', 'list --json'],
+    );
+    assert.match(output, /Fixora Staging: not provisioned yet/);
+    assert.match(output, new RegExp(`${SHARED}: \\$3\\.10 of the \\$50 monthly budget`));
+    assert.equal(output.includes(devId), false, 'no project ID printed');
+    for (const argv of [
+      ['--environment', 'production'],
+      ['--environment', 'staging', '--manifest', 'x.json'],
+    ]) {
+      assert.equal(
+        main(argv, { runner: fake.runner, out: (line) => lines.push(line), root: repoRoot }),
+        2,
+        argv.join(' '),
+      );
+    }
+  });
+
+  test('a manifest of the budget that cannot be read is a refusal (exit 2)', () => {
+    const root = join(tempDir, 'no-staging');
+    mkdirSync(root, { recursive: true });
+    const lines = [];
+    const code = main(['--now', NOW], {
+      runner: fakeRailway().runner,
+      out: (line) => lines.push(line),
+      root,
+      manifest: manifestWith(PROJECT),
+    });
+    assert.equal(code, 2);
+    assert.match(
+      lines.join('\n'),
+      /deploy\/railway\/staging\.json, named by the shared budget, cannot be read/,
+    );
   });
 });

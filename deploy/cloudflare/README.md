@@ -4,29 +4,84 @@ The Cloudflare edge of Fixora's non-production environments, as source-controlle
 decisions D1 to D16 in `docs/implementation/FIX-DEP-004-plan.md`). It binds the public roles of the
 Deployment Manifest to hostnames and sets what the edge does in front of them; the controls
 themselves come from the FIX-SEC-002 edge baseline, `platform/security/edge/baseline.json`, which is
-read and never forked. Only `development.json` exists: Staging is prepared by the rules and written
-by FIX-DEP-002 (D1, pending the owner's confirmation in OD-DEP-004-07); production is refused.
+read and never forked. `development.json` and `staging.json` exist, both on the one temporary zone
+(`staging.json` written by FIX-DEP-002, D7 and D8 of `docs/implementation/FIX-DEP-002-plan.md`, as
+OD-DEP-004-07 handed over); production is refused.
 The private R2 object storage of each environment is in `r2/` (FIX-DEP-005; see "Private R2"
 below).
 
 ## development.json
 
-| Field                         | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `environment`                 | `development` (or `staging`; anything else is `CLOUDFLARE_ENVIRONMENT`).                                                                                                                                                                                                                                                                                                                                                                     |
-| `baseline`                    | Always `platform/security/edge/baseline.json` (D3).                                                                                                                                                                                                                                                                                                                                                                                          |
-| `zone.name`, `zone.id`        | `nawazcoded.me`, `adb68d29eba67e604eb1a63ca8568aa7`: the owner's **temporary** zone (OD-DEP-004-01, 2026-11-01), in the owner's personal Cloudflare account, Free plan, full setup, until the product domain is chosen. The ID is not secret. No account ID, token or secret is ever written here.                                                                                                                                           |
-| `zone.dedicatedNonProduction` | `true`: the zone holds non-production only, so the zone-wide settings below may be written. The owner accepted that they could break his placeholder application, and removed it and its apex record; his `www` record is DNS only, so the proxy settings do not reach it.                                                                                                                                                                   |
-| `hosts`                       | One entry per public role (`null` while unbound). `homeowner-web` at the apex `nawazcoded.me`; `technician-web`, `contractor-web` and `fixora-api` at `fixora-technician.`, `fixora-contractor.` and `fixora-api.nawazcoded.me` (OD-DEP-004-02). `operations-web` and `management-web` stay `null` while their access mechanism (OD-SEC-002-06) is open (D9).                                                                                |
-| `foreignRecords`              | Records in the zone that are not Fixora's and are declared so `verify` does not report them: the owner's `www` CNAME. They are never changed or deleted.                                                                                                                                                                                                                                                                                     |
-| `tls`                         | The D7 settings, exactly: `ssl_automatic_mode: custom` (Cloudflare may not move the zone to Full (strict), which fails against a Railway origin), `ssl: full`, `always_use_https: on`, `min_tls_version: 1.2` (an engineering choice the owner may change, OD-DEP-004-06).                                                                                                                                                                   |
-| `cache`                       | The cache rule(s) the baseline asks for on the bound roles: `bypass` on `fixora-api`. Web hosts get none: Cloudflare's default caches static files only, which is the baseline's `static-only` (D10).                                                                                                                                                                                                                                        |
-| `interimAcceptance`           | The owner's **Development-only** acceptance (OD-DEP-004-05, "recommended on all", 2026-11-01) of each control that would otherwise run on a provider default, by name (`originLock`, `originTlsUnauthenticated`, `managedWaf`, `rateLimit`, `bodyLimit`, `healthExposure`, `secureHeaders`, `browserIntegrityCheck`), and every baseline surface the bindings expose. It can never name `accessMechanism`, and is refused in a Staging file. |
+| Field                         | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `environment`                 | `development` (or `staging`; anything else is `CLOUDFLARE_ENVIRONMENT`).                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `baseline`                    | Always `platform/security/edge/baseline.json` (D3).                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `zone.name`, `zone.id`        | `nawazcoded.me`, `07734747d69fc7e33b6fdf915539436b`: the owner's **temporary** zone (OD-DEP-004-01, 2026-11-01), moved the same day from the owner's personal Cloudflare account to the account owned by `solutions@plaidware.com`, where all Fixora hosting and storage lives; Free plan, full setup, until the product domain is chosen. The ID is not secret. No account ID, token or secret is ever written here.                                                                                                        |
+| `zone.dedicatedNonProduction` | `true`: the zone holds non-production only, so the zone-wide settings below may be written. The owner accepted that they could break his placeholder application, and removed it and its apex record; his `www` record is DNS only, so the proxy settings do not reach it.                                                                                                                                                                                                                                                   |
+| `hosts`                       | One entry per public role (`null` while unbound). `homeowner-web` at the apex `nawazcoded.me`; `technician-web`, `contractor-web` and `fixora-api` at `fixora-technician.`, `fixora-contractor.` and `fixora-api.nawazcoded.me` (OD-DEP-004-02). `operations-web` and `management-web` stay `null` while their access mechanism (OD-SEC-002-06) is open (D9).                                                                                                                                                                |
+| `foreignRecords`              | Records in the zone that are not Fixora's and are declared so `verify` does not report them: the owner's `www` CNAME. They are never changed or deleted.                                                                                                                                                                                                                                                                                                                                                                     |
+| `tls`                         | The D7 settings, exactly: `ssl_automatic_mode: custom` (Cloudflare may not move the zone to Full (strict), which fails against a Railway origin), `ssl: full`, `always_use_https: on`, `min_tls_version: 1.2` (an engineering choice the owner may change, OD-DEP-004-06).                                                                                                                                                                                                                                                   |
+| `cache`                       | The cache rule(s) the baseline asks for on the bound roles: `bypass` on `fixora-api`. Web hosts get none: Cloudflare's default caches static files only, which is the baseline's `static-only` (D10).                                                                                                                                                                                                                                                                                                                        |
+| `interimAcceptance`           | The owner's acceptance for **this environment** (Development: OD-DEP-004-05, "recommended on all", 2026-11-01) of each control that would otherwise run on a provider default, by name (`originLock`, `originTlsUnauthenticated`, `managedWaf`, `rateLimit`, `bodyLimit`, `healthExposure`, `secureHeaders`, `browserIntegrityCheck`), and every baseline surface the bindings expose. It can never name `accessMechanism`, and names its own environment's decision only (Staging's is OD-DEP-002-01); production has none. |
 
 There is **no WAF content** here and none is written: the WAF sensitivity and action (OD-SEC-002-02)
 and the Cloudflare plan the managed rulesets depend on (OD-SEC-002-03) are open (D11). Rate limits,
 the edge body limit, the Turnstile widget, secure headers and `/health` exposure are hand-offs that
 depend on OD-SEC-002-13 (D2).
+
+## staging.json
+
+Fixora Staging's edge (FIX-DEP-002 D7): the same zone, `dedicatedNonProduction`, `foreignRecords`
+and `tls` as `development.json` (the zone-wide settings must agree, D8), `requirement`
+`FIX-DEP-004` (the field names the requirement that owns the tooling, which is also why every
+record carries the `fixora FIX-DEP-004` comment; the description names FIX-DEP-002 as the file's
+author), and **every host `null`, `cache` `[]` and no `interimAcceptance`** until the binding.
+Nothing is published, Staging's CORS stays `none` in Railway and in R2, and `apply --environment
+staging` writes nothing.
+
+**The binding** (owner's answer OD-DEP-002-01 option A, 2026-11-01): `homeowner-web`
+`fixora-staging-homeowner.nawazcoded.me`, `technician-web` `fixora-staging-technician.`,
+`contractor-web` `fixora-staging-contractor.` and `fixora-api` `fixora-staging-api.nawazcoded.me`;
+`operations-web` and `management-web` stay `null` while OD-SEC-002-06 is open. It is written with
+`cache` `[{ "role": "fixora-api", "mode": "bypass" }]` and an `interimAcceptance` with
+`decision: "OD-DEP-002-01"`, `environment: "staging"`, the eight controls and the bound surfaces,
+the description stating its condition: **Staging holds synthetic data only**, and the acceptance
+ends if production-derived or real personal data enters Staging (a restore of a non-synthetic
+backup included), and for each control when its OD-SEC-002 decision lands; it never extends to
+Production. Then, in order: `scripts/railway/apply.mjs apply --environment staging` (custom domains
+with `--port`, the API's three Staging origins), `scripts/cloudflare/apply.mjs apply --environment
+staging`, `verify` for both configurations, and the Staging R2 CORS rule
+(`node scripts/cloudflare/r2.mjs plan`, `apply` and `verify --environment staging` with the
+`fixora-ops` token, then `r2.mjs prove --environment staging`). Binding is the last live step before
+PR #130 merges, because of the hold below.
+
+## One zone, two configurations (FIX-DEP-002 D8)
+
+`nawazcoded.me` holds both configurations. Every `deploy/cloudflare/*.json` on the same `zone.id`
+is a **sibling** of the run, and zone-wide state is the union of them all:
+
+- **DNS.** A sibling's routing and support names (each bound host, `_railway-verify.<label>`,
+  `_acme-challenge.<host>`) and its foreign records are kept by `apply` and skipped completely by
+  `verify`; that configuration's own `verify` judges them. Records of this configuration on a name
+  no longer declared are still deleted, as before.
+- **Cache.** The `http_request_cache_settings` phase is built from every configuration's bypass
+  rules, files sorted by name and each file's roles in configuration order, so both environments
+  build the identical list and neither reports drift. Refs of an environment other than
+  `development` carry it (`fixora-cache-bypass-staging-fixora-api`); Development's refs and the
+  record comment stay as they are, so the live Development zone needs no migration.
+- **Refusals** (`CLOUDFLARE_ZONE_SHARED`, exit 2, before any Cloudflare or Railway call): a sibling
+  that breaks its own rules (its rules now shape this run), one declaring the same environment, a
+  different `tls` or `dedicatedNonProduction`, or one host bound in both. `scripts/railway/apply.mjs`
+  applies the same refusals to its environment's configuration (exit 1, before any CLI call), so a
+  host of another environment never reaches a Railway custom domain or the API's CORS origins.
+  A `--config` file of any name stands in the place of its environment's own file, never as its
+  sibling.
+
+**The hold.** The union protects Staging's records only in a checkout that holds this tooling and
+the bound `staging.json`. From the first Staging binding until PR #130 merges, **no Development
+Cloudflare `apply` runs from `main` or any checkout without them**: it would delete Staging's CNAME
+and TXT records and `PUT` the cache phase without Staging's bypass (a test shows exactly that).
+Cloudflare `verify` runs for both configurations after the merge, which ends the hold.
 
 **What is not in the file.** The DNS record values. Each bound host's records are read at run time
 from Railway's own answer (`railway domain status <host> --json`): the route CNAME to Railway's
@@ -40,19 +95,20 @@ never invented, never committed and never printed (the TXT carries Railway's ver
 a deliberate violation (`pnpm test` runs it). The configuration is refused (`apply.mjs` exits 1 and
 calls nothing; `scripts/railway/apply.mjs` refuses too) when:
 
-| Code                           | Refused                                                                                                                                                                      |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_IDS`               | a zone ID that is not 32 lower-case hex, a name that is not a domain, one set without the other, `plaidware.com` or a Railway domain as the zone, an unknown field           |
-| `CLOUDFLARE_ZONE`              | `dedicatedNonProduction` not a boolean; at run time a zone that does not answer its name or is not active (exit 2), a zone-wide write without `dedicatedNonProduction: true` |
-| `CLOUDFLARE_ENVIRONMENT`       | an environment other than `development` and `staging`, or one the baseline does not list                                                                                     |
-| `CLOUDFLARE_BASELINE`          | another baseline path; at run time a baseline `validateEdgeBaseline` refuses, or an unbuilt `@fixora/platform-security` (exit 2)                                             |
-| `CLOUDFLARE_HOST`              | a role missing from `hosts`; a hostname on a private service; a name that is not the apex or one label below the zone; under a refused zone; bound twice                     |
-| `CLOUDFLARE_ACCESS_UNRESOLVED` | a hostname on `operations-web` or `management-web` while OD-SEC-002-06 is open (D9)                                                                                          |
-| `CLOUDFLARE_UNRESOLVED`        | a bound role whose controls would run on a provider default with neither a decision nor an interim acceptance (D13)                                                          |
-| `CLOUDFLARE_INTERIM`           | an acceptance in Staging, naming another decision or environment, missing an open control or an exposed surface, or naming `accessMechanism`                                 |
-| `CLOUDFLARE_TLS`               | `tls` other than the four D7 values                                                                                                                                          |
-| `CLOUDFLARE_CACHE`             | `cache` other than the bypass rule(s) the baseline gives the bound roles                                                                                                     |
-| `CLOUDFLARE_DNS`               | a foreign record declared on a routing or support name                                                                                                                       |
+| Code                           | Refused                                                                                                                                                                                       |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_IDS`               | a zone ID that is not 32 lower-case hex, a name that is not a domain, one set without the other, `plaidware.com` or a Railway domain as the zone, an unknown field                            |
+| `CLOUDFLARE_ZONE`              | `dedicatedNonProduction` not a boolean; at run time a zone that does not answer its name or is not active (exit 2), a zone-wide write without `dedicatedNonProduction: true`                  |
+| `CLOUDFLARE_ENVIRONMENT`       | an environment other than `development` and `staging`, or one the baseline does not list                                                                                                      |
+| `CLOUDFLARE_BASELINE`          | another baseline path; at run time a baseline `validateEdgeBaseline` refuses, or an unbuilt `@fixora/platform-security` (exit 2)                                                              |
+| `CLOUDFLARE_HOST`              | a role missing from `hosts`; a hostname on a private service; a name that is not the apex or one label below the zone; under a refused zone; bound twice                                      |
+| `CLOUDFLARE_ACCESS_UNRESOLVED` | a hostname on `operations-web` or `management-web` while OD-SEC-002-06 is open (D9)                                                                                                           |
+| `CLOUDFLARE_UNRESOLVED`        | a bound role whose controls would run on a provider default with neither a decision nor an interim acceptance (D13)                                                                           |
+| `CLOUDFLARE_INTERIM`           | an acceptance in production, naming another environment's decision or another environment, missing an open control or an exposed surface, or naming `accessMechanism`                         |
+| `CLOUDFLARE_TLS`               | `tls` other than the four D7 values                                                                                                                                                           |
+| `CLOUDFLARE_CACHE`             | `cache` other than the bypass rule(s) the baseline gives the bound roles                                                                                                                      |
+| `CLOUDFLARE_DNS`               | a foreign record declared on a routing or support name                                                                                                                                        |
+| `CLOUDFLARE_ZONE_SHARED`       | at run time (exit 2), a sibling configuration on the zone that breaks its own rules, declares the same environment, differs in `tls` or `dedicatedNonProduction`, or binds a host of this one |
 
 `verify` adds the live rules: TLS settings and Configuration Rules setting TLS (`CLOUDFLARE_TLS`);
 each Railway record present with its value, proxied or DNS only as above and carrying the
@@ -75,17 +131,25 @@ never as an OD-SEC-002-02 answer, and never removed.
 CLOUDFLARE_API_TOKEN=... node scripts/cloudflare/apply.mjs plan     # read; print the calls apply would make
 CLOUDFLARE_API_TOKEN=... node scripts/cloudflare/apply.mjs apply    # make them
 CLOUDFLARE_API_TOKEN=... node scripts/cloudflare/apply.mjs verify   # read-only: the rules against the live zone
+CLOUDFLARE_API_TOKEN=... node scripts/cloudflare/apply.mjs verify --environment staging
 ```
 
-Exit codes: 0 ok, 1 findings or an incomplete apply, 2 usage error or guard refusal.
+`--environment` is `development` (the default) or `staging` and reads
+`deploy/cloudflare/<environment>.json`; `--config <path>` names a file instead (not both). Exit
+codes: 0 ok, 1 findings or an incomplete apply, 2 usage error or guard refusal.
 
-**The token** (D16) is a user API token the owner created (My Profile, API Tokens), limited to the
-one zone, stored in the macOS keychain as `fixora-cloudflare-dev`. It is read into the environment
-of the one process that needs it, so it never appears in a command line, a transcript, a file or a
-log:
+**The token** (D16) is **`fixora-ops`** (FIX-DEP-005 section 2.1), the account-owned operations
+token the owner created on the account owned by `solutions@plaidware.com`: twelve zone permissions on
+`nawazcoded.me` only, plus Workers R2 Storage Edit and Account Settings Read on the account; it
+cannot add zones or create tokens. It replaced the zone-only user token `fixora-cloudflare-dev` of
+the zone's first account. It stays in the owner's macOS keychain and is read into the environment of
+the one process that needs it, so it never appears in a command line, a transcript, a file or a log.
+**The name of its keychain item is not recorded in the repository yet** (the owner records it here);
+until then set `FIXORA_OPS_ITEM` to that name in the shell first. With it unset, the shell names the
+missing variable and the script refuses the empty token (exit 2, D16):
 
 ```text
-CLOUDFLARE_API_TOKEN="$(security find-generic-password -s fixora-cloudflare-dev -w)" \
+CLOUDFLARE_API_TOKEN="$(security find-generic-password -s "${FIXORA_OPS_ITEM:?set FIXORA_OPS_ITEM to the fixora-ops keychain item name}" -w)" \
   node scripts/cloudflare/apply.mjs verify
 ```
 
@@ -98,8 +162,10 @@ phases). Zone WAF Edit is added only when WAF content is decided.
 **Order of a run.** The baseline must validate (`validateEdgeBaseline` from the built package:
 `pnpm --filter @fixora/platform-security build` first), then the configuration must pass its rules,
 then the **zone guard**: `GET /zones/{id}` answers exactly `nawazcoded.me` and `active`, else exit 2.
-For the bound hosts, the Railway link guard of FIX-DEP-001 runs and `railway domain status` is read
-for each one. Then the zone is read.
+Then the sibling configurations on the zone (D8 above). For the bound hosts, the Railway link guard
+of FIX-DEP-001 runs in the environment's link directory (the repository root for Development,
+`.railway-link/<environment>/` otherwise, never re-linking the root; `deploy/railway/README.md`) and
+`railway domain status` is read for each one. Then the zone is read.
 
 **apply** writes, in order, only what differs: the four TLS settings (`ssl_automatic_mode` first),
 the cache bypass rule (`PUT` of the `http_request_cache_settings` entrypoint, refused while that phase
@@ -123,10 +189,10 @@ call is reported by method, path label and status only.
 
 ## Moving to the product domain
 
-The zone and hostnames change in `development.json` (with the new zone's ID and the owner's
-`dedicatedNonProduction` answer), `customDomains` and `API_CORS_ALLOWED_ORIGINS` follow in
-`deploy/railway/development.json` (the Railway rules refuse any drift between the two), then both
-`apply` runs. The old zone's records carry the comment and can be found by it.
+The zone and hostnames change in `development.json` and `staging.json` together (with the new
+zone's ID and the owner's `dedicatedNonProduction` answer; configurations sharing a zone must agree,
+D8), `customDomains` and `API_CORS_ALLOWED_ORIGINS` follow in `deploy/railway/<environment>.json`
+(the Railway rules refuse any drift between the two), then the `apply` runs of each environment. The old zone's records carry the comment and can be found by it.
 
 ## Private R2 (`r2/`)
 
@@ -144,7 +210,7 @@ approved the Staging bucket now so that the isolation between the two is proven 
 | `bucket.locationHint` | `enam`, a best-effort hint honoured only at creation; the live `location` is reported, never refused (D8).                                                                                                                                                                                                                                                                                                                             |
 | `bucket.jurisdiction` | `default`. A `us` or `eu` jurisdiction is a permanent data-residency guarantee and the owner's choice (D8).                                                                                                                                                                                                                                                                                                                            |
 | `bucket.storageClass` | `Standard` (the free tier excludes Infrequent Access; OD-DEP-005-02).                                                                                                                                                                                                                                                                                                                                                                  |
-| `cors`                | `methods` `PUT` and `GET`, `headers` `content-type` and `if-none-match` (the headers FIX-DATA-004 signs; the browser sets `content-length`), `maxAgeSeconds` 3600. **No origins**: they are derived from the bound web roles of `deploy/cloudflare/<environment>.json`, the same set as `API_CORS_ALLOWED_ORIGINS`; no zone file or no bound web role means no CORS rule (Staging today) (D6).                                         |
+| `cors`                | `methods` `PUT` and `GET`, `headers` `content-type` and `if-none-match` (the headers FIX-DATA-004 signs; the browser sets `content-length`), `maxAgeSeconds` 3600. **No origins**: they are derived from the bound web roles of `deploy/cloudflare/<environment>.json`, the same set as `API_CORS_ALLOWED_ORIGINS`; no zone file or no bound web role means no CORS rule (Staging until its binding, FIX-DEP-002 D7) (D6).             |
 | `lifecycle.expiry`    | Exactly `[]`. Any entry is `R2_LIFECYCLE`, whatever it cites: no owner decision on an object-age rule exists, and FD-14's one-year rule for diagnosis media is application deletion from job close, which an R2 age rule cannot express (D7).                                                                                                                                                                                          |
 
 No token, key or secret is ever written in these files: a field named like one, any 64-hex value
@@ -267,8 +333,8 @@ notification at an amount the owner chooses (OD-DEP-005-02).
   headers and `/health` exposure (OD-SEC-002-13 hand-offs).
 - Origin lock-down (OD-SEC-002-07, an ADR candidate) and any trust of `cf-connecting-ip`.
 - Cloudflare Access for Operations and Management (OD-SEC-002-06, an ADR candidate).
-- The Staging environment on Railway (FIX-DEP-002, which adopts the Staging bucket and
-  `r2/staging.json` above) and Production (FIX-DEP-003, the owner).
+- Production (FIX-DEP-003, the owner). The Staging Railway project is `deploy/railway/staging.json`
+  (FIX-DEP-002, which adopts the Staging bucket and `r2/staging.json` above).
 - An infrastructure-as-code tool (OD-DEP-004-08); the scripts follow the `scripts/railway` precedent.
 - Any R2 lifecycle or retention rule (FIX-DEP-005 D7: FD-14 statement 5 is application deletion;
   F-4 and F-6 are open), the R2 backup and accidental-deletion strategy and the "R2 upload failure"

@@ -64,6 +64,13 @@ No business state-machine transition is introduced. Infrastructure lifecycle sta
 - Secrets never enter source control/browser bundles.
 - Do not hardcode unresolved founder/legal/commercial thresholds.
 
+**Hand-off from FIX-DEP-004 (owner-confirmed 2026-11-01, OD-DEP-004-07):** this requirement adds
+`deploy/cloudflare/staging.json` and the Staging custom domains (FIX-DEP-004 D1 and its OD-07); the
+Staging routing proof is FIX-DEP-007's. The Staging hostnames are `fixora-staging-<role>.nawazcoded.me`
+under the temporary zone (owner's answer of 2026-11-01), bound under the owner's Staging acceptance
+OD-DEP-002-01 (option A, 2026-11-01), which holds while Staging holds synthetic data only. See
+`docs/implementation/FIX-DEP-002-plan.md` D7 and D8.
+
 ## Policy Decisions
 
 Do not invent policy thresholds. Use version-aware policy/configuration interfaces when relevant.

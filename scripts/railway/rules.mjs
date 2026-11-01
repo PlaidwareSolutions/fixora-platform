@@ -1,7 +1,8 @@
 /**
- * FIX-DEP-001, decision D13 - the one rule set for Fixora's Railway Development project.
+ * FIX-DEP-001, decision D13 - the one rule set for Fixora's Railway projects, one manifest per
+ * environment (FIX-DEP-002 D3: Development and Staging, with the environment as a parameter).
  *
- * `deploy/railway/development.json` (the manifest) and the live project read by
+ * `deploy/railway/<environment>.json` (the manifest) and the live project read by
  * `scripts/railway/apply.mjs verify` are checked by the same per-service rules, so the repository
  * cannot describe one topology while Railway runs another. The rules take their references from the
  * repository, never from a copy:
@@ -24,13 +25,21 @@
  * `API_CORS_ALLOWED_ORIGINS` is exactly the https origins of the bound web roles, or `none`. That
  * configuration is the one source of hostnames, and its own rules (`scripts/cloudflare/rules.mjs`)
  * must pass before anything here runs: no role is bound on a provider default without the owner's
- * decision or interim acceptance (D13). With every host `null`, the rules are FIX-DEP-001's.
+ * decision or interim acceptance (D13), and no host is bound by another configuration on the same
+ * zone (`CLOUDFLARE_ZONE_SHARED`, FIX-DEP-002 D8). With every host `null`, the rules are
+ * FIX-DEP-001's.
  * Amended at provisioning (D8): Railway left a new custom domain's target port `null`, so a service
  * with a custom domain declares `PORT` as a literal port and each custom domain's `targetPort`
  * equals it (`RAILWAY_PORT`), the same pattern as the worker's `PORT` = `WORKER_HEALTH_PORT` (D9).
  *
- * A finding names a service, a setting, a variable key or a hostname; it never carries a variable
- * value. Dependency-free, like every script in this directory.
+ * FIX-DEP-002 (D4, D9) adds the rules over every manifest of `deploy/railway/` together: each file
+ * names its own environment (`development` or `staging`; production is FIX-DEP-003's) and the
+ * requirement that owns it, no project ID, environment ID or project name appears in two files, and
+ * no file holds a `shared.` Railway reference (`RAILWAY_ISOLATION`); the manifests of one shared
+ * monitored budget carry the same budget (`RAILWAY_BUDGET`).
+ *
+ * A finding names a service, a setting, a variable key, a hostname or a manifest file; it never
+ * carries a variable value or an ID. Dependency-free, like every script in this directory.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -38,16 +47,33 @@ import { join, posix } from 'node:path';
 import {
   boundHosts,
   checkConfig,
+  checkZoneShared,
   configPathOf,
   corsValue,
   isDomainName,
+  loadZoneConfigs,
   publicRolesFrom,
+  zoneSiblings,
 } from '../cloudflare/rules.mjs';
 import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 
-export const MANIFEST_PATH = 'deploy/railway/development.json';
+export const MANIFEST_DIR = 'deploy/railway';
+
+/** The manifest of one environment (FIX-DEP-002 D3). */
+export const manifestPathOf = (environment) => `${MANIFEST_DIR}/${environment}.json`;
+
+export const MANIFEST_PATH = manifestPathOf('development');
+
+/** The environments a manifest may describe (FIX-DEP-002 D4); production is FIX-DEP-003's. */
+export const RAILWAY_ENVIRONMENTS = Object.freeze(['development', 'staging']);
+
+/** The requirement that owns each environment's manifest (FIX-DEP-002 D4). */
+export const MANIFEST_OWNERS = Object.freeze({
+  development: 'FIX-DEP-001',
+  staging: 'FIX-DEP-002',
+});
 export const DEPLOYMENT_YAML_PATH = 'docs/06-build/railway-cloudflare-deployment-manifest.yaml';
 
 /** US East (Virginia), the owner's region (D4); confirmed on the workspace before use. */
@@ -65,7 +91,11 @@ export const RESTART_POLICY = 'ON_FAILURE';
  */
 export const COMMAND_ENV = 'SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production';
 
-/** The Development-only migration bootstrap of `fixora-api` (D8); no `--` separator (pnpm 12). */
+/**
+ * The migration bootstrap of `fixora-api` (D8): a non-production interim on every environment, with
+ * the single `DATABASE_URL`, until FIX-DEP-007 sets the release pre-deploy step and order (finding
+ * M13; Staging under the owner's OD-DEP-002-02, FIX-DEP-002 D5). No `--` separator (pnpm 12).
+ */
 export const PRE_DEPLOY_COMMAND = `${COMMAND_ENV} pnpm --filter @fixora/platform-database db:migrate --plan && ${COMMAND_ENV} pnpm --filter @fixora/platform-database db:migrate`;
 
 /** Keys the commands set (D7), never service variables. */
@@ -213,6 +243,7 @@ export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_LIMITS',
   'RAILWAY_BUDGET',
   'RAILWAY_CORS',
+  'RAILWAY_ISOLATION',
 ]);
 
 /** `a.b` of an object, or `undefined`. */
@@ -369,9 +400,14 @@ function servesPath(root, deployable, path) {
 /**
  * The edge of one environment (FIX-DEP-004): its Cloudflare configuration's bound hosts, the CORS
  * value they give `fixora-api`, and the configuration's own findings. Without a configuration file
- * nothing is bound (FIX-DEP-001's behaviour).
+ * nothing is bound (FIX-DEP-001's behaviour). The findings include the refusals of the other
+ * configurations on its zone (`CLOUDFLARE_ZONE_SHARED`, FIX-DEP-002 D8): a host bound by another
+ * environment is refused here too, before this script writes a custom domain or a CORS origin, not
+ * only by the Cloudflare run that follows it. `siblings` (`[{ fileName, config }]`, every
+ * `deploy/cloudflare/*.json` by default) holds this environment's own file too; it is replaced by
+ * `config`.
  */
-export function edgeContext(root, environment, declared, { config, baseline } = {}) {
+export function edgeContext(root, environment, declared, { config, baseline, siblings } = {}) {
   const path = configPathOf(environment);
   if (config === undefined && !existsSync(join(root, path))) {
     return { bound: new Map(), cors: 'none', findings: [] };
@@ -380,19 +416,45 @@ export function edgeContext(root, environment, declared, { config, baseline } = 
   const publicRoles = publicRolesFrom([...declared.values()]);
   const edgeBaseline =
     baseline ?? JSON.parse(readRepo(root, 'platform/security/edge/baseline.json'));
+  const rules = { baseline: edgeBaseline, publicRoles };
+  const others = zoneSiblings(siblings ?? loadZoneConfigs(root), edgeConfig, `${environment}.json`);
   return {
     bound: boundHosts(edgeConfig),
     cors: corsValue(edgeConfig, publicRoles),
-    findings: checkConfig(edgeConfig, { baseline: edgeBaseline, publicRoles }),
+    findings: [...checkConfig(edgeConfig, rules), ...checkZoneShared(edgeConfig, others, rules)],
   };
+}
+
+/**
+ * Every manifest of `deploy/railway/` as `[{ fileName, manifest }]`, by file name. Throws when one
+ * cannot be read as JSON: the cross-file rules never pass a set they could not read.
+ */
+export function loadManifests(root) {
+  const dir = join(root, MANIFEST_DIR);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.json'))
+    .sort()
+    .map((fileName) => {
+      try {
+        return { fileName, manifest: JSON.parse(readRepo(root, `${MANIFEST_DIR}/${fileName}`)) };
+      } catch {
+        throw new Error(`${MANIFEST_DIR}/${fileName} cannot be read as JSON`);
+      }
+    });
 }
 
 /**
  * Everything the rules compare against, read from the repository once. Throws when a reference
  * cannot be read: the rules never pass a manifest they could not check. `edge` overrides the
- * Cloudflare configuration or baseline read for `environment` (the tests inject them).
+ * Cloudflare configuration or baseline read for `environment` (the tests inject them); `fileName`
+ * is the manifest file being checked (`<environment>.json` unless given) and `manifests` overrides
+ * the set of `deploy/railway/*.json` the cross-file rules read.
  */
-export function loadContext(root, { environment = 'development', edge = {} } = {}) {
+export function loadContext(
+  root,
+  { environment = 'development', edge = {}, fileName, manifests } = {},
+) {
   const yaml = parseYamlSubset(readRepo(root, DEPLOYMENT_YAML_PATH));
   const declared = new Map(yaml.services.map((service) => [service.name, service]));
   const deployables = new Map(APPROVED_DEPLOYABLES.map((app) => [app.service, app]));
@@ -405,6 +467,8 @@ export function loadContext(root, { environment = 'development', edge = {} } = {
     deployables,
     keys,
     edge: edgeContext(root, environment, declared, edge),
+    fileName: fileName ?? `${environment}.json`,
+    manifests: manifests ?? loadManifests(root),
     servesPath: (service, path) => {
       const deployable = deployables.get(service);
       return deployable !== undefined && servesPath(root, deployable, path);
@@ -852,8 +916,9 @@ export function checkServiceSet(names, context) {
 
 /**
  * The budget (D1, D15): a monitored monthly amount, never a Railway usage limit. Railway sets limits
- * per workspace, and Fixora Development shares its workspace with other clients' projects, so a
- * limit reached would stop every one of them.
+ * per workspace, and Fixora's projects share their workspace with other clients' projects, so a
+ * limit reached would stop every one of them. A budget shared by several projects (FIX-DEP-002 D9)
+ * lists their environments in `shared`, its own among them, each once.
  */
 export function checkBudget(manifest) {
   const findings = [];
@@ -882,10 +947,139 @@ export function checkBudget(manifest) {
       ),
     );
   }
+  if (budget !== null && typeof budget === 'object' && Object.hasOwn(budget, 'shared')) {
+    const shared = budget.shared;
+    const own = manifest?.environment?.name;
+    if (
+      !Array.isArray(shared) ||
+      new Set(shared).size !== shared.length ||
+      shared.some((environment) => !RAILWAY_ENVIRONMENTS.includes(environment)) ||
+      !shared.includes(own)
+    ) {
+      findings.push(
+        finding(
+          'RAILWAY_BUDGET',
+          'budget',
+          `budget.shared is not a list of distinct environments (${RAILWAY_ENVIRONMENTS.join(', ')}) naming this manifest's own (FIX-DEP-002 D9)`,
+        ),
+      );
+    }
+  }
   return findings;
 }
 
-/** Every rule against the manifest itself (D13), and the edge configuration's own (FIX-DEP-004). */
+/** The environments one manifest's budget covers: its `shared` list, or its own environment. */
+export function budgetEnvironments(manifest) {
+  const shared = manifest?.budget?.shared;
+  return Array.isArray(shared) ? [...shared] : [manifest?.environment?.name];
+}
+
+/** Two budgets are the same budget: amount, enforcement and the same shared environments. */
+export function sameBudget(a, b) {
+  const key = (budget) =>
+    JSON.stringify([
+      budget?.monthlyDollars,
+      budget?.enforcement,
+      Array.isArray(budget?.shared) ? [...budget.shared].sort() : null,
+    ]);
+  return key(a) === key(b);
+}
+
+/** A Railway reference to shared (project-wide) variables, `${{shared.KEY}}`, spaces allowed. */
+const SHARED_REFERENCE = /\$\{\{\s*shared\./;
+
+/**
+ * The rules over every manifest of `deploy/railway/` together (FIX-DEP-002 D4, D9); `entries` is
+ * `[{ fileName, manifest }]`. `RAILWAY_ISOLATION`: each file's `environment.name` is its file name
+ * and one of `RAILWAY_ENVIRONMENTS`, its `requirement` is the one that owns that environment's
+ * manifest, no file holds a `shared.` reference, and no project ID, environment ID or project name
+ * appears in two files. `RAILWAY_BUDGET`: every environment a shared budget names has a manifest,
+ * and each carries the same budget. Findings name the files, never an ID.
+ */
+export function checkManifestSet(entries) {
+  const findings = [];
+  const byFile = new Map(entries.map((entry) => [entry.fileName, entry.manifest]));
+  const seen = { 'project ID': new Map(), 'environment ID': new Map(), 'project name': new Map() };
+  for (const { fileName, manifest } of entries) {
+    const fail = (message) => findings.push(finding('RAILWAY_ISOLATION', fileName, message));
+    const environment = manifest?.environment?.name;
+    if (!RAILWAY_ENVIRONMENTS.includes(environment)) {
+      fail(
+        `environment.name is not one of ${RAILWAY_ENVIRONMENTS.join(', ')} (production is FIX-DEP-003's)`,
+      );
+    } else {
+      if (fileName !== `${environment}.json`) {
+        fail(`environment.name ${environment} is not its file name`);
+      }
+      if (manifest?.requirement !== MANIFEST_OWNERS[environment]) {
+        fail(
+          `requirement is not ${MANIFEST_OWNERS[environment]}, which owns the ${environment} manifest`,
+        );
+      }
+    }
+    if (SHARED_REFERENCE.test(JSON.stringify(manifest ?? null))) {
+      fail('holds a shared-variable Railway reference, which no environment may share');
+    }
+    for (const [label, value] of [
+      ['project ID', manifest?.project?.id],
+      ['environment ID', manifest?.environment?.id],
+      ['project name', manifest?.project?.name],
+    ]) {
+      if (typeof value !== 'string' || value.trim() === '') continue;
+      seen[label].set(value, [...(seen[label].get(value) ?? []), fileName]);
+    }
+  }
+  for (const [label, values] of Object.entries(seen)) {
+    for (const files of values.values()) {
+      if (files.length > 1) {
+        findings.push(
+          finding(
+            'RAILWAY_ISOLATION',
+            [...files].sort().join(', '),
+            `name the same ${label}; one per environment`,
+          ),
+        );
+      }
+    }
+  }
+  const compared = new Set();
+  for (const { fileName, manifest } of entries) {
+    const shared = manifest?.budget?.shared;
+    if (!Array.isArray(shared)) continue;
+    for (const environment of shared) {
+      const other = `${environment}.json`;
+      if (other === fileName || typeof environment !== 'string') continue;
+      if (!byFile.has(other)) {
+        findings.push(
+          finding(
+            'RAILWAY_BUDGET',
+            fileName,
+            `budget.shared names ${environment}, which has no manifest (FIX-DEP-002 D9)`,
+          ),
+        );
+        continue;
+      }
+      const pair = [fileName, other].sort().join(', ');
+      if (compared.has(pair)) continue;
+      compared.add(pair);
+      if (!sameBudget(manifest.budget, byFile.get(other)?.budget)) {
+        findings.push(
+          finding(
+            'RAILWAY_BUDGET',
+            pair,
+            'are in one shared budget but carry different budgets (FIX-DEP-002 D9)',
+          ),
+        );
+      }
+    }
+  }
+  return findings;
+}
+
+/**
+ * Every rule against the manifest itself (D13), the edge configuration's own (FIX-DEP-004), and the
+ * cross-file rules over `context.manifests` with this manifest as `context.fileName` (FIX-DEP-002).
+ */
 export function checkManifest(manifest, context) {
   const findings = (context.edge?.findings ?? []).map((item) =>
     finding(item.code, item.subject, item.message),
@@ -897,6 +1091,12 @@ export function checkManifest(manifest, context) {
     }
   }
   findings.push(...checkBudget(manifest));
+  if (Array.isArray(context.manifests)) {
+    // The cross-file rules, with this manifest in the place of its file.
+    const fileName = context.fileName ?? `${String(manifest?.environment?.name)}.json`;
+    const others = context.manifests.filter((entry) => entry.fileName !== fileName);
+    findings.push(...checkManifestSet([...others, { fileName, manifest }]));
+  }
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
   const scoped = { ...context, environment: manifest?.environment?.name };
   findings.push(
