@@ -2254,6 +2254,12 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
     environment: 'env-staging',
   });
   const BRANCH = 'req/FIX-DEP-002-railway-staging';
+  // The committed manifest carries the provisioned IDs; the unprovisioned state is tested with nulls.
+  const UNPROVISIONED = Object.freeze({ project: null, environment: null });
+  const PROVISIONED = Object.freeze({
+    project: 'd3f6af9e-bfff-4970-90ca-c711ca8d2613',
+    environment: '87749323-a83b-45ef-9d1b-5f3b90aa6a39',
+  });
   const stagingFindings = (manifest, scoped = stagingContext) =>
     checkManifest(manifest, { ...scoped }).map((item) => `${item.code} ${item.service}`);
   const linkDir = linkDirOf(repoRoot, 'staging');
@@ -2274,14 +2280,15 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
   const runStaging = (mode, manifest, fake, edge = {}) =>
     run(mode, manifest, fake, edge, ['--environment', 'staging']);
 
-  test('satisfies every rule, its IDs null until provisioning', () => {
+  test('satisfies every rule, with the provisioned Fixora Staging IDs (null before provisioning)', () => {
     assert.deepEqual(stagingFindings(staging()), []);
+    assert.deepEqual(stagingFindings(staging(UNPROVISIONED)), []);
     const manifest = staging();
     assert.deepEqual(
       [manifest.project, manifest.environment],
       [
-        { name: 'Fixora Staging', id: null },
-        { name: 'staging', id: null },
+        { name: 'Fixora Staging', id: PROVISIONED.project },
+        { name: 'staging', id: PROVISIONED.environment },
       ],
     );
     assert.equal(manifest.workspace.id, copy().workspace.id, 'the same workspace');
@@ -2295,8 +2302,8 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
     // service and CORS none.
     const expected = copy();
     expected.requirement = 'FIX-DEP-002';
-    expected.project = { name: 'Fixora Staging', id: null };
-    expected.environment = { name: 'staging', id: null };
+    expected.project = { name: 'Fixora Staging', id: PROVISIONED.project };
+    expected.environment = { name: 'staging', id: PROVISIONED.environment };
     for (const service of expected.services) {
       delete service.customDomains;
       if (service.source) service.source.branch = BRANCH;
@@ -2459,7 +2466,7 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
   for (const mode of ['plan', 'apply', 'verify']) {
     test(`${mode} --environment staging refuses with exit 2 and calls nothing while the IDs are null`, () => {
       const fake = stagingFake(emptyState());
-      const result = runStaging(mode, staging(), fake);
+      const result = runStaging(mode, staging(UNPROVISIONED), fake);
       assert.equal(result.code, 2, result.output);
       assert.deepEqual(fake.calls, []);
       assert.match(
@@ -2703,7 +2710,7 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       const code = main(['plan', '--environment', 'staging'], {
         out: (line) => lines.push(line),
         root: dir,
-        manifest: staging(),
+        manifest: staging(UNPROVISIONED),
       });
       assert.equal(code, 2, lines.join('\n'));
       assert.match(lines.join('\n'), /ID\(s\) are not set; nothing was run/);
