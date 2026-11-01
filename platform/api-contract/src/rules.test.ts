@@ -645,6 +645,19 @@ describe('analyseDocument, stream operations (FIX-API-006)', () => {
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
       },
     };
+    (paths(doc) as Doc)['/api/v1/silent/events'] = {
+      get: {
+        ...op,
+        operationId: 'silentStream',
+        'x-fixora-stream': 'sse',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '401': ref('Unauthorized'),
+          '403': ref('Unauthorized'),
+          '503': ref('Unauthorized'),
+        },
+      },
+    };
     (paths(doc) as Doc)['/api/v1/plain/events'] = {
       get: { ...op, operationId: 'unmarked', responses: { ...(op.responses as Doc), '200': sse } },
     };
@@ -657,6 +670,7 @@ describe('analyseDocument, stream operations (FIX-API-006)', () => {
         'OAS_SHAPE /paths/~1api~1v1~1work-orders~1{id}~1feed/get/responses/200',
       ]),
     );
+    expect(found).toContain('OAS_SHAPE /paths/~1api~1v1~1silent~1events/get/responses');
     expect(
       found.some((c) =>
         c.startsWith('OAS_SHAPE /paths/~1api~1v1~1plain~1events/get/responses/200'),

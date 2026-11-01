@@ -118,11 +118,12 @@ no-store` and `X-Accel-Buffering: no`, sends `sync` first (fetch the resource no
    version when known), and a comment line every `API_SSE_HEARTBEAT_MS`. A notice never carries state,
    there are no event ids and nothing is replayed: `Last-Event-ID` is ignored and every connect starts
    with `sync`. The stream ends after `API_SSE_MAX_LIFETIME_MS` (the client reconnects and is
-   authorised again), when the client leaves, when the socket cannot take a write (no unbounded
-   buffer), or at shutdown, which ends every open stream at once. Clients send the `Authorization`
+   authorised again), when the client leaves, or at shutdown, which ends every open stream at once and refuses one still
+   being authorised. While the socket cannot take more, heartbeats are skipped and only the newest
+   notice is kept and written when it drains, so the buffer stays bounded. Clients send the `Authorization`
    header with a fetch-based stream reader: no token in a URL, no cookie, so a plain browser
    `EventSource` is unsupported until a session mechanism exists. The log line carries `stream:
-client-closed | lifetime | shutdown | slow-consumer | failed` and `duration_ms` is the stream's
+client-closed | lifetime | shutdown | failed` and `duration_ms` is the stream's
    lifetime. No stream is mounted until an owning domain's requirement adds one.
 10. **Handler under the deadline.** The handler receives a typed request (method, path, params,
     query, header getter, context, principal, authoriser, body, abort signal) and returns

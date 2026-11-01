@@ -543,6 +543,8 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         value.method === 'GET' &&
         value.auth === 'authenticated' &&
         value.body === 'none' &&
+        value.idempotency === 'none' &&
+        value.concurrency === 'none' &&
         isStreamPath(value.path))) &&
     (value.idempotency === 'none' || value.idempotency === 'required') &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&

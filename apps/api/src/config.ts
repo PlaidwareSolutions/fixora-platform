@@ -80,13 +80,13 @@ export interface ApiSettings {
  * environment, refused at startup rather than discovered when the first stream opens.
  */
 function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
-  const values = [
-    config.API_SSE_HEARTBEAT_MS,
-    config.API_SSE_MAX_LIFETIME_MS,
-    config.API_SSE_MAX_STREAMS,
-  ];
-  const set = values.filter((value) => value !== undefined).length;
-  if (set === 0) return undefined;
+  if (
+    config.API_SSE_HEARTBEAT_MS === undefined &&
+    config.API_SSE_MAX_LIFETIME_MS === undefined &&
+    config.API_SSE_MAX_STREAMS === undefined
+  ) {
+    return undefined;
+  }
   if (
     config.API_SSE_HEARTBEAT_MS === undefined ||
     config.API_SSE_MAX_LIFETIME_MS === undefined ||

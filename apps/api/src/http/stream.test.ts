@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { ServerResponse } from 'node:http';
+import { type ServerResponse, createServer } from 'node:http';
 
 import { definePermission } from '@fixora/platform-auth';
 import {
@@ -8,7 +8,7 @@ import {
 } from '@fixora/platform-auth/testing';
 import { type MemorySink, createLogger, createMemorySink } from '@fixora/platform-observability';
 import { createLocalStatusNotifier } from '@fixora/platform-realtime';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createRequestListener } from './pipeline.js';
 import { type RouteInput, createRouter, defineRoute } from './router.js';
@@ -205,6 +205,68 @@ describe('opening a stream (D3)', () => {
     expect(h.notifier.subscribers()).toBe(0);
   });
 
+  test('a stream still being authorised when shutdown begins is refused, never opened', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let deciding: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      deciding = resolve;
+    });
+    const inner = createFakeAuthorizer({
+      grants: [
+        {
+          provider: 'fake',
+          subject: 'user-1',
+          permission: 'test.work-order.read',
+          resource: { type: 'work_order', id: 'wo-1' },
+        },
+      ],
+    });
+    const notifier = createLocalStatusNotifier();
+    const listener = createRequestListener({
+      router: createRouter([streamRoute(notifier)]),
+      logger: createLogger({ identity, sink: createMemorySink() }),
+      provider: createFakeAuthenticationProvider({
+        credentials: { 'token-1': { subject: 'user-1' } },
+      }),
+      authorizer: {
+        name: 'slow',
+        decide: async (request) => {
+          deciding();
+          await gate;
+          return inner.decide(request);
+        },
+      },
+      settings: {
+        bodyLimitBytes: 1024,
+        requestTimeoutMs: 2000,
+        stream: { heartbeatMs: 50, maxLifetimeMs: 5000, maxStreams: 5 },
+      },
+    });
+    const server = createServer(listener);
+    await new Promise<void>((resolve) => {
+      server.listen(0, resolve);
+    });
+    const port = (server.address() as { port: number }).port;
+    const pending = fetch(`http://127.0.0.1:${String(port)}/api/v1/work-orders/wo-1/events`, {
+      headers: { authorization: 'Bearer token-1' },
+    });
+    await started;
+    listener.closeStreams(); // shutdown begins while the stream is being authorised
+    release();
+    const response = await pending;
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { code: 'API_STREAM_CAPACITY' } });
+    expect(notifier.subscribers()).toBe(0);
+    await new Promise<void>((resolve) =>
+      server.close(() => {
+        resolve();
+      }),
+    );
+  });
+
   test('a process at its stream cap answers API_STREAM_CAPACITY, retryable', async () => {
     const h = await start({ heartbeatMs: 60, maxLifetimeMs: 5000, maxStreams: 1 });
     const first = await connect(h.base);
@@ -293,15 +355,20 @@ describe('an open stream (D4 to D6, AC-01)', () => {
 
 describe('runStatusStream', () => {
   /** A response stand-in whose write can refuse, as Node's does when its buffer is full. */
-  function fakeResponse(accepts: boolean) {
+  function fakeResponse(initiallyAccepts: boolean) {
     const emitter = new EventEmitter();
-    const state = { written: [] as string[], destroyed: false, ended: false };
+    const state = {
+      written: [] as string[],
+      destroyed: false,
+      ended: false,
+      accepts: initiallyAccepts,
+    };
     const response = Object.assign(emitter, {
       writableEnded: false,
       writeHead: () => response,
       write: (chunk: string) => {
         state.written.push(chunk);
-        return accepts;
+        return state.accepts;
       },
       end: () => {
         state.ended = true;
@@ -310,25 +377,68 @@ describe('runStatusStream', () => {
         state.destroyed = true;
       },
     });
-    return { response: response as unknown as ServerResponse, state };
+    return {
+      response: response as unknown as ServerResponse,
+      state,
+      emit: (event: string) => emitter.emit(event),
+      accept: (value: boolean) => {
+        state.accepts = value;
+      },
+    };
   }
 
-  test('a write the socket cannot take ends the stream as slow-consumer instead of buffering', async () => {
-    const { response, state } = fakeResponse(false);
+  test('a congested socket keeps only the newest notice and writes it on drain, skipping heartbeats', async () => {
+    const { response, state, emit, accept } = fakeResponse(false);
     const registry = new StreamRegistry();
     const notifier = createLocalStatusNotifier();
-    const reason = await runStatusStream({
+    const ended = runStatusStream({
       response,
       context: CONTEXT,
       resource: { type: 'work_order', id: 'wo-1' },
       notifier,
-      settings: { heartbeatMs: 1000, maxLifetimeMs: 10_000, maxStreams: 1 },
+      settings: { heartbeatMs: 10, maxLifetimeMs: 10_000, maxStreams: 1 },
       registry,
     });
-    expect(reason).toBe('slow-consumer');
-    expect(state.destroyed).toBe(true);
+    expect(state.written).toHaveLength(1); // sync, which filled the buffer
+    for (const version of [2, 3, 4])
+      notifier.publish({ resource: { type: 'work_order', id: 'wo-1' }, version });
+    await new Promise((r) => setTimeout(r, 40)); // heartbeats due, but the socket is congested
+    expect(state.written).toHaveLength(1);
+    accept(true);
+    emit('drain');
+    expect(state.written.slice(1)).toEqual([
+      'event: changed\ndata: {"resource":{"type":"work_order","id":"wo-1"},"version":4}\n\n',
+    ]);
+    expect(state.destroyed).toBe(false);
+    registry.endAll('shutdown');
+    expect(await ended).toBe('shutdown');
+    expect(state.ended).toBe(true);
     expect(registry.size).toBe(0);
+    expect(registry.closed).toBe(true);
     expect(notifier.subscribers()).toBe(0);
+  });
+
+  test('a first write that fails ends the stream and arms no timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const { response, state } = fakeResponse(true);
+      (response as unknown as { write: () => never }).write = () => {
+        throw new Error('socket gone');
+      };
+      const reason = await runStatusStream({
+        response,
+        context: CONTEXT,
+        resource: { type: 'work_order', id: 'wo-1' },
+        notifier: createLocalStatusNotifier(),
+        settings: { heartbeatMs: 1000, maxLifetimeMs: 10_000, maxStreams: 1 },
+        registry: new StreamRegistry(),
+      });
+      expect(reason).toBe('failed');
+      expect(state.destroyed).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('a notifier that cannot subscribe ends the stream as failed', async () => {

@@ -704,6 +704,13 @@ function checkStreamOperation(
     );
   }
   const responses = isRecord(operation.responses) ? operation.responses : {};
+  if (!('200' in responses)) {
+    finding(
+      'OAS_SHAPE',
+      `${at}/responses`,
+      'a stream operation declares its 200 text/event-stream response (FIX-API-006)',
+    );
+  }
   for (const status of ['401', '403', '503'])
     if (!(status in responses)) {
       finding(

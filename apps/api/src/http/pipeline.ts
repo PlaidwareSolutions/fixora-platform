@@ -193,6 +193,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     response.once('close', () => {
       if (!response.writableFinished) disconnected = true; // the client left before the response was delivered
     });
+    const clientGone = (): boolean => disconnected; // set by the 'close' listener, at any await
     if (replaced.length > 0) {
       logger.debug('request identifiers replaced', {
         replaced: replaced.map((key) => CORRELATION_HEADERS[key]), // header names only, never the refused value
@@ -290,7 +291,11 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           authorize({ principal, permission: stream.permission, resource }, { authorizer }),
           controller.signal,
         );
-        if (streams.size >= streamSettings.maxStreams) throw new AppError(API_STREAM_CAPACITY);
+        // a client that left during authorisation gets no stream, and none opens once shutdown began
+        if (clientGone()) throw new ClientDisconnected();
+        if (streams.closed || streams.size >= streamSettings.maxStreams) {
+          throw new AppError(API_STREAM_CAPACITY);
+        }
         clearTimeout(deadline); // only an opened stream leaves the request deadline (D3)
         status = 200;
         streamOutcome = await runStatusStream({
@@ -301,6 +306,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           settings: streamSettings,
           registry: streams,
         });
+        if (streamOutcome === 'failed') status = 500; // nothing more could be written; logged as the failure it is
       } else if (route.auth === 'signature') {
         const webhook = route.webhook;
         if (webhook === undefined || rawBody === undefined || database === undefined) {
