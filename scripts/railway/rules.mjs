@@ -18,12 +18,31 @@
  *     A path that is not already canonical (`posix.normalize` changes it, or a trailing slash other
  *     than `/` itself) is never served.
  *
- * A finding names a service, a setting or a variable key; it never carries a variable value.
- * Dependency-free, like every script in this directory.
+ * FIX-DEP-004 (decisions D8 and D12) amends the ingress rule: a custom domain is allowed only on a
+ * public service and only exactly the hostname `deploy/cloudflare/<environment>.json` binds to that
+ * role, which the manifest repeats as the service's `customDomains`; and `fixora-api`'s
+ * `API_CORS_ALLOWED_ORIGINS` is exactly the https origins of the bound web roles, or `none`. That
+ * configuration is the one source of hostnames, and its own rules (`scripts/cloudflare/rules.mjs`)
+ * must pass before anything here runs: no role is bound on a provider default without the owner's
+ * decision or interim acceptance (D13). With every host `null`, the rules are FIX-DEP-001's.
+ * Amended at provisioning (D8): Railway left a new custom domain's target port `null`, so a service
+ * with a custom domain declares `PORT` as a literal port and each custom domain's `targetPort`
+ * equals it (`RAILWAY_PORT`), the same pattern as the worker's `PORT` = `WORKER_HEALTH_PORT` (D9).
+ *
+ * A finding names a service, a setting, a variable key or a hostname; it never carries a variable
+ * value. Dependency-free, like every script in this directory.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
+import {
+  boundHosts,
+  checkConfig,
+  configPathOf,
+  corsValue,
+  isDomainName,
+  publicRolesFrom,
+} from '../cloudflare/rules.mjs';
 import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
@@ -99,13 +118,20 @@ export const ALLOWED_REFERENCES = Object.freeze({
   REDIS_URL: reference('redis.REDIS_URL'),
 });
 
-/** Keys Railway injects at runtime, satisfying a required key without a service variable. */
+/**
+ * Keys Railway injects at runtime, satisfying a required key without a service variable. A service
+ * with a custom domain declares `PORT` instead (FIX-DEP-004 D8, `checkPort`).
+ */
 export const RAILWAY_INJECTED_KEYS = Object.freeze(['PORT']);
+
+/** The port key: injected by Railway, or declared as a literal where `checkPort` requires it. */
+export const PORT_KEY = 'PORT';
 
 /**
  * Keys a service may carry although no configuration section of its own declares them: the worker's
  * `PORT`, the port Railway's health check calls, equal to `WORKER_HEALTH_PORT` (D9); Next.js's own
- * telemetry switch on the web clients (D7).
+ * telemetry switch on the web clients (D7). `PORT` on a service with a custom domain (FIX-DEP-004 D8)
+ * is judged by `checkPort`, never by this list.
  */
 export const PLATFORM_KEYS = Object.freeze({
   web: Object.freeze(['NEXT_TELEMETRY_DISABLED']),
@@ -175,6 +201,7 @@ export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_VARIABLE_INVALID',
   'RAILWAY_NODE_ENV',
   'RAILWAY_WORKER_PORT',
+  'RAILWAY_PORT',
   'RAILWAY_HEALTH',
   'RAILWAY_PRE_DEPLOY',
   'RAILWAY_REGION',
@@ -185,6 +212,7 @@ export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_DRIFT',
   'RAILWAY_LIMITS',
   'RAILWAY_BUDGET',
+  'RAILWAY_CORS',
 ]);
 
 /** `a.b` of an object, or `undefined`. */
@@ -339,10 +367,32 @@ function servesPath(root, deployable, path) {
 }
 
 /**
- * Everything the rules compare against, read from the repository once. Throws when a reference
- * cannot be read: the rules never pass a manifest they could not check.
+ * The edge of one environment (FIX-DEP-004): its Cloudflare configuration's bound hosts, the CORS
+ * value they give `fixora-api`, and the configuration's own findings. Without a configuration file
+ * nothing is bound (FIX-DEP-001's behaviour).
  */
-export function loadContext(root) {
+export function edgeContext(root, environment, declared, { config, baseline } = {}) {
+  const path = configPathOf(environment);
+  if (config === undefined && !existsSync(join(root, path))) {
+    return { bound: new Map(), cors: 'none', findings: [] };
+  }
+  const edgeConfig = config ?? JSON.parse(readRepo(root, path));
+  const publicRoles = publicRolesFrom([...declared.values()]);
+  const edgeBaseline =
+    baseline ?? JSON.parse(readRepo(root, 'platform/security/edge/baseline.json'));
+  return {
+    bound: boundHosts(edgeConfig),
+    cors: corsValue(edgeConfig, publicRoles),
+    findings: checkConfig(edgeConfig, { baseline: edgeBaseline, publicRoles }),
+  };
+}
+
+/**
+ * Everything the rules compare against, read from the repository once. Throws when a reference
+ * cannot be read: the rules never pass a manifest they could not check. `edge` overrides the
+ * Cloudflare configuration or baseline read for `environment` (the tests inject them).
+ */
+export function loadContext(root, { environment = 'development', edge = {} } = {}) {
   const yaml = parseYamlSubset(readRepo(root, DEPLOYMENT_YAML_PATH));
   const declared = new Map(yaml.services.map((service) => [service.name, service]));
   const deployables = new Map(APPROVED_DEPLOYABLES.map((app) => [app.service, app]));
@@ -354,6 +404,7 @@ export function loadContext(root) {
     declared,
     deployables,
     keys,
+    edge: edgeContext(root, environment, declared, edge),
     servesPath: (service, path) => {
       const deployable = deployables.get(service);
       return deployable !== undefined && servesPath(root, deployable, path);
@@ -393,7 +444,11 @@ function checkVariables(service, context, keys) {
       fail('RAILWAY_NODE_ENV', `${key} is set in the commands, never as a variable (D7)`);
       continue;
     }
-    if (!keys.allowed.has(key)) fail('RAILWAY_VARIABLE_UNKNOWN', `${key} is not a key it reads`);
+    // PORT is judged by checkPort: a literal port with a custom domain (FIX-DEP-004 D8), or the
+    // worker's health port (D9), and nowhere else.
+    if (key !== PORT_KEY && !keys.allowed.has(key)) {
+      fail('RAILWAY_VARIABLE_UNKNOWN', `${key} is not a key it reads`);
+    }
     if (typeof value !== 'string') {
       fail('RAILWAY_VARIABLE_INVALID', `${key} is not a string`);
       continue;
@@ -434,7 +489,35 @@ function checkVariables(service, context, keys) {
   if (variables.SERVICE_NAME !== undefined && variables.SERVICE_NAME !== service.name) {
     fail('RAILWAY_VARIABLE_INVALID', 'SERVICE_NAME is not the service name');
   }
+  if (
+    service.name === 'fixora-api' &&
+    !sameOrigins(variables.API_CORS_ALLOWED_ORIGINS, context.edge?.cors ?? 'none')
+  ) {
+    fail(
+      'RAILWAY_CORS',
+      context.edge?.cors === 'none' || context.edge === undefined
+        ? 'API_CORS_ALLOWED_ORIGINS is not none while no web role is bound (FIX-DEP-004 D12)'
+        : 'API_CORS_ALLOWED_ORIGINS is not exactly the https origins of the bound web roles (FIX-DEP-004 D12)',
+    );
+  }
   return [...findings, ...checkCrossField(service, variables)];
+}
+
+/**
+ * Two `API_CORS_ALLOWED_ORIGINS` values allow the same origins: both `none`, or the same set of
+ * comma-separated origins (space around a comma ignored, as the API's parser does), each once.
+ */
+export function sameOrigins(value, expected) {
+  if (typeof value !== 'string') return false;
+  const split = (text) => text.split(',').map((part) => part.trim());
+  if (expected === 'none' || value.trim() === 'none') return value.trim() === expected;
+  const have = split(value);
+  const want = split(expected);
+  return (
+    new Set(have).size === have.length &&
+    have.length === want.length &&
+    want.every((origin) => have.includes(origin))
+  );
 }
 
 /**
@@ -552,7 +635,7 @@ function checkCodeService(service, context) {
   }
 
   const keys = context.keys.get(service.name);
-  findings.push(...checkVariables(service, context, keys));
+  findings.push(...checkVariables(service, context, keys), ...checkPort(service));
   if (service.name === 'fixora-worker') {
     const variables = service.variables ?? {};
     if (variables.PORT === undefined || variables.PORT !== variables.WORKER_HEALTH_PORT) {
@@ -619,9 +702,120 @@ function checkLimits(service) {
   return findings;
 }
 
+/** A hostname as printed: itself when it is a DNS name, otherwise a placeholder (never a value). */
+const shownHost = (host) => (isDomainName(host) ? host : '(a domain that is not a hostname)');
+
 /**
- * The rules of one service, manifest or live (normalised to the manifest's shape). `domains` and
- * `tcpProxies` hold names when present; the manifest never declares any (D3).
+ * A service's custom domains as `{ hostname, targetPort }` entries (manifest and live alike); an
+ * entry that is not an object, or whose hostname is not a string, is returned as `undefined`.
+ */
+export function customDomainsOf(service) {
+  const value = service?.customDomains;
+  if (!Array.isArray(value)) return [];
+  return value.map((entry) =>
+    entry !== null &&
+    typeof entry === 'object' &&
+    !Array.isArray(entry) &&
+    typeof entry.hostname === 'string'
+      ? entry
+      : undefined,
+  );
+}
+
+/** A port a service listens on and a domain targets: a whole number from 1 to 65535. */
+export const isPort = (port) => Number.isSafeInteger(port) && port >= 1 && port <= 65535;
+
+/**
+ * The ingress of one service (FIX-DEP-001 D3, amended by FIX-DEP-004 D8): no Railway-generated
+ * domain (`serviceDomains`) and no TCP proxy anywhere; `customDomains` (`{ hostname, targetPort }`
+ * entries) exactly the hostname the environment's Cloudflare configuration binds to this role, and
+ * only on a public service. The target port is `checkPort`'s.
+ */
+function checkIngress(service, context, declared) {
+  const findings = [];
+  const fail = (message) => findings.push(finding('RAILWAY_INGRESS', service.name, message));
+  const listed = (key) => {
+    const value = service[key];
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) {
+      fail(`${key} is not a list`);
+      return [];
+    }
+    return value;
+  };
+  if (listed('domains').length > 0) fail('has a public domain (D3)');
+  if (listed('serviceDomains').length > 0) {
+    fail('has a Railway-generated domain, which would bypass the edge (D3, FIX-DEP-004 D8)');
+  }
+  if (listed('tcpProxies').length > 0) fail('has a TCP proxy (D3)');
+  const bound = context.edge?.bound?.get(service.name);
+  const isPublic = declared.public === true;
+  const entries = listed('customDomains').length === 0 ? [] : customDomainsOf(service);
+  if (entries.includes(undefined)) {
+    fail('a custom domain entry is not { hostname, targetPort } (FIX-DEP-004 D8)');
+  }
+  const custom = entries.filter(Boolean).map((entry) => entry.hostname);
+  if (new Set(custom).size !== custom.length) fail('lists a custom domain twice');
+  for (const host of custom) {
+    if (!isPublic) {
+      fail(`a private service gets no custom domain: ${shownHost(host)} (FIX-DEP-004 D8)`);
+    } else if (host !== bound) {
+      fail(
+        `custom domain ${shownHost(host)} is not the hostname bound to this role (FIX-DEP-004 D8)`,
+      );
+    }
+  }
+  if (bound !== undefined && isPublic && !custom.includes(bound)) {
+    fail(`has no custom domain ${bound}, the hostname bound to this role (FIX-DEP-004 D8)`);
+  }
+  return findings;
+}
+
+/**
+ * The port of one code service (FIX-DEP-004 D8, amended at provisioning): Railway left a new
+ * custom domain's target port `null`, so a service with a custom domain declares `PORT` as a literal
+ * port (never 0, never a reference) and every custom domain's `targetPort` equals it; a missing,
+ * `null` or other target port is a finding. Without a custom domain `PORT` stays Railway's injected
+ * one and is no variable, except on `fixora-worker`, whose `PORT` is its health port (D9,
+ * `RAILWAY_WORKER_PORT`). A finding names the hostname, never the port value.
+ */
+function checkPort(service) {
+  const findings = [];
+  const fail = (message) => findings.push(finding('RAILWAY_PORT', service.name, message));
+  const variables =
+    service.variables !== null && typeof service.variables === 'object' ? service.variables : {};
+  const declared = Object.hasOwn(variables, PORT_KEY);
+  const domains = customDomainsOf(service).filter(Boolean);
+  if (domains.length === 0) {
+    if (declared && service.name !== 'fixora-worker') {
+      fail('PORT is set without a custom domain; Railway injects it there (FIX-DEP-004 D8)');
+    }
+    return findings;
+  }
+  const raw = variables[PORT_KEY];
+  const port = typeof raw === 'string' && /^[1-9]\d{0,4}$/.test(raw) ? Number(raw) : undefined;
+  if (!isPort(port)) {
+    fail(
+      declared
+        ? 'PORT is not a literal port from 1 to 65535; a service with a custom domain declares the port it listens on (FIX-DEP-004 D8)'
+        : 'PORT is not set; a service with a custom domain declares the port it listens on (FIX-DEP-004 D8)',
+    );
+  }
+  for (const { hostname, targetPort } of domains) {
+    if (!isPort(targetPort)) {
+      fail(
+        `custom domain ${shownHost(hostname)} has no target port (missing, null or not a port) (FIX-DEP-004 D8)`,
+      );
+    } else if (isPort(port) && targetPort !== port) {
+      fail(`custom domain ${shownHost(hostname)} targets a port other than PORT (FIX-DEP-004 D8)`);
+    }
+  }
+  return findings;
+}
+
+/**
+ * The rules of one service, manifest or live (normalised to the manifest's shape): its ingress
+ * (`checkIngress`), region, ceilings and, for a code service, everything else.
  */
 export function checkService(service, context) {
   const findings = [];
@@ -629,15 +823,7 @@ export function checkService(service, context) {
   if (declared === undefined) {
     return [finding('RAILWAY_SERVICE_SET', service.name, 'is not a resource of the manifest YAML')];
   }
-  for (const [key, label] of [
-    ['domains', 'public domain'],
-    ['tcpProxies', 'TCP proxy'],
-  ]) {
-    const value = service[key];
-    if (value !== undefined && (!Array.isArray(value) || value.length > 0)) {
-      findings.push(finding('RAILWAY_INGRESS', service.name, `has a ${label} (D3)`));
-    }
-  }
+  findings.push(...checkIngress(service, context, declared));
   if (service.region !== REGION) {
     findings.push(finding('RAILWAY_REGION', service.name, `region is not ${REGION}`));
   }
@@ -699,9 +885,11 @@ export function checkBudget(manifest) {
   return findings;
 }
 
-/** Every rule against the manifest itself (D13). */
+/** Every rule against the manifest itself (D13), and the edge configuration's own (FIX-DEP-004). */
 export function checkManifest(manifest, context) {
-  const findings = [];
+  const findings = (context.edge?.findings ?? []).map((item) =>
+    finding(item.code, item.subject, item.message),
+  );
   for (const field of ID_FIELDS) {
     const id = manifest?.[field]?.id;
     if (id !== null && (typeof id !== 'string' || id.trim() === '')) {

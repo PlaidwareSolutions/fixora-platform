@@ -113,6 +113,14 @@ export const CONTENT_PATTERNS = Object.freeze(
       pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/,
     },
     {
+      // FIX-DEP-004 D14: Cloudflare's prefixed API tokens, user-owned (`cfut_`) and account-owned
+      // (`cfat_`). Older unprefixed 40-character tokens have no recognisable shape; the output guard
+      // of `scripts/cloudflare/apply.mjs` and review cover them.
+      code: 'SECRET_PROVIDER_TOKEN',
+      name: 'Cloudflare API token',
+      pattern: /\bcf(?:ut|at)_[A-Za-z0-9_-]{30,}/,
+    },
+    {
       code: 'SECRET_PROVIDER_TOKEN',
       name: 'JSON web token',
       pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/,

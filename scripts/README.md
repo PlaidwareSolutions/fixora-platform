@@ -97,16 +97,16 @@ matched value, the offending line or any file content. Binary files (a NUL byte 
 8000 bytes) are counted and skipped. The scan reads the working-tree content of every indexed path
 and fails closed when git is unavailable or a file cannot be read.
 
-| Code                             | Meaning                                                                                                                                                                         |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SECRET_ENV_FILE_TRACKED`        | A tracked `.env` or `.env.<suffix>` other than `.env.example`                                                                                                                   |
-| `SECRET_KEY_FILE_TRACKED`        | A tracked `.pem`, `.key`, `.p12` or `.pfx` file                                                                                                                                 |
-| `SECRET_TEMPLATE_VALUE`          | A template line that is not a comment, blank, or an empty `KEY=` assignment                                                                                                     |
-| `SECRET_TEMPLATE_BUILD_TIME_KEY` | A template names a `NEXT_PUBLIC_` key                                                                                                                                           |
-| `SECRET_PRIVATE_KEY_BLOCK`       | A private-key block header                                                                                                                                                      |
-| `SECRET_CREDENTIAL_URL`          | A `postgres`, `postgresql`, `redis`, `rediss`, `mysql`, `mongodb` or `amqp` URL whose authority carries a user name and a password (RFC 3986 user-info characters)              |
-| `SECRET_PROVIDER_TOKEN`          | AWS access key identifier, GitHub token, payment provider secret key, Slack token, Google API key, SendGrid API key, Anthropic API key, JSON web token, npm registry auth token |
-| `SECRET_SCAN_FAILED`             | git, the index or a tracked file could not be read; exit 2                                                                                                                      |
+| Code                             | Meaning                                                                                                                                                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SECRET_ENV_FILE_TRACKED`        | A tracked `.env` or `.env.<suffix>` other than `.env.example`                                                                                                                                                                         |
+| `SECRET_KEY_FILE_TRACKED`        | A tracked `.pem`, `.key`, `.p12` or `.pfx` file                                                                                                                                                                                       |
+| `SECRET_TEMPLATE_VALUE`          | A template line that is not a comment, blank, or an empty `KEY=` assignment                                                                                                                                                           |
+| `SECRET_TEMPLATE_BUILD_TIME_KEY` | A template names a `NEXT_PUBLIC_` key                                                                                                                                                                                                 |
+| `SECRET_PRIVATE_KEY_BLOCK`       | A private-key block header                                                                                                                                                                                                            |
+| `SECRET_CREDENTIAL_URL`          | A `postgres`, `postgresql`, `redis`, `rediss`, `mysql`, `mongodb` or `amqp` URL whose authority carries a user name and a password (RFC 3986 user-info characters)                                                                    |
+| `SECRET_PROVIDER_TOKEN`          | AWS access key identifier, GitHub token, payment provider secret key, Slack token, Google API key, SendGrid API key, Anthropic API key, Cloudflare API token (`cfut_`, `cfat_`; FIX-DEP-004), JSON web token, npm registry auth token |
+| `SECRET_SCAN_FAILED`             | git, the index or a tracked file could not be read; exit 2                                                                                                                                                                            |
 
 The pattern set is representative, not exhaustive, and carries no allowlist or content-based
 exemption: a fixture that must look like a credential is assembled at runtime from parts (see
@@ -168,6 +168,24 @@ service starts in the workspace's default region (`sfo`), which the patch remove
 calls `railway usage`. `railway/manifest.test.mjs` proves each rule with a deliberate violation and
 never calls the CLI. No output carries a variable value.
 
+FIX-DEP-004 (D8, D12) amends the ingress rule. `readLive` returns each service's domains by
+hostname and kind (`custom` or `service`, from `domain list --json`, `networking.customDomains` and
+`networking.serviceDomains`, de-duplicated by hostname). A custom domain is allowed only on a public
+service and only exactly the hostname `deploy/cloudflare/<environment>.json` binds to its role,
+which the manifest repeats as `customDomains`; every Railway-generated domain, every TCP proxy and
+every domain on a private service is still `RAILWAY_INGRESS`. Each `customDomains` entry is
+`{ hostname, targetPort }`, and a service with one declares `PORT` as a literal port equal to every
+`targetPort` (`RAILWAY_PORT`; amended at provisioning, since Railway left a domain created without
+`--port` at `targetPort: null`). `apply` creates a missing bound domain with `railway domain <host>
+--port <targetPort> --service --project --environment --json`, and updates an existing one whose
+live target port differs (`null` included) with `railway domain update <host> --port <targetPort>`
+and the same scope, after the settings (which write `PORT`) and before the sources; it reads each
+such domain again and stops with exit code 1, connecting nothing, unless the live target port is
+the declared one. `verify` reports a missing, `null` or differing target port. `fixora-api`'s `API_CORS_ALLOWED_ORIGINS` must
+be exactly the https origins of the bound web roles, or `none` (`RAILWAY_CORS`). The Cloudflare
+configuration's own rules must pass before anything runs. With every host `null` the behaviour is
+FIX-DEP-001's.
+
 `railway/spend.mjs [--write [<report>]]` reads Fixora Development's period-to-date spend
 (`railway usage projects --workspace <id> --project <id> --json`, refused unless it names exactly
 the manifest's workspace and project; the project's `createdAt` from `railway list --json`),
@@ -177,6 +195,29 @@ budget, 1 projected over or over budget, 2 usage error, refusal or CLI failure. 
 the progress report's `hosting-spend` block and its section 1 "Hosting spend" row in place, nothing
 else. It never prints another project, the workspace total or name, or raw CLI output;
 `railway/spend.test.mjs` covers it with a fake CLI. See `deploy/railway/README.md`.
+
+## cloudflare/ (FIX-DEP-004)
+
+`cloudflare/apply.mjs plan|apply|verify` applies `deploy/cloudflare/development.json` to the owner's
+non-production Cloudflare zone through the Cloudflare REST API v4 over the global `fetch` (no
+Wrangler, no dependency). The token comes only from `CLOUDFLARE_API_TOKEN`, goes only in the
+`Authorization` header and is never printed. Before any call, the edge baseline must validate with
+`validateEdgeBaseline` from the built `@fixora/platform-security` (an unbuilt package refuses, exit 2) and the configuration must pass `cloudflare/rules.mjs`; then the zone guard
+(`GET /zones/{id}` answers exactly the configured name, `active`, else exit 2). For each bound host
+the records come from Railway's `domain status --json` under the FIX-DEP-001 link guard: the route
+CNAME proxied, the ownership TXT and any ACME record DNS only. `apply` writes the D7 TLS settings,
+the API cache bypass rule and one DNS batch; it never changes or deletes a record without the
+`fixora FIX-DEP-004` comment, never replaces a phase holding a rule it did not write (Cloudflare's
+Free Managed Ruleset default is recognised and kept), and writes no WAF rule while OD-SEC-002-02 or
+-03 is open (the translator is built and tested offline). `verify` is read-only: TLS, DNS, per-host
+overrides (Configuration, Origin, redirect and cache rules, Page Rules, Worker routes), challenges on
+the API host, Bot Fight Mode; a 403 on any read is `CLOUDFLARE_SCOPE`, never a pass. Origin
+lock-down and the open WAF decisions are reported as standing lines. Exit 0 ok, 1 findings or an
+incomplete apply, 2 usage error or guard refusal. Output carries hostnames, record types, setting
+names, phases, rule references and codes; never a token, TXT value or record target.
+`cloudflare/cloudflare.test.mjs` proves each `CLOUDFLARE_*` code with a deliberate violation against
+an in-memory Cloudflare behind an injected `fetch` and a fake Railway CLI. See
+`deploy/cloudflare/README.md`.
 
 ## progress-metrics.mjs (governance)
 

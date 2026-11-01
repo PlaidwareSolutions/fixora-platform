@@ -5,9 +5,12 @@
  * mismatched ID before anything runs; the plan and apply order of `apply.mjs`; the budget and the
  * resource ceilings (D15), and no `railway usage` call in any mode; every edit as one stdin patch
  * per service that must be committed, the region included (never `--service-config`, never
- * `railway scale`); and no variable value or credential in any output. Every CLI call goes to an
- * in-memory fake of Railway: the tests never call the real CLI. Credential-shaped fixtures are
- * assembled at runtime (`secret-samples.mjs`).
+ * `railway scale`); and no variable value or credential in any output. FIX-DEP-004 (D8, D12): the
+ * custom domains bound in `deploy/cloudflare/development.json`, by hostname and kind, created
+ * with `--port` set to the declared target port (equal to the service's literal `PORT`, amended at
+ * provisioning) and updated when a live target port differs (`null` included), only while the
+ * edge configuration passes its own rules, and the CORS origins of the bound web roles. Every CLI call goes to an in-memory fake of Railway: the tests never call
+ * the real CLI. Credential-shaped fixtures are assembled at runtime (`secret-samples.mjs`).
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,10 +25,12 @@ import { SAMPLES } from '../test-support/secret-samples.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 import {
   displayEdit,
+  domainEntries,
   linkRecord,
   linkedIds,
   listCount,
   main,
+  mergeDomains,
   STORED_DEFAULTS,
   storedTypeMatches,
   templateOrphans,
@@ -35,6 +40,7 @@ import {
   LIMIT_SETTINGS,
   MANIFEST_PATH,
   PLATFORM_KEYS,
+  PORT_KEY,
   PRE_DEPLOY_COMMAND,
   RAILWAY_CODES,
   SECTION_SOURCES,
@@ -45,12 +51,28 @@ import {
   loadContext,
   parseSectionFields,
   reference,
+  sameOrigins,
   templateOfImage,
 } from './rules.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const manifestText = readFileSync(join(repoRoot, MANIFEST_PATH), 'utf8');
+const edgeText = readFileSync(join(repoRoot, 'deploy/cloudflare/development.json'), 'utf8');
 const context = loadContext(repoRoot);
+
+/** The hostnames `deploy/cloudflare/development.json` binds, by role (FIX-DEP-004 D8). */
+const BOUND = Object.freeze(
+  Object.fromEntries(
+    Object.entries(JSON.parse(edgeText).hosts).filter(([, host]) => typeof host === 'string'),
+  ),
+);
+/**
+ * The target port the fake Railway gives a custom domain created without `--port`: `null`, as the
+ * real one did on Fixora Development (2026-11-01).
+ */
+const DOMAIN_PORT = null;
+/** Railway's ownership token in a create answer; it must never be printed. */
+const VERIFY_TOKEN = 'railway-verify-token-never-printed';
 const yaml = parseYamlSubset(readFileSync(join(repoRoot, DEPLOYMENT_YAML_PATH), 'utf8'));
 
 const IDS = Object.freeze({ workspace: 'ws-test', project: 'prj-test', environment: 'env-test' });
@@ -125,10 +147,17 @@ function appliedState(manifest) {
     }
     config.services[services[index].id] = entry;
   });
-  return { services, config };
+  // The custom domains FIX-DEP-004 binds, as `domain list --json` reports them.
+  const domains = {};
+  for (const service of manifest.services) {
+    for (const { hostname, targetPort } of service.customDomains ?? []) {
+      (domains[service.name] ??= []).push({ domain: hostname, type: 'custom', targetPort });
+    }
+  }
+  return { services, config, domains };
 }
 
-const emptyState = () => ({ services: [], config: { services: {} } });
+const emptyState = () => ({ services: [], config: { services: {} }, domains: {} });
 
 const READ_ONLY = [
   'link',
@@ -149,6 +178,9 @@ const READ_ONLY = [
  * `null` removes a key), answers `committed: true`, and with no input answers "No changes to apply";
  * `--service-config` and `scale` throw, as the script must never use them. `dropDefaults` leaves
  * `false` settings out of the stored configuration, as Railway may; `fail` fails a matching call.
+ * `domain <host>` records `--port` as the target port (`domainPort` without it); `domain update`
+ * sets it on an existing domain of that service; `ignorePort` makes both leave `domainPort`, as a
+ * Railway that dropped the port would.
  * `inputs[i]` is the stdin given with `calls[i]`.
  */
 function fakeRailway(state, options = {}) {
@@ -159,9 +191,11 @@ function fakeRailway(state, options = {}) {
     recorded = linked,
     apiStatus = 'SUCCESS',
     domains = {},
+    domainPort = DOMAIN_PORT,
     proxies = {},
     storeRawStrings = false,
     dropDefaults = false,
+    ignorePort = false,
     fail = () => false,
   } = options;
   configFiles += 1;
@@ -232,7 +266,35 @@ function fakeRailway(state, options = {}) {
     }
     if (words.startsWith('service list')) return ok(state.services);
     if (words.startsWith('environment config')) return ok(state.config);
-    if (words.startsWith('domain list')) return ok(domains[flag(args, '--service')] ?? []);
+    if (words.startsWith('domain list')) {
+      const name = flag(args, '--service');
+      return ok({ domains: [...(state.domains?.[name] ?? []), ...(domains[name] ?? [])] });
+    }
+    const portOf = () =>
+      args.includes('--port') && !ignorePort ? Number(flag(args, '--port')) : domainPort;
+    if (args[0] === 'domain' && args[1] === 'update') {
+      const entry = (state.domains?.[flag(args, '--service')] ?? []).find(
+        (domain) => domain.domain === args[2],
+      );
+      if (entry === undefined) return { status: 1, stdout: '' };
+      entry.targetPort = portOf();
+      return ok({ id: `dom-${args[2]}`, domain: args[2], targetPort: entry.targetPort });
+    }
+    if (args[0] === 'domain' && !['list', 'status', 'delete'].includes(args[1])) {
+      // CLI 5.71.0 prints the raw customDomainCreate answer, verification token included.
+      const name = flag(args, '--service');
+      const port = portOf();
+      (state.domains ??= {})[name] ??= [];
+      state.domains[name].push({ domain: args[1], type: 'custom', targetPort: port });
+      return ok({
+        customDomainCreate: {
+          id: `dom-${args[1]}`,
+          domain: args[1],
+          targetPort: port,
+          status: { verificationToken: VERIFY_TOKEN, verificationDnsHost: `_railway.${args[1]}` },
+        },
+      });
+    }
     if (words.startsWith('tcp-proxy list')) return ok(proxies[flag(args, '--service')] ?? []);
     if (args[0] === 'add') {
       // Unique across fakes sharing one state, as Railway's service IDs are.
@@ -306,7 +368,7 @@ const patchedNames = (fake, index) =>
   );
 
 /** Runs `apply.mjs <mode>` on an in-memory manifest against the fake; collects every output line. */
-function run(mode, manifest, fake) {
+function run(mode, manifest, fake, edge = {}) {
   const lines = [];
   const code = main([mode], {
     runner: fake.runner,
@@ -314,6 +376,7 @@ function run(mode, manifest, fake) {
     root: repoRoot,
     manifest,
     railwayConfig: fake.configPath,
+    edge,
   });
   return { code, lines, output: lines.join('\n') };
 }
@@ -363,16 +426,40 @@ describe('deploy/railway/development.json', () => {
     }
   });
 
-  test('every backend variable is named by its environment template (or is the worker PORT)', () => {
-    // A second source for the keys: the committed `.env.example` beside each backend.
+  test('every variable is named by its environment template, or is a declared PORT', () => {
+    // A second source for the keys: the committed `.env.example` beside each deployable. PORT is
+    // the worker's health port (D9) or, on a service with a custom domain, its declared port
+    // (FIX-DEP-004 D8); nowhere else.
     for (const app of APPROVED_DEPLOYABLES) {
+      const service = byName(copy(), app.service);
       const template = new Set(
         templateKeys(readFileSync(join(repoRoot, 'apps', app.dir, '.env.example'), 'utf8')),
       );
-      const extra = PLATFORM_KEYS[app.kind === 'web' ? 'web' : app.service] ?? [];
-      for (const key of Object.keys(byName(copy(), app.service).variables)) {
-        assert.ok(template.has(key) || extra.includes(key), `${app.service}: ${key}`);
+      const extra = [
+        ...(PLATFORM_KEYS[app.kind === 'web' ? 'web' : app.service] ?? []),
+        ...((service.customDomains ?? []).length > 0 ? [PORT_KEY] : []),
+      ];
+      for (const key of Object.keys(service.variables)) {
+        if (key === PORT_KEY) {
+          assert.ok(extra.includes(key), `${app.service}: PORT without a custom domain`);
+        } else {
+          assert.ok(template.has(key) || extra.includes(key), `${app.service}: ${key}`);
+        }
       }
+    }
+  });
+
+  test('each service with a custom domain declares PORT 8080, and each domain targets it', () => {
+    for (const service of copy().services) {
+      const domains = service.customDomains ?? [];
+      if (domains.length === 0) {
+        if (service.name !== 'fixora-worker') {
+          assert.equal(service.variables?.PORT, undefined, service.name);
+        }
+        continue;
+      }
+      assert.equal(service.variables.PORT, '8080', service.name);
+      for (const domain of domains) assert.equal(domain.targetPort, 8080, domain.hostname);
     }
   });
 
@@ -444,6 +531,104 @@ describe('deploy/railway/development.json', () => {
       'a domain on fixora-worker',
       (m) => (byName(m, 'fixora-worker').domains = ['worker']),
       'RAILWAY_INGRESS fixora-worker',
+    ],
+    [
+      'a custom domain on fixora-worker',
+      (m) =>
+        (byName(m, 'fixora-worker').customDomains = [
+          { hostname: 'fixora-worker.nawazcoded.me', targetPort: 8080 },
+        ]),
+      'RAILWAY_INGRESS fixora-worker',
+    ],
+    [
+      'a Railway-generated domain on a public service',
+      (m) => (byName(m, 'fixora-api').serviceDomains = ['fixora-api-dev.up.railway.app']),
+      'RAILWAY_INGRESS fixora-api',
+    ],
+    [
+      'a custom domain that is not the bound one',
+      (m) =>
+        (byName(m, 'homeowner-web').customDomains = [
+          { hostname: 'www.nawazcoded.me', targetPort: 8080 },
+        ]),
+      'RAILWAY_INGRESS homeowner-web',
+    ],
+    [
+      'a custom domain on an unbound public role',
+      (m) =>
+        (byName(m, 'operations-web').customDomains = [
+          { hostname: 'fixora-operations.nawazcoded.me', targetPort: 8080 },
+        ]),
+      'RAILWAY_INGRESS operations-web',
+    ],
+    [
+      'a bound role without its custom domain',
+      (m) => delete byName(m, 'fixora-api').customDomains,
+      'RAILWAY_INGRESS fixora-api',
+    ],
+    [
+      'a custom domain as a bare hostname, without its target port',
+      (m) => (byName(m, 'contractor-web').customDomains = ['fixora-contractor.nawazcoded.me']),
+      'RAILWAY_INGRESS contractor-web',
+    ],
+    [
+      'a service with a custom domain and no PORT',
+      (m) => delete byName(m, 'homeowner-web').variables.PORT,
+      'RAILWAY_PORT homeowner-web',
+    ],
+    [
+      'PORT 0 with a custom domain',
+      (m) => (byName(m, 'fixora-api').variables.PORT = '0'),
+      'RAILWAY_PORT fixora-api',
+    ],
+    [
+      'PORT as a reference with a custom domain',
+      (m) => (byName(m, 'fixora-api').variables.PORT = reference('PORT')),
+      'RAILWAY_PORT fixora-api',
+    ],
+    [
+      'PORT other than the target port',
+      (m) => (byName(m, 'technician-web').variables.PORT = '3000'),
+      'RAILWAY_PORT technician-web',
+    ],
+    [
+      'a custom domain without a target port',
+      (m) => delete byName(m, 'contractor-web').customDomains[0].targetPort,
+      'RAILWAY_PORT contractor-web',
+    ],
+    [
+      'a null target port',
+      (m) => (byName(m, 'fixora-api').customDomains[0].targetPort = null),
+      'RAILWAY_PORT fixora-api',
+    ],
+    [
+      'PORT on a web client without a custom domain',
+      (m) => (byName(m, 'management-web').variables.PORT = '8080'),
+      'RAILWAY_PORT management-web',
+    ],
+    [
+      'PORT on the API once its custom domain is gone',
+      (m) => delete byName(m, 'fixora-api').customDomains,
+      'RAILWAY_PORT fixora-api',
+    ],
+    [
+      'CORS origins missing a bound web role',
+      (m) =>
+        (byName(m, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS =
+          'https://nawazcoded.me,https://fixora-technician.nawazcoded.me'),
+      'RAILWAY_CORS fixora-api',
+    ],
+    [
+      'CORS origins of none while web roles are bound',
+      (m) => (byName(m, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS = 'none'),
+      'RAILWAY_CORS fixora-api',
+    ],
+    [
+      'a CORS origin over http',
+      (m) =>
+        (byName(m, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS =
+          'http://nawazcoded.me,https://fixora-technician.nawazcoded.me,https://fixora-contractor.nawazcoded.me'),
+      'RAILWAY_CORS fixora-api',
     ],
     [
       'a TCP proxy on postgres',
@@ -1049,7 +1234,22 @@ describe('plan', () => {
       result.output,
       /--service fixora-worker .*# after fixora-api's first healthy deployment/,
     );
-    assert.doesNotMatch(result.output, /railway (?:domain|tcp-proxy) (?!list)/);
+    // FIX-DEP-004 D8: exactly the bound custom domains, each with its declared target port (amended
+    // at provisioning); never a generated domain.
+    const domainLines = result.lines.filter((line) => / railway domain /.test(line));
+    assert.deepEqual(
+      domainLines.map((line) => line.replace(/^railway-apply PLAN /, '')),
+      Object.entries(BOUND).map(
+        ([name, host]) =>
+          `railway domain ${host} --port 8080 --service ${name} --project ${IDS.project} --environment ${IDS.environment} --json`,
+      ),
+    );
+    assert.doesNotMatch(result.output, /railway tcp-proxy (?!list)/);
+    // --port only on the bound custom domains, never on anything else
+    assert.equal(
+      result.lines.filter((line) => line.includes('--port')).length,
+      Object.keys(BOUND).length,
+    );
   });
 
   test('refuses a database entry without its template cleanly, before reading the project', () => {
@@ -1264,7 +1464,7 @@ describe('apply', () => {
     const fake = fakeRailway(emptyState(), { proxies: { postgres: [{ id: 'proxy-1' }] } });
     const result = run('apply', manifest, fake);
     assert.equal(result.code, 1, result.output);
-    assert.match(result.output, /FAIL postgres: has a public domain or TCP proxy/);
+    assert.match(result.output, /FAIL postgres: has an undeclared public domain or a TCP proxy/);
     assert.match(result.output, /railway tcp-proxy delete <id> --yes/);
     assert.equal(
       fake.calls.filter((args) => args[0] === 'service' && args[2] === 'connect').length,
@@ -1310,7 +1510,9 @@ describe('apply', () => {
     const count = (prefix) =>
       fake.calls.filter((args) => args.slice(0, prefix.length).join(' ') === prefix.join(' '))
         .length;
-    assert.equal(count(['domain', 'list']), 10);
+    // Twice per bound service (before its custom domain is created, and the read-back of its target
+    // port), then every service once.
+    assert.equal(count(['domain', 'list']), 2 * Object.keys(BOUND).length + 10);
     assert.equal(count(['tcp-proxy', 'list']), 10);
     // The first read, after creation, the first committed service's read-back, before the sources.
     assert.equal(count(['environment', 'config']), 4);
@@ -1456,6 +1658,324 @@ describe('apply', () => {
   });
 });
 
+// ---------------------------------------------------------------------------------------------
+// FIX-DEP-004 D8 and D12: the bound custom domains and the CORS origins
+// ---------------------------------------------------------------------------------------------
+
+describe('custom domains (FIX-DEP-004 D8)', () => {
+  const edgeConfig = () => JSON.parse(edgeText);
+  const domainCalls = (fake) =>
+    fake.calls.filter((args) => args[0] === 'domain' && args[1] !== 'list');
+
+  test('the manifest declares exactly the bound hostname on each bound public service', () => {
+    const manifest = copy();
+    for (const service of manifest.services) {
+      const host = BOUND[service.name];
+      assert.deepEqual(
+        (service.customDomains ?? []).map((domain) => domain.hostname),
+        host === undefined ? [] : [host],
+        service.name,
+      );
+    }
+    assert.equal(byName(manifest, 'operations-web').customDomains, undefined);
+    assert.equal(byName(manifest, 'management-web').customDomains, undefined);
+  });
+
+  test('the CORS origins are the https origins of the bound web roles, in the configuration order', () => {
+    assert.equal(
+      byName(copy(), 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS,
+      'https://nawazcoded.me,https://fixora-technician.nawazcoded.me,https://fixora-contractor.nawazcoded.me',
+    );
+    assert.ok(
+      sameOrigins('https://b.example, https://a.example', 'https://a.example,https://b.example'),
+    );
+    assert.equal(sameOrigins('https://a.example,https://a.example', 'https://a.example'), false);
+    assert.equal(sameOrigins('none', 'https://a.example'), false);
+    assert.equal(sameOrigins(undefined, 'none'), false);
+  });
+
+  test("with every host null, the rules are FIX-DEP-001's: no custom domain, CORS none", () => {
+    const edge = edgeConfig();
+    for (const role of Object.keys(edge.hosts)) edge.hosts[role] = null;
+    delete edge.interimAcceptance;
+    edge.cache = [];
+    const scoped = loadContext(repoRoot, { edge: { config: edge } });
+    const manifest = copy();
+    for (const service of manifest.services) {
+      // Without a custom domain PORT is Railway's injected one again (the worker keeps its own).
+      if (service.customDomains !== undefined) delete service.variables.PORT;
+      delete service.customDomains;
+    }
+    byName(manifest, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS = 'none';
+    assert.deepEqual(checkManifest(manifest, scoped), []);
+    const withDomain = copy();
+    const findings = checkManifest(withDomain, scoped).map(
+      (item) => `${item.code} ${item.service}`,
+    );
+    assert.ok(findings.includes('RAILWAY_INGRESS homeowner-web'), findings.join('; '));
+    assert.ok(findings.includes('RAILWAY_CORS fixora-api'), findings.join('; '));
+  });
+
+  const updateCalls = (fake) =>
+    fake.calls.filter((args) => args[0] === 'domain' && args[1] === 'update');
+  const connects = (fake) =>
+    fake.calls.filter((args) => args[0] === 'service' && args[2] === 'connect');
+  /** The applied state with every listed custom domain's target port set by `port`. */
+  const withPorts = (port) => {
+    const state = appliedState(copy(IDS));
+    for (const list of Object.values(state.domains)) {
+      for (const entry of list) port(entry);
+    }
+    return state;
+  };
+
+  test('apply creates each bound custom domain with --port set to its declared target port', () => {
+    const fake = fakeRailway(emptyState());
+    const result = run('apply', copy(IDS), fake);
+    assert.equal(result.code, 0, result.output);
+    const created = domainCalls(fake);
+    assert.deepEqual(
+      created.map((args) => [args[1], args[args.indexOf('--service') + 1]]),
+      Object.entries(BOUND).map(([name, host]) => [host, name]),
+    );
+    for (const args of created) {
+      assert.equal(args[args.indexOf('--port') + 1], '8080');
+      assert.ok(
+        args.includes('--project') && args.includes('--environment') && args.includes('--json'),
+      );
+    }
+    // PORT went in with the service's patch, before its domain was created
+    const homeowner = fake.calls.findIndex((args) => args[1] === 'nawazcoded.me');
+    const patched = fake.calls.findIndex(
+      (args, index) => isEdit(args) && patchedNames(fake, index).includes('homeowner-web'),
+    );
+    assert.ok(patched !== -1 && patched < homeowner);
+    assert.equal(
+      JSON.parse(fake.inputs[patched]).services[
+        fake.state.services.find((service) => service.name === 'homeowner-web').id
+      ].variables.PORT.value,
+      '8080',
+    );
+    assert.equal(result.output.includes(VERIFY_TOKEN), false, 'the create answer is never printed');
+    assert.equal(run('verify', copy(IDS), fakeRailway(fake.state)).code, 0);
+    // a second run creates and updates nothing
+    const again = fakeRailway(fake.state);
+    assert.equal(run('apply', copy(IDS), again).code, 0);
+    assert.equal(domainCalls(again).length, 0);
+  });
+
+  test('an existing domain whose target port Railway left null is updated, then read again', () => {
+    const state = withPorts((entry) => (entry.targetPort = null));
+    const before = run('verify', copy(IDS), fakeRailway(structuredClone(state)));
+    assert.equal(before.code, 1);
+    assert.match(
+      before.output,
+      /RAILWAY_PORT fixora-api: custom domain fixora-api\.nawazcoded\.me has no target port/,
+    );
+    const planned = run('plan', copy(IDS), fakeRailway(structuredClone(state)));
+    assert.equal(planned.code, 0, planned.output);
+    assert.match(
+      planned.output,
+      /PLAN railway domain update fixora-api\.nawazcoded\.me --port 8080 --service fixora-api --project prj-test --environment env-test --json/,
+    );
+    const fake = fakeRailway(state);
+    const result = run('apply', copy(IDS), fake);
+    assert.equal(result.code, 0, result.output);
+    assert.deepEqual(
+      updateCalls(fake).map((args) => [args[2], args[args.indexOf('--service') + 1]]),
+      Object.entries(BOUND).map(([name, host]) => [host, name]),
+    );
+    assert.equal(
+      domainCalls(fake).filter((args) => args[1] !== 'update').length,
+      0,
+      'nothing created',
+    );
+    assert.match(result.output, /custom domain fixora-api\.nawazcoded\.me on fixora-api updated/);
+    assert.equal(run('verify', copy(IDS), fakeRailway(fake.state)).code, 0);
+  });
+
+  test('a listed custom domain without a targetPort key is updated, and verify reports it first', () => {
+    const state = appliedState(copy(IDS));
+    for (const entry of state.domains['fixora-api']) delete entry.targetPort;
+    const verified = run('verify', copy(IDS), fakeRailway(structuredClone(state)));
+    assert.equal(verified.code, 1);
+    assert.match(
+      verified.output,
+      /RAILWAY_PORT fixora-api: custom domain fixora-api\.nawazcoded\.me has no target port/,
+    );
+    const fake = fakeRailway(state);
+    const applied = run('apply', copy(IDS), fake);
+    assert.equal(applied.code, 0, applied.output);
+    assert.equal(updateCalls(fake).length, 1);
+    assert.deepEqual(domainEntries({ domains: [{ domain: 'a.example', type: 'custom' }] }), [
+      { hostname: 'a.example', kind: 'custom', targetPort: undefined },
+    ]);
+  });
+
+  test('a live target port other than the declared one: verify reports it, apply updates it', () => {
+    const state = withPorts((entry) => (entry.targetPort = 3000));
+    const verified = run('verify', copy(IDS), fakeRailway(structuredClone(state)));
+    assert.equal(verified.code, 1);
+    assert.match(
+      verified.output,
+      /RAILWAY_PORT technician-web: custom domain fixora-technician\.nawazcoded\.me targets a port other than PORT/,
+    );
+    assert.match(
+      verified.output,
+      /RAILWAY_DRIFT technician-web: custom domain fixora-technician\.nawazcoded\.me targetPort differs from the manifest/,
+    );
+    assert.equal(/\b3000\b|\b8080\b/.test(verified.output), false, 'no port value printed');
+    const fake = fakeRailway(state);
+    assert.equal(run('apply', copy(IDS), fake).code, 0);
+    assert.equal(updateCalls(fake).length, Object.keys(BOUND).length);
+    assert.equal(run('verify', copy(IDS), fakeRailway(fake.state)).code, 0);
+  });
+
+  test('a target port Railway does not take stops apply (exit 1), connecting and deleting nothing', () => {
+    // A fresh project: the domain create drops the port.
+    const fresh = fakeRailway(emptyState(), { ignorePort: true });
+    const created = run('apply', copy(IDS), fresh);
+    assert.equal(created.code, 1, created.output);
+    assert.match(
+      created.output,
+      /FAIL homeowner-web \(nawazcoded\.me\), technician-web \(fixora-technician\.nawazcoded\.me\), contractor-web \(fixora-contractor\.nawazcoded\.me\), fixora-api \(fixora-api\.nawazcoded\.me\): the live custom domain's target port is not the declared one/,
+    );
+    assert.equal(connects(fresh).length, 0);
+    assert.equal(
+      fresh.calls.some((args) => args.includes('delete')),
+      false,
+    );
+    // An existing null domain: the update drops the port; the stop holds on every run.
+    const fake = fakeRailway(
+      withPorts((entry) => (entry.targetPort = null)),
+      { ignorePort: true },
+    );
+    const updated = run('apply', copy(IDS), fake);
+    assert.equal(updated.code, 1, updated.output);
+    assert.equal(connects(fake).length, 0);
+    assert.equal(updateCalls(fake).length, Object.keys(BOUND).length);
+    const verified = run('verify', copy(IDS), fakeRailway(fake.state));
+    assert.match(
+      verified.output,
+      /RAILWAY_PORT homeowner-web: custom domain nawazcoded\.me has no target port/,
+    );
+  });
+
+  test('a custom domain only the environment configuration records is reported: its port is unread', () => {
+    const state = appliedState(copy(IDS));
+    const api = state.services.find((service) => service.name === 'fixora-api');
+    const entry = state.config.services[api.id];
+    entry.networking = { ...entry.networking, customDomains: { 'fixora-api.nawazcoded.me': {} } };
+    delete state.domains['fixora-api'];
+    const verified = run('verify', copy(IDS), fakeRailway(state));
+    assert.equal(verified.code, 1, verified.output);
+    assert.match(
+      verified.output,
+      /RAILWAY_PORT fixora-api: custom domain fixora-api\.nawazcoded\.me has no target port/,
+    );
+    assert.doesNotMatch(verified.output, /RAILWAY_INGRESS/);
+  });
+
+  for (const [label, change, code] of [
+    [
+      'without the interim acceptance',
+      (edge) => delete edge.interimAcceptance,
+      'CLOUDFLARE_UNRESOLVED',
+    ],
+    [
+      'with an acceptance missing a control',
+      (edge) => edge.interimAcceptance.controls.pop(),
+      'CLOUDFLARE_INTERIM',
+    ],
+    [
+      'binding Operations while its access mechanism is open',
+      (edge) => (edge.hosts['operations-web'] = 'fixora-operations.nawazcoded.me'),
+      'CLOUDFLARE_ACCESS_UNRESOLVED',
+    ],
+  ]) {
+    test(`apply calls nothing ${label}`, () => {
+      const edge = edgeConfig();
+      change(edge);
+      const fake = fakeRailway(emptyState());
+      const result = run('apply', copy(IDS), fake, { config: edge });
+      assert.equal(result.code, 1, result.output);
+      assert.match(result.output, new RegExp(`FAIL ${code} `));
+      assert.match(result.output, /nothing was changed/);
+      assert.equal(domainCalls(fake).length, 0);
+      assert.ok(fake.calls.every(isReadOnly), 'only the link guard ran');
+    });
+  }
+
+  test('verify passes the bound custom domain and refuses a generated or unbound one beside it', () => {
+    const state = appliedState(copy(IDS));
+    assert.equal(run('verify', copy(IDS), fakeRailway(state)).code, 0);
+    const result = run(
+      'verify',
+      copy(IDS),
+      fakeRailway(state, {
+        domains: {
+          'fixora-api': [
+            { domain: 'fixora-api-dev.up.railway.app', type: 'service', targetPort: 8080 },
+          ],
+          'homeowner-web': [{ domain: 'www.nawazcoded.me', type: 'custom', targetPort: 3000 }],
+          redis: [{ domain: 'cache.nawazcoded.me', type: 'custom', targetPort: 6379 }],
+        },
+      }),
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.output, /RAILWAY_INGRESS fixora-api: has a Railway-generated domain/);
+    assert.match(
+      result.output,
+      /RAILWAY_INGRESS homeowner-web: custom domain www\.nawazcoded\.me is not the hostname bound/,
+    );
+    assert.match(result.output, /RAILWAY_INGRESS redis: a private service gets no custom domain/);
+    assert.equal(result.output.includes('up.railway.app'), false);
+  });
+
+  test('verify reports a bound custom domain that is missing', () => {
+    const state = appliedState(copy(IDS));
+    delete state.domains['contractor-web'];
+    const result = run('verify', copy(IDS), fakeRailway(state));
+    assert.match(
+      result.output,
+      /RAILWAY_INGRESS contractor-web: has no custom domain fixora-contractor\.nawazcoded\.me/,
+    );
+  });
+
+  test('reads domains by hostname and kind, de-duplicated, in every shape the CLI may use', () => {
+    assert.deepEqual(
+      domainEntries({
+        domains: [{ id: 'd1', domain: 'a.example', type: 'custom', targetPort: 3000 }],
+      }),
+      [{ hostname: 'a.example', kind: 'custom', targetPort: 3000 }],
+    );
+    assert.deepEqual(domainEntries([{ domain: 'x.up.railway.app' }]), [
+      { hostname: 'x.up.railway.app', kind: 'service' },
+    ]);
+    assert.deepEqual(
+      domainEntries({ serviceDomains: [{ domain: 's.up.railway.app' }], customDomains: [] }),
+      [{ hostname: 's.up.railway.app', kind: 'service' }],
+    );
+    assert.deepEqual(domainEntries({ domains: [{ domain: 'odd.example' }] }), [
+      { hostname: 'odd.example', kind: 'unknown' },
+    ]);
+    assert.throws(() => domainEntries('text'));
+    assert.deepEqual(
+      mergeDomains(
+        [{ hostname: 'a.example', kind: 'custom', targetPort: 3000 }],
+        [
+          { hostname: 'a.example', kind: 'custom' },
+          { hostname: 'b.up.railway.app', kind: 'service' },
+        ],
+      ),
+      [
+        { hostname: 'a.example', kind: 'custom', targetPort: 3000 },
+        { hostname: 'b.up.railway.app', kind: 'service' },
+      ],
+    );
+  });
+});
+
 describe('the workspace usage limit is never touched', () => {
   test('no call of plan, apply (fresh and re-run) or verify starts with "usage"', () => {
     const manifest = copy(IDS);
@@ -1504,7 +2024,7 @@ describe('verify', () => {
       proxies: { postgres: { tcpProxies: [{ port: 5432 }] } },
     });
     assert.equal(result.code, 1);
-    assert.match(result.output, /RAILWAY_INGRESS fixora-worker: has a public domain/);
+    assert.match(result.output, /RAILWAY_INGRESS fixora-worker: has a Railway-generated domain/);
     assert.match(result.output, /RAILWAY_INGRESS postgres: has a TCP proxy/);
     assert.equal(result.output.includes('up.railway.app'), false);
   });

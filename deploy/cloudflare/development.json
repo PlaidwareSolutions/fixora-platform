@@ -1,0 +1,66 @@
+{
+  "requirement": "FIX-DEP-004",
+  "description": "Cloudflare edge of Fixora Development: the zone, the hostname bound to each public role, the D7 TLS settings, the cache rule the baseline asks for and the owner's Development-only interim acceptance (OD-DEP-004-05). The edge controls come from the baseline; no WAF content is written until OD-SEC-002-02 and -03 are decided. No account ID, token or secret.",
+  "environment": "development",
+  "baseline": "platform/security/edge/baseline.json",
+  "zone": {
+    "name": "nawazcoded.me",
+    "id": "adb68d29eba67e604eb1a63ca8568aa7",
+    "dedicatedNonProduction": true,
+    "note": "Temporary zone in the owner's personal Cloudflare account until the product domain is chosen (OD-DEP-004-01, 2026-11-01). The owner accepted that the zone-wide settings may break his placeholder application and removed it with its apex record; the www CNAME is the owner's, DNS only, and never touched."
+  },
+  "hosts": {
+    "homeowner-web": "nawazcoded.me",
+    "technician-web": "fixora-technician.nawazcoded.me",
+    "operations-web": null,
+    "contractor-web": "fixora-contractor.nawazcoded.me",
+    "management-web": null,
+    "fixora-api": "fixora-api.nawazcoded.me"
+  },
+  "foreignRecords": [
+    {
+      "name": "www.nawazcoded.me",
+      "type": "CNAME",
+      "note": "The owner's, not Fixora's: DNS only, never changed or deleted."
+    }
+  ],
+  "tls": {
+    "ssl_automatic_mode": "custom",
+    "ssl": "full",
+    "always_use_https": "on",
+    "min_tls_version": "1.2"
+  },
+  "cache": [
+    {
+      "role": "fixora-api",
+      "mode": "bypass"
+    }
+  ],
+  "interimAcceptance": {
+    "decision": "OD-DEP-004-05",
+    "environment": "development",
+    "controls": [
+      "originLock",
+      "originTlsUnauthenticated",
+      "managedWaf",
+      "rateLimit",
+      "bodyLimit",
+      "healthExposure",
+      "secureHeaders",
+      "browserIntegrityCheck"
+    ],
+    "surfaces": [
+      "api-auth",
+      "api-ops",
+      "api-manage",
+      "api-partner",
+      "api-upload-initiation",
+      "api-general",
+      "webhooks",
+      "health",
+      "homeowner-site",
+      "technician-site",
+      "contractor-site"
+    ]
+  }
+}
