@@ -66,10 +66,11 @@ export function writeSuccess(
   response: ServerResponse,
   context: RequestContext,
   result: ApiResponse,
+  extraHeaders: Readonly<Record<string, string>> = {},
 ): number {
   if (result.status === 204) {
     if (!response.headersSent && !response.writableEnded) {
-      response.writeHead(204, baseHeaders(context));
+      response.writeHead(204, { ...baseHeaders(context), ...extraHeaders });
       response.end();
     }
     return 204;
@@ -80,6 +81,6 @@ export function writeSuccess(
     meta: { request_id: context.request_id, correlation_id: context.correlation_id },
   };
   const payload = Buffer.from(JSON.stringify(envelope), 'utf8'); // throws before anything is written
-  writeJson(response, status, baseHeaders(context), payload);
+  writeJson(response, status, { ...baseHeaders(context), ...extraHeaders }, payload);
   return status;
 }

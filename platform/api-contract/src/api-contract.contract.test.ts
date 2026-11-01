@@ -39,6 +39,7 @@ describe('the repository API contract', () => {
         method: 'GET',
         path: '/api/v1',
         security: [],
+        idempotent: false,
       },
     );
   });

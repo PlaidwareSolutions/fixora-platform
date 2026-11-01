@@ -5,7 +5,8 @@
       "operationId": "getApiRoot",
       "method": "GET",
       "path": "/api/v1",
-      "security": []
+      "security": [],
+      "idempotent": false
     }
   ]
 }

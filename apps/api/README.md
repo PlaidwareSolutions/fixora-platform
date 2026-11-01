@@ -64,17 +64,29 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    refused or cut-short body is read out and discarded, as Node does for a body nobody read, so the
    connection stays correctly framed for its next request; a client that leaves mid-body gets no
    answer and is logged as disconnected.
-6. **Handler under the deadline.** The handler receives a typed request (method, path, params,
+6. **Idempotency (FIX-API-003).** A route declared with `idempotency: 'required'` (only an authenticated
+   POST, PUT, PATCH or DELETE) needs the `Idempotency-Key` header (`IDEMPOTENCY_KEY_REQUIRED` or
+   `IDEMPOTENCY_KEY_INVALID`, 400) and runs its handler inside one transaction the pipeline opens,
+   passed as `request.transaction`; every effect goes through it. A retry with the same key and request
+   gets the committed result again with `Idempotency-Replayed: true` and the handler does not run; the
+   same key with another request is `IDEMPOTENCY_KEY_REUSED` (409); a concurrent retry is
+   `IDEMPOTENCY_REQUEST_IN_PROGRESS` (409, retryable). A failed handler stores nothing, so a retry
+   executes again. A request that outlives its deadline answers `API_REQUEST_TIMEOUT`
+   (retryable) while its transaction may still commit: the client retries with the same key, which
+   is answered in progress until the outcome is known and then replays it; a new key could apply the
+   effect twice. The log line carries `idempotency: applied | replayed`, never the key. The protocol
+   is `runIdempotent` of `@fixora/platform-idempotency`; the bootstrap hands the pipeline its database.
+7. **Handler under the deadline.** The handler receives a typed request (method, path, params,
    query, header getter, context, principal, authoriser, body, abort signal) and returns
    `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
    share the `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT`
    (503, retryable) and the handler's late result is discarded.
-7. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
+8. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
    Specification section 5); any thrown value is translated by `toErrorResponse` of
    `@fixora/platform-errors` into `{ error, meta }` with the taxonomy status (section 6); an
    unexpected throw is `INTERNAL_UNEXPECTED` without its internals. Every response carries
    `Cache-Control: no-store`.
-8. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
+9. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
    wrong-method request logs the pattern of the route its path matched; an unmatched request logs
    only the shape of its path, `/api/v1/*/*`, never the path), `status` (0 when the client had gone),
    `duration_ms`, `error_code` and the error block on failure, `auth`, `auth_provider` and

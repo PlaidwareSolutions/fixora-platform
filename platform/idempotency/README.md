@@ -4,8 +4,8 @@ The consumer idempotency and dedupe foundation of the Fixora backend deployables
 **FIX-EVT-004**; the twelfth package under `platform/`. Server-only: one function records a delivered
 event as processed, inside the consumer's own transaction, and runs the consumer's effects only on a
 first delivery, so a redelivered event creates no second effect. Nothing here dispatches, retries or
-publishes (FIX-EVT-003); HTTP idempotency for externally retried operations is FIX-API-003, which
-adds its middleware and store to this package later.
+publishes (FIX-EVT-003); since **FIX-API-003** it also runs externally retried HTTP operations at most
+once per caller and key, inside the transaction that carries their effects (see "HTTP idempotency").
 
 | Item         | Value                                                                                                                                                                                                                                                    |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -88,6 +88,40 @@ idempotency_key)`, `status` constrained to `in_progress`, `completed` or `failed
 expiry: how long a marker must outlive the last possible redelivery is the dispatcher's horizon
 (FIX-EVT-003), recorded as an open decision; until then the table grows by one row per consumer and
 event, which is the documented cost of this foundation.
+
+## HTTP idempotency (FIX-API-003)
+
+`runIdempotent(tx, { operationId, key, actor, fingerprint }, handle)` is the store protocol behind
+the API's idempotent routes; `apps/api` wires it (the `Idempotency-Key` header, the route option, the
+transaction, the replay header). In the caller's transaction it:
+
+1. reads the record of `http:<operationId>` and `<actor scope>:<key>`: a completed record is answered
+   at once, without any lock (the same fingerprint replays the stored result without running `handle`;
+   another fingerprint is `IDEMPOTENCY_KEY_REUSED`, 409);
+2. otherwise tries a transaction-scoped advisory lock on the key, never waiting: not acquired means the
+   same key is executing now, `IDEMPOTENCY_REQUEST_IN_PROGRESS` (CONFLICT 409, retryable); acquired, it
+   reads the record again and answers a completed one as in step 1;
+3. otherwise inserts the record `in_progress`, runs `handle`, stores its success result `completed`
+   in `response_snapshot_or_hash`; the caller commits the record and the effects together.
+
+A `handle` that throws leaves the caller's transaction to roll back, the record with it, so only
+committed successes are replayed (API & Contract Specification section 8). Keys follow
+`IDEMPOTENCY_KEY_PATTERN` (8 to 128 of letters, digits, `.`, `_`, `:`, `-`); `requireIdempotencyKey`
+answers `IDEMPOTENCY_KEY_REQUIRED` or `IDEMPOTENCY_KEY_INVALID` (400). The actor scope is the first 32
+hexadecimal characters of SHA-256 over the verified identity; `requestFingerprint` is SHA-256 over
+canonical JSON of the method, the operation id, the path parameters, the sorted query and the body.
+`expires_at` stays null: the retention window is the owner's decision, kept unlimited for now
+(2026-10-31). An effect outside the database is not covered; it needs the claim-then-complete protocol
+with a lease that FIX-EVT-004 decision D4 recorded. A claim whose handler throws is released before the error
+propagates, and a committed record that is not completed is stale (nothing holds its lock) and is
+released, so a key can never be stuck in progress.
+
+**Data kept.** A completed record stores the full success body so a retry can be answered with it,
+and `actor_id` stores the verified identity. With retention unlimited for now, an idempotent route
+that returns personal or sensitive data keeps a copy of it here beyond the owning domain's own
+controls; such a route returns identifiers rather than personal data and takes none it does not need in
+its body (the stored fingerprint is a plain SHA-256 of the request, which a reader of the table could
+test guesses against for low-entropy values), or the retention window is decided before it ships (recorded in the FIX-API-003 implementation record).
 
 ## Tests
 

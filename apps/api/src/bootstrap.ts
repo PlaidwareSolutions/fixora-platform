@@ -88,6 +88,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const server = createApiServer({
       router,
       logger,
+      database,
       provider: UNSELECTED_PROVIDER,
       authorizer: DENY_ALL_AUTHORIZER,
       settings: {

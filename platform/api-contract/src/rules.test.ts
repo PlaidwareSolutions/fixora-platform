@@ -16,7 +16,13 @@ describe('analyseDocument', () => {
     const analysis = analyseDocument(fixtureDocument());
     expect(analysis.findings).toEqual([]);
     expect(analysis.operations).toEqual([
-      { operationId: 'getApiRoot', method: 'GET', path: '/api/v1', security: [] },
+      {
+        operationId: 'getApiRoot',
+        method: 'GET',
+        path: '/api/v1',
+        security: [],
+        idempotent: false,
+      },
     ]);
     expect(analyseComponentResponses(fixtureDocument())).toEqual([]);
   });
@@ -412,5 +418,53 @@ describe('analyseDocument, references, security forms, envelopes and path shapes
       delete: { ...op, operationId: 'b', parameters: param('thingId') },
     };
     expect(codes(doc)).toContain('OAS_PATH /paths/~1api~1v1~1things~1{thingId}');
+  });
+});
+
+describe('analyseDocument, idempotent operations (FIX-API-003)', () => {
+  test('a required Idempotency-Key header marks the operation idempotent; an optional one is refused', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    const key = (required: boolean): Doc => ({
+      name: 'Idempotency-Key',
+      in: 'header',
+      required,
+      schema: { type: 'string' },
+    });
+    (paths(doc) as Doc)['/api/v1/things'] = {
+      post: {
+        ...op,
+        operationId: 'createThing',
+        security: [{ bearerAuth: [] }],
+        parameters: [key(true)],
+      },
+      put: {
+        ...op,
+        operationId: 'replaceThing',
+        security: [{ bearerAuth: [] }],
+        parameters: [key(false)],
+      },
+    };
+    const analysis = analyseDocument(doc);
+    expect(analysis.operations.find((o) => o.operationId === 'createThing')?.idempotent).toBe(true);
+    expect(analysis.operations.find((o) => o.operationId === 'replaceThing')?.idempotent).toBe(
+      false,
+    );
+    expect(analysis.operations.find((o) => o.operationId === 'getApiRoot')?.idempotent).toBe(false);
+    expect(codes(doc)).toContain('OAS_SHAPE /paths/~1api~1v1~1things/put/parameters/0/required');
+    const misplaced = fixtureDocument();
+    (paths(misplaced) as Doc)['/api/v1/items'] = {
+      parameters: [key(true)],
+      post: { ...op, operationId: 'createItem', security: [{ bearerAuth: [] }] },
+    };
+    (paths(misplaced) as Doc)['/api/v1/reads'] = {
+      get: { ...op, operationId: 'readThing', parameters: [key(true)] },
+    };
+    expect(codes(misplaced)).toEqual(
+      expect.arrayContaining([
+        'OAS_SHAPE /paths/~1api~1v1~1items/parameters/0/name',
+        'OAS_SHAPE /paths/~1api~1v1~1reads/get/parameters',
+      ]),
+    );
   });
 });

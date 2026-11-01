@@ -1,4 +1,5 @@
 import type { Authorizer, Principal } from '@fixora/platform-auth';
+import type { Transaction } from '@fixora/platform-database';
 import type { RequestContext } from '@fixora/platform-observability';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
@@ -20,6 +21,14 @@ export type RouteAuth = 'anonymous' | 'authenticated';
  * a webhook signature check needs, arrives with FIX-API-005.
  */
 export type RouteBody = 'none' | 'json';
+
+/**
+ * Whether an externally retried request runs at most once per caller and `Idempotency-Key`
+ * (FIX-API-003). `required` is allowed only on an authenticated POST, PUT, PATCH or DELETE route; its
+ * handler runs inside one transaction the pipeline opens and receives it as `request.transaction`,
+ * through which every effect must go, so the idempotency record and the effects commit together.
+ */
+export type RouteIdempotency = 'none' | 'required';
 
 /** The versioned prefix of the transactional API (API & Contract Specification section 2). */
 export const API_PREFIX = '/api/v1';
@@ -52,6 +61,11 @@ export interface ApiRequest {
   readonly body: unknown;
   /** Aborts when the request deadline passes; a long handler should observe it. */
   readonly signal: AbortSignal;
+  /**
+   * On an idempotent route only: the transaction the idempotency record lives in. Every effect of
+   * the handler goes through it; an effect outside the database is not covered (FIX-API-003 D2).
+   */
+  readonly transaction?: Transaction;
 }
 
 /** What a handler returns: a resource with a success status, or nothing (204). */
@@ -68,6 +82,8 @@ export interface RouteInput {
   readonly operationId: string;
   readonly auth: RouteAuth;
   readonly body?: RouteBody;
+  /** `required` makes the route idempotent (FIX-API-003); `none` by default. */
+  readonly idempotency?: RouteIdempotency;
   readonly handle: RouteHandler;
 }
 
@@ -77,6 +93,7 @@ export interface RouteDefinition {
   readonly operationId: string;
   readonly auth: RouteAuth;
   readonly body: RouteBody;
+  readonly idempotency: RouteIdempotency;
   readonly handle: RouteHandler;
 }
 
@@ -139,7 +156,7 @@ function parsePattern(path: string): Segment[] {
 export function defineRoute(input: RouteInput): RouteDefinition {
   const candidate: unknown = input;
   if (!isRecord(candidate)) throw new TypeError('defineRoute: input must be an object');
-  const { method, path, operationId, auth, body, handle } = candidate;
+  const { method, path, operationId, auth, body, idempotency, handle } = candidate;
   if (!isHttpMethod(method)) {
     throw new TypeError(`defineRoute: method must be one of ${HTTP_METHODS.join(', ')}`);
   }
@@ -161,6 +178,15 @@ export function defineRoute(input: RouteInput): RouteDefinition {
   if (bodyKind !== 'none' && bodyKind !== 'json') {
     throw new TypeError('defineRoute: body must be "none" or "json" when given');
   }
+  const idempotencyKind: unknown = idempotency ?? 'none';
+  if (idempotencyKind !== 'none' && idempotencyKind !== 'required') {
+    throw new TypeError('defineRoute: idempotency must be "none" or "required" when given');
+  }
+  if (idempotencyKind === 'required' && (auth !== 'authenticated' || method === 'GET')) {
+    throw new TypeError(
+      'defineRoute: idempotency "required" needs an authenticated POST, PUT, PATCH or DELETE route; keys are scoped by verified identity',
+    );
+  }
   if (typeof handle !== 'function') throw new TypeError('defineRoute: handle must be a function');
   const route: RouteDefinition = {
     method,
@@ -168,6 +194,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     operationId,
     auth,
     body: bodyKind,
+    idempotency: idempotencyKind,
     handle: input.handle,
   };
   return Object.freeze(route);
@@ -245,6 +272,7 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
     typeof value.operationId === 'string' &&
     (value.auth === 'anonymous' || value.auth === 'authenticated') &&
     (value.body === 'none' || value.body === 'json') &&
+    (value.idempotency === 'none' || value.idempotency === 'required') &&
     typeof value.handle === 'function'
   );
 }

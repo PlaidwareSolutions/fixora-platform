@@ -1,8 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { AuthenticationProvider, Authorizer, Principal } from '@fixora/platform-auth';
+import type { Database } from '@fixora/platform-database';
 import { AppError, toAppError } from '@fixora/platform-errors';
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  type IdempotentResult,
+  requestFingerprint,
+  requireIdempotencyKey,
+  runIdempotent,
+} from '@fixora/platform-idempotency';
 import { CORRELATION_HEADERS, type Logger, runWithContext } from '@fixora/platform-observability';
+import type { JsonValue } from '@fixora/shared-types';
 
 import { authenticateRequest } from './authentication.js';
 import { ClientDisconnected, readJsonBody } from './body.js';
@@ -12,7 +21,7 @@ import { type HeaderGetter, headerGetter } from './headers.js';
 import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
 import { logRequest } from './request-log.js';
 import { writeFailure, writeSuccess } from './respond.js';
-import type { ApiRequest, RouteDefinition, Router } from './router.js';
+import type { ApiRequest, ApiResponse, RouteDefinition, Router } from './router.js';
 
 export interface PipelineSettings {
   readonly bodyLimitBytes: number;
@@ -27,6 +36,8 @@ export interface PipelineDependencies {
   /** The one authoriser the bootstrap composed; handed to every handler. */
   readonly authorizer: Authorizer;
   readonly settings: PipelineSettings;
+  /** The database an idempotent route's transaction is opened on (FIX-API-003); required when the router has one. */
+  readonly database?: Database;
   /** Produces request and correlation identifiers; `randomUUID` by default. Injected for deterministic tests. */
   readonly generateId?: () => string;
   /** A monotonic clock in milliseconds; `performance.now` by default. Injected for deterministic tests. */
@@ -91,6 +102,22 @@ export function underDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise
   });
 }
 
+/** A handler's response as the idempotency record stores it, exactly, so a replay writes the same envelope. */
+function asStored(response: ApiResponse): IdempotentResult {
+  if (response.status === 204) return { status: 204 };
+  const data: unknown = response.data;
+  return data === undefined
+    ? { status: response.status ?? 200 }
+    : { status: response.status ?? 200, data: response.data };
+}
+
+/** A stored result as the success writer takes it: the same status and data as the first answer. */
+function asResponse(result: IdempotentResult): ApiResponse {
+  if (result.status === 204) return { status: 204 };
+  // `data` may be absent, exactly as it was in the first answer; the writer then omits it again.
+  return { status: result.status as 200 | 201 | 202, data: result.data as JsonValue };
+}
+
 /**
  * `HEAD` is answered by the `GET` route of the same path (RFC 9110 section 9.3.2): the handler runs
  * and Node sends the headers without the body. Every other method is matched as sent; `OPTIONS` has
@@ -108,6 +135,12 @@ function routingMethod(method: string): string {
  */
 export function createRequestListener(deps: PipelineDependencies): RequestListener {
   const { router, logger, provider, authorizer, settings } = deps;
+  const { database } = deps;
+  if (database === undefined && router.routes.some((route) => route.idempotency === 'required')) {
+    throw new TypeError(
+      'createRequestListener: an idempotent route needs deps.database for its transaction',
+    );
+  }
   const now = deps.now ?? ((): number => performance.now());
 
   async function serve(
@@ -139,6 +172,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     let principal: Principal | undefined;
     let status: number;
     let failure: AppError | undefined;
+    let idempotency: 'applied' | 'replayed' | undefined;
     try {
       const match =
         url === null
@@ -154,6 +188,10 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         authenticateRequest(header('authorization'), route.auth, provider),
         controller.signal,
       );
+      const key =
+        route.idempotency === 'required'
+          ? requireIdempotencyKey(header(IDEMPOTENCY_KEY_HEADER))
+          : undefined;
       const body: unknown =
         route.body === 'json'
           ? await underDeadline(
@@ -173,8 +211,41 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         body,
         signal: controller.signal,
       });
-      const result = await underDeadline(route.handle(apiRequest), controller.signal);
-      status = writeSuccess(response, context, result);
+      if (route.idempotency !== 'required') {
+        const result = await underDeadline(route.handle(apiRequest), controller.signal);
+        status = writeSuccess(response, context, result);
+      } else {
+        if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
+          // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+          throw new Error('an idempotent route was reached without its key, database or identity');
+        }
+        const actor = principal.identity;
+        const handle = route.handle;
+        const operationId = route.operationId;
+        const fingerprint = requestFingerprint({
+          method: route.method,
+          operationId: route.operationId,
+          params: match.params,
+          query: [...apiRequest.query.entries()],
+          body,
+        });
+        // The transaction outlives a deadline: a late success still commits and a retry replays it.
+        const outcome = await underDeadline(
+          database.transaction((transaction) =>
+            runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () =>
+              asStored(await handle(Object.freeze({ ...apiRequest, transaction }))),
+            ),
+          ),
+          controller.signal,
+        );
+        idempotency = outcome.outcome;
+        status = writeSuccess(
+          response,
+          context,
+          asResponse(outcome.result),
+          outcome.outcome === 'replayed' ? { 'idempotency-replayed': 'true' } : {},
+        );
+      }
     } catch (thrown) {
       if (thrown instanceof ClientDisconnected) {
         disconnected = true;
@@ -198,6 +269,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       client,
       error: failure,
       clientDisconnected: disconnected,
+      idempotency,
     });
   }
 
