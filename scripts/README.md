@@ -149,6 +149,35 @@ aliases, tags, block scalars, non-empty flow collections, multi-line scalars, du
 bare scalar documents are rejected with a `YamlSubsetError` that names the line. `pnpm-workspace.yaml`
 is outside the subset (quoted keys) and keeps its own minimal reader in the validator.
 
+## railway/ (FIX-DEP-001)
+
+`railway/apply.mjs plan|apply|verify` applies `deploy/railway/development.json` to the Railway
+Development project through the `railway` CLI. Every mode first runs `railway link` for the
+manifest's workspace, project and environment (local CLI state only), then refuses unless
+`railway status --json` names that project and workspace, the environment belongs to the project,
+and the CLI's link record for exactly the repository root (never an inherited ancestor link) holds
+those IDs. `verify` makes no change on Railway. `railway/rules.mjs` is the one rule set the manifest
+test and `verify` share, including the monitored budget (a `usageLimit` is refused: Railway limits
+are per workspace and the workspace is shared with other clients' projects) and each service's
+CPU and memory ceilings (`deploy.limitOverride.containers`), which `apply` writes and `verify`
+checks for drift. `apply` writes each service's settings, ceilings, region and variables as one
+JSON patch, keyed by service ID, on the stdin of `railway environment edit` (CLI 5.71.0 ignores
+`--service-config` whenever stdin is not a terminal) and fails unless Railway answers that it
+committed the patch; every other call gets empty stdin. It never calls `railway scale`: a new
+service starts in the workspace's default region (`sfo`), which the patch removes. `apply.mjs` never
+calls `railway usage`. `railway/manifest.test.mjs` proves each rule with a deliberate violation and
+never calls the CLI. No output carries a variable value.
+
+`railway/spend.mjs [--write [<report>]]` reads Fixora Development's period-to-date spend
+(`railway usage projects --workspace <id> --project <id> --json`, refused unless it names exactly
+the manifest's workspace and project; the project's `createdAt` from `railway list --json`),
+projects it to the end of the billing period once 24 hours are observed, and compares both with the
+$50 monitored budget. Exit 0 not provisioned (no CLI call while the project ID is `null`) or within
+budget, 1 projected over or over budget, 2 usage error, refusal or CLI failure. `--write` replaces
+the progress report's `hosting-spend` block and its section 1 "Hosting spend" row in place, nothing
+else. It never prints another project, the workspace total or name, or raw CLI output;
+`railway/spend.test.mjs` covers it with a fake CLI. See `deploy/railway/README.md`.
+
 ## progress-metrics.mjs (governance)
 
 Derives factual development-progress metrics from repository evidence and checks the co-founder

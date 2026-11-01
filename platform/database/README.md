@@ -88,8 +88,9 @@ await database.close(); // idempotent; any later operation is a TypeError
 Structure is created by `pnpm db:migrate`, run against the environment's database before the
 process starts as a separate deployment step (FIX-DEP-007 wires it); a bootstrap never runs
 migrations and never creates structure. The bootstrap that owns the process writes the code
-above: FIX-API-001 for `fixora-api`; the worker and AI-worker bootstraps remain the gap recorded by
-FIX-REPO-002. Nothing here is wired.
+above: FIX-API-001 for `fixora-api`; FIX-DEP-001 for the `fixora-ai-worker` placeholder
+(`apps/ai-worker/src/bootstrap.ts`), whose AI and media processing has no owner yet; the worker
+bootstrap remains the gap recorded by FIX-REPO-002. Nothing else here is wired.
 
 ## Configuration contract
 

@@ -52,10 +52,12 @@ The table of metrics and the convention later domains follow are in the observab
   `WORKER_HEALTH_CHECK_TIMEOUT_MS` are set: `GET /health/live` is 200 while the process and its dispatch
   loop are up (a hung loop is not detected: that needs a tick-age bound no source defines); `GET /health/ready` is 200 when the database and Redis answer `ping`
   within the bound (single-flight checks), 503 with each check's outcome otherwise. The listener binds
-  every interface, as private networking needs; nothing publishes its port. Whether Railway needs it is FIX-DEP-001's.
+  every interface, as private networking needs; nothing publishes its port. On Railway Development,
+  FIX-DEP-001 (decision D9) checks `/health/ready` on this listener at deploy time, with `PORT` and
+  `WORKER_HEALTH_PORT` both 8080 (`deploy/railway/development.json`); there is still no public domain.
 - Scheduled work (Deployment Manifest section 18) and the Operations case for a material failure
   (Initial Deployment Specification section 19), which arrive with their owners.
-- Anything of the AI worker: its bootstrap still has no explicit owner (FIX-REPO-002 record).
+- Anything of the AI worker: since FIX-DEP-001 it has a placeholder start-up of its own; its AI and media processing still has no owner.
 
 ## Tests
 

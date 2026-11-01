@@ -135,7 +135,8 @@ never contain values of any field.
   architecture suite rejects a browser-bound module of a web client that imports this package's
   server entry; only `/public` is browser-safe. This package makes the server entry unnecessary for
   a browser and adds no rule of its own.
-- Startup call sites belong to the process bootstraps: FIX-API-001 for `fixora-api`; the worker and
-  AI-worker bootstrap gap recorded by FIX-REPO-002 is unchanged; the five Next.js servers gain their
-  call with the requirement that first consumes a value.
+- Startup call sites belong to the process bootstraps: FIX-API-001 for `fixora-api`; the worker
+  bootstrap gap recorded by FIX-REPO-002 is unchanged; FIX-DEP-001 for the `fixora-ai-worker`
+  placeholder (`apps/ai-worker/src/bootstrap.ts`), whose AI and media processing has no owner yet;
+  the five Next.js servers gain their call with the requirement that first consumes a value.
 - Environment templates (`.env.example`, `apps/*/.env.example`) list names and comments only.

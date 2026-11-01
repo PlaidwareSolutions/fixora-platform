@@ -557,6 +557,23 @@ progress.bar-hero {
   border-radius: 6px;
 }
 
+/* Hosting spend past its monitored budget: the tile's badge says so; the bar colour echoes it. */
+progress.bar-warn::-webkit-progress-value {
+  background: var(--status-open);
+}
+
+progress.bar-warn::-moz-progress-bar {
+  background: var(--status-open);
+}
+
+progress.bar-over::-webkit-progress-value {
+  background: var(--status-blocked);
+}
+
+progress.bar-over::-moz-progress-bar {
+  background: var(--status-blocked);
+}
+
 .progress-cell {
   display: grid;
   gap: 2px;

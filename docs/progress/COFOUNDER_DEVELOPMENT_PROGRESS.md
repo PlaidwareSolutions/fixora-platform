@@ -22,11 +22,24 @@ wave_0_done: 34
 total_done: 34
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-DEP-001
 blocked: none
 next: FIX-DEP-001
 last_completed: FIX-SEC-002
 rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd220c02ba2a430
+-->
+
+<!-- hosting-spend
+provider: Railway
+project: Fixora Development
+budget_dollars: 50
+enforcement: monitored
+status: within-budget
+spent_dollars: 0.00
+projected_dollars: none
+period_start: 2026-10-27
+period_end: 2026-11-27
+read_at: 2026-11-01T14:28Z
 -->
 
 ---
@@ -43,6 +56,7 @@ rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd2
 | Client strategy | Five web applications; the homeowner and technician apps are installable web apps (PWA-first), so customers and technicians reach Fixora from a link, QR code or search result without an app store |
 | Deployment strategy | Railway hosting with three separate environments (development, staging, production), each running ten services; Cloudflare provides the public edge, security and private file storage |
 | Production status | Not deployed. No development, staging or production environment has been created yet |
+| Hosting spend | Railway, Fixora Development: $0.00 of the $50 monthly budget (0%) in the billing period 2026-10-27 to 2026-11-27; too early to project; read 2026-11-01 14:28 UTC. A monitored budget, not a hard stop; usage before the workspace's included credit. |
 | Current blockers | None |
 | Founder decisions required now | None required for current Wave 0 work. 17 register decisions remain open; see section 2 for which become actionable next |
 
@@ -108,7 +122,7 @@ The five most recent merges, the work in progress and the next three requirement
 | FIX-OBS-003 | Business workflow health metrics foundation: measures of whether the business flows are healthy (backlogs, lag, failures), not just whether servers are up; depends on FIX-OBS-002 and FIX-EVT-003 | 0 | DONE | merged via pull request #113 on 2026-11-01; implementation record on `main` |
 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline: protection at the edge against abuse: a web application firewall, request rate limits and a human check on sensitive forms, plus the cross-origin rules the browser apps need; depends on FIX-API-001 | 0 | DONE | merged via pull request #116 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
-| FIX-DEP-001 | Create Railway Development project and ten resources: the first hosted environment, the API, the workers, the five apps, PostgreSQL and Redis running on Railway for development; needs the founder's approval of the hosting spend | 0 | NOT STARTED | next in sequence, position 36; waits on a founder decision |
+| FIX-DEP-001 | Create Railway Development project and ten resources: the first hosted environment, the API, the workers, the five apps, PostgreSQL and Redis running on Railway for development; needs the founder's approval of the hosting spend | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-DEP-001-railway-development` (pull request #118): Fixora Development runs on Railway in the existing workspace under a monitored $50 monthly budget; awaiting the founder's approval to merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing: the public addresses of the apps and the API, with encrypted connections and the edge protection in front of them; depends on FIX-DEP-001 and FIX-SEC-002 | 0 | NOT STARTED | sequence position 37 |
 | FIX-DEP-005 | Configure environment-isolated private R2: separate private file storage per environment for photos and documents; depends on FIX-DEP-001 and FIX-DATA-004 | 0 | NOT STARTED | sequence position 38 |
 
@@ -176,7 +190,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 33 | FIX-OBS-003 | Business workflow health metrics foundation | DONE | merged via pull request #113 on 2026-11-01; implementation record on `main` |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | DONE | merged via pull request #116 on 2026-11-01; implementation record on `main` |
 | 35 | FIX-DEP-006 | CI pipeline and protected main branch | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
-| 36 | FIX-DEP-001 | Create Railway Development project and ten resources | NOT STARTED | sequence position 36; next in sequence; its dependencies FIX-REPO-002, FIX-PLAT-001, FIX-DATA-001 and FIX-DATA-005 complete; waits on the founder's approval of the Railway spend |
+| 36 | FIX-DEP-001 | Create Railway Development project and ten resources | IN PROGRESS | implemented and verified on branch `req/FIX-DEP-001-railway-development` (pull request #118), awaiting the founder's approval to merge |
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | NOT STARTED | none yet |
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | NOT STARTED | none yet |
 | 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | NOT STARTED | none yet |
@@ -507,7 +521,7 @@ One entry per merged requirement, written when it merges, oldest first. The shor
 - This report never changes an authoritative document to make itself agree. Discrepancies are surfaced in section 8 and Appendix H.
 - A private, read-only website is rendered from this report by `scripts/progress-site` (Operating Manual section 24, "Published view"). It is derived presentation only: the Markdown on `main` remains the single source of truth, and publishing changes no status or count.
 - **Layout.** Sections 1 to 4 say what is true now and what needs the founders; sections 5 to 10 hold the plan, the current wave ledger, decisions, risks, metrics and the recent change log; the appendices hold reference material that changes rarely.
-- **What a reconciliation updates.** The claims block and report identity; section 1 (snapshot); section 3 (dashboard counts); section 4 (move the merged requirement into the recent merges, keep the five newest, refresh the next three); section 6 (status and dated merge evidence in the ledger); section 9 (metrics); section 10 (add the entry, move the oldest to the archive); and a new Appendix E entry for the merged requirement. Sections 2, 5, 7 and 8 change only when their subject changes.
+- **What a reconciliation updates.** The claims block and report identity; section 1 (snapshot); section 3 (dashboard counts); section 4 (move the merged requirement into the recent merges, keep the five newest, refresh the next three); section 6 (status and dated merge evidence in the ledger); section 9 (metrics); section 10 (add the entry, move the oldest to the archive); and a new Appendix E entry for the merged requirement. Sections 2, 5, 7 and 8 change only when their subject changes. The hosting spend (the `hosting-spend` block under the claims block and the "Hosting spend" row of section 1) is refreshed at every delivery with `node scripts/railway/spend.mjs --write docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`; it reads only the Fixora Development project's usage, never another project's. The $50 a month is a monitored budget, not a hard stop: when the command exits with 1, the spend is projected to go over the budget or already has, and the founder is told.
 
 ## Appendix H. Known Documentation Gaps (recorded, not repaired here)
 

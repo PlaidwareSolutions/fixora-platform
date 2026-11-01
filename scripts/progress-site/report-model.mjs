@@ -3,13 +3,14 @@
  *
  * Reads docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md into the shape the site needs: the
  * title, the "Report identity" table, the machine-readable claims block (parsed by the same
- * function progress-metrics.mjs uses, so there is one claims format), the level-2 sections in
- * document order, and the derived visuals (derive.mjs) read from the report's own tables. It
+ * function progress-metrics.mjs uses, so there is one claims format), the optional hosting-spend
+ * block that `scripts/railway/spend.mjs --write` refreshes, the level-2 sections in document
+ * order, and the derived visuals (derive.mjs) read from the report's own tables. It
  * validates only what the site relies on and fails closed with stable SITE_* codes; nothing
  * here reads git, the environment or the network.
  */
 import { parseReportClaims } from '../progress-metrics.mjs';
-import { deriveVisuals } from './derive.mjs';
+import { dayOf, deriveVisuals, isCalendarDate } from './derive.mjs';
 import { MarkdownError, renderInline, tokenize } from './markdown.mjs';
 
 export const REPORT_PATH = 'docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md';
@@ -27,6 +28,28 @@ export const REQUIRED_CLAIMS = Object.freeze([
   'blocked',
   'next',
   'last_completed',
+]);
+
+/** Keys the optional hosting-spend block must carry, in the order `spend.mjs` writes them. */
+export const SPEND_KEYS = Object.freeze([
+  'provider',
+  'project',
+  'budget_dollars',
+  'enforcement',
+  'status',
+  'spent_dollars',
+  'projected_dollars',
+  'period_start',
+  'period_end',
+  'read_at',
+]);
+
+/** Hosting-spend states; every state but the first carries a reading from the provider. */
+export const SPEND_STATUSES = Object.freeze([
+  'not-provisioned',
+  'within-budget',
+  'projected-over',
+  'over-budget',
 ]);
 
 /** Rows the "Report identity" table must carry (label column, inline formatting ignored). */
@@ -212,6 +235,128 @@ function parseClaims(text, fail) {
   };
 }
 
+const SPEND_BLOCK = /<!--\s*hosting-spend\n([\s\S]*?)-->/g;
+const DOLLARS = /^\d+\.\d{2}$/;
+const BUDGET = /^\d+(?:\.\d{2})?$/;
+const READ_AT = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)Z$/;
+
+/** Whole cents of a validated dollar string, so budget comparisons never meet float rounding. */
+const cents = (text) => {
+  const [whole, fraction = '00'] = text.split('.');
+  return Number(whole) * 100 + Number(fraction);
+};
+
+/**
+ * Parses the optional `<!-- hosting-spend -->` block (the monitored hosting budget, written by
+ * `scripts/railway/spend.mjs --write`). Absent: null, so older reports keep building. Present:
+ * every interface rule is checked and anything malformed fails closed with a SITE_SPEND_* code.
+ * The status is recomputed from the figures, never trusted on its own.
+ */
+function parseSpend(text, fail) {
+  const blocks = [...text.matchAll(SPEND_BLOCK)];
+  if (blocks.length === 0) return null;
+  if (blocks.length > 1) {
+    fail('SITE_SPEND_DUPLICATE', 'report has more than one <!-- hosting-spend --> block');
+    return null;
+  }
+  let ok = true;
+  const raw = {};
+  for (const line of blocks[0][1].split('\n')) {
+    if (line.trim() === '') continue;
+    const match = /^([a-z_]+):\s*(.*)$/.exec(line.trim());
+    if (!match || !SPEND_KEYS.includes(match[1])) {
+      fail(
+        'SITE_SPEND_KEY_UNKNOWN',
+        `hosting-spend line ${JSON.stringify(line.trim())} is not a known key`,
+      );
+      ok = false;
+    } else if (Object.hasOwn(raw, match[1])) {
+      fail('SITE_SPEND_DUPLICATE', `hosting-spend block repeats "${match[1]}"`);
+      ok = false;
+    } else {
+      raw[match[1]] = match[2].trim();
+    }
+  }
+  for (const key of SPEND_KEYS) {
+    if (typeof raw[key] !== 'string' || raw[key] === '') {
+      fail('SITE_SPEND_KEY_MISSING', `hosting-spend block lacks "${key}"`);
+      ok = false;
+    }
+  }
+  if (!ok) return null;
+
+  const invalid = (key, why) => {
+    fail(
+      'SITE_SPEND_VALUE_INVALID',
+      `hosting-spend ${key} ${why} (found ${JSON.stringify(raw[key])})`,
+    );
+    ok = false;
+  };
+  for (const key of ['provider', 'project']) {
+    if (raw[key] === 'none') invalid(key, 'must name the provider and the project');
+  }
+  if (!BUDGET.test(raw.budget_dollars) || cents(raw.budget_dollars) === 0) {
+    invalid('budget_dollars', 'must be a positive whole number or a two-place decimal');
+  }
+  if (raw.enforcement !== 'monitored') invalid('enforcement', 'must be "monitored"');
+  if (!SPEND_STATUSES.includes(raw.status)) {
+    invalid('status', `must be one of ${SPEND_STATUSES.join(', ')}`);
+  }
+  for (const key of ['spent_dollars', 'projected_dollars']) {
+    if (raw[key] !== 'none' && !DOLLARS.test(raw[key])) {
+      invalid(key, 'must be "none" or dollars with exactly two decimal places');
+    }
+  }
+  for (const key of ['period_start', 'period_end']) {
+    if (raw[key] !== 'none' && !isCalendarDate(raw[key])) {
+      invalid(key, 'must be "none" or a calendar date (YYYY-MM-DD)');
+    }
+  }
+  const readAt = READ_AT.exec(raw.read_at);
+  if (raw.read_at !== 'none' && !(readAt && isCalendarDate(readAt[1]))) {
+    invalid('read_at', 'must be "none" or a UTC time (YYYY-MM-DDTHH:MMZ)');
+  }
+  if (!ok) return null;
+
+  const readings = ['spent_dollars', 'projected_dollars', 'period_start', 'period_end', 'read_at'];
+  if (raw.status === 'not-provisioned') {
+    for (const key of readings) {
+      if (raw[key] !== 'none') invalid(key, 'must be "none" while the status is not-provisioned');
+    }
+  } else {
+    for (const key of readings.filter((key) => key !== 'projected_dollars')) {
+      if (raw[key] === 'none') invalid(key, `is required while the status is ${raw.status}`);
+    }
+    if (ok && dayOf(raw.period_end) <= dayOf(raw.period_start)) {
+      invalid('period_end', 'must be after period_start');
+    }
+    if (ok) {
+      const budget = cents(raw.budget_dollars);
+      const projected = raw.projected_dollars === 'none' ? null : cents(raw.projected_dollars);
+      let expected = 'within-budget';
+      if (cents(raw.spent_dollars) >= budget) expected = 'over-budget';
+      else if (projected !== null && projected > budget) expected = 'projected-over';
+      if (raw.status !== expected) invalid('status', `must be ${expected} for these figures`);
+    }
+  }
+  if (!ok) return null;
+
+  const dollars = (key) => (raw[key] === 'none' ? null : cents(raw[key]) / 100);
+  const orNull = (key) => (raw[key] === 'none' ? null : raw[key]);
+  return {
+    provider: raw.provider,
+    project: raw.project,
+    budget: cents(raw.budget_dollars) / 100,
+    enforcement: raw.enforcement,
+    status: raw.status,
+    spent: dollars('spent_dollars'),
+    projected: dollars('projected_dollars'),
+    periodStart: orNull('period_start'),
+    periodEnd: orNull('period_end'),
+    readAt: orNull('read_at'),
+  };
+}
+
 /**
  * Parses the report text. Returns `{ model, findings }`; `model` is null whenever there is at
  * least one finding, so callers never render a partially valid report.
@@ -238,6 +383,7 @@ export function parseReport(text) {
   const title = hasTitle ? tokens[0].text : null;
 
   const claims = parseClaims(text, fail);
+  const spend = parseSpend(text, fail);
 
   const preamble = [];
   const sections = [];
@@ -326,7 +472,7 @@ export function parseReport(text) {
 
   if (findings.length > 0) return { model: null, findings };
   return {
-    model: { title, identity, identityToken, claims, preamble, sections, visuals },
+    model: { title, identity, identityToken, claims, spend, preamble, sections, visuals },
     findings,
   };
 }

@@ -147,7 +147,15 @@ describe('the page carries the report content and navigation', () => {
   test('comments and claims metadata never leak into the page', () => {
     assert.ok(!html.includes('<!--'));
     assert.ok(!html.includes('progress-metrics\n'));
-    for (const key of ['main_sha:', 'wave_totals:', 'total_done:', 'last_completed:']) {
+    assert.ok(!html.includes('hosting-spend\n'));
+    for (const key of [
+      'main_sha:',
+      'wave_totals:',
+      'total_done:',
+      'last_completed:',
+      'budget_dollars:',
+      'spent_dollars:',
+    ]) {
       assert.ok(!html.includes(key), key);
     }
   });
@@ -213,6 +221,7 @@ describe('the page carries the report content and navigation', () => {
       'Wave 0 progress',
       'Exit gate',
       'Whole plan',
+      'Hosting spend',
       'Next up',
       'Founder decisions',
     ]) {
