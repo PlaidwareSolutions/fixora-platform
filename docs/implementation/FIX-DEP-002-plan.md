@@ -81,6 +81,9 @@ AC-03 deliberate violations, each giving its code:
 
 Positive cases: the real `development.json` and `staging.json` pass (Staging with `null` IDs is accepted and `apply` refuses to run); `apply.mjs plan --environment development` output is byte-identical to today's; the link directory of `development` is the root and of `staging` is `.railway-link/staging/`; the guard refuses a non-development run when, after its `railway link`, the link directory holds no record of its own (the CLI keyed the link elsewhere) or the root's record changed; `spend.mjs` sums two fixture projects, keeps `projected` `none` while one is under 24 hours, names an unprovisioned project, refuses an answer naming a third project, and writes a block the site's report model parses; the R2 Staging configuration derives no origins with an all-null zone file. Root commands: `pnpm format:check`, `lint`, `typecheck`, `build`, `test`, `workspace:test`, `test:architecture`, `secrets:scan`, `progress-site:build`, the planning-doc checker; `test:integration`, `test:contract`, `db:validate`, `contracts:validate` and `events:validate` are run and recorded although no deployable, contract, migration or event changes. Live: D12.
 
+
+**Owner answers (2026-11-01):** "yes to all three": OD-DEP-002-01 option A (the eight Development-only edge acceptances of FIX-DEP-004 D13 accepted for Staging, ending if any real or production-derived data enters Staging); OD-DEP-002-02 (the single application database login in Staging until FIX-DEP-007, on the same synthetic-data condition); OD-DEP-002-03 (Staging redeploys on every merge to `main` once CI passes, migrating its database). The merge still needs the owner's explicit approval on the pull request (OD-DEP-002-05).
+
 ### 1.6 Size, risks and what is raised with the owner
 
 Size: about 900 lines in the repository, more than half tests, plus the Railway resources.
