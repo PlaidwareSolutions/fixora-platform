@@ -60,8 +60,9 @@ export const REQUIRED_ROOT_FILES = Object.freeze([
 /**
  * Root command contract (specification section 9) restricted to the commands FIX-REPO-001
  * implements plus those later requirements have delivered: `db:migrate` and `db:validate`
- * (FIX-DATA-002), `secrets:scan` and `bundles:check` (FIX-SEC-001). Commands still owned by later
- * requirements (contracts:validate, events:validate) are added to this list by those requirements.
+ * (FIX-DATA-002), `secrets:scan` and `bundles:check` (FIX-SEC-001), `contracts:validate`
+ * (FIX-API-002). `events:validate` (FIX-EVT-001) is an implemented root command that this list does
+ * not yet require.
  */
 export const REQUIRED_ROOT_SCRIPTS = Object.freeze([
   'lint',
@@ -82,6 +83,7 @@ export const REQUIRED_ROOT_SCRIPTS = Object.freeze([
   'workspace:test',
   'secrets:scan',
   'bundles:check',
+  'contracts:validate',
 ]);
 
 export const REQUIRED_PNPM_SETTINGS = Object.freeze({

@@ -27,9 +27,9 @@ export const WORKFLOW_PATH = '.github/workflows/ci.yml';
 
 /**
  * The root commands every pull request runs, in order (Repository & Workspace Specification
- * section 9; Initial Deployment Specification section 34). `test:contract`, `test:e2e` and the PWA
- * checks of section 34 have no root command yet; they join this list when their owning requirement
- * creates them.
+ * section 9; Initial Deployment Specification section 34). `contracts:validate` (FIX-API-002) is the
+ * contract/schema validation step of section 34; `test:e2e` and the PWA checks have no root command
+ * yet and join this list when their owning requirement creates them.
  */
 export const REQUIRED_COMMANDS = Object.freeze([
   'pnpm install --frozen-lockfile',
@@ -40,6 +40,7 @@ export const REQUIRED_COMMANDS = Object.freeze([
   'pnpm test',
   'pnpm build',
   'pnpm bundles:check',
+  'pnpm contracts:validate',
   'pnpm db:validate',
   // Serialised: the integration suites share one test database (FIX-SEC-003 S-11 / D-11).
   'pnpm test:integration --concurrency=1',

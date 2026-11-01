@@ -48,6 +48,7 @@ const CANONICAL_PACKAGES = [
   'packages/ui',
   'packages/validation',
   'platform/adapters',
+  'platform/api-contract',
   'platform/audit',
   'platform/auth',
   'platform/config',

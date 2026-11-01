@@ -1,0 +1,42 @@
+{
+  "name": "@fixora/platform-api-contract",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The OpenAPI contract pipeline of the Fixora API (FIX-API-002): loads contracts/api/openapi.yaml, validates it against the API & Contract Specification's rules (syntax, shape, path grammar, unique operation ids, explicit security, the standard error envelope on every error response, local references, DTO naming), generates the reproducible artefacts under contracts/generated/api and fails when they are stale, compares the document with the last accepted contract for breaking changes, and exposes the contracts:validate and contracts:generate commands. Server-only tooling: it reads files and compares documents; it serves nothing and wires nothing.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "contracts:validate": "node dist/cli.js validate",
+    "contracts:generate": "node dist/cli.js generate"
+  },
+  "dependencies": {
+    "@fixora/shared-types": "workspace:*",
+    "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

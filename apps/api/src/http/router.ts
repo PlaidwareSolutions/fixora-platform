@@ -80,9 +80,18 @@ export interface RouteDefinition {
   readonly handle: RouteHandler;
 }
 
-const LITERAL_SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
+/**
+ * The grammar of a path and an operation id. The OpenAPI contract pipeline (FIX-API-002) declares the
+ * same grammar with `{param}` for a parameter; the API's contract test asserts the two agree.
+ */
+export const ROUTE_GRAMMAR = Object.freeze({
+  literalSegment: /^[a-z0-9][a-z0-9-]*$/,
+  parameterName: /^[a-z][A-Za-z0-9_]*$/,
+  operationId: /^[a-zA-Z][A-Za-z0-9_.-]{0,127}$/,
+});
+const LITERAL_SEGMENT = ROUTE_GRAMMAR.literalSegment;
 const PARAM_SEGMENT = /^:[a-z][A-Za-z0-9_]*$/;
-const OPERATION_ID = /^[a-zA-Z][A-Za-z0-9_.-]{0,127}$/;
+const OPERATION_ID = ROUTE_GRAMMAR.operationId;
 const MAX_PATH_LENGTH = 2048;
 
 type Segment =

@@ -8,6 +8,8 @@ build/
 coverage/
 .next/
 .turbo/
+# Generated contract artefacts (FIX-API-002): their bytes are the generator's, checked by contracts:validate
+contracts/generated/
 
 # Authoritative governance, architecture and requirement documents are
 # format-frozen for FIX-REPO-001. They change through their own governance

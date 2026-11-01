@@ -7,19 +7,19 @@ the package contract: private ES module, `exports` map, `workspace:*` for intern
 `catalog:` for external ones, a `tsconfig.json` extending `@fixora/tsconfig`, and the scripts the
 root task graph relies on.
 
-| Package                 | Status (FIX-REPO-003) | Contents owned by                                                                       |
-| ----------------------- | --------------------- | --------------------------------------------------------------------------------------- |
-| `@fixora/tsconfig`      | implemented           | FIX-REPO-003: strict presets `base`, `library`, `node`; FIX-REPO-002: `next`            |
-| `@fixora/eslint-config` | implemented           | FIX-REPO-003: flat presets `base`, `node`, package-boundary rules; FIX-REPO-002: `next` |
-| `@fixora/test-utils`    | implemented           | FIX-REPO-003: `FakeClock`, `createDeferred`, Vitest preset                              |
-| `@fixora/shared-types`  | implemented           | FIX-REPO-003: `Brand`, JSON types, `assertNever`, `isRecord`                            |
-| `@fixora/ui`            | skeleton              | client application requirements (Client Standard section 24)                            |
-| `@fixora/design-system` | skeleton              | client application requirements (Client Standard section 24)                            |
-| `@fixora/auth-client`   | skeleton              | not yet assigned; FIX-PLAT-004 delivered the server side only and kept this a skeleton  |
-| `@fixora/api-client`    | skeleton              | FIX-API-002                                                                             |
-| `@fixora/event-types`   | skeleton              | FIX-EVT-001                                                                             |
-| `@fixora/validation`    | skeleton              | not yet assigned in Wave 0                                                              |
-| `@fixora/observability` | skeleton              | FIX-OBS-002                                                                             |
+| Package                 | Status (FIX-REPO-003) | Contents owned by                                                                                          |
+| ----------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `@fixora/tsconfig`      | implemented           | FIX-REPO-003: strict presets `base`, `library`, `node`; FIX-REPO-002: `next`                               |
+| `@fixora/eslint-config` | implemented           | FIX-REPO-003: flat presets `base`, `node`, package-boundary rules; FIX-REPO-002: `next`                    |
+| `@fixora/test-utils`    | implemented           | FIX-REPO-003: `FakeClock`, `createDeferred`, Vitest preset                                                 |
+| `@fixora/shared-types`  | implemented           | FIX-REPO-003: `Brand`, JSON types, `assertNever`, `isRecord`                                               |
+| `@fixora/ui`            | skeleton              | client application requirements (Client Standard section 24)                                               |
+| `@fixora/design-system` | skeleton              | client application requirements (Client Standard section 24)                                               |
+| `@fixora/auth-client`   | skeleton              | not yet assigned; FIX-PLAT-004 delivered the server side only and kept this a skeleton                     |
+| `@fixora/api-client`    | skeleton              | unowned: the contract and its gate exist since FIX-API-002; the generated client awaits its first consumer |
+| `@fixora/event-types`   | skeleton              | FIX-EVT-001                                                                                                |
+| `@fixora/validation`    | skeleton              | not yet assigned in Wave 0                                                                                 |
+| `@fixora/observability` | skeleton              | FIX-OBS-002                                                                                                |
 
 A skeleton compiles, typechecks and lints, and exports nothing. Its owning requirement defines its
 API; nothing is added ahead of that.

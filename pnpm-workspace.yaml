@@ -31,6 +31,9 @@ saveExact: true
 # FIX-DATA-005 adds ioredis, the Redis client behind @fixora/platform-queues (platform/queues) only.
 # FIX-EVT-003 adds bullmq, the queue library of the fixed "BullMQ over Redis" baseline, behind the
 # same package only (its publisher and, later, its workers); domains never import either.
+# FIX-API-002 adds yaml, the YAML reader behind @fixora/platform-api-contract (platform/api-contract)
+# only: the OpenAPI source is YAML by API & Contract Specification section 24. Pure JavaScript, no
+# post-install script; domains, applications and browser packages never import it.
 catalogMode: strict
 catalog:
   '@eslint/js': 10.0.1
@@ -54,6 +57,7 @@ catalog:
   typescript-eslint: 8.70.1
   vitest: 4.1.11
   wrangler: 4.142.0
+  yaml: 2.9.1
 
 # wrangler's transitive dependencies esbuild and workerd ship post-install scripts. They are not
 # needed for the assets-only dry run and deploy of scripts/progress-site (the platform binaries

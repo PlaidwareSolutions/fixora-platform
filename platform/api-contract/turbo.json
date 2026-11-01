@@ -1,0 +1,16 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "cache": false,
+      "passThroughEnv": ["FIXORA_CONTRACT_BASELINE"],
+      "inputs": ["$TURBO_DEFAULT$", "../../contracts/api/**", "../../contracts/generated/api/**"]
+    },
+    "test:contract": {
+      "cache": false,
+      "passThroughEnv": ["FIXORA_CONTRACT_BASELINE"],
+      "inputs": ["$TURBO_DEFAULT$", "../../contracts/api/**", "../../contracts/generated/api/**"]
+    }
+  }
+}

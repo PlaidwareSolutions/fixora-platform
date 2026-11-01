@@ -37,6 +37,14 @@
     "db:validate": {
       "dependsOn": ["build"]
     },
+    "contracts:validate": {
+      "dependsOn": ["build"],
+      "cache": false
+    },
+    "contracts:generate": {
+      "dependsOn": ["build"],
+      "cache": false
+    },
     "events:validate": {
       "dependsOn": ["build"],
       "cache": false
