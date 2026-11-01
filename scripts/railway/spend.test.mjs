@@ -899,9 +899,39 @@ describe('a shared budget (FIX-DEP-002 D9)', () => {
 
   test('--environment staging reads the Staging manifest, and Development from the repository', () => {
     const devId = JSON.parse(manifestText).project.id;
+    const stagingId = JSON.parse(stagingText).project.id;
+    const stagingUsage = usageFixture({
+      project: { id: stagingId, name: 'Fixora Staging', deletedAt: null },
+      currentUsageDollars: 1.25,
+      services: [
+        {
+          id: 's9',
+          name: 'postgres',
+          cpuDollars: 0.25,
+          memoryDollars: 1,
+          egressDollars: 0,
+          volumeDollars: 0,
+          backupDollars: 0,
+          totalDollars: 1.25,
+        },
+      ],
+    });
+    const list = listFixture().map((entry) =>
+      entry.id === PROJECT ? { ...entry, id: devId } : entry,
+    );
+    list.push({
+      ...list.find((entry) => entry.id === devId),
+      id: stagingId,
+      name: 'Fixora Staging',
+    });
     const fake = fakeRailway({
-      usage: usageFixture({ project: { id: devId, name: 'Fixora Development' } }),
-      list: listFixture().map((entry) => (entry.id === PROJECT ? { ...entry, id: devId } : entry)),
+      usages: {
+        [devId]: usageFixture({
+          project: { id: devId, name: 'Fixora Development', deletedAt: null },
+        }),
+        [stagingId]: stagingUsage,
+      },
+      list,
     });
     const lines = [];
     const code = main(['--environment', 'staging', '--now', NOW], {
@@ -911,12 +941,9 @@ describe('a shared budget (FIX-DEP-002 D9)', () => {
     });
     const output = lines.join('\n');
     assert.equal(code, 0, output);
-    assert.deepEqual(
-      fake.calls.map((args) => args.slice(0, 2).join(' ')),
-      ['usage projects', 'list --json'],
-    );
-    assert.match(output, /Fixora Staging: not provisioned yet/);
-    assert.match(output, new RegExp(`${SHARED}: \\$3\\.10 of the \\$50 monthly budget`));
+    // both manifests in the repository carry their provisioned IDs: each project is read once
+    assert.equal(fake.calls.filter((args) => args[0] === 'usage').length, 2);
+    assert.match(output, new RegExp(`${SHARED}: \\$4\\.35 of the \\$50 monthly budget`));
     assert.equal(output.includes(devId), false, 'no project ID printed');
     for (const argv of [
       ['--environment', 'production'],
