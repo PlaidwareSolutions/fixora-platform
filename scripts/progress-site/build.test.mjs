@@ -24,6 +24,7 @@ import { STATIC_FILES, generate, writeOutput } from './build.mjs';
 import {
   LIVE_ID,
   LIVE_PLACEHOLDER_NOTE,
+  NOW_LIVE_ID,
   STATUS_LIVE_ID,
   STATUS_PLACEHOLDER_NOTE,
   locateLiveSlot,
@@ -229,6 +230,18 @@ describe('the page carries the report content and navigation', () => {
     }
     assert.equal(status.match(/<li class="wave-cell/g).length, model.visuals.progress.waves.length);
     assert.equal(status.match(/aria-current="step"/g).length, 1);
+    // The hidden "Now" slot sits right after the wave row, before the links to the details.
+    const nowSlot = locateLiveSlot(html, NOW_LIVE_ID);
+    assert.equal(nowSlot.evidenceSha, model.claims.mainSha);
+    const nowHtml = html.slice(nowSlot.start, nowSlot.end);
+    assert.ok(nowHtml.startsWith(`<section class="live" id="${NOW_LIVE_ID}"`));
+    assert.ok(nowHtml.includes(`data-evidence-sha="${model.claims.mainSha}" hidden>`));
+    assert.ok(!nowHtml.includes('status-live-now'));
+    assert.ok(html.slice(0, nowSlot.start).endsWith('</ol>\n'));
+    assert.ok(html.lastIndexOf('<ol class="wave-strip"', nowSlot.start) > statusSlot.end);
+    assert.ok(nowSlot.end < html.indexOf('<p class="status-links">'));
+    assert.ok(nowSlot.end <= html.indexOf(`id="${LIVE_ID}"`));
+    assert.ok(!html.includes('status-live-now'), 'the build never writes the tile itself');
     assert.ok(
       !status.includes('<p class="tile-label">Blocked</p>'),
       'no tile when nothing is blocked',
@@ -243,6 +256,28 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.includes('<p class="masthead-meta">Updated '));
   });
 
+  test('the delivery timeline is the last tile of the status tiles row, and appears once', () => {
+    const tilesStart = html.indexOf('<div class="status-tiles">');
+    const tilesEnd = html.indexOf('</div>\n<ol class="wave-strip"', tilesStart);
+    assert.ok(tilesStart > 0 && tilesEnd > tilesStart);
+    const tiles = html.slice(tilesStart, tilesEnd);
+    const open = '<figure class="tile timeline-figure" id="delivery-timeline"';
+    assert.equal(html.split(open).length, 2, 'once in the page');
+    assert.equal(html.split('id="delivery-timeline"').length, 2);
+    assert.equal(html.match(/<svg class="timeline"/g).length, 1);
+    assert.ok(tiles.includes(open));
+    assert.ok(tiles.endsWith('</figcaption>\n</figure>\n'), 'last in the row');
+    assert.ok(tiles.indexOf('<p class="tile-label">Founder decisions</p>') < tiles.indexOf(open));
+    assert.ok(
+      tiles.includes('<p class="tile-label" id="delivery-timeline-heading">Delivery timeline</p>'),
+    );
+    const glance = html.slice(
+      html.indexOf(`id="${GLANCE_ID}"`),
+      html.indexOf('<div class="preamble">'),
+    );
+    assert.ok(!glance.includes('timeline'), 'gone from the progress charts');
+  });
+
   test('the sequence board, the delivery timeline and repository links render from the report', () => {
     const { board, timeline } = model.visuals;
     const glance = html.slice(
@@ -250,13 +285,12 @@ describe('the page carries the report content and navigation', () => {
       html.indexOf('<div class="preamble">'),
     );
     assert.ok(glance.includes(`<figure class="board-figure" id="wave-${board.wave}-board"`));
-    assert.ok(glance.includes('<figure class="timeline-figure" id="delivery-timeline"'));
     assert.equal(html.match(/<li class="board-item/g).length, board.items.length);
     assert.ok(html.includes('<svg class="timeline" viewBox="0 0 480 240" role="img"'));
     assert.ok(html.includes(`>${timeline.final} of ${timeline.total}</text>`));
     assert.ok(
       html.includes(
-        `<figcaption>${timeline.final} of ${timeline.total} merged by ${timeline.end},`,
+        `<figcaption>Wave ${timeline.wave}: ${timeline.final} of ${timeline.total} merged by ${timeline.end},`,
       ),
     );
     assert.equal(html.match(/<rect class="timeline-hit"/g).length, timeline.steps.length);

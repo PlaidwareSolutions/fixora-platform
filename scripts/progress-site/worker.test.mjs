@@ -23,9 +23,11 @@ import { generate } from './build.mjs';
 import { createMemo } from './live-memo.mjs';
 import {
   LIVE_PLACEHOLDER_NOTE,
+  NOW_LIVE_ID,
   STATUS_LIVE_ID,
   STATUS_PLACEHOLDER_NOTE,
   locateLiveSlot,
+  renderLiveNowSlot,
 } from './live-slot.mjs';
 import { guardOutput } from './output-guard.mjs';
 import worker, { DROPPED_HEADERS, copyAssetHeaders, createHandler } from './worker.mjs';
@@ -35,11 +37,23 @@ assert.deepEqual(built.findings, []);
 const files = built.files;
 const page = files['index.html'];
 const slot = locateLiveSlot(page);
-/** The page with both live slots cut out: everything the Worker must leave untouched. */
+/** The page with the three live slots cut out: everything the Worker must leave untouched. */
 const outsideSlot = (html) => {
-  const where = locateLiveSlot(html);
   const status = locateLiveSlot(html, STATUS_LIVE_ID);
-  return html.slice(0, status.start) + html.slice(status.end, where.start) + html.slice(where.end);
+  const now = locateLiveSlot(html, NOW_LIVE_ID);
+  const where = locateLiveSlot(html);
+  assert.ok(status.end <= now.start && now.end <= where.start, 'slots in page order');
+  return (
+    html.slice(0, status.start) +
+    html.slice(status.end, now.start) +
+    html.slice(now.end, where.start) +
+    html.slice(where.end)
+  );
+};
+/** The composed "Now" slot. */
+const nowSlotOf = (html) => {
+  const found = locateLiveSlot(html, NOW_LIVE_ID);
+  return html.slice(found.start, found.end);
 };
 
 function setup({
@@ -195,26 +209,57 @@ describe('the live section degrades inside the page', () => {
 });
 
 describe('the Now tile in the composed page', () => {
-  test('an open pull request with a status block shows the tile first among the live tiles', async () => {
+  test('an open pull request with a status block shows the tile in its slot under the wave row', async () => {
     const payloads = fixturePayloads({ evidenceSha: FIXTURE_SHA, bodies: { 77: nowBody() } });
     const { handler, env, request, github } = setup({ payloads });
     const body = await (await handler(request(), env)).text();
-    const status = body.slice(body.indexOf('<div class="status-live">'));
+    const slotHtml = nowSlotOf(body);
+    assert.ok(slotHtml.includes('<div class="tile status-tile status-live-now"'));
+    assert.ok(!slotHtml.includes(' hidden>'));
+    assert.ok(slotHtml.includes('<code class="req">FIX-DATA-005</code> · Research</p>'));
+    assert.equal(body.match(/status-live-now/g).length, 1, 'the tile appears once');
+    const waveRow = body.indexOf('<ol class="wave-strip"');
+    assert.ok(body.indexOf('</ol>', waveRow) < body.indexOf('status-live-now'), 'below the waves');
+    assert.ok(body.indexOf('status-live-now') < body.indexOf('<p class="status-links">'));
+    const status = locateLiveSlot(body, STATUS_LIVE_ID);
+    const statusHtml = body.slice(status.start, status.end);
+    assert.ok(!statusHtml.includes('status-live-now'), 'no longer in the live status');
     assert.ok(
-      status.startsWith('<div class="status-live">\n<div class="tile status-tile status-live-now"'),
+      statusHtml.includes(
+        '<div class="status-live">\n<div class="tile status-tile status-live-waiting"',
+      ),
     );
-    assert.ok(body.includes('<code class="req">FIX-DATA-005</code> · Research</p>'));
-    assert.ok(body.includes('class="tile status-tile status-live-waiting"'));
     assert.equal(outsideSlot(body), outsideSlot(page));
     assert.equal(github.calls.length, 5 + 2 * 3, 'no extra GitHub request');
     assert.deepEqual(guardOutput({ ...files, 'index.html': body }), []);
   });
 
-  test('no status block means no tile', async () => {
+  test('no status block means no tile: the slot stays hidden, as built', async () => {
     const { handler, env, request } = setup();
     const body = await (await handler(request(), env)).text();
     assert.ok(!body.includes('status-live-now'));
+    assert.equal(nowSlotOf(body), renderLiveNowSlot(FIXTURE_SHA));
     assert.ok(body.includes('class="tile status-tile status-live-waiting"'));
+  });
+
+  test('without live data the Now slot keeps the hidden placeholder', async () => {
+    for (const options of [{ token: null }, { fail: { '*': 'network' } }]) {
+      const { handler, env, request } = setup(options);
+      const body = await (await handler(request(), env)).text();
+      assert.equal(nowSlotOf(body), nowSlotOf(page));
+      assert.equal(outsideSlot(body), outsideSlot(page));
+    }
+  });
+
+  test('a page without the Now slot still gets the other live slots', async () => {
+    const payloads = fixturePayloads({ evidenceSha: FIXTURE_SHA, bodies: { 77: nowBody() } });
+    const html = page.replace(renderLiveNowSlot(FIXTURE_SHA), '');
+    assert.notEqual(html, page);
+    const { handler, env, request } = setup({ html, payloads });
+    const body = await (await handler(request(), env)).text();
+    assert.ok(!body.includes('status-live-now'));
+    assert.ok(body.includes('class="tile status-tile status-live-waiting"'));
+    assert.ok(body.includes('aria-labelledby="live-feed-heading"'));
   });
 
   test('a malformed block leaves the page and the other tiles intact', async () => {
@@ -232,8 +277,11 @@ describe('the Now tile in the composed page', () => {
       assert.equal(response.status, 200);
       const body = await response.text();
       assert.ok(!body.includes('status-live-now'));
-      assert.ok(!body.includes('LIVE_FRAGMENT_REJECTED'), 'the status fragment is not rejected');
-      assert.match(body, /The status block on <a [^>]*>#77<\/a> cannot be read: <code>LIVE_NOW_/);
+      assert.ok(!body.includes('LIVE_FRAGMENT_REJECTED'), 'no fragment is rejected');
+      assert.match(
+        nowSlotOf(body),
+        /The status block on <a [^>]*>#77<\/a> cannot be read: <code>LIVE_NOW_/,
+      );
       for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
         assert.ok(body.includes(`status-live-${key}`), key);
       }

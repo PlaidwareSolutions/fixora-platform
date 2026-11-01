@@ -3,14 +3,15 @@
  *
  * Turns the report model into one static, script-free HTML document: a compact masthead; the
  * status view (a one-line summary, the live-status placeholder the deployed Worker fills in, the
- * headline figures and one cell per wave); then, beside the section navigation, the live-activity
+ * headline figures ending with the delivery timeline, one cell per wave, and the hidden "Now"
+ * placeholder the Worker fills in); then, beside the section navigation, the live-activity
  * placeholder, the progress charts, every level-2 section of the report in document order, and
  * the report identity at the bottom. All substantive text comes from the report; the only site-authored text is
  * chrome (labels, the derived-view notice, the footer). Table cells whose column is a status or
  * progress column gain a badge or a progress bar; the text is always kept, so colour never
  * carries meaning alone.
  */
-import { LIVE_ID, renderLiveSlot, renderLiveStatusSlot } from './live-slot.mjs';
+import { LIVE_ID, renderLiveNowSlot, renderLiveSlot, renderLiveStatusSlot } from './live-slot.mjs';
 import { escapeHtml, renderInline, renderToken } from './markdown.mjs';
 import { ALLOWED_LINK_TAGS } from './output-guard.mjs';
 import {
@@ -96,7 +97,6 @@ function renderGlance(model) {
     visuals?.gate ? renderExitGate(visuals.gate) : '',
     visuals?.runway ? renderDecisionRunway(visuals.runway) : '',
     visuals?.board ? renderSequenceBoard(visuals.board, claims) : '',
-    visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : '',
   ].filter(Boolean);
   return [
     `<section class="glance" id="${GLANCE_ID}" aria-labelledby="${GLANCE_ID}-heading">`,
@@ -206,8 +206,9 @@ function renderWaveStrip(progress) {
 
 /**
  * The status view at the top of the page: a one-line summary, the live status slot the Worker
- * fills in, the headline figures from the claims block and the derived visuals, and one cell per
- * wave. Everything here also appears, in full, further down the page.
+ * fills in, the headline figures from the claims block and the derived visuals ending with the
+ * delivery timeline, one cell per wave, and under it the "Now" slot the Worker fills in. Apart
+ * from the timeline, everything here also appears, in full, further down the page.
  */
 function renderStatus(model) {
   const { claims, visuals, spend } = model;
@@ -277,6 +278,8 @@ function renderStatus(model) {
         })
       : null,
     decisionsTile(visuals?.runway ?? null),
+    // The delivery timeline closes the row (owner request of 2026-11-01); it appears nowhere else.
+    visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : null,
   ].filter(Boolean);
 
   const firstSection = model.sections[0];
@@ -290,6 +293,7 @@ function renderStatus(model) {
     ...tiles,
     '</div>',
     renderWaveStrip(progress),
+    renderLiveNowSlot(claims.mainSha),
     '<p class="status-links">Details below: ' +
       [
         `<a href="#${LIVE_ID}">Live activity</a>`,

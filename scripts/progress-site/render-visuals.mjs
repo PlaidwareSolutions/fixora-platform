@@ -2,8 +2,8 @@
  * Rendering of the derived visuals and of repository links (governance tooling, see README.md).
  *
  * The sequence board is an ordered list of the current wave's requirements with their status
- * badges; the delivery timeline is an inline SVG step chart of cumulative merges with a hidden
- * list as its text alternative. Both are script-free, carry their meaning in text (never in
+ * badges; the delivery timeline is a status-view tile holding an inline SVG step chart of
+ * cumulative merges with a hidden list as its text alternative. Both are script-free, carry their meaning in text (never in
  * colour alone) and use classes only, so the page's Content Security Policy is unchanged. Every
  * link is built from validated parts and points into the Fixora repository; nothing else.
  */
@@ -116,7 +116,10 @@ function yTicks(total) {
   return ticks;
 }
 
-/** Cumulative merges over time as a step chart; every number comes from the derived timeline. */
+/**
+ * Cumulative merges over time as a step chart, rendered as the last tile of the status view's
+ * tiles row; every number comes from the derived timeline.
+ */
 export function renderDeliveryTimeline(timeline) {
   const id = TIMELINE_ID;
   const width = VIEW.width - PAD.left - PAD.right;
@@ -172,8 +175,8 @@ export function renderDeliveryTimeline(timeline) {
   );
 
   return [
-    `<figure class="timeline-figure" id="${id}" aria-labelledby="${id}-heading">`,
-    `<h3 id="${id}-heading">Wave ${timeline.wave} delivery timeline</h3>`,
+    `<figure class="tile timeline-figure" id="${id}" aria-labelledby="${id}-heading">`,
+    `<p class="tile-label" id="${id}-heading">Delivery timeline</p>`,
     `<svg class="timeline" viewBox="0 0 ${VIEW.width} ${VIEW.height}" role="img" aria-labelledby="${id}-title ${id}-desc">`,
     `<title id="${id}-title">Cumulative Wave ${timeline.wave} requirements merged, ${escapeHtml(timeline.start)} to ${escapeHtml(timeline.end)}</title>`,
     `<desc id="${id}-desc">Step chart rising from 0 to ${timeline.final} of ${timeline.total} across ${timeline.steps.length} merge dates; the full list follows the chart.</desc>`,
@@ -191,7 +194,7 @@ export function renderDeliveryTimeline(timeline) {
     `<ol class="visually-hidden timeline-steps">`,
     ...steps,
     '</ol>',
-    `<figcaption>${timeline.final} of ${timeline.total} merged by ${escapeHtml(timeline.end)}, from the Evidence column of the Current Wave Detail ledger (the merge date of each DONE requirement’s pull request).</figcaption>`,
+    `<figcaption>Wave ${timeline.wave}: ${timeline.final} of ${timeline.total} merged by ${escapeHtml(timeline.end)}, from the Evidence column of the Current Wave Detail ledger (the merge date of each DONE requirement’s pull request).</figcaption>`,
     '</figure>',
   ].join('\n');
 }
