@@ -122,7 +122,7 @@ The five most recent merges, the work in progress and the next three requirement
 | FIX-DEP-002 | Create Railway Staging project and ten resources: a second hosted environment where a release is tried before production; depends on FIX-DEP-001 and FIX-DEP-005; needs the founder's approval of its hosting spend | 0 | DONE | merged via pull request #130 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-006 | CI pipeline and protected main branch: every pull request runs the full set of repository checks automatically, and `main` refuses a merge that fails them; depends on FIX-REPO-001 and FIX-REPO-005 | 0 | DONE | merged via pull request #135 on 2026-11-01, which closed it to DONE after branch protection; the pipeline itself merged through pull request #65 on 2026-10-31; implementation record on `main` |
 | FIX-DEP-007 | CD staging promotion and smoke checks: each merged change deployed to Staging automatically after CI, with the release order enforced (database changes first, and the background workers wait until they are applied) and a smoke check run locally by the engineering lead after each merge; no automatic GitHub check for now (owner decision OD-DEP-007-02); depends on FIX-DEP-002, FIX-DEP-004, FIX-DEP-006 and FIX-OBS-001 | 0 | NOT STARTED | next in sequence, position 40; its dependencies all DONE |
-| FIX-DATA-006 | Backup/restore runbook and restore drill framework: how the database and stored files are backed up and restored, and a practised restore; depends on FIX-DEP-002 and FIX-DATA-002 | 0 | NOT STARTED | sequence position 41, eligible; its Phase 1 plan is in review on pull request #133, not merged |
+| FIX-DATA-006 | Backup/restore runbook and restore drill framework: how the database and stored files are backed up and restored, and a practised restore; depends on FIX-DEP-002 and FIX-DATA-002 | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-DATA-006-backup-restore` (pull request #133): the restore runbooks and a restore drill proven live on Staging and Development with test data; this row describes that branch and counts as merged work only once on `main` |
 
 ---
 
@@ -193,7 +193,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | DONE | merged via pull request #125 on 2026-11-01; implementation record on `main` |
 | 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | DONE | merged via pull request #130 on 2026-11-01; implementation record on `main` |
 | 40 | FIX-DEP-007 | CD staging promotion and smoke checks | NOT STARTED | sequence position 40; next in sequence; its dependencies FIX-DEP-002, FIX-DEP-004, FIX-DEP-006 and FIX-OBS-001 complete |
-| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | NOT STARTED | sequence position 41; eligible, its dependencies FIX-DEP-002 and FIX-DATA-002 complete; Phase 1 plan in review on pull request #133, not merged |
+| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | IN PROGRESS | implemented and verified on branch `req/FIX-DATA-006-backup-restore` (pull request #133), awaiting merge |
 
 Wave 0 ends with a synthetic proof that a request travels through authentication, a database transaction, audit, the outbox, a worker and correlated logs and metrics, without any homeowner feature having been built. That proof is the "Wave 1 readiness" gate.
 

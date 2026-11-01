@@ -25,6 +25,10 @@ import { fileURLToPath } from 'node:url';
 
 export const WORKFLOW_PATH = '.github/workflows/ci.yml';
 
+/** The integration step: the serialised turbo suites, then the restore drill rehearsal. */
+export const INTEGRATION_COMMAND =
+  'pnpm test:integration --concurrency=1 && pnpm test:integration:recovery';
+
 /**
  * The root commands every pull request runs, in order (Repository & Workspace Specification
  * section 9; Initial Deployment Specification section 34). `contracts:validate` (FIX-API-002) is the
@@ -42,8 +46,10 @@ export const REQUIRED_COMMANDS = Object.freeze([
   'pnpm bundles:check',
   'pnpm contracts:validate',
   'pnpm db:validate',
-  // Serialised: the integration suites share one test database (FIX-SEC-003 S-11 / D-11).
-  'pnpm test:integration --concurrency=1',
+  // Serialised: the integration suites share one test database (FIX-SEC-003 S-11 / D-11); then,
+  // in the same step, the restore drill rehearsal (FIX-DATA-006 D5). One step, so no job and no
+  // Actions minutes are added, and turbo keeps --concurrency=1 (a chained root script would not).
+  INTEGRATION_COMMAND,
 ]);
 
 /**
@@ -64,7 +70,7 @@ export const SKIPPABLE_COMMANDS = Object.freeze([
   'pnpm bundles:check',
   'pnpm contracts:validate',
   'pnpm db:validate',
-  'pnpm test:integration --concurrency=1',
+  INTEGRATION_COMMAND,
 ]);
 
 /** Each `if:` line with the `run:` command of the step it belongs to (`undefined` when none). */
