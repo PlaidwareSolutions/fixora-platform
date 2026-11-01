@@ -88,7 +88,7 @@ Untouched: every package, every root command, `turbo.json`, `pnpm-workspace.yaml
 
 | AC | Status | Evidence |
 | --- | --- | --- |
-| AC-01 a failed required gate blocks merge | **not yet met** | needs branch protection (owner's GitHub plan upgrade, decision 6); the workflow fails correctly today, but nothing makes the status required |
+| AC-01 a failed required gate blocks merge | met (2026-11-01) | the owner upgraded the GitHub account to Pro; branch protection on `main` per D3 (section 2.5); deliberately failing pull request #134: CI run 41354756296 failed and the merge was refused ("the base branch policy prohibits the merge", mergeState BLOCKED); closed unmerged |
 | AC-02 Constitution | met | no entity, vendor, secret or decision introduced; read-only token |
 | AC-03 deliberate failure caught | met | 11 weakened workflow variants fail the shape check; the gate's own runs caught a credential-shaped fixture, a shallow checkout, two timeouts and the shared-database concurrency hazard before any of them could reach `main` |
 | AC-04 root checks green | met | run 41180225291 on `496a67e`: every root check green on the pull request, including the integration suites against a real PostgreSQL |
@@ -97,7 +97,7 @@ Untouched: every package, every root command, `turbo.json`, `pnpm-workspace.yaml
 
 ### 2.4 Lifecycle and follow-ups
 
-Requirement `IN_PROGRESS`; it is closed to DONE by a follow-up commit once branch protection exists and one deliberately failing pull request is shown blocked. The owner's actions: merge PR #64, then PR #61 and this PR (each rebased), and upgrade the GitHub plan. Lesson recorded for the operating model: run `pnpm secrets:scan` after `git add`, since it scans the index, not the working tree.
+Closed to DONE on 2026-11-01 by this follow-up commit (section 2.5): branch protection exists and pull request #134 was shown blocked. Originally: requirement `IN_PROGRESS`, to be closed once branch protection exists and one deliberately failing pull request is shown blocked. The owner's actions: merge PR #64, then PR #61 and this PR (each rebased), and upgrade the GitHub plan. Lesson recorded for the operating model: run `pnpm secrets:scan` after `git add`, since it scans the index, not the working tree.
 
 ## 3. Amendment: CI cycle time (2026-11-01, owner decision)
 
@@ -107,3 +107,18 @@ The owner approved reducing the time each pull request waits on the gate, withou
 - **A documentation-only pull request skips the code-only steps** (typecheck, the architecture gate, the build, the bundle, contract and migration checks, the integration suites) and still runs the install, `lint` (with the secret scan), `format:check` and `test` (with the progress-report and planning checks). The scope fails toward the full gate: a push to `main`, any non-documentation path or an unreadable diff runs every step.
 
 `scripts/check-ci-workflow.mjs` enforces both: `pnpm ci:prepare` runs once right after the install, only the listed code-only steps may carry the one documentation-only condition, and lint, format:check and test can never be skipped. The required command list and its order are unchanged.
+
+### 2.5 Branch protection and closure (2026-11-01)
+
+The owner upgraded the PlaidwareSolutions GitHub account to Pro the same day, which made branch protection available on this private repository. Applied to `main` through the GitHub API, exactly as D3 lists, plus one engineering choice:
+
+| Setting | Value |
+| --- | --- |
+| Required status checks | `checks` (the CI job), not strict (a branch need not be rebased on the newest `main`) |
+| Pull request before merging | required, 0 approving reviews (the engineering lead merges routine pull requests under the delegated rule; the owner's approval of reserved pull requests is recorded on the pull request) |
+| Force pushes, deletion of `main` | refused |
+| Conversation resolution | required |
+| Enforce for administrators | on (engineering choice: no account, the engineering lead's included, can merge past a failing check; the owner can turn it off in the repository settings for an emergency) |
+
+Proof of AC-01: pull request #134 added a deliberately unformatted file; CI run 41354756296 failed at `pnpm format:check`, and `gh pr merge` was refused with "the base branch policy prohibits the merge" (mergeState BLOCKED). The pull request was closed unmerged and its branch deleted. Requirement record DONE with its boxes ticked; FIX-DEP-007, which depends on this requirement, becomes eligible once the reconciliation lands.
+
