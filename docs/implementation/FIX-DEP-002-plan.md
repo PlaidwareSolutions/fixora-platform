@@ -108,4 +108,27 @@ Raised with the owner (**blocking** items stop the live part or the close-out; t
 
 ## 2. Phase 2 implementation record
 
-To be written as the work lands: files created and modified, size, live evidence (D12), tests and review, anything found while provisioning, commands executed and results, lifecycle and follow-ups.
+Implemented on `req/FIX-DEP-002-railway-staging` (pull request #130, opened as a draft when work began): the plan (`fd6e5ab`), the owner's answers (`cac744a`), the tooling with its review fixes (`5dfbaeb`), the Staging IDs (`f2e63ab`), two test updates for the provisioned state (`1a7c61a`, `6a7b3ae`) and the binding (`32ba931`).
+
+### 2.1 Files
+
+Created: `deploy/railway/staging.json`, `deploy/cloudflare/staging.json`, `scripts/test-support/staging-binding.mjs`. Modified: `scripts/railway/{rules,apply,spend}.mjs` and tests (`--environment`, the `.railway-link/<environment>/` link directory and its guard, `RAILWAY_ISOLATION`, the shared-budget readout), `scripts/cloudflare/{rules,apply}.mjs` and tests (two configurations on one zone, `CLOUDFLARE_ZONE_SHARED`), `scripts/cloudflare/r2.test.mjs`, `deploy/railway/development.json` (the shared-budget marker), `deploy/cloudflare/r2/staging.json`, the deploy and scripts READMEs, `.gitignore`, the FIX-DEP-002 and FIX-DEP-007 records (hand-offs), the progress report (Appendix G and this requirement's rows) and this record. No application code, dependency, migration or ADR. About 3,000 lines, mostly tests.
+
+### 2.2 Live evidence, 2026-11-01
+
+- **Provisioning (D1), from `.railway-link/staging/` only:** the repository root's link record (Fixora Development, `development`) was read before and after and never changed. `railway init` created **Fixora Staging** (`d3f6af9e-bfff-4970-90ca-c711ca8d2613`) in the existing workspace; `staging` (`87749323-a83b-45ef-9d1b-5f3b90aa6a39`) was created and linked, and the empty default `production` environment deleted.
+- **Railway `apply --environment staging`:** the ten services in US East with Development's settings and ceilings; the API's first deployment from the pull-request branch **SUCCESS**: all fourteen schemas present in Staging's own new database (the pre-deploy migration log lines were not retained by Railway for that deployment, so the schema check on a database created minutes earlier is the evidence the migrations ran there); the workers connected after it; `verify --environment staging` pass (10 services) and Development's `verify` still pass (10 services). Staging's `DATABASE_URL` and `REDIS_URL` resolve to its own `postgres.railway.internal` and `redis.railway.internal`, `APP_ENV=staging`.
+- **Binding (OD-DEP-002-01 option A), the last live step:** Railway custom domains on port 8080 with `PORT` 8080; `API_CORS_ALLOWED_ORIGINS` the three Staging web origins; Cloudflare: proxied `fixora-staging-homeowner`, `-technician`, `-contractor` and `-api` with Railway's ownership records and the Staging API cache bypass beside Development's; `verify` passes for both configurations (4 hosts each). `https://fixora-staging-homeowner.nawazcoded.me/health`, `-technician`, `-contractor` and `https://fixora-staging-api.nawazcoded.me/health/ready` answer 200; Development's addresses still answer 200. Operations and Management have no address.
+- **R2:** the Staging bucket's CORS now names the three Staging origins (`apply`, `verify` pass); `prove --environment staging` 13 of 13; Development's bucket unchanged (`verify` pass).
+- **Spend:** the shared readout reads both projects: $0.05 of the $50 monthly budget (Development $0.05, Staging $0.00), within budget.
+
+### 2.3 Tests and review
+
+1,054 root tooling tests, the full root battery green. Reviews: a two-lens plan critique; three implementation lenses with a verifier per finding (9 confirmed and fixed with tests, 1 refuted; among them: nothing stopped two environments binding the same host before the Cloudflare step, and the link guard identified a project by its ID alone). The tests that assumed an unprovisioned or unbound Staging were updated to assert the committed state, keeping the earlier states covered through derived copies.
+
+### 2.4 Lifecycle, open decisions and follow-ups
+
+- Requirement record DONE with its boxes ticked. **The merge needs the owner's approval on the pull request** (OD-DEP-002-05).
+- **At merge:** Staging's code services switch from this branch to `main` with `apply --environment staging` (D6), and Cloudflare `verify` runs for both configurations from `main`, which ends the D8 hold.
+- Accepted for Staging only while it holds synthetic data (OD-DEP-002-01, -02): the eight edge controls of FIX-DEP-004 D13, and the single application database login (finding M8, owners FIX-DEP-001, FIX-DEP-002, FIX-SEC-001).
+- Carried, owner unassigned: finding DEP2-1 (the Redis key namespace per environment). Follow-up from FD-14: idempotency keys to 30-day retention.

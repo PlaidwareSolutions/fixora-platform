@@ -22,7 +22,7 @@ wave_0_done: 37
 total_done: 37
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DEP-001,FIX-DEP-004,FIX-DEP-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-DEP-002
 blocked: none
 next: FIX-DEP-002
 last_completed: FIX-DEP-005
@@ -31,15 +31,15 @@ rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd2
 
 <!-- hosting-spend
 provider: Railway
-project: Fixora Development
+project: Fixora Development and Fixora Staging
 budget_dollars: 50
 enforcement: monitored
 status: within-budget
-spent_dollars: 0.04
+spent_dollars: 0.05
 projected_dollars: none
 period_start: 2026-10-27
 period_end: 2026-11-27
-read_at: 2026-11-01T19:58Z
+read_at: 2026-11-01T21:30Z
 -->
 
 ---
@@ -56,7 +56,7 @@ read_at: 2026-11-01T19:58Z
 | Client strategy | Five web applications; the homeowner and technician apps are installable web apps (PWA-first), so customers and technicians reach Fixora from a link, QR code or search result without an app store |
 | Deployment strategy | Railway hosting with three separate environments (development, staging, production), each running ten services; Cloudflare provides the public edge, security and private file storage |
 | Production status | Not deployed. The development environment runs on Railway (FIX-DEP-001) and answers over HTTPS through Cloudflare on a temporary domain (FIX-DEP-004), with private file storage on Cloudflare R2 (FIX-DEP-005; the staging bucket is ready); staging and production are not created yet |
-| Hosting spend | Railway, Fixora Development: $0.04 of the $50 monthly budget (0%) in the billing period 2026-10-27 to 2026-11-27; too early to project; read 2026-11-01 19:58 UTC. A monitored budget, not a hard stop; usage before the workspace's included credit. |
+| Hosting spend | Railway, Fixora Development and Fixora Staging: $0.05 of the $50 monthly budget (0%; Development $0.05, Staging $0.00) in the billing period 2026-10-27 to 2026-11-27; too early to project; read 2026-11-01 21:30 UTC. A monitored budget, not a hard stop; usage before the workspace's included credit. |
 | Current blockers | None |
 | Founder decisions required now | None required for current Wave 0 work. 15 of the 17 register decisions remain open; FD-01 and FD-14 were decided on 2026-11-01; see section 2 for which become actionable next |
 
@@ -122,7 +122,7 @@ The five most recent merges, the work in progress and the next three requirement
 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing: the public addresses of the apps and the API, with encrypted connections and the edge protection in front of them; depends on FIX-DEP-001 and FIX-SEC-002 | 0 | DONE | merged via pull request #120 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-005 | Configure environment-isolated private R2: separate private file storage per environment for photos and documents; depends on FIX-DEP-001 and FIX-DATA-004 | 0 | DONE | merged via pull request #125 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
-| FIX-DEP-002 | Create Railway Staging project and ten resources: a second hosted environment where a release is tried before production; depends on FIX-DEP-001 and FIX-DEP-005; needs the founder's approval of its hosting spend | 0 | NOT STARTED | next in sequence, position 39; waits on a founder decision |
+| FIX-DEP-002 | Create Railway Staging project and ten resources: a second hosted environment where a release is tried before production; depends on FIX-DEP-001 and FIX-DEP-005; needs the founder's approval of its hosting spend | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-DEP-002-railway-staging` (pull request #130): Fixora Staging runs its ten services on Railway with its own database, Redis and storage, at fixora-staging addresses through Cloudflare, under the shared $50 monthly budget; awaiting the founder's approval to merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-007 | CD staging promotion and smoke checks: each merged change promoted to Staging automatically and checked there; depends on FIX-DEP-002, FIX-DEP-004, FIX-DEP-006 and FIX-OBS-001 | 0 | NOT STARTED | sequence position 40 |
 | FIX-DATA-006 | Backup/restore runbook and restore drill framework: how the database and stored files are backed up and restored, and a practised restore; depends on FIX-DEP-002 and FIX-DATA-002 | 0 | NOT STARTED | sequence position 41 |
 
@@ -193,7 +193,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | DONE | merged via pull request #118 on 2026-11-01; implementation record on `main` |
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | DONE | merged via pull request #120 on 2026-11-01; implementation record on `main` |
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | DONE | merged via pull request #125 on 2026-11-01; implementation record on `main` |
-| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | NOT STARTED | sequence position 39; next in sequence; its dependencies FIX-DEP-001 and FIX-DEP-005 complete; waits on the founder's approval of the Staging spend |
+| 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | IN PROGRESS | implemented and verified on branch `req/FIX-DEP-002-railway-staging` (pull request #130), awaiting the founder's approval to merge |
 | 40 | FIX-DEP-007 | CD staging promotion and smoke checks | NOT STARTED | none yet |
 | 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | NOT STARTED | none yet |
 

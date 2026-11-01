@@ -53,11 +53,12 @@ describe('the authoritative report satisfies the model', () => {
     assert.ok(result.model.sections.find((section) => section.key === 'snapshot').snapshotTable);
   });
 
-  test('the hosting-spend block names the monitored Railway budget for Fixora Development', () => {
+  test('the hosting-spend block names the monitored Railway budget of the Fixora projects', () => {
     const { spend } = result.model;
     assert.ok(spend, 'the report carries the hosting-spend block');
     assert.equal(spend.provider, 'Railway');
-    assert.equal(spend.project, 'Fixora Development');
+    // one project, or every project sharing the budget (FIX-DEP-002)
+    assert.match(spend.project, /^Fixora Development( and Fixora Staging)?$/);
     assert.equal(spend.budget, 50);
     assert.equal(spend.enforcement, 'monitored');
   });

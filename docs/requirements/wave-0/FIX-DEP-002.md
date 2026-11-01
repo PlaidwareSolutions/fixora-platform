@@ -1,6 +1,6 @@
 # FIX-DEP-002 - Create Railway Staging project and ten resources
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 39 of 41  
 **Priority:** P0  
@@ -137,12 +137,12 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Staging shares no secrets/data with Development.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
-- [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
-- [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
+- [x] AC-01: Staging shares no secrets/data with Development.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-04: Applicable root CI/build checks are green.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements
 
@@ -166,8 +166,8 @@ Only implementation choices genuinely delegated to Wave 0 may be decided. Materi
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass.
-- [ ] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
-- [ ] Contracts/manifests/environment examples are current.
-- [ ] Security, observability and failure behavior are explicit.
-- [ ] No hidden architecture/commercial decision was introduced.
+- [x] Acceptance criteria pass.
+- [x] Applicable lint/typecheck/architecture/unit/integration/contract/migration/build checks pass.
+- [x] Contracts/manifests/environment examples are current.
+- [x] Security, observability and failure behavior are explicit.
+- [x] No hidden architecture/commercial decision was introduced.
