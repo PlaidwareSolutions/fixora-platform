@@ -798,6 +798,10 @@ function runStep(runner, step) {
   else runEdit(runner, step);
 }
 
+/**
+ * Whether `fixora-api` has had a healthy deployment (D8): any of its recent deployments succeeded.
+ * The newest alone is not enough, since a later push leaves it waiting for CI (`checkSuites`).
+ */
 function apiHealthy(runner, ids) {
   const json = runJson(runner, [
     'deployment',
@@ -809,11 +813,11 @@ function apiHealthy(runner, ids) {
     '--environment',
     ids.environment,
     '--limit',
-    '1',
+    '20',
     '--json',
   ]);
   const list = Array.isArray(json) ? json : (json?.deployments ?? []);
-  return list[0]?.status === 'SUCCESS';
+  return list.some((deployment) => deployment?.status === 'SUCCESS');
 }
 
 function applyMode(runner, ids, manifest, out) {

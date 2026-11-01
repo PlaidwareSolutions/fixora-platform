@@ -287,7 +287,11 @@ function fakeRailway(state, options = {}) {
       setPath(entry, 'source.branch', flag(args, '--branch'));
       return ok({});
     }
-    if (words.startsWith('deployment list')) return ok([{ id: 'dep-1', status: apiStatus }]);
+    if (words.startsWith('deployment list')) {
+      // newest first; an array status lists several deployments
+      const statuses = Array.isArray(apiStatus) ? apiStatus : [apiStatus];
+      return ok(statuses.map((status, index) => ({ id: `dep-${String(index + 1)}`, status })));
+    }
     return { status: 1, stdout: '' };
   };
   return { runner, calls, inputs, state, configPath };
@@ -1163,6 +1167,13 @@ describe('apply', () => {
     });
 
     const second = fakeRailway(fake.state, { apiStatus: 'SUCCESS' });
+    // a newer deployment waiting for CI does not hide an earlier healthy one
+    const waiting = run(
+      'apply',
+      manifest,
+      fakeRailway(structuredClone(fake.state), { apiStatus: ['WAITING', 'SUCCESS'] }),
+    );
+    assert.doesNotMatch(waiting.output, /source waits for fixora-api/);
     const rerun = run('apply', manifest, second);
     assert.equal(rerun.code, 0, rerun.output);
     assert.equal(
