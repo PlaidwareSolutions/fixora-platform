@@ -211,6 +211,20 @@ the progress report's `hosting-spend` block and its section 1 "Hosting spend" ro
 else. It never prints a project outside the budget, the workspace total or name, or raw CLI output;
 `railway/spend.test.mjs` covers it with a fake CLI. See `deploy/railway/README.md`.
 
+FIX-DEP-007 (D5, D6) adds `railway/smoke.mjs --environment staging|development [--sha <commit>]`,
+the read-only smoke check the engineering lead runs after each merge to `main` that touches a
+deployable's watched paths: it refuses a commit that is not on `main` or whose `checks` run failed
+or was cancelled, waits for every `<project> - <service>` commit status to be terminal (the combined
+status through `gh api --method GET`), then checks the deployments, health and TLS through the edge,
+the API contract and CORS, routing (each request ID in the HTTP log of the deployment its status
+names, unbound names not resolving), the workers (the deployment of the commit still current and
+SUCCESS), the migration gate line and the start line of every backend deployed at the commit
+(`railway deployment list --json`, `railway logs <deploymentId> --lines N --json`, after the link
+guard of `apply.mjs`; its guard admits no other Railway call). A service a newer `main` commit
+deployed is superseded. Exit 0 pass, 1 a check failed, 2 refused or ambiguous.
+`railway/smoke.test.mjs` proves each refusal and failure with a deliberate case against fakes of
+GitHub, Railway, the hosts, TLS and DNS. See "scripts/railway/smoke.mjs" in `deploy/railway/README.md`.
+
 ## cloudflare/ (FIX-DEP-004, FIX-DEP-005)
 
 `cloudflare/apply.mjs plan|apply|verify [--environment <name>]` applies

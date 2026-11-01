@@ -27,6 +27,8 @@ export interface ApiBootstrapOptions {
   readonly sink?: LogSink;
   /** Called once the server is bound, with the address (a smoke test's hook on `PORT=0`). */
   readonly onListening?: (address: ListeningAddress) => void;
+  /** Creates the database handle; `createDatabase` by default (a test injects a fake, FIX-DEP-007 D4). */
+  readonly createDatabase?: typeof createDatabase;
 }
 
 /** Resolves when the signal aborts; at once when it already has. */
@@ -54,7 +56,8 @@ function causeCode(error: unknown): string | undefined {
 /**
  * The `fixora-api` process (FIX-API-001, decisions D1, D5 and D6): load and validate the
  * configuration (runtime, database, api), create the logger, the database handle (asserting the
- * fourteen-schema baseline, never creating structure; held for the domain modules), the router with
+ * fourteen-schema baseline and, since FIX-DEP-007 D4, that the ledger holds every migration this
+ * build carries, never creating structure; held for the domain modules), the router with
  * the API root, and the server with the unselected authentication provider, the deny-all
  * authoriser and the cross-origin policy of `API_CORS_ALLOWED_ORIGINS` (FIX-SEC-002; no rate limiter
  * is composed while no route binds a bucket); listen until the signal aborts; then stop accepting, give in-flight requests the
@@ -75,10 +78,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     sink: options.sink ?? createStdoutSink(),
     level: settings.logLevel,
   });
-  const database = createDatabase({ config: config.database, logger });
+  const database = (options.createDatabase ?? createDatabase)({ config: config.database, logger });
   let started = false;
   try {
-    const verification = database.assertSchemas();
+    // FIX-DEP-007 D4: the migration gate with no wait, a fail-closed check that the pre-deploy
+    // release step (`db:migrate`) ran: the API never serves a build ahead of the ledger
+    const verification = database
+      .assertSchemas()
+      .then(() => database.awaitMigrations({ waitMs: 0 }));
     verification.catch(() => undefined); // its failure is reported through the race below, or not at all once aborted
     const verified = await Promise.race([
       verification.then(() => true),

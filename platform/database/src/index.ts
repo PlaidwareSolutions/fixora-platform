@@ -9,7 +9,8 @@
  * framework-neutral: it wires no bootstrap or endpoint and exposes no pool, client, connection,
  * driver, standalone query, repository or fake. FIX-DATA-002's migration runner and ledger are
  * reached through the package's `db:migrate` and `db:validate` scripts (`src/cli.ts`), never
- * through this entry point; only their error definitions are exported here.
+ * through this entry point; only their error definitions are exported here. FIX-DEP-007 adds the
+ * read-only migration gate `Database.awaitMigrations` and its error `DATABASE_MIGRATION_PENDING`.
  */
 export { databaseSection } from './config.js';
 export type { DatabaseConfig } from './config.js';
@@ -29,8 +30,10 @@ export {
   DATABASE_MIGRATION_FAILED,
   DATABASE_MIGRATION_INVALID,
   DATABASE_MIGRATION_LOCKED,
+  DATABASE_MIGRATION_PENDING,
   MIGRATION_ERRORS,
 } from './migrations/errors.js';
+export type { AwaitMigrationsOptions } from './migrations/pending.js';
 export type { QueryResult, QueryRow, Transaction } from './transaction/transaction.js';
 export { jsonParam } from './transaction/params.js';
 export type { JsonParam, JsonPrimitive, JsonValue, QueryParam } from './transaction/params.js';

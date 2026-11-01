@@ -10,7 +10,8 @@ import type { ListeningAddress } from './http/server.js';
 /**
  * The API smoke test (FIX-API-001, decision D9): the real bootstrap against the PostgreSQL named by
  * `DATABASE_URL` (the dedicated test database, under the shared marker guard, with the fourteen
- * schemas provisioned so the baseline assertion passes) on an ephemeral port; the root route, an
+ * schemas provisioned so the baseline assertion passes and, since FIX-DEP-007 D4, the bundled
+ * migration set applied through the package runner so the migration gate passes) on an ephemeral port; the root route, an
  * unknown route and a credentialed request are probed end to end; the abort signal stops it and
  * everything closes. Fails closed without the variable.
  */
@@ -41,6 +42,28 @@ const source = (version: string): Record<string, string> => ({
   API_CORS_ALLOWED_ORIGINS: BROWSER_ORIGIN,
 });
 
+/** The tables and functions the bundled migration set creates (FIX-DEP-007 D4), for `tearDown`. */
+const BUNDLED_TABLES = [
+  'platform.job_failures',
+  'platform.idempotency_records',
+  'platform.outbox_events',
+  'platform.audit_events',
+];
+const BUNDLED_FUNCTIONS = [
+  'platform.outbox_events_event_immutable()',
+  'platform.audit_events_append_only()',
+];
+
+/** Hides the migration ledger for `body`, so the gate sees no ledger at all, and restores it. */
+async function withoutLedger(admin: DatabaseTestAdmin, body: () => Promise<void>): Promise<void> {
+  await admin.rows('ALTER TABLE platform.schema_versions RENAME TO schema_versions_gate_probe');
+  try {
+    await body();
+  } finally {
+    await admin.rows('ALTER TABLE platform.schema_versions_gate_probe RENAME TO schema_versions');
+  }
+}
+
 describe('fixora-api bootstrap against the real database', () => {
   const sink = createMemorySink();
   let database: Database | undefined;
@@ -55,7 +78,12 @@ describe('fixora-api bootstrap against the real database', () => {
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });
-    admin = createDatabaseTestAdmin(database);
+    admin = createDatabaseTestAdmin(database, {
+      // FIX-DEP-007 D4: the bundled set through the package runner, so the migration gate passes
+      applyBundledMigrations: true,
+      tables: BUNDLED_TABLES,
+      functions: BUNDLED_FUNCTIONS,
+    });
     await admin.assertDedicated();
     await admin.tearDown();
     await admin.setUp();
@@ -194,5 +222,28 @@ describe('fixora-api bootstrap against the real database', () => {
     );
     expect(messages).not.toContain('fixora-api stopped');
     expect(messages).not.toContain('fixora-api started: listening');
+  });
+
+  test('violation (FIX-DEP-007 D4): with no ledger the gate, with no wait, refuses the start with DATABASE_MIGRATION_PENDING before listening', async () => {
+    if (admin === undefined) throw new Error('the suite did not start');
+    const controller = new AbortController();
+    const memory = createMemorySink();
+    await withoutLedger(admin, async () => {
+      const error = await startApi({
+        source: source('smoke-3'),
+        signal: controller.signal,
+        sink: memory,
+        onListening: () => {
+          throw new Error('the server must not listen while a migration is pending');
+        },
+      }).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: 'DATABASE_MIGRATION_PENDING' });
+    });
+    const messages = memory.records.map((r) => r.message);
+    expect(messages).not.toContain('fixora-api started: listening');
+    expect(memory.records.find((r) => r.message === 'fixora-api failed to start')).toMatchObject({
+      error_code: 'DATABASE_MIGRATION_PENDING',
+      service_name: 'fixora-api',
+    });
   });
 });
