@@ -58,4 +58,56 @@ Target about 900 lines, half tests. Risks: until a vendor is chosen the metrics 
 
 ## 2. Phase 2 implementation record
 
-Appended after the implementation is verified.
+Implemented on `req/FIX-OBS-003-workflow-health` from `main` `dd467c3` (with `main` `93269f2`, the CI tooling of pull request #112, merged in), in the same pull request (#113) as the plan, in two implementation commits: the foundation, then the review fixes with this record. The section 1.2 decisions were adopted under the delegated-decision rule; D2, D4 and D5 were amended in review (section 2.7). Verification ran on macOS with pnpm 12.6.0 and the pinned Node v24.21.0 against the local PostgreSQL 16 and Redis, and on GitHub by the CI gate.
+
+### 2.1 Files created
+
+| Path | Purpose |
+| --- | --- |
+| `platform/queues/src/depth.ts`, `depth.test.ts` | D4: `createQueueDepthReader`, `QUEUE_JOB_STATES` and their types |
+
+### 2.2 Files modified
+
+| Path | Change |
+| --- | --- |
+| `platform/observability/src/telemetry.ts`, `index.ts`, tests, `README.md` | D1: `defineGauge`, `Gauge`, `telemetry.gauge` and `NOOP_TELEMETRY.gauge`; D6 and D7: the "Workflow health" section with the metric table and the convention for later domains |
+| `platform/outbox/src/sql.ts`, `backlog.ts`, `index.ts`, tests, `README.md` | D2: `OUTBOX_HEALTH_SQL` and `readOutboxHealth`, the count and timestamp parsing shared with `readOutboxBacklog`; the integration test's pending, retrying, parked and retried states |
+| `platform/outbox/src/dispatcher.ts`, `dispatcher.test.ts` | D3: `TickResult.latenciesMs`, `recorded_at` to publication for each published row |
+| `platform/queues/src/bullmq-publisher.ts`, `index.ts`, tests, `README.md` | `observeQueueErrors`, the queue error logging the publisher and the depth reader share (internal); the depth reader's exports; a real-Redis depth test |
+| `apps/worker/src/telemetry.ts`, `bootstrap.ts`, `package.json`, tests, `README.md` | D3 and D5: `outbox.dispatch.latency`, the five gauges, `workflowHealthSampler`; the bootstrap samples on its own timer at the poll interval, guards the queue read with the publisher's availability, drains before closing, and takes a `telemetryExporter` hook for the smoke test; `@fixora/platform-errors` as a dependency (for `REDIS_UNAVAILABLE`) |
+| `docs/requirements/wave-0/FIX-OBS-003.md`, `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`, this record | status DONE with the eleven boxes ticked; this requirement's own rows only (IN PROGRESS, awaiting merge); section 2 |
+
+No new package, vendor, SDK, external dependency, configuration key, endpoint, migration or index.
+
+### 2.3 Size
+
+About 1,100 lines across 27 files, roughly half of them tests.
+
+### 2.4 Tests
+
+- `@fixora/platform-observability` unit: 1 new (83): a gauge set with its labels and identity, the kind checked, a non-finite value and an identifier label refused.
+- `@fixora/platform-outbox` unit (39): the tick results carry exact latencies (rows recorded at 09:15:01 and 09:15:02, published at 12:00:00) and an empty list when nothing was published. Integration (11): `readOutboxHealth` on a row due, then waiting for its retry, then parked (the deliberate failure of AC-03: the parked and open-failure counts rise, the pending count and the age of the live backlog do not), then retried.
+- `@fixora/platform-queues` unit: 3 new (25): every approved queue read under the environment prefix, each opened once, missing states as 0; a failed or malformed reading is `REDIS_COMMAND_FAILED`; a queue whose read failed is reopened. Integration: 1 new (7): waiting, prioritized and delayed jobs counted on a real Redis under a run-specific prefix.
+- `@fixora/worker` unit: 5 new (9): the latency histogram; the gauges recorded with the worker identity; no pending row is an age of 0 and each read runs once at a time; a failed read still records the other and is logged once by its code and once on recovery, never with its message; a hung read bounded, the other still recording, drain resolving; a telemetry fault not taken for a read failure; a bad bound refused. Smoke (1): the real bootstrap records all five gauges from the real database and Redis and logs no failed sample (AC-01).
+
+### 2.5 Review
+
+- `/code-review` (medium, over `dd467c3..50e433b`): nine findings, unverified, judged here. Applied: a queue read during a Redis outage never settled, so shutdown hung on the drain (each read is bounded by `OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS`, and skipped as `REDIS_UNAVAILABLE` while the connection reconnects); one hung read froze both reads' gauges (each read has its own single-flight slot); a telemetry fault was logged as a read failure (recording is separated and guarded); the health statement read the unpublished rows three times (one pass with `FILTER`); duplicated parsing in `backlog.ts` and duplicated queue error logging (shared helpers); BullMQ's `prioritized` and `waiting-children` states were not counted (added; BullMQ 6 keeps paused jobs in `waiting`). Not applied, recorded: sampling at the dispatch poll interval rather than a slower cadence of its own, because no source defines a sampling interval and none is invented, the statement is one indexed pass, and the log exporter does nothing below `debug`; the reader's own BullMQ `Queue` objects beside the publisher's, which are light and share the one connection. Out of this requirement: the CI checker binds the documentation-only condition to any step with `id: scope` rather than to the `pnpm ci:prepare` step (pull request #112's code; follow-up).
+- Adversarial review workflow (four lenses, concurrency and lifecycle, SQL and data, security and log safety, conformance; one verifier per lens, which ran the code against a real Redis where it settled a question): eleven findings, eight confirmed, three refuted. Confirmed and applied, beyond the two above: a BullMQ queue whose first connect failed kept failing after Redis recovered (the reader closes and reopens a queue whose read failed); the sampler ran only from a successful tick, so a database outage recorded nothing, not even the queue depth (it runs on its own timer at the poll interval; D5 amended); the smoke test's sampler assertion was vacuous at the info log level (the bootstrap takes a test exporter, and the smoke test asserts every gauge); the README claimed replicas were told apart by their identity, which has no instance field (reworded); the retrying state was not asserted (added). Refuted: missing unit tests of the health parser's refusals (the shared parser is unit-tested through `readOutboxBacklog`, and a renamed column fails the integration suite); the integration suite's clamped latencies (the unit suite asserts exact values); the depth reader's per-queue error listeners (the publisher's pattern, required by BullMQ, and log-safe).
+
+### 2.6 Commands executed and results
+
+| Command | Result |
+| --- | --- |
+| `vitest run` in `platform/observability`, `platform/outbox`, `platform/queues`, `apps/worker` | passed; 83, 39, 25 and 9 tests |
+| Root `pnpm format:check`, `lint`, `typecheck`, `build`, `test`, `test:architecture`, `bundles:check`, `contracts:validate`, `db:validate`, `events:validate`, `test:contract`, `test:integration --concurrency=1`; the CI workflow and planning-doc checkers | all passed on the final tree; integration 23 of 23 tasks |
+| `node scripts/progress-metrics.mjs --check` | the branch-state findings only (the report cites `main` before #112, and `next` moves at merge); they clear at the section 24 reconciliation |
+| GitHub Actions `CI` on pull request #113 | the run on the final head is the merge precondition under the delegated-merge rule |
+
+### 2.7 Lifecycle, open decisions and follow-ups
+
+- Requirement record: DONE with 11 of 11 boxes ticked; founder-facing DONE arrives at merge, followed by the section 24 reconciliation.
+- ADR: none created or needed; no section 31 trigger.
+- Decisions amended during review, within the delegated boundary: D2 (one pass over the unpublished rows); D4 (a reader object, `createQueueDepthReader`, that keeps its queues and reopens a failed one, and six states rather than four); D5 (the sampler runs on its own timer at the dispatch poll interval, each read independent and bounded by the publish timeout, the queue read skipped while Redis reconnects).
+- Raised with the owner, not blocking (section 1.6): thresholds and alerting, the metrics backend, retention.
+- Follow-ups: the consumer metrics of D7 with the consumer runner; each later domain's workflow health under the D6 convention; a vendor exporter when the owner selects the vendor; the CI checker's `id: scope` binding (tooling).

@@ -259,7 +259,7 @@ every record with the deployable's `service_name`, `service_version` and `enviro
 
 Telemetry must answer "is there a backlog?" and "does a human need to act?" from metrics, not logs
 alone (Constitution section 22). The platform's own workflow health, recorded by `fixora-worker`
-after each dispatch tick:
+(counters and the histogram from each dispatch tick, gauges sampled at the dispatch poll interval):
 
 | Metric                                            | Kind      | Unit | Labels           | Source                                                         |
 | ------------------------------------------------- | --------- | ---- | ---------------- | -------------------------------------------------------------- |

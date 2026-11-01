@@ -101,78 +101,118 @@ export interface WorkflowHealthSamplerOptions {
   readonly readOutbox: () => Promise<OutboxHealth>;
   /** The depth of the approved queues (`QueueDepthReader.read`). */
   readonly readQueues: () => Promise<readonly QueueDepth[]>;
+  /** How long one read may take before it counts as failed; the bootstrap passes the publish timeout. */
+  readonly readTimeoutMs: number;
   readonly logger: Logger;
   readonly now?: () => Date;
 }
 
 export interface WorkflowHealthSampler {
-  /** Starts one sample unless one is still running; never throws, never waits. */
+  /** Starts each read that is not still running; never throws, never waits. */
   sample(): void;
-  /** Resolves once the running sample, if any, has settled; the bootstrap awaits it before closing. */
+  /** Resolves once the running reads, if any, have settled; at most `readTimeoutMs` after they started. */
   drain(): Promise<void>;
 }
+
+const TIMED_OUT = Symbol('timed out');
 
 /**
  * The workflow health sampler of `fixora-worker` (FIX-OBS-003, decision D5): after a dispatch tick
  * it reads the outbox health and the queue depth and records them as gauges. The two reads are
- * independent, so one failing still records the other. A failure is logged once when it starts and
- * once when the read recovers, so an outage does not log on every tick; it never stops dispatch.
+ * independent: each runs at most once at a time and is bounded by `readTimeoutMs`, so a hung or
+ * failing read never holds back the other, the dispatch loop or shutdown. A failure is logged once
+ * when it starts and once when the read recovers, so an outage does not log on every tick. A
+ * telemetry fault is not a read failure: it is swallowed, as everywhere telemetry observes work.
  */
 export function workflowHealthSampler(
   options: WorkflowHealthSamplerOptions,
 ): WorkflowHealthSampler {
-  const { telemetry, logger } = options;
+  const { telemetry, logger, readTimeoutMs } = options;
+  if (!Number.isSafeInteger(readTimeoutMs) || readTimeoutMs <= 0) {
+    throw new TypeError('workflowHealthSampler: readTimeoutMs must be a positive integer');
+  }
   const now = options.now ?? (() => new Date());
   const pending = telemetry.gauge(OUTBOX_BACKLOG_PENDING);
   const parked = telemetry.gauge(OUTBOX_BACKLOG_PARKED);
   const oldestAge = telemetry.gauge(OUTBOX_BACKLOG_OLDEST_AGE);
   const openFailures = telemetry.gauge(JOB_FAILURES_OPEN);
   const jobs = telemetry.gauge(QUEUE_JOBS);
-  const failing = { outbox: false, queues: false };
-  const settle = (read: 'outbox' | 'queues', outcome: PromiseSettledResult<unknown>): void => {
-    if (outcome.status === 'rejected') {
-      if (!failing[read]) {
-        logger.warn('workflow health sample failed', { read, ...describeError(outcome.reason) });
+  const recordOutbox = (health: OutboxHealth): void => {
+    pending.set(health.pending);
+    parked.set(health.parked);
+    oldestAge.set(
+      health.oldestPendingRecordedAt === null
+        ? 0
+        : Math.max(0, now().getTime() - health.oldestPendingRecordedAt.getTime()),
+    );
+    openFailures.set(health.openFailures);
+  };
+  const recordQueues = (depths: readonly QueueDepth[]): void => {
+    for (const depth of depths) {
+      for (const [state, count] of Object.entries(depth.counts)) {
+        jobs.set(count, { queue: depth.queue, state });
       }
-      failing[read] = true;
-    } else if (failing[read]) {
-      failing[read] = false;
-      logger.info('workflow health sample recovered', { read });
     }
   };
-  const run = async (): Promise<void> => {
-    const [outbox, queues] = await Promise.allSettled([
-      options.readOutbox().then((health) => {
-        pending.set(health.pending);
-        parked.set(health.parked);
-        oldestAge.set(
-          health.oldestPendingRecordedAt === null
-            ? 0
-            : Math.max(0, now().getTime() - health.oldestPendingRecordedAt.getTime()),
-        );
-        openFailures.set(health.openFailures);
-      }),
-      options.readQueues().then((depths) => {
-        for (const depth of depths) {
-          for (const [state, count] of Object.entries(depth.counts)) {
-            jobs.set(count, { queue: depth.queue, state });
-          }
+  const slot = <T>(
+    read: 'outbox' | 'queues',
+    fetch: () => Promise<T>,
+    record: (value: T) => void,
+  ) => {
+    let running: Promise<void> | undefined;
+    let failing = false;
+    const run = async (): Promise<void> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const bound = new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => {
+          resolve(TIMED_OUT);
+        }, readTimeoutMs);
+      });
+      const attempt = Promise.resolve().then(fetch);
+      attempt.catch(() => undefined); // a read that loses the race may still reject later
+      try {
+        const value = await Promise.race([attempt, bound]);
+        if (value === TIMED_OUT)
+          throw new TypeError(`the ${read} read exceeded ${String(readTimeoutMs)} ms`);
+        if (failing) {
+          failing = false;
+          logger.info('workflow health sample recovered', { read });
         }
-      }),
-    ]);
-    settle('outbox', outbox);
-    settle('queues', queues);
+        try {
+          record(value);
+        } catch {
+          // telemetry never fails the work it observes
+        }
+      } catch (error) {
+        if (!failing)
+          logger.warn('workflow health sample failed', { read, ...describeError(error) });
+        failing = true;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    return {
+      start(): void {
+        if (running !== undefined) return;
+        running = run()
+          .catch(() => undefined) // a logger fault never escapes
+          .finally(() => {
+            running = undefined;
+          });
+      },
+      settled: (): Promise<void> => running ?? Promise.resolve(),
+    };
   };
-  let running: Promise<void> | undefined;
+  const slots = [
+    slot('outbox', options.readOutbox, recordOutbox),
+    slot('queues', options.readQueues, recordQueues),
+  ];
   return Object.freeze({
     sample() {
-      if (running !== undefined) return;
-      running = run()
-        .catch(() => undefined) // a logger fault never escapes
-        .finally(() => {
-          running = undefined;
-        });
+      for (const s of slots) s.start();
     },
-    drain: () => running ?? Promise.resolve(),
+    drain: async () => {
+      await Promise.all(slots.map((s) => s.settled()));
+    },
   });
 }

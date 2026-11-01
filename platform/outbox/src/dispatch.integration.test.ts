@@ -214,6 +214,16 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
       failed: 1,
       parked: 0,
     });
+    // waiting for its retry, the row is pending: counted, and the oldest if nothing older waits
+    const retrying = await health();
+    expect(retrying).toMatchObject({
+      pending: before.pending + 1,
+      parked: before.parked,
+      openFailures: before.openFailures,
+    });
+    expect(retrying.oldestPendingRecordedAt?.toISOString()).toBe(
+      before.oldestPendingRecordedAt?.toISOString() ?? event.recorded_at,
+    );
     clock += 60_000;
     expect(await dispatcher.tick()).toMatchObject({
       claimed: 1,

@@ -152,9 +152,10 @@ winds down. BullMQ's own queue errors are reported through the structured logger
 while the connection is reconnecting, so an outage never burns a row's attempts. No worker, job processor, scheduler or consumer exists here.
 
 `createQueueDepthReader({ connection, environment, logger })` (FIX-OBS-003) reads the depth of the
-approved queues: `read()` returns BullMQ's `waiting`, `active`, `delayed` and `failed` counts for each
+approved queues: `read()` returns BullMQ's `waiting`, `prioritized`, `waiting-children`, `active`, `delayed` and `failed` counts for each
 queue in `QUEUE_NAMES` under the environment prefix, opening each queue once and keeping it until
-`close()` (the connection stays the caller's). A failed or malformed reading is
+`close()`, or until a read of it fails, when it is closed and opened afresh on the next read (a
+BullMQ queue whose first connect failed keeps that failure); the connection stays the caller's. A failed or malformed reading is
 `REDIS_COMMAND_FAILED` with the cause attached; queue errors are logged the same way. Read-only; no
 threshold lives here.
 

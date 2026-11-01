@@ -197,7 +197,15 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
     }
   });
 
-  test('FIX-OBS-003: the depth reader counts waiting and delayed jobs per approved queue', async () => {
+  test('FIX-OBS-003: the depth reader counts waiting, prioritized and delayed jobs per approved queue', async () => {
+    const NONE = {
+      waiting: 0,
+      prioritized: 0,
+      'waiting-children': 0,
+      active: 0,
+      delayed: 0,
+      failed: 0,
+    };
     const connection = createQueueConnection({
       config: { REDIS_URL: new SecretValue(redisUrl()) },
       logger,
@@ -220,14 +228,19 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
       await writer.add(
         'event.dispatch',
         { fixture: true },
+        { jobId: `${RUN}-urgent`, priority: 1 },
+      );
+      await writer.add(
+        'event.dispatch',
+        { fixture: true },
         { jobId: `${RUN}-later`, delay: 60_000 },
       );
       const depth = await reader.read();
       expect(depth).toEqual([
-        { queue: 'core-jobs', counts: { waiting: 1, active: 0, delayed: 1, failed: 0 } },
-        { queue: 'ai-media', counts: { waiting: 0, active: 0, delayed: 0, failed: 0 } },
-        { queue: 'notifications', counts: { waiting: 0, active: 0, delayed: 0, failed: 0 } },
-        { queue: 'payments', counts: { waiting: 0, active: 0, delayed: 0, failed: 0 } },
+        { queue: 'core-jobs', counts: { ...NONE, waiting: 1, prioritized: 1, delayed: 1 } },
+        { queue: 'ai-media', counts: NONE },
+        { queue: 'notifications', counts: NONE },
+        { queue: 'payments', counts: NONE },
       ]);
     } finally {
       await writer.obliterate({ force: true });

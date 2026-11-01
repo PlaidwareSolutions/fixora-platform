@@ -31,11 +31,15 @@ configuration per environment and in an untracked `.env` locally.
 Telemetry (FIX-OBS-002): every dispatch tick records `outbox.dispatch.published`,
 `outbox.dispatch.failed` and `outbox.dispatch.parked`, sent to the log at `debug` until a vendor is
 selected. Workflow health (FIX-OBS-003): each tick also records `outbox.dispatch.latency` per published
-row, then a sampler records the gauges `outbox.backlog.pending`, `outbox.backlog.parked`,
-`outbox.backlog.oldest_age`, `jobs.failures.open` and `queue.jobs{queue,state}`, at most one sample at
-a time. A failed read still records the other, is logged once when it starts failing and once on
-recovery, and never stops dispatch; shutdown waits for a running sample before closing anything. With
-several worker replicas each reports the same shared levels, told apart by the identity they carry.
+row, and a sampler, on its own timer at the same poll interval so a failed tick does not stop it,
+records the gauges `outbox.backlog.pending`, `outbox.backlog.parked`,
+`outbox.backlog.oldest_age`, `jobs.failures.open` and `queue.jobs{queue,state}`. The outbox read and
+the queue read are independent: each runs once at a time and is bounded by
+`OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS`, and the queue read is skipped as `REDIS_UNAVAILABLE` while the
+connection reconnects. A failed read still records the other, is logged once when it starts failing
+and once on recovery, and never stops dispatch; shutdown waits, at most that bound, for running reads
+before closing anything. With several worker replicas each reports the same shared levels under
+the same identity, so a backend reads them as one series.
 The table of metrics and the convention later domains follow are in the observability package README.
 
 ## What is deliberately not here

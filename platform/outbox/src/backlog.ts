@@ -19,6 +19,28 @@ interface BacklogRow extends QueryRow {
 /** PostgreSQL returns `count(*)` as a bigint, cast to text in the statement: decimal digits only. */
 const COUNT_TEXT = /^\d+$/;
 
+/** A `count(*)::text` column as a number; anything else is a `TypeError`, never a guessed number. */
+function count(value: unknown, what: string): number {
+  const parsed = typeof value === 'string' && COUNT_TEXT.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(parsed)) {
+    throw new TypeError(`${what} count is not a non-negative integer`);
+  }
+  return parsed;
+}
+
+/** A nullable `timestamptz` column as a `Date` or `null`; anything else is a `TypeError`. */
+function timestamp(value: unknown, what: string): Date | null {
+  let parsed: Date | null;
+  if (value === null || value === undefined) parsed = null;
+  else if (value instanceof Date) parsed = value;
+  else if (typeof value === 'string') parsed = new Date(value);
+  else throw new TypeError(`${what} is not a timestamp`);
+  if (parsed !== null && !Number.isFinite(parsed.getTime())) {
+    throw new TypeError(`${what} is not a valid timestamp`);
+  }
+  return parsed;
+}
+
 /**
  * Reads the backlog in the caller's transaction (FIX-EVT-002, decision D5): one fixed statement
  * over the partial index on unpublished rows. Read-only; no threshold, metric or alert lives here
@@ -33,22 +55,13 @@ export async function readOutboxBacklog(tx: Transaction): Promise<OutboxBacklog>
   const row = result.rows[0];
   if (row === undefined)
     throw new TypeError('readOutboxBacklog: the backlog query returned no row');
-  const unpublished =
-    typeof row.unpublished === 'string' && COUNT_TEXT.test(row.unpublished)
-      ? Number(row.unpublished)
-      : NaN;
-  if (!Number.isSafeInteger(unpublished)) {
-    throw new TypeError('readOutboxBacklog: the unpublished count is not a non-negative integer');
-  }
-  let oldest: Date | null;
-  if (row.oldest === null || row.oldest === undefined) oldest = null;
-  else if (row.oldest instanceof Date) oldest = row.oldest;
-  else if (typeof row.oldest === 'string') oldest = new Date(row.oldest);
-  else throw new TypeError('readOutboxBacklog: the oldest recorded time is not a timestamp');
-  if (oldest !== null && !Number.isFinite(oldest.getTime())) {
-    throw new TypeError('readOutboxBacklog: the oldest recorded time is not a valid timestamp');
-  }
-  return Object.freeze({ unpublished, oldestUnpublishedRecordedAt: oldest });
+  return Object.freeze({
+    unpublished: count(row.unpublished, 'readOutboxBacklog: the unpublished'),
+    oldestUnpublishedRecordedAt: timestamp(
+      row.oldest,
+      'readOutboxBacklog: the oldest recorded time',
+    ),
+  });
 }
 
 /** The outbox's workflow health (FIX-OBS-003, decision D2): what a sampler records as gauges. */
@@ -70,14 +83,6 @@ interface HealthRow extends QueryRow {
   readonly open_failures: unknown;
 }
 
-function count(value: unknown, what: string): number {
-  const parsed = typeof value === 'string' && COUNT_TEXT.test(value) ? Number(value) : Number.NaN;
-  if (!Number.isSafeInteger(parsed)) {
-    throw new TypeError(`readOutboxHealth: the ${what} count is not a non-negative integer`);
-  }
-  return parsed;
-}
-
 /**
  * Reads the outbox's workflow health in the caller's transaction (FIX-OBS-003, decision D2): parked
  * rows are counted apart from the pending ones, so a parked row never inflates the age of the live
@@ -89,18 +94,13 @@ export async function readOutboxHealth(tx: Transaction): Promise<OutboxHealth> {
   }
   const row = (await tx.query<HealthRow>(OUTBOX_HEALTH_SQL)).rows[0];
   if (row === undefined) throw new TypeError('readOutboxHealth: the health query returned no row');
-  let oldest: Date | null;
-  if (row.oldest_pending === null || row.oldest_pending === undefined) oldest = null;
-  else if (row.oldest_pending instanceof Date) oldest = row.oldest_pending;
-  else if (typeof row.oldest_pending === 'string') oldest = new Date(row.oldest_pending);
-  else throw new TypeError('readOutboxHealth: the oldest pending time is not a timestamp');
-  if (oldest !== null && !Number.isFinite(oldest.getTime())) {
-    throw new TypeError('readOutboxHealth: the oldest pending time is not a valid timestamp');
-  }
   return Object.freeze({
-    pending: count(row.pending, 'pending'),
-    parked: count(row.parked, 'parked'),
-    oldestPendingRecordedAt: oldest,
-    openFailures: count(row.open_failures, 'open failure'),
+    pending: count(row.pending, 'readOutboxHealth: the pending'),
+    parked: count(row.parked, 'readOutboxHealth: the parked'),
+    oldestPendingRecordedAt: timestamp(
+      row.oldest_pending,
+      'readOutboxHealth: the oldest pending time',
+    ),
+    openFailures: count(row.open_failures, 'readOutboxHealth: the open failure'),
   });
 }

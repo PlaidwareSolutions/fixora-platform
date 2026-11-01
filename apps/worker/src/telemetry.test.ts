@@ -2,7 +2,7 @@ import { createLogger, createMemorySink, createTelemetry } from '@fixora/platfor
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import type { OutboxHealth } from '@fixora/platform-outbox';
 import type { QueueDepth } from '@fixora/platform-queues';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { tickRecorder, workflowHealthSampler } from './telemetry.js';
 
@@ -41,7 +41,10 @@ const HEALTH: OutboxHealth = {
   openFailures: 2,
 };
 const DEPTH: readonly QueueDepth[] = [
-  { queue: 'core-jobs', counts: { waiting: 3, active: 1, delayed: 0, failed: 0 } },
+  {
+    queue: 'core-jobs',
+    counts: { waiting: 3, prioritized: 0, 'waiting-children': 0, active: 1, delayed: 0, failed: 0 },
+  },
 ];
 const now = () => new Date('2026-11-01T12:00:00.000Z');
 
@@ -52,6 +55,7 @@ describe('the workflow health sampler (FIX-OBS-003 D5)', () => {
       telemetry: createTelemetry({ identity, exporter }),
       readOutbox: () => Promise.resolve(HEALTH),
       readQueues: () => Promise.resolve(DEPTH),
+      readTimeoutMs: 1_000,
       logger: createLogger({ identity, sink: createMemorySink() }),
       now,
     });
@@ -66,6 +70,8 @@ describe('the workflow health sampler (FIX-OBS-003 D5)', () => {
       ['gauge', 'outbox.backlog.oldest_age', 30_000, {}],
       ['gauge', 'jobs.failures.open', 2, {}],
       ['gauge', 'queue.jobs', 3, { queue: 'core-jobs', state: 'waiting' }],
+      ['gauge', 'queue.jobs', 0, { queue: 'core-jobs', state: 'prioritized' }],
+      ['gauge', 'queue.jobs', 0, { queue: 'core-jobs', state: 'waiting-children' }],
       ['gauge', 'queue.jobs', 1, { queue: 'core-jobs', state: 'active' }],
       ['gauge', 'queue.jobs', 0, { queue: 'core-jobs', state: 'delayed' }],
       ['gauge', 'queue.jobs', 0, { queue: 'core-jobs', state: 'failed' }],
@@ -73,7 +79,7 @@ describe('the workflow health sampler (FIX-OBS-003 D5)', () => {
     expect(exporter.records.every((r) => r.resource.service_name === 'fixora-worker')).toBe(true);
   });
 
-  test('no pending event is an age of 0; one sample runs at a time', async () => {
+  test('no pending event is an age of 0; each read runs once at a time', async () => {
     const exporter = createMemoryExporter();
     let reads = 0;
     let release: () => void = () => undefined;
@@ -88,6 +94,7 @@ describe('the workflow health sampler (FIX-OBS-003 D5)', () => {
         return { ...HEALTH, oldestPendingRecordedAt: null };
       },
       readQueues: () => Promise.resolve([]),
+      readTimeoutMs: 1_000,
       logger: createLogger({ identity, sink: createMemorySink() }),
       now,
     });
@@ -113,6 +120,7 @@ describe('the workflow health sampler (FIX-OBS-003 D5)', () => {
           ? Promise.resolve(HEALTH)
           : Promise.reject(new Error('connect ECONNREFUSED 10.0.0.7:5432')),
       readQueues: () => Promise.resolve(DEPTH),
+      readTimeoutMs: 1_000,
       logger: createLogger({ identity, sink }),
       now,
     });
@@ -126,11 +134,80 @@ describe('the workflow health sampler (FIX-OBS-003 D5)', () => {
     const queuePoints = exporter.records.filter(
       (r) => r.kind === 'metric' && r.name === 'queue.jobs',
     );
-    expect(queuePoints).toHaveLength(16); // four states on each of the four samples
+    expect(queuePoints).toHaveLength(24); // six states on each of the four samples
     expect(sink.records.map((r) => [r.level, r.message, r.read, r.error_code])).toEqual([
       ['warn', 'workflow health sample failed', 'outbox', 'INTERNAL_UNEXPECTED'],
       ['info', 'workflow health sample recovered', 'outbox', undefined],
     ]);
     expect(JSON.stringify(sink.records)).not.toContain('10.0.0.7');
+  });
+
+  test('a hung read is bounded: the other read still records, drain resolves, the failure is logged', async () => {
+    vi.useFakeTimers();
+    try {
+      const exporter = createMemoryExporter();
+      const sink = createMemorySink();
+      let queueReads = 0;
+      const sampler = workflowHealthSampler({
+        telemetry: createTelemetry({ identity, exporter }),
+        readOutbox: () => Promise.resolve(HEALTH),
+        readQueues: () => {
+          queueReads += 1;
+          return new Promise<never>(() => undefined); // Redis gone: never settles
+        },
+        readTimeoutMs: 2_000,
+        logger: createLogger({ identity, sink }),
+        now,
+      });
+      sampler.sample();
+      await vi.advanceTimersByTimeAsync(10);
+      sampler.sample(); // the outbox read runs again; the hung queue read is not doubled
+      await vi.advanceTimersByTimeAsync(10);
+      expect(queueReads).toBe(1);
+      expect(
+        exporter.records.filter((r) => r.kind === 'metric' && r.name === 'outbox.backlog.pending'),
+      ).toHaveLength(2);
+      const drained = sampler.drain();
+      await vi.advanceTimersByTimeAsync(2_000);
+      await drained;
+      expect(sink.records.map((r) => [r.message, r.read])).toEqual([
+        ['workflow health sample failed', 'queues'],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a telemetry fault is not a read failure; a bad bound is refused', async () => {
+    const sink = createMemorySink();
+    const throwing = createTelemetry({ identity, exporter: createMemoryExporter() });
+    const sampler = workflowHealthSampler({
+      telemetry: {
+        ...throwing,
+        gauge: () => ({
+          set: () => {
+            throw new TypeError('bad label');
+          },
+        }),
+      },
+      readOutbox: () => Promise.resolve(HEALTH),
+      readQueues: () => Promise.resolve(DEPTH),
+      readTimeoutMs: 1_000,
+      logger: createLogger({ identity, sink }),
+    });
+    sampler.sample();
+    await sampler.drain();
+    expect(sink.records).toEqual([]);
+    for (const readTimeoutMs of [0, -1, 1.5, Number.NaN]) {
+      expect(() =>
+        workflowHealthSampler({
+          telemetry: throwing,
+          readOutbox: () => Promise.resolve(HEALTH),
+          readQueues: () => Promise.resolve(DEPTH),
+          readTimeoutMs,
+          logger: createLogger({ identity, sink }),
+        }),
+      ).toThrow(TypeError);
+    }
   });
 });

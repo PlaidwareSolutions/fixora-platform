@@ -38,7 +38,14 @@ describe('createQueueDepthReader (FIX-OBS-003 D4)', () => {
     await reader.read();
     expect(first[0]).toEqual({
       queue: 'core-jobs',
-      counts: { waiting: 3, active: 0, delayed: 0, failed: 1 },
+      counts: {
+        waiting: 3,
+        prioritized: 0,
+        'waiting-children': 0,
+        active: 0,
+        delayed: 0,
+        failed: 1,
+      },
     });
     expect(first.map((d) => d.queue)).toEqual([
       'core-jobs',
@@ -77,5 +84,31 @@ describe('createQueueDepthReader (FIX-OBS-003 D4)', () => {
     expect(() =>
       createQueueDepthReader({ connection, environment: 'staging', logger: {} as never }),
     ).toThrow(TypeError);
+  });
+
+  test('a queue whose read failed is closed and opened afresh on the next read', async () => {
+    let opened = 0;
+    let closed = 0;
+    const reader = createQueueDepthReader({
+      connection,
+      environment: 'staging',
+      logger,
+      createQueue: (name) => {
+        opened += 1;
+        const broken = name === 'core-jobs' && opened === 1; // its first connect failed for good
+        return {
+          getJobCounts: () =>
+            broken ? Promise.reject(new Error('Connection is closed.')) : Promise.resolve({}),
+          close: () => {
+            closed += 1;
+            return Promise.resolve();
+          },
+        };
+      },
+    });
+    await expect(reader.read()).rejects.toThrow(AppError);
+    expect(closed).toBe(1);
+    expect(await reader.read()).toHaveLength(4);
+    expect(opened).toBe(5); // four, then core-jobs once more
   });
 });

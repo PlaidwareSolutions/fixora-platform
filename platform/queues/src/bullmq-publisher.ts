@@ -1,6 +1,6 @@
 import type { EventEnvelope } from '@fixora/event-types';
 import type { AppEnvironment } from '@fixora/platform-config';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
 import { type Logger, describeError } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
 import { Queue } from 'bullmq';
@@ -57,16 +57,29 @@ export function createLoggedQueueFactory(
   logger: Logger,
   QueueCtor: QueueConstructor = Queue,
 ): QueueFactory {
-  return (name, options) => {
-    const queue = new QueueCtor(name, { connection: options.connection, prefix: options.prefix });
-    queue.on('error', (error: unknown) => {
-      logger.warn('queue error', {
-        queue: name,
-        ...describeError(new AppError(QUEUE_PUBLISH_FAILED, { cause: error })),
-      });
+  return (name, options) =>
+    observeQueueErrors(
+      new QueueCtor(name, { connection: options.connection, prefix: options.prefix }),
+      name,
+      logger,
+      QUEUE_PUBLISH_FAILED,
+    );
+}
+
+/**
+ * Reports a BullMQ queue's `error` events through the structured logger as `definition`, so they are
+ * never printed raw (host and port included). Internal: the publisher and the depth reader share it.
+ */
+export function observeQueueErrors<
+  Q extends { on(event: 'error', listener: (error: unknown) => void): unknown },
+>(queue: Q, name: QueueName, logger: Logger, definition: ErrorDefinition): Q {
+  queue.on('error', (error: unknown) => {
+    logger.warn('queue error', {
+      queue: name,
+      ...describeError(new AppError(definition, { cause: error })),
     });
-    return queue;
-  };
+  });
+  return queue;
 }
 
 /** Connection states in which a publish would only burn an attempt. */
