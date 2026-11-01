@@ -38,6 +38,10 @@ Server-only and framework-neutral: it wires nothing.
 - **Verifies** the baseline: which approved schemas are present and which are missing, and an
   assertion that fails with `DATABASE_SCHEMA_MISSING` when any is absent.
 - **Probes** the database with `ping()` (`SELECT 1`) for a readiness check to build on.
+- **Gates** a process start on the migration ledger (`awaitMigrations()`, FIX-DEP-007): resolves
+  once `platform.schema_versions` holds every migration bundled with the build, waits a bounded,
+  abortable time while one is pending, then fails with `DATABASE_MIGRATION_PENDING`. Read-only:
+  no lock, no write (see "The migration gate" below).
 - **Validates** the migration set statically (`db:validate`, FIX-DATA-002): file names, unique and
   contiguous versions, readable non-empty files, checksums, approved `CREATE SCHEMA` targets, no
   `public` target, the closed forbidden and destructive statement sets, and conservative schema
@@ -68,6 +72,9 @@ const { config } = loadServerConfig({ source: process.env, sections: [databaseSe
 const database = createDatabase({ config: config.database, logger }); // no connection yet
 await database.ping(); // DATABASE_UNAVAILABLE when the server cannot be reached
 await database.assertSchemas(); // DATABASE_SCHEMA_MISSING until `pnpm db:migrate` has run
+// FIX-DEP-007: DATABASE_MIGRATION_PENDING while the ledger lacks a migration this build carries
+await database.awaitMigrations({ waitMs: 240_000, intervalMs: 5_000, signal }); // a worker
+await database.awaitMigrations({ waitMs: 0 }); // fixora-api: its own pre-deploy step must have run
 const { complete, missing } = await database.verifySchemas();
 
 // One unit of work (FIX-DATA-003): the application operation of a domain runs it and hands the
@@ -86,8 +93,11 @@ await database.close(); // idempotent; any later operation is a TypeError
 ```
 
 Structure is created by `pnpm db:migrate`, run against the environment's database before the
-process starts as a separate deployment step (FIX-DEP-007 wires it); a bootstrap never runs
-migrations and never creates structure. The bootstrap that owns the process writes the code
+process starts as a separate deployment step: in Development and Staging the `fixora-api`
+pre-deploy command `db:migrate --plan && db:migrate`, kept as the release step by the owner's
+answer to OD-DEP-007-01 (FIX-DEP-007 D2); a bootstrap never runs migrations and never creates
+structure, and since FIX-DEP-007 every backend bootstrap checks the ledger with
+`awaitMigrations()` before it starts. The bootstrap that owns the process writes the code
 above: FIX-API-001 for `fixora-api`; FIX-DEP-001 for the `fixora-ai-worker` placeholder
 (`apps/ai-worker/src/bootstrap.ts`), whose AI and media processing has no owner yet; the worker
 bootstrap remains the gap recorded by FIX-REPO-002. Nothing else here is wired.
@@ -484,6 +494,35 @@ plan is an `info` line with `pending_versions` and `ledger_present`. Never logge
 and by test: the connection URL or its user-info, credentials, SQL bodies, SQL parameters, row
 data and raw driver error text. A finding quotes at most the leading three words of a statement.
 
+## The migration gate (FIX-DEP-007)
+
+Railway starts `fixora-api`, `fixora-worker` and `fixora-ai-worker` in parallel when a commit
+touches their shared paths, and only the API runs the pre-deploy migration step; a worker built for
+migration `0006` could otherwise start before `0006` is applied (finding M13). The gate closes that
+gap without a new deployable or credential (FIX-DEP-007 D4):
+
+- `awaitMigrations({ waitMs, intervalMs?, signal? })` reads the migration files bundled in the
+  build (`migrations/`, part of the package `files`) and the ledger (`readLedger`; no lock, no
+  ledger bootstrap, no write; a missing ledger counts as every version pending). It resolves when
+  every bundled version is in the ledger, and logs one `info` line `database migrations current`
+  with `ledger_version` and `bundled_version` (`0005` style) and `waited_ms`.
+- While any bundled version is pending it logs `database migrations pending; waiting for the
+release step` once, re-reads every `intervalMs` (5 s by default) and, once `waitMs` has passed,
+  makes one last read at the deadline and rejects with `DATABASE_MIGRATION_PENDING`;
+  `details.pending_versions` lists the pending versions and nothing else. Aborting `signal` ends
+  the wait at once with the same error and no further read. `waitMs: 0` reads once.
+- A ledger **ahead** of the build (an older build after a migration) passes with one `warn` line
+  naming `ahead_versions`; that tolerance holds for Development and Staging, and its acceptance for
+  Production is FIX-DEP-008's (finding M5). Checksum drift stays the runner's
+  (`DATABASE_MIGRATION_DRIFT`); an unreadable bundled set is `DATABASE_MIGRATION_INVALID` and an
+  unreadable ledger `DATABASE_UNAVAILABLE`.
+- Callers: `fixora-worker` and `fixora-ai-worker` after `assertSchemas()`, with `waitMs: 240_000`
+  and `intervalMs: 5_000` (inside the worker's 300 s health-check window) and their stop signal
+  (Railway's SIGTERM when a newer deployment replaces them); `fixora-api` with `waitMs: 0`, a
+  fail-closed check that its own pre-deploy step ran. A refusal fails the process start, which is
+  logged as `<service> failed to start` with the error code, and Railway restarts the process. The
+  wait and the interval are engineering values, not founder thresholds.
+
 ## Errors
 
 | Code                             | Category   | Status | Retryable | Raised when                                                                                                                                                         |
@@ -495,13 +534,14 @@ data and raw driver error text. A finding quotes at most the leading three words
 | `DATABASE_MIGRATION_DRIFT`       | `INTERNAL` | 500    | no        | the ledger and the files disagree; nothing was applied; `details.findings` lists the drift (FIX-DATA-002)                                                           |
 | `DATABASE_MIGRATION_LOCKED`      | `INTERNAL` | 503    | yes       | another session holds the migration lock; nothing was changed (FIX-DATA-002)                                                                                        |
 | `DATABASE_MIGRATION_FAILED`      | `INTERNAL` | 500    | no        | one migration's transaction, or the ledger bootstrap, failed and was rolled back; `details.version`, `details.name` (FIX-DATA-002)                                  |
+| `DATABASE_MIGRATION_PENDING`     | `INTERNAL` | 503    | yes       | the migration gate found a bundled migration missing from the ledger after its wait, or its stop signal fired; `details.pending_versions` (FIX-DEP-007)             |
 | `DATABASE_STATEMENT_FAILED`      | `INTERNAL` | 500    | no        | PostgreSQL rejected a statement inside a transaction and no more specific definition applies; no `details` (FIX-DATA-003)                                           |
 | `DATABASE_CONSTRAINT_VIOLATION`  | `INTERNAL` | 500    | no        | a statement violated a constraint (SQLSTATE class 23); the owning requirement translates an expected conflict; no `details` (FIX-DATA-003)                          |
 | `DATABASE_SERIALIZATION_FAILURE` | `INTERNAL` | 503    | yes       | PostgreSQL rolled the transaction back for a concurrency reason (40001, 40P01); the whole unit of work may be retried, nothing here retries (FIX-DATA-003)          |
 | `DATABASE_COMMIT_UNKNOWN`        | `INTERNAL` | 500    | no        | the reply to `COMMIT` never arrived: an ambiguous outcome, neither a known rollback nor a known commit; never retried automatically; reconcile first (FIX-DATA-003) |
 
-The FIX-DATA-001 definitions are exported together as `DATABASE_ERRORS`, the FIX-DATA-002 ones as
-`MIGRATION_ERRORS` and the FIX-DATA-003 ones as `TRANSACTION_ERRORS`, for a bootstrap's or tool's
+The FIX-DATA-001 definitions are exported together as `DATABASE_ERRORS`, the FIX-DATA-002 ones and
+FIX-DEP-007's `DATABASE_MIGRATION_PENDING` as `MIGRATION_ERRORS` and the FIX-DATA-003 ones as `TRANSACTION_ERRORS`, for a bootstrap's or tool's
 catalog. The driver error stays on
 `AppError.cause` for the server-side log path of FIX-PLAT-002, which by decision never serialises
 it; it never reaches a message, `details`, a log line or a client. The taxonomy has no
@@ -576,7 +616,12 @@ tables and functions, a leftover ledger, then the marked schemas; the marker is 
 every drop, never `CASCADE`, only declared objects) and `rows`; `migrationSql(fileName)` reads a
 migration this package owns. Names must be `<approved schema>.<name>` in lower case. The entry is
 test-only by contract: the shared lint preset refuses it outside test files. It uses only this
-package's public API, never the driver. The audit, outbox and idempotency suites all use it; `setUp` and `tearDown` refuse before
+package's public API, never the driver, except for `applyBundledMigrations: true` (FIX-DEP-007
+D4): `setUp` then applies every bundled migration through this package's own runner on the
+handle's pool (the runner itself stays unexported), so the ledger holds them and the migration
+gate passes; it needs a handle from `createDatabase`, excludes `migrations`, and the suite still
+declares the tables and functions the set creates for `tearDown`. The `fixora-api`,
+`fixora-worker` and `fixora-ai-worker` bootstrap suites use it. The audit, outbox and idempotency suites all use it; `setUp` and `tearDown` refuse before
 touching anything when an existing approved schema lacks the marker.
 
 ## Boundaries and hand-offs

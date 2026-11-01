@@ -94,19 +94,21 @@ networking, ceilings, sleeping web clients, build, start and pre-deploy commands
 checks, restart policy and operational values. A test compares the two files and allows only these
 differences:
 
-| Field                         | Staging                                                                                                                                                                                                                                                                |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requirement`                 | `FIX-DEP-002` (`RAILWAY_ISOLATION` requires the owner of each environment's manifest).                                                                                                                                                                                 |
-| `project`, `environment`      | `Fixora Staging`, `staging`; the IDs `null` until provisioning, and `apply` refuses (exit 2) to run until both are set.                                                                                                                                                |
-| `APP_ENV`, `PUBLIC_APP_ENV`   | `staging`.                                                                                                                                                                                                                                                             |
-| `source.branch`               | `req/FIX-DEP-002-railway-staging` while PR #130 is open, so Staging is proven before the merge; switched to `main` right after it (D6). Staging then deploys every `main` commit once CI passes, as Development does (OD-DEP-002-03), until FIX-DEP-007 may change it. |
-| `customDomains`, `PORT`, CORS | While `deploy/cloudflare/staging.json` binds nothing: no custom domain, no `PORT` on the web clients or `fixora-api` (`fixora-worker` keeps `PORT` = `WORKER_HEALTH_PORT` = `8080`), `API_CORS_ALLOWED_ORIGINS` `none`.                                                |
-| `budget`                      | Identical to Development's: the one shared $50 monitored budget (D9).                                                                                                                                                                                                  |
+| Field                         | Staging                                                                                                                                                                                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requirement`                 | `FIX-DEP-002` (`RAILWAY_ISOLATION` requires the owner of each environment's manifest).                                                                                                                                                                                                        |
+| `project`, `environment`      | `Fixora Staging`, `staging`; the IDs `null` until provisioning, and `apply` refuses (exit 2) to run until both are set.                                                                                                                                                                       |
+| `APP_ENV`, `PUBLIC_APP_ENV`   | `staging`.                                                                                                                                                                                                                                                                                    |
+| `source.branch`               | `req/FIX-DEP-002-railway-staging` while PR #130 is open, so Staging is proven before the merge; switched to `main` right after it (D6). Staging then deploys every `main` commit once CI passes, as Development does (OD-DEP-002-03); FIX-DEP-007 kept that path as Staging's promotion (D1). |
+| `customDomains`, `PORT`, CORS | While `deploy/cloudflare/staging.json` binds nothing: no custom domain, no `PORT` on the web clients or `fixora-api` (`fixora-worker` keeps `PORT` = `WORKER_HEALTH_PORT` = `8080`), `API_CORS_ALLOWED_ORIGINS` `none`.                                                                       |
+| `budget`                      | Identical to Development's: the one shared $50 monitored budget (D9).                                                                                                                                                                                                                         |
 
 `DATABASE_URL` and `REDIS_URL` are the same Railway references, which resolve inside the Staging
 project to its own `postgres` and `redis`; no secret and no `R2_*` variable (OD-DEP-005-05). The
-pre-deploy migration bootstrap of `fixora-api` runs with the single `DATABASE_URL` as a
-non-production interim until FIX-DEP-007 (OD-DEP-002-02). **Staging holds synthetic data only**: the
+pre-deploy migration step of `fixora-api` runs with the single `DATABASE_URL`; it is the release
+step of Development and Staging ("Release order" below), and the owner's acceptance OD-DEP-002-02,
+extended by the answer to OD-DEP-007-01 (2026-11-01), holds until FIX-DEP-008 delivers the separate
+migration credential and no later than the first Production release. **Staging holds synthetic data only**: the
 owner's acceptances OD-DEP-002-01 (the interim edge controls) and OD-DEP-002-02 hold only on that
 condition and end if production-derived or real personal data enters Staging, a restore of a
 non-synthetic backup included. Once the approved hosts `fixora-staging-<role>.nawazcoded.me` are
@@ -412,6 +414,137 @@ leaves Railway, and no data crosses environments. Staging stays synthetic: never
 backup or dump that did not come from Staging itself. See `docs/runbooks/restore-drill.md` and
 `docs/runbooks/postgresql-restore.md`.
 
+## Release order on Development and Staging (FIX-DEP-007)
+
+**Promotion is the existing path (D1).** Every code service deploys from `main` with
+`source.checkSuites`: a commit reaches Development and Staging only after the required `checks`
+passed on its pull request and on `main`, and Railway builds that exact commit in each environment
+(the same commit and frozen lockfile; one image promoted across environments is decided with
+FIX-DEP-008, OD-DEP-007-05). No promotion job, no deploy step in `ci.yml` and no Railway token in
+GitHub.
+
+**The order inside a release (D3)**, kept by the owner's answer to OD-DEP-007-01:
+
+1. **Migrations.** `fixora-api`'s pre-deploy command `db:migrate --plan && db:migrate` (the
+   release step) runs inside Railway's private network before the new API starts: static
+   validation, the try-lock (`DATABASE_MIGRATION_LOCKED`), the drift refusal
+   (`DATABASE_MIGRATION_DRIFT`), the plan, then each pending migration in its own transaction. On
+   failure the deployment does not proceed and the previous API keeps serving. It runs as
+   `fixora-api`, so its log lines carry the service, the environment and the commit (finding M4).
+   It stays on the API alone: on a worker the try-lock would fail that worker's deployment whenever
+   it raced the API.
+2. **API and workers together.** Railway starts them in parallel. Each worker waits at the
+   migration gate (`Database.awaitMigrations`, `platform/database/README.md`) after its schema
+   check until the ledger holds every migration its build carries: up to 240 s, re-reading every
+   5 s, inside the 300 s health-check window, and ending at once on SIGTERM; the API checks the
+   same with no wait. The gate does **not** order the API before the workers: if the pre-deploy
+   migrates and the new API then fails its health check, the old API keeps serving while the new
+   workers pass the gate. So, under the expand rule (IDS section 37), a worker change never depends
+   on an API surface introduced in the same release, and an API change stays compatible with the
+   workers already running. A refused gate exits the process; `fixora-worker`'s health check then
+   never passes and its previous deployment keeps running, but `fixora-ai-worker` has no health
+   check, so Railway has already retired the previous AI worker: the smoke check reports it
+   (check 5) and "A bad Staging deployment" below recovers it.
+3. **Smoke**, after every service's status for the commit is terminal (`smoke.mjs` below).
+
+**Clients deploy with the API: a recorded deviation (OD-DEP-007-03, accepted for Development and
+Staging).** Every web client watches the shared trees, so a migration or shared-package commit
+redeploys all five clients at the same time as the API and before the smoke, where Deployment
+Manifest section 14 puts clients after the smoke and allows independent client deploys only for
+compatible frontend-only changes. This is safe only while every API change is backward compatible;
+a client change that needs a new API surface merges in a later pull request than that surface,
+after the smoke has shown it on Staging. The specification wording is reconciled with FIX-DEP-008.
+
+## scripts/railway/smoke.mjs (FIX-DEP-007)
+
+```sh
+node scripts/railway/smoke.mjs --environment staging [--sha <merge commit>]
+node scripts/railway/smoke.mjs --environment development [--sha <merge commit>]
+```
+
+**When (D7).** The engineering lead runs it locally after every merge to `main` that touches a
+deployable's watched paths, whatever kind of pull request it was, and posts the output as a comment
+on that merged pull request; a failure or an exit 2 is fixed by a follow-up pull request. It is an
+engineering practice, not a governance step: no automatic run exists in GitHub (OD-DEP-007-02: a
+step in `checks` or a `push: main` workflow deadlocks with Railway's Wait for CI, and the full form
+would need a Railway token stored in GitHub), and whether a failure formally stops the next piece of
+work is the owner's separate governance pull request (OD-DEP-007-07).
+
+**What it reads.** Without `--sha`, the newest `main` commit whose statuses include a real
+deployment of the environment. It refuses at once (exit 2) a commit that is not an ancestor of
+`main` and one whose `checks` run concluded `cancelled`, `failure` or anything but `success`
+(Railway skips it); then it proves the Railway link (the link guard of `apply.mjs`, the
+environment's link directory) and waits, up to 15 minutes, until `checks` succeeded and every
+`<project> - <service>` status of the commit is terminal. A service that a newer `main` commit has
+deployed, or is deploying, is superseded (exit 2, naming that commit), whether the target commit's
+status is still pending or already terminal: run the smoke for the newer commit. GitHub is read with
+`gh api --method GET` and the local login (the combined status, which keeps the latest state per
+context; never the raw status list); Railway only with `railway deployment list --json` and
+`railway logs <deploymentId> --deployment|--http --lines N --json` (the tool's guard admits exactly
+`link`, `status`, `deployment list` and `logs`, so never `deployment up` or `redeploy`), every log
+read naming its deployment, never a streaming or ID-less log read (without an ID the CLI reads the
+service's latest successful deployment, whatever the commit); the hosts with anonymous GET and
+preflight requests, `node:tls` and `node:dns`. Hosts, origins and services come from
+`deploy/cloudflare/<environment>.json` and `<environment>.json` here.
+
+**The checks (D5)**, each service first classified at the commit as deployed or skipped ("No
+deployment needed"): (1) exactly the eight statuses, each `success`; a skipped service's current
+deployment (the newest SUCCESS, SLEEPING or CRASHED one: a newer deployment still building or failed
+before going live never took the traffic, and is printed as a NOTE) healthy, and the commit it runs
+recorded; (2) `/health` on each bound web host, `/health/live` and `/health/ready` on the API host,
+TLS 1.2 or 1.3, `cf-ray`, `cf-cache-status` never `HIT`, http redirected to https; (3) the
+`GET /api/v1` envelope with `meta.request_id` equal to `x-request-id`, `API_ROUTE_NOT_FOUND`, bound
+origins' preflights allowed and a foreign one refused; (4) routing: the API envelope on the API host
+and on no web host; each host's `x-railway-request-id` found, as a record carrying exactly that
+request ID, in the HTTP log of the deployment its status names (five attempts 15 s apart); when it
+is not there, the other routed services' deployments and the service's own newer and previous ones
+are read once, so a misrouted host fails naming the service that answered, the previous deployment
+answering fails, and a newer one answering is superseded (exit 2); and the unbound role names plus
+one undeclared name not resolving (only "no such name" counts; a resolver failure is ambiguous); (5)
+each worker deployed at the commit: the deployment its status names is still the current one and
+SUCCESS in `railway deployment list` (a newer current one supersedes it, exit 2; CRASHED, FAILED or
+REMOVED fails), for `fixora-worker`, whose status followed its health check only once, and
+`fixora-ai-worker`, which has none; a skipped worker by (1); (6) the `database migrations current`
+line of each backend deployed at the commit, and the API's pre-deploy lines when the deployment log
+holds them (otherwise a NOTE: record them from the dashboard); (7) each deployed backend's start
+line carrying the commit and the environment. Not in the smoke: the signed upload through the
+Staging API, which needs an uploading feature and is assigned to FIX-HO-005 (OD-DEP-007-04; the
+bucket-level `r2.mjs prove` result of FIX-DEP-002 section 2.2 is the interim evidence), Operations
+and Management (unbound), and any authenticated or mutating request.
+
+**Exit codes.** 0 every check passed; 1 a check failed; 2 refused or ambiguous: usage, an off-`main`
+or CI-failed commit, a superseded service, a status description or deployment state it does not
+recognise (Railway's wording is undocumented: a new wording stops the smoke until it is added to
+`STATUS_DESCRIPTIONS` in a reviewed change), the 15-minute budget, a log lookup with no hit after
+five attempts 15 s apart, a missing gate or start line, a resolver failure, a missing `gh` login or
+Railway link. When checks both fail and stay ambiguous, the exit is 1. Web hosts get three attempts
+for a sleeping client's cold start. The output is one line per check and a summary line with the
+commit and the UTC time; never a header beyond the fields checked, a cookie, a token, a body or raw
+CLI output. The budgets and retries are engineering values (`BUDGETS`).
+
+**Before the migration gate is on `main`** (the pre-merge runs of FIX-DEP-007 D11), every backend
+deployed at the commit has no `database migrations current` line, so the expected result is exit 2
+with one `REFUSED (6)` per such backend, each naming "a build from before the migration gate" since
+its start line is there, no FAIL line and every other check passing. After the merge, any `REFUSED
+(6)` is a real absence.
+
+## A bad Staging deployment (FIX-DEP-007 D9)
+
+- **No migration between the two commits:** redeploy the previous deployment in Railway, or revert
+  the pull request on `main`; the pre-deploy then plans nothing and the API starts.
+- **Across a migration:** roll forward with a fix commit. Never revert or delete a migration file:
+  the older build's runner sees the database ahead and refuses (`DATABASE_MIGRATION_DRIFT`), which
+  fails closed, while the migration gate lets an older worker run against the newer ledger.
+- **Gate timeout:** if the API's build and pre-deploy finish more than 240 s after a worker
+  started, that worker's deployment fails (`fixora-ai-worker` crash-loops instead) and nothing
+  redeploys it until a later commit touches its paths. Once the smoke shows the ledger current
+  (check 6 on the API), redeploy that commit for the worker:
+  `railway deployment redeploy --service <worker> --environment staging --commit <sha>` from
+  `.railway-link/staging/`, a live write recorded with its commit and UTC time, then rerun the
+  smoke.
+
+The Production rollback and its runbook are FIX-DEP-008's (finding M5).
+
 ## Deliberately not here
 
 - DNS, TLS and the edge rules: FIX-DEP-004, `deploy/cloudflare/` and `scripts/cloudflare/`. Only the
@@ -420,11 +553,13 @@ backup or dump that did not come from Staging itself. See `docs/runbooks/restore
   through Railway's shared edge; the owner accepted that for Development (OD-DEP-004-05).
 - R2 buckets and credentials: FIX-DEP-005. Turnstile keys: with the client requirements that need them.
 - Production: FIX-DEP-003, and where it lives (OD-DEP-001-06 is answered for Staging only).
-- The release pipeline and the release order of migrations, API and workers (finding M13): FIX-DEP-007.
-  The pre-deploy migration of `fixora-api` is a non-production interim bootstrap on Development and
-  Staging until then (OD-DEP-002-02 for Staging).
+- Production's release pipeline, promotion, approval gate and rollback: FIX-DEP-003 and FIX-DEP-008.
+  The Development and Staging release order is FIX-DEP-007's ("Release order" above); the
+  Deployment Manifest section 14 and IDS section 36 wording (finding M13) is reconciled with
+  FIX-DEP-008.
 - A separate migration credential (finding M8, OD-DEP-001-04; deferred for Staging by OD-DEP-002-02,
-  its recorded owners unchanged).
+  its recorded owners unchanged; FIX-DEP-008 named to deliver it by the owner's answer to
+  OD-DEP-007-01).
 - The Redis key convention `fixora:<environment>:<queue>` of the IDS: implemented in no environment
   (finding DEP2-1, owner unassigned). Staging isolates Redis by instance.
 - A usage limit of any kind on the shared workspace (D1). A live spend tile or alert on the progress

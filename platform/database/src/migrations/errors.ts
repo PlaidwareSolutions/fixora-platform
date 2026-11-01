@@ -3,7 +3,8 @@ import { defineError } from '@fixora/platform-errors';
 const OWNER = 'FIX-DATA-002';
 
 /**
- * The migration errors this package owns (FIX-DATA-002 approved decision S-12). All four use the
+ * The migration errors this package owns (FIX-DATA-002 approved decision S-12, and since FIX-DEP-007
+ * the gate's `DATABASE_MIGRATION_PENDING`). All five use the
  * `INTERNAL` category because the taxonomy has no infrastructure category (finding D6, extending
  * FIX-PLAT-003 R2; recorded, not resolved). Connection failures reuse `DATABASE_UNAVAILABLE` of
  * FIX-DATA-001 and configuration failures the `CONFIG_*` path of `@fixora/platform-config`.
@@ -59,10 +60,26 @@ export const DATABASE_MIGRATION_FAILED = defineError({
   owner: OWNER,
 });
 
+/**
+ * The migration gate (FIX-DEP-007, decision D4): the ledger does not yet hold every migration
+ * bundled with this build, after the gate's wait or because the stop signal ended it. Nothing was
+ * started and nothing was changed; the release step (`db:migrate`) applies them, and a restart may
+ * succeed. `details.pending_versions` lists the pending versions (`0005` style) and nothing else.
+ */
+export const DATABASE_MIGRATION_PENDING = defineError({
+  code: 'DATABASE_MIGRATION_PENDING',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'The database does not yet hold every migration this build needs.',
+  owner: 'FIX-DEP-007',
+});
+
 /** Every migration error definition, for a bootstrap's or tool's catalog composition. */
 export const MIGRATION_ERRORS = Object.freeze([
   DATABASE_MIGRATION_INVALID,
   DATABASE_MIGRATION_DRIFT,
   DATABASE_MIGRATION_LOCKED,
   DATABASE_MIGRATION_FAILED,
+  DATABASE_MIGRATION_PENDING,
 ] as const);

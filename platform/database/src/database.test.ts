@@ -257,7 +257,15 @@ describe('the lifecycle', () => {
     const h = harness();
     expect(Object.isFrozen(h.database)).toBe(true);
     expect(Object.keys(h.database).sort()).toEqual(
-      ['assertSchemas', 'close', 'ping', 'provisionSchemas', 'transaction', 'verifySchemas'].sort(),
+      [
+        'assertSchemas',
+        'awaitMigrations',
+        'close',
+        'ping',
+        'provisionSchemas',
+        'transaction',
+        'verifySchemas',
+      ].sort(),
     );
     expect(JSON.stringify(h.database)).toBe('{}');
   });

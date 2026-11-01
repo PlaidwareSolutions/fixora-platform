@@ -5,6 +5,7 @@ import { type Logger, describeError } from '@fixora/platform-observability';
 import type { DatabaseConfig } from './config.js';
 import type { Driver } from './driver.js';
 import { DATABASE_UNAVAILABLE } from './errors.js';
+import { type AwaitMigrationsOptions, awaitMigrations } from './migrations/pending.js';
 import { createPgDriver } from './pg-driver.js';
 import { provisionSchemas } from './provision.js';
 import { elapsedMs, now } from './timing.js';
@@ -21,7 +22,8 @@ export interface CreateDatabaseOptions {
 /**
  * The handle on the PostgreSQL system of record named by `DATABASE_URL`: the FIX-DATA-001
  * capability (reach it, apply and verify the approved fourteen-schema baseline, close) and the
- * FIX-DATA-003 transaction foundation (`transaction`, the only data-access entry). No raw pool,
+ * FIX-DATA-003 transaction foundation (`transaction`, the only data-access entry), and since
+ * FIX-DEP-007 the read-only migration gate (`awaitMigrations`). No raw pool,
  * client or connection, no standalone query, no repository, migration or timeout API: migrations
  * are reached through `pnpm db:migrate`, repositories live inside their domains, and timeouts
  * belong to no requirement yet.
@@ -40,6 +42,14 @@ export interface Database {
   verifySchemas(): Promise<SchemaVerification>;
   /** Like `verifySchemas`, but rejects with `DATABASE_SCHEMA_MISSING` when any is absent. */
   assertSchemas(): Promise<void>;
+  /**
+   * The migration gate (FIX-DEP-007 D4): resolves once the ledger holds every migration bundled
+   * with this build, logging `database migrations current`; re-reads every `intervalMs` (5 s by
+   * default) for up to `waitMs`, then rejects with `DATABASE_MIGRATION_PENDING`, at once when
+   * `signal` aborts. Read-only: no lock, no write. A ledger ahead of the build passes with a
+   * warning; `DATABASE_UNAVAILABLE` when the ledger cannot be read.
+   */
+  awaitMigrations(options: AwaitMigrationsOptions): Promise<void>;
   /**
    * Runs `fn` inside one transaction on one pooled connection (FIX-DATA-003): `BEGIN`, the
    * transaction-local qualification setting, `fn`, then `COMMIT` when `fn` resolves and every
@@ -84,6 +94,20 @@ export function createDatabase(options: CreateDatabaseOptions): Database {
   return createDatabaseWithDriver(driver, log);
 }
 
+/**
+ * The driver and package logger behind each handle this package created (FIX-DEP-007 D4), so the
+ * test administration of `./testing` can run the package's own migration runner on the same pool.
+ * Internal: neither this map nor `handleInternals` leaves the package entry point (S-18).
+ */
+const internals = new WeakMap<Database, { readonly driver: Driver; readonly log: Logger }>();
+
+/** Internal: the driver and logger of a handle created here, or `undefined` for any other object. */
+export function handleInternals(
+  database: Database,
+): { readonly driver: Driver; readonly log: Logger } | undefined {
+  return internals.get(database);
+}
+
 /** Internal: the handle over any driver, so the behaviour is tested without a server. */
 export function createDatabaseWithDriver(driver: Driver, log: Logger): Database {
   let closed = false;
@@ -91,7 +115,7 @@ export function createDatabaseWithDriver(driver: Driver, log: Logger): Database 
     if (closed) throw new TypeError('the database has been closed');
   };
 
-  return Object.freeze({
+  const database: Database = Object.freeze({
     async ping(): Promise<void> {
       assertOpen();
       const started = now();
@@ -136,6 +160,11 @@ export function createDatabaseWithDriver(driver: Driver, log: Logger): Database 
       await assertSchemas(driver, log);
     },
 
+    async awaitMigrations(options: AwaitMigrationsOptions): Promise<void> {
+      assertOpen();
+      await awaitMigrations(driver, log, options);
+    },
+
     async transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
       assertOpen();
       return runTransaction(driver, log, fn);
@@ -158,4 +187,6 @@ export function createDatabaseWithDriver(driver: Driver, log: Logger): Database 
       log.info('database closed', { operation: 'database.close', result: 'ok' });
     },
   });
+  internals.set(database, { driver, log });
+  return database;
 }

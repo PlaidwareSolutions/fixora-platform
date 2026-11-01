@@ -21,7 +21,16 @@ export interface AiWorkerBootstrapOptions {
   readonly onStarted?: () => void;
   /** Creates the Redis store; `createRedisStore` by default (a test wraps it to observe the close). */
   readonly createStore?: typeof createRedisStore;
+  /** Creates the database handle; `createDatabase` by default (a test injects a fake, FIX-DEP-007 D4). */
+  readonly createDatabase?: typeof createDatabase;
 }
+
+/**
+ * The migration gate's wait and interval (FIX-DEP-007 D4, engineering values), as `fixora-worker`'s.
+ * This service has no health check, so Railway has already retired the previous AI worker when the
+ * gate refuses: the process exits non-zero and the Staging smoke check reports the crash (D5 check 5).
+ */
+export const MIGRATION_GATE = Object.freeze({ waitMs: 240_000, intervalMs: 5_000 });
 
 /** Resolves once the signal has aborted; at once when it already has. */
 function aborted(signal: AbortSignal): Promise<void> {
@@ -63,7 +72,7 @@ async function closing(
 /**
  * The `fixora-ai-worker` placeholder process (FIX-DEP-001, decision D10): load and validate the
  * configuration (runtime, database, redis), create the logger, the database handle (asserting the
- * schema baseline, never creating structure) and the Redis store, ping Redis, log the start line, wait
+ * schema baseline, never creating structure, then waiting at the migration gate of FIX-DEP-007 D4) and the Redis store, ping Redis, log the start line, wait
  * for the signal, then close the store and the database. A close error never replaces a start-up
  * error (it is logged), and `fixora-ai-worker stopped` is logged only after a successful start; a
  * signal before the start line is `main.ts`'s to handle (it exits at once). It consumes no queue and
@@ -79,14 +88,21 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
     identity: serviceIdentityFrom(config.runtime),
     sink: options.sink ?? createStdoutSink(),
   });
-  const database = createDatabase({ config: config.database, logger });
+  const database = (options.createDatabase ?? createDatabase)({ config: config.database, logger });
   const createStore = options.createStore ?? createRedisStore;
   // a property, not a local: it is set inside the start-up closure below
   const progress = { started: false };
   try {
     await closing(
       async () => {
-        await database.assertSchemas();
+        try {
+          await database.assertSchemas();
+          // FIX-DEP-007 D4: never start against a ledger missing a migration this build carries
+          await database.awaitMigrations({ ...MIGRATION_GATE, signal: options.signal });
+        } catch (error) {
+          logger.error('fixora-ai-worker failed to start', describeError(error));
+          throw error;
+        }
         // the store, not the BullMQ connection: nothing here consumes a queue
         const redis = createStore({ config: config.redis, logger });
         await closing(

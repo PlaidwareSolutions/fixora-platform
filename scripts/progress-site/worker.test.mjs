@@ -67,10 +67,17 @@ function setup({
   token = FIXTURE_TOKEN,
   assets,
   ttlMs,
+  deadlineMs,
+  fetchImpl,
 } = {}) {
   const clock = fakeClock(NOW_MS);
   const github = fakeGitHub({ payloads, fail });
-  const handler = createHandler({ fetchImpl: github.fetchImpl, now: clock.now, ttlMs });
+  const handler = createHandler({
+    fetchImpl: fetchImpl ?? github.fetchImpl,
+    now: clock.now,
+    ttlMs,
+    deadlineMs,
+  });
   const env = { ASSETS: assets ?? fakeAssets({ html }) };
   if (token !== null) env.GITHUB_TOKEN = token;
   const request = (path = '/', init = {}) => new Request(`https://progress.invalid${path}`, init);
@@ -371,10 +378,13 @@ describe('the hosting spend tile in the live row', () => {
   });
 });
 
+/** A promise that never settles, as a stalled or cancelled subrequest looks to its waiter. */
+const never = () => new Promise(() => undefined);
+
 describe('the memo', () => {
-  test('reads GitHub once per TTL per isolate, shares in-flight loads and remembers failures', async () => {
+  test('reads GitHub once per TTL per isolate after a load settles and remembers failures', async () => {
     const { handler, env, request, github, clock } = setup();
-    await Promise.all([handler(request(), env), handler(request(), env)]);
+    await handler(request(), env);
     const cold = github.calls.length;
     assert.equal(cold, 11);
     await handler(request(), env);
@@ -392,6 +402,14 @@ describe('the memo', () => {
     const first = failing.github.calls.length;
     await failing.handler(failing.request(), failing.env);
     assert.equal(failing.github.calls.length, first);
+  });
+
+  test('a load that never settles blocks no later request: each request loads on its own', async () => {
+    const memo = createMemo({ ttlMs: 100, now: fakeClock(0).now });
+    const stuck = memo.get('k', never);
+    assert.deepEqual(await memo.get('k', async () => ({ fresh: true })), { fresh: true });
+    assert.equal(memo.peek().key, 'k');
+    void stuck;
   });
 
   test('createMemo caches values and thrown codes until the clock passes the TTL', async () => {
@@ -423,6 +441,20 @@ describe('the memo', () => {
     );
     assert.deepEqual(memo.peek(), { key: 'plain', expiresAt: 201 });
     assert.throws(() => createMemo({}), TypeError);
+  });
+});
+
+describe('the deadline', () => {
+  test('a GitHub request that never answers serves the untouched page within the deadline', async () => {
+    const { handler, env, request } = setup({
+      deadlineMs: 20,
+      fetchImpl: never,
+    });
+    const started = Date.now();
+    const response = await handler(request(), env);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), page);
+    assert.ok(Date.now() - started < 1000);
   });
 });
 

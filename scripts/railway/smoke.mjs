@@ -1,0 +1,1465 @@
+#!/usr/bin/env node
+/**
+ * FIX-DEP-007, decisions D5 and D6 - the read-only smoke check of one Railway environment at one
+ * `main` commit, run by the engineering lead after every merge to `main` that touches a
+ * deployable's watched paths (D7), its output posted on the merged pull request.
+ *
+ *   node scripts/railway/smoke.mjs --environment <staging|development> [--sha <commit>] [--root <dir>]
+ *
+ * Exit codes: 0 every check passed; 1 a check failed; 2 refused or ambiguous (usage, an off-`main`
+ * or CI-failed commit, a superseded context, an unrecognised status description, a waiting budget
+ * exhausted, a log lookup with no hit after its retries, a missing gate or start line, a missing
+ * `gh` login or Railway link). When checks both fail and stay ambiguous the exit is 1. Never 0 on
+ * ambiguity: "never convert ambiguity to success".
+ *
+ * What it reads, and nothing else (every call through an injectable runner, so the tests never call
+ * GitHub, Railway, Cloudflare or the network):
+ * - the repository: `deploy/railway/<environment>.json` (the eight code services, the project and
+ *   environment IDs, the repository, the API's CORS origins) and `deploy/cloudflare/<environment>.json`
+ *   (the bound hosts, the zone); nothing is typed into this tool;
+ * - GitHub through `gh api --method GET` with the local login (no new token): the commit, its
+ *   comparison with `main`, its `checks` check run, and its combined status (`/status`, the latest
+ *   state per context; the raw status list keeps every change of both environments);
+ * - Railway through the CLI in the environment's link directory, after the FIX-DEP-001 link guard,
+ *   and only `railway deployment list --json` and `railway logs <deploymentId> --deployment|--http
+ *   --lines N --json` (the guard admits exactly those reads): always with `--lines` (without it the
+ *   CLI streams) and always with a deployment ID (without one the CLI reads the service's latest
+ *   successful deployment, whatever the commit);
+ * - the public hosts: anonymous `fetch` requests (GET and one CORS preflight; no credential, no
+ *   mutation), `node:tls` for the negotiated protocol and `node:dns` for resolution (only "no such
+ *   name" counts as not resolving; a resolver failure is ambiguous).
+ *
+ * The checks (D5), each service first classified at the commit as deployed (its status names a real
+ * deployment) or skipped ("No deployment needed"):
+ *  (1) deployment: exactly the eight `<project> - <service>` contexts, each terminal and `success`;
+ *      a skipped service's current deployment healthy, the commit it runs recorded; a service that a
+ *      newer `main` commit has deployed (or is deploying) is superseded (exit 2), terminal or not;
+ *  (2) health through the edge: `/health` on each bound web host, `/health/live` and `/health/ready`
+ *      on the API host, TLS 1.2 or 1.3, a `cf-ray` header, `cf-cache-status` never `HIT`, http
+ *      redirected to https;
+ *  (3) API contract: the success envelope of `GET /api/v1` with `meta.request_id` equal to
+ *      `x-request-id`, `API_ROUTE_NOT_FOUND` on an unknown path, a bound origin's preflight allowed
+ *      and a foreign origin's refused;
+ *  (4) routing: the API host answers with the API envelope and no web host does; each host's
+ *      `x-railway-request-id` is found, with that request ID, in the HTTP logs of the deployment the
+ *      status (or the current deployment) names; when it is not there, the other routed services'
+ *      deployments and the service's own newer and previous ones are read once, so a misroute or an
+ *      older deployment answering fails (exit 1) and a newer one is superseded (exit 2); the unbound
+ *      role names and one undeclared name do not resolve;
+ *  (5) backends without a public host, when deployed at the commit: the deployment their status
+ *      names is still the current one and SUCCESS (`railway deployment list`), for `fixora-worker`
+ *      (whose status followed its health check once) and `fixora-ai-worker` (no health check);
+ *  (6) migrations: the `database migrations current` line of every backend deployed at the commit
+ *      (FIX-DEP-007 D4); its absence is ambiguous (exit 2), and named as a build from before the gate
+ *      when the start line is there; the API's pre-deploy lines are reported when the log holds them;
+ *  (7) version: the start line of every backend deployed at the commit carries the commit as
+ *      `service_version` and the environment.
+ * Checks (6) and (7) never fail a service merely because it did not deploy at the commit.
+ *
+ * Output: one line per check, then one summary line with the commit and the UTC time; never a
+ * header value beyond the fields checked, a cookie, a token, a response body or raw CLI output.
+ */
+import { spawnSync } from 'node:child_process';
+import { promises as dnsPromises } from 'node:dns';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { connect as tlsConnect } from 'node:tls';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+import { RAILWAY_CONFIG_PATH, createRunner, linkDirOf, linkGuard } from './apply.mjs';
+import { RAILWAY_ENVIRONMENTS, manifestPathOf, sameOrigins } from './rules.mjs';
+
+const TAG = 'railway-smoke';
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** The waiting budgets and retries (D6, engineering values the owner may change, OD-DEP-007-06). */
+export const BUDGETS = Object.freeze({
+  /** How long the statuses may stay pending. */
+  statusMs: 15 * 60 * 1000,
+  /** The pause between two status reads. */
+  statusPollMs: 15 * 1000,
+  /** Attempts on a web host's `/health`, for a sleeping client's cold start, and their pauses. */
+  coldStartAttempts: 3,
+  coldStartBackoffMs: Object.freeze([10 * 1000, 30 * 1000]),
+  /** Attempts on a log lookup, for Railway's ingestion delay, and the pause between them. */
+  logAttempts: 5,
+  logPauseMs: 15 * 1000,
+  /** Lines read from a deployment's log or the HTTP log. */
+  deployLogLines: 1000,
+  httpLogLines: 20,
+  /** One HTTP request's deadline. */
+  requestMs: 20 * 1000,
+  /** The newest `main` commits read when no `--sha` is given, and when looking for a newer one. */
+  commitWindow: 20,
+});
+
+/** The backends whose logs carry the gate and start lines (FIX-DEP-007 D4, FIX-OBS-001). */
+export const BACKENDS = Object.freeze(['fixora-api', 'fixora-worker', 'fixora-ai-worker']);
+
+/** Each backend's start line (its bootstrap's `logger.info` after a successful start). */
+export const START_LINES = Object.freeze({
+  'fixora-api': 'fixora-api started: listening',
+  'fixora-worker': 'fixora-worker started: outbox dispatcher running',
+  'fixora-ai-worker': 'fixora-ai-worker started (placeholder: no AI or media processing)',
+});
+
+/** The gate line of `Database.awaitMigrations` (FIX-DEP-007 D4). */
+export const GATE_LINE = 'database migrations current';
+
+/** The pre-deploy runner's summary lines (FIX-DATA-002), reported when the deployment log has them. */
+export const PRE_DEPLOY_LINES = Object.freeze([
+  'database migrations up to date',
+  'database migrations applied',
+]);
+
+/**
+ * Railway's commit-status descriptions (undocumented UI text, D6 risk 1). A `success` whose
+ * description matches none of these is ambiguous (exit 2), so a wording change stops the smoke
+ * instead of passing it; a newly observed wording is added here in a reviewed change.
+ */
+export const STATUS_DESCRIPTIONS = Object.freeze({
+  skipped: Object.freeze([/^No deployment needed\b/]),
+  deployed: Object.freeze([/^Deployment (?:succeeded|successful|completed?)\b/i, /^Success\b/i]),
+});
+
+/** Railway deployment states that count as running for a skipped service or a backend. */
+export const HEALTHY_DEPLOYMENT = Object.freeze(['SUCCESS']);
+/** A web client with `sleepApplication` may be asleep; that is its normal running state. */
+export const SLEEPING_DEPLOYMENT = 'SLEEPING';
+/**
+ * The states of a service's current deployment: the one Railway routes to, healthy, asleep or
+ * crashed after it went live. A newer deployment becomes current only once it succeeds.
+ */
+const CURRENT_DEPLOYMENT = Object.freeze(['SUCCESS', 'SLEEPING', 'CRASHED']);
+/**
+ * The states of a deployment that is not, or not yet, the current one: still on its way (the
+ * previous one keeps serving), failed before going live (the previous one keeps serving), or gone.
+ */
+const NOT_CURRENT_DEPLOYMENT = Object.freeze([
+  'QUEUED',
+  'WAITING',
+  'NEEDS_APPROVAL',
+  'INITIALIZING',
+  'BUILDING',
+  'DEPLOYING',
+  'FAILED',
+  'REMOVING',
+  'REMOVED',
+  'SKIPPED',
+]);
+
+/** The `checks` check run's conclusions that make Railway's Wait for CI skip the commit. */
+const CI_REFUSED = Object.freeze([
+  'failure',
+  'cancelled',
+  'timed_out',
+  'action_required',
+  'startup_failure',
+  'stale',
+  'skipped',
+  'neutral',
+]);
+
+/** The foreign origin of the refused preflight (never a bound one). */
+export const FOREIGN_ORIGIN = 'https://smoke-foreign-origin.invalid';
+
+/** The name of the required CI check (FIX-DEP-006: branch protection requires `checks`). */
+export const CI_CHECK = 'checks';
+
+/**
+ * The Railway CLI calls this tool may make, as exact leading words: the link guard's two, then reads
+ * only. `deployment` alone would also admit `deployment up` and `deployment redeploy`, live writes.
+ */
+const READ_ONLY_RAILWAY = Object.freeze([
+  Object.freeze(['link']),
+  Object.freeze(['status']),
+  Object.freeze(['deployment', 'list']),
+  Object.freeze(['logs']),
+]);
+
+/** Whether a Railway argv is one of the calls this tool may make (`READ_ONLY_RAILWAY`). */
+export function isReadOnlyRailway(args) {
+  return (
+    Array.isArray(args) &&
+    READ_ONLY_RAILWAY.some((words) => words.every((word, index) => args[index] === word))
+  );
+}
+
+/** A refusal or an ambiguity that ends the run at once with exit 2. */
+class Refusal extends Error {
+  constructor(message) {
+    super(message);
+    this.exitCode = 2;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the repository declares
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Everything the smoke compares against, from the two configurations of one environment: the
+ * project, environment and repository, the status context prefix, the eight code services (each
+ * with its type and whether it sleeps), the bound web hosts and the API host, the bound origins,
+ * and the names that must not resolve (the unbound roles' names in the bound hosts' pattern, and one
+ * undeclared name). Throws a refusal when the two disagree or a needed value is missing.
+ */
+export function smokeTargets(manifest, edge, environment) {
+  if (manifest?.environment?.name !== environment || edge?.environment !== environment) {
+    throw new Refusal(`the configurations are not ${environment}'s`);
+  }
+  const projectName = manifest.project?.name;
+  const projectId = manifest.project?.id;
+  const environmentId = manifest.environment?.id;
+  if (typeof projectName !== 'string' || typeof projectId !== 'string') {
+    throw new Refusal('the manifest names no provisioned project');
+  }
+  if (typeof environmentId !== 'string') {
+    throw new Refusal('the manifest names no provisioned environment');
+  }
+  const services = (manifest.services ?? [])
+    .filter((service) => service?.source !== undefined && typeof service.name === 'string')
+    .map((service) => ({
+      name: service.name,
+      type: service.type,
+      sleeps: service.deploy?.sleepApplication === true,
+    }));
+  const repos = new Set((manifest.services ?? []).map((s) => s?.source?.repo).filter(Boolean));
+  if (repos.size !== 1) throw new Refusal('the code services do not share one repository');
+  const [repo] = repos;
+  const byName = new Map(services.map((service) => [service.name, service]));
+  const hosts = edge.hosts !== null && typeof edge.hosts === 'object' ? edge.hosts : {};
+  const apiHost = hosts['fixora-api'];
+  if (typeof apiHost !== 'string') throw new Refusal('the API host is not bound');
+  const web = Object.entries(hosts)
+    .filter(([role, host]) => byName.get(role)?.type === 'web' && typeof host === 'string')
+    .map(([role, host]) => ({ role, host }));
+  const origins = web.map(({ host }) => `https://${host}`);
+  const api = (manifest.services ?? []).find((service) => service?.name === 'fixora-api');
+  if (!sameOrigins(api?.variables?.API_CORS_ALLOWED_ORIGINS, origins.join(','))) {
+    throw new Refusal(
+      "fixora-api's API_CORS_ALLOWED_ORIGINS is not exactly the bound web origins; run apply.mjs verify first",
+    );
+  }
+  for (const backend of BACKENDS) {
+    if (!byName.has(backend)) throw new Refusal(`the manifest has no ${backend}`);
+  }
+  const zone = edge.zone?.name;
+  if (typeof zone !== 'string') throw new Refusal('the edge configuration names no zone');
+  // the label pattern of the bound role names: fixora-staging-<role>, fixora-<role> in Development
+  const prefixes = new Set(
+    web
+      .map(({ role, host }) => ({ label: host.split('.')[0], short: role.replace(/-web$/, '') }))
+      .filter(({ label, short }) => label.endsWith(short) && label !== short)
+      .map(({ label, short }) => label.slice(0, -short.length)),
+  );
+  if (prefixes.size !== 1) {
+    throw new Refusal('the bound web hosts follow no single name pattern to derive unbound names');
+  }
+  const [prefix] = prefixes;
+  const unbound = Object.entries(hosts)
+    .filter(([role, host]) => host === null && byName.get(role)?.type === 'web')
+    .map(([role]) => `${prefix}${role.replace(/-web$/, '')}.${zone}`);
+  return Object.freeze({
+    environment,
+    projectName,
+    projectId,
+    environmentId,
+    repo,
+    contextPrefix: `${projectName} - `,
+    services: Object.freeze(services),
+    apiHost,
+    web: Object.freeze(web),
+    origins: Object.freeze(origins),
+    mustNotResolve: Object.freeze([...unbound, `${prefix}smoke-undeclared.${zone}`]),
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Statuses
+// ---------------------------------------------------------------------------------------------
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The deployment a status's `target_url` names, and the project in it: Railway links a status to
+ * `https://railway.com/project/<project>/service/<service>?environmentId=<env>&id=<deployment>`.
+ * Anything else yields `undefined` fields, never a guess.
+ */
+export function deploymentOfUrl(targetUrl) {
+  let url;
+  try {
+    url = new URL(targetUrl);
+  } catch {
+    return { project: undefined, deployment: undefined };
+  }
+  if (!/(^|\.)railway\.(com|app)$/.test(url.hostname)) {
+    return { project: undefined, deployment: undefined };
+  }
+  const parts = url.pathname.split('/').filter(Boolean);
+  const after = (word) => {
+    const at = parts.indexOf(word);
+    return at === -1 ? undefined : parts[at + 1];
+  };
+  const project = after('project');
+  const candidates = [url.searchParams.get('id'), after('deployments'), after('deployment')];
+  const deployment = candidates.find((value) => typeof value === 'string' && UUID.test(value));
+  return {
+    project: typeof project === 'string' && UUID.test(project) ? project : undefined,
+    deployment,
+  };
+}
+
+/**
+ * One context's latest status, classified: `deployed` (a success naming a real deployment),
+ * `skipped` (no deployment needed), `pending`, `failed` (`failure` or `error`), or `unknown` (a
+ * state or success description this tool does not recognise, or a deployment it cannot identify).
+ */
+export function classifyStatus(status, projectId) {
+  const description = typeof status?.description === 'string' ? status.description : '';
+  const { project, deployment } = deploymentOfUrl(status?.target_url ?? '');
+  const base = { description, deployment, updatedAt: status?.updated_at };
+  if (project !== undefined && project !== projectId) {
+    return { ...base, kind: 'unknown', reason: "its link names another project's deployment" };
+  }
+  switch (status?.state) {
+    case 'pending':
+      return { ...base, kind: 'pending' };
+    case 'failure':
+    case 'error':
+      return { ...base, kind: 'failed', reason: `state ${status.state}` };
+    case 'success': {
+      if (STATUS_DESCRIPTIONS.skipped.some((pattern) => pattern.test(description))) {
+        return { ...base, kind: 'skipped' };
+      }
+      if (!STATUS_DESCRIPTIONS.deployed.some((pattern) => pattern.test(description))) {
+        return { ...base, kind: 'unknown', reason: 'an unrecognised success description' };
+      }
+      if (deployment === undefined) {
+        return { ...base, kind: 'unknown', reason: 'its link names no deployment' };
+      }
+      return { ...base, kind: 'deployed' };
+    }
+    default:
+      return { ...base, kind: 'unknown', reason: `an unrecognised state ${String(status?.state)}` };
+  }
+}
+
+/**
+ * The environment's contexts in a combined status (`GET /commits/{sha}/status`): one classified
+ * status per manifest service, plus the services with no context and the contexts of this
+ * environment's prefix that name no manifest service. The other environment's contexts are ignored.
+ */
+export function readContexts(combined, targets) {
+  const statuses = Array.isArray(combined?.statuses) ? combined.statuses : [];
+  const names = new Set(targets.services.map((service) => service.name));
+  const byService = new Map();
+  const extra = [];
+  for (const status of statuses) {
+    const context = typeof status?.context === 'string' ? status.context : '';
+    if (!context.startsWith(targets.contextPrefix)) continue;
+    const service = context.slice(targets.contextPrefix.length);
+    if (!names.has(service)) {
+      extra.push(context);
+      continue;
+    }
+    // the combined status holds one entry per context; a second one is ambiguous
+    if (byService.has(service)) {
+      byService.set(service, {
+        kind: 'unknown',
+        reason: 'two statuses for one context',
+        description: '',
+      });
+      continue;
+    }
+    byService.set(service, classifyStatus(status, targets.projectId));
+  }
+  const missing = [...names].filter((name) => !byService.has(name));
+  return { byService, missing, extra };
+}
+
+/** Whether a combined status holds a real deployment (deployed or deploying) for `service`. */
+function realDeploymentFor(combined, targets, service) {
+  const { byService } = readContexts(combined, targets);
+  const status = byService.get(service);
+  return (
+    status !== undefined &&
+    (status.kind === 'deployed' || (status.kind === 'pending' && status.deployment !== undefined))
+  );
+}
+
+/** Whether a combined status holds at least one real deployment of this environment. */
+export function hasRealDeployment(combined, targets) {
+  return targets.services.some((service) => realDeploymentFor(combined, targets, service.name));
+}
+
+/** The newest `check_runs[]` entry named `checks`, or `undefined`. */
+export function latestCheckRun(json) {
+  const runs = Array.isArray(json?.check_runs) ? json.check_runs : [];
+  return runs
+    .filter((run) => run?.name === CI_CHECK)
+    .sort((a, b) => Number(b?.id ?? 0) - Number(a?.id ?? 0))[0];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Railway reads
+// ---------------------------------------------------------------------------------------------
+
+/** The deployments of `railway deployment list --json`, in its array or wrapped shapes. */
+export function deploymentEntries(json) {
+  const list = Array.isArray(json)
+    ? json
+    : Array.isArray(json?.deployments)
+      ? json.deployments
+      : [];
+  return list
+    .filter((entry) => typeof entry?.id === 'string')
+    .map((entry) => ({
+      id: entry.id,
+      status: typeof entry.status === 'string' ? entry.status.toUpperCase() : undefined,
+      commit: entry.meta?.commitHash ?? entry.commitHash ?? entry.meta?.commitSha,
+      createdAt: entry.createdAt,
+    }));
+}
+
+/**
+ * The service's current deployment in a newest-first list: the newest one in a current state
+ * (`CURRENT_DEPLOYMENT`), passing over newer ones still on their way or failed before going live,
+ * which never took the traffic. `{ active, newer }` (`newer` the entries passed over), or
+ * `{ unrecognised }` when an entry before the current one has a state this tool does not know, which
+ * is ambiguous; `{ newer }` alone when no deployment is current.
+ */
+export function activeDeployment(entries) {
+  const newer = [];
+  for (const entry of entries) {
+    if (CURRENT_DEPLOYMENT.includes(entry.status)) return { active: entry, newer };
+    if (!NOT_CURRENT_DEPLOYMENT.includes(entry.status)) return { unrecognised: entry, newer };
+    newer.push(entry);
+  }
+  return { newer };
+}
+
+/**
+ * The records of `railway logs ... --json`: one JSON object per line, its `attributes` (an object or
+ * a `[{ key, value }]` list) merged in, and a `message` that is itself a JSON log line parsed and
+ * merged, so a Fixora log line's fields are read whichever way Railway carries them. Lines that are
+ * not JSON are ignored.
+ */
+export function logRecords(stdout) {
+  const records = [];
+  for (const line of String(stdout ?? '').split('\n')) {
+    const text = line.trim();
+    if (!text.startsWith('{')) continue;
+    let record;
+    try {
+      record = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    if (record === null || typeof record !== 'object') continue;
+    let merged = { ...record };
+    const { attributes } = record;
+    if (Array.isArray(attributes)) {
+      for (const item of attributes) {
+        if (typeof item?.key === 'string') merged[item.key] = parseValue(item.value);
+      }
+    } else if (attributes !== null && typeof attributes === 'object') {
+      merged = { ...merged, ...attributes };
+    }
+    if (typeof merged.message === 'string' && merged.message.trim().startsWith('{')) {
+      try {
+        const inner = JSON.parse(merged.message);
+        if (inner !== null && typeof inner === 'object') merged = { ...merged, ...inner };
+      } catch {
+        // a message that only looks like JSON stays as it is
+      }
+    }
+    records.push(merged);
+  }
+  return records;
+}
+
+function parseValue(value) {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
+/** The deployment ID an HTTP log record names, whichever key Railway uses. */
+export function httpLogDeployment(record) {
+  for (const key of ['deploymentId', 'deployment_id', '@deploymentId']) {
+    if (typeof record?.[key] === 'string') return record[key];
+  }
+  return undefined;
+}
+
+/** The request ID an HTTP log record names, whichever key Railway uses. */
+export function httpLogRequestId(record) {
+  for (const key of ['requestId', 'request_id', '@requestId']) {
+    if (typeof record?.[key] === 'string') return record[key];
+  }
+  return undefined;
+}
+
+/**
+ * The deployment that answered request `id`, from the HTTP log of deployment `queried`: only a record
+ * carrying exactly that request ID counts, whatever filter the CLI applied; its own deployment ID
+ * when it names one, else the deployment read. `undefined` when no record is the request's.
+ */
+export function httpAnswer(records, id, queried) {
+  const record = records.find((candidate) => httpLogRequestId(candidate) === id);
+  if (record === undefined) return undefined;
+  return httpLogDeployment(record) ?? queried;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The runners (injected by the tests)
+// ---------------------------------------------------------------------------------------------
+
+/** `gh` with its stdout captured and stderr discarded; never the terminal. */
+export function createGhRunner() {
+  return (args) => {
+    const result = spawnSync('gh', args, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    return { status: result.status ?? 1, stdout: result.stdout ?? '' };
+  };
+}
+
+/** The TLS protocol a host negotiates on 443 with its own name as SNI, or `undefined`. */
+export function tlsProtocolOf(host, timeoutMs = BUDGETS.requestMs) {
+  return new Promise((resolvePromise) => {
+    const socket = tlsConnect({ host, port: 443, servername: host, timeout: timeoutMs }, () => {
+      const protocol = socket.getProtocol();
+      socket.end();
+      resolvePromise(protocol ?? undefined);
+    });
+    socket.on('timeout', () => {
+      socket.destroy();
+      resolvePromise(undefined);
+    });
+    socket.on('error', () => {
+      resolvePromise(undefined);
+    });
+  });
+}
+
+/** The resolver answers that prove a name absent (no such name, or no address for it). */
+const ABSENT_NAME = Object.freeze(['ENOTFOUND', 'ENODATA']);
+
+/**
+ * Whether a name resolves to any address (A or AAAA, CNAMEs followed): `true`, `false` only when the
+ * resolver says the name does not exist (`ABSENT_NAME`), and `undefined` for any other error (a
+ * timeout, `EAI_AGAIN`, SERVFAIL, no network), which proves nothing and is never read as absent.
+ */
+export async function nameResolves(
+  name,
+  lookup = (host) => dnsPromises.lookup(host, { all: true }),
+) {
+  try {
+    await lookup(name);
+    return true;
+  } catch (error) {
+    return ABSENT_NAME.includes(error?.code) ? false : undefined;
+  }
+}
+
+const realSleep = (ms) =>
+  new Promise((resolvePromise) => {
+    setTimeout(resolvePromise, ms);
+  });
+
+// ---------------------------------------------------------------------------------------------
+// The report
+// ---------------------------------------------------------------------------------------------
+
+function createReport(out) {
+  const counts = { pass: 0, fail: 0, refused: 0 };
+  const line = (word, check, subject, detail) =>
+    out(`${TAG} ${word} (${String(check)}) ${subject}: ${detail}`);
+  return {
+    counts,
+    pass(check, subject, detail) {
+      counts.pass += 1;
+      line('PASS', check, subject, detail);
+    },
+    fail(check, subject, detail) {
+      counts.fail += 1;
+      line('FAIL', check, subject, detail);
+    },
+    refuse(check, subject, detail) {
+      counts.refused += 1;
+      line('REFUSED', check, subject, detail);
+    },
+    note(check, subject, detail) {
+      line('NOTE', check, subject, detail);
+    },
+    exitCode() {
+      if (counts.fail > 0) return 1;
+      if (counts.refused > 0) return 2;
+      return 0;
+    },
+  };
+}
+
+/** The summary line: environment, commit, result, counts and the UTC time, ready to paste. */
+export function summaryLine({ environment, sha, code, counts, at }) {
+  const result = code === 0 ? 'PASS' : code === 1 ? 'FAIL' : 'REFUSED';
+  return `${TAG} SUMMARY environment=${environment} sha=${sha ?? 'none'} result=${result} passed=${String(counts.pass)} failed=${String(counts.fail)} refused=${String(counts.refused)} at=${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The run
+// ---------------------------------------------------------------------------------------------
+
+function ghJson(gh, path) {
+  const result = gh(['api', '--method', 'GET', path]);
+  if (result.status !== 0) {
+    throw new Refusal(`gh api GET ${path.split('?')[0]} failed (is gh logged in?)`);
+  }
+  try {
+    return JSON.parse(result.stdout);
+  } catch {
+    throw new Refusal(`gh api GET ${path.split('?')[0]} returned output that is not JSON`);
+  }
+}
+
+function railwayJson(railway, args, label) {
+  const result = railway(args, { input: '' });
+  if (result.status !== 0) throw new Refusal(`${label} exited ${String(result.status)}`);
+  try {
+    return JSON.parse(result.stdout);
+  } catch {
+    throw new Refusal(`${label} returned output that is not JSON`);
+  }
+}
+
+function railwayText(railway, args, label) {
+  const result = railway(args, { input: '' });
+  if (result.status !== 0) throw new Refusal(`${label} exited ${String(result.status)}`);
+  return result.stdout;
+}
+
+/** The full SHA of `--sha`, or the newest `main` commit with a real deployment of the environment. */
+function resolveSha(gh, targets, requested) {
+  const repo = targets.repo;
+  if (requested !== undefined) {
+    if (!/^[0-9a-f]{7,40}$/i.test(requested))
+      throw new Refusal('--sha must be a hexadecimal commit');
+    const commit = ghJson(gh, `repos/${repo}/commits/${requested}`);
+    if (typeof commit?.sha !== 'string' || !/^[0-9a-f]{40}$/.test(commit.sha)) {
+      throw new Refusal(`the commit ${requested} cannot be resolved`);
+    }
+    return commit.sha;
+  }
+  const commits = ghJson(
+    gh,
+    `repos/${repo}/commits?sha=main&per_page=${String(BUDGETS.commitWindow)}`,
+  );
+  for (const commit of Array.isArray(commits) ? commits : []) {
+    if (typeof commit?.sha !== 'string') continue;
+    const combined = ghJson(gh, `repos/${repo}/commits/${commit.sha}/status?per_page=100`);
+    if (hasRealDeployment(combined, targets)) return commit.sha;
+  }
+  throw new Refusal(
+    `none of the newest ${String(BUDGETS.commitWindow)} main commits has a deployment in ${targets.projectName}; name one with --sha`,
+  );
+}
+
+/** Refuses a commit that is not on `main`; returns the newer `main` commits, oldest first. */
+function onMain(gh, targets, sha) {
+  const comparison = ghJson(gh, `repos/${targets.repo}/compare/${sha}...main`);
+  if (comparison?.status !== 'ahead' && comparison?.status !== 'identical') {
+    throw new Refusal(
+      `${sha} is not an ancestor of main (comparison ${String(comparison?.status)}); Railway deploys main only`,
+    );
+  }
+  const commits = Array.isArray(comparison.commits) ? comparison.commits : [];
+  return commits.map((commit) => commit?.sha).filter((value) => typeof value === 'string');
+}
+
+/** The `checks` conclusion: `success`, `pending`, or a refusal naming why Railway skips the commit. */
+function ciState(gh, targets, sha) {
+  const run = latestCheckRun(
+    ghJson(
+      gh,
+      `repos/${targets.repo}/commits/${sha}/check-runs?check_name=${CI_CHECK}&per_page=100`,
+    ),
+  );
+  if (run === undefined || run.status !== 'completed') return 'pending';
+  if (run.conclusion === 'success') return 'success';
+  if (CI_REFUSED.includes(run.conclusion)) {
+    throw new Refusal(
+      `the ${CI_CHECK} check of ${sha} concluded ${String(run.conclusion)}; Railway's Wait for CI skips this commit`,
+    );
+  }
+  throw new Refusal(`the ${CI_CHECK} check of ${sha} has an unrecognised conclusion`);
+}
+
+/** Whether a newer `main` commit has a real deployment for `service`; the newest such commit. */
+function supersededBy(gh, targets, newer, service) {
+  for (const sha of [...newer].reverse().slice(0, BUDGETS.commitWindow)) {
+    const combined = ghJson(gh, `repos/${targets.repo}/commits/${sha}/status?per_page=100`);
+    if (realDeploymentFor(combined, targets, service)) return sha;
+  }
+  return undefined;
+}
+
+/**
+ * The services a newer `main` commit has deployed, or is deploying, with the newest such commit:
+ * each newer commit's combined status read once. Such a service may already run, or soon run, that
+ * commit's build, so nothing read from it proves the target commit, terminal or not (D6).
+ */
+function supersededServices(gh, targets, newer) {
+  const superseded = new Map();
+  for (const sha of [...newer].reverse().slice(0, BUDGETS.commitWindow)) {
+    const combined = ghJson(gh, `repos/${targets.repo}/commits/${sha}/status?per_page=100`);
+    for (const service of targets.services) {
+      if (!superseded.has(service.name) && realDeploymentFor(combined, targets, service.name)) {
+        superseded.set(service.name, sha);
+      }
+    }
+  }
+  return superseded;
+}
+
+/** `railway deployment list --json` of one service, newest first. */
+function readDeploymentList(io, targets, service) {
+  return deploymentEntries(
+    railwayJson(
+      io.railway,
+      [
+        'deployment',
+        'list',
+        '--service',
+        service,
+        '--project',
+        targets.projectId,
+        '--environment',
+        targets.environmentId,
+        '--limit',
+        '20',
+        '--json',
+      ],
+      `railway deployment list (${service})`,
+    ),
+  );
+}
+
+/**
+ * Waits until the `checks` run succeeded and every context of the environment is terminal, then
+ * returns the classified contexts. Refuses (exit 2) on a CI conclusion Railway skips, a pending
+ * context superseded by a newer commit's deployment, or the status budget running out.
+ */
+async function awaitStatuses(io, targets, sha, newer) {
+  const started = io.now();
+  for (;;) {
+    const ci = ciState(io.gh, targets, sha);
+    const combined = ghJson(io.gh, `repos/${targets.repo}/commits/${sha}/status?per_page=100`);
+    const contexts = readContexts(combined, targets);
+    const pending = [...contexts.byService].filter(([, status]) => status.kind === 'pending');
+    if (ci === 'success' && pending.length === 0) return contexts;
+    for (const [service] of pending) {
+      const newerSha = supersededBy(io.gh, targets, newer, service);
+      if (newerSha !== undefined) {
+        throw new Refusal(
+          `${service} at ${sha} is superseded by the deployment of the newer main commit ${newerSha}; run the smoke for that commit`,
+        );
+      }
+    }
+    if (io.now() - started >= BUDGETS.statusMs) {
+      const waiting = ci === 'success' ? pending.map(([service]) => service) : [CI_CHECK];
+      throw new Refusal(
+        `still pending after ${String(BUDGETS.statusMs / 60000)} minutes: ${waiting.join(', ')}`,
+      );
+    }
+    await io.sleep(BUDGETS.statusPollMs);
+  }
+}
+
+/** Check (1); returns each service's deployment facts for the later checks. */
+function checkDeployments(report, io, targets, contexts, superseded) {
+  const facts = new Map();
+  if (contexts.extra.length > 0) {
+    report.fail(
+      1,
+      'deployment',
+      `contexts that name no manifest service: ${contexts.extra.join(', ')}`,
+    );
+  }
+  for (const service of contexts.missing) {
+    report.fail(1, service, `no "${targets.contextPrefix}${service}" status on the commit`);
+  }
+  for (const service of targets.services) {
+    const status = contexts.byService.get(service.name);
+    if (status === undefined) continue;
+    if (status.kind === 'failed') {
+      report.fail(1, service.name, `Railway reported ${status.reason} (${status.description})`);
+      continue;
+    }
+    if (status.kind === 'unknown') {
+      report.refuse(
+        1,
+        service.name,
+        `ambiguous status: ${status.reason} ("${status.description}")`,
+      );
+      continue;
+    }
+    const newerSha = superseded.get(service.name);
+    if (newerSha !== undefined) {
+      report.refuse(
+        1,
+        service.name,
+        `superseded by the deployment of the newer main commit ${newerSha}; run the smoke for that commit`,
+      );
+      continue;
+    }
+    if (status.kind === 'deployed') {
+      facts.set(service.name, { deployed: true, deployment: status.deployment });
+      report.pass(1, service.name, `deployed at the commit, deployment ${status.deployment}`);
+      continue;
+    }
+    // skipped: the service runs an older deployment, which must be healthy
+    const { active, newer, unrecognised } = activeDeployment(
+      readDeploymentList(io, targets, service.name),
+    );
+    if (unrecognised !== undefined) {
+      report.refuse(
+        1,
+        service.name,
+        `skipped at the commit; its deployment ${unrecognised.id} has the unrecognised state ${String(unrecognised.status)}`,
+      );
+      continue;
+    }
+    const healthy =
+      active !== undefined &&
+      (HEALTHY_DEPLOYMENT.includes(active.status) ||
+        (service.sleeps && active.status === SLEEPING_DEPLOYMENT));
+    if (!healthy) {
+      report.fail(
+        1,
+        service.name,
+        `skipped at the commit, and its active deployment is ${active === undefined ? 'missing' : `${String(active.status)} (${active.id})`}`,
+      );
+      continue;
+    }
+    facts.set(service.name, { deployed: false, deployment: active.id });
+    report.pass(
+      1,
+      service.name,
+      `skipped (no watched path changed); running deployment ${active.id} (${active.status}) of commit ${typeof active.commit === 'string' ? active.commit : 'unrecorded'}`,
+    );
+    for (const entry of newer) {
+      report.note(
+        1,
+        service.name,
+        `a newer deployment ${entry.id} is ${String(entry.status)} and not serving; ${active.id} still is`,
+      );
+    }
+  }
+  return facts;
+}
+
+async function request(io, url, init = {}) {
+  return io.fetch(url, {
+    redirect: 'manual',
+    ...init,
+    signal: AbortSignal.timeout(BUDGETS.requestMs),
+  });
+}
+
+/** A GET with retries for a sleeping client's cold start; the last response or `undefined`. */
+async function getWithColdStart(io, url) {
+  let last;
+  for (let attempt = 0; attempt < BUDGETS.coldStartAttempts; attempt += 1) {
+    try {
+      last = await request(io, url);
+      if (last.status === 200) return last;
+    } catch {
+      last = undefined;
+    }
+    const pause = BUDGETS.coldStartBackoffMs[attempt];
+    if (pause !== undefined && attempt < BUDGETS.coldStartAttempts - 1) await io.sleep(pause);
+  }
+  return last;
+}
+
+async function readJson(response) {
+  try {
+    return await response.json();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a body is the API's success or error envelope. */
+function isApiEnvelope(body) {
+  return (
+    body !== null &&
+    typeof body === 'object' &&
+    (Object.hasOwn(body, 'data') || Object.hasOwn(body, 'error')) &&
+    typeof body.meta?.request_id === 'string'
+  );
+}
+
+/** The edge facts every response must carry (check 2). */
+function edgeProblems(response) {
+  const problems = [];
+  if (!response.headers.get('cf-ray')) problems.push('no cf-ray header');
+  if ((response.headers.get('cf-cache-status') ?? '').toUpperCase() === 'HIT') {
+    problems.push('cf-cache-status HIT');
+  }
+  return problems;
+}
+
+/**
+ * Checks (2) and (3), and the HTTP half of (4); returns one request ID per role answered, and the
+ * roles whose host did not answer (their routing lookup is not attempted: (2) already failed them).
+ */
+async function checkHosts(report, io, targets) {
+  const requestIds = new Map();
+  const unreachable = new Set();
+  const allHosts = [...targets.web.map(({ host }) => host), targets.apiHost];
+  for (const host of allHosts) {
+    const protocol = await io.tlsProtocol(host);
+    if (protocol === 'TLSv1.2' || protocol === 'TLSv1.3') {
+      report.pass(2, host, `TLS ${protocol}`);
+    } else {
+      report.fail(2, host, `TLS ${protocol ?? 'handshake failed'}, not 1.2 or 1.3`);
+    }
+    let redirect;
+    try {
+      redirect = await request(io, `http://${host}/`);
+    } catch {
+      redirect = undefined;
+    }
+    const location = redirect?.headers.get('location') ?? '';
+    if (
+      redirect !== undefined &&
+      [301, 302, 307, 308].includes(redirect.status) &&
+      location.startsWith(`https://${host}`)
+    ) {
+      report.pass(2, host, `http redirected to https (${String(redirect.status)})`);
+    } else {
+      report.fail(
+        2,
+        host,
+        `http not redirected to https (${redirect === undefined ? 'no answer' : String(redirect.status)})`,
+      );
+    }
+  }
+
+  for (const { role, host } of targets.web) {
+    const response = await getWithColdStart(io, `https://${host}/health`);
+    if (response === undefined || response.status !== 200) {
+      report.fail(
+        2,
+        host,
+        `/health answered ${response === undefined ? 'nothing' : String(response.status)} after ${String(BUDGETS.coldStartAttempts)} attempts`,
+      );
+      unreachable.add(role);
+      continue;
+    }
+    const problems = edgeProblems(response);
+    if (problems.length > 0) report.fail(2, host, `/health: ${problems.join(', ')}`);
+    else report.pass(2, host, '/health 200 through the edge');
+    const body = await readJson(response);
+    if (isApiEnvelope(body)) {
+      report.fail(4, host, `answered with the API envelope; ${role} is not the service behind it`);
+    } else {
+      report.pass(4, host, 'answered by a web client, not the API');
+    }
+    const id = response.headers.get('x-railway-request-id');
+    if (id) requestIds.set(role, id);
+  }
+
+  const api = targets.apiHost;
+  for (const path of ['/health/live', '/health/ready']) {
+    let response;
+    try {
+      response = await request(io, `https://${api}${path}`);
+    } catch {
+      response = undefined;
+    }
+    if (response?.status !== 200) {
+      report.fail(
+        2,
+        api,
+        `${path} answered ${response === undefined ? 'nothing' : String(response.status)}`,
+      );
+      continue;
+    }
+    const problems = edgeProblems(response);
+    if (problems.length > 0) report.fail(2, api, `${path}: ${problems.join(', ')}`);
+    else report.pass(2, api, `${path} 200 through the edge`);
+  }
+
+  let root;
+  try {
+    root = await request(io, `https://${api}/api/v1`);
+  } catch {
+    root = undefined;
+  }
+  const rootBody = root === undefined ? undefined : await readJson(root);
+  const headerId = root?.headers.get('x-request-id');
+  if (root?.status !== 200 || !isApiEnvelope(rootBody)) {
+    report.fail(
+      4,
+      api,
+      `GET /api/v1 did not answer with the API envelope (${root === undefined ? 'no answer' : String(root.status)}); another service may sit behind the API host`,
+    );
+  } else if (rootBody.data?.service_name !== 'fixora-api') {
+    report.fail(3, api, 'GET /api/v1 names another service');
+  } else if (rootBody.meta.request_id !== headerId) {
+    report.fail(3, api, 'meta.request_id differs from x-request-id');
+  } else {
+    report.pass(3, api, 'GET /api/v1 success envelope of fixora-api, request ID consistent');
+    report.pass(4, api, 'answered by fixora-api');
+    const problems = edgeProblems(root);
+    if (problems.length > 0) report.fail(2, api, `/api/v1: ${problems.join(', ')}`);
+  }
+  const railwayId = root?.headers.get('x-railway-request-id');
+  if (railwayId) requestIds.set('fixora-api', railwayId);
+  if (root === undefined) unreachable.add('fixora-api');
+
+  let unknown;
+  try {
+    unknown = await request(io, `https://${api}/api/v1/smoke-check-unknown-route`);
+  } catch {
+    unknown = undefined;
+  }
+  const unknownBody = unknown === undefined ? undefined : await readJson(unknown);
+  if (unknown?.status === 404 && unknownBody?.error?.code === 'API_ROUTE_NOT_FOUND') {
+    report.pass(3, api, 'unknown route 404 API_ROUTE_NOT_FOUND');
+  } else {
+    report.fail(
+      3,
+      api,
+      `unknown route answered ${unknown === undefined ? 'nothing' : String(unknown.status)} without API_ROUTE_NOT_FOUND`,
+    );
+  }
+
+  const preflight = async (origin) => {
+    try {
+      return await request(io, `https://${api}/api/v1`, {
+        method: 'OPTIONS',
+        headers: { origin, 'access-control-request-method': 'GET' },
+      });
+    } catch {
+      return undefined;
+    }
+  };
+  for (const origin of targets.origins) {
+    const response = await preflight(origin);
+    if (response?.headers.get('access-control-allow-origin') === origin) {
+      report.pass(3, api, `preflight from the bound origin ${origin} allowed`);
+    } else {
+      report.fail(3, api, `preflight from the bound origin ${origin} not allowed`);
+    }
+  }
+  const foreign = await preflight(FOREIGN_ORIGIN);
+  if (foreign === undefined) {
+    report.refuse(3, api, 'the foreign-origin preflight had no answer');
+  } else if (foreign.headers.get('access-control-allow-origin') !== null) {
+    report.fail(3, api, 'a foreign origin preflight was allowed');
+  } else {
+    report.pass(3, api, `preflight from a foreign origin refused (${String(foreign.status)})`);
+  }
+
+  for (const name of targets.mustNotResolve) {
+    const resolved = await io.resolves(name);
+    if (resolved === true) report.fail(4, name, 'resolves, but no role is bound to it');
+    else if (resolved === false) report.pass(4, name, 'does not resolve');
+    else report.refuse(4, name, 'the resolver failed without proving the name absent; rerun');
+  }
+  return { requestIds, unreachable };
+}
+
+/** Retries a log read until `found` returns a value, Railway's ingestion delay allowing. */
+async function withLogRetries(io, read, found) {
+  for (let attempt = 1; attempt <= BUDGETS.logAttempts; attempt += 1) {
+    const value = found(read());
+    if (value !== undefined) return value;
+    if (attempt < BUDGETS.logAttempts) await io.sleep(BUDGETS.logPauseMs);
+  }
+  return undefined;
+}
+
+/** `railway logs <deployment> --http --request-id <id>` of one service, as records. */
+function readHttpLogs(io, targets, service, deployment, id) {
+  return logRecords(
+    railwayText(
+      io.railway,
+      [
+        'logs',
+        deployment,
+        '--http',
+        '--request-id',
+        id,
+        '--service',
+        service,
+        '--project',
+        targets.projectId,
+        '--environment',
+        targets.environmentId,
+        '--lines',
+        String(BUDGETS.httpLogLines),
+        '--json',
+      ],
+      `railway logs --http (${service})`,
+    ),
+  );
+}
+
+/**
+ * The deployments read once when a request is not in the expected deployment's HTTP log: every
+ * other routed service's (a misroute), then the service's own newer ones and the one just before the
+ * expected (a newer deployment, or the previous one still answering during the overlap).
+ */
+function routingCandidates(role, expected, owner, own) {
+  const candidates = [...owner]
+    .filter(([, service]) => service !== role)
+    .map(([deployment, service]) => ({ service, deployment }));
+  const at = own.findIndex((entry) => entry.id === expected);
+  const mine = at === -1 ? own.slice(0, 2) : own.slice(0, at + 2);
+  for (const entry of mine) {
+    if (entry.id !== expected) candidates.push({ service: role, deployment: entry.id });
+  }
+  return candidates;
+}
+
+/** The rest of check (4): each host's request ID in the intended service's HTTP logs. */
+async function checkRouting(report, io, targets, facts, { requestIds, unreachable }) {
+  const routed = [...targets.web.map(({ role }) => role), 'fixora-api'];
+  const owner = new Map(
+    routed.filter((role) => facts.has(role)).map((role) => [facts.get(role).deployment, role]),
+  );
+  for (const role of routed) {
+    const fact = facts.get(role);
+    const id = requestIds.get(role);
+    // check (1) or (2) already reported the service or its host
+    if (fact === undefined || unreachable.has(role)) continue;
+    if (id === undefined) {
+      report.refuse(4, role, 'no x-railway-request-id on its response to look up');
+      continue;
+    }
+    const expected = fact.deployment;
+    let answered = await withLogRetries(
+      io,
+      () => readHttpLogs(io, targets, role, expected, id),
+      (records) => httpAnswer(records, id, expected),
+    );
+    let own;
+    if (answered === undefined) {
+      // after the ingestion delay: one read of every deployment that could have answered instead
+      own = readDeploymentList(io, targets, role);
+      for (const candidate of routingCandidates(role, expected, owner, own)) {
+        const records = readHttpLogs(io, targets, candidate.service, candidate.deployment, id);
+        answered = httpAnswer(records, id, candidate.deployment);
+        if (answered !== undefined) break;
+      }
+    }
+    if (answered === undefined) {
+      report.refuse(
+        4,
+        role,
+        `request ${id} not found in the HTTP logs of deployment ${expected} after ${String(BUDGETS.logAttempts)} attempts, nor of any other routed deployment`,
+      );
+      continue;
+    }
+    const other = owner.get(answered);
+    if (answered === expected) {
+      report.pass(4, role, `request ${id} answered by deployment ${answered}`);
+    } else if (other !== undefined && other !== role) {
+      report.fail(4, role, `request ${id} was answered by ${other} (deployment ${answered})`);
+    } else {
+      own ??= readDeploymentList(io, targets, role);
+      const at = own.findIndex((entry) => entry.id === answered);
+      const expectedAt = own.findIndex((entry) => entry.id === expected);
+      if (at !== -1 && expectedAt !== -1 && at < expectedAt) {
+        report.refuse(
+          4,
+          role,
+          `request ${id} was answered by the newer deployment ${answered}; run the smoke for the commit it runs`,
+        );
+      } else {
+        report.fail(
+          4,
+          role,
+          `request ${id} was answered by deployment ${answered}, not ${expected}`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Check (5) for a backend deployed at the commit: the deployment its status names must still be the
+ * current one and SUCCESS. A newer current deployment supersedes it (exit 2); any other state fails.
+ */
+function checkCurrentDeployment(report, io, targets, service, fact) {
+  const entries = readDeploymentList(io, targets, service);
+  const at = entries.findIndex((entry) => entry.id === fact.deployment);
+  if (at === -1) {
+    report.refuse(5, service, `deployment ${fact.deployment} is not in its deployment list`);
+    return;
+  }
+  const current = entries[at];
+  const { active, unrecognised } = activeDeployment(entries);
+  if (unrecognised !== undefined && entries.indexOf(unrecognised) <= at) {
+    report.refuse(
+      5,
+      service,
+      `deployment ${unrecognised.id} has the unrecognised state ${String(unrecognised.status)}`,
+    );
+  } else if (active !== undefined && entries.indexOf(active) < at) {
+    report.refuse(
+      5,
+      service,
+      `deployment ${current.id} of the commit is ${String(current.status)}; the newer deployment ${active.id} of commit ${typeof active.commit === 'string' ? active.commit : 'unrecorded'} now runs; run the smoke for that commit`,
+    );
+  } else if (HEALTHY_DEPLOYMENT.includes(current.status)) {
+    report.pass(5, service, `deployment ${current.id} ${current.status}, the current one`);
+  } else {
+    const retired =
+      service === 'fixora-ai-worker' && ['CRASHED', 'FAILED'].includes(current.status)
+        ? '; the previous AI worker was retired (no health check), redeploy after a fix (D9)'
+        : '';
+    report.fail(5, service, `deployment ${current.id} is ${String(current.status)}${retired}`);
+  }
+}
+
+/** Checks (5) to (7) for the backends. */
+async function checkBackends(report, io, targets, facts, sha) {
+  for (const service of BACKENDS) {
+    const fact = facts.get(service);
+    if (fact === undefined) continue; // check (1) already reported it
+    if (!fact.deployed) {
+      if (service !== 'fixora-api') {
+        report.pass(5, service, 'skipped; its current deployment is healthy (1)');
+      }
+      report.note(6, service, 'not deployed at the commit; nothing to read');
+      continue;
+    }
+    const read = () =>
+      logRecords(
+        railwayText(
+          io.railway,
+          [
+            'logs',
+            fact.deployment,
+            '--deployment',
+            '--service',
+            service,
+            '--project',
+            targets.projectId,
+            '--environment',
+            targets.environmentId,
+            '--lines',
+            String(BUDGETS.deployLogLines),
+            '--json',
+          ],
+          `railway logs --deployment (${service})`,
+        ),
+      );
+    const own = (records) => records.filter((record) => record.service_name === service);
+    const gate = await withLogRetries(io, read, (records) =>
+      own(records).find((record) => record.message === GATE_LINE),
+    );
+    const start = await withLogRetries(io, read, (records) =>
+      own(records).find((record) => record.message === START_LINES[service]),
+    );
+    if (gate === undefined) {
+      // the gate logs before the start line: a start line without it is a build from before the
+      // gate (FIX-DEP-007 D4 not yet on main, the expected pre-merge result, D11) or a lost line
+      const why =
+        start === undefined
+          ? ''
+          : '; its start line is there, so a build from before the migration gate (FIX-DEP-007 D4) or a lost log line';
+      report.refuse(
+        6,
+        service,
+        `no "${GATE_LINE}" line in deployment ${fact.deployment} after ${String(BUDGETS.logAttempts)} attempts${why}`,
+      );
+    } else {
+      report.pass(
+        6,
+        service,
+        `${GATE_LINE} (ledger ${String(gate.ledger_version)}, build ${String(gate.bundled_version)})`,
+      );
+    }
+    if (start === undefined) {
+      report.refuse(
+        7,
+        service,
+        `no start line in deployment ${fact.deployment} after ${String(BUDGETS.logAttempts)} attempts`,
+      );
+    } else if (start.service_version !== sha || start.environment !== targets.environment) {
+      report.fail(
+        7,
+        service,
+        `start line carries version ${String(start.service_version)} and environment ${String(start.environment)}, not ${sha} and ${targets.environment}`,
+      );
+    } else {
+      report.pass(
+        7,
+        service,
+        `start line carries version ${sha} and environment ${targets.environment}`,
+      );
+    }
+    if (service === 'fixora-api') {
+      const preDeploy = own(read()).find(
+        (record) => PRE_DEPLOY_LINES.includes(record.message) && record.service_version === sha,
+      );
+      if (preDeploy === undefined) {
+        report.note(
+          6,
+          service,
+          'the pre-deploy lines are not in the deployment log; record them from the Railway dashboard (D11)',
+        );
+      } else {
+        report.note(
+          6,
+          service,
+          `pre-deploy: ${String(preDeploy.message)} (ledger ${String(preDeploy.ledger_version)}, ${String(preDeploy.environment)}, ${sha})`,
+        );
+      }
+    }
+    if (service !== 'fixora-api') checkCurrentDeployment(report, io, targets, service, fact);
+  }
+}
+
+/**
+ * Runs the smoke; returns the exit code. Every outside call is injected: `gh` and `railway` (argv
+ * in, `{ status, stdout }` out), `fetch`, `tlsProtocol(host)`, `resolves(name)`, `sleep(ms)` and
+ * `now()`; `out` is the only output channel.
+ */
+export async function main(
+  argv,
+  {
+    out = console.log,
+    root = REPO_ROOT,
+    gh = createGhRunner(),
+    railway: injectedRailway,
+    railwayConfig = RAILWAY_CONFIG_PATH,
+    fetch: fetchImpl = globalThis.fetch,
+    tlsProtocol = tlsProtocolOf,
+    resolves = nameResolves,
+    sleep = realSleep,
+    now = Date.now,
+    manifests,
+  } = {},
+) {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      options: {
+        environment: { type: 'string' },
+        sha: { type: 'string' },
+        root: { type: 'string' },
+      },
+    });
+  } catch (error) {
+    out(`${TAG} ERROR ${error.message}`);
+    return 2;
+  }
+  const environment = parsed.values.environment;
+  if (environment === undefined || !RAILWAY_ENVIRONMENTS.includes(environment)) {
+    out(
+      `${TAG} ERROR usage: smoke.mjs --environment ${RAILWAY_ENVIRONMENTS.join('|')} [--sha <commit>] [--root <dir>]`,
+    );
+    return 2;
+  }
+  const base = resolve(parsed.values.root ?? root);
+  const report = createReport(out);
+  let sha;
+  const finish = (code) => {
+    out(summaryLine({ environment, sha, code, counts: report.counts, at: now() }));
+    return code;
+  };
+  try {
+    let manifest;
+    let edge;
+    try {
+      manifest =
+        manifests?.railway ??
+        JSON.parse(readFileSync(resolve(base, manifestPathOf(environment)), 'utf8'));
+      edge =
+        manifests?.cloudflare ??
+        JSON.parse(readFileSync(resolve(base, `deploy/cloudflare/${environment}.json`), 'utf8'));
+    } catch {
+      throw new Refusal('the Railway manifest or the Cloudflare configuration cannot be read');
+    }
+    const targets = smokeTargets(structuredClone(manifest), structuredClone(edge), environment);
+
+    if (gh(['auth', 'status']).status !== 0) throw new Refusal('gh is not logged in');
+    sha = resolveSha(gh, targets, parsed.values.sha);
+    // the refusals before any wait
+    const newer = onMain(gh, targets, sha);
+    ciState(gh, targets, sha);
+
+    const linkDir = linkDirOf(base, environment);
+    const railwayRunner =
+      injectedRailway ?? createRunner(linkDir, { createDir: environment !== 'development' });
+    const railway = (args, options) => {
+      if (!isReadOnlyRailway(args)) {
+        throw new Refusal(
+          `railway ${String(args[0])} ${String(args[1])} is not a read this tool may make`,
+        );
+      }
+      return railwayRunner(args, options);
+    };
+    try {
+      linkGuard(manifest, railway, {
+        root: linkDir,
+        configPath: railwayConfig,
+        protect: environment === 'development' ? undefined : base,
+      });
+    } catch (error) {
+      if (typeof error?.exitCode === 'number') {
+        throw new Refusal(`the Railway link is not proven: ${error.message}`);
+      }
+      throw error;
+    }
+
+    const io = { gh, railway, fetch: fetchImpl, tlsProtocol, resolves, sleep, now };
+    out(`${TAG} ${targets.projectName} at ${sha}: waiting for every status to be terminal`);
+    const contexts = await awaitStatuses(io, targets, sha, newer);
+    const facts = checkDeployments(
+      report,
+      io,
+      targets,
+      contexts,
+      supersededServices(gh, targets, newer),
+    );
+    const answered = await checkHosts(report, io, targets);
+    await checkRouting(report, io, targets, facts, answered);
+    await checkBackends(report, io, targets, facts, sha);
+    return finish(report.exitCode());
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    report.refuse('-', 'smoke', error.message);
+    return finish(report.counts.fail > 0 ? 1 : 2);
+  }
+}
+
+const invokedDirectly =
+  process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      console.log(`${TAG} ERROR ${error instanceof Error ? error.message : 'unexpected failure'}`);
+      process.exitCode = 2;
+    },
+  );
+}

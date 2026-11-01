@@ -38,7 +38,19 @@ export function copyAssetHeaders(headers) {
 
 const isHtml = (response) => /text\/html/i.test(response.headers.get('content-type') ?? '');
 
-export function createHandler({ fetchImpl, now, ttlMs = DEFAULT_TTL_MS } = {}) {
+/**
+ * The longest `/` waits for the live fragments before serving the untouched page. Each GitHub
+ * request is bounded by its own timeout in two waves; this bounds the whole composition, so a
+ * stalled subrequest can never leave the page spinning.
+ */
+export const DEFAULT_DEADLINE_MS = 8000;
+
+export function createHandler({
+  fetchImpl,
+  now,
+  ttlMs = DEFAULT_TTL_MS,
+  deadlineMs = DEFAULT_DEADLINE_MS,
+} = {}) {
   if (typeof fetchImpl !== 'function') throw new TypeError('fetchImpl is required');
   if (typeof now !== 'function') throw new TypeError('now is required');
   const memo = createMemo({ ttlMs, now });
@@ -99,7 +111,13 @@ export function createHandler({ fetchImpl, now, ttlMs = DEFAULT_TTL_MS } = {}) {
       const html = await asset.text();
       const slot = locateLiveSlot(html);
       if (!slot) return fallback;
-      const fragments = await liveFragments(env, slot.evidenceSha);
+      let timer;
+      const deadline = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), deadlineMs);
+      });
+      const fragments = await Promise.race([liveFragments(env, slot.evidenceSha), deadline]);
+      clearTimeout(timer);
+      if (fragments === null) return fallback;
       // The status-view slots sit above the activity slot. Each is filled only when it is present
       // once, above the activity slot, with the same evidence commit; replacing from the last to
       // the first keeps the earlier offsets valid. A page without them still gets its activity.
