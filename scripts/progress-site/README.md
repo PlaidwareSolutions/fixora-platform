@@ -645,7 +645,7 @@ place.
 | `live-render.mjs`     | view model to the injected HTML fragment (Worker only)                                                  |
 | `live-now.mjs`        | the "Now" status block format: parse, validate, format, update and select (Worker and helper)           |
 | `now.mjs`             | command-line helper that sets the "Now" block in a pull request description through `gh`                |
-| `live-memo.mjs`       | one-minute memo with in-flight sharing and negative caching                                             |
+| `live-memo.mjs`       | one-minute memo of settled loads with negative caching; pending loads are never shared between requests |
 | `site.css`, `static/` | the stylesheet, the not-found page and the response headers file                                        |
 | `wrangler.jsonc`      | Worker and static assets configuration                                                                  |
 | `*.test.mjs`          | tests (`pnpm progress-site:test`); fixtures in `scripts/test-support/`                                  |
