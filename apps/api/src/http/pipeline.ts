@@ -17,7 +17,13 @@ import {
   requireIdempotencyKey,
   runIdempotent,
 } from '@fixora/platform-idempotency';
-import { CORRELATION_HEADERS, type Logger, runWithContext } from '@fixora/platform-observability';
+import {
+  CORRELATION_HEADERS,
+  type Logger,
+  NOOP_TELEMETRY,
+  type Telemetry,
+  runWithContext,
+} from '@fixora/platform-observability';
 import { readStreamResource } from '@fixora/platform-realtime';
 import { bodyFingerprint, readVerifiedWebhook } from '@fixora/platform-webhooks';
 import type { JsonValue } from '@fixora/shared-types';
@@ -34,6 +40,7 @@ import {
 import { type HeaderGetter, headerGetter } from './headers.js';
 import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
 import { type WebhookLogOutcome, logRequest } from './request-log.js';
+import { HTTP_SERVER_DURATION, HTTP_SERVER_REQUESTS, requestLabels } from './telemetry.js';
 import { writeFailure, writeSuccess } from './respond.js';
 import type { ApiRequest, ApiResponse, RouteDefinition, Router } from './router.js';
 import {
@@ -67,6 +74,11 @@ export interface PipelineDependencies {
   readonly generateId?: () => string;
   /** A monotonic clock in milliseconds; `performance.now` by default. Injected for deterministic tests. */
   readonly now?: () => number;
+  /**
+   * The telemetry the request instruments, the request span and unexpected-failure reports go to
+   * (FIX-OBS-002); none when absent.
+   */
+  readonly telemetry?: Telemetry;
 }
 
 export interface RequestListener {
@@ -179,6 +191,9 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     );
   }
   const streams = new StreamRegistry();
+  const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
+  const requests = telemetry.counter(HTTP_SERVER_REQUESTS);
+  const durations = telemetry.histogram(HTTP_SERVER_DURATION);
   const now = deps.now ?? ((): number => performance.now());
 
   async function serve(
@@ -187,7 +202,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     header: HeaderGetter,
     established: EstablishedRequestContext,
     startedAt: number,
-  ): Promise<void> {
+  ): Promise<AppError | undefined> {
     const { context, replaced } = established;
     let disconnected = false;
     response.once('close', () => {
@@ -306,7 +321,11 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           settings: streamSettings,
           registry: streams,
         });
-        if (streamOutcome === 'failed') status = 500; // nothing more could be written; logged as the failure it is
+        if (streamOutcome === 'failed') {
+          // nothing more could be written; logged, counted and reported as the unexpected failure it is
+          status = 500;
+          failure = toAppError(new Error('status stream failed'));
+        }
       } else if (route.auth === 'signature') {
         const webhook = route.webhook;
         if (webhook === undefined || rawBody === undefined || database === undefined) {
@@ -409,6 +428,25 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       idempotency,
       webhook: webhookOutcome,
     });
+    // FIX-OBS-002: the request instruments and, for an unexpected server failure, an error report;
+    // telemetry never fails the request it observes
+    try {
+      const labels = requestLabels(route?.operationId, method, status);
+      requests.add(1, labels);
+      // a stream's duration is its lifetime, not a latency: it is counted, not timed
+      if (streamOutcome === undefined) {
+        durations.record(Math.max(0, now() - startedAt), {
+          operation: labels.operation,
+          status_class: labels.status_class,
+        });
+      }
+      if (failure !== undefined && status >= 500 && !failure.retryable) {
+        telemetry.reportError(failure, { operation: 'api.request' });
+      }
+    } catch {
+      // a telemetry fault is the telemetry's; the response and its log line are already done
+    }
+    return status >= 500 ? failure : undefined;
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -419,7 +457,11 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       established = establishRequestContext(header, deps.generateId);
       const current = established;
       await runWithContext(current.context, () =>
-        serve(request, response, header, current, startedAt),
+        telemetry.span(
+          'http.request',
+          () => serve(request, response, header, current, startedAt),
+          (serverFailure) => serverFailure, // a request answered 5xx is an error span
+        ),
       );
     } catch (thrown) {
       // Only a programming error reaches here (an identifier generator or a response writer that
@@ -435,6 +477,12 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         duration_ms: Math.max(0, Math.round(now() - startedAt)),
         error_code: translated.error.code,
       });
+      try {
+        requests.add(1, requestLabels(undefined, request.method ?? '', translated.status));
+        telemetry.reportError(thrown, { operation: 'api.pipeline' });
+      } catch {
+        // telemetry never fails the request it observes
+      }
     }
   }
 

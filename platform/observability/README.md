@@ -230,6 +230,30 @@ carried one, never its message) or `timeout` (its signal aborts at the bound); t
 when every check passes. It never rejects for a failing check, and does no I/O of its own: the API
 supplies the database checks, the worker the database and Redis checks.
 
+## Telemetry (FIX-OBS-002)
+
+Vendor-neutral metrics, spans and error reports. `createTelemetry({ identity, exporter })` stamps
+every record with the deployable's `service_name`, `service_version` and `environment` and the ambient
+`correlation_id`, `request_id` and `causation_id`.
+
+- **Metrics.** Declare each instrument once: `defineCounter` or `defineHistogram` with a dotted
+  lower-case name (`http.server.requests`), a unit (`1`, `ms`, `By`), a description and the closed set
+  of label keys. A label key naming an identifier (`*_id`, `id`) is refused at definition, and a
+  recording with an undeclared key or a value outside the label grammar (letters, digits, `.`, `_`,
+  `-`, at most 64) is refused, so a request, user or entity id never becomes a metric series:
+  identifiers belong to spans and logs.
+- **Spans.** `telemetry.span(name, fn)` times the work, nests under the current span through the async
+  context, and records `ok` or `error` with the stable code. Correlation is the platform's
+  `X-Request-Id`/`X-Correlation-Id`; no `traceparent` header is adopted (an owner decision).
+- **Error reports.** `telemetry.reportError(error, { operation })` records the taxonomy facts only:
+  code, category, status, retryable, owner. Never a message, a cause or a stack (finding V9 stays
+  open).
+- **Exporters.** `TelemetryExporter.export(record)` must not block; one that throws is isolated, so
+  telemetry never fails the operation it observes. `NOOP_EXPORTER`; `createLogExporter(logger)`, the
+  Day-1 sink, one `debug` line per record; `createMemoryExporter()` on
+  `@fixora/platform-observability/testing` (test files only). A vendor exporter is an adapter added
+  when the owner selects the vendor (Constitution section 33).
+
 ## Boundaries
 
 - Consumed only through its entry point; the workspace validator and the architecture suite

@@ -42,6 +42,27 @@ export { describeError } from './describe-error.js';
 export type { DescribedError, ErrorLogFields } from './describe-error.js';
 export { configSummaryFields } from './config-summary.js';
 export { HEALTH_CHECK_STATUSES, evaluateReadiness, singleFlight } from './health.js';
+export {
+  NOOP_EXPORTER,
+  NOOP_TELEMETRY,
+  TELEMETRY_UNITS,
+  createLogExporter,
+  createTelemetry,
+  defineCounter,
+  defineHistogram,
+} from './telemetry.js';
+export type {
+  Counter,
+  CreateTelemetryOptions,
+  Histogram,
+  InstrumentDefinition,
+  Telemetry,
+  TelemetryExporter,
+  TelemetryLabels,
+  TelemetryRecord,
+  TelemetryResource,
+  TelemetryUnit,
+} from './telemetry.js';
 export type {
   HealthCheck,
   HealthCheckResult,

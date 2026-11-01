@@ -28,6 +28,10 @@ Variables: `.env.example` names them (runtime, `DATABASE_URL`, `REDIS_URL` and t
 `OUTBOX_DISPATCH_*` settings, all required, none defaulted). Real values live in Railway service
 configuration per environment and in an untracked `.env` locally.
 
+Telemetry (FIX-OBS-002): every dispatch tick records `outbox.dispatch.published`,
+`outbox.dispatch.failed` and `outbox.dispatch.parked`, sent to the log at `debug` until a vendor is
+selected; backlog and lag metrics are FIX-OBS-003's.
+
 ## What is deliberately not here
 
 - The consumer runner: a BullMQ worker that routes `event.dispatch` jobs to registered consumers under
