@@ -339,5 +339,7 @@ notification at an amount the owner chooses (OD-DEP-005-02).
 - Any R2 lifecycle or retention rule (FIX-DEP-005 D7: FD-14 statement 5 is application deletion;
   F-4 and F-6 are open), the R2 backup and accidental-deletion strategy and the "R2 upload failure"
   runbook (handed to FIX-DATA-006, OD-DEP-005-07 accepted by the owner on 2026-11-01 and recorded in
-  that requirement), and R2 keys on Railway (the first service that composes the storage section,
+  that requirement; now `docs/runbooks/r2-deletion-and-recovery.md` and
+  `docs/runbooks/r2-upload-failure.md`: a deleted Development or Staging object is accepted as lost,
+  OD-DATA-006-04), and R2 keys on Railway (the first service that composes the storage section,
   OD-DEP-005-05).

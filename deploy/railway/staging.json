@@ -18,6 +18,11 @@
     "enforcement": "monitored",
     "shared": ["development", "staging"]
   },
+  "recovery": {
+    "providerBackups": "none",
+    "pitr": false,
+    "drill": "scripts/recovery/restore-drill.mjs"
+  },
   "services": [
     {
       "name": "homeowner-web",

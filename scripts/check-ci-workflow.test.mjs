@@ -40,12 +40,28 @@ describe('the CI workflow', () => {
 
   test('the required list starts with a frozen install and ends with the integration suite', () => {
     assert.equal(REQUIRED_COMMANDS[0], 'pnpm install --frozen-lockfile');
-    assert.equal(REQUIRED_COMMANDS.at(-1), 'pnpm test:integration --concurrency=1');
+    assert.equal(
+      REQUIRED_COMMANDS.at(-1),
+      'pnpm test:integration --concurrency=1 && pnpm test:integration:recovery',
+    );
     assert.ok(REQUIRED_COMMANDS.includes('pnpm test:architecture'), 'the architecture gate runs');
   });
 });
 
 describe('a weakened workflow is caught (AC-03)', () => {
+  test('the integration step without the restore drill rehearsal, or without --concurrency=1 (FIX-DATA-006)', () => {
+    const line =
+      '      - run: pnpm test:integration --concurrency=1 && pnpm test:integration:recovery\n';
+    assert.ok(workflow.includes(line));
+    for (const weakened of [
+      '      - run: pnpm test:integration --concurrency=1\n',
+      '      - run: pnpm test:integration && pnpm test:integration:recovery\n',
+      '      - run: pnpm test:integration:recovery && pnpm test:integration --concurrency=1\n',
+    ]) {
+      assert.ok(codes(workflow.replace(line, weakened)).includes('CI_COMMANDS_MISMATCH'), weakened);
+    }
+  });
+
   test('a missing or reordered command', () => {
     const without = workflow.replace('      - run: pnpm test:architecture\n', '');
     assert.ok(codes(without).includes('CI_COMMANDS_MISMATCH'));

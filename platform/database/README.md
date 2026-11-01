@@ -654,7 +654,10 @@ touching anything when an existing approved schema lacks the marker.
 - Readiness endpoints: FIX-OBS-001. Railway resources, private networking and credentials:
   FIX-DEP-001 and FIX-DEP-002. CI wiring of `db:validate` and the integration suites: FIX-DEP-006.
   The pre-deploy `db:migrate -- --plan` and `db:migrate` step: FIX-DEP-007. Rollback interplay:
-  FIX-DEP-008. Backups and restore drills: FIX-DATA-006. Secret conventions and any dedicated
+  FIX-DEP-008. Backups and restore drills: FIX-DATA-006, delivered as the restore drill
+  `scripts/recovery/restore-drill.mjs` (it runs `migrate --plan`, never `migrate`, against its
+  restored copy) and the runbooks `docs/runbooks/postgresql-restore.md` and
+  `docs/runbooks/restore-drill.md`. Secret conventions and any dedicated
   migration credential: FIX-SEC-001 (finding M8).
 - Column conventions of Data Architecture sections 5 and 6 (UUID identifiers, `created_at`,
   `updated_at`, explicit business timestamps) apply to the requirement that creates the first
