@@ -26,6 +26,7 @@ import {
   linkedIds,
   listCount,
   main,
+  STORED_DEFAULTS,
   storedTypeMatches,
   templateOrphans,
 } from './apply.mjs';
@@ -186,8 +187,8 @@ function fakeRailway(state, options = {}) {
         Reflect.deleteProperty(target, key);
       } else if (typeof value === 'object' && !Array.isArray(value)) {
         merge((target[key] ??= {}), value, path);
-      } else if (dropDefaults && value === false) {
-        // Railway may store the default by leaving the setting out.
+      } else if (dropDefaults && (value === false || STORED_DEFAULTS[path] === value)) {
+        // Railway may store the default by leaving the setting out (the restart policy does).
         Reflect.deleteProperty(target, key);
       } else {
         const raw = storeRawStrings && !path.startsWith('variables.') && typeof value !== 'string';
@@ -1244,6 +1245,16 @@ describe('apply', () => {
     assert.equal(result.code, 0, result.output);
     const plan = run('plan', manifest, fakeRailway(fake.state, { dropDefaults: true }));
     assert.match(plan.output, /plan: 0 call\(s\)/);
+  });
+
+  test('the default restart policy Railway does not store reads back as stored, and verify passes', () => {
+    const manifest = copy(IDS);
+    const fake = fakeRailway(emptyState(), { dropDefaults: true });
+    const result = run('apply', manifest, fake);
+    assert.equal(result.code, 0, result.output);
+    const api = fake.state.services.find((service) => service.name === 'fixora-api').id;
+    assert.equal(Object.hasOwn(fake.state.config.services[api].deploy, 'restartPolicyType'), false);
+    assert.equal(run('verify', manifest, fakeRailway(fake.state)).code, 0);
   });
 
   test('a setting turned off by apply and then left out by Railway reads back as stored', () => {

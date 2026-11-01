@@ -341,9 +341,21 @@ function variableValue(stored) {
   return typeof stored?.value === 'string' ? stored.value : undefined;
 }
 
+/**
+ * Settings Railway does not store when they equal its own default: a committed patch setting
+ * them reads back without them (observed on Fixora Development, 2026-11-01).
+ */
+export const STORED_DEFAULTS = Object.freeze({
+  'deploy.restartPolicyType': 'ON_FAILURE',
+  'deploy.restartPolicyMaxRetries': 10,
+});
+
 function normaliseSetting(path, value) {
   if (path === 'deploy.preDeployCommand' && Array.isArray(value) && value.length === 1) {
     return value[0];
+  }
+  if ((value === undefined || value === null) && Object.hasOwn(STORED_DEFAULTS, path)) {
+    return STORED_DEFAULTS[path];
   }
   return value ?? null;
 }
