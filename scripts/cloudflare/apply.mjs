@@ -165,8 +165,12 @@ async function write(client, method, path, body) {
   return json.result;
 }
 
-/** D5: the zone ID answers exactly the configured name and is active; exit 2 otherwise. */
-export async function zoneGuard(client, zone) {
+/**
+ * D5: the zone ID answers exactly the configured name and is active; exit 2 otherwise. With
+ * `allowPending` (plan and apply only, `--allow-pending`) a pending zone is accepted too, so a zone
+ * being moved between accounts is prepared before its nameservers change; any other status refuses.
+ */
+export async function zoneGuard(client, zone, { allowPending = false } = {}) {
   const path = `/zones/${zone.id}`;
   const { status, json } = await client('GET', path);
   if (status === 403) {
@@ -188,7 +192,7 @@ export async function zoneGuard(client, zone) {
       2,
     );
   }
-  if (result.status !== 'active') {
+  if (result.status !== 'active' && !(allowPending && result.status === 'pending')) {
     throw new Refusal(`CLOUDFLARE_ZONE ${zone.name}: the zone is not active; nothing was run`, 2);
   }
 }
@@ -247,7 +251,13 @@ export async function readZone(client, zoneId) {
     );
     phases[phase] = result === undefined ? undefined : (result?.rules ?? []);
   }
-  const pageRules = await read(client, `${zone}/pagerules`, 'pagerules', scope);
+  // Account-owned tokens cannot read Page Rules (Cloudflare error 1011): never a pass, an owner
+  // confirmation instead; any other failure still stops the run.
+  const pageRulesAnswer = await client('GET', `${zone}/pagerules`);
+  const unreadable =
+    pageRulesAnswer.status === 400 &&
+    (pageRulesAnswer.json?.errors ?? []).some((error) => error?.code === 1011);
+  const pageRules = unreadable ? [] : await read(client, `${zone}/pagerules`, 'pagerules', scope);
   const workerRoutes = await read(client, `${zone}/workers/routes`, 'workers/routes', scope);
   return {
     records,
@@ -255,6 +265,7 @@ export async function readZone(client, zoneId) {
     botFightMode: bot?.fight_mode,
     phases,
     pageRules,
+    pageRulesUnreadable: unreadable,
     workerRoutes,
     scope,
   };
@@ -331,6 +342,11 @@ function standingLines(baseline, config, waf, live) {
   if (waf.unresolved.length > 0) {
     lines.push(
       `STOPPED CLOUDFLARE_UNRESOLVED waf: no WAF rule is written while ${waf.unresolved.join(', ')} ${waf.unresolved.length === 1 ? 'is' : 'are'} open (D11)`,
+    );
+  }
+  if (live?.pageRulesUnreadable === true) {
+    lines.push(
+      'OWNER-CONFIRM pagerules: an account-owned token cannot read Page Rules (Cloudflare 1011); confirm in the dashboard that the zone has none on a bound host',
     );
   }
   const managed = live?.phases?.[PHASES.wafManaged] ?? [];
@@ -563,7 +579,11 @@ export async function main(
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { config: { type: 'string' }, root: { type: 'string' } },
+      options: {
+        config: { type: 'string' },
+        root: { type: 'string' },
+        'allow-pending': { type: 'boolean' },
+      },
     });
   } catch (error) {
     out(`${TAG} ERROR ${error.message}`);
@@ -631,7 +651,9 @@ export async function main(
       throw new Refusal(`${TOKEN_ENV} is not set; nothing was run (D16)`, 2);
     }
     const client = createClient(fetchImpl, token.trim());
-    await zoneGuard(client, config.zone);
+    // verify always needs an active zone; plan and apply may prepare a pending one on request
+    const allowPending = parsed.values['allow-pending'] === true && mode !== 'verify';
+    await zoneGuard(client, config.zone, { allowPending });
 
     const hosts = boundHosts(config);
     let statuses = new Map();

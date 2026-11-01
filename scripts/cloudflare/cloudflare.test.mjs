@@ -62,7 +62,7 @@ const context = loadEdgeContext(repoRoot);
 
 const TOKEN = SAMPLES['Cloudflare API token'];
 const ZONE = 'nawazcoded.me';
-const ZONE_ID = 'adb68d29eba67e604eb1a63ca8568aa7';
+const ZONE_ID = '07734747d69fc7e33b6fdf915539436b';
 const API_HOST = `fixora-api.${ZONE}`;
 const IDS = Object.freeze({
   project: railwayManifest.project.id,
@@ -328,10 +328,11 @@ async function run(
     validate = () => [],
     root = repoRoot,
     makeRunner,
+    args = [],
   } = {},
 ) {
   const lines = [];
-  const code = await main([mode], {
+  const code = await main([mode, ...args], {
     fetch: cloudflare.fetch,
     env,
     runner: makeRunner === undefined ? railway.runner : undefined,
@@ -893,6 +894,69 @@ describe('the guards', () => {
       assert.equal(result.railway.calls.length, 0);
     });
   }
+
+  test('--allow-pending prepares a pending zone with plan and apply, never with verify', async () => {
+    for (const mode of ['plan', 'apply']) {
+      const state = freshZone();
+      state.zone.status = 'pending';
+      const result = await run(mode, {
+        cloudflare: fakeCloudflare(state),
+        args: ['--allow-pending'],
+      });
+      assert.doesNotMatch(result.output, /the zone is not active/, mode);
+      assert.ok(result.cloudflare.requests.length > 1, mode);
+    }
+    const pending = freshZone();
+    pending.zone.status = 'pending';
+    const verify = await run('verify', {
+      cloudflare: fakeCloudflare(pending),
+      args: ['--allow-pending'],
+    });
+    assert.equal(verify.code, 2);
+    assert.match(verify.output, /the zone is not active/);
+    for (const status of ['moved', 'deactivated', 'initializing']) {
+      const state = freshZone();
+      state.zone.status = status;
+      const result = await run('apply', {
+        cloudflare: fakeCloudflare(state),
+        args: ['--allow-pending'],
+      });
+      assert.equal(result.code, 2, status);
+      assert.match(result.output, /the zone is not active/, status);
+    }
+  });
+
+  test('Page Rules unreadable with an account token (1011) is an owner confirmation, not a pass or a stop', async () => {
+    const state = freshZone();
+    const base = fakeCloudflare(state);
+    const cloudflare = {
+      ...base,
+      fetch: async (url, init) => {
+        if (String(url).endsWith('/pagerules')) {
+          base.requests.push({ method: init?.method ?? 'GET', path: '/pagerules' });
+          return new Response(
+            JSON.stringify({
+              success: false,
+              errors: [
+                {
+                  code: 1011,
+                  message: 'Page Rules endpoint does not support account owned tokens.',
+                },
+              ],
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return base.fetch(url, init);
+      },
+    };
+    const result = await run('plan', { cloudflare });
+    assert.doesNotMatch(result.output, /answered 400/);
+    assert.match(
+      result.output,
+      /OWNER-CONFIRM pagerules: an account-owned token cannot read Page Rules/,
+    );
+  });
 
   test('a 403 on the zone read is CLOUDFLARE_SCOPE, exit 2', async () => {
     const cloudflare = fakeCloudflare(freshZone(), {
