@@ -5,9 +5,9 @@
   "baseline": "platform/security/edge/baseline.json",
   "zone": {
     "name": "nawazcoded.me",
-    "id": "adb68d29eba67e604eb1a63ca8568aa7",
+    "id": "07734747d69fc7e33b6fdf915539436b",
     "dedicatedNonProduction": true,
-    "note": "Temporary zone in the owner's personal Cloudflare account until the product domain is chosen (OD-DEP-004-01, 2026-11-01). The owner accepted that the zone-wide settings may break his placeholder application and removed it with its apex record; the www CNAME is the owner's, DNS only, and never touched."
+    "note": "Temporary zone until the product domain is chosen (OD-DEP-004-01, 2026-11-01), moved the same day from the owner's personal Cloudflare account to the account owned by solutions@plaidware.com, where the owner placed all Fixora hosting and storage. The owner deleted the scanned records on the move, the old www CNAME included."
   },
   "hosts": {
     "homeowner-web": "nawazcoded.me",
@@ -21,7 +21,7 @@
     {
       "name": "www.nawazcoded.me",
       "type": "CNAME",
-      "note": "The owner's, not Fixora's: DNS only, never changed or deleted."
+      "note": "The owner's, not Fixora's, if the owner adds it again: never changed or deleted (the owner deleted the old one on the move)."
     }
   ],
   "tls": {

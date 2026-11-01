@@ -1,9 +1,10 @@
 /**
  * Tests for the hosting spend: the optional `<!-- hosting-spend -->` block parses into
  * `model.spend` (null when absent, so older reports keep building), every interface rule fails
- * closed with a stable SITE_SPEND_* code, the status view gains a "Hosting spend" tile with a
- * visible warning when the spend is projected over or over its monitored budget, and the claims
- * parser that progress-metrics --check uses never sees the second block.
+ * closed with a stable SITE_SPEND_* code, the status view's live row gains a "Hosting spend"
+ * tile, last and outside the Worker's slot, with a visible warning when the spend is projected
+ * over or over its monitored budget, and the claims parser that progress-metrics --check uses
+ * never sees the second block.
  */
 import { rmSync } from 'node:fs';
 import { after, describe, test } from 'node:test';
@@ -18,6 +19,7 @@ import {
 } from '../test-support/progress-report-fixture.mjs';
 import { parseReportClaims } from '../progress-metrics.mjs';
 import { generate } from './build.mjs';
+import { STATUS_LIVE_ID, locateLiveSlot } from './live-slot.mjs';
 import { STATUS_ID, renderSite } from './render.mjs';
 import { SPEND_KEYS, SPEND_STATUSES, parseReport } from './report-model.mjs';
 
@@ -51,9 +53,26 @@ function expectSpendCode(spend, code, keyInMessage) {
 const statusOf = (html) =>
   html.slice(html.indexOf(`id="${STATUS_ID}"`), html.indexOf('<div class="layout">'));
 
+const SPEND_LABEL = '<p class="tile-label">Hosting spend</p>';
+
+/**
+ * The live row of a status view (from its opening tag to the status tiles row), the live-status
+ * slot's offsets within it, and the status tiles row up to the wave strip.
+ */
+function liveRowOf(status) {
+  const rowStart = status.indexOf('<div class="status-live-row">');
+  const tilesStart = status.indexOf('<div class="status-tiles">');
+  assert.ok(rowStart !== -1 && rowStart < tilesStart, 'the live row precedes the status tiles');
+  const row = status.slice(rowStart, tilesStart);
+  const slot = locateLiveSlot(row, STATUS_LIVE_ID);
+  assert.ok(slot, 'the live-status slot sits in the live row');
+  const tiles = status.slice(tilesStart, status.indexOf('<ol class="wave-strip"'));
+  return { row, slot, tiles };
+}
+
 /** The one tile labelled "Hosting spend" inside a status view, or null. */
 function spendTileOf(status) {
-  const start = status.indexOf('<div class="tile">\n<p class="tile-label">Hosting spend</p>');
+  const start = status.indexOf(`<div class="tile">\n${SPEND_LABEL}`);
   if (start === -1) return null;
   return status.slice(start, status.indexOf('</div>', start) + '</div>'.length);
 }
@@ -240,12 +259,22 @@ describe('the status view shows the hosting spend', () => {
     assert.ok(!tile.includes('<progress'));
   });
 
-  test('sits after "Whole plan" and before "Next up"', () => {
+  test('sits last in the live row, after the live-status slot and outside it, once', () => {
     const { model } = parseSpend(FIXTURE_SPEND);
-    const status = statusOf(renderSite(model));
-    const at = (label) => status.indexOf(`<p class="tile-label">${label}</p>`);
-    assert.ok(at('Whole plan') !== -1 && at('Whole plan') < at('Hosting spend'));
-    assert.ok(at('Hosting spend') < at('Next up'));
+    const html = renderSite(model);
+    const { row, slot, tiles } = liveRowOf(statusOf(html));
+    const tile = spendTileOf(row);
+    assert.ok(tile);
+    assert.equal(html.split(SPEND_LABEL).length, 2, 'once in the page');
+    assert.ok(!row.slice(slot.start, slot.end).includes(SPEND_LABEL), 'not in the replaced slot');
+    assert.equal(row.slice(slot.end), `\n${tile}\n</div>\n`, 'right after the slot, last');
+    assert.ok(!tiles.includes(SPEND_LABEL), 'not in the status tiles row');
+  });
+
+  test('no block: the live row holds the slot alone', () => {
+    const { model } = parseReport(makeReport());
+    const { row, slot } = liveRowOf(statusOf(renderSite(model)));
+    assert.equal(row.slice(slot.end), '\n</div>\n');
   });
 
   test('within budget: spend of budget, a bar, the period, projection and read time', () => {

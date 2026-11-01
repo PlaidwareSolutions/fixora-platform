@@ -2,9 +2,10 @@
  * Rendering of the derived visuals and of repository links (governance tooling, see README.md).
  *
  * The sequence board is an ordered list of the current wave's requirements with their status
- * badges; the delivery timeline is a status-view tile holding an inline SVG step chart of
- * cumulative merges with a hidden list as its text alternative. Both are script-free, carry their meaning in text (never in
- * colour alone) and use classes only, so the page's Content Security Policy is unchanged. Every
+ * badges; the delivery timeline is a status-view tile holding a compact inline SVG step sparkline
+ * of cumulative merges with a hidden list as its text alternative. Both are script-free, carry
+ * their meaning in text (never in colour alone) and use classes only, so the page's Content
+ * Security Policy is unchanged. Every
  * link is built from validated parts and points into the Fixora repository; nothing else.
  */
 import { STATUSES, dayOf } from './derive.mjs';
@@ -20,10 +21,10 @@ export const STATUS_CLASSES = Object.freeze({
 });
 
 export const TIMELINE_ID = 'delivery-timeline';
-const VIEW = Object.freeze({ width: 480, height: 240 });
-const PAD = Object.freeze({ top: 16, right: 72, bottom: 40, left: 36 });
-/** Below this many pixels between the first and the last date, one combined date label is used. */
-const SEPARATE_DATE_LABELS_FROM = 150;
+/** The sparkline's view box; the SVG scales to the tile's width and keeps this aspect ratio. */
+const VIEW = Object.freeze({ width: 160, height: 56 });
+/** Room for the end point (radius 3) and the stroke, so nothing is clipped at the edges. */
+const PAD = Object.freeze({ top: 5, right: 5, bottom: 2, left: 2 });
 
 /** The one way a repository link is written; anything outside the repository is a bug. */
 export function externalLink(href, inner, className = '') {
@@ -108,17 +109,14 @@ export function renderSequenceBoard(board, claims) {
   ].join('\n');
 }
 
-function yTicks(total) {
-  const step = total <= 10 ? 2 : total <= 60 ? 10 : 25;
-  const ticks = [];
-  for (let value = 0; value < total - step / 2; value += step) ticks.push(value);
-  ticks.push(total);
-  return ticks;
-}
+/** One decimal place: enough for a sparkline drawn into a 160-unit view box. */
+const coord = (value) => Math.round(value * 10) / 10;
 
 /**
- * Cumulative merges over time as a step chart, rendered as the last tile of the status view's
- * tiles row; every number comes from the derived timeline.
+ * Cumulative merges over time as a compact step sparkline, rendered as the fourth tile of the
+ * status view's tiles row and sized like its neighbours: the count as the tile value, the chart,
+ * and the first and last dates as the hint. Text stays in HTML, so it never scales with the view
+ * box; every number comes from the derived timeline.
  */
 export function renderDeliveryTimeline(timeline) {
   const id = TIMELINE_ID;
@@ -127,8 +125,8 @@ export function renderDeliveryTimeline(timeline) {
   const total = Math.max(1, timeline.total);
   const span = Math.max(1, timeline.spanDays);
   const startDay = dayOf(timeline.start);
-  const x = (date) => PAD.left + Math.round(((dayOf(date) - startDay) * width) / span);
-  const y = (count) => PAD.top + Math.round(height - (count * height) / total);
+  const x = (date) => coord(PAD.left + ((dayOf(date) - startDay) * width) / span);
+  const y = (count) => coord(PAD.top + height - (count * height) / total);
   const baseline = y(0);
   const left = PAD.left;
   const right = PAD.left + width;
@@ -142,30 +140,10 @@ export function renderDeliveryTimeline(timeline) {
   });
   if (timeline.steps.length === 0) path += ` H${endX}`;
 
-  const grid = yTicks(total)
-    .filter((value) => value > 0)
-    .map(
-      (value) =>
-        `<line class="timeline-grid" x1="${left}" x2="${right}" y1="${y(value)}" y2="${y(value)}"></line>`,
-    );
-  const yLabels = yTicks(total).map(
-    (value) =>
-      `<text class="timeline-label" x="${left - 6}" y="${y(value) + 4}" text-anchor="end">${value}</text>`,
-  );
-  const labelY = PAD.top + height + 18;
-  const xLabels =
-    endX - x(timeline.start) >= SEPARATE_DATE_LABELS_FROM
-      ? [
-          `<text class="timeline-label" x="${x(timeline.start)}" y="${labelY}" text-anchor="start">${escapeHtml(timeline.start)}</text>`,
-          `<text class="timeline-label" x="${endX}" y="${labelY}" text-anchor="end">${escapeHtml(timeline.end)}</text>`,
-        ]
-      : [
-          `<text class="timeline-label" x="${Math.round((x(timeline.start) + endX) / 2)}" y="${labelY}" text-anchor="middle">${timeline.start === timeline.end ? escapeHtml(timeline.end) : `${escapeHtml(timeline.start)} to ${escapeHtml(timeline.end)}`}</text>`,
-        ];
   const hits = timeline.steps.map((step, index) => {
     const until = timeline.steps[index + 1]?.date ?? timeline.end;
     const from = x(step.date);
-    const hitWidth = Math.max(1, x(until) - from);
+    const hitWidth = Math.max(1, coord(x(until) - from));
     const summary = `${step.date}: ${step.merged} merged (${step.ids.join(', ')}); ${step.cumulative} of ${timeline.total}`;
     return `<rect class="timeline-hit" x="${from}" y="${PAD.top}" width="${hitWidth}" height="${height}"><title>${escapeHtml(summary)}</title></rect>`;
   });
@@ -173,28 +151,28 @@ export function renderDeliveryTimeline(timeline) {
     (step) =>
       `<li>${escapeHtml(step.date)}: ${step.merged} merged (${step.ids.map(escapeHtml).join(', ')}); ${step.cumulative} of ${timeline.total}</li>`,
   );
+  const dates =
+    timeline.start === timeline.end
+      ? escapeHtml(timeline.end)
+      : `${escapeHtml(timeline.start)} to ${escapeHtml(timeline.end)}`;
 
   return [
     `<figure class="tile timeline-figure" id="${id}" aria-labelledby="${id}-heading">`,
     `<p class="tile-label" id="${id}-heading">Delivery timeline</p>`,
+    `<p class="tile-value">${timeline.final} of ${timeline.total}</p>`,
     `<svg class="timeline" viewBox="0 0 ${VIEW.width} ${VIEW.height}" role="img" aria-labelledby="${id}-title ${id}-desc">`,
-    `<title id="${id}-title">Cumulative Wave ${timeline.wave} requirements merged, ${escapeHtml(timeline.start)} to ${escapeHtml(timeline.end)}</title>`,
+    `<title id="${id}-title">Cumulative Wave ${timeline.wave} requirements merged, ${dates}</title>`,
     `<desc id="${id}-desc">Step chart rising from 0 to ${timeline.final} of ${timeline.total} across ${timeline.steps.length} merge dates; the full list follows the chart.</desc>`,
-    ...grid,
     `<line class="timeline-axis" x1="${left}" x2="${right}" y1="${baseline}" y2="${baseline}"></line>`,
-    `<line class="timeline-axis" x1="${left}" x2="${left}" y1="${y(total)}" y2="${baseline}"></line>`,
     `<path class="timeline-area" d="${path} V${baseline} Z"></path>`,
     `<path class="timeline-line" d="${path}"></path>`,
-    `<circle class="timeline-point" cx="${endX}" cy="${finalY}" r="4.5"></circle>`,
-    `<text class="timeline-label timeline-label-final" x="${endX + 10}" y="${finalY + 4}" text-anchor="start">${timeline.final} of ${timeline.total}</text>`,
-    ...yLabels,
-    ...xLabels,
+    `<circle class="timeline-point" cx="${endX}" cy="${finalY}" r="3"></circle>`,
     ...hits,
     '</svg>',
     `<ol class="visually-hidden timeline-steps">`,
     ...steps,
     '</ol>',
-    `<figcaption>Wave ${timeline.wave}: ${timeline.final} of ${timeline.total} merged by ${escapeHtml(timeline.end)}, from the Evidence column of the Current Wave Detail ledger (the merge date of each DONE requirement’s pull request).</figcaption>`,
+    `<figcaption class="tile-hint">Wave ${timeline.wave} merges, ${dates}</figcaption>`,
     '</figure>',
   ].join('\n');
 }

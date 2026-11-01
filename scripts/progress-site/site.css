@@ -861,8 +861,7 @@ td {
   margin: 0 0 10px;
 }
 
-.board-figure figcaption,
-.timeline-figure figcaption {
+.board-figure figcaption {
   color: var(--ink-2);
   font-size: 0.875rem;
   margin-top: 10px;
@@ -942,59 +941,26 @@ td {
 }
 
 /*
- * The delivery timeline is the last tile of the status view's tiles row. It is full width on a
- * phone and three columns wide from 640px, so the chart's text stays legible when the viewBox is
- * scaled down; from 1024px it closes the row across the full width with its caption beside the
- * chart. One series, so no legend: the accent carries the line, text stays ink.
+ * The delivery timeline is the fourth tile of the status view's tiles row, one grid cell like its
+ * neighbours: a step sparkline whose text (count, dates) is HTML, so nothing scales with the view
+ * box. The SVG keeps its aspect ratio at the tile's width and cannot overflow it. One series, so
+ * no legend: the accent carries the line, text stays ink.
  */
 .timeline-figure {
   margin: 0;
-  display: grid;
-  gap: 8px;
-  align-content: start;
-  grid-column: 1 / -1;
-}
-
-.timeline-figure figcaption {
-  margin-top: 0;
-}
-
-@media (min-width: 640px) {
-  .timeline-figure {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (min-width: 1024px) {
-  .timeline-figure {
-    grid-column: 1 / -1;
-    grid-template-columns: minmax(0, 560px) minmax(12rem, 1fr);
-    column-gap: 24px;
-  }
-
-  .timeline-figure .tile-label {
-    grid-column: 1 / -1;
-  }
-
-  .timeline-figure figcaption {
-    align-self: end;
-    max-width: 48ch;
-  }
 }
 
 .timeline {
   display: block;
   width: 100%;
-  max-width: 640px;
   height: auto;
-  overflow: visible;
-  color: var(--ink);
-  font-family: var(--font);
+  margin-top: 8px;
+  overflow: hidden;
 }
 
 .timeline-area {
   fill: var(--accent);
-  fill-opacity: 0.1;
+  fill-opacity: 0.12;
   stroke: none;
 }
 
@@ -1004,30 +970,13 @@ td {
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
 }
 
-.timeline-axis,
-.timeline-grid {
+.timeline-axis {
   stroke: var(--hairline);
   stroke-width: 1;
-}
-
-.timeline-label {
-  fill: var(--ink-2);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.timeline-label-final {
-  fill: var(--ink);
-  font-weight: 600;
-}
-
-/* On a phone the chart is scaled to well under its viewBox width; larger text keeps it legible. */
-@media (max-width: 639px) {
-  .timeline-label {
-    font-size: 15px;
-  }
+  vector-effect: non-scaling-stroke;
 }
 
 .timeline-point {
@@ -1067,14 +1016,8 @@ td a,
     fill: none;
   }
 
-  .timeline-axis,
-  .timeline-grid {
+  .timeline-axis {
     stroke: #999;
-  }
-
-  .timeline-label,
-  .timeline-label-final {
-    fill: #000;
   }
 
   td a[rel='noopener']::after {
@@ -1336,10 +1279,41 @@ td a,
   font-size: 0.8125rem;
 }
 
-.status-live {
+/*
+ * The live row: the four live tiles the Worker fills in, then the static hosting spend tile, as
+ * one grid of same-size cells (owner request of 2026-11-01). The Worker replaces only the slot
+ * section, so the slot and its tile wrapper use `display: contents` and their tiles become cells
+ * of this grid beside the spend tile. auto-fill keeps a lone spend tile one cell wide when the
+ * slot holds only a note (no Worker, or live data unavailable). Notes span the row: the
+ * placeholder and unavailable notes come first, in source order; the live note follows the row.
+ */
+.status-live-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
+}
+
+/* Screen only: in print every .live section stays hidden (the print rules), as before. */
+@media screen {
+  .status-live-row > .live,
+  .status-live-row .status-live {
+    display: contents;
+  }
+}
+
+.status-live-row > .live > .live-note,
+.status-live-row > .live > .live-unavailable,
+.status-live-row > .live > .status-live-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.status-live-row > .live > .status-live-note {
+  order: 1;
+}
+
+.status-live-row > .tile .tile-value {
+  font-size: 1.25rem;
 }
 
 /*
@@ -1438,6 +1412,13 @@ td a,
 @media (min-width: 640px) {
   .status-tiles .tile-hero {
     grid-column: span 2;
+  }
+}
+
+/* Desktop: the hero takes one column, so the status tiles (six, seven with Blocked) share a row. */
+@media (min-width: 1024px) {
+  .status-tiles .tile-hero {
+    grid-column: auto;
   }
 }
 
