@@ -152,11 +152,13 @@ is outside the subset (quoted keys) and keeps its own minimal reader in the vali
 ## railway/ (FIX-DEP-001)
 
 `railway/apply.mjs plan|apply|verify` applies `deploy/railway/development.json` to the Railway
-Development project through the `railway` CLI, after a link guard that refuses to run unless the CLI
-is linked to exactly the manifest's workspace, project and environment IDs. `verify` checks the live
-project with read-only commands. `railway/rules.mjs` is the one rule set the manifest test and
-`verify` share; `railway/manifest.test.mjs` proves each rule with a deliberate violation and never
-calls the CLI. No output carries a variable value. See `deploy/railway/README.md`.
+Development project through the `railway` CLI. Every mode first runs `railway link` for the
+manifest's workspace, project and environment (local CLI state only), then refuses unless
+`railway status --json` names that project and workspace, the environment belongs to the project,
+and the CLI's link record for exactly the repository root (never an inherited ancestor link) holds
+those IDs. `verify` makes no change on Railway. `railway/rules.mjs` is the one rule set the manifest
+test and `verify` share; `railway/manifest.test.mjs` proves each rule with a deliberate violation and
+never calls the CLI. No output carries a variable value. See `deploy/railway/README.md`.
 
 ## progress-metrics.mjs (governance)
 

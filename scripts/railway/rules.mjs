@@ -13,13 +13,16 @@
  *     from the section sources: a key without `.optional()` or `.withDefault(` is required, and an
  *     integer key's `min`/`max` bound its value; a web client's keys from its `.env.example`;
  *   - each health path from the application's own source (a Next.js `src/app/<path>/route.ts`, or
- *     the quoted path in a backend's non-test source).
+ *     a route declaration in a backend's non-test source: `path: '<path>'` in a route table, or
+ *     `path === '<path>'` in a handler whose `path` is the request's).
+ *     A path that is not already canonical (`posix.normalize` changes it, or a trailing slash other
+ *     than `/` itself) is never served.
  *
  * A finding names a service, a setting or a variable key; it never carries a variable value.
  * Dependency-free, like every script in this directory.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 
 import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
@@ -48,9 +51,32 @@ export const SHARED_WATCH_PATTERNS = Object.freeze([
   '/contracts/**',
   '/package.json',
   '/pnpm-lock.yaml',
+  '/.npmrc',
   '/pnpm-workspace.yaml',
   '/turbo.json',
 ]);
+
+/**
+ * The images Railway's database templates deploy (D2), by template: the image name without a tag or
+ * digest. `verify` takes a database service's template from its live image, so a service named
+ * `postgres` that runs anything else is a finding.
+ */
+const TEMPLATE_IMAGES = Object.freeze({
+  postgres:
+    /^(?:ghcr\.io\/railwayapp-templates\/postgres-ssl|(?:docker\.io\/)?(?:library\/)?postgres)$/,
+  redis:
+    /^(?:ghcr\.io\/railwayapp-templates\/redis|(?:docker\.io\/)?(?:library\/|bitnami\/)?redis)$/,
+});
+
+/** The server each template's own start command runs, when Railway ships one (D2). */
+const TEMPLATE_SERVERS = Object.freeze({ postgres: /\bpostgres\b/, redis: /\bredis-server\b/ });
+
+/** The database template a live image is, or `undefined`. */
+export function templateOfImage(image) {
+  if (typeof image !== 'string') return undefined;
+  const name = image.replace(/@sha256:[0-9a-f]+$/, '').replace(/:[\w.-]+$/, '');
+  return Object.keys(TEMPLATE_IMAGES).find((template) => TEMPLATE_IMAGES[template].test(name));
+}
 
 /** A Railway reference, `${{service.KEY}}` or `${{KEY}}`, assembled so no source line holds one. */
 export const reference = (target) => `$${'{{'}${target}}}`;
@@ -251,14 +277,36 @@ function serviceKeys(root, deployable) {
   };
 }
 
-/** True when the application at `apps/<dir>` serves `path`. */
+/** A path as Railway's health check would request it: absolute, normalised, no trailing slash. */
+export function isCanonicalPath(path) {
+  return (
+    typeof path === 'string' &&
+    path.startsWith('/') &&
+    path === posix.normalize(path) &&
+    (path === '/' || !path.endsWith('/'))
+  );
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * True when the application at `apps/<dir>` serves `path`: a Next.js route file, or a backend route
+ * declaration: `path: '<path>'` in a route table, or `path === '<path>'` (`!==`) in a hand-written
+ * handler whose `path` is the request's (`path = (request.url ...`). A quoted string elsewhere (a
+ * prefix list, a helper comparing its own argument, a log line) is not a route.
+ */
 function servesPath(root, deployable, path) {
-  if (typeof path !== 'string' || !path.startsWith('/')) return false;
+  if (!isCanonicalPath(path)) return false;
   const app = join(root, 'apps', deployable.dir);
   if (deployable.kind === 'web') return existsSync(join(app, 'src', 'app', path, 'route.ts'));
-  return sourceFiles(join(app, 'src')).some((file) =>
-    readFileSync(file, 'utf8').includes(`'${path}'`),
-  );
+  const literal = `'${escapeRegExp(path)}'`;
+  const table = new RegExp(`\\bpath:\\s*${literal}`);
+  const handler = new RegExp(`\\bpath\\s*[!=]==\\s*${literal}`);
+  const requestPath = /\bpath\s*=\s*\(?\s*request\.url\b/;
+  return sourceFiles(join(app, 'src')).some((file) => {
+    const text = readFileSync(file, 'utf8');
+    return table.test(text) || (requestPath.test(text) && handler.test(text));
+  });
 }
 
 /**
@@ -386,6 +434,11 @@ function checkCrossField(service, variables) {
   }
   together(['WORKER_HEALTH_PORT', 'WORKER_HEALTH_CHECK_TIMEOUT_MS']);
   together(['API_SSE_HEARTBEAT_MS', 'API_SSE_MAX_LIFETIME_MS', 'API_SSE_MAX_STREAMS']);
+  const heartbeat = int('API_SSE_HEARTBEAT_MS');
+  const lifetime = int('API_SSE_MAX_LIFETIME_MS');
+  if (heartbeat !== undefined && lifetime !== undefined && heartbeat >= lifetime) {
+    fail('API_SSE_HEARTBEAT_MS must be shorter than API_SSE_MAX_LIFETIME_MS');
+  }
   return findings;
 }
 
@@ -480,16 +533,29 @@ function checkCodeService(service, context) {
   return findings;
 }
 
+/**
+ * The rules of one database template. On the live project `template` is read from the running image
+ * (`templateOfImage`), and `source`, `build` and `deploy.startCommand` are present only when Railway
+ * holds a repository, a build command or a start command; the template's own variables are not
+ * judged (they carry its generated credential).
+ */
 function checkDatabaseService(service, context) {
   const findings = [];
   const fail = (code, message) => findings.push(finding(code, service.name, message));
   const declared = context.declared.get(service.name);
-  if (service.type !== declared.type || (service.template ?? service.type) !== declared.type) {
+  if (service.type !== declared.type || service.template !== declared.type) {
     fail('RAILWAY_SOURCE_PATH', `type is not the ${declared.type} template`);
   }
   for (const key of ['path', 'package', 'source', 'build', 'variables']) {
     if (service[key] !== undefined) {
       fail('RAILWAY_SOURCE_PATH', `${key} is not set on a database template (D2)`);
+    }
+  }
+  const start = service.deploy?.startCommand;
+  if (start !== undefined && start !== null) {
+    const server = TEMPLATE_SERVERS[declared.type];
+    if (typeof start !== 'string' || server === undefined || !server.test(start)) {
+      fail('RAILWAY_SOURCE_PATH', `deploy.startCommand is not the ${declared.type} template's own`);
     }
   }
   if (service.deploy?.sleepApplication === true) {

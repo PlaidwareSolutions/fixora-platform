@@ -18,7 +18,7 @@ and, per code service, every setting `scripts/railway/apply.mjs` writes:
 | `name`, `type`, `path`, `package`                            | The Railway service name and the deployable it runs (`APPROVED_DEPLOYABLES`, the manifest YAML).                                                                         |
 | `region`                                                     | `us-east4-eqdc4a` (US East) on all ten, set before the databases hold data.                                                                                              |
 | `source`                                                     | The GitHub repository, the branch Railway deploys and `checkSuites: true` (wait for CI). The branch is the FIX-DEP-001 pull request's until merge, then `main` (D12).    |
-| `build.buildCommand`, `build.watchPatterns`                  | `pnpm turbo run build --filter=<package>...` from the repository root; a rebuild only when the app or a shared tree changes (D6).                                        |
+| `build.buildCommand`, `build.watchPatterns`                  | `pnpm turbo run build --filter=<package>...` from the repository root; a rebuild only when the app, a shared tree or a root build file (`.npmrc` included) changes (D6). |
 | `deploy.startCommand`                                        | `NODE_ENV=production pnpm --filter <package> start`.                                                                                                                     |
 | `deploy.preDeployCommand`                                    | `fixora-api` only: the migration plan, then the migrations (D8). `null` elsewhere.                                                                                       |
 | `deploy.healthcheckPath`, `deploy.healthcheckTimeout`        | Railway's deploy-time check, 300 s: `/health/ready` on the API and the worker, `/health` on the web clients, none on the AI worker placeholder (D9, D10).                |
@@ -77,12 +77,28 @@ node scripts/railway/apply.mjs verify   # read-only: the D13 rules against the l
 Exit codes: 0 ok, 1 findings or an incomplete apply, 2 usage error or guard refusal.
 
 **Link guard (D1), before anything else.** All three IDs must be set; then
-`railway link --workspace <id> --project <id> --environment <id>` runs and `railway status --json`
-must return exactly those IDs. A `null`, mismatched or unreadable ID refuses with exit 2 before any
-other call. Commands such as `railway add` and `railway environment config` act only on the linked
-project, and this directory has been linked to another client's project before. Every other call
+`railway link --workspace <id> --project <id> --environment <id>` runs in the repository root, and
+all of the following must hold:
+
+- `railway status --json` names the manifest's project (`id`) and workspace (`workspaceId`);
+- the manifest's environment is one of that project's (`environments.edges[].node.id`). Status names
+  no linked environment (CLI 5.71.0);
+- the CLI's own link record for exactly the repository root (`projects[<repository root>]` in
+  `~/.railway/config.json`) holds the manifest's project and environment. The CLI lets a directory
+  inherit the link of its nearest linked ancestor, and this checkout has inherited another client's
+  project that way, so an ancestor's record never counts. Only the two IDs are read from that file
+  and nothing from it is printed.
+
+A `null`, mismatched or unreadable ID refuses with exit 2 before any other call. Commands such as
+`railway add` and `railway environment config` act only on the linked project. Every other call
 names the project and environment explicitly as well; the usage limit is always set and read with
 `--workspace <id>`.
+
+**Every mode re-links this directory, `plan` and `verify` included.** `railway link` changes only the
+CLI's local state on this machine (the record above); it changes nothing in Railway. It runs first
+in every mode because that record is what `railway add` and `railway environment config` act on,
+and only a link made with the manifest's IDs proves the record is Fixora Development's rather than
+an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway.
 
 **apply**, in order, each step read back before the next:
 
@@ -90,29 +106,52 @@ names the project and environment explicitly as well; the usage limit is always 
    read back with `railway usage limit status --workspace <id>`; nothing is created unless it matches;
 2. missing resources: `railway add --database postgres|redis` (renamed from Railway's display name
    to `postgres`/`redis` through `railway api` when needed) and empty services
-   (`railway add --service <name>`);
+   (`railway add --service <name>`). A service that still carries the template's display name
+   (`Postgres`, `Redis`, with or without a `-N` suffix, any case), left by a run whose rename did not
+   happen, is adopted by renaming it instead of adding another database; if there is more than one,
+   apply stops (exit 1) and the extra ones are deleted by hand. After each creation only the service
+   list is read again;
 3. the region: `railway scale --project <id> --service <name> us-east4-eqdc4a=1`, any other region
    set to 0;
 4. the settings and variables through `railway environment edit --service-config <service> <path> <value>`:
    `fixora-api` first, then `railway environment config --json` is read back to confirm the stored
    types (arrays, numbers, booleans) before any other service is changed;
-5. the sources (`railway service source connect --repo --branch`, then `source.checkSuites`): the web
+5. **remove the templates' public TCP proxies.** Railway's Postgres and Redis templates ship with a
+   TCP proxy (their `DATABASE_PUBLIC_URL`/`REDIS_PUBLIC_URL`), which D3 forbids. Before any source
+   is connected, apply reads every service's domains and TCP proxies once and stops (exit 1,
+   nothing connected) while any service has one. Remove each one, then run apply again:
+
+   ```text
+   railway tcp-proxy list --service postgres --json     # and --service redis
+   railway tcp-proxy delete <id> --yes
+   ```
+
+   A public domain is removed in the service's Networking settings in the Railway dashboard.
+   Record "no TCP proxy on postgres or redis" in the D14 evidence;
+
+6. the sources (`railway service source connect --repo --branch`, then `source.checkSuites`): the web
    clients and `fixora-api` first. The two workers are connected only once `fixora-api`'s latest
    deployment has succeeded, so the migrations have run (D8). Until then apply ends with
    `INCOMPLETE` (exit 1); run it again after the API is healthy.
 
 apply never deletes a resource or variable, never unsets a setting and never creates a domain or a
-TCP proxy; verify reports anything of that kind for a person to remove.
+TCP proxy; verify reports anything of that kind for a person to remove. A setting the manifest sets
+to `false` (or another platform default) that Railway leaves out of `environment config --json`
+counts as stored, so apply does not re-issue it on every run.
 
 **Output.** Service names, setting paths, variable keys and pass or fail; never a variable value
 (shown as `<redacted>` in a plan) and never raw CLI output: JSON is parsed in memory and a failed
 call is reported by its command words only.
 
-**Assumptions to confirm at the first run.** The shapes of `railway status --json` (project,
-workspace and linked environment IDs), `railway service list --json`, `railway environment config --json`
-(settings keyed by service ID), `railway usage limit status --json`, the template's display name and
-the shell interpretation of the start and pre-deploy commands follow CLI 5.71.0 and Railway's
-documentation but have not been observed against a Fixora project yet. Each reader fails closed: an
+**Assumptions to confirm at the first run.** The shape of `railway status --json` (`id`,
+`workspaceId`, `environments.edges`) and the `~/.railway/config.json` link record were observed with
+CLI 5.71.0 on another project. The shapes of `railway service list --json`,
+`railway environment config --json` (settings keyed by service ID, a template's image at
+`source.image`), `railway usage limit status --json`, the template's display name, the template
+images (`ghcr.io/railwayapp-templates/postgres-ssl` or `postgres`; `redis`, `bitnami/redis` or
+`ghcr.io/railwayapp-templates/redis`), a template's own start command (allowed only when it runs
+`postgres` or `redis-server`) and the shell interpretation of the start and pre-deploy commands follow
+Railway's documentation but have not been observed against a Fixora project yet. Each reader fails closed: an
 unexpected shape is a refusal or a finding, never a pass.
 
 ## The rules (D13)
@@ -127,8 +166,16 @@ The references come from the repository:
   without `.optional()` or `.withDefault(` is required, an integer's `min`/`max` bound its value. A
   web client's keys from its `.env.example`. The test also checks every backend variable against the
   backend's `.env.example`;
-- a health path from the application's source (a Next.js `src/app/<path>/route.ts`, or the quoted
-  path in a backend's non-test source).
+- a health path from the application's source: a Next.js `src/app/<path>/route.ts`, or a route
+  declaration in a backend's non-test source (`path: '<path>'` in a route table, or
+  `path === '<path>'` in a handler whose `path` is the request's). Any other quoted string, such as
+  the API's `/health` prefix, is not a route. The path must already be canonical: no `.` or `..`
+  segment, no doubled slash and no trailing slash except `/` itself;
+- a database's template from its live image, so `verify` reports a service named `postgres` or
+  `redis` that has a repository, a build command, a foreign start command or another image. The
+  template's own variables are not judged;
+- the cross-field rules the API, the worker and the outbox enforce at start-up, including
+  `API_SSE_HEARTBEAT_MS` shorter than `API_SSE_MAX_LIFETIME_MS`.
 
 ## Deliberately not here
 

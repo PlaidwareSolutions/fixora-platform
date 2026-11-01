@@ -46,4 +46,29 @@ describe('startAiWorker', () => {
     expect(text).toContain('DATABASE_URL');
     expect(text).not.toContain('fixture-secret');
   });
+
+  test('a start-up failure logs no stop line and keeps its own error', async () => {
+    const controller = new AbortController();
+    const sink = createMemorySink();
+    const source = {
+      APP_ENV: 'development',
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'fixora-ai-worker',
+      SERVICE_VERSION: 'test',
+      // nothing listens on port 1, so the schema assertion fails at once with a refused connection
+      DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(':'),
+      REDIS_URL: 'redis://127.0.0.1:1/0',
+    };
+    const error = await startAiWorker({ source, signal: controller.signal, sink }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ConfigError);
+    const messages = sink.records.map((r) => r.message);
+    expect(messages).not.toContain(
+      'fixora-ai-worker started (placeholder: no AI or media processing)',
+    );
+    expect(messages).not.toContain('fixora-ai-worker stopped');
+    expect(JSON.stringify(sink.records)).not.toContain('fixture-secret');
+  });
 });

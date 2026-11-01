@@ -10,10 +10,16 @@
  * Exit codes: 0 ok, 1 findings (or an incomplete apply), 2 usage error or guard refusal.
  *
  * Link guard (D1), before anything else: the workspace, project and environment IDs of the manifest
- * must all be set; then `railway link --workspace --project --environment` runs and
- * `railway status --json` must return exactly those IDs. Several CLI commands (`railway add`,
- * `railway environment config`) act only on the linked project, and this directory has been linked
- * to another client's project before; a null, mismatched or unreadable ID refuses with exit 2.
+ * must all be set; then `railway link --workspace --project --environment` runs in the repository
+ * root, and three things must hold: `railway status --json` names exactly the manifest's project
+ * (`id`) and workspace (`workspaceId`); the manifest's environment is one of that project's
+ * (`environments.edges[].node.id`; status names no linked environment); and the CLI's own link
+ * record for exactly the repository root (`projects[<root>]` in `~/.railway/config.json`, not an
+ * ancestor's, which the CLI would otherwise inherit) holds the manifest's project and environment.
+ * Several CLI commands (`railway add`, `railway environment config`) act only on the linked project,
+ * and this directory has inherited another client's project before; a null, mismatched or
+ * unreadable ID refuses with exit 2. Every mode re-links this directory: that changes the local CLI
+ * state only, never the Railway project.
  *
  * `plan` reads the live project and prints the CLI calls `apply` would make; `apply` makes them in
  * order: the workspace hard limit (read back), missing resources (database templates as shipped,
@@ -21,7 +27,8 @@
  * `railway environment config --json` to confirm the stored types before the rest, then the sources:
  * the web clients and `fixora-api` first, the two workers only once `fixora-api`'s latest deployment
  * succeeded (D8; run `apply` again after it does). `apply` never deletes, never unsets a setting and
- * never creates a domain or a TCP proxy. `verify` runs read-only commands only and applies the D13
+ * never creates a domain or a TCP proxy, and it connects no source while any service has a public
+ * domain or a TCP proxy (the database templates ship with one; remove it first, D3). `verify` runs read-only commands only and applies the D13
  * rules (`rules.mjs`) to the live state.
  *
  * Every CLI call goes through an injectable runner, so the tests never call Railway. The script
@@ -29,8 +36,9 @@
  * setting paths, variable keys and pass or fail.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -45,19 +53,27 @@ import {
   loadContext,
   manifestIds,
   missingIds,
+  templateOfImage,
 } from './rules.mjs';
 
 const TAG = 'railway-apply';
 const MODES = Object.freeze(['plan', 'apply', 'verify']);
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** Where the Railway CLI keeps its directory links (`projects[<absolute dir>]`). */
+export const RAILWAY_CONFIG_PATH = join(homedir(), '.railway', 'config.json');
+
 /** Connected only after `fixora-api`'s first healthy deployment has run the migrations (D8). */
 export const AFTER_API = Object.freeze(['fixora-worker', 'fixora-ai-worker']);
 
-/** The runner of the real CLI: argv in, exit status and stdout out; stderr is never read. */
-export function createRunner() {
+/**
+ * The runner of the real CLI, in `cwd` (the repository root, the directory the link guard links):
+ * argv in, exit status and stdout out; stderr is never read.
+ */
+export function createRunner(cwd) {
   return (args) => {
     const result = spawnSync('railway', args, {
+      cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       maxBuffer: 32 * 1024 * 1024,
@@ -119,38 +135,57 @@ function runQuiet(runner, args) {
   return result.stdout;
 }
 
-const firstString = (...values) => values.find((value) => typeof value === 'string' && value);
-
 /**
- * The linked IDs in `railway status --json`. Several shapes are accepted (the project at the top or
- * under `project`; the workspace as `workspace` or the older `team`); an ID that cannot be found is
+ * The IDs in `railway status --json` (CLI 5.71.0): the project as `id`, its workspace as
+ * `workspaceId` and the project's environments as `environments.edges[].node.id`. Status names no
+ * linked environment; that is read from the CLI's link record (`linkRecord`). A missing field is
  * `undefined`, and the guard refuses.
  */
 export function linkedIds(json) {
-  const project = json?.project ?? json;
+  const string = (value) => (typeof value === 'string' && value !== '' ? value : undefined);
+  const edges = json?.environments?.edges;
   return {
-    workspace: firstString(
-      json?.workspace?.id,
-      json?.workspaceId,
-      json?.team?.id,
-      json?.teamId,
-      project?.workspace?.id,
-      project?.workspaceId,
-      project?.team?.id,
-      project?.teamId,
-    ),
-    project: firstString(json?.project?.id, json?.projectId, json?.project ? undefined : json?.id),
-    environment: firstString(
-      json?.environment?.id,
-      json?.environmentId,
-      json?.linkedEnvironment?.id,
-      project?.environment?.id,
-    ),
+    workspace: string(json?.workspaceId),
+    project: string(json?.id),
+    environments: Array.isArray(edges)
+      ? edges.map((edge) => edge?.node?.id).filter((id) => typeof id === 'string')
+      : [],
   };
 }
 
-/** D1: refuses (exit 2) unless the IDs are set and the linked project is exactly them. */
-export function linkGuard(manifest, runner) {
+/**
+ * The CLI's link record for exactly `dir` in its config (`projects[<dir>]`, keyed by the absolute
+ * directory `railway link` ran in), or `undefined`. An ancestor's record does not count, although
+ * the CLI would fall back to it. Only `project` and `environment` are taken; nothing is printed.
+ */
+export function linkRecord(config, dir) {
+  const projects = config?.projects;
+  if (projects === null || typeof projects !== 'object') return undefined;
+  let real = dir;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    // The directory as given.
+  }
+  const record = Object.hasOwn(projects, dir)
+    ? projects[dir]
+    : Object.hasOwn(projects, real)
+      ? projects[real]
+      : undefined;
+  if (record === null || typeof record !== 'object') return undefined;
+  return { project: record.project, environment: record.environment };
+}
+
+/**
+ * D1: refuses (exit 2) unless the IDs are set, `railway link` succeeds, the linked project and
+ * workspace are exactly the manifest's, the manifest's environment belongs to that project, and the
+ * CLI's link record for `root` itself holds the manifest's project and environment.
+ */
+export function linkGuard(
+  manifest,
+  runner,
+  { root = REPO_ROOT, configPath = RAILWAY_CONFIG_PATH } = {},
+) {
   const missing = missingIds(manifest);
   if (missing.length > 0) {
     throw new Refusal(
@@ -177,9 +212,38 @@ export function linkGuard(manifest, runner) {
   } catch {
     throw new Refusal('railway status --json is unreadable (D1)', 2);
   }
-  const wrong = Object.keys(ids).filter((field) => linked[field] !== ids[field]);
+  const wrong = ['workspace', 'project'].filter((field) => linked[field] !== ids[field]);
   if (wrong.length > 0) {
     throw new Refusal(`the linked ${wrong.join(', ')} ID(s) differ from the manifest (D1)`, 2);
+  }
+  if (!linked.environments.includes(ids.environment)) {
+    throw new Refusal(
+      "the manifest's environment ID is not an environment of the linked project (D1)",
+      2,
+    );
+  }
+  let config;
+  try {
+    config = JSON.parse(readFileSync(configPath, 'utf8'));
+  } catch {
+    throw new Refusal(
+      "the Railway CLI's link record (~/.railway/config.json) is unreadable (D1)",
+      2,
+    );
+  }
+  const record = linkRecord(config, root);
+  if (record === undefined) {
+    throw new Refusal(
+      "the Railway CLI holds no link for the repository root itself (an ancestor's link does not count) (D1)",
+      2,
+    );
+  }
+  const unlinked = ['project', 'environment'].filter((field) => record[field] !== ids[field]);
+  if (unlinked.length > 0) {
+    throw new Refusal(
+      `the repository root's CLI link record differs in its ${unlinked.join(', ')} ID(s) (D1)`,
+      2,
+    );
   }
   return ids;
 }
@@ -237,7 +301,15 @@ function normaliseSetting(path, value) {
   return value ?? null;
 }
 
+/**
+ * The values Railway may leave out of `environment config --json` rather than store: `false`,
+ * `null`, an empty string or list. A setting absent there already has such a desired value.
+ */
+const isPlatformDefault = (value) =>
+  value === false || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+
 function sameSetting(path, live, desired) {
+  if ((live === undefined || live === null) && isPlatformDefault(desired)) return true;
   const a = normaliseSetting(path, live);
   if (Array.isArray(desired)) {
     return Array.isArray(a) && a.length === desired.length && desired.every((x) => a.includes(x));
@@ -245,46 +317,70 @@ function sameSetting(path, live, desired) {
   return a === desired;
 }
 
+const scopeOf = (ids) => ['--project', ids.project, '--environment', ids.environment];
+
+/** The `{ id, name }` services of the live project (one read-only call). */
+function readServices(runner, ids) {
+  return serviceEntries(runJson(runner, ['service', 'list', ...scopeOf(ids), '--json']));
+}
+
+/** The environment configuration, settings keyed by service ID (one read-only call). */
+function readConfig(runner, ids) {
+  return runJson(runner, ['environment', 'config', '--environment', ids.environment, '--json']);
+}
+
+/** The workspace hard limit (one read-only call). */
+function readLimit(runner, ids) {
+  return hardLimitOf(
+    runJson(runner, [
+      'usage',
+      'limit',
+      'status',
+      '--workspace',
+      ids.workspace,
+      '--target',
+      'workspace',
+      '--json',
+    ]),
+  );
+}
+
+/** One service's domains and TCP proxies from `domain list` and `tcp-proxy list` (two calls). */
+function listedIngress(runner, ids, name) {
+  const scoped = ['--service', name, ...scopeOf(ids), '--json'];
+  return {
+    domains: listCount(runJson(runner, ['domain', 'list', ...scoped])),
+    tcpProxies: listCount(runJson(runner, ['tcp-proxy', 'list', ...scoped])),
+  };
+}
+
 /**
  * Reads the live project with read-only commands: the service list, the environment configuration
- * and, per existing service, its domains and TCP proxies; and the workspace limit.
+ * and the workspace limit. With `ingress`, also each service's domains and TCP proxies through
+ * `domain list` and `tcp-proxy list` (two calls per service); without it, only the networking the
+ * environment configuration records is counted.
  */
-export function readLive(runner, ids) {
-  const scope = ['--project', ids.project, '--environment', ids.environment];
-  const services = serviceEntries(runJson(runner, ['service', 'list', ...scope, '--json']));
-  const config = runJson(runner, [
-    'environment',
-    'config',
-    '--environment',
-    ids.environment,
-    '--json',
-  ]);
+export function readLive(runner, ids, { ingress = true } = {}) {
+  const services = readServices(runner, ids);
+  const config = readConfig(runner, ids);
   const byName = new Map();
   for (const { id, name } of services) {
     const settings = config?.services?.[id] ?? {};
-    const domains =
-      networkingCount(settings?.networking?.serviceDomains) +
-      networkingCount(settings?.networking?.customDomains) +
-      listCount(runJson(runner, ['domain', 'list', '--service', name, ...scope, '--json']));
-    const tcpProxies =
-      networkingCount(settings?.networking?.tcpProxies) +
-      listCount(runJson(runner, ['tcp-proxy', 'list', '--service', name, ...scope, '--json']));
-    byName.set(name, { id, settings, domains, tcpProxies });
+    const listed = ingress ? listedIngress(runner, ids, name) : { domains: 0, tcpProxies: 0 };
+    byName.set(name, {
+      id,
+      settings,
+      domains:
+        networkingCount(settings?.networking?.serviceDomains) +
+        networkingCount(settings?.networking?.customDomains) +
+        listed.domains,
+      tcpProxies: networkingCount(settings?.networking?.tcpProxies) + listed.tcpProxies,
+    });
   }
-  const limit = runJson(runner, [
-    'usage',
-    'limit',
-    'status',
-    '--workspace',
-    ids.workspace,
-    '--target',
-    'workspace',
-    '--json',
-  ]);
   return {
     services: byName,
     names: services.map((service) => service.name),
-    hardLimit: hardLimitOf(limit),
+    hardLimit: readLimit(runner, ids),
   };
 }
 
@@ -316,7 +412,21 @@ export function normaliseLive(entry, desired) {
     ),
     deploy: { sleepApplication: settings?.deploy?.sleepApplication ?? false },
   };
-  if (desired.template !== undefined) return { ...service, template: desired.template };
+  if (desired.template !== undefined) {
+    // The live facts of a database: its template from the running image, and a repository, build
+    // command or start command only when Railway holds one. Its own variables are not read.
+    const repo = getPath(settings, 'source.repo');
+    const buildCommand = getPath(settings, 'build.buildCommand');
+    const startCommand = getPath(settings, 'deploy.startCommand');
+    const set = (value) => value !== undefined && value !== null && value !== '';
+    return {
+      ...service,
+      template: templateOfImage(getPath(settings, 'source.image')),
+      ...(set(repo) ? { source: { repo } } : {}),
+      ...(set(buildCommand) ? { build: { buildCommand } } : {}),
+      deploy: { ...service.deploy, ...(set(startCommand) ? { startCommand } : {}) },
+    };
+  }
   const variables = {};
   for (const [key, stored] of Object.entries(settings?.variables ?? {})) {
     variables[key] = variableValue(stored);
@@ -419,14 +529,57 @@ function usageActions(live, ids, manifest) {
   ];
 }
 
+/**
+ * Services not in the manifest that carry a database template's display name (`Postgres`,
+ * `Postgres-1`, compared case-insensitively): left by an `add --database` whose rename did not
+ * happen. `apply` adopts one by renaming it instead of adding another billable database.
+ */
+export function templateOrphans(names, manifest, template) {
+  const managed = new Set(manifest.services.map((service) => service.name));
+  const pattern = new RegExp(`^${template}(?:-\\d+)?$`, 'i');
+  return names.filter((name) => !managed.has(name) && pattern.test(name));
+}
+
+/** Renames a database template's service (`Postgres`) to the manifest's name (`postgres`). */
+function renameArgs(id, name) {
+  return [
+    'api',
+    'mutation ($id: String!, $name: String!) { serviceUpdate(id: $id, input: { name: $name }) { id } }',
+    '--raw-var',
+    `id=${id}`,
+    '--raw-var',
+    `name=${name}`,
+    '--compact',
+  ];
+}
+
+/** The one orphan of `template` among `entries`, `undefined` for none; more than one refuses. */
+function soleOrphan(entries, manifest, service) {
+  const orphans = templateOrphans(
+    entries.map((entry) => entry.name),
+    manifest,
+    service.template,
+  );
+  if (orphans.length > 1) {
+    throw new Refusal(
+      `${service.name}: ${String(orphans.length)} unrenamed ${service.template} template services exist (${orphans.join(', ')}); delete the extra ones in Railway, then run again`,
+      1,
+    );
+  }
+  return orphans.length === 0 ? undefined : entries.find((entry) => entry.name === orphans[0]);
+}
+
 function createActions(live, manifest) {
+  const entries = [...live.services].map(([name, { id }]) => ({ id, name }));
   return manifest.services
     .filter((service) => !live.services.has(service.name))
-    .map((service) =>
-      service.template === undefined
-        ? ['add', '--service', service.name, '--json']
-        : ['add', '--database', service.template, '--json'],
-    );
+    .map((service) => {
+      if (service.template === undefined) return ['add', '--service', service.name, '--json'];
+      const orphan = soleOrphan(entries, manifest, service);
+      return orphan === undefined
+        ? ['add', '--database', service.template, '--json']
+        : renameArgs(orphan.id, service.name);
+    });
 }
 
 function regionActions(live, ids, manifest) {
@@ -551,8 +704,12 @@ function planMode(live, ids, manifest, out) {
   return 0;
 }
 
-/** The type of a stored setting matches the manifest's (arrays, numbers, booleans, strings). */
+/**
+ * The type of a stored setting matches the manifest's (arrays, numbers, booleans, strings); a
+ * setting Railway left out is a match when the manifest's value is the platform default.
+ */
 function storedTypeMatches(path, stored, desired) {
+  if ((stored === undefined || stored === null) && isPlatformDefault(desired)) return true;
   const value = normaliseSetting(path, stored);
   if (Array.isArray(desired)) return Array.isArray(value);
   return typeof value === typeof desired;
@@ -576,57 +733,57 @@ function apiHealthy(runner, ids) {
   return list[0]?.status === 'SUCCESS';
 }
 
-/** Renames a database template's service (`Postgres`) to the manifest's name (`postgres`). */
-function renameService(runner, id, name) {
-  runQuiet(runner, [
-    'api',
-    'mutation ($id: String!, $name: String!) { serviceUpdate(id: $id, input: { name: $name }) { id } }',
-    '--raw-var',
-    `id=${id}`,
-    '--raw-var',
-    `name=${name}`,
-    '--compact',
-  ]);
-}
-
 function applyMode(runner, ids, manifest, out) {
-  const reread = () => readLive(runner, ids);
+  // Domains and TCP proxies are read once, before the sources: no other step depends on them.
+  const reread = () => readLive(runner, ids, { ingress: false });
   let live = reread();
 
-  for (const args of usageActions(live, ids, manifest)) {
+  const limitActions = usageActions(live, ids, manifest);
+  for (const args of limitActions) {
     runQuiet(runner, args);
     out(`${TAG} APPLY workspace hard limit set`);
   }
-  live = reread();
-  if (live.hardLimit !== manifest.usageLimit.hardDollars) {
+  const hardLimit = limitActions.length === 0 ? live.hardLimit : readLimit(runner, ids);
+  if (hardLimit !== manifest.usageLimit.hardDollars) {
     throw new Refusal('the workspace hard limit did not read back as the manifest cap', 1);
   }
 
-  for (const service of manifest.services.filter((entry) => !live.services.has(entry.name))) {
-    const before = new Set(live.names);
+  // Creation: after each one only the service list is read again, never the whole project.
+  let entries = [...live.services].map(([name, { id }]) => ({ id, name }));
+  const has = (name) => entries.some((entry) => entry.name === name);
+  let created = 0;
+  for (const service of manifest.services) {
+    if (has(service.name)) continue;
     if (service.template === undefined) {
       runQuiet(runner, ['add', '--service', service.name, '--json']);
+      entries = readServices(runner, ids);
     } else {
-      runQuiet(runner, ['add', '--database', service.template, '--json']);
-      const created = serviceEntries(
-        runJson(runner, [
-          'service',
-          'list',
-          '--project',
-          ids.project,
-          '--environment',
-          ids.environment,
-          '--json',
-        ]),
-      ).filter((entry) => !before.has(entry.name));
-      if (created.length !== 1) {
-        throw new Refusal(`${service.name}: the new template service could not be identified`, 1);
+      // Adopt a template service an earlier run created but did not rename; never add a second.
+      let orphan = soleOrphan(entries, manifest, service);
+      if (orphan === undefined) {
+        runQuiet(runner, ['add', '--database', service.template, '--json']);
+        entries = readServices(runner, ids);
+        if (!has(service.name)) {
+          orphan = soleOrphan(entries, manifest, service);
+          if (orphan === undefined) {
+            throw new Refusal(
+              `${service.name}: the new template service could not be identified`,
+              1,
+            );
+          }
+        }
       }
-      if (created[0].name !== service.name) renameService(runner, created[0].id, service.name);
+      if (orphan !== undefined) {
+        runQuiet(runner, renameArgs(orphan.id, service.name));
+        entries = entries.map((entry) =>
+          entry.id === orphan.id ? { id: entry.id, name: service.name } : entry,
+        );
+      }
     }
     out(`${TAG} APPLY created ${service.name}`);
-    live = reread();
+    created += 1;
   }
+  if (created > 0) live = reread();
   const missing = manifest.services.filter((service) => !live.services.has(service.name));
   if (missing.length > 0) {
     throw new Refusal(`missing after creation: ${missing.map((s) => s.name).join(', ')}`, 1);
@@ -647,8 +804,7 @@ function applyMode(runner, ids, manifest, out) {
     out(`${TAG} APPLY ${String(edit.pending.length)} setting(s) on ${edit.name}`);
     if (index === 0) {
       // Stage one service, then confirm Railway stored the types before touching the rest.
-      live = reread();
-      const stored = live.services.get(edit.name).settings;
+      const stored = readConfig(runner, ids)?.services?.[live.services.get(edit.name).id] ?? {};
       const wrong = edit.pending
         .filter(([path]) => !path.startsWith('variables.'))
         .filter(([path, value]) => !storedTypeMatches(path, getPath(stored, path), value))
@@ -670,9 +826,29 @@ function applyMode(runner, ids, manifest, out) {
   }
 
   live = reread();
+  const sources = sourceActions(live, ids, manifest);
+  const connects = sources.some((action) =>
+    action.steps.some((step) => step[0] === 'service' && step[2] === 'connect'),
+  );
+  if (connects) {
+    // D3: no source is connected (no migration runs, no worker starts) while anything is public.
+    // The one read of every service's domains and TCP proxies in apply.
+    const exposed = [...live.services]
+      .filter(([name, entry]) => {
+        const listed = listedIngress(runner, ids, name);
+        return entry.domains + entry.tcpProxies + listed.domains + listed.tcpProxies > 0;
+      })
+      .map(([name]) => name);
+    if (exposed.length > 0) {
+      throw new Refusal(
+        `${exposed.join(', ')}: has a public domain or TCP proxy; remove it first (railway tcp-proxy list --service <name> --json, then railway tcp-proxy delete <id> --yes; a domain in the Railway dashboard), then run apply again; no source was connected (D3)`,
+        1,
+      );
+    }
+  }
   let healthy;
   const pending = [];
-  for (const action of sourceActions(live, ids, manifest)) {
+  for (const action of sources) {
     if (AFTER_API.includes(action.name)) {
       healthy ??= apiHealthy(runner, ids);
       if (!healthy) {
@@ -710,7 +886,13 @@ function verifyMode(runner, ids, manifest, context, out) {
  */
 export function main(
   argv,
-  { runner = createRunner(), out = console.log, root = REPO_ROOT, manifest: injected } = {},
+  {
+    runner: injectedRunner,
+    out = console.log,
+    root = REPO_ROOT,
+    manifest: injected,
+    railwayConfig = RAILWAY_CONFIG_PATH,
+  } = {},
 ) {
   let parsed;
   try {
@@ -741,7 +923,8 @@ export function main(
   }
   try {
     // D1 first: no CLI call, and no other work, before the IDs are set and the link is proven.
-    const ids = linkGuard(manifest, runner);
+    const runner = injectedRunner ?? createRunner(base);
+    const ids = linkGuard(manifest, runner, { root: base, configPath: railwayConfig });
     let context;
     try {
       context = loadContext(base);
@@ -755,7 +938,9 @@ export function main(
       return 1;
     }
     if (mode === 'verify') return verifyMode(runner, ids, manifest, context, out);
-    if (mode === 'plan') return planMode(readLive(runner, ids), ids, manifest, out);
+    if (mode === 'plan') {
+      return planMode(readLive(runner, ids, { ingress: false }), ids, manifest, out);
+    }
     return applyMode(runner, ids, manifest, out);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;

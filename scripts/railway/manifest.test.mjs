@@ -6,9 +6,10 @@
  * or credential in any output. Every CLI call goes to an in-memory fake of Railway: the tests never
  * call the real CLI. Credential-shaped fixtures are assembled at runtime (`secret-samples.mjs`).
  */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { describe, test } from 'node:test';
+import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
@@ -16,7 +17,7 @@ import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
-import { displayArgs, linkedIds, listCount, main } from './apply.mjs';
+import { displayArgs, linkRecord, linkedIds, listCount, main, templateOrphans } from './apply.mjs';
 import {
   DEPLOYMENT_YAML_PATH,
   MANIFEST_PATH,
@@ -24,11 +25,14 @@ import {
   PRE_DEPLOY_COMMAND,
   RAILWAY_CODES,
   SECTION_SOURCES,
+  SHARED_WATCH_PATTERNS,
   checkManifest,
   composedSections,
+  isCanonicalPath,
   loadContext,
   parseSectionFields,
   reference,
+  templateOfImage,
 } from './rules.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -39,6 +43,18 @@ const yaml = parseYamlSubset(readFileSync(join(repoRoot, DEPLOYMENT_YAML_PATH), 
 const IDS = Object.freeze({ workspace: 'ws-test', project: 'prj-test', environment: 'env-test' });
 const CREDENTIAL_URL = SAMPLES['connection URL with user name and password'];
 const PASSWORD = 'not-a-real-password';
+
+/** The images Railway's templates deploy, as `environment config --json` records them. */
+const TEMPLATE_IMAGE = Object.freeze({
+  postgres: 'ghcr.io/railwayapp-templates/postgres-ssl:16',
+  redis: 'redis:8.2.1',
+});
+
+// Each fake Railway CLI keeps its link records in its own config file here, never in ~/.railway.
+const configDir = mkdtempSync(join(tmpdir(), 'fixora-railway-test-'));
+after(() => rmSync(configDir, { recursive: true, force: true }));
+let configFiles = 0;
+let createdIds = 0;
 
 /** A fresh copy of the committed manifest, with test IDs when `ids` is given. */
 function copy(ids) {
@@ -86,6 +102,7 @@ function appliedState(manifest) {
       );
     } else {
       // A template's own variables carry its generated credential; never read by the rules.
+      entry.source = { image: TEMPLATE_IMAGE[service.template] };
       entry.variables = { DATABASE_URL: { value: CREDENTIAL_URL } };
     }
     config.services[services[index].id] = entry;
@@ -106,17 +123,38 @@ const READ_ONLY = [
   'deployment list',
 ];
 
+/**
+ * A fake Railway CLI. `link` writes the CLI's link record (`projects[<dir>]` of its config file) for
+ * `recordDir` (the repository root unless a test says otherwise) with `recorded` IDs; `status`
+ * answers in the CLI 5.71.0 shape (`id`, `workspaceId`, `environments.edges`, no linked
+ * environment). `dropDefaults` leaves `false` settings out of the stored configuration, as Railway
+ * may; `failTimes` fails a matching call that many times, then lets it through.
+ */
 function fakeRailway(state, options = {}) {
   const {
     linked = IDS,
+    environments = [linked.environment],
+    recordDir = repoRoot,
+    recorded = linked,
     apiStatus = 'SUCCESS',
     domains = {},
     proxies = {},
     storeRawStrings = false,
+    dropDefaults = false,
     fail = () => false,
   } = options;
+  configFiles += 1;
+  const configPath = join(configDir, `config-${String(configFiles)}.json`);
+  // An ancestor's link to another project, which the CLI would inherit but the guard ignores.
+  writeFileSync(
+    configPath,
+    JSON.stringify({
+      projects: {
+        [dirname(repoRoot)]: { project: 'prj-other-client', environment: 'env-other-client' },
+      },
+    }),
+  );
   const calls = [];
-  let created = 0;
   const ok = (value) => ({ status: 0, stdout: JSON.stringify(value) });
   const flag = (args, name) => args[args.indexOf(name) + 1];
   const idOf = (name) => state.services.find((service) => service.name === name)?.id;
@@ -124,13 +162,31 @@ function fakeRailway(state, options = {}) {
     calls.push(args);
     if (fail(args)) return { status: 1, stdout: `leaked ${CREDENTIAL_URL}` };
     const words = args.filter((arg) => !arg.startsWith('-')).join(' ');
-    if (args[0] === 'link') return ok({});
+    if (args[0] === 'link') {
+      const config = JSON.parse(readFileSync(configPath, 'utf8'));
+      config.projects[recordDir] = {
+        environment: recorded.environment,
+        environmentName: 'development',
+        name: 'Fixora Development',
+        project: recorded.project,
+        projectPath: recordDir,
+        service: null,
+      };
+      writeFileSync(configPath, JSON.stringify(config));
+      return ok({});
+    }
     if (args[0] === 'status') {
       return ok({
+        buckets: { edges: [] },
+        deletedAt: null,
+        environments: {
+          edges: environments.map((id) => ({ node: { id, name: 'development' } })),
+        },
         id: linked.project,
         name: 'Fixora Development',
-        workspace: { id: linked.workspace },
-        environment: { id: linked.environment },
+        services: { edges: state.services.map((service) => ({ node: service })) },
+        workspace: { name: 'Fixora' },
+        workspaceId: linked.workspace,
       });
     }
     if (words.startsWith('service list')) return ok(state.services);
@@ -145,8 +201,9 @@ function fakeRailway(state, options = {}) {
       return ok({});
     }
     if (args[0] === 'add') {
-      created += 1;
-      const id = `svc-new-${String(created)}`;
+      // Unique across fakes sharing one state, as Railway's service IDs are.
+      createdIds += 1;
+      const id = `svc-new-${String(createdIds)}`;
       const database = args.includes('--database') ? flag(args, '--database') : undefined;
       // A template is created under its display name, as Railway names it.
       const name = database
@@ -154,7 +211,10 @@ function fakeRailway(state, options = {}) {
         : flag(args, '--service');
       state.services.push({ id, name });
       state.config.services[id] = database
-        ? { variables: { DATABASE_URL: { value: CREDENTIAL_URL } } }
+        ? {
+            source: { image: TEMPLATE_IMAGE[database] },
+            variables: { DATABASE_URL: { value: CREDENTIAL_URL } },
+          }
         : {};
       return ok({ id, name });
     }
@@ -186,6 +246,13 @@ function fakeRailway(state, options = {}) {
             stored = value;
           }
         }
+        if (dropDefaults && stored === false) {
+          // Railway may store the default by leaving the setting out.
+          const parts = path.split('.');
+          const parent = parts.slice(0, -1).reduce((target, part) => target?.[part], entry);
+          if (parent !== undefined) Reflect.deleteProperty(parent, parts.at(-1));
+          return;
+        }
         setPath(entry, path, stored);
       });
       return ok({});
@@ -199,7 +266,7 @@ function fakeRailway(state, options = {}) {
     if (words.startsWith('deployment list')) return ok([{ id: 'dep-1', status: apiStatus }]);
     return { status: 1, stdout: '' };
   };
-  return { runner, calls, state };
+  return { runner, calls, state, configPath };
 }
 
 /** Runs `apply.mjs <mode>` on an in-memory manifest against the fake; collects every output line. */
@@ -210,6 +277,7 @@ function run(mode, manifest, fake) {
     out: (line) => lines.push(line),
     root: repoRoot,
     manifest,
+    railwayConfig: fake.configPath,
   });
   return { code, lines, output: lines.join('\n') };
 }
@@ -418,6 +486,36 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_HEALTH fixora-ai-worker',
     ],
     [
+      'the API health prefix, which is no route',
+      (m) => (byName(m, 'fixora-api').deploy.healthcheckPath = '/health'),
+      'RAILWAY_HEALTH fixora-api',
+    ],
+    [
+      'the root path on the API',
+      (m) => (byName(m, 'fixora-api').deploy.healthcheckPath = '/'),
+      'RAILWAY_HEALTH fixora-api',
+    ],
+    [
+      'the API version prefix',
+      (m) => (byName(m, 'fixora-api').deploy.healthcheckPath = '/api/v1'),
+      'RAILWAY_HEALTH fixora-api',
+    ],
+    [
+      'a doubled slash on the worker',
+      (m) => (byName(m, 'fixora-worker').deploy.healthcheckPath = '//health/ready'),
+      'RAILWAY_HEALTH fixora-worker',
+    ],
+    [
+      'a trailing slash on a web client',
+      (m) => (byName(m, 'technician-web').deploy.healthcheckPath = '/health/'),
+      'RAILWAY_HEALTH technician-web',
+    ],
+    [
+      'a dot segment on a web client',
+      (m) => (byName(m, 'technician-web').deploy.healthcheckPath = '/x/../health'),
+      'RAILWAY_HEALTH technician-web',
+    ],
+    [
       'another health timeout',
       (m) => (byName(m, 'fixora-worker').deploy.healthcheckTimeout = 30),
       'RAILWAY_HEALTH fixora-worker',
@@ -512,6 +610,26 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_VARIABLE_INVALID fixora-worker',
     ],
     [
+      'an SSE heartbeat not shorter than the stream lifetime',
+      (m) =>
+        Object.assign(byName(m, 'fixora-api').variables, {
+          API_SSE_HEARTBEAT_MS: '60000',
+          API_SSE_MAX_LIFETIME_MS: '10000',
+          API_SSE_MAX_STREAMS: '5',
+        }),
+      'RAILWAY_VARIABLE_INVALID fixora-api',
+    ],
+    [
+      'a database without its template',
+      (m) => delete byName(m, 'postgres').template,
+      'RAILWAY_SOURCE_PATH postgres',
+    ],
+    [
+      'a database with a start command',
+      (m) => (byName(m, 'redis').deploy = { startCommand: 'node evil.js' }),
+      'RAILWAY_SOURCE_PATH redis',
+    ],
+    [
       'a half-set worker listener',
       (m) => delete byName(m, 'fixora-worker').variables.WORKER_HEALTH_CHECK_TIMEOUT_MS,
       'RAILWAY_VARIABLE_INVALID fixora-worker',
@@ -562,6 +680,40 @@ describe('deploy/railway/development.json', () => {
     });
   }
 
+  test('a sound SSE trio passes', () => {
+    const manifest = copy();
+    Object.assign(byName(manifest, 'fixora-api').variables, {
+      API_SSE_HEARTBEAT_MS: '15000',
+      API_SSE_MAX_LIFETIME_MS: '300000',
+      API_SSE_MAX_STREAMS: '5',
+    });
+    assert.deepEqual(findingsOf(manifest), []);
+  });
+
+  test('every code service watches .npmrc, a build input', () => {
+    assert.ok(SHARED_WATCH_PATTERNS.includes('/.npmrc'));
+    for (const service of copy().services.filter((entry) => entry.template === undefined)) {
+      assert.ok(service.build.watchPatterns.includes('/.npmrc'), service.name);
+    }
+  });
+
+  test('a health path is canonical: normalised, without a trailing slash', () => {
+    for (const path of ['/', '/health', '/health/ready']) assert.ok(isCanonicalPath(path), path);
+    for (const path of ['', 'health', '/health/', '//health', '/x/../health', '/./health', 42]) {
+      assert.equal(isCanonicalPath(path), false, String(path));
+    }
+  });
+
+  test("a database's template is read from its image", () => {
+    assert.equal(templateOfImage(TEMPLATE_IMAGE.postgres), 'postgres');
+    assert.equal(templateOfImage('postgres:16@sha256:abc123'), 'postgres');
+    assert.equal(templateOfImage(TEMPLATE_IMAGE.redis), 'redis');
+    assert.equal(templateOfImage('bitnami/redis:7.2.5'), 'redis');
+    for (const image of ['someone/postgres-evil:1', 'node:24', undefined, null]) {
+      assert.equal(templateOfImage(image), undefined, String(image));
+    }
+  });
+
   test('every finding code is exercised by a violation', () => {
     const exercised = new Set(violations.map(([, , expected]) => expected.split(' ')[0]));
     const liveOnly = ['RAILWAY_DRIFT'];
@@ -594,18 +746,64 @@ describe('the link guard', () => {
     assert.deepEqual(fake.calls, []);
   });
 
-  for (const field of ['workspace', 'project', 'environment']) {
-    test(`refuses a linked ${field} that differs, after link and status only`, () => {
-      const fake = fakeRailway(appliedState(copy(IDS)), { linked: { ...IDS, [field]: 'other' } });
+  const guardCases = [
+    [
+      'a linked workspace that differs',
+      { linked: { ...IDS, workspace: 'other' } },
+      /linked workspace ID/,
+    ],
+    [
+      'a linked project that differs',
+      { linked: { ...IDS, project: 'other' } },
+      /linked project ID/,
+    ],
+    [
+      'an environment the linked project does not have',
+      { environments: ['env-other'] },
+      /environment ID is not an environment of the linked project/,
+    ],
+    [
+      'a link record with another environment',
+      { recorded: { ...IDS, environment: 'env-other' } },
+      /link record differs in its environment ID/,
+    ],
+    [
+      'a link record with another project',
+      { recorded: { ...IDS, project: 'prj-other' } },
+      /link record differs in its project ID/,
+    ],
+    [
+      "only an ancestor's link record (the CLI would inherit it)",
+      { recordDir: join(dirname(repoRoot), 'elsewhere') },
+      /no link for the repository root itself/,
+    ],
+  ];
+  for (const [label, options, message] of guardCases) {
+    test(`refuses ${label}, after link and status only`, () => {
+      const fake = fakeRailway(appliedState(copy(IDS)), options);
       const result = run('apply', copy(IDS), fake);
-      assert.equal(result.code, 2);
+      assert.equal(result.code, 2, result.output);
       assert.deepEqual(
         fake.calls.map((args) => args[0]),
         ['link', 'status'],
       );
-      assert.match(result.output, new RegExp(`linked ${field} ID`));
+      assert.match(result.output, message);
+      assert.equal(/prj-|env-|ws-/.test(result.output), false, 'no ID printed');
     });
   }
+
+  test('refuses an unreadable CLI config', () => {
+    const fake = fakeRailway(appliedState(copy(IDS)));
+    writeFileSync(fake.configPath, 'not json');
+    const original = fake.runner;
+    // `link` would rewrite the file; keep it unreadable.
+    const result = run('verify', copy(IDS), {
+      ...fake,
+      runner: (args) => (args[0] === 'link' ? { status: 0, stdout: '{}' } : original(args)),
+    });
+    assert.equal(result.code, 2);
+    assert.match(result.output, /link record .* is unreadable/);
+  });
 
   test('links with the three explicit IDs', () => {
     const fake = fakeRailway(appliedState(copy(IDS)));
@@ -631,18 +829,40 @@ describe('the link guard', () => {
     assert.equal(result.output.includes(PASSWORD), false);
   });
 
-  test('reads the linked IDs from the status shapes the CLI has used', () => {
-    const expected = { workspace: 'w', project: 'p', environment: 'e' };
+  test('reads the IDs from the CLI 5.71.0 status shape, which names no linked environment', () => {
     assert.deepEqual(
-      linkedIds({ id: 'p', workspace: { id: 'w' }, environment: { id: 'e' } }),
-      expected,
+      linkedIds({
+        id: 'p',
+        name: 'n',
+        workspace: { name: 'w' },
+        workspaceId: 'w',
+        environments: { edges: [{ node: { id: 'e1' } }, { node: { id: 'e2' } }] },
+        services: { edges: [] },
+      }),
+      { workspace: 'w', project: 'p', environments: ['e1', 'e2'] },
     );
-    assert.deepEqual(linkedIds({ id: 'p', team: { id: 'w' }, environmentId: 'e' }), expected);
-    assert.deepEqual(
-      linkedIds({ project: { id: 'p', workspaceId: 'w' }, environment: { id: 'e' } }),
-      expected,
-    );
-    assert.equal(linkedIds({ id: 'p' }).environment, undefined);
+    assert.deepEqual(linkedIds({ id: 'p', environment: { id: 'e' } }), {
+      workspace: undefined,
+      project: 'p',
+      environments: [],
+    });
+  });
+
+  test("reads the link record of exactly the directory, never an ancestor's", () => {
+    const config = {
+      projects: {
+        '/home/a': { project: 'p0', environment: 'e0', name: 'other client' },
+        '/home/a/repo': { project: 'p1', environment: 'e1', service: null },
+      },
+    };
+    assert.deepEqual(linkRecord(config, '/home/a/repo'), { project: 'p1', environment: 'e1' });
+    assert.equal(linkRecord(config, '/home/a/repo/sub'), undefined);
+    assert.equal(linkRecord({}, '/home/a'), undefined);
+  });
+
+  test('passes on the real status shape once the repository root is linked', () => {
+    const result = run('verify', copy(IDS), fakeRailway(appliedState(copy(IDS))));
+    assert.equal(result.code, 0, result.output);
   });
 });
 
@@ -677,6 +897,29 @@ describe('plan', () => {
       /--service fixora-worker .*# after fixora-api's first healthy deployment/,
     );
     assert.doesNotMatch(result.output, /railway (?:domain|tcp-proxy) (?!list)/);
+  });
+
+  test('refuses a database entry without its template cleanly, before reading the project', () => {
+    const manifest = copy(IDS);
+    delete byName(manifest, 'postgres').template;
+    const fake = fakeRailway(appliedState(copy(IDS)));
+    const result = run('plan', manifest, fake);
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /RAILWAY_SOURCE_PATH postgres: type is not the postgres template/);
+    assert.deepEqual(
+      fake.calls.map((args) => args[0]),
+      ['link', 'status'],
+    );
+  });
+
+  test('shows the adoption of an unrenamed template service instead of a second add', () => {
+    const manifest = copy(IDS);
+    const state = appliedState(manifest);
+    state.services.find((service) => service.name === 'postgres').name = 'Postgres';
+    const result = run('plan', manifest, fakeRailway(state));
+    assert.equal(result.code, 0, result.output);
+    assert.equal(result.output.includes('add --database'), false);
+    assert.match(result.output, /railway api .*serviceUpdate/);
   });
 
   test('on the applied project has nothing to do', () => {
@@ -754,6 +997,119 @@ describe('apply', () => {
     assert.equal(edits.length, 1);
   });
 
+  test('a failed rename leaves no second database: the next run adopts the template service', () => {
+    const manifest = copy(IDS);
+    const first = fakeRailway(emptyState(), { fail: (args) => args[0] === 'api' });
+    assert.equal(run('apply', manifest, first).code, 1);
+    assert.deepEqual(
+      first.state.services.filter((service) => /^postgres/i.test(service.name)).map((s) => s.name),
+      ['Postgres'],
+    );
+
+    const second = fakeRailway(first.state);
+    const rerun = run('apply', manifest, second);
+    assert.equal(rerun.code, 0, rerun.output);
+    assert.equal(
+      second.calls.filter((args) => args[0] === 'add' && args[1] === '--database').length,
+      1,
+      'only redis is added',
+    );
+    assert.deepEqual(
+      second.state.services
+        .filter((service) => /^(?:postgres|redis)/i.test(service.name))
+        .map((s) => s.name)
+        .sort(),
+      ['postgres', 'redis'],
+    );
+    assert.equal(run('verify', manifest, fakeRailway(second.state)).code, 0);
+  });
+
+  test("finds unmanaged services with a template's display name, any case, with a -N suffix", () => {
+    assert.deepEqual(
+      templateOrphans(
+        ['Postgres', 'postgres-2', 'postgres', 'Postgresql', 'fixora-api', 'REDIS'],
+        copy(),
+        'postgres',
+      ),
+      ['Postgres', 'postgres-2'],
+    );
+    assert.deepEqual(templateOrphans(['REDIS', 'redis'], copy(), 'redis'), ['REDIS']);
+  });
+
+  test('refuses (exit 1) to add a database while several unrenamed template services exist', () => {
+    const state = emptyState();
+    for (const [id, name] of [
+      ['svc-a', 'Postgres'],
+      ['svc-b', 'postgres-1'],
+    ]) {
+      state.services.push({ id, name });
+      state.config.services[id] = { source: { image: TEMPLATE_IMAGE.postgres } };
+    }
+    const fake = fakeRailway(state);
+    const result = run('apply', copy(IDS), fake);
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /postgres: 2 unrenamed postgres template services exist/);
+    assert.equal(
+      fake.calls.some(
+        (args) => args[0] === 'add' && args[1] === '--database' && args[2] === 'postgres',
+      ),
+      false,
+    );
+    assert.equal(
+      fake.calls.some((args) => args[0] === 'api'),
+      false,
+    );
+  });
+
+  test('connects no source while a database still has its template TCP proxy', () => {
+    const manifest = copy(IDS);
+    const fake = fakeRailway(emptyState(), { proxies: { postgres: [{ id: 'proxy-1' }] } });
+    const result = run('apply', manifest, fake);
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /FAIL postgres: has a public domain or TCP proxy/);
+    assert.match(result.output, /railway tcp-proxy delete <id> --yes/);
+    assert.equal(
+      fake.calls.filter((args) => args[0] === 'service' && args[2] === 'connect').length,
+      0,
+    );
+    assert.equal(result.output.includes('proxy-1'), false);
+  });
+
+  test('a false setting Railway leaves out is stored, not a type mismatch, and not re-issued', () => {
+    const manifest = copy(IDS);
+    const fake = fakeRailway(emptyState(), { dropDefaults: true });
+    const result = run('apply', manifest, fake);
+    assert.equal(result.code, 0, result.output);
+    const plan = run('plan', manifest, fakeRailway(fake.state, { dropDefaults: true }));
+    assert.match(plan.output, /plan: 0 call\(s\)/);
+  });
+
+  test('a setting turned off by apply and then left out by Railway reads back as stored', () => {
+    const manifest = copy(IDS);
+    const state = appliedState(manifest);
+    const api = state.services.find((service) => service.name === 'fixora-api').id;
+    state.config.services[api].deploy.sleepApplication = true;
+    const fake = fakeRailway(state, { dropDefaults: true });
+    const result = run('apply', manifest, fake);
+    assert.equal(result.code, 0, result.output);
+    assert.match(result.output, /stored types confirmed on fixora-api/);
+    assert.equal(Object.hasOwn(state.config.services[api].deploy, 'sleepApplication'), false);
+  });
+
+  test('reads domains and TCP proxies once, and only the service list after each creation', () => {
+    const fake = fakeRailway(emptyState());
+    assert.equal(run('apply', copy(IDS), fake).code, 0);
+    const count = (prefix) =>
+      fake.calls.filter((args) => args.slice(0, prefix.length).join(' ') === prefix.join(' '))
+        .length;
+    assert.equal(count(['domain', 'list']), 10);
+    assert.equal(count(['tcp-proxy', 'list']), 10);
+    // The first read, after creation, the staged service's read-back, before the sources.
+    assert.equal(count(['environment', 'config']), 4);
+    // The first read, one after each creation, after creation, before the sources.
+    assert.equal(count(['service', 'list']), 1 + 10 + 1 + 1);
+  });
+
   test('stops before creating anything when the hard limit does not read back', () => {
     const fake = fakeRailway(emptyState(), {
       fail: (args) => args.slice(0, 3).join(' ') === 'usage limit set',
@@ -824,6 +1180,29 @@ describe('verify', () => {
       assert.ok(result.output.includes(expected), expected);
     }
     assert.equal(/\b51\b/.test(result.output), false, 'no value printed');
+  });
+
+  test("catches a database that runs something other than its template, not the template's variables", () => {
+    const tamper = (name, change) => {
+      const state = appliedState(copy(IDS));
+      const id = state.services.find((service) => service.name === name).id;
+      change(state.config.services[id]);
+      return liveFindings(state).output;
+    };
+    for (const [label, name, change] of [
+      ['a repository', 'postgres', (entry) => (entry.source.repo = 'someone/else')],
+      ['another image', 'postgres', (entry) => (entry.source.image = TEMPLATE_IMAGE.redis)],
+      ['no image', 'redis', (entry) => delete entry.source],
+      ['a build command', 'postgres', (entry) => (entry.build = { buildCommand: 'x' })],
+      ['a start command', 'redis', (entry) => (entry.deploy.startCommand = 'node evil.js')],
+    ]) {
+      assert.match(tamper(name, change), new RegExp(`RAILWAY_SOURCE_PATH ${name}`), label);
+    }
+    const shipped = tamper('redis', (entry) => {
+      entry.deploy.startCommand = 'docker-entrypoint.sh redis-server --save 60 1';
+      entry.variables.REDIS_PASSWORD = { value: 'generated' };
+    });
+    assert.match(shipped, /verify: pass/);
   });
 
   test('a missing resource is a finding', () => {
