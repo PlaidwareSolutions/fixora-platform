@@ -21,7 +21,7 @@ and, per code service, every setting `scripts/railway/apply.mjs` writes:
 | `limits`                                                     | Per-replica ceilings on all ten, written to `deploy.limitOverride.containers.cpu` (vCPU) and `.memoryBytes` (whole bytes): 1 vCPU and 1 GiB, or 0.5 vCPU and 512 MiB on `fixora-ai-worker` and `redis`. They bound a runaway; usage below them is billed the same (D15). |
 | `source`                                                     | The GitHub repository, the branch Railway deploys and `checkSuites: true` (wait for CI). The branch is the FIX-DEP-001 pull request's until merge, then `main` (D12).                                                                                                    |
 | `build.buildCommand`, `build.watchPatterns`                  | `pnpm turbo run build --filter=<package>...` from the repository root; a rebuild only when the app, a shared tree or a root build file (`.npmrc` included) changes (D6).                                                                                                 |
-| `deploy.startCommand`                                        | `NODE_ENV=production pnpm --filter <package> start`.                                                                                                                                                                                                                     |
+| `deploy.startCommand`                                        | `SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter <package> start` (D7).                                                                                                                                                                        |
 | `deploy.preDeployCommand`                                    | `fixora-api` only: the migration plan, then the migrations (D8). `null` elsewhere.                                                                                                                                                                                       |
 | `deploy.healthcheckPath`, `deploy.healthcheckTimeout`        | Railway's deploy-time check, 300 s: `/health/ready` on the API and the worker, `/health` on the web clients, none on the AI worker placeholder (D9, D10).                                                                                                                |
 | `deploy.restartPolicyType`, `deploy.restartPolicyMaxRetries` | `ON_FAILURE`, 10 retries.                                                                                                                                                                                                                                                |
@@ -34,13 +34,17 @@ address in this requirement (D3).
 
 ### Variables
 
-- Every backend: `APP_ENV=development`, `SERVICE_NAME` (its own name) and
-  `SERVICE_VERSION=${{RAILWAY_GIT_COMMIT_SHA}}`; `DATABASE_URL=${{postgres.DATABASE_URL}}` (the
+- Every backend: `APP_ENV=development` and `SERVICE_NAME` (its own name);
+  `DATABASE_URL=${{postgres.DATABASE_URL}}` (the
   private URL, never `DATABASE_PUBLIC_URL`) and, where the bootstrap composes Redis,
   `REDIS_URL=${{redis.REDIS_URL}}`. `fixora-api` composes no Redis section, so it has no `REDIS_URL`.
 - **`NODE_ENV` is never a variable.** Railway exposes service variables to the build, and
   `NODE_ENV=production` would make pnpm skip the devDependencies the build needs; the start and
   pre-deploy commands set it.
+- **`SERVICE_VERSION` is never a variable either.** Railway gives `RAILWAY_GIT_COMMIT_SHA` only to
+  the running container; a `${{RAILWAY_GIT_COMMIT_SHA}}` reference resolved to empty text on the
+  first deployment and the configuration refused to start. The start and pre-deploy commands set
+  `SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA`, so every start line carries the commit.
 - `PORT` on `fixora-api` and the web clients is injected by Railway. On `fixora-worker` it is the
   literal `8080`, equal to `WORKER_HEALTH_PORT`, so Railway's check reaches the worker's private
   listener.

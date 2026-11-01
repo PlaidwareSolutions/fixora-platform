@@ -347,10 +347,15 @@ describe('deploy/railway/development.json', () => {
     }
   });
 
-  test('carries no secret-shaped string and no NODE_ENV variable', () => {
+  test('carries no secret-shaped string and no NODE_ENV or SERVICE_VERSION variable', () => {
     for (const line of manifestText.split('\n')) assert.deepEqual(contentFindings(line), []);
     for (const service of copy().services) {
-      assert.equal(Object.hasOwn(service.variables ?? {}, 'NODE_ENV'), false, service.name);
+      for (const key of ['NODE_ENV', 'SERVICE_VERSION']) {
+        assert.equal(Object.hasOwn(service.variables ?? {}, key), false, `${service.name} ${key}`);
+      }
+      const start = service.deploy?.startCommand;
+      if (start)
+        assert.ok(start.startsWith('SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA '), service.name);
     }
   });
 
@@ -489,6 +494,25 @@ describe('deploy/railway/development.json', () => {
       'NODE_ENV as a variable',
       (m) => (byName(m, 'fixora-worker').variables.NODE_ENV = 'production'),
       'RAILWAY_NODE_ENV fixora-worker',
+    ],
+    [
+      'SERVICE_VERSION as a variable',
+      (m) => (byName(m, 'fixora-api').variables.SERVICE_VERSION = 'v1'),
+      'RAILWAY_NODE_ENV fixora-api',
+    ],
+    [
+      'SERVICE_VERSION as the commit reference, which Railway resolves to empty text',
+      (m) =>
+        (byName(m, 'fixora-worker').variables.SERVICE_VERSION =
+          reference('RAILWAY_GIT_COMMIT_SHA')),
+      'RAILWAY_NODE_ENV fixora-worker',
+    ],
+    [
+      'a start command without the commit as SERVICE_VERSION',
+      (m) =>
+        (byName(m, 'fixora-api').deploy.startCommand =
+          'NODE_ENV=production pnpm --filter @fixora/api start'),
+      'RAILWAY_NODE_ENV fixora-api',
     ],
     [
       'a start command without NODE_ENV',

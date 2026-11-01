@@ -39,9 +39,18 @@ export const HEALTHCHECK_TIMEOUT_SECONDS = 300;
 
 export const RESTART_POLICY = 'ON_FAILURE';
 
+/**
+ * What every start and pre-deploy command sets before it runs (D7): the commit as the service
+ * version, and `NODE_ENV`. Railway gives `RAILWAY_GIT_COMMIT_SHA` to the running container only; a
+ * `${{RAILWAY_GIT_COMMIT_SHA}}` variable reference resolves to empty text (observed 2026-11-01).
+ */
+export const COMMAND_ENV = 'SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production';
+
 /** The Development-only migration bootstrap of `fixora-api` (D8); no `--` separator (pnpm 12). */
-export const PRE_DEPLOY_COMMAND =
-  'NODE_ENV=production pnpm --filter @fixora/platform-database db:migrate --plan && NODE_ENV=production pnpm --filter @fixora/platform-database db:migrate';
+export const PRE_DEPLOY_COMMAND = `${COMMAND_ENV} pnpm --filter @fixora/platform-database db:migrate --plan && ${COMMAND_ENV} pnpm --filter @fixora/platform-database db:migrate`;
+
+/** Keys the commands set (D7), never service variables. */
+export const COMMAND_KEYS = Object.freeze(['NODE_ENV', 'SERVICE_VERSION']);
 
 /** The trees every code service's build reads besides its own application directory (D6). */
 export const SHARED_WATCH_PATTERNS = Object.freeze([
@@ -83,12 +92,11 @@ export const reference = (target) => `$${'{{'}${target}}}`;
 
 /**
  * The only references a variable may hold, by key (D7): the private database and Redis URLs, never
- * their public twins, and the commit as the service version.
+ * their public twins.
  */
 export const ALLOWED_REFERENCES = Object.freeze({
   DATABASE_URL: reference('postgres.DATABASE_URL'),
   REDIS_URL: reference('redis.REDIS_URL'),
-  SERVICE_VERSION: reference('RAILWAY_GIT_COMMIT_SHA'),
 });
 
 /** Keys Railway injects at runtime, satisfying a required key without a service variable. */
@@ -381,8 +389,8 @@ function checkVariables(service, context, keys) {
     return findings;
   }
   for (const [key, value] of Object.entries(variables)) {
-    if (key === 'NODE_ENV') {
-      fail('RAILWAY_NODE_ENV', 'NODE_ENV is set in the commands, never as a variable (D7)');
+    if (COMMAND_KEYS.includes(key)) {
+      fail('RAILWAY_NODE_ENV', `${key} is set in the commands, never as a variable (D7)`);
       continue;
     }
     if (!keys.allowed.has(key)) fail('RAILWAY_VARIABLE_UNKNOWN', `${key} is not a key it reads`);
@@ -414,7 +422,7 @@ function checkVariables(service, context, keys) {
     }
   }
   for (const key of keys.required) {
-    if (key === 'NODE_ENV' || RAILWAY_INJECTED_KEYS.includes(key)) continue;
+    if (COMMAND_KEYS.includes(key) || RAILWAY_INJECTED_KEYS.includes(key)) continue;
     if (!Object.hasOwn(variables, key)) fail('RAILWAY_VARIABLE_MISSING', `${key} is required`);
   }
   if (variables.APP_ENV !== undefined && variables.APP_ENV !== context.environment) {
@@ -508,8 +516,8 @@ function checkCodeService(service, context) {
   }
 
   const deploy = service.deploy ?? {};
-  if (deploy.startCommand !== `NODE_ENV=production pnpm --filter ${pkg} start`) {
-    fail('RAILWAY_NODE_ENV', 'deploy.startCommand is not NODE_ENV=production and its start script');
+  if (deploy.startCommand !== `${COMMAND_ENV} pnpm --filter ${pkg} start`) {
+    fail('RAILWAY_NODE_ENV', `deploy.startCommand is not ${COMMAND_ENV} and its start script`);
   }
   const isApi = service.name === 'fixora-api';
   if (isApi && deploy.preDeployCommand !== PRE_DEPLOY_COMMAND) {
