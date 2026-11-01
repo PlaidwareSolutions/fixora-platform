@@ -272,6 +272,9 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../../platform/errors
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

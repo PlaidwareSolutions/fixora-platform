@@ -8,6 +8,7 @@ import {
   createLogExporter,
   createStdoutSink,
   createTelemetry,
+  describeError,
   serviceIdentityFrom,
   singleFlight,
 } from '@fixora/platform-observability';
@@ -43,12 +44,23 @@ export interface WorkerBootstrapOptions {
   readonly onHealthListening?: (port: number) => void;
   /** The telemetry destination; the log at `debug` by default (a smoke test's hook). */
   readonly telemetryExporter?: TelemetryExporter;
+  /** Creates the database handle; `createDatabase` by default (a test injects a fake, FIX-DEP-007 D4). */
+  readonly createDatabase?: typeof createDatabase;
 }
+
+/**
+ * The migration gate's wait and interval (FIX-DEP-007 D4, engineering values): the worker starts
+ * only once the ledger holds every migration its build carries, waiting up to 240 s for the API's
+ * pre-deploy release step, inside the 300 s health-check window, and ending the wait at once on
+ * the stop signal (Railway's SIGTERM when a newer deployment replaces this one).
+ */
+export const MIGRATION_GATE = Object.freeze({ waitMs: 240_000, intervalMs: 5_000 });
 
 /**
  * The `fixora-worker` process (FIX-EVT-003, decision D1): load and validate the configuration
  * (runtime, database, redis, outbox), create the logger, the database handle (asserting the schema
- * baseline, never creating structure), the queue connection and the publisher, run the outbox
+ * baseline, never creating structure, then waiting at the migration gate of FIX-DEP-007 D4 until the
+ * ledger holds every migration this build carries), the queue connection and the publisher, run the outbox
  * dispatcher until the signal aborts, sampling the workflow health at its poll interval (FIX-OBS-003),
  * then close the publisher, the connection and the database.
  * A configuration error throws before anything is opened; nothing here reads a secret except the
@@ -66,7 +78,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
     identity,
     sink: options.sink ?? createStdoutSink(),
   });
-  const database = createDatabase({ config: config.database, logger });
+  const database = (options.createDatabase ?? createDatabase)({ config: config.database, logger });
   // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
   const telemetry = createTelemetry({
     identity,
@@ -74,7 +86,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   });
   const recordTick = tickRecorder(telemetry);
   try {
-    await database.assertSchemas();
+    try {
+      await database.assertSchemas();
+      // FIX-DEP-007 D4: never dispatch against a ledger missing a migration this build carries
+      await database.awaitMigrations({ ...MIGRATION_GATE, signal: options.signal });
+    } catch (error) {
+      logger.error('fixora-worker failed to start', describeError(error));
+      throw error;
+    }
     const connection = createQueueConnection({ config: config.redis, logger });
     try {
       const publisher = createBullmqEventPublisher({

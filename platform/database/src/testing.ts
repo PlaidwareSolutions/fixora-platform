@@ -3,7 +3,9 @@
  *
  * Test-only administration of the dedicated integration-test database, shared by every package
  * whose suite needs a real PostgreSQL (the audit and outbox suites carried copies until FIX-EVT-004
- * replaced them with this one implementation). It uses only the public API of this package, never the driver. The guard is
+ * replaced them with this one implementation). It uses only the public API of this package, never the driver,
+ * except for `applyBundledMigrations` (FIX-DEP-007 D4), which runs the package's own migration runner on the
+ * handle's pool so the ledger and the structure match as `pnpm db:migrate` leaves them. The guard is
  * the same for every suite: an approved schema, and anything inside it, is touched only when the
  * schema carries exactly `TEST_MARKER` as its PostgreSQL comment, which only these suites write.
  * Nothing is inferred from the database name, `DROP SCHEMA` is never `CASCADE`, no database is
@@ -15,7 +17,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { Database } from './database.js';
+import { type Database, handleInternals } from './database.js';
+import { runMigrations } from './migrations/runner.js';
 import { APPROVED_SCHEMAS, isApprovedSchema } from './schemas.js';
 import type { QueryParam } from './transaction/params.js';
 import type { QueryRow } from './transaction/transaction.js';
@@ -48,6 +51,14 @@ export interface ProbeTableSpec {
 export interface DatabaseTestAdminOptions {
   /** Migration SQL applied in order by `setUp`, after the schemas are provisioned and marked. */
   readonly migrations?: readonly string[];
+  /**
+   * FIX-DEP-007 D4: `setUp` applies every migration bundled with this package through the package's
+   * own runner, after the schemas are provisioned and marked, so the ledger `platform.schema_versions`
+   * holds them and the migration gate (`Database.awaitMigrations`) passes. Needs a handle created by
+   * `createDatabase`; not together with `migrations`. The suite still declares the `tables` and
+   * `functions` the bundled set creates, for `tearDown`.
+   */
+  readonly applyBundledMigrations?: boolean;
   /** Test-only tables created by `setUp` and dropped first by `tearDown`. */
   readonly probeTables?: readonly ProbeTableSpec[];
   /** Schema-qualified tables the migrations create, dropped by `tearDown` in this order. */
@@ -61,7 +72,7 @@ export interface DatabaseTestAdmin {
   approvedSchemaState(): Promise<ReadonlyMap<string, string | null>>;
   /** Refuses unless every existing approved schema carries the marker: the database is dedicated. */
   assertDedicated(): Promise<void>;
-  /** Provisions the fourteen schemas, marks them, applies the migrations, creates the probe tables. */
+  /** Provisions the fourteen schemas, marks them, applies the migrations (or the bundled set through the runner), creates the probe tables. */
   setUp(): Promise<void>;
   /** Removes the probe tables, the declared tables and functions, a leftover ledger, then the schemas. */
   tearDown(): Promise<void>;
@@ -102,6 +113,21 @@ export function createDatabaseTestAdmin(
     throw new TypeError('createDatabaseTestAdmin: database must be a Database');
   }
   const migrations = options.migrations ?? [];
+  const applyBundled = options.applyBundledMigrations ?? false;
+  if (typeof applyBundled !== 'boolean') {
+    throw new TypeError('createDatabaseTestAdmin: applyBundledMigrations must be a boolean');
+  }
+  const internals = applyBundled ? handleInternals(database) : undefined;
+  if (applyBundled && internals === undefined) {
+    throw new TypeError(
+      'createDatabaseTestAdmin: applyBundledMigrations needs a Database created by createDatabase',
+    );
+  }
+  if (applyBundled && migrations.length > 0) {
+    throw new TypeError(
+      'createDatabaseTestAdmin: applyBundledMigrations and migrations are exclusive; the bundled set already holds every migration',
+    );
+  }
   const probeTables = options.probeTables ?? [];
   const tables = options.tables ?? [];
   const functions = options.functions ?? [];
@@ -163,6 +189,10 @@ export function createDatabaseTestAdmin(
       for (const { name } of APPROVED_SCHEMAS) {
         // A utility statement takes no bind parameter; the constant marker contains no quote.
         await run(`COMMENT ON SCHEMA "${name}" IS '${TEST_MARKER}'`);
+      }
+      if (internals !== undefined) {
+        // the runner takes the advisory lock, bootstraps the ledger and applies 0001 onwards, each with its row
+        await runMigrations({ driver: internals.driver, log: internals.log, mode: 'apply' });
       }
       for (const sql of migrations) await run(sql);
       for (const probe of probeTables) await run(`CREATE TABLE ${probe.name} (${probe.columns})`);

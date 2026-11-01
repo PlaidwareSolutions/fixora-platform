@@ -1,6 +1,6 @@
 # FIX-DEP-007 - CD staging promotion and smoke checks
 
-**Status:** READY  
+**Status:** IN_PROGRESS  
 **Wave:** 0 - Platform Foundation  
 **Sequence:** 40 of 41  
 **Priority:** P0  
@@ -81,6 +81,29 @@ answered by the owner as OD-DEP-002-03 on 2026-11-01): Staging redeploys every `
 passes, as Development does, and each redeploy runs the pre-deploy migrations against Staging. This
 requirement may replace it with promotion.
 
+**How this requirement resolves them** (`docs/implementation/FIX-DEP-007-plan.md`; the owner's
+answers of 2026-11-01, "recommended on all"):
+
+- Deploy trigger: kept; promotion is that path (D1).
+- Release order and the release pre-deploy step: the `fixora-api` pre-deploy step stays the
+  Development and Staging release step (OD-DEP-007-01 (a)), gated on the worker side by the
+  migration gate `Database.awaitMigrations` (D4); the single database login is extended for
+  Development and Staging until FIX-DEP-008 delivers the separate migration credential, and no
+  later than the first Production release (OD-DEP-007-01 (b)), and only while Staging holds
+  synthetic data: the acceptance ends if production-derived or real personal data enters Staging, a
+  restore of a non-synthetic backup included (FIX-DATA-006's restore drill relies on the same
+  acceptance). The web clients redeploying with
+  the API is a recorded deviation for the test environments (OD-DEP-007-03). Written in
+  `deploy/railway/README.md`.
+- Staging routing proof: check (4) of `scripts/railway/smoke.mjs`; its live output is the closure
+  evidence (D11).
+- Staging signed-upload smoke: assigned by the owner to FIX-HO-005 (Guided video capture and upload,
+  Wave 1), which adds the upload check to the smoke (OD-DEP-007-04); FIX-DEP-002 section 2.2's
+  bucket-level `r2.mjs prove` result stands as interim evidence.
+
+**Closure:** this file merges at `IN_PROGRESS` with AC-01 open; a closure pull request carrying the
+post-merge smoke output for Staging and Development sets DONE and ticks AC-01 (D11).
+
 ## Policy Decisions
 
 Do not invent policy thresholds. Use version-aware policy/configuration interfaces when relevant.
@@ -140,10 +163,10 @@ Unrecoverable foundation failures must be observable/diagnosable. No direct-data
 ## Acceptance Criteria
 
 - [ ] AC-01: Mainline build deploys to Staging with safe migration ordering and smoke proof.
-- [ ] AC-02: Architecture Constitution remains satisfied.
-- [ ] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
+- [x] AC-02: Architecture Constitution remains satisfied.
+- [x] AC-03: A deliberate violation/failure relevant to this requirement is caught by automated validation/test.
 - [ ] AC-04: Applicable root CI/build checks are green.
-- [ ] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
+- [x] AC-05: Config/contracts/manifests/docs are updated with no committed secret.
 - [ ] AC-06: Completion report records files, tests, config, security/observability and open decisions.
 
 ## Test Requirements

@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
-import type { Database } from './database.js';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
+
+import { type Database, createDatabaseWithDriver } from './database.js';
+import { defaultMigrationsDirectory, readMigrationDirectory } from './migrations/files.js';
 import { APPROVED_SCHEMAS } from './schemas.js';
+import { createFakeDriver } from './test-support/fake-driver.js';
 import { TEST_MARKER, createDatabaseTestAdmin, migrationSql } from './testing.js';
 import type { QueryParam } from './transaction/params.js';
 import type { QueryResult, QueryRow, Transaction } from './transaction/transaction.js';
@@ -183,5 +187,64 @@ describe('createDatabaseTestAdmin', () => {
       /growth/,
     );
     expect(unmarkedSchema.statements.filter((s) => s.startsWith('DROP SCHEMA'))).toEqual([]);
+  });
+
+  test('applyBundledMigrations (FIX-DEP-007 D4) needs a handle of this package, is a boolean and excludes migrations', () => {
+    const { database } = fakeDatabase({
+      comments: new Map(),
+      tables: new Set(),
+      functions: new Set(),
+    });
+    expect(() => createDatabaseTestAdmin(database, { applyBundledMigrations: true })).toThrow(
+      /created by createDatabase/,
+    );
+    const log = createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+    });
+    const real = createDatabaseWithDriver(createFakeDriver(), log);
+    expect(() =>
+      createDatabaseTestAdmin(real, {
+        applyBundledMigrations: true,
+        migrations: ['CREATE TABLE platform.a (id int);'],
+      }),
+    ).toThrow(/exclusive/);
+    expect(() => createDatabaseTestAdmin(real, { applyBundledMigrations: 'yes' as never })).toThrow(
+      TypeError,
+    );
+    expect(() => createDatabaseTestAdmin(real, { applyBundledMigrations: false })).not.toThrow();
+  });
+
+  test('applyBundledMigrations: setUp runs the package runner, so the ledger holds every bundled version and the gate passes', async () => {
+    const sink = createMemorySink();
+    const log = createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink,
+    }).child({ component: 'platform-database' });
+    const driver = createFakeDriver();
+    const database = createDatabaseWithDriver(driver, log);
+    // before: the gate refuses, as it did for the bootstrap suites on the raw-SQL harness
+    await expect(database.awaitMigrations({ waitMs: 0 })).rejects.toMatchObject({
+      code: 'DATABASE_MIGRATION_PENDING',
+    });
+    await createDatabaseTestAdmin(database, { applyBundledMigrations: true }).setUp();
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    expect(driver.ledger.map((row) => row.version)).toEqual(
+      bundled.files.map((file) => file.version),
+    );
+    expect(driver.ledger.map((row) => row.checksum)).toEqual(
+      bundled.files.map((file) => file.checksum),
+    );
+    const comments = driver.statements.filter((statement) =>
+      statement.startsWith('COMMENT ON SCHEMA'),
+    );
+    expect(comments).toHaveLength(14); // marked before the runner applied anything
+    expect(driver.statements.indexOf(comments.at(-1) ?? '')).toBeLessThan(
+      driver.statements.findIndex((statement) =>
+        statement.startsWith('SELECT pg_try_advisory_lock'),
+      ),
+    );
+    await expect(database.awaitMigrations({ waitMs: 0 })).resolves.toBeUndefined();
+    expect(sink.records.map((r) => r.message)).toContain('database migrations current');
   });
 });

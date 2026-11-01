@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import * as api from './index.js';
 
 describe('the public entry point', () => {
-  test('exports exactly the FIX-DATA-001 capability, the FIX-DATA-002 error definitions, the FIX-DATA-003 transaction foundation and the FIX-API-004 concurrency standard', () => {
+  test('exports exactly the FIX-DATA-001 capability, the FIX-DATA-002 and FIX-DEP-007 error definitions, the FIX-DATA-003 transaction foundation and the FIX-API-004 concurrency standard', () => {
     expect(Object.keys(api).sort()).toEqual(
       [
         'APPROVED_SCHEMAS',
@@ -15,6 +15,7 @@ describe('the public entry point', () => {
         'DATABASE_MIGRATION_DRIFT',
         'DATABASE_MIGRATION_LOCKED',
         'DATABASE_MIGRATION_FAILED',
+        'DATABASE_MIGRATION_PENDING',
         'MIGRATION_ERRORS',
         'DATABASE_STATEMENT_FAILED',
         'DATABASE_CONSTRAINT_VIOLATION',

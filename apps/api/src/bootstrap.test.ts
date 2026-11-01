@@ -1,7 +1,49 @@
 import { ConfigError } from '@fixora/platform-config';
+import { AppError } from '@fixora/platform-errors';
+import {
+  DATABASE_MIGRATION_PENDING,
+  type Database,
+  type createDatabase,
+} from '@fixora/platform-database';
+import { createMemorySink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
 import { startApi } from './bootstrap.js';
+
+/**
+ * A fake database handle whose migration gate refuses, as the real one does against a ledger
+ * behind the build (FIX-DEP-007 D4): the calls are recorded, nothing connects.
+ */
+function refusingDatabase() {
+  const calls: string[] = [];
+  const gateOptions: unknown[] = [];
+  const database = {
+    assertSchemas: () => {
+      calls.push('assertSchemas');
+      return Promise.resolve();
+    },
+    awaitMigrations: (options: unknown) => {
+      calls.push('awaitMigrations');
+      gateOptions.push(options);
+      return Promise.reject(
+        new AppError(DATABASE_MIGRATION_PENDING, { details: { pending_versions: ['0005'] } }),
+      );
+    },
+    ping: () => {
+      calls.push('ping');
+      return Promise.resolve();
+    },
+    transaction: () => {
+      calls.push('transaction');
+      return Promise.reject(new Error('the fake database runs no transaction'));
+    },
+    close: () => {
+      calls.push('close');
+      return Promise.resolve();
+    },
+  } as unknown as Database;
+  return { database, calls, gateOptions, create: (() => database) as typeof createDatabase };
+}
 
 describe('startApi', () => {
   test('refuses an incomplete configuration before opening anything, naming the keys and never a value', async () => {
@@ -24,5 +66,50 @@ describe('startApi', () => {
     expect(text).toContain('API_BODY_LIMIT_BYTES');
     expect(text).toContain('API_REQUEST_TIMEOUT_MS');
     expect(text).not.toContain('fixture-secret');
+  });
+
+  test('violation (FIX-DEP-007 D4): a refusing migration gate, with no wait, fails the start before listening, logged with the identity', async () => {
+    const controller = new AbortController();
+    const sink = createMemorySink();
+    const fake = refusingDatabase();
+    let listening = false;
+    const error = await startApi({
+      source: {
+        APP_ENV: 'staging',
+        NODE_ENV: 'test',
+        SERVICE_NAME: 'fixora-api',
+        SERVICE_VERSION: 'abc1234',
+        DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(
+          ':',
+        ),
+        PORT: '0',
+        API_BODY_LIMIT_BYTES: '65536',
+        API_REQUEST_TIMEOUT_MS: '5000',
+        API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+        API_CORS_ALLOWED_ORIGINS: 'none',
+      },
+      signal: controller.signal,
+      sink,
+      createDatabase: fake.create,
+      onListening: () => {
+        listening = true;
+      },
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AppError);
+    expect((error as AppError).code).toBe('DATABASE_MIGRATION_PENDING');
+    expect(listening).toBe(false);
+    expect(fake.calls).toEqual(['assertSchemas', 'awaitMigrations', 'close']);
+    expect(fake.gateOptions).toEqual([{ waitMs: 0 }]);
+    const messages = sink.records.map((r) => r.message);
+    expect(messages).not.toContain('fixora-api started: listening');
+    expect(messages).not.toContain('fixora-api stopped');
+    expect(sink.records.find((r) => r.message === 'fixora-api failed to start')).toMatchObject({
+      level: 'error',
+      error_code: 'DATABASE_MIGRATION_PENDING',
+      service_name: 'fixora-api',
+      environment: 'staging',
+      service_version: 'abc1234',
+    });
+    expect(JSON.stringify(sink.records)).not.toContain('fixture-secret');
   });
 });

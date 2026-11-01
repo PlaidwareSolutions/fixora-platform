@@ -10,8 +10,8 @@ import { startAiWorker } from './bootstrap.js';
 /**
  * The AI-worker smoke test (FIX-DEP-001, decision D10): the placeholder bootstrap against the
  * PostgreSQL named by `DATABASE_URL` (the dedicated test database, under the shared marker guard, with
- * the fourteen-schema baseline provisioned; the placeholder needs no table, so no migration is
- * applied) and the Redis named by `REDIS_URL`; it logs its start line, the abort signal stops it, and
+ * the bundled migration set applied through the package runner since FIX-DEP-007 D4, so the
+ * migration gate passes; the placeholder itself needs no table) and the Redis named by `REDIS_URL`; it logs its start line, the abort signal stops it, and
  * everything closes (the Redis store is wrapped so its close is observed). A start-up failure keeps
  * its own error when a close fails too, and logs no stop line. Fails closed without either variable.
  */
@@ -40,6 +40,28 @@ function source(): Record<string, string> {
   };
 }
 
+/** The tables and functions the bundled migration set creates (FIX-DEP-007 D4), for `tearDown`. */
+const BUNDLED_TABLES = [
+  'platform.job_failures',
+  'platform.idempotency_records',
+  'platform.outbox_events',
+  'platform.audit_events',
+];
+const BUNDLED_FUNCTIONS = [
+  'platform.outbox_events_event_immutable()',
+  'platform.audit_events_append_only()',
+];
+
+/** Hides the migration ledger for `body`, so the gate sees no ledger at all, and restores it. */
+async function withoutLedger(admin: DatabaseTestAdmin, body: () => Promise<void>): Promise<void> {
+  await admin.rows('ALTER TABLE platform.schema_versions RENAME TO schema_versions_gate_probe');
+  try {
+    await body();
+  } finally {
+    await admin.rows('ALTER TABLE platform.schema_versions_gate_probe RENAME TO schema_versions');
+  }
+}
+
 describe('fixora-ai-worker bootstrap against real services', () => {
   let database: Database | undefined;
   let admin: DatabaseTestAdmin | undefined;
@@ -57,7 +79,12 @@ describe('fixora-ai-worker bootstrap against real services', () => {
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });
-    admin = createDatabaseTestAdmin(database);
+    admin = createDatabaseTestAdmin(database, {
+      // FIX-DEP-007 D4: the bundled set through the package runner, so the migration gate passes
+      applyBundledMigrations: true,
+      tables: BUNDLED_TABLES,
+      functions: BUNDLED_FUNCTIONS,
+    });
     await admin.assertDedicated();
     await admin.tearDown();
     await admin.setUp();
@@ -147,5 +174,37 @@ describe('fixora-ai-worker bootstrap against real services', () => {
     expect(messages).toContain('database closed');
     expect(messages).not.toContain(STARTED);
     expect(messages).not.toContain('fixora-ai-worker stopped');
+  });
+
+  test('violation (FIX-DEP-007 D4): with no ledger the gate holds the start, and the stop signal ends it with DATABASE_MIGRATION_PENDING', async () => {
+    if (admin === undefined) throw new Error('the suite did not start');
+    const controller = new AbortController();
+    const memory = createMemorySink();
+    const sink: LogSink = {
+      write(record) {
+        memory.write(record);
+        if (record.message === 'database migrations pending; waiting for the release step') {
+          controller.abort();
+        }
+      },
+    };
+    let stores = 0;
+    await withoutLedger(admin, async () => {
+      const error = await startAiWorker({
+        source: source(),
+        signal: controller.signal,
+        sink,
+        createStore: (options) => {
+          stores += 1;
+          return createRedisStore(options);
+        },
+      }).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: 'DATABASE_MIGRATION_PENDING' });
+    });
+    expect(stores).toBe(0);
+    const messages = memory.records.map((r) => r.message);
+    expect(messages).not.toContain(STARTED);
+    expect(messages).not.toContain('fixora-ai-worker stopped');
+    expect(messages).toContain('fixora-ai-worker failed to start');
   });
 });
