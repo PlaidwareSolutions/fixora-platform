@@ -2255,7 +2255,8 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
     project: 'prj-staging',
     environment: 'env-staging',
   });
-  const BRANCH = 'req/FIX-DEP-002-railway-staging';
+  // Staging deploys from main since #130 merged (D6).
+  const BRANCH = 'main';
   // The committed manifest carries the provisioned IDs; the unprovisioned state is tested with nulls.
   const UNPROVISIONED = Object.freeze({ project: null, environment: null });
   const PROVISIONED = Object.freeze({

@@ -31,7 +31,7 @@
       },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "req/FIX-DEP-002-railway-staging",
+        "branch": "main",
         "checkSuites": true
       },
       "build": {
@@ -84,7 +84,7 @@
       },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "req/FIX-DEP-002-railway-staging",
+        "branch": "main",
         "checkSuites": true
       },
       "build": {
@@ -137,7 +137,7 @@
       },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "req/FIX-DEP-002-railway-staging",
+        "branch": "main",
         "checkSuites": true
       },
       "build": {
@@ -183,7 +183,7 @@
       },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "req/FIX-DEP-002-railway-staging",
+        "branch": "main",
         "checkSuites": true
       },
       "build": {
@@ -236,7 +236,7 @@
       },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "req/FIX-DEP-002-railway-staging",
+        "branch": "main",
         "checkSuites": true
       },
       "build": {
@@ -282,7 +282,7 @@
       },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "req/FIX-DEP-002-railway-staging",
+        "branch": "main",
         "checkSuites": true
       },
       "build": {
@@ -338,7 +338,7 @@
       },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "req/FIX-DEP-002-railway-staging",
+        "branch": "main",
         "checkSuites": true
       },
       "build": {
@@ -393,7 +393,7 @@
       },
       "source": {
         "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "req/FIX-DEP-002-railway-staging",
+        "branch": "main",
         "checkSuites": true
       },
       "build": {
