@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { evaluateReadiness } from './health.js';
+import { evaluateReadiness, singleFlight } from './health.js';
 
 const pass = (name: string) => ({ name, run: () => Promise.resolve() });
 const failWith = (name: string, error: unknown) => ({
@@ -103,5 +103,28 @@ describe('evaluateReadiness (FIX-OBS-001 D1)', () => {
       TypeError,
     );
     await expect(evaluateReadiness([pass('a')], { timeoutMs: 0 })).rejects.toThrow(TypeError);
+  });
+
+  test('singleFlight keeps at most one run in flight: a probe during a stalled run adds no work', async () => {
+    let started = 0;
+    let release: () => void = () => undefined;
+    const stalled = singleFlight({
+      name: 'database',
+      run: () => {
+        started += 1;
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+    for (let i = 0; i < 3; i += 1) {
+      const report = await evaluateReadiness([stalled], { timeoutMs: 20 });
+      expect(report.checks).toEqual([{ name: 'database', status: 'timeout' }]);
+    }
+    expect(started).toBe(1);
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect((await evaluateReadiness([stalled], { timeoutMs: 20 })).ready).toBe(false);
+    expect(started).toBe(2);
   });
 });

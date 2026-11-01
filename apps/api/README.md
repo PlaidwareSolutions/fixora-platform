@@ -150,7 +150,7 @@ The routes today are `GET /api/v1` (`src/routes/api-root.ts`), the API identity:
 name and `api_version`, and nothing else to an anonymous caller, which proves the versioned prefix and
 the pipeline end to end; and the health endpoints (`src/routes/health.ts`, FIX-OBS-001):
 `GET /health/live` answers `200 { status: 'alive' }` without touching a dependency, and
-`GET /health/ready` runs the database's `ping()` and `assertSchemas()` under
+`GET /health/ready` runs the database's `ping()` (single-flight; the schemas are asserted at start-up) under
 `API_HEALTH_CHECK_TIMEOUT_MS` (shorter than the request deadline), answering
 `200 { status: 'ready', checks }` or `API_NOT_READY` (503, retryable) with each check's name and
 outcome (`pass`, `fail` with its stable code, `timeout`) in `details.checks`. Once shutdown begins,

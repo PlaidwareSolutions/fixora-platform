@@ -41,7 +41,7 @@ export { REDACTED } from './normalize.js';
 export { describeError } from './describe-error.js';
 export type { DescribedError, ErrorLogFields } from './describe-error.js';
 export { configSummaryFields } from './config-summary.js';
-export { HEALTH_CHECK_STATUSES, evaluateReadiness } from './health.js';
+export { HEALTH_CHECK_STATUSES, evaluateReadiness, singleFlight } from './health.js';
 export type {
   HealthCheck,
   HealthCheckResult,

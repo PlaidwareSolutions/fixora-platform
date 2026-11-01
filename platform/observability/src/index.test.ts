@@ -29,6 +29,7 @@ describe('the entry point', () => {
       'readCorrelationHeaders',
       'runWithContext',
       'serviceIdentityFrom',
+      'singleFlight',
     ]);
   });
 });

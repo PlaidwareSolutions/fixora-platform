@@ -35,9 +35,10 @@ configuration per environment and in an untracked `.env` locally.
   It arrives with the first requirement that registers a consumer.
 - A public health endpoint: the worker has no public ingress (Deployment Manifest section 11). Its
   private health listener (FIX-OBS-001) starts only when `WORKER_HEALTH_PORT` and
-  `WORKER_HEALTH_CHECK_TIMEOUT_MS` are set: `GET /health/live` is 200 while the dispatch loop runs
-  and 503 once it has stopped; `GET /health/ready` is 200 when the database and Redis answer `ping`
-  within the bound, 503 with each check's outcome otherwise. Whether Railway needs it is FIX-DEP-001's.
+  `WORKER_HEALTH_CHECK_TIMEOUT_MS` are set: `GET /health/live` is 200 while the process and its dispatch
+  loop are up (a hung loop is not detected: that needs a tick-age bound no source defines); `GET /health/ready` is 200 when the database and Redis answer `ping`
+  within the bound (single-flight checks), 503 with each check's outcome otherwise. The listener binds
+  every interface, as private networking needs; nothing publishes its port. Whether Railway needs it is FIX-DEP-001's.
 - Scheduled work (Deployment Manifest section 18) and the Operations case for a material failure
   (Initial Deployment Specification section 19), which arrive with their owners.
 - Anything of the AI worker: its bootstrap still has no explicit owner (FIX-REPO-002 record).

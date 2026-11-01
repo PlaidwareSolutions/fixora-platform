@@ -40,7 +40,11 @@ export async function startWorkerHealthServer(
   };
   const server: Server = createServer((request, response) => {
     const path = (request.url ?? '').split('?')[0];
-    if (request.method !== 'GET' || (path !== '/health/live' && path !== '/health/ready')) {
+    // HEAD is answered as GET, as the API answers it; Node sends no body for it
+    if (
+      (request.method !== 'GET' && request.method !== 'HEAD') ||
+      (path !== '/health/live' && path !== '/health/ready')
+    ) {
       write(response, 404, { status: 'not_found' });
       return;
     }

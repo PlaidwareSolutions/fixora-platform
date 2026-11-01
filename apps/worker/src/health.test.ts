@@ -69,6 +69,7 @@ describe('the worker health listener', () => {
     expect((await get('/health/live')).status).toBe(503);
     expect((await get('/metrics')).status).toBe(404);
     expect((await get('/health/live', 'POST')).status).toBe(404);
+    expect((await get('/health/ready', 'HEAD')).status).toBe(503);
   });
 
   test('the two settings are set together or not at all', () => {

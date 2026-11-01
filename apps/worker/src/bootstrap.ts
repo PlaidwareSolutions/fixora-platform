@@ -5,6 +5,7 @@ import {
   createLogger,
   createStdoutSink,
   serviceIdentityFrom,
+  singleFlight,
 } from '@fixora/platform-observability';
 import {
   type TickResult,
@@ -88,9 +89,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               port: healthSettings.port,
               checkTimeoutMs: healthSettings.checkTimeoutMs,
               alive: () => running,
+              // single-flight: neither probe observes its abort, so at most one runs at a time
               checks: [
-                { name: 'database', run: () => database.ping() },
-                { name: 'redis', run: () => connection.client.ping().then(() => undefined) },
+                singleFlight({ name: 'database', run: () => database.ping() }),
+                singleFlight({
+                  name: 'redis',
+                  run: () => connection.client.ping().then(() => undefined),
+                }),
               ],
               logger,
             });

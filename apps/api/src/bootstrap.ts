@@ -7,6 +7,7 @@ import {
   createStdoutSink,
   describeError,
   serviceIdentityFrom,
+  singleFlight,
 } from '@fixora/platform-observability';
 
 import { apiSection, apiSettingsFrom } from './config.js';
@@ -87,10 +88,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     let draining = false;
     const router = createRouter(
       apiRoutes(identity, {
-        checks: [
-          { name: 'database', run: () => database.ping() },
-          { name: 'schemas', run: () => database.assertSchemas() },
-        ],
+        // ping, not assertSchemas: the schemas were asserted at start-up and cannot vanish without a
+        // migration, and ping logs its success at debug, so a probe never floods the log (D5);
+        // single-flight, so a stalled database never queues more than one probe on the pool
+        checks: [singleFlight({ name: 'database', run: () => database.ping() })],
         checkTimeoutMs: settings.healthCheckTimeoutMs,
         draining: () => draining,
       }),

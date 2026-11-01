@@ -100,3 +100,25 @@ export async function evaluateReadiness(
     clearTimeout(timer);
   }
 }
+
+/**
+ * Wraps a check so at most one run is in flight (FIX-OBS-001, amended in review): a check that does
+ * not observe its abort signal (a pool acquisition, a queued Redis command) keeps running after the
+ * bound, and without this every probe during an outage would queue another. While a run is pending a
+ * new evaluation waits on that same run, so it reports `timeout` without adding work, and the next
+ * run starts only once the previous one has settled.
+ */
+export function singleFlight(check: HealthCheck): HealthCheck {
+  let pending: Promise<void> | undefined;
+  return Object.freeze({
+    name: check.name,
+    run: (signal: AbortSignal): Promise<void> => {
+      pending ??= Promise.resolve()
+        .then(() => check.run(signal))
+        .finally(() => {
+          pending = undefined;
+        });
+      return pending;
+    },
+  });
+}

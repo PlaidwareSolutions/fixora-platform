@@ -128,7 +128,6 @@ describe('fixora-api bootstrap against the real database', () => {
           status: 'ready',
           checks: [
             { name: 'database', status: 'pass' },
-            { name: 'schemas', status: 'pass' },
             { name: 'shutdown', status: 'pass' },
           ],
         },
