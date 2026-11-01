@@ -24,9 +24,21 @@ export const OUTBOX_DISPATCH_PARKED = defineCounter({
   labels: [],
 });
 
-/** Records one dispatch tick's outcome. */
-export function recordTick(telemetry: Telemetry, result: TickResult): void {
-  telemetry.counter(OUTBOX_DISPATCH_PUBLISHED).add(result.published);
-  telemetry.counter(OUTBOX_DISPATCH_FAILED).add(result.failed);
-  telemetry.counter(OUTBOX_DISPATCH_PARKED).add(result.parked);
+/**
+ * The recorder of dispatch ticks: counters built once; an idle tick records nothing; a telemetry
+ * fault never reaches the dispatcher.
+ */
+export function tickRecorder(telemetry: Telemetry): (result: TickResult) => void {
+  const published = telemetry.counter(OUTBOX_DISPATCH_PUBLISHED);
+  const failed = telemetry.counter(OUTBOX_DISPATCH_FAILED);
+  const parked = telemetry.counter(OUTBOX_DISPATCH_PARKED);
+  return (result) => {
+    try {
+      if (result.published > 0) published.add(result.published);
+      if (result.failed > 0) failed.add(result.failed);
+      if (result.parked > 0) parked.add(result.parked);
+    } catch {
+      // telemetry never fails the work it observes
+    }
+  };
 }

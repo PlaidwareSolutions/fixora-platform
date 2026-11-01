@@ -44,6 +44,7 @@ export { configSummaryFields } from './config-summary.js';
 export { HEALTH_CHECK_STATUSES, evaluateReadiness, singleFlight } from './health.js';
 export {
   NOOP_EXPORTER,
+  NOOP_TELEMETRY,
   TELEMETRY_UNITS,
   createLogExporter,
   createTelemetry,

@@ -10,6 +10,7 @@ describe('the entry point', () => {
       'LOG_LEVELS',
       'MAX_IDENTIFIER_LENGTH',
       'NOOP_EXPORTER',
+      'NOOP_TELEMETRY',
       'REDACTED',
       'RESERVED_LOG_KEYS',
       'TELEMETRY_UNITS',

@@ -133,6 +133,7 @@ export function createLogExporter(logger: Logger): TelemetryExporter {
   const log = logger.child({ component: 'telemetry' });
   return Object.freeze({
     export(record: TelemetryRecord): void {
+      if (!log.isEnabled('debug')) return;
       // the logger already carries the identity, so the resource is not repeated
       const fields: Record<string, unknown> = { ...record };
       delete fields.resource;
@@ -153,8 +154,12 @@ export interface Histogram {
 export interface Telemetry {
   counter(definition: InstrumentDefinition): Counter;
   histogram(definition: InstrumentDefinition): Histogram;
-  /** Times `fn` as a span nested under the current one; its rejection is recorded and rethrown. */
-  span<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  /**
+   * Times `fn` as a span nested under the current one; its rejection is recorded and rethrown. When
+   * `fn` resolves, `errorOf` may name the error its result stands for (a request answered 5xx), which
+   * marks the span `error` with that error's code.
+   */
+  span<T>(name: string, fn: () => Promise<T>, errorOf?: (result: T) => unknown): Promise<T>;
   /** Records an error by its taxonomy facts only: code, category, status, retryable, owner (D5). */
   reportError(error: unknown, options: { readonly operation: string }): void;
 }
@@ -245,7 +250,11 @@ export function createTelemetry(options: CreateTelemetryOptions): Telemetry {
         },
       });
     },
-    async span<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    async span<T>(
+      name: string,
+      fn: () => Promise<T>,
+      errorOf?: (result: T) => unknown,
+    ): Promise<T> {
       if (!SPAN_NAME.test(name))
         throw new TypeError('span: name must be a short token such as http.request');
       const spanId = randomUUID();
@@ -266,7 +275,9 @@ export function createTelemetry(options: CreateTelemetryOptions): Telemetry {
       };
       try {
         const result = await spans.run(spanId, fn);
-        record('ok');
+        const failed = errorOf?.(result);
+        if (failed === undefined) record('ok');
+        else record('error', toAppError(failed).code);
         return result;
       } catch (error) {
         record('error', toAppError(error).code);
@@ -274,6 +285,10 @@ export function createTelemetry(options: CreateTelemetryOptions): Telemetry {
       }
     },
     reportError(error: unknown, reportOptions: { readonly operation: string }): void {
+      if (!SPAN_NAME.test(reportOptions.operation)) {
+        // the operation is a static token, never a path, an identifier or a message (D5)
+        throw new TypeError('reportError: operation must be a short token such as api.request');
+      }
       const appError = toAppError(error);
       emit({
         kind: 'error',
@@ -289,3 +304,23 @@ export function createTelemetry(options: CreateTelemetryOptions): Telemetry {
     },
   });
 }
+
+/**
+ * Telemetry that records nothing: for a composition that has none (tests, a library default). It
+ * still checks instrument definitions and runs every span's work.
+ */
+export const NOOP_TELEMETRY: Telemetry = Object.freeze({
+  counter(definition: InstrumentDefinition): Counter {
+    if (definition.kind !== 'counter')
+      throw new TypeError('counter: needs a defineCounter definition');
+    return Object.freeze({ add: () => undefined });
+  },
+  histogram(definition: InstrumentDefinition): Histogram {
+    if (definition.kind !== 'histogram') {
+      throw new TypeError('histogram: needs a defineHistogram definition');
+    }
+    return Object.freeze({ record: () => undefined });
+  },
+  span: <T>(_name: string, fn: () => Promise<T>): Promise<T> => fn(),
+  reportError: () => undefined,
+});

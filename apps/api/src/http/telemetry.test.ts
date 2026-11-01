@@ -74,6 +74,13 @@ describe('request telemetry', () => {
       { operation: 'api.request', error_code: 'INTERNAL_UNEXPECTED', status: 500 },
     ]);
     expect(JSON.stringify(h.exporter.records)).not.toContain('hunter2');
+    const spans = h.exporter.records.filter(
+      (r): r is Extract<typeof r, { kind: 'span' }> => r.kind === 'span',
+    );
+    expect(spans.map((s) => [s.status, s.error_code])).toEqual([
+      ['error', 'INTERNAL_UNEXPECTED'], // a request answered 5xx is an error span
+      ['ok', undefined], // a 4xx is the client's, not the server's
+    ]);
     const counts = h.exporter.records.filter(
       (r) => r.kind === 'metric' && r.name === 'http.server.requests',
     );

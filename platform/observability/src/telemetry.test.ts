@@ -173,6 +173,9 @@ describe('records (AC-01, D2)', () => {
       },
     ]);
     const text = JSON.stringify(exporter.records);
+    expect(() => {
+      telemetry.reportError(new Error('x'), { operation: 'orders/123 for alice@example.com' });
+    }).toThrow(TypeError);
     for (const secret of ['10.0.0.5', 'hunter2', 'secret cause', 'Error:'])
       expect(text).not.toContain(secret);
   });

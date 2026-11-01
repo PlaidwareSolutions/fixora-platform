@@ -22,7 +22,7 @@ import {
 } from '@fixora/platform-queues';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
-import { recordTick } from './telemetry.js';
+import { tickRecorder } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 
 export interface WorkerBootstrapOptions {
@@ -53,16 +53,16 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   });
   const settings = dispatchSettingsFrom(config.outbox);
   const healthSettings = workerHealthSettingsFrom(config.worker_health);
+  const identity = serviceIdentityFrom(config.runtime);
   const logger = createLogger({
-    identity: serviceIdentityFrom(config.runtime),
+    identity,
     sink: options.sink ?? createStdoutSink(),
   });
   const database = createDatabase({ config: config.database, logger });
   // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
-  const telemetry = createTelemetry({
-    identity: serviceIdentityFrom(config.runtime),
-    exporter: createLogExporter(logger),
-  });
+  const recordTick = tickRecorder(
+    createTelemetry({ identity, exporter: createLogExporter(logger) }),
+  );
   try {
     await database.assertSchemas();
     const connection = createQueueConnection({ config: config.redis, logger });
@@ -79,7 +79,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           logger,
           settings,
           onTick: (result) => {
-            recordTick(telemetry, result); // FIX-OBS-002
+            recordTick(result); // FIX-OBS-002
             options.onTick?.(result);
           },
         });
