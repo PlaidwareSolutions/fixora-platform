@@ -155,6 +155,8 @@ export interface RouteInput {
   readonly webhook?: RouteWebhook;
   /** Makes the route a status stream (FIX-API-006); such a route has no `handle`. */
   readonly stream?: RouteStream;
+  /** A health probe (FIX-OBS-001, decision D5): its successful request line is logged at debug. */
+  readonly probe?: boolean;
   /** Required on every route except a stream route. */
   readonly handle?: RouteHandler;
 }
@@ -171,6 +173,8 @@ export interface RouteDefinition {
   readonly webhook: RouteWebhookDefinition | undefined;
   /** Present exactly on a status-stream route. */
   readonly stream: RouteStream | undefined;
+  /** True on a health probe route. */
+  readonly probe: boolean;
   /** On a stream route a function that is never called: the pipeline runs the stream itself. */
   readonly handle: RouteHandler;
 }
@@ -246,6 +250,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     concurrency,
     webhook,
     stream,
+    probe,
     handle,
   } = candidate;
   if (!isHttpMethod(method)) {
@@ -310,6 +315,9 @@ export function defineRoute(input: RouteInput): RouteDefinition {
   } else if (typeof handle !== 'function') {
     throw new TypeError('defineRoute: handle must be a function');
   }
+  if (probe !== undefined && typeof probe !== 'boolean') {
+    throw new TypeError('defineRoute: probe must be a boolean when given');
+  }
   const route: RouteDefinition = {
     method,
     path,
@@ -320,6 +328,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     concurrency: concurrencyKind,
     webhook: webhookRoute,
     stream: streamRoute,
+    probe: probe === true,
     handle: input.handle ?? STREAM_HANDLE,
   };
   return Object.freeze(route);
@@ -546,6 +555,7 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         value.idempotency === 'none' &&
         value.concurrency === 'none' &&
         isStreamPath(value.path))) &&
+    typeof value.probe === 'boolean' &&
     (value.idempotency === 'none' || value.idempotency === 'required') &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
     typeof value.handle === 'function'

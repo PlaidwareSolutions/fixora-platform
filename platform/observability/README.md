@@ -221,6 +221,15 @@ or product policy, and nothing cut is silently dropped.
   `onSinkError` hook, and a hook that throws is contained as well.
 - The stdout sink writes best effort; nothing is buffered or retried here.
 
+## Readiness (FIX-OBS-001)
+
+`evaluateReadiness(checks, { timeoutMs })` runs a deployable's readiness checks concurrently under one
+bound: each `HealthCheck` is a name (lower-case letters, digits, `_`) and a `run(signal)` that resolves
+when the dependency is usable. Each reports `pass`, `fail` (with the rejection's stable `code` when it
+carried one, never its message) or `timeout` (its signal aborts at the bound); the report is ready only
+when every check passes. It never rejects for a failing check, and does no I/O of its own: the API
+supplies the database checks, the worker the database and Redis checks.
+
 ## Boundaries
 
 - Consumed only through its entry point; the workspace validator and the architecture suite

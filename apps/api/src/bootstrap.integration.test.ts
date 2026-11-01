@@ -35,6 +35,7 @@ const source = (version: string): Record<string, string> => ({
   PORT: '0',
   API_BODY_LIMIT_BYTES: '65536',
   API_REQUEST_TIMEOUT_MS: '5000',
+  API_HEALTH_CHECK_TIMEOUT_MS: '2000',
 });
 
 describe('fixora-api bootstrap against the real database', () => {
@@ -117,6 +118,21 @@ describe('fixora-api bootstrap against the real database', () => {
       expect(await json(credentialed)).toMatchObject({
         error: { code: 'AUTH_PROVIDER_UNAVAILABLE', retryable: true },
       });
+
+      // FIX-OBS-001: alive, and ready against the real database and its approved schemas
+      expect((await fetch(`${base}/health/live`)).status).toBe(200);
+      const readiness = await fetch(`${base}/health/ready`);
+      expect(readiness.status).toBe(200);
+      expect(await json(readiness)).toMatchObject({
+        data: {
+          status: 'ready',
+          checks: [
+            { name: 'database', status: 'pass' },
+            { name: 'schemas', status: 'pass' },
+            { name: 'shutdown', status: 'pass' },
+          ],
+        },
+      });
     } finally {
       controller.abort();
       await run;
@@ -127,12 +143,13 @@ describe('fixora-api bootstrap against the real database', () => {
     expect(
       sink.records.find((record) => record.message === 'fixora-api started: listening'),
     ).toMatchObject({
-      routes: 1,
+      routes: 3,
       auth_provider: 'unselected',
       authorizer: 'deny-all',
       log_level: 'info',
       port: bound?.port,
     });
+    // the two successful probes are logged at debug, below this logger's info level (D5)
     expect(messages.filter((message) => message === 'api request')).toHaveLength(3);
     expect(messages.at(-1)).toBe('fixora-api stopped');
     const text = JSON.stringify(sink.records);

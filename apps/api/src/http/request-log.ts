@@ -89,5 +89,7 @@ export function logRequest(logger: Logger, input: RequestLogInput): void {
     else logger.error('api request', fields);
     return;
   }
-  logger.info('api request', fields);
+  // a health probe repeats every few seconds: its success is debug, a failure keeps its level (D5)
+  if (input.route?.probe === true && input.status < 400) logger.debug('api request', fields);
+  else logger.info('api request', fields);
 }
