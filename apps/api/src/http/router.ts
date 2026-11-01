@@ -1,6 +1,12 @@
-import type { Authorizer, Principal } from '@fixora/platform-auth';
+import {
+  type Authorizer,
+  type PermissionDefinition,
+  type Principal,
+  isPermissionDefinition,
+} from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
 import type { RequestContext } from '@fixora/platform-observability';
+import type { StatusNotifier, StreamResource } from '@fixora/platform-realtime';
 import {
   type VerifiedWebhook,
   type WebhookNamespace,
@@ -43,6 +49,18 @@ export interface RouteWebhook {
   readonly namespace: WebhookNamespace;
   readonly provider: string;
   readonly verifier: WebhookVerifier;
+}
+
+/**
+ * A status stream (FIX-API-006, decisions D2 to D4): the permission the caller must hold on the
+ * resource the stream shows, the resource itself from the request (its path parameters), and the
+ * notifier its notices arrive through. The pipeline authorises before the stream opens, so no stream
+ * route can skip authorisation, and sends only `sync` and `changed` events, never state.
+ */
+export interface RouteStream {
+  readonly permission: PermissionDefinition;
+  readonly resource: (request: ApiRequest) => StreamResource;
+  readonly notifier: StatusNotifier;
 }
 
 /** A webhook route as composed: its marker source (`<namespace>.<provider>`) resolved once. */
@@ -135,7 +153,10 @@ export interface RouteInput {
   readonly concurrency?: RouteConcurrency;
   /** Required exactly when `auth` is `signature` (FIX-API-005). */
   readonly webhook?: RouteWebhook;
-  readonly handle: RouteHandler;
+  /** Makes the route a status stream (FIX-API-006); such a route has no `handle`. */
+  readonly stream?: RouteStream;
+  /** Required on every route except a stream route. */
+  readonly handle?: RouteHandler;
 }
 
 export interface RouteDefinition {
@@ -148,6 +169,9 @@ export interface RouteDefinition {
   readonly concurrency: RouteConcurrency;
   /** Present exactly on a `signature` route. */
   readonly webhook: RouteWebhookDefinition | undefined;
+  /** Present exactly on a status-stream route. */
+  readonly stream: RouteStream | undefined;
+  /** On a stream route a function that is never called: the pipeline runs the stream itself. */
   readonly handle: RouteHandler;
 }
 
@@ -212,8 +236,18 @@ function parsePattern(path: string): Segment[] {
 export function defineRoute(input: RouteInput): RouteDefinition {
   const candidate: unknown = input;
   if (!isRecord(candidate)) throw new TypeError('defineRoute: input must be an object');
-  const { method, path, operationId, auth, body, idempotency, concurrency, webhook, handle } =
-    candidate;
+  const {
+    method,
+    path,
+    operationId,
+    auth,
+    body,
+    idempotency,
+    concurrency,
+    webhook,
+    stream,
+    handle,
+  } = candidate;
   if (!isHttpMethod(method)) {
     throw new TypeError(`defineRoute: method must be one of ${HTTP_METHODS.join(', ')}`);
   }
@@ -262,7 +296,20 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     concurrencyKind,
     webhook,
   );
-  if (typeof handle !== 'function') throw new TypeError('defineRoute: handle must be a function');
+  const streamRoute = defineStream(
+    method,
+    path,
+    auth,
+    bodyKind,
+    idempotencyKind,
+    concurrencyKind,
+    stream,
+  );
+  if (streamRoute !== undefined) {
+    if (handle !== undefined) throw new TypeError('defineRoute: a stream route has no handle');
+  } else if (typeof handle !== 'function') {
+    throw new TypeError('defineRoute: handle must be a function');
+  }
   const route: RouteDefinition = {
     method,
     path,
@@ -272,9 +319,72 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     idempotency: idempotencyKind,
     concurrency: concurrencyKind,
     webhook: webhookRoute,
-    handle: input.handle,
+    stream: streamRoute,
+    handle: input.handle ?? STREAM_HANDLE,
   };
   return Object.freeze(route);
+}
+
+/** The `handle` of a stream route: the pipeline runs the stream and never calls it. */
+const STREAM_HANDLE: RouteHandler = () =>
+  Promise.reject(new Error('a stream route has no handler; the pipeline runs the stream'));
+
+function isStatusNotifier(value: unknown): value is StatusNotifier {
+  return (
+    isRecord(value) && typeof value.publish === 'function' && typeof value.subscribe === 'function'
+  );
+}
+
+function isRouteStream(value: unknown): value is RouteStream {
+  return (
+    isRecord(value) &&
+    isPermissionDefinition(value.permission) &&
+    typeof value.resource === 'function' &&
+    isStatusNotifier(value.notifier)
+  );
+}
+
+/**
+ * The stream rules of `defineRoute` (FIX-API-006, decision D2): an authenticated GET under `/api/v1`
+ * ending in `/events` (API & Contract Specification section 21), with no body, idempotency or
+ * version, a declared permission, a resource and a notifier.
+ */
+function defineStream(
+  method: HttpMethod,
+  path: string,
+  auth: RouteAuth,
+  bodyKind: RouteBody,
+  idempotencyKind: RouteIdempotency,
+  concurrencyKind: RouteConcurrency,
+  stream: unknown,
+): RouteStream | undefined {
+  if (stream === undefined) return undefined;
+  if (!isRouteStream(stream)) {
+    throw new TypeError(
+      'defineRoute: stream must be { permission, resource, notifier } with a definePermission permission',
+    );
+  }
+  if (
+    method !== 'GET' ||
+    auth !== 'authenticated' ||
+    bodyKind !== 'none' ||
+    idempotencyKind !== 'none' ||
+    concurrencyKind !== 'none' ||
+    !isStreamPath(path)
+  ) {
+    throw new TypeError(
+      `defineRoute: a stream route is an authenticated GET under ${API_PREFIX} ending in /events, with no body, idempotency or version`,
+    );
+  }
+  return Object.freeze({
+    permission: stream.permission,
+    resource: stream.resource,
+    notifier: stream.notifier,
+  });
+}
+
+function isStreamPath(path: string): boolean {
+  return underPrefix(path, API_PREFIX) && path.endsWith('/events');
 }
 
 /**
@@ -427,6 +537,13 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
     (value.auth === 'signature') === (value.body === 'raw') &&
     (value.auth !== 'signature' ||
       (value.method === 'POST' && isWebhookDefinition(value.webhook))) &&
+    // the stream rules of defineRoute, again (FIX-API-006 D2)
+    (value.stream === undefined ||
+      (isRouteStream(value.stream) &&
+        value.method === 'GET' &&
+        value.auth === 'authenticated' &&
+        value.body === 'none' &&
+        isStreamPath(value.path))) &&
     (value.idempotency === 'none' || value.idempotency === 'required') &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
     typeof value.handle === 'function'

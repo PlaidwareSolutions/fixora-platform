@@ -5,6 +5,7 @@ import {
   type AuthenticationProvider,
   type Authorizer,
   type Principal,
+  authorize,
 } from '@fixora/platform-auth';
 import { type Database, readExpectedVersion } from '@fixora/platform-database';
 import { AppError, toAppError } from '@fixora/platform-errors';
@@ -17,22 +18,36 @@ import {
   runIdempotent,
 } from '@fixora/platform-idempotency';
 import { CORRELATION_HEADERS, type Logger, runWithContext } from '@fixora/platform-observability';
+import { readStreamResource } from '@fixora/platform-realtime';
 import { bodyFingerprint, readVerifiedWebhook } from '@fixora/platform-webhooks';
 import type { JsonValue } from '@fixora/shared-types';
 
 import { authenticateRequest } from './authentication.js';
 import { ClientDisconnected, readJsonBody, readRawBody } from './body.js';
 import { readClientHeaders } from './client-headers.js';
-import { API_METHOD_NOT_ALLOWED, API_REQUEST_TIMEOUT, API_ROUTE_NOT_FOUND } from './errors.js';
+import {
+  API_METHOD_NOT_ALLOWED,
+  API_REQUEST_TIMEOUT,
+  API_ROUTE_NOT_FOUND,
+  API_STREAM_CAPACITY,
+} from './errors.js';
 import { type HeaderGetter, headerGetter } from './headers.js';
 import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
 import { type WebhookLogOutcome, logRequest } from './request-log.js';
 import { writeFailure, writeSuccess } from './respond.js';
 import type { ApiRequest, ApiResponse, RouteDefinition, Router } from './router.js';
+import {
+  type StreamEndReason,
+  StreamRegistry,
+  type StreamSettings,
+  runStatusStream,
+} from './stream.js';
 
 export interface PipelineSettings {
   readonly bodyLimitBytes: number;
   readonly requestTimeoutMs: number;
+  /** The status-stream settings (FIX-API-006); required when the router has a stream route. */
+  readonly stream?: StreamSettings;
 }
 
 export interface PipelineDependencies {
@@ -54,7 +69,11 @@ export interface PipelineDependencies {
   readonly now?: () => number;
 }
 
-export type RequestListener = (request: IncomingMessage, response: ServerResponse) => void;
+export interface RequestListener {
+  (request: IncomingMessage, response: ServerResponse): void;
+  /** Ends every open status stream (FIX-API-006 D6), so a shutdown converges without waiting for them. */
+  closeStreams(): void;
+}
 
 /**
  * The request target as sent, parsed only when it is the origin form (`/path?query`, RFC 9112
@@ -154,6 +173,12 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       'createRequestListener: an idempotent or webhook route needs deps.database for its transaction',
     );
   }
+  if (settings.stream === undefined && router.routes.some((route) => route.stream !== undefined)) {
+    throw new TypeError(
+      'createRequestListener: a stream route needs settings.stream (API_SSE_HEARTBEAT_MS, API_SSE_MAX_LIFETIME_MS, API_SSE_MAX_STREAMS)',
+    );
+  }
+  const streams = new StreamRegistry();
   const now = deps.now ?? ((): number => performance.now());
 
   async function serve(
@@ -187,6 +212,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     let failure: AppError | undefined;
     let idempotency: 'applied' | 'replayed' | undefined;
     let webhookOutcome: WebhookLogOutcome | undefined;
+    let streamOutcome: StreamEndReason | undefined;
     try {
       const match =
         url === null
@@ -198,6 +224,10 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: [...match.allowed] } });
       }
       route = match.route;
+      if (route.stream !== undefined && method === 'HEAD') {
+        // a stream is opened by GET only; a HEAD would authorise and then hold nothing open (D2)
+        throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: ['GET'] } });
+      }
       // A webhook is authenticated by its signature below: a provider's Authorization header is not a
       // Fixora credential, so no bearer authentication runs and the principal stays anonymous (D3).
       principal =
@@ -246,7 +276,32 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         signal: controller.signal,
         ...(expectedVersion === undefined ? {} : { expectedVersion }),
       });
-      if (route.auth === 'signature') {
+      if (route.stream !== undefined) {
+        const stream = route.stream;
+        const streamSettings = settings.stream;
+        if (streamSettings === undefined) {
+          // createRequestListener makes this unreachable; fail closed if it ever is not.
+          throw new Error('a stream route was reached without its settings');
+        }
+        const resource = readStreamResource(stream.resource(apiRequest));
+        if (resource === undefined) throw new AppError(API_ROUTE_NOT_FOUND);
+        // Authorised before any byte, under the deadline; refusals are the standard envelope (D2, D3).
+        await underDeadline(
+          authorize({ principal, permission: stream.permission, resource }, { authorizer }),
+          controller.signal,
+        );
+        if (streams.size >= streamSettings.maxStreams) throw new AppError(API_STREAM_CAPACITY);
+        clearTimeout(deadline); // only an opened stream leaves the request deadline (D3)
+        status = 200;
+        streamOutcome = await runStatusStream({
+          response,
+          context,
+          resource,
+          notifier: stream.notifier,
+          settings: streamSettings,
+          registry: streams,
+        });
+      } else if (route.auth === 'signature') {
         const webhook = route.webhook;
         if (webhook === undefined || rawBody === undefined || database === undefined) {
           // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
@@ -343,7 +398,8 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       principal,
       client,
       error: failure,
-      clientDisconnected: disconnected,
+      clientDisconnected: disconnected && streamOutcome === undefined, // a stream's own end is its reason
+      stream: streamOutcome,
       idempotency,
       webhook: webhookOutcome,
     });
@@ -376,9 +432,14 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     }
   }
 
-  return (request, response) => {
+  const listener = (request: IncomingMessage, response: ServerResponse): void => {
     handle(request, response).catch(() => {
       response.destroy();
     });
   };
+  return Object.assign(listener, {
+    closeStreams(): void {
+      streams.endAll('shutdown');
+    },
+  });
 }

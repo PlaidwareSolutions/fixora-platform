@@ -20,7 +20,7 @@ wave_0_done: 28
 total_done: 28
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-API-006
 blocked: none
 next: FIX-API-006
 last_completed: FIX-API-005
@@ -98,7 +98,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | FIX-API-003 | Idempotency middleware and store: a request an app sends again, after a dropped connection for example, is now acted on once and answered with the original result; the same key with a different request is refused, and a retry while the first is still running is told so at once | 0 | DONE | merged via pull request #87 on 2026-10-31; implementation record on `main` |
 | FIX-API-004 | Optimistic concurrency and version conflict standard: one rule for detecting that two people changed the same record, so a stale update is refused rather than silently overwriting | 0 | DONE | merged via pull request #92 on 2026-10-31; implementation record on `main` |
 | FIX-API-005 | Inbound webhook verification and deduplication framework: one safe way to accept a provider's callback, with its signature checked, a repeated delivery recognised and heavy work handed off | 0 | DONE | merged via pull request #95 on 2026-10-31; implementation record on `main` |
-| FIX-API-006 | SSE foundation for selected status streams: live status updates pushed to the apps for the few screens that need them, without a heavier real-time system | 0 | NOT STARTED | sequence position 29; next in sequence; its dependencies FIX-API-001 and FIX-PLAT-005 complete |
+| FIX-API-006 | SSE foundation for selected status streams: live status updates pushed to the apps for the few screens that need them, without a heavier real-time system | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-API-006-sse` (pull request #99), awaiting merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 
 ---
@@ -238,7 +238,7 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 | 26 | FIX-API-003 | Idempotency middleware/store | DONE |
 | 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | DONE |
 | 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | DONE |
-| 29 | FIX-API-006 | SSE foundation for selected status streams | NOT STARTED |
+| 29 | FIX-API-006 | SSE foundation for selected status streams | IN PROGRESS |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | NOT STARTED |
 | 31 | FIX-OBS-001 | Health/live/readiness endpoints | NOT STARTED |
 | 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | NOT STARTED |

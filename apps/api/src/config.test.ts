@@ -17,12 +17,15 @@ const complete = {
 };
 
 describe('the api configuration section', () => {
-  test('declares three required integer settings and one defaulted log level, all owned by FIX-API-001, none secret', () => {
+  test('declares three required integer settings and one defaulted log level owned by FIX-API-001, and three optional stream settings owned by FIX-API-006, none secret', () => {
     expect(apiSection.name).toBe('api');
     expect(Object.keys(apiSection.fields)).toEqual([
       'PORT',
       'API_BODY_LIMIT_BYTES',
       'API_REQUEST_TIMEOUT_MS',
+      'API_SSE_HEARTBEAT_MS',
+      'API_SSE_MAX_LIFETIME_MS',
+      'API_SSE_MAX_STREAMS',
       'API_LOG_LEVEL',
     ]);
     for (const key of ['PORT', 'API_BODY_LIMIT_BYTES', 'API_REQUEST_TIMEOUT_MS'] as const) {
@@ -33,9 +36,22 @@ describe('the api configuration section', () => {
     }
     const level = apiSection.fields.API_LOG_LEVEL.spec;
     expect([level.kind, level.presence, level.defaultValue]).toEqual(['enum', 'default', 'info']);
-    for (const field of Object.values(apiSection.fields)) {
+    for (const key of [
+      'API_SSE_HEARTBEAT_MS',
+      'API_SSE_MAX_LIFETIME_MS',
+      'API_SSE_MAX_STREAMS',
+    ] as const) {
+      const spec = apiSection.fields[key].spec;
+      expect([spec.kind, spec.presence, spec.defaultValue, spec.owner]).toEqual([
+        'integer',
+        'optional',
+        undefined,
+        'FIX-API-006',
+      ]);
+    }
+    for (const [key, field] of Object.entries(apiSection.fields)) {
       expect(field.spec.secret).toBe(false);
-      expect(field.spec.owner).toBe('FIX-API-001');
+      if (!key.startsWith('API_SSE_')) expect(field.spec.owner).toBe('FIX-API-001');
     }
   });
 
@@ -47,6 +63,7 @@ describe('the api configuration section', () => {
       bodyLimitBytes: 1024,
       requestTimeoutMs: 100,
       logLevel: 'info',
+      stream: undefined,
     });
     expect(Object.isFrozen(settings)).toBe(true);
     const explicit = loadServerConfig({
@@ -86,5 +103,34 @@ describe('the api configuration section', () => {
       expect(thrown, label).toBeInstanceOf(ConfigError);
       expect(JSON.stringify((thrown as ConfigError).findings), label).toContain(key);
     }
+  });
+
+  test('the stream settings are set together or not at all, the heartbeat shorter than the lifetime (FIX-API-006 D9)', () => {
+    const load = (extra: Record<string, string>) =>
+      apiSettingsFrom(
+        loadServerConfig({ source: { ...complete, ...extra }, sections: [apiSection] }).config.api,
+      );
+    expect(
+      load({
+        API_SSE_HEARTBEAT_MS: '15000',
+        API_SSE_MAX_LIFETIME_MS: '600000',
+        API_SSE_MAX_STREAMS: '100',
+      }).stream,
+    ).toEqual({ heartbeatMs: 15000, maxLifetimeMs: 600000, maxStreams: 100 });
+    expect(() => load({ API_SSE_HEARTBEAT_MS: '15000' })).toThrow(/together/);
+    expect(() =>
+      load({
+        API_SSE_HEARTBEAT_MS: '60000',
+        API_SSE_MAX_LIFETIME_MS: '30000',
+        API_SSE_MAX_STREAMS: '1',
+      }),
+    ).toThrow(/shorter/);
+    expect(() =>
+      load({
+        API_SSE_HEARTBEAT_MS: '999',
+        API_SSE_MAX_LIFETIME_MS: '600000',
+        API_SSE_MAX_STREAMS: '1',
+      }),
+    ).toThrow(ConfigError);
   });
 });

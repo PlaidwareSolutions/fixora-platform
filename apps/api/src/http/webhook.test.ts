@@ -16,7 +16,13 @@ import { afterEach, describe, expect, test } from 'vitest';
 
 import { UNSELECTED_PROVIDER } from './authentication.js';
 import { createRequestListener } from './pipeline.js';
-import { type ApiRequest, type RouteInput, createRouter, defineRoute } from './router.js';
+import {
+  type ApiRequest,
+  type RouteHandler,
+  type RouteInput,
+  createRouter,
+  defineRoute,
+} from './router.js';
 import { type ApiServer, createApiServer } from './server.js';
 
 /**
@@ -75,7 +81,7 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((server) => server.close(500)));
 });
 
-const webhookRoute = (handle: RouteInput['handle'], overrides: Partial<RouteInput> = {}) =>
+const webhookRoute = (handle: RouteHandler, overrides: Partial<RouteInput> = {}) =>
   defineRoute({
     method: 'POST',
     path: '/webhooks/payments/acme',

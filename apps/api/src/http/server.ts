@@ -49,7 +49,8 @@ function codeOf(error: unknown): string | undefined {
  * socket itself (an `accept` failure such as `EMFILE`) is logged and the server keeps serving.
  */
 export function createApiServer(deps: PipelineDependencies): ApiServer {
-  const server: Server = createServer(createRequestListener(deps));
+  const listener = createRequestListener(deps);
+  const server: Server = createServer(listener);
   let listening = false;
   let closing = false;
   server.on('clientError', (error: NodeJS.ErrnoException, socket: Socket) => {
@@ -106,6 +107,7 @@ export function createApiServer(deps: PipelineDependencies): ApiServer {
       if (!listening) return;
       listening = false;
       closing = true;
+      listener.closeStreams(); // an open stream never finishes by itself; end them so close converges
       const closed = new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) reject(error);

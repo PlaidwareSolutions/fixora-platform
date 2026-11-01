@@ -34,6 +34,7 @@ describe('the API and its OpenAPI contract', () => {
         authenticated: route.auth === 'authenticated',
         idempotent: route.idempotency === 'required',
         versioned: route.concurrency === 'expected-version',
+        stream: route.stream !== undefined,
       }))
       .sort((a, b) => (a.path === b.path ? compare(a.method, b.method) : compare(a.path, b.path)));
     const published = contract.operations.map((operation) => ({
@@ -43,6 +44,7 @@ describe('the API and its OpenAPI contract', () => {
       authenticated: operation.security.includes('bearerAuth'),
       idempotent: operation.idempotent,
       versioned: operation.versioned,
+      stream: operation.stream,
     }));
     expect(declared).toEqual(published);
     // a provider webhook is exactly a signature route, and only one lives under /webhooks (FIX-API-005)

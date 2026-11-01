@@ -36,6 +36,7 @@ describe('the generated artefacts', () => {
         security: ['bearerAuth'],
         idempotent: true,
         versioned: false,
+        stream: false,
       },
       ...operations,
     ]);
