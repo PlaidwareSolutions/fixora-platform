@@ -143,7 +143,7 @@ About 6,400 lines across 33 files, roughly half tests.
 
 ### 2.8 Lifecycle, open decisions and follow-ups
 
-- Requirement record: DONE with 11 of 11 boxes ticked; founder-facing DONE arrives at merge, followed by the section 24 reconciliation. **The merge needs the owner's approval** (OD-DEP-001-05). At merge the code services are switched from this branch to `main` (D12) with `apply`.
+- Requirement record: DONE with 11 of 11 boxes ticked; founder-facing DONE arrives at merge, followed by the section 24 reconciliation. OD-DEP-001-05 resolved on 2026-11-01: the owner instructed the merge and changed the rule, so an infrastructure PR inside an approved budget and setup is merged under the delegated rule (operating model section 2 step 8). The manifest's sources name `main` in the merged commit, and `apply` switches the code services to it right after the merge (D12).
 - ADR: none created or needed (section 1.2 boundary check).
 - Open with the owner, not blocking: OD-DEP-001-02 (a live spend tile or alert needs a read-only Railway token), -03, -04, -06, -07 (section 1.6).
 - Follow-ups: FIX-DEP-004 (Cloudflare and public hostnames, then `API_CORS_ALLOWED_ORIGINS`), FIX-DEP-007 (release order and the pre-deploy step), FIX-DEP-002 and FIX-DEP-003 (Staging and Production, each needing its own approval). The spend usage line shows one "(unnamed service)" at $0.00, Railway's label for usage it cannot attribute to a current service.
