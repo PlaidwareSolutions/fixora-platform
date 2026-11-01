@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `df48e86adcf7f50cd1abaf583c8072809fee29a1`, 2026-10-31. Progress: 26 / 41 DONE, 1 IN PROGRESS.
+**As of `main`:** `5aa952b53e4567611ec93902db387ad82b39f0fc`, 2026-10-31. Progress: 27 / 41 DONE, 1 IN PROGRESS.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -22,8 +22,7 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | eligible since FIX-PLAT-008 merged; per sequence | PR #62 disposition becomes relevant here |
-| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | next (sequence); FIX-API-001 and FIX-DATA-003 are DONE | none |
-| 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | per sequence | PR #62 disposition becomes relevant (first webhook controller) |
+| 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | next (sequence); FIX-API-001, FIX-PLAT-008 and FIX-DATA-003 are DONE | PR #62 disposition becomes relevant (first webhook controller) |
 | 29 | FIX-API-006 | SSE foundation for selected status streams | per sequence | none |
 | 31 | FIX-OBS-001 | Health/live/readiness endpoints | per sequence | none |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | per sequence | none |
@@ -62,8 +61,8 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 24 | FIX-API-001 | API server and /api/v1 routing foundation | api | DONE | FIX-PLAT-001, FIX-PLAT-002, FIX-PLAT-003, FIX-PLAT-004 | done | plan and completion record on `main` | merged | PR #83, 2026-10-31 (implementation commits `f144983`, `7042568`); 52 package tests, 11 rule fixture tests, 1 smoke test against the database, three reviews recorded; CI gate green | D2, the API framework, recorded open for the owner (recommendation: none; node:http foundation) | none |
 | 25 | FIX-API-002 | OpenAPI contract pipeline | api | DONE | FIX-API-001 | done | plan and completion record on `main` | merged | PR #85, 2026-10-31 (implementation commits `8abc8cd`, `d63cab3`); 39 package tests plus the API's contract test, the review stack recorded; CI gate green | D2, the `yaml` tooling library, recorded for the owner | none |
 | 26 | FIX-API-003 | Idempotency middleware/store | api | DONE | FIX-API-001, FIX-DATA-003 | done | plan and completion record on `main` | merged | PR #87, 2026-10-31 (implementation commits `415159b`, `e9ee1a3`, `3809dd4`); 27 package tests, 13 package and 2 API integration tests against PostgreSQL, the review stack recorded; CI gate green | D6 retention decided by the owner: unlimited for now | none |
-| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | api | READY | FIX-API-001, FIX-DATA-003 | ELIGIBLE | none | not started | none | none | plan next (first execution cycle after this reconciliation); handlers now receive `request.transaction` on idempotent routes, the natural place for an expected-version check |
-| 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | api | READY | FIX-API-001, FIX-PLAT-008, FIX-DATA-003 | ELIGIBLE | none | not started | none | PR #62 disposition becomes relevant (first webhook controller) | plan when reached in sequence; mounts under `/webhooks`, which the router reserves |
+| 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | api | DONE | FIX-API-001, FIX-DATA-003 | done | plan and completion record on `main` | merged | PR #92, 2026-10-31 (implementation commits `afa77ce`, `b503252`, `71a03c1`); 10 package unit and 3 package integration tests, 3 API unit and 1 API integration test against PostgreSQL, 2 contract tests, the review stack recorded; CI gate green | none | none |
+| 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | api | READY | FIX-API-001, FIX-PLAT-008, FIX-DATA-003 | ELIGIBLE | none | not started | none | PR #62 disposition becomes relevant (first webhook controller) | plan next (first execution cycle after this reconciliation); mounts under `/webhooks`, which the router reserves; needs a raw-body read for signature verification |
 | 29 | FIX-API-006 | SSE foundation for selected status streams | api/realtime | READY | FIX-API-001, FIX-PLAT-005 | ELIGIBLE | none | not started | none | none | plan when reached in sequence; the request deadline of FIX-API-001 needs a streaming exception |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | storage | READY | FIX-PLAT-001, FIX-PLAT-008 | ELIGIBLE | none | not started | none | PR #62 disposition becomes relevant here (first concrete adapter) | plan when reached in sequence |
 | 31 | FIX-OBS-001 | Health/live/readiness endpoints | observability | READY | FIX-API-001, FIX-DATA-001, FIX-DATA-005 | ELIGIBLE | none | not started | none | none | plan when reached in sequence; mounts under `/health`, which the router reserves |
