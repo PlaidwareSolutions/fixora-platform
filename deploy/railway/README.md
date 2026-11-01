@@ -12,23 +12,23 @@ which it shares with other clients' projects: exactly the ten
 resources of the Deployment Manifest section 2 (`docs/06-build/railway-cloudflare-deployment-manifest.yaml`)
 and, per code service, every setting `scripts/railway/apply.mjs` writes:
 
-| Field                                                        | Meaning                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `workspace.id`, `project.id`, `environment.id`               | Railway IDs (not secret). The workspace's is set (the shared client workspace); the project's and environment's are `null` until provisioning. `apply.mjs` refuses to run anything while one is `null`.                                                                  |
-| `budget`                                                     | `{ monthlyDollars: 50, enforcement: "monitored" }`: a monitored budget, never a hard stop (D15). There is no `usageLimit`, and the rules refuse one: Railway limits are per workspace, and a limit reached would stop every project in the shared workspace (D1).        |
-| `name`, `type`, `path`, `package`                            | The Railway service name and the deployable it runs (`APPROVED_DEPLOYABLES`, the manifest YAML).                                                                                                                                                                         |
-| `region`                                                     | `us-east4-eqdc4a` (US East) on all ten, set before the databases hold data.                                                                                                                                                                                              |
-| `customDomains`                                              | FIX-DEP-004 (D8): on a public service only, exactly the hostname `deploy/cloudflare/development.json` binds to its role: `nawazcoded.me` on `homeowner-web`, `fixora-technician.`, `fixora-contractor.` and `fixora-api.nawazcoded.me`. Absent elsewhere.                |
-| `limits`                                                     | Per-replica ceilings on all ten, written to `deploy.limitOverride.containers.cpu` (vCPU) and `.memoryBytes` (whole bytes): 1 vCPU and 1 GiB, or 0.5 vCPU and 512 MiB on `fixora-ai-worker` and `redis`. They bound a runaway; usage below them is billed the same (D15). |
-| `source`                                                     | The GitHub repository, the branch Railway deploys and `checkSuites: true` (wait for CI). The branch is the FIX-DEP-001 pull request's until merge, then `main` (D12).                                                                                                    |
-| `build.buildCommand`, `build.watchPatterns`                  | `pnpm turbo run build --filter=<package>...` from the repository root; a rebuild only when the app, a shared tree or a root build file (`.npmrc` included) changes (D6).                                                                                                 |
-| `deploy.startCommand`                                        | `SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter <package> start` (D7).                                                                                                                                                                        |
-| `deploy.preDeployCommand`                                    | `fixora-api` only: the migration plan, then the migrations (D8). `null` elsewhere.                                                                                                                                                                                       |
-| `deploy.healthcheckPath`, `deploy.healthcheckTimeout`        | Railway's deploy-time check, 300 s: `/health/ready` on the API and the worker, `/health` on the web clients, none on the AI worker placeholder (D9, D10).                                                                                                                |
-| `deploy.restartPolicyType`, `deploy.restartPolicyMaxRetries` | `ON_FAILURE`, 10 retries.                                                                                                                                                                                                                                                |
-| `deploy.sleepApplication`                                    | `true` on the five web clients only (D11).                                                                                                                                                                                                                               |
-| `variables`                                                  | Non-secret literals or Railway references. Never a secret.                                                                                                                                                                                                               |
-| `template` (`postgres`, `redis`)                             | Railway's database templates as shipped (D2); only their region and ceilings are set. Versions are recorded at provisioning beside CI's PostgreSQL 16 and Redis 7 (OD-DEP-001-07).                                                                                       |
+| Field                                                        | Meaning                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace.id`, `project.id`, `environment.id`               | Railway IDs (not secret). The workspace's is set (the shared client workspace); the project's and environment's are `null` until provisioning. `apply.mjs` refuses to run anything while one is `null`.                                                                                                                                                                           |
+| `budget`                                                     | `{ monthlyDollars: 50, enforcement: "monitored" }`: a monitored budget, never a hard stop (D15). There is no `usageLimit`, and the rules refuse one: Railway limits are per workspace, and a limit reached would stop every project in the shared workspace (D1).                                                                                                                 |
+| `name`, `type`, `path`, `package`                            | The Railway service name and the deployable it runs (`APPROVED_DEPLOYABLES`, the manifest YAML).                                                                                                                                                                                                                                                                                  |
+| `region`                                                     | `us-east4-eqdc4a` (US East) on all ten, set before the databases hold data.                                                                                                                                                                                                                                                                                                       |
+| `customDomains`                                              | FIX-DEP-004 (D8): `{ hostname, targetPort }` entries on a public service only, the hostname exactly the one `deploy/cloudflare/development.json` binds to its role: `nawazcoded.me` on `homeowner-web`, `fixora-technician.`, `fixora-contractor.` and `fixora-api.nawazcoded.me`; `targetPort` `8080`, equal to the service's literal `PORT` (`RAILWAY_PORT`). Absent elsewhere. |
+| `limits`                                                     | Per-replica ceilings on all ten, written to `deploy.limitOverride.containers.cpu` (vCPU) and `.memoryBytes` (whole bytes): 1 vCPU and 1 GiB, or 0.5 vCPU and 512 MiB on `fixora-ai-worker` and `redis`. They bound a runaway; usage below them is billed the same (D15).                                                                                                          |
+| `source`                                                     | The GitHub repository, the branch Railway deploys and `checkSuites: true` (wait for CI). The branch is the FIX-DEP-001 pull request's until merge, then `main` (D12).                                                                                                                                                                                                             |
+| `build.buildCommand`, `build.watchPatterns`                  | `pnpm turbo run build --filter=<package>...` from the repository root; a rebuild only when the app, a shared tree or a root build file (`.npmrc` included) changes (D6).                                                                                                                                                                                                          |
+| `deploy.startCommand`                                        | `SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter <package> start` (D7).                                                                                                                                                                                                                                                                                 |
+| `deploy.preDeployCommand`                                    | `fixora-api` only: the migration plan, then the migrations (D8). `null` elsewhere.                                                                                                                                                                                                                                                                                                |
+| `deploy.healthcheckPath`, `deploy.healthcheckTimeout`        | Railway's deploy-time check, 300 s: `/health/ready` on the API and the worker, `/health` on the web clients, none on the AI worker placeholder (D9, D10).                                                                                                                                                                                                                         |
+| `deploy.restartPolicyType`, `deploy.restartPolicyMaxRetries` | `ON_FAILURE`, 10 retries.                                                                                                                                                                                                                                                                                                                                                         |
+| `deploy.sleepApplication`                                    | `true` on the five web clients only (D11).                                                                                                                                                                                                                                                                                                                                        |
+| `variables`                                                  | Non-secret literals or Railway references. Never a secret.                                                                                                                                                                                                                                                                                                                        |
+| `template` (`postgres`, `redis`)                             | Railway's database templates as shipped (D2); only their region and ceilings are set. Versions are recorded at provisioning beside CI's PostgreSQL 16 and Redis 7 (OD-DEP-001-07).                                                                                                                                                                                                |
 
 `null` means "must be unset". There is no TCP proxy field and no Railway-generated domain: FIX-DEP-001
 gave no service a public address (D3). FIX-DEP-004 (D8) narrows that rule: a public service may carry
@@ -51,9 +51,13 @@ hostnames; `customDomains` repeats it and the rules refuse any difference. Every
   the running container; a `${{RAILWAY_GIT_COMMIT_SHA}}` reference resolved to empty text on the
   first deployment and the configuration refused to start. The start and pre-deploy commands set
   `SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA`, so every start line carries the commit.
-- `PORT` on `fixora-api` and the web clients is injected by Railway. On `fixora-worker` it is the
-  literal `8080`, equal to `WORKER_HEALTH_PORT`, so Railway's check reaches the worker's private
-  listener.
+- `PORT` on `fixora-worker` is the literal `8080`, equal to `WORKER_HEALTH_PORT`, so Railway's
+  check reaches the worker's private listener (D9). On a service with a custom domain
+  (`homeowner-web`, `technician-web`, `contractor-web`, `fixora-api`) it is the literal `8080`, and
+  each custom domain's `targetPort` equals it (FIX-DEP-004 D8, amended at provisioning: Railway left
+  the target port of a domain created without `--port` `null`, so the port is declared and verified;
+  `RAILWAY_PORT`). Elsewhere (`operations-web`, `management-web`) Railway injects it, and a `PORT`
+  variable there is a `RAILWAY_PORT` finding.
 - Web clients: `PUBLIC_APP_ENV=development` and `NEXT_TELEMETRY_DISABLED=1`.
 - No R2, Turnstile, AI or provider variable.
 
@@ -76,6 +80,7 @@ section's validator, which the manifest test reads from the source.
 | `OUTBOX_DISPATCH_BACKOFF_MAX_MS`     | `60000`               | At most a minute between retries; not below the base.                                                                                                                                                                                                                                                   |
 | `OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS` | `5000`                | One publish to Redis is bounded at 5 s; minimum 100.                                                                                                                                                                                                                                                    |
 | `WORKER_HEALTH_PORT`, `PORT`         | `8080`                | The worker's private health listener and Railway's check port, the same (D9).                                                                                                                                                                                                                           |
+| `PORT` (custom-domain services)      | `8080`                | `homeowner-web`, `technician-web`, `contractor-web` and `fixora-api`: the port the process listens on and each custom domain's `targetPort` (FIX-DEP-004 D8). `8080` is the port Railway injected before; the API's start line logged `port=8080`.                                                      |
 | `WORKER_HEALTH_CHECK_TIMEOUT_MS`     | `2000`                | Bound on the database and Redis pings of `/health/ready`; minimum 100.                                                                                                                                                                                                                                  |
 
 ## scripts/railway/apply.mjs
@@ -166,15 +171,24 @@ an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway
    and, when the bound hostname is missing,
 
    ```text
-   railway domain <host> --service <name> --project <id> --environment <id> --json
+   railway domain <host> --port <targetPort> --service <name> --project <id> --environment <id> --json
    ```
 
-   creates it. No `--port` is passed, so the target stays the `PORT` Railway injects. The answer
-   (which carries Railway's verification token) is parsed in memory and never printed. When Railway
-   leaves the domain's target port unresolved, apply stops (exit 1), connects nothing and deletes
-   nothing: that returns to the pull request as a new decision (a literal `PORT` would need
-   `PLATFORM_KEYS` amended). The DNS records Railway asks for are written by
-   `scripts/cloudflare/apply.mjs` afterwards (`deploy/cloudflare/README.md`);
+   creates it with the manifest's declared `targetPort` (equal to the service's literal `PORT`,
+   written in its patch in step 2). An existing bound domain whose live target port differs from the
+   declared one, `null` included, gets
+
+   ```text
+   railway domain update <host> --port <targetPort> --service <name> --project <id> --environment <id> --json
+   ```
+
+   Only the bound hostname of a manifest service is ever passed. Every created or updated domain is
+   read again with `domain list`; a live target port other than the declared one stops apply
+   (exit 1), and nothing is connected or deleted. No CLI answer (the create answer carries Railway's
+   verification token) is printed. Amended at provisioning (2026-11-01): the four domains created
+   without `--port` came back with `targetPort: null`, so the port is declared and verified; there is
+   no fallback. The DNS records Railway asks for are written by `scripts/cloudflare/apply.mjs`
+   afterwards (`deploy/cloudflare/README.md`);
 
 5. the sources (`railway service source connect --repo --branch`, then `source.checkSuites` in a
    patch as above): the web

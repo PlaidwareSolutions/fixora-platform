@@ -32,11 +32,15 @@
  * `railway environment edit` (CLI 5.71.0 ignores `--service-config` whenever stdin is not a
  * terminal), one service's read back from `railway environment config --json` to confirm the
  * stored types before the rest (the database templates get their ceilings and region only),
- * then the custom domains FIX-DEP-004 binds (D8 of that requirement: `railway domain <host> --service
- * --project --environment --json` on a public service, exactly the hostname
- * `deploy/cloudflare/<environment>.json` binds to its role, without `--port` so the injected `PORT`
- * stays the target; a domain whose target port Railway leaves unresolved stops apply as a new
- * decision), then the sources: the web clients and `fixora-api` first, the two workers only once
+ * then the custom domains FIX-DEP-004 binds (D8 of that requirement: `railway domain <host> --port
+ * <targetPort> --service --project --environment --json` on a public service, exactly the hostname
+ * `deploy/cloudflare/<environment>.json` binds to its role, with the manifest's declared
+ * `targetPort`, which equals the service's literal `PORT` variable written in its patch above; an
+ * existing domain whose live target port differs, `null` included, gets `railway domain update
+ * <host> --port <targetPort> --service --project --environment --json`; every created or updated
+ * domain is read again, and a live target port other than the declared one stops apply, exit 1.
+ * Amended at provisioning: Railway left the target port `null` without `--port`), then the
+ * sources: the web clients and `fixora-api` first, the two workers only once
  * `fixora-api`'s latest deployment succeeded (D8; run `apply` again after it does). `apply` never
  * deletes, never unsets a setting, never creates a Railway-generated domain or a TCP proxy, and it
  * connects no source while any service has an undeclared domain or a TCP proxy (the database
@@ -58,6 +62,8 @@ import { parseArgs } from 'node:util';
 import {
   LIMIT_SETTINGS,
   MANIFEST_PATH,
+  customDomainsOf,
+  isPort,
   SETTING_PATHS,
   checkManifest,
   checkService,
@@ -355,9 +361,6 @@ export function domainEntries(json) {
   return entries;
 }
 
-/** A target port Railway resolved: a positive integer. */
-export const resolvedPort = (port) => Number.isSafeInteger(port) && port > 0 && port <= 65535;
-
 /** The number of entries a `tcp-proxy list` JSON reports. */
 export function listCount(json) {
   if (Array.isArray(json)) return json.length;
@@ -541,17 +544,13 @@ export function normaliseLive(entry, desired) {
     name: desired.name,
     type: desired.type,
     region: regions.length === 1 ? regions[0] : regions.join(','),
+    // In the manifest's `{ hostname, targetPort }` shape; a port Railway did not report (`null`,
+    // or a domain only the environment configuration records) is `null`, which `checkPort` refuses.
     customDomains: entry.domains
       .filter((domain) => domain.kind === 'custom')
-      .map((domain) => domain.hostname),
+      .map((domain) => ({ hostname: domain.hostname, targetPort: domain.targetPort ?? null })),
     serviceDomains: entry.domains
       .filter((domain) => domain.kind !== 'custom')
-      .map((domain) => domain.hostname),
-    unresolvedPorts: entry.domains
-      .filter(
-        (domain) =>
-          domain.kind === 'custom' && 'targetPort' in domain && !resolvedPort(domain.targetPort),
-      )
       .map((domain) => domain.hostname),
     tcpProxies: Array.from(
       { length: entry.tcpProxies },
@@ -627,6 +626,15 @@ function drift(live, desired) {
   }
   for (const key of Object.keys(live.variables)) {
     if (!Object.hasOwn(desired.variables, key)) fail(`variable ${key} is not in the manifest`);
+  }
+  // A missing or unresolved target port is already a RAILWAY_PORT finding of checkService.
+  for (const domain of customDomainsOf(live).filter(Boolean)) {
+    const declared = customDomainsOf(desired).find((entry) => entry?.hostname === domain.hostname);
+    if (declared !== undefined && isPort(domain.targetPort)) {
+      if (domain.targetPort !== declared.targetPort) {
+        fail(`custom domain ${domain.hostname} targetPort differs from the manifest`);
+      }
+    }
   }
   return findings;
 }
@@ -850,30 +858,72 @@ const displayStep = (step) =>
   step.pending === undefined ? displayArgs(step.args).join(' ') : displayEdit(step);
 
 /**
- * FIX-DEP-004 D8: `railway domain <host> --service --project --environment --json` for a bound
- * public service that lacks its custom domain. No `--port`: the injected `PORT` stays the target.
+ * FIX-DEP-004 D8 (amended at provisioning): `railway domain <host> --port <port> --service
+ * --project --environment --json` for a bound public service that lacks its custom domain. The port
+ * is the manifest's declared `targetPort`, equal to the service's literal `PORT`: without `--port`
+ * Railway left the target port `null` (2026-11-01).
  */
-export function domainCreateArgs(ids, name, host) {
-  return ['domain', host, '--service', name, ...scopeOf(ids), '--json'];
+export function domainCreateArgs(ids, name, host, port) {
+  return ['domain', host, '--port', String(port), '--service', name, ...scopeOf(ids), '--json'];
 }
 
-/** The bound hostname of each manifest service that has one (from the edge configuration). */
+/**
+ * `railway domain update <host> --port <port> --service --project --environment --json` for an
+ * existing bound custom domain whose live target port is not the declared one (`null` included).
+ * Only the bound hostname of a manifest service is ever passed; no other domain is touched.
+ */
+export function domainUpdateArgs(ids, name, host, port) {
+  return [
+    'domain',
+    'update',
+    host,
+    '--port',
+    String(port),
+    '--service',
+    name,
+    ...scopeOf(ids),
+    '--json',
+  ];
+}
+
+/**
+ * The bound hostname of each manifest service that has one (from the edge configuration), with the
+ * target port the manifest declares for it (`checkManifest` has passed, so it is a port equal to
+ * the service's literal `PORT`).
+ */
 function boundServices(manifest, context) {
   return manifest.services
-    .map((service) => [service.name, context.edge?.bound?.get(service.name)])
+    .map((service) => {
+      const host = context.edge?.bound?.get(service.name);
+      const port = customDomainsOf(service).find((entry) => entry?.hostname === host)?.targetPort;
+      return [service.name, host, port];
+    })
     .filter(([, host]) => host !== undefined);
 }
 
-/** The custom domains still to create, read with one `domain list` per bound service. */
+/** The live custom domain `host` of a service, read with one `domain list`, or `undefined`. */
+function liveCustomDomain(runner, ids, name, host) {
+  return listedDomains(runner, ids, name).find(
+    (domain) => domain.hostname === host && domain.kind === 'custom',
+  );
+}
+
+/**
+ * The domain call a bound service needs, or `undefined`: create a missing domain, update one whose
+ * live target port is not the declared one (one `domain list` per bound service that exists).
+ */
+function domainStep(runner, ids, live, [name, host, port]) {
+  if (!live.services.has(name)) return domainCreateArgs(ids, name, host, port);
+  const domain = liveCustomDomain(runner, ids, name, host);
+  if (domain === undefined) return domainCreateArgs(ids, name, host, port);
+  return domain.targetPort === port ? undefined : domainUpdateArgs(ids, name, host, port);
+}
+
+/** The domain calls still to make, in manifest order. */
 function domainActions(runner, ids, manifest, context, live) {
   return boundServices(manifest, context)
-    .filter(([name, host]) => {
-      if (!live.services.has(name)) return true;
-      return !listedDomains(runner, ids, name).some(
-        (domain) => domain.hostname === host && domain.kind === 'custom',
-      );
-    })
-    .map(([name, host]) => domainCreateArgs(ids, name, host));
+    .map((bound) => domainStep(runner, ids, live, bound))
+    .filter((args) => args !== undefined);
 }
 
 function planMode(runner, live, ids, manifest, context, out) {
@@ -1041,31 +1091,25 @@ function applyMode(runner, ids, manifest, context, out) {
     }
   }
 
-  // FIX-DEP-004 D8: the bound custom domains, each with a target port Railway resolved.
-  const unresolved = [];
-  for (const [name, host] of boundServices(manifest, context)) {
-    let domain = listedDomains(runner, ids, name).find(
-      (entry) => entry.hostname === host && entry.kind === 'custom',
+  // FIX-DEP-004 D8 (amended at provisioning): the bound custom domains, each targeting the port the
+  // manifest declares (the literal PORT its patch above wrote). A domain created or updated is read
+  // again; its answer is never printed or trusted for the port.
+  const mismatched = [];
+  for (const [name, host, port] of boundServices(manifest, context)) {
+    const step = domainStep(runner, ids, live, [name, host, port]);
+    if (step === undefined) continue;
+    const created = step[1] !== 'update';
+    runQuiet(runner, step);
+    out(
+      `${TAG} APPLY custom domain ${host} on ${name} ${created ? 'created' : 'updated'} with its declared target port`,
     );
-    if (domain === undefined) {
-      const answer = runJson(runner, domainCreateArgs(ids, name, host), {
-        label: `domain create (${name})`,
-      });
-      // Wrapped (`{ customDomainCreate: {...} }` or `{ domain: {...} }`) or flat; a flat answer's
-      // `domain` is the hostname string, so a wrapper is taken only when it is an object.
-      const created = isObject(answer?.customDomainCreate)
-        ? answer.customDomainCreate
-        : isObject(answer?.domain)
-          ? answer.domain
-          : answer;
-      domain = { targetPort: created?.targetPort };
-      out(`${TAG} APPLY custom domain ${host} on ${name}`);
+    if (liveCustomDomain(runner, ids, name, host)?.targetPort !== port) {
+      mismatched.push(`${name} (${host})`);
     }
-    if (!resolvedPort(domain.targetPort)) unresolved.push(`${name} (${host})`);
   }
-  if (unresolved.length > 0) {
+  if (mismatched.length > 0) {
     throw new Refusal(
-      `${unresolved.join(', ')}: Railway left the custom domain's target port unresolved; this returns to the pull request as a new decision (FIX-DEP-004 D8). No --port was passed and nothing was deleted; no source was connected`,
+      `${mismatched.join(', ')}: the live custom domain's target port is not the declared one after railway domain --port; nothing was deleted and no source was connected (FIX-DEP-004 D8)`,
       1,
     );
   }

@@ -25,6 +25,9 @@
  * configuration is the one source of hostnames, and its own rules (`scripts/cloudflare/rules.mjs`)
  * must pass before anything here runs: no role is bound on a provider default without the owner's
  * decision or interim acceptance (D13). With every host `null`, the rules are FIX-DEP-001's.
+ * Amended at provisioning (D8): Railway left a new custom domain's target port `null`, so a service
+ * with a custom domain declares `PORT` as a literal port and each custom domain's `targetPort`
+ * equals it (`RAILWAY_PORT`), the same pattern as the worker's `PORT` = `WORKER_HEALTH_PORT` (D9).
  *
  * A finding names a service, a setting, a variable key or a hostname; it never carries a variable
  * value. Dependency-free, like every script in this directory.
@@ -115,13 +118,20 @@ export const ALLOWED_REFERENCES = Object.freeze({
   REDIS_URL: reference('redis.REDIS_URL'),
 });
 
-/** Keys Railway injects at runtime, satisfying a required key without a service variable. */
+/**
+ * Keys Railway injects at runtime, satisfying a required key without a service variable. A service
+ * with a custom domain declares `PORT` instead (FIX-DEP-004 D8, `checkPort`).
+ */
 export const RAILWAY_INJECTED_KEYS = Object.freeze(['PORT']);
+
+/** The port key: injected by Railway, or declared as a literal where `checkPort` requires it. */
+export const PORT_KEY = 'PORT';
 
 /**
  * Keys a service may carry although no configuration section of its own declares them: the worker's
  * `PORT`, the port Railway's health check calls, equal to `WORKER_HEALTH_PORT` (D9); Next.js's own
- * telemetry switch on the web clients (D7).
+ * telemetry switch on the web clients (D7). `PORT` on a service with a custom domain (FIX-DEP-004 D8)
+ * is judged by `checkPort`, never by this list.
  */
 export const PLATFORM_KEYS = Object.freeze({
   web: Object.freeze(['NEXT_TELEMETRY_DISABLED']),
@@ -191,6 +201,7 @@ export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_VARIABLE_INVALID',
   'RAILWAY_NODE_ENV',
   'RAILWAY_WORKER_PORT',
+  'RAILWAY_PORT',
   'RAILWAY_HEALTH',
   'RAILWAY_PRE_DEPLOY',
   'RAILWAY_REGION',
@@ -433,7 +444,11 @@ function checkVariables(service, context, keys) {
       fail('RAILWAY_NODE_ENV', `${key} is set in the commands, never as a variable (D7)`);
       continue;
     }
-    if (!keys.allowed.has(key)) fail('RAILWAY_VARIABLE_UNKNOWN', `${key} is not a key it reads`);
+    // PORT is judged by checkPort: a literal port with a custom domain (FIX-DEP-004 D8), or the
+    // worker's health port (D9), and nowhere else.
+    if (key !== PORT_KEY && !keys.allowed.has(key)) {
+      fail('RAILWAY_VARIABLE_UNKNOWN', `${key} is not a key it reads`);
+    }
     if (typeof value !== 'string') {
       fail('RAILWAY_VARIABLE_INVALID', `${key} is not a string`);
       continue;
@@ -620,7 +635,7 @@ function checkCodeService(service, context) {
   }
 
   const keys = context.keys.get(service.name);
-  findings.push(...checkVariables(service, context, keys));
+  findings.push(...checkVariables(service, context, keys), ...checkPort(service));
   if (service.name === 'fixora-worker') {
     const variables = service.variables ?? {};
     if (variables.PORT === undefined || variables.PORT !== variables.WORKER_HEALTH_PORT) {
@@ -691,10 +706,30 @@ function checkLimits(service) {
 const shownHost = (host) => (isDomainName(host) ? host : '(a domain that is not a hostname)');
 
 /**
+ * A service's custom domains as `{ hostname, targetPort }` entries (manifest and live alike); an
+ * entry that is not an object, or whose hostname is not a string, is returned as `undefined`.
+ */
+export function customDomainsOf(service) {
+  const value = service?.customDomains;
+  if (!Array.isArray(value)) return [];
+  return value.map((entry) =>
+    entry !== null &&
+    typeof entry === 'object' &&
+    !Array.isArray(entry) &&
+    typeof entry.hostname === 'string'
+      ? entry
+      : undefined,
+  );
+}
+
+/** A port a service listens on and a domain targets: a whole number from 1 to 65535. */
+export const isPort = (port) => Number.isSafeInteger(port) && port >= 1 && port <= 65535;
+
+/**
  * The ingress of one service (FIX-DEP-001 D3, amended by FIX-DEP-004 D8): no Railway-generated
- * domain (`serviceDomains`) and no TCP proxy anywhere; `customDomains` exactly the hostname the
- * environment's Cloudflare configuration binds to this role, and only on a public service. A live
- * custom domain whose target port Railway left unresolved is a finding (D8: a new decision).
+ * domain (`serviceDomains`) and no TCP proxy anywhere; `customDomains` (`{ hostname, targetPort }`
+ * entries) exactly the hostname the environment's Cloudflare configuration binds to this role, and
+ * only on a public service. The target port is `checkPort`'s.
  */
 function checkIngress(service, context, declared) {
   const findings = [];
@@ -715,7 +750,11 @@ function checkIngress(service, context, declared) {
   if (listed('tcpProxies').length > 0) fail('has a TCP proxy (D3)');
   const bound = context.edge?.bound?.get(service.name);
   const isPublic = declared.public === true;
-  const custom = listed('customDomains');
+  const entries = listed('customDomains').length === 0 ? [] : customDomainsOf(service);
+  if (entries.includes(undefined)) {
+    fail('a custom domain entry is not { hostname, targetPort } (FIX-DEP-004 D8)');
+  }
+  const custom = entries.filter(Boolean).map((entry) => entry.hostname);
   if (new Set(custom).size !== custom.length) fail('lists a custom domain twice');
   for (const host of custom) {
     if (!isPublic) {
@@ -729,10 +768,47 @@ function checkIngress(service, context, declared) {
   if (bound !== undefined && isPublic && !custom.includes(bound)) {
     fail(`has no custom domain ${bound}, the hostname bound to this role (FIX-DEP-004 D8)`);
   }
-  for (const host of service.unresolvedPorts ?? []) {
+  return findings;
+}
+
+/**
+ * The port of one code service (FIX-DEP-004 D8, amended at provisioning): Railway left a new
+ * custom domain's target port `null`, so a service with a custom domain declares `PORT` as a literal
+ * port (never 0, never a reference) and every custom domain's `targetPort` equals it; a missing,
+ * `null` or other target port is a finding. Without a custom domain `PORT` stays Railway's injected
+ * one and is no variable, except on `fixora-worker`, whose `PORT` is its health port (D9,
+ * `RAILWAY_WORKER_PORT`). A finding names the hostname, never the port value.
+ */
+function checkPort(service) {
+  const findings = [];
+  const fail = (message) => findings.push(finding('RAILWAY_PORT', service.name, message));
+  const variables =
+    service.variables !== null && typeof service.variables === 'object' ? service.variables : {};
+  const declared = Object.hasOwn(variables, PORT_KEY);
+  const domains = customDomainsOf(service).filter(Boolean);
+  if (domains.length === 0) {
+    if (declared && service.name !== 'fixora-worker') {
+      fail('PORT is set without a custom domain; Railway injects it there (FIX-DEP-004 D8)');
+    }
+    return findings;
+  }
+  const raw = variables[PORT_KEY];
+  const port = typeof raw === 'string' && /^[1-9]\d{0,4}$/.test(raw) ? Number(raw) : undefined;
+  if (!isPort(port)) {
     fail(
-      `custom domain ${shownHost(host)} has no resolved target port; a new decision (FIX-DEP-004 D8)`,
+      declared
+        ? 'PORT is not a literal port from 1 to 65535; a service with a custom domain declares the port it listens on (FIX-DEP-004 D8)'
+        : 'PORT is not set; a service with a custom domain declares the port it listens on (FIX-DEP-004 D8)',
     );
+  }
+  for (const { hostname, targetPort } of domains) {
+    if (!isPort(targetPort)) {
+      fail(
+        `custom domain ${shownHost(hostname)} has no target port (missing, null or not a port) (FIX-DEP-004 D8)`,
+      );
+    } else if (isPort(port) && targetPort !== port) {
+      fail(`custom domain ${shownHost(hostname)} targets a port other than PORT (FIX-DEP-004 D8)`);
+    }
   }
   return findings;
 }

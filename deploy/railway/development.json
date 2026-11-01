@@ -24,7 +24,7 @@
       "path": "apps/homeowner",
       "package": "@fixora/homeowner-web",
       "region": "us-east4-eqdc4a",
-      "customDomains": ["nawazcoded.me"],
+      "customDomains": [{ "hostname": "nawazcoded.me", "targetPort": 8080 }],
       "limits": {
         "cpu": 1,
         "memoryBytes": 1073741824
@@ -62,7 +62,8 @@
         "APP_ENV": "development",
         "SERVICE_NAME": "homeowner-web",
         "PUBLIC_APP_ENV": "development",
-        "NEXT_TELEMETRY_DISABLED": "1"
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
       }
     },
     {
@@ -71,7 +72,7 @@
       "path": "apps/technician",
       "package": "@fixora/technician-web",
       "region": "us-east4-eqdc4a",
-      "customDomains": ["fixora-technician.nawazcoded.me"],
+      "customDomains": [{ "hostname": "fixora-technician.nawazcoded.me", "targetPort": 8080 }],
       "limits": {
         "cpu": 1,
         "memoryBytes": 1073741824
@@ -109,7 +110,8 @@
         "APP_ENV": "development",
         "SERVICE_NAME": "technician-web",
         "PUBLIC_APP_ENV": "development",
-        "NEXT_TELEMETRY_DISABLED": "1"
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
       }
     },
     {
@@ -164,7 +166,7 @@
       "path": "apps/contractor",
       "package": "@fixora/contractor-web",
       "region": "us-east4-eqdc4a",
-      "customDomains": ["fixora-contractor.nawazcoded.me"],
+      "customDomains": [{ "hostname": "fixora-contractor.nawazcoded.me", "targetPort": 8080 }],
       "limits": {
         "cpu": 1,
         "memoryBytes": 1073741824
@@ -202,7 +204,8 @@
         "APP_ENV": "development",
         "SERVICE_NAME": "contractor-web",
         "PUBLIC_APP_ENV": "development",
-        "NEXT_TELEMETRY_DISABLED": "1"
+        "NEXT_TELEMETRY_DISABLED": "1",
+        "PORT": "8080"
       }
     },
     {
@@ -257,7 +260,7 @@
       "path": "apps/api",
       "package": "@fixora/api",
       "region": "us-east4-eqdc4a",
-      "customDomains": ["fixora-api.nawazcoded.me"],
+      "customDomains": [{ "hostname": "fixora-api.nawazcoded.me", "targetPort": 8080 }],
       "limits": {
         "cpu": 1,
         "memoryBytes": 1073741824
@@ -298,7 +301,8 @@
         "API_BODY_LIMIT_BYTES": "1048576",
         "API_REQUEST_TIMEOUT_MS": "10000",
         "API_HEALTH_CHECK_TIMEOUT_MS": "2000",
-        "API_CORS_ALLOWED_ORIGINS": "https://nawazcoded.me,https://fixora-technician.nawazcoded.me,https://fixora-contractor.nawazcoded.me"
+        "API_CORS_ALLOWED_ORIGINS": "https://nawazcoded.me,https://fixora-technician.nawazcoded.me,https://fixora-contractor.nawazcoded.me",
+        "PORT": "8080"
       }
     },
     {

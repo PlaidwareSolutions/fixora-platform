@@ -173,10 +173,15 @@ hostname and kind (`custom` or `service`, from `domain list --json`, `networking
 `networking.serviceDomains`, de-duplicated by hostname). A custom domain is allowed only on a public
 service and only exactly the hostname `deploy/cloudflare/<environment>.json` binds to its role,
 which the manifest repeats as `customDomains`; every Railway-generated domain, every TCP proxy and
-every domain on a private service is still `RAILWAY_INGRESS`. `apply` creates a missing bound domain
-with `railway domain <host> --service --project --environment --json`, without `--port`, after the
-settings and before the sources; when Railway leaves its target port unresolved, apply stops with
-exit code 1 as a new decision and connects nothing. `fixora-api`'s `API_CORS_ALLOWED_ORIGINS` must
+every domain on a private service is still `RAILWAY_INGRESS`. Each `customDomains` entry is
+`{ hostname, targetPort }`, and a service with one declares `PORT` as a literal port equal to every
+`targetPort` (`RAILWAY_PORT`; amended at provisioning, since Railway left a domain created without
+`--port` at `targetPort: null`). `apply` creates a missing bound domain with `railway domain <host>
+--port <targetPort> --service --project --environment --json`, and updates an existing one whose
+live target port differs (`null` included) with `railway domain update <host> --port <targetPort>`
+and the same scope, after the settings (which write `PORT`) and before the sources; it reads each
+such domain again and stops with exit code 1, connecting nothing, unless the live target port is
+the declared one. `verify` reports a missing, `null` or differing target port. `fixora-api`'s `API_CORS_ALLOWED_ORIGINS` must
 be exactly the https origins of the bound web roles, or `none` (`RAILWAY_CORS`). The Cloudflare
 configuration's own rules must pass before anything runs. With every host `null` the behaviour is
 FIX-DEP-001's.
