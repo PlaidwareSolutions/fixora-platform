@@ -135,16 +135,25 @@ function renderMomentum(model) {
   const head = momentum.latest
     ? `<p class="live-value">Last activity ${time(momentum.latest.iso, nowMs)}</p>\n<p class="live-meta">${escapeHtml(momentum.latest.text)}.</p>`
     : '<p class="live-value">No recent activity returned</p>';
+  const limit = durationText(momentum.thresholdMs);
   const flag =
     momentum.stalled === true
-      ? `<p class="live-meta">${badge('fail', 'stalled')} No activity for longer than the agreed limit.</p>`
+      ? `<p class="live-meta">${badge('fail', 'stalled')} No activity for more than ${limit}, the agreed limit.</p>`
       : momentum.stalled === false
-        ? `<p class="live-meta">${badge('pass', 'moving')} Within the agreed limit.</p>`
+        ? `<p class="live-meta">${badge('pass', 'moving')} Activity within the agreed limit of ${limit}.</p>`
         : '';
   const oldest = momentum.oldest
     ? `<p class="live-meta">${momentum.openCount} open pull request${momentum.openCount === 1 ? '' : 's'}; oldest ${link(momentum.oldest.url, `#${momentum.oldest.number}`)}${momentum.oldest.draft ? ' (draft)' : ''}, opened ${time(momentum.oldest.createdIso, nowMs)}.</p>`
     : '<p class="live-meta">No open pull requests.</p>';
   return [head, flag, oldest].filter(Boolean).join('\n');
+}
+
+/** A whole-hour or whole-minute threshold as words, for example "4 hours" or "90 minutes". */
+export function durationText(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return 'the limit';
+  const minutes = Math.round(ms / 60_000);
+  if (minutes % 60 === 0) return `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
 }
 
 function renderInFlight(model) {

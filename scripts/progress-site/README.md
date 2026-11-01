@@ -68,8 +68,8 @@ deployed Worker replaces the placeholder with six panels read from GitHub: **wai
 with a link to the founder decision runway; the engineering lead labels every pull request that
 needs the owner, such as governance, ADR or spend approvals, `needs-owner`), **momentum** (how
 long ago the newest commit, pull-request update or CI run happened, on any branch, and the oldest
-open pull request; `STALL_AFTER_MS` in `live-model.mjs` is the stall threshold, which is the
-owner's decision and is unset, so the panel states facts and gives no verdict until it is set),
+open pull request; `STALL_AFTER_MS` in `live-model.mjs` is the stall threshold, four hours by
+the owner's decision of 2026-10-31, so the panel shows "moving" or "stalled" against it),
 **report freshness**
 (whether `main` matches the evidence commit or is N commits ahead, so a pending reconciliation is
 visible), **CI on main** (the latest workflow run on `main`), **in-flight work** (open pull

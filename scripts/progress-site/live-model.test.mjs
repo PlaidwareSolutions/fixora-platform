@@ -474,9 +474,10 @@ describe('momentum', () => {
     assert.equal(momentum.oldest.number, 74);
     assert.equal(momentum.oldest.draft, true);
     assert.equal(momentum.oldest.url, `${REPOSITORY_URL}/pull/74`);
-    assert.equal(momentum.thresholdMs, null);
-    assert.equal(momentum.stalled, null, 'no threshold is set, so no verdict');
-    assert.equal(STALL_AFTER_MS, null);
+    assert.equal(momentum.thresholdMs, 4 * 60 * 60 * 1000);
+    assert.equal(momentum.stalled, false, 'four minutes idle is within the four-hour limit');
+    assert.equal(STALL_AFTER_MS, 4 * 60 * 60 * 1000, 'the owner set four hours on 2026-10-31');
+    assert.equal(momentumOf(snapshot, NOW_MS, null).stalled, null, 'no threshold, no verdict');
   });
 
   test('applies a threshold only when one is given', async () => {

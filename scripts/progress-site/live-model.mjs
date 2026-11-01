@@ -303,10 +303,10 @@ function feedError(snapshot) {
 }
 
 /**
- * After how long without any activity the momentum panel flags a stall. Null means never: the
- * threshold is the owner's decision and is not set, so the panel shows facts only.
+ * After how long without any activity the momentum panel flags a stall: four hours, the owner's
+ * decision of 2026-10-31. Null would mean never (facts only, no verdict).
  */
-export const STALL_AFTER_MS = null;
+export const STALL_AFTER_MS = 4 * 60 * 60 * 1000;
 
 /**
  * Facts about momentum: the newest event anywhere in the snapshot (commit to main, pull request
