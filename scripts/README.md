@@ -196,7 +196,7 @@ the progress report's `hosting-spend` block and its section 1 "Hosting spend" ro
 else. It never prints another project, the workspace total or name, or raw CLI output;
 `railway/spend.test.mjs` covers it with a fake CLI. See `deploy/railway/README.md`.
 
-## cloudflare/ (FIX-DEP-004)
+## cloudflare/ (FIX-DEP-004, FIX-DEP-005)
 
 `cloudflare/apply.mjs plan|apply|verify` applies `deploy/cloudflare/development.json` to the owner's
 non-production Cloudflare zone through the Cloudflare REST API v4 over the global `fetch` (no
@@ -217,6 +217,30 @@ incomplete apply, 2 usage error or guard refusal. Output carries hostnames, reco
 names, phases, rule references and codes; never a token, TXT value or record target.
 `cloudflare/cloudflare.test.mjs` proves each `CLOUDFLARE_*` code with a deliberate violation against
 an in-memory Cloudflare behind an injected `fetch` and a fake Railway CLI. See
+`deploy/cloudflare/README.md`.
+
+`cloudflare/r2.mjs plan|apply|verify|prove` (FIX-DEP-005) applies `deploy/cloudflare/r2/<environment>.json`,
+one private R2 bucket per environment, through the same REST API over the global `fetch`.
+`cloudflare/r2-rules.mjs` holds its rules and reuses `finding`, `formatFinding` and `webOrigins`
+from `cloudflare/rules.mjs`: the CORS origins are derived from the environment's bound web roles and
+never written in the R2 file. `plan`, `apply` and `verify` take the administrative token from
+`CLOUDFLARE_R2_API_TOKEN` only (a name distinct from the zone token's), sent only in the
+`Authorization` header; the account guard reads only the configured bucket, never the bucket list
+(R2 not enabled is `R2_NOT_ENABLED`, a permission answer `R2_SCOPE`, anything unclassified exit 2).
+The rules run over every file of `deploy/cloudflare/r2/`, not only the target, and pin each bucket
+name to `fixora-<environment>-private`, so `apply` never adopts another project's bucket in the
+shared account. `apply` creates the bucket when absent, turns the r2.dev managed domain off (first)
+and writes the one CORS rule; it never writes lifecycle, never deletes anything and never touches another bucket. `verify` is
+read-only. `prove` takes one environment's bucket-scoped keys from `R2_<ENVIRONMENT>_ACCESS_KEY` and
+`R2_<ENVIRONMENT>_SECRET_KEY` and imports the built `platform/storage/dist` and
+`platform/config/dist` by file path (no root dependency; an unbuilt package, or a built file whose
+own import is unbuilt, refuses, exit 2) to run
+the signed upload, verification, read and the negatives against the real bucket; `prove --isolation`
+sends each environment's keys to the other bucket (`R2_ISOLATION`). Exit 0 ok, 1 findings or a
+failed proof, 2 usage error or guard refusal. Output never carries a token, a key, a signed link or
+another bucket's name. `cloudflare/r2.test.mjs` proves each `R2_*` code with a deliberate violation
+against an in-memory Cloudflare account and R2 endpoint behind an injected `fetch`, with a test
+stand-in for the storage functions (the tests run before the build). See
 `deploy/cloudflare/README.md`.
 
 ## progress-metrics.mjs (governance)

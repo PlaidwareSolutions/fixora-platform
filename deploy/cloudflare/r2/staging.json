@@ -1,0 +1,23 @@
+{
+  "requirement": "FIX-DEP-005",
+  "description": "Private R2 object storage of Fixora Staging, created ahead of FIX-DEP-002 so that the isolation from Development is proven here (OD-DEP-005-06 option A, 2026-11-01): one private bucket for this environment only, its CORS settings (the origins are derived from the bound web roles of deploy/cloudflare/staging.json, which does not exist yet, so no CORS rule is written) and no lifecycle expiry. No token, key or secret.",
+  "environment": "staging",
+  "account": {
+    "id": "db356ac44b40bc2b194b6838d03eb84b",
+    "note": "The Cloudflare account owned by solutions@plaidware.com (OD-DEP-005-01 as corrected by the owner, 2026-11-01), the same account as Development: isolation is by bucket and bucket-scoped token, not by account. The account ID is not a secret (D3)."
+  },
+  "bucket": {
+    "name": "fixora-staging-private",
+    "locationHint": "enam",
+    "jurisdiction": "default",
+    "storageClass": "Standard"
+  },
+  "cors": {
+    "methods": ["PUT", "GET"],
+    "headers": ["content-type", "if-none-match"],
+    "maxAgeSeconds": 3600
+  },
+  "lifecycle": {
+    "expiry": []
+  }
+}

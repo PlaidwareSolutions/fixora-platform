@@ -22,7 +22,7 @@ wave_0_done: 36
 total_done: 36
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DEP-001,FIX-DEP-004,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-DEP-005
 blocked: none
 next: FIX-DEP-005
 last_completed: FIX-DEP-004
@@ -122,7 +122,7 @@ The five most recent merges, the work in progress and the next three requirement
 | FIX-DEP-001 | Create Railway Development project and ten resources: the first hosted environment, the API, the workers, the five apps, PostgreSQL and Redis running on Railway for development; needs the founder's approval of the hosting spend | 0 | DONE | merged via pull request #118 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing: the public addresses of the apps and the API, with encrypted connections and the edge protection in front of them; depends on FIX-DEP-001 and FIX-SEC-002 | 0 | DONE | merged via pull request #120 on 2026-11-01; implementation record on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
-| FIX-DEP-005 | Configure environment-isolated private R2: separate private file storage per environment for photos and documents; depends on FIX-DEP-001 and FIX-DATA-004 | 0 | NOT STARTED | next in sequence, position 38 |
+| FIX-DEP-005 | Configure environment-isolated private R2: separate private file storage per environment for photos and documents; depends on FIX-DEP-001 and FIX-DATA-004 | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-DEP-005-private-r2` (pull request #125): private development and staging buckets on Cloudflare R2, each reachable only with its own key; awaiting the founder's approval to merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-002 | Create Railway Staging project and ten resources: a second hosted environment where a release is tried before production; depends on FIX-DEP-001 and FIX-DEP-005; needs the founder's approval of its hosting spend | 0 | NOT STARTED | sequence position 39 |
 | FIX-DEP-007 | CD staging promotion and smoke checks: each merged change promoted to Staging automatically and checked there; depends on FIX-DEP-002, FIX-DEP-004, FIX-DEP-006 and FIX-OBS-001 | 0 | NOT STARTED | sequence position 40 |
 
@@ -192,7 +192,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 35 | FIX-DEP-006 | CI pipeline and protected main branch | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | DONE | merged via pull request #118 on 2026-11-01; implementation record on `main` |
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | DONE | merged via pull request #120 on 2026-11-01; implementation record on `main` |
-| 38 | FIX-DEP-005 | Configure environment-isolated private R2 | NOT STARTED | sequence position 38; next in sequence; its dependencies FIX-DEP-001 and FIX-DATA-004 complete |
+| 38 | FIX-DEP-005 | Configure environment-isolated private R2 | IN PROGRESS | implemented and verified on branch `req/FIX-DEP-005-private-r2` (pull request #125), awaiting the founder's approval to merge |
 | 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | NOT STARTED | none yet |
 | 40 | FIX-DEP-007 | CD staging promotion and smoke checks | NOT STARTED | none yet |
 | 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | NOT STARTED | none yet |

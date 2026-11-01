@@ -1,0 +1,23 @@
+{
+  "requirement": "FIX-DEP-005",
+  "description": "Private R2 object storage of Fixora Development: one private bucket for this environment only, its CORS settings for the browser's signed upload and read (the origins are derived from the bound web roles of deploy/cloudflare/development.json, never written here) and no lifecycle expiry. No token, key or secret: the administrative token and the bucket's runtime keys stay in the owner's keychain.",
+  "environment": "development",
+  "account": {
+    "id": "db356ac44b40bc2b194b6838d03eb84b",
+    "note": "The Cloudflare account owned by solutions@plaidware.com (\"Solutions@plaidware.com's Account\"), where the owner placed all hosting and storage of Fixora (OD-DEP-005-01 as corrected by the owner, 2026-11-01). The owner confirms which buckets and R2 tokens the account already holds, since the administrative token reaches every bucket in it. The account ID is not a secret: every signed link carries it in its host name (D3)."
+  },
+  "bucket": {
+    "name": "fixora-development-private",
+    "locationHint": "enam",
+    "jurisdiction": "default",
+    "storageClass": "Standard"
+  },
+  "cors": {
+    "methods": ["PUT", "GET"],
+    "headers": ["content-type", "if-none-match"],
+    "maxAgeSeconds": 3600
+  },
+  "lifecycle": {
+    "expiry": []
+  }
+}
