@@ -127,6 +127,8 @@ Created: `docs/runbooks/postgresql-restore.md` (with the Redis position), `docs/
 
 **Amendments to D3 and D4 made in review, recorded here:** the manifest rules (`checkManifest` with the cross-file rules) run before any `railway link`, so a manifest holding another environment's IDs never re-links a directory; production is refused by name, not only by the environment list; step 2 verifies the scratch database it created and reports any database it may have left; the source ledger and counts are read before and after the dump in step 4, and step 5 reports its own setup failures as inconclusive, never as a migration failure.
 
+**Amendment to D3 and D4 after CI (the local transport's tooling rule):** the first CI run of `cf09750` failed all eight drilling tests of `test:integration:recovery` with `RESTORE_DRILL_INCONCLUSIVE` (`pg_dump 0, pg_restore 1`): the runner's client tools are a newer major than CI's `postgres:16` server, and `pg_restore` 17 and later writes `SET transaction_timeout = 0`, which PostgreSQL 16 rejects, so D3's "client tools of at least the server's major" on the local transport was wrong. Reproduced on the Mac with Homebrew's PostgreSQL 18 client tools against the local PostgreSQL 16 (the same 8 of 9 failures; a direct PG18 dump and restore fails on `transaction_timeout`, PG16 tools pass). As section 1.5 recorded, the pinned-image fallback applies: on the local transport equal majors run the runner's own tools; any other major (newer or older) runs `pg_dump` and `pg_restore` from `postgres:<server major>` through `docker run --rm --network host`, the connection passed by `PG*` variable names only and the dump on stdin; without docker the run is refused (`RESTORE_DRILL_TOOLING`, exit 2), never passed. Every drill prints a `tooling` line with the server and client majors and the choice. The Railway transport is unchanged (exact major). No new CI job.
+
 ### 2.2 Live evidence (D12), 2026-11-01, drill commit `cf09750`, under the owner's standing approval
 
 | Environment | Deployed commit | Scratch database | Logical restore | Compared | `migrate --plan` | Dropped |
@@ -142,7 +144,7 @@ PostgreSQL 18 in both (Railway's template). Staging's first run (23:00 UTC) also
 
 ### 2.4 Tests and review
 
-1,148 root tooling tests (83 drill unit tests), `test:integration:recovery` 9 of 9 against the local PostgreSQL 16 (it creates and drops its own source database and leaves no `restore_drill_%` database), 26 of 26 integration tasks, the full root battery green. Reviews: a two-lens plan critique; three implementation lenses with a verifier per finding (10 confirmed and fixed with tests, 1 refuted; among them: production refused only through a shared list, a possible scratch database left unreported after a failed create, and the manifest rules not run before linking).
+1,159 root tooling tests (94 drill unit tests), `test:integration:recovery` 9 of 9 against the local PostgreSQL 16 (it creates and drops its own source database and leaves no `restore_drill_%` database), 26 of 26 integration tasks, the full root battery green. Reviews: a two-lens plan critique; three implementation lenses with a verifier per finding (10 confirmed and fixed with tests, 1 refuted; among them: production refused only through a shared list, a possible scratch database left unreported after a failed create, and the manifest rules not run before linking).
 
 ### 2.5 Lifecycle, open decisions and follow-ups
 

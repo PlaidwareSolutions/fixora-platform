@@ -12,7 +12,9 @@
  * child's environment), gives it synthetic rows and drops it by exact name in its own teardown; the
  * shared test database's schemas are untouched. Needs the built `platform/database/dist`.
  *
- * Proven here: a faithful restore passes; rows deleted or a ledger checksum altered in the scratch
+ * Client tools: the runner's own when their major equals the server's, otherwise the server major's
+ * `postgres` image through docker (refused without docker); the first test prints which, with the
+ * majors, as a test diagnostic. Proven here: a faithful restore passes; rows deleted or a ledger checksum altered in the scratch
  * database (hook `afterRestore`) is `RESTORE_DRILL_MISMATCH`; a checksum altered in the source
  * (drift), ledger row 0005 deleted in the source (one pending) or the ledger dropped in the scratch
  * database (hook `afterCompare`) is `RESTORE_DRILL_MIGRATION`; a migration landing in the source
@@ -134,6 +136,7 @@ function drill(source, hooks = {}) {
     records,
     outcome: records.find((record) => record.event === 'outcome'),
     evidence: records.find((record) => record.event === 'evidence'),
+    tooling: records.find((record) => record.event === 'tooling'),
   };
 }
 
@@ -169,10 +172,18 @@ describe('the restore drill on a real PostgreSQL (local transport)', () => {
     assert.deepEqual(scratchDatabases(), [], 'the drill left a scratch database behind');
   });
 
-  test('restores a synthetic source, compares equal, plans up-to-date and drops the scratch database', () => {
+  test('restores a synthetic source, compares equal, plans up-to-date and drops the scratch database', (t) => {
     const source = syntheticSource();
     const result = drill(source);
-    assert.equal(result.code, 0, JSON.stringify(result.outcome));
+    // The client and server majors and how the tools ran (direct, or the server major's image
+    // through docker), in the CI log whatever the outcome; no URL or password is in this record.
+    t.diagnostic(`restore-drill tooling ${JSON.stringify(result.tooling ?? null)}`);
+    assert.equal(result.code, 0, JSON.stringify({ tooling: result.tooling, ...result.outcome }));
+    assert.equal(result.tooling.server_major, result.evidence.postgres_major);
+    assert.ok(
+      result.tooling.client_tools === 'direct' ||
+        result.tooling.client_tools === `docker postgres:${String(result.tooling.server_major)}`,
+    );
     assert.equal(result.outcome.result, 'passed');
     const evidence = result.evidence;
     assert.deepEqual(evidence.ledger_versions, ['0001', '0002', '0003', '0004', '0005']);

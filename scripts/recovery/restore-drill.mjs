@@ -38,8 +38,9 @@
  * nothing else; an unmarked one is refused (`RESTORE_DRILL_TARGET`) and left for the owner.
  *
  * The local transport (`createLocalTransport`) runs the same steps with the PostgreSQL client tools
- * of this machine against the database a `postgres://` URL names; the CI rehearsal
- * (`restore-drill.integration.mjs`) uses it. It is not reachable from this command line, nor are
+ * of this machine against the database a `postgres://` URL names, or, when their major differs from
+ * the server's, with the tools of the `postgres:<server major>` image through docker; the CI
+ * rehearsal (`restore-drill.integration.mjs`) uses it. It is not reachable from this command line, nor are
  * the two test hooks of `runDrill` (`afterRestore`, `afterCompare`).
  */
 import { spawnSync } from 'node:child_process';
@@ -70,10 +71,12 @@ import {
   checkDeploymentsIdle,
   checkSourceSteady,
   checkTarget,
-  checkTooling,
   classifyMigratePlan,
+  clientImageOf,
+  clientMajorsOf,
   compareRestore,
   compareScript,
+  containerToolsPrelude,
   countsOf,
   createScript,
   deploymentStatuses,
@@ -90,6 +93,7 @@ import {
   remoteCommand,
   restoreScript,
   scratchNameAt,
+  selectClientTools,
   stepOutput,
   valueOf,
 } from './restore-drill-rules.mjs';
@@ -297,16 +301,58 @@ export function pgEnvironmentOf(databaseUrl) {
   };
 }
 
+/** The docker client's own settings, passed through when set (no secret): the container path. */
+const DOCKER_VARIABLES = Object.freeze([
+  'DOCKER_HOST',
+  'DOCKER_CONTEXT',
+  'DOCKER_CONFIG',
+  'DOCKER_CERT_PATH',
+  'DOCKER_TLS_VERIFY',
+]);
+
+/** `PATH`, the login names and the docker client's own settings of this process. */
+function dockerEnvironment() {
+  return {
+    ...baseEnvironment(),
+    ...Object.fromEntries(
+      DOCKER_VARIABLES.filter((name) => process.env[name] !== undefined).map((name) => [
+        name,
+        process.env[name],
+      ]),
+    ),
+  };
+}
+
+/** Whether a docker daemon answers here (`docker version`); read only, nothing pulled or run. */
+export function dockerAvailable({ spawn = spawnSync } = {}) {
+  const result = spawn('docker', ['version', '--format', '{{.Server.Version}}'], {
+    env: dockerEnvironment(),
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: 30_000,
+    killSignal: 'SIGKILL',
+  });
+  return result.status === 0 && typeof result.stdout === 'string' && result.stdout.trim() !== '';
+}
+
 /**
- * The local transport (D5): the same scripts run by this machine's `sh` with the PostgreSQL client
- * tools on its `PATH`, against the server and database `databaseUrl` names (the source); step 5
- * runs the database package's CLI with the four runtime keys and the scratch database's URL in the
- * child's environment, never on a command line. Used by the CI rehearsal; never by the CLI.
+ * The local transport (D5): the same scripts run by this machine's `sh` against the server and
+ * database `databaseUrl` names (the source); step 5 runs the database package's CLI with the four
+ * runtime keys and the scratch database's URL in the child's environment, never on a command line.
+ * Step 1 reports the client and server majors; `useClientTools` (called by `runDrill` with
+ * `selectClientTools`'s answer, rule `local`) keeps the runner's own `pg_dump` and `pg_restore`
+ * when their majors equal the server's, and otherwise puts `containerToolsPrelude` before every
+ * later database script, so the tools of `postgres:<server major>` run through docker with the
+ * connection passed as variable names only; without docker (`containerAvailable`, by default
+ * `dockerAvailable`) the run is refused (`RESTORE_DRILL_TOOLING`). `spawn` replaces `spawnSync` in
+ * tests. Used by the CI rehearsal; never by the CLI.
  */
 export function createLocalTransport({
   databaseUrl,
   root = REPO_ROOT,
   timeoutMs = STEP_TIMEOUT_MS,
+  containerAvailable = () => dockerAvailable(),
+  spawn = spawnSync,
 }) {
   const { url, env: pgEnv } = pgEnvironmentOf(databaseUrl);
   const cli = join(root, DATABASE_CLI);
@@ -317,11 +363,19 @@ export function createLocalTransport({
     );
   }
   const base = baseEnvironment();
-  const run = (script, env) =>
+  // The container's login: the URL's user, else the login a local client would fall back to.
+  const containerEnv = {
+    ...dockerEnvironment(),
+    ...pgEnv,
+    ...(pgEnv.PGUSER === undefined && base.USER !== undefined ? { PGUSER: base.USER } : {}),
+  };
+  let prelude = '';
+  let env = pgEnv;
+  const run = (script, childEnv) =>
     answerOf(
-      spawnSync('sh', ['-s'], {
+      spawn('sh', ['-s'], {
         cwd: root,
-        env,
+        env: childEnv,
         encoding: 'utf8',
         input: script,
         stdio: ['pipe', 'pipe', 'ignore'],
@@ -332,8 +386,18 @@ export function createLocalTransport({
     );
   return {
     name: 'local',
-    toolingRule: 'at-least',
-    database: (script) => run(script, pgEnv),
+    toolingRule: 'local',
+    containerAvailable,
+    useClientTools(tools) {
+      if (tools.client === 'container') {
+        prelude = containerToolsPrelude(tools.server);
+        env = containerEnv;
+      } else {
+        prelude = '';
+        env = pgEnv;
+      }
+    },
+    database: (script) => run(`${prelude}${script}`, env),
     migratePlan(scratch) {
       assertScratchName(scratch);
       const target = new URL(url.href);
@@ -400,7 +464,31 @@ export function runDrill({
       const { records, rc } = stepOutput(1, transport.database(preflightScript()), {
         probe: true,
       });
-      state.serverMajor = checkTooling(records, transport.toolingRule);
+      // The majors and how the tools run, printed whatever the choice (`refused` included).
+      let tools;
+      try {
+        tools = selectClientTools(records, transport.toolingRule, {
+          containerAvailable: transport.containerAvailable,
+        });
+      } finally {
+        const majors = clientMajorsOf(records);
+        out(
+          line({
+            event: 'tooling',
+            server_major: majors.server,
+            pg_dump_major: majors.dump,
+            pg_restore_major: majors.restore,
+            client_tools:
+              tools === undefined
+                ? 'refused'
+                : tools.client === 'container'
+                  ? `docker ${clientImageOf(tools.server)}`
+                  : 'direct',
+          }),
+        );
+      }
+      state.serverMajor = tools.server;
+      transport.useClientTools?.(tools);
       if (rc !== 0) {
         throw new DrillError(
           'RESTORE_DRILL_INCONCLUSIVE',

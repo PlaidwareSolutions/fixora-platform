@@ -54,7 +54,7 @@ and environment. Exit codes: 0 passed (or nothing left),
 
 | Step | Where                     | What                                                                                                                                                                                                                                                       |
 | ---- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `postgres`, `fixora-api`  | Probe (`DRILL probe=ok`); `psql` present; `pg_dump` and `pg_restore` at the server's major (exactly on Railway, at least on the local and CI transport); no leftover drill database; no `fixora-api` or `fixora-worker` deployment in progress (`railway deployment list --json`); the deployed commit (`RAILWAY_GIT_COMMIT_SHA`); `fixora-api`'s `DATABASE_URL` present and parseable (never printed) |
+| 1    | `postgres`, `fixora-api`  | Probe (`DRILL probe=ok`); `psql` present; `pg_dump` and `pg_restore` at the server's major (exactly on Railway; on the local and CI transport the runner's own tools when their major equals the server's, otherwise the same tools from the `postgres:<server major>` image through `docker run --rm --network host`, refused if docker is unavailable; a `tooling` line records the majors and the choice); no leftover drill database; no `fixora-api` or `fixora-worker` deployment in progress (`railway deployment list --json`); the deployed commit (`RAILWAY_GIT_COMMIT_SHA`); `fixora-api`'s `DATABASE_URL` present and parseable (never printed) |
 | 2    | `postgres`                | `CREATE DATABASE restore_drill_<YYYYMMDDHHMM> TEMPLATE template0` (UTC) and the marker comment. If this step fails or its answer is lost, the drill lists the server for that name and reports it (`RESTORE_DRILL_STALE` if marked, `RESTORE_DRILL_TARGET` if not); it never drops it                                                                                                                                                            |
 | 3    | `postgres`                | Exact row count of every table in the fourteen approved schemas and the source's `platform.schema_versions` rows; `pg_dump --format=custom --no-owner` piped to `pg_restore --no-owner --exit-on-error`, timed; both again                                                                             |
 | 4    | `postgres`                | The copy's `platform.schema_versions` (versions and checksums, exact) and every table's count, against the source as step 3 read it; the live source is not read again                                                                                                                                     |
@@ -73,7 +73,7 @@ the exit status of `railway ssh` is never trusted.
 | `RAILWAY_LINK_GUARD`                   | 2    | The existing link guard refused (the CLI is linked elsewhere). Nothing ran on the database. Fix the link (`apply.mjs plan --environment <name>`).          |
 | `RESTORE_DRILL_TARGET`                 | 2    | A scratch name off the pattern or equal to the source's, a database without the marker at a drop, or a copy step 2 created without the marker. Nothing was dropped. An unmarked one is the owner's. |
 | `RESTORE_DRILL_STALE`                  | 2    | A drill database from an earlier run exists, step 2 failed after the server created and marked the copy, or a drop did not complete. Run `cleanup`.                                                                  |
-| `RESTORE_DRILL_TOOLING`                | 2    | A client tool missing; `pg_dump` or `pg_restore` of another major than the server's on Railway, or of a lower one on the local transport; or `fixora-api` lacks its working directory, node, pnpm or a parseable `DATABASE_URL`.                                |
+| `RESTORE_DRILL_TOOLING`                | 2    | A client tool missing; `pg_dump` or `pg_restore` of another major than the server's on Railway, or on the local transport with docker unavailable; or `fixora-api` lacks its working directory, node, pnpm or a parseable `DATABASE_URL`.                                |
 | `RESTORE_DRILL_DEPLOYING`              | 2    | A deployment is in progress, or its state cannot be read. Wait, then run again.                                                                         |
 | `RESTORE_DRILL_INCONCLUSIVE`           | 2    | A probe, `rc` line or plan line missing, a timeout, a dump or restore that did not complete, the source's counts or ledger changed during the dump, or step 5 failed before `migrate --plan` started. Run again.           |
 | `RESTORE_DRILL_MISMATCH`               | 1    | The copy's ledger or a table's row count differs from the source as step 3 read it. Run once more first: a row written and removed again while the dump ran is not seen by the before-and-after reads. A mismatch that repeats is real: investigate before relying on any restore.                            |
@@ -96,7 +96,14 @@ PostgreSQL 16 (after `pnpm test:integration --concurrency=1`, in the same CI ste
 own synthetic source database, proves a passing restore and, each with a deliberate violation on
 the real server, `RESTORE_DRILL_MISMATCH`, `RESTORE_DRILL_MIGRATION`, `RESTORE_DRILL_STALE` and
 cleanup's `RESTORE_DRILL_TARGET`, and drops everything it created. It needs `DATABASE_URL` and the
-built database package. The other codes (`RESTORE_DRILL_ENVIRONMENT`, `RESTORE_DRILL_TOOLING`,
+built database package. The runner's PostgreSQL client tools may be a newer major than CI's
+server (16), and `pg_restore` 17 and later writes `SET transaction_timeout`, which a 16 server
+rejects; so when a client major differs from the server's, the local transport runs `pg_dump` and
+`pg_restore` from the `postgres:<server major>` image (the image CI's service already pulled)
+through `docker run --rm --network host`, the connection passed as `PG*` variable names only, never
+values on a command line, and refuses with `RESTORE_DRILL_TOOLING` when docker is unavailable. The
+first test prints the `tooling` line (server and client majors, `direct`, `docker postgres:<N>` or
+`refused`) as a test diagnostic. The other codes (`RESTORE_DRILL_ENVIRONMENT`, `RESTORE_DRILL_TOOLING`,
 `RESTORE_DRILL_DEPLOYING`, `RESTORE_DRILL_INCONCLUSIVE`, the link guard's refusal) and the Railway
 transport are proven only by `scripts/recovery/restore-drill.test.mjs`, against an in-memory server
 and CLI (`pnpm workspace:test`).

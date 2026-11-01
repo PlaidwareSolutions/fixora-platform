@@ -495,12 +495,28 @@ export function stepOutput(step, result, { probe = false } = {}) {
 
 const majorOf = (value) => (/^\d{1,3}$/.test(value ?? '') ? Number(value) : undefined);
 
+/** The server's and the two client tools' majors as step 1 reported them; `null` when unreadable. */
+export function clientMajorsOf(records) {
+  return {
+    server: majorOf(valueOf(records, 'server_major')) ?? null,
+    dump: majorOf(valueOf(records, 'dump_major')) ?? null,
+    restore: majorOf(valueOf(records, 'restore_major')) ?? null,
+  };
+}
+
 /**
- * The client tools against the server (D4 `RESTORE_DRILL_TOOLING`): every tool present; on the
- * local transport (`at-least`) each client major not lower than the server's, on the Railway
- * transport (`exact`) equal to it. Returns the server major.
+ * The client tools against the server (D4 `RESTORE_DRILL_TOOLING`) and how they run: every tool
+ * present and each major readable, then by `rule`:
+ * - `exact` (the Railway transport): each client major equal to the server's, run directly;
+ * - `local` (the local and CI transport): equal majors run directly; any other major (newer or
+ *   older) runs the same tools from the server major's `postgres` image through docker
+ *   (`client: 'container'`, `containerToolsPrelude`), because a dump or restore across majors is
+ *   not reliable (`pg_restore` 17 and later writes `SET transaction_timeout`, which a 16 server
+ *   rejects); if `containerAvailable()` is not true, it is refused.
+ * `containerAvailable` is only called when the majors differ. Returns
+ * `{ server, dump, restore, client }`, `client` being `direct` or `container`.
  */
-export function checkTooling(records, rule) {
+export function selectClientTools(records, rule, { containerAvailable } = {}) {
   const missing = records.filter((record) => Object.hasOwn(record, 'tool_missing'));
   if (missing.length > 0) {
     throw new DrillError(
@@ -508,29 +524,69 @@ export function checkTooling(records, rule) {
       `client tool(s) missing: ${missing.map((record) => record.tool_missing).join(', ')}`,
     );
   }
-  const server = majorOf(valueOf(records, 'server_major'));
-  const dump = majorOf(valueOf(records, 'dump_major'));
-  const restore = majorOf(valueOf(records, 'restore_major'));
-  if (server === undefined) {
+  const { server, dump, restore } = clientMajorsOf(records);
+  if (server === null) {
     throw new DrillError(
       'RESTORE_DRILL_INCONCLUSIVE',
       "the server's major version was not reported",
     );
   }
-  if (dump === undefined || restore === undefined) {
+  if (dump === null || restore === null) {
     throw new DrillError(
       'RESTORE_DRILL_TOOLING',
       'the pg_dump or pg_restore version is unreadable',
     );
   }
-  const fits = (major) => (rule === 'exact' ? major === server : major >= server);
-  if (!fits(dump) || !fits(restore)) {
+  const majors = { server, dump, restore };
+  if (dump === server && restore === server) return { ...majors, client: 'direct' };
+  const against = `client tools ${String(dump)}/${String(restore)} against server ${String(server)}`;
+  if (rule === 'local') {
+    if (containerAvailable?.() === true) return { ...majors, client: 'container' };
     throw new DrillError(
       'RESTORE_DRILL_TOOLING',
-      `client tools ${String(dump)}/${String(restore)} against server ${String(server)}: the ${rule === 'exact' ? 'Railway transport needs exactly' : 'local transport needs at least'} the server's major`,
+      `${against}: the local transport needs the server's major, or docker to run them from the ${clientImageOf(server)} image, and docker is unavailable`,
     );
   }
-  return server;
+  throw new DrillError(
+    'RESTORE_DRILL_TOOLING',
+    `${against}: the Railway transport needs exactly the server's major`,
+  );
+}
+
+/** The image whose client tools match a server major (the local transport's container path). */
+export function clientImageOf(server) {
+  if (!Number.isInteger(server) || server < 1 || server > 999) {
+    throw new DrillError('RESTORE_DRILL_TOOLING', 'the server major is not a plain number');
+  }
+  return `postgres:${String(server)}`;
+}
+
+/** The libpq variables the container path passes by name (`docker run -e NAME`), never by value. */
+export const CONTAINER_PG_VARIABLES = Object.freeze([
+  'PGHOST',
+  'PGPORT',
+  'PGUSER',
+  'PGDATABASE',
+  'PGPASSWORD',
+  'PGCONNECT_TIMEOUT',
+  'PGSSLMODE',
+]);
+
+/**
+ * The local transport's container path: shell functions named `pg_dump` and `pg_restore`, put
+ * before a step's script, so the script's own calls run the tools of `postgres:<server>` through
+ * `docker run --rm --network host` instead of the runner's. The connection reaches the container
+ * as variable names only (`-e PGHOST`, never `-e PGHOST=value`), so no value is on a command line;
+ * `pg_restore` reads the dump on stdin (`-i`). The image name is the only interpolated text.
+ */
+export function containerToolsPrelude(server) {
+  const image = clientImageOf(server);
+  const variables = CONTAINER_PG_VARIABLES.map((name) => `-e ${name}`).join(' ');
+  return [
+    `pg_dump() { docker run --rm --network host ${variables} '${image}' pg_dump "$@"; }`,
+    `pg_restore() { docker run --rm -i --network host ${variables} '${image}' pg_restore "$@"; }`,
+    '',
+  ].join('\n');
 }
 
 /** The leftover scratch databases of a listing: `{ name, marked }`; names checked by the pattern. */

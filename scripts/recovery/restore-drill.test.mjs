@@ -4,8 +4,9 @@
  * `RESTORE_DRILL_ENVIRONMENT` (production, an unknown name, null IDs), the link guard's refusal,
  * `RESTORE_DRILL_TARGET` (a name off the pattern, shell metacharacters, the source's name, an
  * unmarked database at the final drop or at cleanup), `RESTORE_DRILL_STALE`,
- * `RESTORE_DRILL_TOOLING` (a missing tool, a client major below the server's locally, any other
- * major on Railway), `RESTORE_DRILL_DEPLOYING` (in progress, unreadable),
+ * `RESTORE_DRILL_TOOLING` (a missing tool, a client major other than the server's locally without
+ * docker, any other major on Railway), the local transport's choice of client tools (equal majors
+ * direct, any other major through the server major's image with docker), `RESTORE_DRILL_DEPLOYING` (in progress, unreadable),
  * `RESTORE_DRILL_INCONCLUSIVE` (no probe, no rc line, no plan line, a timeout, source counts that
  * changed, a deployment that landed during the run), `RESTORE_DRILL_MISMATCH` and
  * `RESTORE_DRILL_MIGRATION` as classified from fixture output; the drop after any failure past step
@@ -13,7 +14,7 @@
  * any output line or thrown error. The real PostgreSQL rehearsal is `restore-drill.integration.mjs`.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -27,12 +28,14 @@ import {
   DRILL_CODES,
   DRILL_ENVIRONMENTS,
   DRILL_MARKER,
+  CONTAINER_PG_VARIABLES,
   DrillError,
   LINK_GUARD_CODE,
   MIGRATE_STARTED,
   apiPreflightScript,
   classifyMigratePlan,
   compareScript,
+  containerToolsPrelude,
   createScript,
   dropScript,
   isDrillEnvironment,
@@ -44,11 +47,13 @@ import {
   remoteCommand,
   restoreScript,
   scratchNameAt,
+  selectClientTools,
   shellQuote,
 } from './restore-drill-rules.mjs';
 import {
   createLocalTransport,
   createRailwayTransport,
+  dockerAvailable,
   main,
   runCleanup,
   runDrill,
@@ -219,10 +224,14 @@ function fakeServer(options = {}) {
 }
 
 /** A local-style transport over the fake server (the database side only). */
-function fakeTransport(server, { name = 'local', toolingRule = 'at-least' } = {}) {
+function fakeTransport(
+  server,
+  { name = 'local', toolingRule = 'local', containerAvailable = () => false } = {},
+) {
   return {
     name,
     toolingRule,
+    containerAvailable,
     database: (script) => server.answer('postgres', script),
     migratePlan: (scratch) => server.answer('postgres', `${scratch}\n${rc(5)}`),
   };
@@ -614,12 +623,48 @@ describe('a drill', () => {
     assert.deepEqual(steps(server), [1]);
   });
 
-  test('locally, a client major below the server is refused; one above it is allowed', () => {
-    assert.equal(
-      outcomeOf(drill(fakeServer({ serverMajor: 16, dumpMajor: 15, restoreMajor: 15 }))).code,
-      'RESTORE_DRILL_TOOLING',
-    );
-    assert.equal(drill(fakeServer({ serverMajor: 16, dumpMajor: 17, restoreMajor: 17 })).code, 0);
+  test('locally, a client major other than the server is refused without docker, in either direction', () => {
+    for (const major of [15, 17, 18]) {
+      const server = fakeServer({ serverMajor: 16, dumpMajor: major, restoreMajor: major });
+      const result = drill(server);
+      assert.equal(result.code, 2);
+      assert.equal(outcomeOf(result).code, 'RESTORE_DRILL_TOOLING');
+      assert.match(outcomeOf(result).message, /postgres:16 image, and docker is unavailable/);
+      assert.deepEqual(steps(server), [1]);
+      const tooling = result.records.find((record) => record.event === 'tooling');
+      assert.equal(tooling.client_tools, 'refused');
+      assert.equal(tooling.pg_dump_major, major);
+      assert.equal(tooling.server_major, 16);
+    }
+  });
+
+  test('locally, equal majors run directly and docker is never asked', () => {
+    let asked = 0;
+    const result = drill(fakeServer({ serverMajor: 16, dumpMajor: 16, restoreMajor: 16 }), {
+      transport: { containerAvailable: () => ++asked > 0 },
+    });
+    assert.equal(result.code, 0);
+    assert.equal(asked, 0);
+    const tooling = result.records.find((record) => record.event === 'tooling');
+    assert.deepEqual(tooling, {
+      tool: 'restore-drill',
+      event: 'tooling',
+      server_major: 16,
+      pg_dump_major: 16,
+      pg_restore_major: 16,
+      client_tools: 'direct',
+    });
+  });
+
+  test('locally, a newer client with docker runs the server major image and passes', () => {
+    const result = drill(fakeServer({ serverMajor: 16, dumpMajor: 18, restoreMajor: 18 }), {
+      transport: { containerAvailable: () => true },
+    });
+    assert.equal(result.code, 0);
+    const tooling = result.records.find((record) => record.event === 'tooling');
+    assert.equal(tooling.client_tools, 'docker postgres:16');
+    assert.equal(tooling.pg_dump_major, 18);
+    assert.equal(tooling.pg_restore_major, 18);
   });
 
   test('on the Railway rule, any client major other than the server is refused', () => {
@@ -1164,7 +1209,159 @@ describe('the command line', () => {
   });
 });
 
+describe('the client tools (selectClientTools)', () => {
+  const records = (server, dump, restore = dump) => [
+    { dump_major: String(dump), restore_major: String(restore) },
+    { server_major: String(server) },
+  ];
+
+  test('equal majors are direct on both rules, without asking for docker', () => {
+    for (const rule of ['local', 'exact']) {
+      const tools = selectClientTools(records(16, 16), rule, {
+        containerAvailable: () => assert.fail('docker must not be asked'),
+      });
+      assert.deepEqual(tools, { server: 16, dump: 16, restore: 16, client: 'direct' });
+    }
+  });
+
+  test('locally, any other major (newer, older, or mixed) is the container when docker answers', () => {
+    for (const [dump, restore] of [
+      [18, 18],
+      [17, 17],
+      [15, 15],
+      [16, 18],
+    ]) {
+      const tools = selectClientTools(records(16, dump, restore), 'local', {
+        containerAvailable: () => true,
+      });
+      assert.equal(tools.client, 'container');
+      assert.equal(tools.server, 16);
+    }
+  });
+
+  test('locally, another major without docker is RESTORE_DRILL_TOOLING (exit 2), never a pass', () => {
+    for (const containerAvailable of [() => false, undefined, () => 'yes']) {
+      assert.throws(
+        () => selectClientTools(records(16, 18), 'local', { containerAvailable }),
+        (error) => error.code === 'RESTORE_DRILL_TOOLING' && error.exitCode === 2,
+      );
+    }
+  });
+
+  test('on Railway, another major is refused even when docker answers', () => {
+    assert.throws(
+      () => selectClientTools(records(18, 16), 'exact', { containerAvailable: () => true }),
+      (error) =>
+        error.code === 'RESTORE_DRILL_TOOLING' &&
+        /needs exactly the server's major/.test(error.message),
+    );
+  });
+
+  test('the container prelude passes the connection by variable name only', () => {
+    const prelude = containerToolsPrelude(16);
+    assert.match(prelude, /^pg_dump\(\) \{ docker run --rm --network host /m);
+    assert.match(prelude, /^pg_restore\(\) \{ docker run --rm -i --network host /m);
+    assert.equal(prelude.match(/'postgres:16'/g)?.length, 2);
+    for (const name of CONTAINER_PG_VARIABLES) {
+      assert.equal(prelude.split(`-e ${name} `).length - 1, 2, name);
+    }
+    assert.doesNotMatch(prelude, /-e [A-Z_]+=/);
+    for (const bad of [Number.NaN, 0, 1.5, '16; rm -rf /', undefined]) {
+      assert.throws(() => containerToolsPrelude(bad), { code: 'RESTORE_DRILL_TOOLING' });
+    }
+  });
+});
+
 describe('the local transport', () => {
+  /** A temp root holding a stand-in database CLI, so the transport can be built without a build. */
+  const fakeRoot = () => {
+    const root = mkdtempSync(join(tempRoot, 'root-'));
+    mkdirSync(join(root, 'platform', 'database', 'dist'), { recursive: true });
+    writeFileSync(join(root, 'platform', 'database', 'dist', 'cli.js'), '');
+    return root;
+  };
+
+  /** `spawnSync` replaced: every `sh -s` answered by the fake server; calls recorded. */
+  const fakeSpawn = (server) => {
+    const calls = [];
+    const spawn = (command, args, options) => {
+      calls.push({ command, args, input: options.input, env: options.env });
+      const answer = server.answer('postgres', options.input);
+      return { status: answer.status, stdout: answer.stdout };
+    };
+    return { spawn, calls };
+  };
+
+  const localDrill = (server, { containerAvailable }) => {
+    const { spawn, calls } = fakeSpawn(server);
+    const lines = [];
+    const code = runDrill({
+      transport: createLocalTransport({
+        databaseUrl: CREDENTIAL_URL,
+        root: fakeRoot(),
+        containerAvailable,
+        spawn,
+      }),
+      environment: 'staging',
+      out: (text) => lines.push(text),
+      now: () => NOW,
+      drillCommit: COMMIT,
+    });
+    return { code, calls, lines, records: lines.map((text) => JSON.parse(text)) };
+  };
+
+  test("equal majors: the runner's own tools, no docker in any script or environment", () => {
+    const result = localDrill(fakeServer({ serverMajor: 16, dumpMajor: 16, restoreMajor: 16 }), {
+      containerAvailable: () => assert.fail('docker must not be asked'),
+    });
+    assert.equal(result.code, 0);
+    assert.ok(result.calls.length >= 6);
+    for (const call of result.calls) {
+      assert.equal(call.command, 'sh');
+      assert.ok(!call.input.includes('docker'));
+    }
+  });
+
+  test('a newer client: every later database script runs the server major image through docker', () => {
+    const result = localDrill(fakeServer({ serverMajor: 16, dumpMajor: 18, restoreMajor: 18 }), {
+      containerAvailable: () => true,
+    });
+    assert.equal(result.code, 0);
+    const [preflight, ...later] = result.calls;
+    assert.ok(!preflight.input.includes('docker'));
+    const restore = later.find((call) => call.input.includes('pg_restore --no-owner'));
+    assert.ok(restore.input.startsWith(containerToolsPrelude(16)));
+    assert.equal(restore.env.PGUSER, 'fixora');
+    assert.equal(restore.env.PGDATABASE, 'fixora');
+    assert.equal(restore.env.PGHOST, 'localhost');
+    for (const call of result.calls) {
+      // the password travels in the child's environment only, never in a script or argument
+      assert.ok(!call.input.includes('not-a-real-password'));
+      assert.ok(!call.args.join(' ').includes('not-a-real-password'));
+    }
+    assert.ok(!result.lines.join('\n').includes('not-a-real-password'));
+    assert.equal(
+      result.records.find((record) => record.event === 'tooling').client_tools,
+      'docker postgres:16',
+    );
+  });
+
+  test('a newer client without docker: RESTORE_DRILL_TOOLING after the preflight, nothing created', () => {
+    const server = fakeServer({ serverMajor: 16, dumpMajor: 18, restoreMajor: 18 });
+    const result = localDrill(server, { containerAvailable: () => false });
+    assert.equal(result.code, 2);
+    assert.equal(outcomeOf(result).code, 'RESTORE_DRILL_TOOLING');
+    assert.deepEqual(steps(server), [1]);
+  });
+
+  test('docker is available only when its daemon answers', () => {
+    const answer = (status, stdout) => () => ({ status, stdout });
+    assert.equal(dockerAvailable({ spawn: answer(0, '27.3.1\n') }), true);
+    assert.equal(dockerAvailable({ spawn: answer(1, '') }), false);
+    assert.equal(dockerAvailable({ spawn: answer(0, '') }), false);
+    assert.equal(dockerAvailable({ spawn: answer(null, undefined) }), false);
+  });
+
   test('refuses a source that is not a postgres:// URL, without echoing it', () => {
     for (const databaseUrl of ['mysql://localhost/x', 'not a url', 'postgres://localhost:5432/']) {
       assert.throws(
