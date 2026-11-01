@@ -98,3 +98,12 @@ Untouched: every package, every root command, `turbo.json`, `pnpm-workspace.yaml
 ### 2.4 Lifecycle and follow-ups
 
 Requirement `IN_PROGRESS`; it is closed to DONE by a follow-up commit once branch protection exists and one deliberately failing pull request is shown blocked. The owner's actions: merge PR #64, then PR #61 and this PR (each rebased), and upgrade the GitHub plan. Lesson recorded for the operating model: run `pnpm secrets:scan` after `git add`, since it scans the index, not the working tree.
+
+## 3. Amendment: CI cycle time (2026-11-01, owner decision)
+
+The owner approved reducing the time each pull request waits on the gate, without spending more GitHub Actions minutes (parallel jobs were declined). Two changes, in pull request `tooling/ci-cycle-time`:
+
+- **Turborepo's task cache is kept between runs** (`actions/cache` on `.turbo/cache`). A task whose inputs are unchanged is replayed instead of run again; Turborepo hashes every input, so a hit is exact. `scripts/ci-prepare.mjs` removes entries written more than a week ago so the cache does not only grow.
+- **A documentation-only pull request skips the code-only steps** (typecheck, the architecture gate, the build, the bundle, contract and migration checks, the integration suites) and still runs the install, `lint` (with the secret scan), `format:check` and `test` (with the progress-report and planning checks). The scope fails toward the full gate: a push to `main`, any non-documentation path or an unreadable diff runs every step.
+
+`scripts/check-ci-workflow.mjs` enforces both: `pnpm ci:prepare` runs once right after the install, only the listed code-only steps may carry the one documentation-only condition, and lint, format:check and test can never be skipped. The required command list and its order are unchanged.
