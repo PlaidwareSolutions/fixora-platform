@@ -130,4 +130,29 @@ Raised with the owner (**blocking** items stop the live part or the close-out; t
 
 ## 2. Phase 2 implementation record
 
-To be written at delivery: files, live evidence (each `apply` with its `plan` output, commit hash and UTC time; `verify`; `prove`, including the admin-reach observation and the clock skew seen), the *unconfirmed* Cloudflare details as found, the audit-log check, proof objects and their retention, tests and review, lifecycle, open decisions and follow-ups.
+Implemented on `req/FIX-DEP-005-private-r2` (pull request #125, opened as a draft when work began): the plan (`ad3cf39`), the owner's answers and the two account corrections (`492fe48`, `3a8dbaa`, `305d9c9`), the R2 configuration and tooling with its review fixes (`0149c08`) and the storage fix found by the live proof (`d8b76d1`).
+
+### 2.1 Account and credentials, as finally decided (2026-11-01)
+
+The owner placed all Fixora hosting and storage on the Cloudflare account owned by solutions@plaidware.com (`db356ac44b40bc2b194b6838d03eb84b`), which also holds other clients' zones, buckets and R2 tokens. The plan's account-wide administrative token was first replaced by owner-created buckets (`305d9c9`); the owner then asked for one operations token so Claude can do the Cloudflare work, and the agreed boundary is: **`fixora-ops`**, an account-owned token (expires 2027-01-31) with Workers R2 Storage Edit and Account Settings Read on the account and twelve zone permissions on `nawazcoded.me` only; it cannot add zones or create tokens, so the owner adds domains and creates every runtime key. The R2 permission cannot be narrowed to buckets, so it reaches the other clients' buckets; the tooling accepts only the two configured `fixora-*-private` names, plans before it writes, and never deletes. The first version of the token was a user token covering every zone in the owner's accounts; it was refused before any use and recreated as described. The owner created the two bucket-scoped runtime keys ("Object Read & Write", one bucket each) and stored them in the keychain; Claude never saw a key value.
+
+### 2.2 Live evidence
+
+- `apply` (19:34 UTC, branch head `305d9c9` plus the uncommitted run, tooling `0149c08`): created `fixora-development-private` and `fixora-staging-private` (location hint and location ENAM, Standard, default jurisdiction, no public access, no r2.dev domain, no custom domain, no lifecycle rule); the development bucket's CORS: origins `https://nawazcoded.me`, `https://fixora-technician.nawazcoded.me`, `https://fixora-contractor.nawazcoded.me`, methods PUT and GET, headers `content-type` and `if-none-match`, max age 3600. Staging has no CORS rule (no bound web role).
+- `verify`: pass for both buckets.
+- `prove` (19:47 UTC, after `d8b76d1`): development 13 of 13 (signed PUT and GET with the same bytes, `verifyUpload` verified, a second PUT refused 412, unsigned GET refused, a tampered signature, another content type, one byte more and an expired link refused 403, the three bound preflights allowed and an unbound one refused); staging 10 of 10; `--isolation` 6 of 6 (each runtime key refused 403 on GET, HEAD and PUT against the other environment's bucket), which meets AC-01 in both directions. Observed: the runtime keys cannot list buckets (403); R2's clock within 0.3 s of the local clock. The proof objects under `proof/fix-dep-005/` are kept until the buckets are retired (D13).
+
+### 2.3 Found by the live proof
+
+`verifyUpload` (FIX-DATA-004) raised `PROVIDER_INVALID_RESPONSE` on every real object: Cloudflare compresses a HEAD answer the client accepts compressed (Node's `fetch` asks for gzip by default) and then drops `Content-Length`. `inspect` now sends `Accept-Encoding: identity`, with a test (`d8b76d1`); the adapter's in-memory stand-in had never shown it.
+
+### 2.4 Tests and review
+
+958 root tooling tests (the R2 tooling's 103 among them), 20 storage unit tests, 26 of 26 integration tasks, the full root battery green. Reviews: a two-lens plan critique (feasibility, governance); three review lenses on the implementation with an adversarial verifier per finding (9 confirmed and fixed with tests, 4 refuted); the live proof as the final check of the storage adapter.
+
+### 2.5 Lifecycle, open decisions and follow-ups
+
+- Requirement record DONE with its boxes ticked. **The merge needs the owner's approval** (OD-DEP-005-09: R2 is a new kind of infrastructure).
+- Hand-offs recorded: FIX-DEP-002 adopts the staging bucket and its configuration; FIX-DATA-006 owns R2 backup, accidental deletion and the upload-failure runbook.
+- Open, not blocking: the runtime keys reach Railway only when an application first needs them, typed in by the owner as sealed variables (OD-DEP-005-05); a separate Fixora Cloudflare account later, if wanted (the owner: "we can separate it later when needed"); the owner confirms in the dashboard that `nawazcoded.me` has no Page Rules (an account-owned token cannot read them).
+- Follow-up from FD-14 (merged in #122): idempotency keys move from unlimited to 30-day retention.
