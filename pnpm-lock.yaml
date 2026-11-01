@@ -295,6 +295,9 @@ importers:
       '@fixora/platform-realtime':
         specifier: workspace:*
         version: link:../../platform/realtime
+      '@fixora/platform-security':
+        specifier: workspace:*
+        version: link:../../platform/security
       '@fixora/platform-webhooks':
         specifier: workspace:*
         version: link:../../platform/webhooks
@@ -314,6 +317,9 @@ importers:
       '@fixora/platform-outbox':
         specifier: workspace:*
         version: link:../../platform/outbox
+      '@fixora/platform-queues':
+        specifier: workspace:*
+        version: link:../../platform/queues
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
@@ -1431,6 +1437,49 @@ importers:
       '@fixora/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      eslint:
+        specifier: 'catalog:'
+        version: 10.11.0(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
+
+  platform/security:
+    dependencies:
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../config
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@fixora/platform-queues':
+        specifier: workspace:*
+        version: link:../queues
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+    devDependencies:
+      '@fixora/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
+      '@fixora/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
       eslint:
         specifier: 'catalog:'
         version: 10.11.0(supports-color@10.2.2)

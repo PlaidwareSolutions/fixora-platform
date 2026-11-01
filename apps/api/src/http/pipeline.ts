@@ -25,6 +25,12 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { readStreamResource } from '@fixora/platform-realtime';
+import {
+  RATE_LIMITED,
+  RATE_LIMIT_UNAVAILABLE,
+  type RateLimitDecision,
+  type RateLimiter,
+} from '@fixora/platform-security';
 import { bodyFingerprint, readVerifiedWebhook } from '@fixora/platform-webhooks';
 import type { JsonValue } from '@fixora/shared-types';
 
@@ -32,6 +38,18 @@ import { authenticateRequest } from './authentication.js';
 import { ClientDisconnected, readJsonBody, readRawBody } from './body.js';
 import { readClientHeaders } from './client-headers.js';
 import {
+  type CorsPolicy,
+  NO_CORS_ORIGINS,
+  PREFLIGHT_VARY,
+  type PreflightRefusal,
+  actualCorsHeaders,
+  corsApplies,
+  evaluatePreflight,
+  isPreflight,
+} from './cors.js';
+import {
+  API_CORS_ORIGIN_NOT_ALLOWED,
+  API_CORS_PREFLIGHT_REFUSED,
   API_METHOD_NOT_ALLOWED,
   API_REQUEST_TIMEOUT,
   API_ROUTE_NOT_FOUND,
@@ -39,7 +57,12 @@ import {
 } from './errors.js';
 import { type HeaderGetter, headerGetter } from './headers.js';
 import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
-import { type WebhookLogOutcome, logRequest } from './request-log.js';
+import {
+  type CorsLogOutcome,
+  type RateLimitLogOutcome,
+  type WebhookLogOutcome,
+  logRequest,
+} from './request-log.js';
 import { HTTP_SERVER_DURATION, HTTP_SERVER_REQUESTS, requestLabels } from './telemetry.js';
 import { writeFailure, writeSuccess } from './respond.js';
 import type { ApiRequest, ApiResponse, RouteDefinition, Router } from './router.js';
@@ -55,6 +78,12 @@ export interface PipelineSettings {
   readonly requestTimeoutMs: number;
   /** The status-stream settings (FIX-API-006); required when the router has a stream route. */
   readonly stream?: StreamSettings;
+  /**
+   * The cross-origin policy of `/api/v1` (FIX-SEC-002, decisions D8 and D9) from
+   * `API_CORS_ALLOWED_ORIGINS`, which the bootstrap always passes. Absent, no origin is allowed: a
+   * preflight is refused and no response carries `Access-Control-Allow-Origin`.
+   */
+  readonly cors?: CorsPolicy;
 }
 
 export interface PipelineDependencies {
@@ -79,6 +108,12 @@ export interface PipelineDependencies {
    * (FIX-OBS-002); none when absent.
    */
   readonly telemetry?: Telemetry;
+  /**
+   * The rate limiter of `@fixora/platform-security` (FIX-SEC-002, decision D12); required when a
+   * route binds a bucket, and it must hold a rule for every bound bucket. The bootstrap composes none
+   * yet: no route binds a bucket.
+   */
+  readonly rateLimiter?: RateLimiter;
 }
 
 export interface RequestListener {
@@ -162,17 +197,88 @@ function asResponse(result: IdempotentResult): ApiResponse {
 /**
  * `HEAD` is answered by the `GET` route of the same path (RFC 9110 section 9.3.2): the handler runs
  * and Node sends the headers without the body. Every other method is matched as sent; `OPTIONS` has
- * no route until the requirement that owns cross-origin policy declares its answer (CORS is unowned).
+ * no route: a CORS preflight under `/api/v1` is answered before routing (FIX-SEC-002, decision D9),
+ * and any other `OPTIONS` is a method the path does not accept.
  */
 function routingMethod(method: string): string {
   return method === 'HEAD' ? 'GET' : method;
 }
 
+/** The cross-origin facts of one request, decided once before anything else (FIX-SEC-002, D9). */
+interface RequestCors {
+  /** An `/api/v1` preflight: answered before routing and authentication. */
+  readonly preflight: boolean;
+  /** The headers every answer of this request carries; none outside `/api/v1`. */
+  readonly headers: Readonly<Record<string, string>>;
+  /** `applied` when an actual request's allowed origin was echoed. */
+  readonly outcome: 'applied' | undefined;
+}
+
+const NO_REQUEST_CORS: RequestCors = Object.freeze({
+  preflight: false,
+  headers: Object.freeze({}),
+  outcome: undefined,
+});
+
+function requestCors(
+  policy: CorsPolicy,
+  method: string,
+  url: URL | null,
+  header: HeaderGetter,
+): RequestCors {
+  if (url === null || !corsApplies(url.pathname)) return NO_REQUEST_CORS;
+  // a preflight's refusal must not carry Access-Control-Allow-Origin; its success sets its own headers
+  if (isPreflight(method, header)) {
+    return { preflight: true, headers: { vary: PREFLIGHT_VARY }, outcome: undefined };
+  }
+  const headers = actualCorsHeaders(policy, header('origin'));
+  return {
+    preflight: false,
+    headers,
+    outcome: 'access-control-allow-origin' in headers ? 'applied' : undefined,
+  };
+}
+
+/**
+ * The methods a preflight may ask for on a path, from the router (decision D9): every method a route
+ * declares there, with `HEAD` beside a `GET` that is not a stream; `null` when no route has the path.
+ * No route declares `OPTIONS`, so matching it lists the path's methods without matching one.
+ */
+function preflightMethods(
+  router: Router,
+  pathname: string,
+): { readonly methods: readonly string[]; readonly pattern: string } | null {
+  const match = router.match('OPTIONS', pathname);
+  if (match.kind !== 'method-not-allowed') return null;
+  const methods: string[] = [];
+  for (const allowed of match.allowed) {
+    methods.push(allowed);
+    if (allowed !== 'GET') continue;
+    const get = router.match('GET', pathname);
+    if (get.kind === 'matched' && get.route.stream === undefined) methods.push('HEAD');
+  }
+  return { methods, pattern: match.pattern };
+}
+
+function preflightRefusal(reason: PreflightRefusal): AppError {
+  if (reason === 'origin') return new AppError(API_CORS_ORIGIN_NOT_ALLOWED);
+  if (reason === 'not-found') return new AppError(API_ROUTE_NOT_FOUND);
+  return new AppError(API_CORS_PREFLIGHT_REFUSED, { details: { reason } });
+}
+
+/** The limiter's own refusal to count, as it is; anything else that stopped the count, wrapped (D13). */
+function rateLimitUnavailable(cause: unknown): AppError {
+  return cause instanceof AppError && cause.code === RATE_LIMIT_UNAVAILABLE.code
+    ? cause
+    : new AppError(RATE_LIMIT_UNAVAILABLE, { cause });
+}
+
 /**
  * The request pipeline of FIX-API-001 (decision D3), composed once per process and run for every
- * request: identifiers and context, client headers, routing, authentication, body, handler under the
- * deadline, the envelope, one log line. Every failure is translated through `toErrorResponse`; the
- * listener itself never throws and never rejects.
+ * request: identifiers and context, client headers, the cross-origin policy of `/api/v1` (a preflight
+ * is answered here; FIX-SEC-002), routing, authentication, the rate limit of a bound route
+ * (FIX-SEC-002), body, handler under the deadline, the envelope, one log line. Every failure is
+ * translated through `toErrorResponse`; the listener itself never throws and never rejects.
  */
 export function createRequestListener(deps: PipelineDependencies): RequestListener {
   const { router, logger, provider, authorizer, settings } = deps;
@@ -190,6 +296,30 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       'createRequestListener: a stream route needs settings.stream (API_SSE_HEARTBEAT_MS, API_SSE_MAX_LIFETIME_MS, API_SSE_MAX_STREAMS)',
     );
   }
+  const { rateLimiter } = deps;
+  const rateLimited = router.routes.filter((route) => route.rateLimit !== undefined);
+  if (rateLimited.length > 0) {
+    if (
+      rateLimiter === undefined ||
+      !Array.isArray(rateLimiter.buckets) ||
+      typeof rateLimiter.hit !== 'function'
+    ) {
+      throw new TypeError(
+        'createRequestListener: a rate-limited route needs deps.rateLimiter (createRateLimiter of @fixora/platform-security)',
+      );
+    }
+    for (const route of rateLimited) {
+      if (!rateLimiter.buckets.includes(route.rateLimit?.bucket ?? '')) {
+        throw new TypeError(
+          `createRequestListener: route ${route.operationId} counts against a bucket the rate limiter has no rule for`,
+        );
+      }
+    }
+  }
+  const corsPolicy = settings.cors ?? NO_CORS_ORIGINS;
+  if (!(corsPolicy.origins instanceof Set)) {
+    throw new TypeError('createRequestListener: settings.cors must come from parseCorsOrigins');
+  }
   const streams = new StreamRegistry();
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
   const requests = telemetry.counter(HTTP_SERVER_REQUESTS);
@@ -201,6 +331,8 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     response: ServerResponse,
     header: HeaderGetter,
     established: EstablishedRequestContext,
+    url: URL | null,
+    cors: RequestCors,
     startedAt: number,
   ): Promise<AppError | undefined> {
     const { context, replaced } = established;
@@ -215,7 +347,6 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       });
     }
     const client = readClientHeaders(header);
-    const url = parseRequestTarget(request.url);
     const method = request.method ?? '';
     const controller = new AbortController();
     const deadline = setTimeout(() => {
@@ -229,184 +360,238 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     let idempotency: 'applied' | 'replayed' | undefined;
     let webhookOutcome: WebhookLogOutcome | undefined;
     let streamOutcome: StreamEndReason | undefined;
+    let corsOutcome: CorsLogOutcome | undefined = cors.outcome;
+    let rateLimitOutcome: RateLimitLogOutcome | undefined;
+    let retryAfter: Readonly<Record<string, string>> = {};
     try {
-      const match =
-        url === null
-          ? { kind: 'not-found' as const }
-          : router.match(routingMethod(method), url.pathname);
-      if (match.kind === 'not-found') throw new AppError(API_ROUTE_NOT_FOUND);
-      if (match.kind === 'method-not-allowed') {
-        pattern = match.pattern;
-        throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: [...match.allowed] } });
-      }
-      route = match.route;
-      if (route.stream !== undefined && method === 'HEAD') {
-        // a stream is opened by GET only; a HEAD would authorise and then hold nothing open (D2)
-        throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: ['GET'] } });
-      }
-      // A webhook is authenticated by its signature below: a provider's Authorization header is not a
-      // Fixora credential, so no bearer authentication runs and the principal stays anonymous (D3).
-      principal =
-        route.auth === 'signature'
-          ? ANONYMOUS
-          : await underDeadline(
-              authenticateRequest(header('authorization'), route.auth, provider),
+      if (cors.preflight) {
+        // Answered before authentication: a browser sends a preflight without credentials, and the
+        // answer only says what the actual request may carry, which is then authenticated as any
+        // other (D7, D9). A refusal carries no Access-Control-Allow-Origin.
+        const methods = url === null ? null : preflightMethods(router, url.pathname);
+        pattern = methods?.pattern;
+        const decision = evaluatePreflight(corsPolicy, header, methods?.methods ?? null);
+        if (decision.kind === 'refused') {
+          corsOutcome = `preflight-refused:${decision.reason}`;
+          throw preflightRefusal(decision.reason);
+        }
+        corsOutcome = 'preflight-allowed';
+        status = writeSuccess(response, context, { status: 204 }, decision.headers);
+      } else {
+        const match =
+          url === null
+            ? { kind: 'not-found' as const }
+            : router.match(routingMethod(method), url.pathname);
+        if (match.kind === 'not-found') throw new AppError(API_ROUTE_NOT_FOUND);
+        if (match.kind === 'method-not-allowed') {
+          pattern = match.pattern;
+          throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: [...match.allowed] } });
+        }
+        route = match.route;
+        if (route.stream !== undefined && method === 'HEAD') {
+          // a stream is opened by GET only; a HEAD would authorise and then hold nothing open (D2)
+          throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: ['GET'] } });
+        }
+        // A webhook is authenticated by its signature below: a provider's Authorization header is not a
+        // Fixora credential, so no bearer authentication runs and the principal stays anonymous (D3).
+        principal =
+          route.auth === 'signature'
+            ? ANONYMOUS
+            : await underDeadline(
+                authenticateRequest(header('authorization'), route.auth, provider),
+                controller.signal,
+              );
+        const bucket = route.rateLimit?.bucket;
+        if (bucket !== undefined) {
+          if (rateLimiter === undefined || principal.kind !== 'authenticated') {
+            // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+            throw new Error('a rate-limited route was reached without its limiter or identity');
+          }
+          // Counted after authentication and before the key and the body, under the deadline: a
+          // limited request reads and runs nothing. A count that failed or outlived the deadline
+          // refuses the request; there is no fail-open switch (FIX-SEC-002, D12 and D13).
+          let decision: RateLimitDecision;
+          try {
+            decision = await underDeadline(
+              rateLimiter.hit(bucket, principal.identity),
               controller.signal,
             );
-      const key =
-        route.idempotency === 'required'
-          ? requireIdempotencyKey(header(IDEMPOTENCY_KEY_HEADER))
-          : undefined;
-      const body: unknown =
-        route.body === 'json'
-          ? await underDeadline(
-              readJsonBody(request, settings.bodyLimitBytes, controller.signal),
-              controller.signal,
-            )
-          : undefined;
-      const rawBody =
-        route.body === 'raw'
-          ? await underDeadline(
-              readRawBody(request, settings.bodyLimitBytes, controller.signal),
-              controller.signal,
-            )
-          : undefined;
-      const expectedVersion =
-        route.concurrency === 'expected-version'
-          ? readExpectedVersion(
-              typeof body === 'object' && body !== null && !Array.isArray(body)
-                ? (body as Record<string, unknown>).expected_version
-                : undefined,
-            )
-          : undefined;
-      const apiRequest: ApiRequest = Object.freeze({
-        method: route.method,
-        path: url?.pathname ?? '/',
-        params: match.params,
-        query: url?.searchParams ?? new URLSearchParams(),
-        header,
-        context,
-        principal,
-        authorizer,
-        body,
-        signal: controller.signal,
-        ...(expectedVersion === undefined ? {} : { expectedVersion }),
-      });
-      if (route.stream !== undefined) {
-        const stream = route.stream;
-        const streamSettings = settings.stream;
-        if (streamSettings === undefined) {
-          // createRequestListener makes this unreachable; fail closed if it ever is not.
-          throw new Error('a stream route was reached without its settings');
+          } catch (cause) {
+            if (cause instanceof TypeError) throw cause; // a composition error, not an outage
+            rateLimitOutcome = 'unavailable';
+            throw rateLimitUnavailable(cause);
+          }
+          if (decision.outcome === 'limited') {
+            rateLimitOutcome = 'limited';
+            retryAfter = { 'retry-after': String(decision.retryAfterSeconds) };
+            throw new AppError(RATE_LIMITED);
+          }
         }
-        const resource = readStreamResource(stream.resource(apiRequest));
-        if (resource === undefined) throw new AppError(API_ROUTE_NOT_FOUND);
-        // Authorised before any byte, under the deadline; refusals are the standard envelope (D2, D3).
-        await underDeadline(
-          authorize({ principal, permission: stream.permission, resource }, { authorizer }),
-          controller.signal,
-        );
-        // a client that left during authorisation gets no stream, and none opens once shutdown began
-        if (clientGone()) throw new ClientDisconnected();
-        if (streams.closed || streams.size >= streamSettings.maxStreams) {
-          throw new AppError(API_STREAM_CAPACITY);
-        }
-        clearTimeout(deadline); // only an opened stream leaves the request deadline (D3)
-        status = 200;
-        streamOutcome = await runStatusStream({
-          response,
-          context,
-          resource,
-          notifier: stream.notifier,
-          settings: streamSettings,
-          registry: streams,
-        });
-        if (streamOutcome === 'failed') {
-          // nothing more could be written; logged, counted and reported as the unexpected failure it is
-          status = 500;
-          failure = toAppError(new Error('status stream failed'));
-        }
-      } else if (route.auth === 'signature') {
-        const webhook = route.webhook;
-        if (webhook === undefined || rawBody === undefined || database === undefined) {
-          // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
-          throw new Error('a webhook route was reached without its verifier, body or database');
-        }
-        // The fingerprint is taken before the verifier sees the bytes, so nothing it does can change it.
-        const fingerprint = bodyFingerprint(rawBody);
-        // Verified before any statement: a refused delivery records and applies nothing (D5, D7).
-        const event = readVerifiedWebhook(
-          await underDeadline(
-            webhook.verifier.verify(Object.freeze({ rawBody, header }), {
-              correlationId: context.correlation_id,
-              cancellation: controller.signal,
-            }),
-            controller.signal,
-          ),
-        );
-        const handle = route.handle;
-        const receipt = { source: webhook.source, eventId: event.eventId, fingerprint };
-        const outcome = await underDeadline(
-          database.transaction((transaction) =>
-            receiveOnce(transaction, receipt, () =>
-              handle(Object.freeze({ ...apiRequest, webhook: event, transaction })),
-            ),
-          ),
-          controller.signal,
-        );
-        // One acknowledgement for every accepted delivery, first or repeated, so a provider sees the
-        // same answer whatever the timing; the handler's own result is not sent (D8, amended in review).
-        const duplicate = outcome.outcome === 'duplicate';
-        webhookOutcome = !duplicate
-          ? 'accepted'
-          : outcome.sameBody
-            ? 'duplicate'
-            : 'duplicate-differs';
-        status = writeSuccess(response, context, {
-          status: 202,
-          data: { event_id: event.eventId, duplicate },
-        });
-      } else if (route.idempotency !== 'required') {
-        const result = await underDeadline(route.handle(apiRequest), controller.signal);
-        status = writeSuccess(response, context, result);
-      } else {
-        if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
-          // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
-          throw new Error('an idempotent route was reached without its key, database or identity');
-        }
-        const actor = principal.identity;
-        const handle = route.handle;
-        const operationId = route.operationId;
-        const fingerprint = requestFingerprint({
+        const key =
+          route.idempotency === 'required'
+            ? requireIdempotencyKey(header(IDEMPOTENCY_KEY_HEADER))
+            : undefined;
+        const body: unknown =
+          route.body === 'json'
+            ? await underDeadline(
+                readJsonBody(request, settings.bodyLimitBytes, controller.signal),
+                controller.signal,
+              )
+            : undefined;
+        const rawBody =
+          route.body === 'raw'
+            ? await underDeadline(
+                readRawBody(request, settings.bodyLimitBytes, controller.signal),
+                controller.signal,
+              )
+            : undefined;
+        const expectedVersion =
+          route.concurrency === 'expected-version'
+            ? readExpectedVersion(
+                typeof body === 'object' && body !== null && !Array.isArray(body)
+                  ? (body as Record<string, unknown>).expected_version
+                  : undefined,
+              )
+            : undefined;
+        const apiRequest: ApiRequest = Object.freeze({
           method: route.method,
-          operationId: route.operationId,
+          path: url?.pathname ?? '/',
           params: match.params,
-          query: [...apiRequest.query.entries()],
-          body,
-        });
-        // The transaction outlives a deadline: a late success still commits and a retry replays it.
-        const outcome = await underDeadline(
-          database.transaction((transaction) =>
-            runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () =>
-              asStored(await handle(Object.freeze({ ...apiRequest, transaction }))),
-            ),
-          ),
-          controller.signal,
-        );
-        idempotency = outcome.outcome;
-        status = writeSuccess(
-          response,
+          query: url?.searchParams ?? new URLSearchParams(),
+          header,
           context,
-          asResponse(outcome.result),
-          outcome.outcome === 'replayed' ? { 'idempotency-replayed': 'true' } : {},
-        );
+          principal,
+          authorizer,
+          body,
+          signal: controller.signal,
+          ...(expectedVersion === undefined ? {} : { expectedVersion }),
+        });
+        if (route.stream !== undefined) {
+          const stream = route.stream;
+          const streamSettings = settings.stream;
+          if (streamSettings === undefined) {
+            // createRequestListener makes this unreachable; fail closed if it ever is not.
+            throw new Error('a stream route was reached without its settings');
+          }
+          const resource = readStreamResource(stream.resource(apiRequest));
+          if (resource === undefined) throw new AppError(API_ROUTE_NOT_FOUND);
+          // Authorised before any byte, under the deadline; refusals are the standard envelope (D2, D3).
+          await underDeadline(
+            authorize({ principal, permission: stream.permission, resource }, { authorizer }),
+            controller.signal,
+          );
+          // a client that left during authorisation gets no stream, and none opens once shutdown began
+          if (clientGone()) throw new ClientDisconnected();
+          if (streams.closed || streams.size >= streamSettings.maxStreams) {
+            throw new AppError(API_STREAM_CAPACITY);
+          }
+          clearTimeout(deadline); // only an opened stream leaves the request deadline (D3)
+          status = 200;
+          streamOutcome = await runStatusStream({
+            response,
+            context,
+            resource,
+            notifier: stream.notifier,
+            settings: streamSettings,
+            registry: streams,
+            headers: cors.headers,
+          });
+          if (streamOutcome === 'failed') {
+            // nothing more could be written; logged, counted and reported as the unexpected failure it is
+            status = 500;
+            failure = toAppError(new Error('status stream failed'));
+          }
+        } else if (route.auth === 'signature') {
+          const webhook = route.webhook;
+          if (webhook === undefined || rawBody === undefined || database === undefined) {
+            // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+            throw new Error('a webhook route was reached without its verifier, body or database');
+          }
+          // The fingerprint is taken before the verifier sees the bytes, so nothing it does can change it.
+          const fingerprint = bodyFingerprint(rawBody);
+          // Verified before any statement: a refused delivery records and applies nothing (D5, D7).
+          const event = readVerifiedWebhook(
+            await underDeadline(
+              webhook.verifier.verify(Object.freeze({ rawBody, header }), {
+                correlationId: context.correlation_id,
+                cancellation: controller.signal,
+              }),
+              controller.signal,
+            ),
+          );
+          const handle = route.handle;
+          const receipt = { source: webhook.source, eventId: event.eventId, fingerprint };
+          const outcome = await underDeadline(
+            database.transaction((transaction) =>
+              receiveOnce(transaction, receipt, () =>
+                handle(Object.freeze({ ...apiRequest, webhook: event, transaction })),
+              ),
+            ),
+            controller.signal,
+          );
+          // One acknowledgement for every accepted delivery, first or repeated, so a provider sees the
+          // same answer whatever the timing; the handler's own result is not sent (D8, amended in review).
+          const duplicate = outcome.outcome === 'duplicate';
+          webhookOutcome = !duplicate
+            ? 'accepted'
+            : outcome.sameBody
+              ? 'duplicate'
+              : 'duplicate-differs';
+          status = writeSuccess(
+            response,
+            context,
+            { status: 202, data: { event_id: event.eventId, duplicate } },
+            cors.headers,
+          );
+        } else if (route.idempotency !== 'required') {
+          const result = await underDeadline(route.handle(apiRequest), controller.signal);
+          status = writeSuccess(response, context, result, cors.headers);
+        } else {
+          if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
+            // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+            throw new Error(
+              'an idempotent route was reached without its key, database or identity',
+            );
+          }
+          const actor = principal.identity;
+          const handle = route.handle;
+          const operationId = route.operationId;
+          const fingerprint = requestFingerprint({
+            method: route.method,
+            operationId: route.operationId,
+            params: match.params,
+            query: [...apiRequest.query.entries()],
+            body,
+          });
+          // The transaction outlives a deadline: a late success still commits and a retry replays it.
+          const outcome = await underDeadline(
+            database.transaction((transaction) =>
+              runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () =>
+                asStored(await handle(Object.freeze({ ...apiRequest, transaction }))),
+              ),
+            ),
+            controller.signal,
+          );
+          idempotency = outcome.outcome;
+          status = writeSuccess(
+            response,
+            context,
+            asResponse(outcome.result),
+            outcome.outcome === 'replayed'
+              ? { ...cors.headers, 'idempotency-replayed': 'true' }
+              : cors.headers,
+          );
+        }
       }
     } catch (thrown) {
       if (thrown instanceof ClientDisconnected) {
         disconnected = true;
         status = 0; // nothing can be written to a client that has gone
       } else {
-        const translated = writeFailure(response, context, thrown);
+        const translated = writeFailure(response, context, thrown, {
+          ...cors.headers,
+          ...retryAfter,
+        });
         status = translated.status;
         failure = translated.error;
       }
@@ -427,6 +612,8 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       stream: streamOutcome,
       idempotency,
       webhook: webhookOutcome,
+      cors: corsOutcome,
+      rateLimit: rateLimitOutcome,
     });
     // FIX-OBS-002: the request instruments and, for an unexpected server failure, an error report;
     // telemetry never fails the request it observes
@@ -453,13 +640,17 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     const startedAt = now();
     const header = headerGetter(request.headers);
     let established: EstablishedRequestContext | undefined;
+    let cors = NO_REQUEST_CORS;
     try {
+      const url = parseRequestTarget(request.url);
+      cors = requestCors(corsPolicy, request.method ?? '', url, header);
       established = establishRequestContext(header, deps.generateId);
       const current = established;
+      const currentCors = cors;
       await runWithContext(current.context, () =>
         telemetry.span(
           'http.request',
-          () => serve(request, response, header, current, startedAt),
+          () => serve(request, response, header, current, url, currentCors, startedAt),
           (serverFailure) => serverFailure, // a request answered 5xx is an error span
         ),
       );
@@ -468,7 +659,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       // broke). The client still gets the standard unexpected failure under the request's own
       // identifiers when they were established, under fresh ones only when establishing them failed.
       const context = (established ?? establishRequestContext(() => undefined)).context;
-      const translated = writeFailure(response, context, thrown);
+      const translated = writeFailure(response, context, thrown, cors.headers);
       logger.error('api request pipeline failed', {
         request_id: context.request_id,
         correlation_id: context.correlation_id,

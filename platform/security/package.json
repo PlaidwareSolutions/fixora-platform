@@ -1,0 +1,46 @@
+{
+  "name": "@fixora/platform-security",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Server-side security controls of the Fixora backend (FIX-SEC-002): the fixed-window rate limiter over the Redis port, keyed by a digest of the authenticated identity and failing closed; the RATE_LIMITED and RATE_LIMIT_UNAVAILABLE codes; the vendor-neutral HumanChallengeVerifier port with a Cloudflare Turnstile siteverify adapter on an injected fetch (no SDK) and a scripted test verifier. The edge baseline that FIX-DEP-004 applies at Cloudflare (edge/baseline.json, exported as ./edge/baseline.json) with its closed shape and validator. Server-only. It binds no route, reads no environment variable and holds no key or secret.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./edge/baseline.json": "./edge/baseline.json"
+  },
+  "files": [
+    "dist",
+    "edge"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-queues": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

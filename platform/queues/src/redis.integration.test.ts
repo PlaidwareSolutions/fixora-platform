@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createCache } from './cache.js';
 import { redisSection } from './config.js';
 import { Queue } from 'bullmq';
+import { Redis } from 'ioredis';
 
 import { createBullmqEventPublisher } from './bullmq-publisher.js';
 import { createQueueDepthReader } from './depth.js';
@@ -50,7 +51,7 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
     if (store === undefined) throw new Error('store not initialised');
     return store;
   };
-  const key = (id: string, purpose: 'cache' | 'lock' = 'cache') => {
+  const key = (id: string, purpose: 'cache' | 'lock' | 'rate-limit' = 'cache') => {
     const k = redisKey('development', { purpose, entity: ENTITY, id });
     written.push(k);
     return k;
@@ -122,6 +123,42 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
     if (!second.acquired) throw new Error('unreachable');
     expect(await second.release()).toBe(false);
     expect((await lock.acquire('l1')).acquired).toBe(true);
+  });
+
+  test('FIX-SEC-002: 200 concurrent increments answer 1..200 exactly once each under one fixed expiry', async () => {
+    const k = key('counter', 'rate-limit');
+    const results = await Promise.all(
+      Array.from({ length: 200 }, () => s().incrementWithTtl(k, 60_000)),
+    );
+    const byCount = [...results].sort((a, b) => a.count - b.count);
+    expect(byCount.map((r) => r.count)).toEqual(Array.from({ length: 200 }, (_, i) => i + 1));
+    // One expiry, set by the first increment: the remaining lifetime never grows with the count.
+    for (const [index, result] of byCount.entries()) {
+      expect(result.ttlMs).toBeGreaterThan(50_000);
+      expect(result.ttlMs).toBeLessThanOrEqual(byCount[index - 1]?.ttlMs ?? 60_000);
+    }
+    expect(await s().get(k)).toBe('200');
+  });
+
+  test('FIX-SEC-002: the counter starts again after its window and repairs a counter without an expiry', async () => {
+    const k = key('window', 'rate-limit');
+    expect(await s().incrementWithTtl(k, 300)).toMatchObject({ count: 1 });
+    expect(await s().incrementWithTtl(k, 300)).toMatchObject({ count: 2 });
+    await sleep(500);
+    expect(await s().incrementWithTtl(k, 300)).toMatchObject({ count: 1 });
+    const repaired = key('repair', 'rate-limit');
+    const raw = new Redis(redisUrl(), { lazyConnect: true, maxRetriesPerRequest: 1 });
+    try {
+      await raw.set(repaired, '5'); // written outside the port, without a TTL
+      expect(await raw.pttl(repaired)).toBe(-1);
+      const result = await s().incrementWithTtl(repaired, 5_000);
+      expect(result).toEqual({ count: 6, ttlMs: 5_000 });
+      const pttl = await raw.pttl(repaired);
+      expect(pttl).toBeGreaterThan(0);
+      expect(pttl).toBeLessThanOrEqual(5_000);
+    } finally {
+      raw.disconnect();
+    }
   });
 
   test('a key outside the namespace never reaches the server, and an unreachable server is REDIS_UNAVAILABLE', async () => {

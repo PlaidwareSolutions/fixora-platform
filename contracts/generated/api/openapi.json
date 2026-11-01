@@ -3,7 +3,7 @@
   "info": {
     "title": "Fixora API",
     "version": "1.0.0",
-    "description": "The transactional and query API of Fixora (the fixora-api deployable), versioned under /api/v1. Every response carries the request and correlation identifiers in its meta block; every error is the standard envelope with a stable machine-readable code; the body code, not the status, is authoritative for client behaviour."
+    "description": "The transactional and query API of Fixora (the fixora-api deployable), versioned under /api/v1. Every response carries the request and correlation identifiers in its meta block; every error is the standard envelope with a stable machine-readable code; the body code, not the status, is authoritative for client behaviour. Cross-origin calls (FIX-SEC-002): the API answers a CORS preflight under /api/v1 before authentication, for the origins its environment configures (API_CORS_ALLOWED_ORIGINS; none by choice), with the path's methods and only the request headers the API reads; a refused preflight is API_CORS_ORIGIN_NOT_ALLOWED (403) or API_CORS_PREFLIGHT_REFUSED (400) without Access-Control-Allow-Origin. An actual request from an allowed origin carries Access-Control-Allow-Origin and exposes the identifier headers, Idempotency-Replayed and Retry-After; any other origin is served without CORS headers and is authenticated and authorised exactly as before. No credentials mode, no cookies: the bearer credential travels in the Authorization header."
   },
   "paths": {
     "/api/v1": {
@@ -338,7 +338,17 @@
         }
       },
       "TooManyRequests": {
-        "description": "The caller is rate limited.",
+        "description": "The caller is rate limited (RATE_LIMITED, FIX-SEC-002); the request was refused before its body was read or its handler ran. Retry after the Retry-After header's seconds.",
+        "headers": {
+          "Retry-After": {
+            "description": "Whole seconds until the caller's current rate-limit window ends; at least 1.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
         "content": {
           "application/json": {
             "schema": {

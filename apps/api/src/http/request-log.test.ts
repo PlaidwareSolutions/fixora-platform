@@ -1,6 +1,7 @@
 import { ANONYMOUS, authenticatedPrincipal } from '@fixora/platform-auth';
 import { AppError, INTERNAL_UNEXPECTED } from '@fixora/platform-errors';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { RATE_LIMITED, RATE_LIMIT_UNAVAILABLE } from '@fixora/platform-security';
 import { describe, expect, test } from 'vitest';
 
 import { API_METHOD_NOT_ALLOWED, API_REQUEST_TIMEOUT, API_ROUTE_NOT_FOUND } from './errors.js';
@@ -97,6 +98,47 @@ describe('requestLogFields', () => {
     expect(fields.client_disconnected).toBe(true);
     expect(fields.error_code).toBe('INTERNAL_UNEXPECTED');
     expect(JSON.stringify(fields)).not.toContain('secret detail');
+  });
+
+  test('the cross-origin and rate-limit outcomes are logged by name only, never an origin, a bucket key or a count (FIX-SEC-002 D17)', () => {
+    expect(requestLogFields(input).cors).toBeUndefined();
+    expect(requestLogFields(input).rate_limit).toBeUndefined();
+    expect(requestLogFields({ ...input, cors: 'applied' }).cors).toBe('applied');
+    const refused = requestLogFields({
+      ...input,
+      route: undefined,
+      pattern: '/api/v1/things/:id',
+      principal: undefined,
+      status: 403,
+      cors: 'preflight-refused:origin',
+    });
+    expect(refused).toMatchObject({
+      cors: 'preflight-refused:origin',
+      route: '/api/v1/things/:id',
+    });
+    const limited = requestLogFields({
+      ...input,
+      status: 429,
+      error: new AppError(RATE_LIMITED),
+      cors: 'applied',
+      rateLimit: 'limited',
+    });
+    expect(limited).toMatchObject({
+      rate_limit: 'limited',
+      error_code: 'RATE_LIMITED',
+      cors: 'applied',
+    });
+    const unavailable = requestLogFields({
+      ...input,
+      status: 503,
+      error: new AppError(RATE_LIMIT_UNAVAILABLE, { cause: new Error('redis at 10.0.0.1') }),
+      rateLimit: 'unavailable',
+    });
+    expect(unavailable.rate_limit).toBe('unavailable');
+    const text = JSON.stringify([limited, unavailable, refused]);
+    for (const leaked of ['origin":', 'http', 'rate-limit:', '10.0.0.1']) {
+      expect(text).not.toContain(leaked);
+    }
   });
 });
 

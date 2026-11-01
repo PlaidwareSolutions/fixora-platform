@@ -3,6 +3,7 @@ import type { AppError } from '@fixora/platform-errors';
 import { type LogFields, type Logger, describeError } from '@fixora/platform-observability';
 
 import type { ClientFields } from './client-headers.js';
+import type { PreflightRefusal } from './cors.js';
 import type { RouteDefinition } from './router.js';
 import type { StreamEndReason } from './stream.js';
 
@@ -31,9 +32,23 @@ export interface RequestLogInput {
   readonly webhook?: WebhookLogOutcome | undefined;
   /** On a status stream that opened: why it ended (FIX-API-006); `duration_ms` is then its lifetime. */
   readonly stream?: StreamEndReason | undefined;
+  /** On an `/api/v1` request the cross-origin policy acted on (FIX-SEC-002, decision D17). */
+  readonly cors?: CorsLogOutcome | undefined;
+  /** On a rate-limited route that refused the request (FIX-SEC-002, decision D17). */
+  readonly rateLimit?: RateLimitLogOutcome | undefined;
 }
 
 export type WebhookLogOutcome = 'accepted' | 'duplicate' | 'duplicate-differs';
+
+/**
+ * What the cross-origin policy did: a preflight answered or refused (with why), or an actual request
+ * from an allowed origin given its CORS headers. Never the origin itself.
+ */
+export type CorsLogOutcome =
+  'preflight-allowed' | `preflight-refused:${PreflightRefusal}` | 'applied';
+
+/** Why a rate-limited route refused the request: over its limit, or the count could not be made. */
+export type RateLimitLogOutcome = 'limited' | 'unavailable';
 
 /**
  * The fields of the one request log line (FIX-API-001, decision D3; API & Contract Specification
@@ -44,8 +59,8 @@ export type WebhookLogOutcome = 'accepted' | 'duplicate' | 'duplicate-differs';
  * so no identifier or token a client put in a path ever enters the log. The verified identity is
  * logged as integration metadata (`auth_provider`, `auth_subject`); `actor_id`, the internal
  * identifier, arrives when the Customer & Identity domain maps it. Never a header value beyond the
- * three client fields, never the `Authorization` header, never a body. A status of 0 means the
- * client disconnected before anything could be written.
+ * three client fields, never the `Authorization` header, never a body, never an `Origin`. A status
+ * of 0 means the client disconnected before anything could be written.
  */
 export function requestLogFields(input: RequestLogInput): LogFields {
   const fields: Record<string, LogFields[string]> = {
@@ -73,6 +88,8 @@ export function requestLogFields(input: RequestLogInput): LogFields {
   if (input.idempotency !== undefined) fields.idempotency = input.idempotency; // never the key or the fingerprint
   if (input.webhook !== undefined) fields.webhook = input.webhook; // never the signature, a header value or the body
   if (input.stream !== undefined) fields.stream = input.stream; // never a notice, a token or the URL
+  if (input.cors !== undefined) fields.cors = input.cors; // never the origin or the requested headers
+  if (input.rateLimit !== undefined) fields.rate_limit = input.rateLimit; // never the bucket key, digest or count
   if (input.error !== undefined) Object.assign(fields, describeError(input.error));
   return fields;
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { createCache } from './cache.js';
 import { createLock } from './lock.js';
+import { isRedisStore } from './store.js';
 import { createMemoryRedisStore } from './testing.js';
 
 function clock(start = 1_000_000) {
@@ -36,6 +37,45 @@ describe('the in-memory store', () => {
     await expect(store.get(key)).rejects.toThrow(TypeError); // closed stores serve nothing
     await expect(store.setWithTtl(key, 'z', 10)).rejects.toThrow(TypeError);
     await expect(store.ping()).rejects.toThrow(TypeError);
+  });
+});
+
+describe('the in-memory counter (FIX-SEC-002, decision D10)', () => {
+  test('counts from 1 with the given TTL, keeps the window fixed and starts again after expiry', async () => {
+    const time = clock();
+    const store = createMemoryRedisStore({ now: time.now });
+    const key = 'fixora:development:rate-limit:bucket:digest';
+    expect(await store.incrementWithTtl(key, 1_000)).toEqual({ count: 1, ttlMs: 1_000 });
+    time.advance(400);
+    expect(await store.incrementWithTtl(key, 1_000)).toEqual({ count: 2, ttlMs: 600 }); // the expiry is not extended
+    expect(await store.get(key)).toBe('2');
+    time.advance(600);
+    expect(await store.incrementWithTtl(key, 5_000)).toEqual({ count: 1, ttlMs: 5_000 });
+    expect(store.ttlOf(key)).toBe(5_000);
+  });
+
+  test('refuses bad arguments and a non-integer value, and serves nothing once closed', async () => {
+    const store = createMemoryRedisStore();
+    const key = 'fixora:development:rate-limit:bucket:digest';
+    await expect(store.incrementWithTtl('counter', 10)).rejects.toThrow(TypeError);
+    await expect(store.incrementWithTtl(key, 0)).rejects.toThrow(TypeError);
+    await expect(store.incrementWithTtl(key, 1.5)).rejects.toThrow(TypeError);
+    expect(store.keys()).toEqual([]);
+    await store.setWithTtl(key, 'not-a-number', 1_000);
+    await expect(store.incrementWithTtl(key, 1_000)).rejects.toMatchObject({
+      code: 'REDIS_COMMAND_FAILED',
+    });
+    expect(await store.get(key)).toBe('not-a-number');
+    await store.setWithTtl(key, '41', 1_000);
+    expect((await store.incrementWithTtl(key, 1_000)).count).toBe(42);
+    await store.close();
+    await expect(store.incrementWithTtl(key, 1_000)).rejects.toThrow(TypeError);
+  });
+
+  test('isRedisStore requires the counter', () => {
+    const store = createMemoryRedisStore();
+    expect(isRedisStore(store)).toBe(true);
+    expect(isRedisStore({ ...store, incrementWithTtl: undefined })).toBe(false);
   });
 });
 

@@ -4,9 +4,15 @@ import { type Logger, describeError } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
 import { Redis } from 'ioredis';
 
-import { REDIS_UNAVAILABLE, normalizeRedisFailure } from './errors.js';
+import { REDIS_COMMAND_FAILED, REDIS_UNAVAILABLE, normalizeRedisFailure } from './errors.js';
 import { assertRedisKey } from './keys.js';
-import { type RedisStore, type SetOptions, assertTtl, assertValue } from './store.js';
+import {
+  type IncrementResult,
+  type RedisStore,
+  type SetOptions,
+  assertTtl,
+  assertValue,
+} from './store.js';
 
 /**
  * The commands the adapter uses, as the client exposes them. Internal: it lets the adapter's
@@ -33,6 +39,37 @@ const QUIT_BOUND_MS = 1_000;
 /** Deletes the key only while it holds exactly the given value; atomic on the server. */
 export const COMPARE_AND_DELETE_SCRIPT =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
+/**
+ * The fixed-window counter (FIX-SEC-002, decision D10), atomic on the server: INCR, then PEXPIRE only
+ * when the key has no expiry (a new counter, or one written without a TTL, which is repaired), then
+ * the count and the remaining lifetime in one reply. Replicas sharing Redis therefore count together
+ * and never race a get-then-set.
+ */
+export const INCREMENT_WITH_TTL_SCRIPT = [
+  "local count = redis.call('incr', KEYS[1])",
+  "local ttl = redis.call('pttl', KEYS[1])",
+  "if ttl < 0 then redis.call('pexpire', KEYS[1], ARGV[1]) ttl = tonumber(ARGV[1]) end",
+  'return {count, ttl}',
+].join('\n');
+
+/** The script's reply as the port answers it; anything else is a failed command. */
+function readIncrementReply(reply: unknown): IncrementResult {
+  if (Array.isArray(reply) && reply.length === 2) {
+    const [count, ttlMs] = reply as unknown[];
+    if (
+      typeof count === 'number' &&
+      Number.isSafeInteger(count) &&
+      count >= 1 &&
+      typeof ttlMs === 'number' &&
+      Number.isSafeInteger(ttlMs) &&
+      ttlMs >= 0
+    ) {
+      return Object.freeze({ count, ttlMs });
+    }
+  }
+  throw new AppError(REDIS_COMMAND_FAILED);
+}
 
 export function createRedisStoreOverClient(client: RedisCommandClient): RedisStore {
   const run = async <T>(command: () => Promise<T>): Promise<T> => {
@@ -74,6 +111,14 @@ export function createRedisStoreOverClient(client: RedisCommandClient): RedisSto
       assertRedisKey(key, 'store.deleteIfValue');
       assertValue(value, 'store.deleteIfValue');
       return (await run(() => client.eval(COMPARE_AND_DELETE_SCRIPT, 1, key, value))) === 1;
+    },
+    async incrementWithTtl(key, ttlMs) {
+      assertOpen('store.incrementWithTtl');
+      assertRedisKey(key, 'store.incrementWithTtl');
+      assertTtl(ttlMs, 'store.incrementWithTtl');
+      return readIncrementReply(
+        await run(() => client.eval(INCREMENT_WITH_TTL_SCRIPT, 1, key, String(ttlMs))),
+      );
     },
     async ping() {
       assertOpen('store.ping');

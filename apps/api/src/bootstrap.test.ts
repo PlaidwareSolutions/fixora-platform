@@ -15,6 +15,7 @@ describe('startApi', () => {
         ':',
       ), // assembled so no credential URL is in the source
       PORT: '0',
+      API_CORS_ALLOWED_ORIGINS: 'none',
       // API_BODY_LIMIT_BYTES and API_REQUEST_TIMEOUT_MS are missing
     };
     const error = await startApi({ source, signal: controller.signal }).catch((e: unknown) => e);

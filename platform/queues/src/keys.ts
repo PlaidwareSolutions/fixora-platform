@@ -43,9 +43,10 @@ export const REDIS_PURPOSES = Object.freeze({
     authoritative: false,
   }),
   'rate-limit': Object.freeze({
-    owner: 'the API foundation requirement that introduces rate limiting',
+    owner: 'FIX-SEC-002 (the rate limiter of @fixora/platform-security)',
     ttl: 'required',
-    description: 'request counters per window',
+    description:
+      'request counters per fixed window, keyed by a digest of the caller identity, never the identity itself',
     authoritative: false,
   }),
   presence: Object.freeze({

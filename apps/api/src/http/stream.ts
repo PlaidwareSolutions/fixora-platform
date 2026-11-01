@@ -65,6 +65,8 @@ export interface StatusStreamInput {
   readonly notifier: StatusNotifier;
   readonly settings: StreamSettings;
   readonly registry: StreamRegistry;
+  /** Headers the response also carries: the request's CORS headers (FIX-SEC-002, decision D9). */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -137,6 +139,7 @@ export function runStatusStream(input: StatusStreamInput): Promise<StreamEndReas
     response.on('drain', onDrain);
     try {
       response.writeHead(200, {
+        ...input.headers,
         ...correlationHeaders(context),
         'cache-control': 'no-store',
         'content-type': SSE_CONTENT_TYPE,
