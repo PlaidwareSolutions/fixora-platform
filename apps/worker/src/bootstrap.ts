@@ -3,7 +3,9 @@ import { createDatabase, databaseSection } from '@fixora/platform-database';
 import {
   type LogSink,
   createLogger,
+  createLogExporter,
   createStdoutSink,
+  createTelemetry,
   serviceIdentityFrom,
   singleFlight,
 } from '@fixora/platform-observability';
@@ -20,6 +22,7 @@ import {
 } from '@fixora/platform-queues';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
+import { recordTick } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 
 export interface WorkerBootstrapOptions {
@@ -55,6 +58,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
     sink: options.sink ?? createStdoutSink(),
   });
   const database = createDatabase({ config: config.database, logger });
+  // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
+  const telemetry = createTelemetry({
+    identity: serviceIdentityFrom(config.runtime),
+    exporter: createLogExporter(logger),
+  });
   try {
     await database.assertSchemas();
     const connection = createQueueConnection({ config: config.redis, logger });
@@ -70,7 +78,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           publisher,
           logger,
           settings,
-          ...(options.onTick === undefined ? {} : { onTick: options.onTick }),
+          onTick: (result) => {
+            recordTick(telemetry, result); // FIX-OBS-002
+            options.onTick?.(result);
+          },
         });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,

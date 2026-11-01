@@ -20,7 +20,7 @@ wave_0_done: 31
 total_done: 31
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-003
 in_progress: FIX-DEP-006
-awaiting_merge: none
+awaiting_merge: FIX-OBS-002
 blocked: none
 next: FIX-OBS-002
 last_completed: FIX-OBS-001
@@ -101,7 +101,7 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 | FIX-API-006 | SSE foundation for selected status streams: live status updates pushed to the apps for the few screens that need them, without a heavier real-time system | 0 | DONE | merged via pull request #99 on 2026-10-31; implementation record on `main` |
 | FIX-DATA-004 | R2 private object metadata and signed access: private storage for photos and documents, reachable only through short-lived signed links the server issues | 0 | DONE | merged via pull request #103 on 2026-10-31; implementation record on `main` |
 | FIX-OBS-001 | Health/live/readiness endpoints: the endpoints the hosting platform polls to know the API and workers are alive and ready | 0 | DONE | merged via pull request #106 on 2026-10-31; implementation record on `main` |
-| FIX-OBS-002 | Metrics, error tracking and tracing abstraction: one vendor-neutral way to count, time and trace what the platform does and report its errors | 0 | NOT STARTED | sequence position 32; next in sequence; its dependency FIX-PLAT-002 complete |
+| FIX-OBS-002 | Metrics, error tracking and tracing abstraction: one vendor-neutral way to count, time and trace what the platform does and report its errors | 0 | IN PROGRESS | implemented and verified on branch `req/FIX-OBS-002-telemetry` (pull request #110), awaiting merge; this row describes that branch and counts as merged work only once on `main` |
 | FIX-DEP-006 | Every pull request runs the full set of repository checks automatically, and `main` can refuse a merge that fails them | 0 | IN PROGRESS | merged via pull request #65 on 2026-10-31 with status IN_PROGRESS on `main`: the checks run on every pull request; a failed check blocks a merge only once branch protection exists, which awaits the GitHub plan upgrade |
 
 ---
@@ -244,7 +244,7 @@ The Wave 0 exit gate requires: one deterministic repository; five clients and th
 | 29 | FIX-API-006 | SSE foundation for selected status streams | DONE |
 | 30 | FIX-DATA-004 | R2 private object metadata and signed access | DONE |
 | 31 | FIX-OBS-001 | Health/live/readiness endpoints | DONE |
-| 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | NOT STARTED |
+| 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | IN PROGRESS |
 | 33 | FIX-OBS-003 | Business workflow health metrics foundation | NOT STARTED |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | NOT STARTED |
 | 35 | FIX-DEP-006 | CI pipeline and protected main branch | IN PROGRESS |

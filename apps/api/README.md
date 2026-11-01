@@ -167,6 +167,11 @@ all, and required once a stream route is mounted; `API_LOG_LEVEL`, defaulting to
 `REDIS_URL` is listed for the first API requirement that composes Redis). Real values live in
 Railway service configuration per environment and in an untracked `.env` locally.
 
+Telemetry (FIX-OBS-002): every request records `http.server.requests` and `http.server.duration`
+(labels `operation`, `method`, `status_class`, never a path or an identifier) and an `http.request`
+span with the request's identifiers; an unexpected server failure is also reported by its code. The
+bootstrap sends them to the log at `debug` until a vendor is selected.
+
 ## Errors this deployable owns
 
 `src/http/errors.ts`, all FIX-API-001's, within the taxonomy's permitted statuses (405, 413 and 415

@@ -8,6 +8,8 @@ import {
   describeError,
   serviceIdentityFrom,
   singleFlight,
+  createLogExporter,
+  createTelemetry,
 } from '@fixora/platform-observability';
 
 import { apiSection, apiSettingsFrom } from './config.js';
@@ -99,6 +101,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const server = createApiServer({
       router,
       logger,
+      // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
+      telemetry: createTelemetry({ identity, exporter: createLogExporter(logger) }),
       database,
       provider: UNSELECTED_PROVIDER,
       authorizer: DENY_ALL_AUTHORIZER,
