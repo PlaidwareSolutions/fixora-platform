@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `c7cf1555f166f57ded0b3aef1fa5077969ffb440`, 2026-10-31. Progress: 29 / 41 DONE, 1 IN PROGRESS.
+**As of `main`:** `db68f8e3bb740164686b04fb82bb801e00b739d2`, 2026-10-31. Progress: 30 / 41 DONE, 1 IN PROGRESS.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -21,8 +21,7 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
-| 30 | FIX-DATA-004 | R2 private object metadata and signed access | next (sequence); FIX-PLAT-001 and FIX-PLAT-008 are DONE | PR #62 disposition becomes relevant here |
-| 31 | FIX-OBS-001 | Health/live/readiness endpoints | per sequence | none |
+| 31 | FIX-OBS-001 | Health/live/readiness endpoints | next (sequence); FIX-API-001, FIX-DATA-001 and FIX-DATA-005 are DONE | none |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | per sequence | none |
 | 36 | FIX-DEP-001 | Create Railway Development project and ten resources | per sequence | external spend (Railway) needs owner approval |
 | 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | per sequence | none |
@@ -62,8 +61,8 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 27 | FIX-API-004 | Optimistic concurrency/version conflict standard | api | DONE | FIX-API-001, FIX-DATA-003 | done | plan and completion record on `main` | merged | PR #92, 2026-10-31 (implementation commits `afa77ce`, `b503252`, `71a03c1`); 10 package unit and 3 package integration tests, 3 API unit and 1 API integration test against PostgreSQL, 2 contract tests, the review stack recorded; CI gate green | none | none |
 | 28 | FIX-API-005 | Inbound webhook verification/dedupe framework | api | DONE | FIX-API-001, FIX-PLAT-008, FIX-DATA-003 | done | plan and completion record on `main` | merged | PR #95, 2026-10-31 (implementation commits `bf800d7`, `4c3f427`); 28 package unit tests, 4 package and 2 API integration tests against PostgreSQL, 10 API unit tests, 1 contract test, the review stack recorded; CI gate green | receipt-marker retention raised with the owner (not blocking); PR #62 parked, `needs-owner` | none |
 | 29 | FIX-API-006 | SSE foundation for selected status streams | api/realtime | DONE | FIX-API-001, FIX-PLAT-005 | done | plan and completion record on `main` | merged | PR #99, 2026-10-31 (implementation commits `e507d4c`, `713ca59`); 7 package unit tests, 13 API unit tests, 2 contract tests, the review stack recorded; CI gate green | none | none |
-| 30 | FIX-DATA-004 | R2 private object metadata and signed access | storage | READY | FIX-PLAT-001, FIX-PLAT-008 | ELIGIBLE | none | not started | none | PR #62 disposition becomes relevant here (first concrete adapter) | plan next (first execution cycle after this reconciliation) |
-| 31 | FIX-OBS-001 | Health/live/readiness endpoints | observability | READY | FIX-API-001, FIX-DATA-001, FIX-DATA-005 | ELIGIBLE | none | not started | none | none | plan when reached in sequence; mounts under `/health`, which the router reserves |
+| 30 | FIX-DATA-004 | R2 private object metadata and signed access | storage | DONE | FIX-PLAT-001, FIX-PLAT-008 | done | plan and completion record on `main` | merged | PR #103, 2026-10-31 (implementation commits `73f5afa`, `c023651`); 19 package unit tests, botocore reference signatures, the review stack recorded; CI gate green | three founder questions raised, none blocking; PR #62 parked | none |
+| 31 | FIX-OBS-001 | Health/live/readiness endpoints | observability | READY | FIX-API-001, FIX-DATA-001, FIX-DATA-005 | ELIGIBLE | none | not started | none | none | plan next (first execution cycle after this reconciliation); mounts under `/health`, which the router reserves |
 | 32 | FIX-OBS-002 | Metrics/error tracking/tracing abstraction | observability | READY | FIX-PLAT-002 | ELIGIBLE | none | not started | none | none | plan when reached in sequence |
 | 33 | FIX-OBS-003 | Business workflow health metrics foundation | observability | READY | FIX-OBS-002, FIX-EVT-003 | blocked by FIX-OBS-002 | none | not started | none | none | wait |
 | 34 | FIX-SEC-002 | WAF/rate-limit/Turnstile baseline | security/edge | READY | FIX-API-001 | ELIGIBLE | none | not started | none | none | plan when reached in sequence; also owns the API's CORS policy and preflight answer (owner decision of 2026-10-31) |
