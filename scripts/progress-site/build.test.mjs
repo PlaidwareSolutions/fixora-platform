@@ -264,8 +264,8 @@ describe('presentation rules, proven on a fixture', () => {
 
   test('the snapshot table is presented as cards and the identity table as a definition list', () => {
     const snapshot = html.slice(
-      html.indexOf('id="section-2-current-development-snapshot"'),
-      html.indexOf('id="section-3-'),
+      html.indexOf('id="section-1-current-development-snapshot"'),
+      html.indexOf('id="section-2-'),
     );
     assert.ok(snapshot.includes('<dl class="cards">'));
     assert.ok(snapshot.includes('<div class="card"><dt>Current blockers</dt><dd>None</dd></div>'));

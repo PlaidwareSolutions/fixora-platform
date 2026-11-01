@@ -40,6 +40,7 @@
 - `docs/00-governance/requirement-and-claude-prompt-templates.md`
 - `docs/implementation/README.md`
 - `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`
+- `docs/progress/PROGRESS_CHANGE_LOG_ARCHIVE.md`
 - `docs/01-business/master-business-plan.md`
 - `docs/01-business/holistic-business-capabilities.md`
 - `docs/06-build/railway-cloudflare-deployment-manifest.yaml`
