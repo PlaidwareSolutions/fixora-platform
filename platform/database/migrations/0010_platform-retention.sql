@@ -1,4 +1,4 @@
--- 0008_platform-retention.sql (FIX-DATA-007)
+-- 0010_platform-retention.sql (FIX-DATA-007)
 -- owner: platform
 --
 -- The storage side of the retention registry and the scheduled expiry job (FD-14 statement 8;

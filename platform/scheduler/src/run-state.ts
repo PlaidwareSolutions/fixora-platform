@@ -10,7 +10,7 @@ import { type RunOutcome, isJobName, isRunOutcome } from './job.js';
 
 /*
  * The run-state store of the scheduler (FIX-DATA-007 D7): one row of `platform.scheduled_jobs` per
- * job (migration 0008), holding the run lease and the record of the last run. Every function runs in
+ * job (migration 0010), holding the run lease and the record of the last run. Every function runs in
  * the caller's transaction; every value is a bind parameter. The lease is a row lease, not a held
  * lock: acquiring it is one conditional UPDATE, so no connection stays pinned for a run and a crashed
  * run frees it when it expires.

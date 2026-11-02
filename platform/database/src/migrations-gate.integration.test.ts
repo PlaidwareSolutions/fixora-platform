@@ -1,3 +1,7 @@
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { SecretValue } from '@fixora/platform-config';
 import { type AppError, isAppError } from '@fixora/platform-errors';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
@@ -7,6 +11,7 @@ import { databaseSection } from './config.js';
 import { type Database, createDatabase, handleInternals } from './database.js';
 import { defaultMigrationsDirectory, readMigrationDirectory } from './migrations/files.js';
 import { formatVersion } from './migrations/findings.js';
+import { declaredOwners } from './migrations/ownership.js';
 import { runMigrations } from './migrations/runner.js';
 import { APPROVED_SCHEMAS } from './schemas.js';
 import {
@@ -25,7 +30,11 @@ import {
  * (D14) it also proves, on the same freshly applied database, that `migrate --plan` then finds
  * nothing pending and no drift, and that the shared drop lists of `./testing` name exactly the
  * tables and functions the bundled set creates, each referencing table before the one it
- * references. Fails closed without the variable; nothing is skipped.
+ * references. Since FIX-HOME-001 (D12) it also proves the schema at `main` upgrades: on empty
+ * schemas, every bundled file below the first `home-intelligence` file (found by its owner tag, so a
+ * renumbering at merge does not break the case) is applied from a scratch directory, then the full
+ * set, and the plan finds nothing pending and no drift. Fails closed without the variable; nothing
+ * is skipped.
  */
 const SCHEMAS = APPROVED_SCHEMAS.map((schema) => schema.name);
 const UNSET =
@@ -151,6 +160,57 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(BUNDLED_MIGRATION_TABLES.indexOf(child)).toBeLessThan(
         BUNDLED_MIGRATION_TABLES.indexOf(parent),
       );
+    }
+  });
+
+  test('FIX-HOME-001 D12: from the ledger at main, the home migrations apply with nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    const firstHome = bundled.files.findIndex((file) =>
+      declaredOwners(file.content).includes('home-intelligence'),
+    );
+    expect(firstHome).toBeGreaterThan(0);
+    const atMain = bundled.files.slice(0, firstHome);
+    const scratch = await mkdtemp(join(tmpdir(), 'fixora-migrations-at-main-'));
+    // the same drop lists, without the bundled set: setUp leaves empty marked schemas only
+    const bare = createDatabaseTestAdmin(db(), {
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    try {
+      for (const file of atMain) await copyFile(file.path, join(scratch, file.fileName));
+      await ta().tearDown();
+      await bare.setUp();
+      const run = (mode: 'apply' | 'plan', directory?: string) =>
+        runMigrations({ driver: internals.driver, log: internals.log, mode, directory });
+
+      const first = await run('apply', scratch);
+      expect(first.applied.map((row) => row.version)).toEqual(atMain.map((file) => file.version));
+      expect(await ta().rows("SELECT to_regclass('home.properties') IS NULL AS absent")).toEqual([
+        { absent: true },
+      ]);
+
+      const upgrade = await run('apply');
+      expect(upgrade.applied.map((row) => row.version)).toEqual(
+        bundled.files.slice(firstHome).map((file) => file.version),
+      );
+      const plan = await run('plan');
+      expect(plan.ledger_version).toBe(newest);
+      expect(plan.pending).toEqual([]);
+      expect(plan.applied).toEqual([]);
+
+      // the upgraded catalogue is the one the bundled set leaves on an empty database
+      const tables = await ta().rows<{ name: string }>(
+        `SELECT table_schema || '.' || table_name AS name FROM information_schema.tables
+         WHERE table_type = 'BASE TABLE' AND table_schema = ANY($1::text[])
+           AND (table_schema, table_name) <> ('platform', 'schema_versions')`,
+        [SCHEMAS],
+      );
+      expect(tables.map((row) => row.name).sort()).toEqual([...BUNDLED_MIGRATION_TABLES].sort());
+      await db().awaitMigrations({ waitMs: 0 });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
     }
   });
 

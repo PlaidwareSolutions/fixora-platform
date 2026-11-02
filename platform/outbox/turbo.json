@@ -9,7 +9,7 @@
         "../database/migrations/0003_outbox-events.sql",
         "../database/migrations/0005_outbox-dispatch.sql",
         "../database/migrations/0004_idempotency-records.sql",
-        "../database/migrations/0008_platform-retention.sql"
+        "../database/migrations/0010_platform-retention.sql"
       ]
     },
     "test:integration": {
@@ -19,7 +19,7 @@
         "../database/migrations/0003_outbox-events.sql",
         "../database/migrations/0005_outbox-dispatch.sql",
         "../database/migrations/0004_idempotency-records.sql",
-        "../database/migrations/0008_platform-retention.sql"
+        "../database/migrations/0010_platform-retention.sql"
       ]
     }
   }

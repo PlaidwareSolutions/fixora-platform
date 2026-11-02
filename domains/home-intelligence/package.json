@@ -2,7 +2,7 @@
   "name": "@fixora/domain-home-intelligence",
   "version": "0.0.0",
   "private": true,
-  "description": "Home Intelligence domain module of the fixora-api modular monolith (owning PostgreSQL schema `home`). A logical module, never a separate deployable.",
+  "description": "Home Intelligence domain module of the fixora-api modular monolith (owning PostgreSQL schema `home`). A logical module, never a separate deployable. Since FIX-HOME-001 it holds the Property aggregate (property, address, systems, equipment, identifiers, facts with their provenance) and its domain-private repository over the home schema, tested against a real PostgreSQL; both contract entry points stay empty until FIX-HOME-002.",
   "type": "module",
   "exports": {
     ".": {
@@ -20,12 +20,25 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-events": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

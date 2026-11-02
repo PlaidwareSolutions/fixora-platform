@@ -418,7 +418,19 @@ the reference rows as `INSERT ... ON CONFLICT DO NOTHING`: the roles `homeowner`
 consent types of FD-14; no permission row. Rows are written only by the Customer & Identity
 repositories. Both use only SQL valid on PostgreSQL 16 and 18.
 
-`0008_platform-retention.sql` (FIX-DATA-007, owner `platform`) is the storage side of the retention
+`0008_home-foundation.sql` (FIX-HOME-001, owner `home-intelligence`) creates the nine tables of the
+`home` schema for the Property aggregate (properties, the current address, systems, equipment,
+equipment identifiers, facts and their append-only provenance, and the two category tables), their
+named constraints, composite same-property foreign keys, indexes and table classifications, and the
+functions `home.reject_append_only_change()` and `home.facts_guard()` with the triggers that refuse
+every `UPDATE`, `DELETE` and `TRUNCATE` of `home.fact_provenance` and `home.equipment_identifiers`,
+every `DELETE` and `TRUNCATE` of `home.facts`, an update of a fact's assertion columns, and a
+confirmed status from a machine or third-party source. `0009_home-reference-data.sql` (owner
+`home-intelligence`) adds the 7 system and 24 equipment category keys as `INSERT ... ON CONFLICT DO
+NOTHING`. Rows are written only by the Home Intelligence repository. Both use only SQL valid on
+PostgreSQL 16 and 18.
+
+`0010_platform-retention.sql` (FIX-DATA-007, owner `platform`) is the storage side of the retention
 registry and the scheduled expiry job; expand only, and it deletes no row. It adds three partial
 indexes that bound every expiry scan: `idempotency_records_http_unexpired_idx` (`created_at` of
 `http:` records with a null `expires_at`, the records written before FIX-DATA-007),
@@ -723,7 +735,7 @@ touching anything when an existing approved schema lacks the marker.
   expected-version convention is FIX-API-004's, and the internal driver seam (extended with a row
   count, a command tag and a driver-neutral statement error) is still not a public contract.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
-  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), idempotency FIX-EVT-004 (delivered as `0004`, `platform.idempotency_records`), outbox dispatch FIX-EVT-003 (delivered as `0005`, the dispatch columns and `platform.job_failures`), retention FIX-DATA-007 (delivered as `0008`, `platform.scheduled_jobs`, `platform.job_failures.resolved_at` and the expiry indexes), the rest
+  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), idempotency FIX-EVT-004 (delivered as `0004`, `platform.idempotency_records`), outbox dispatch FIX-EVT-003 (delivered as `0005`, the dispatch columns and `platform.job_failures`), retention FIX-DATA-007 (delivered as `0010`, `platform.scheduled_jobs`, `platform.job_failures.resolved_at` and the expiry indexes), the rest
   FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003, feature flags
   FIX-PLAT-007. Policy definitions, versions, scopes, conditions and decisions are Trust & Risk
   tables in the `risk` schema (FIX-RISK-001), not `platform` tables; FIX-PLAT-006 provides the

@@ -83,7 +83,7 @@ count"; FIX-OBS-003 owns the metric).
 `idempotency_key`, `actor_id`, `request_hash`, `status`, `result_reference`,
 `response_snapshot_or_hash`, `created_at`, `expires_at`), primary key `(operation,
 idempotency_key)`, `status` constrained to `in_progress`, `completed` or `failed`, a partial index on
-`expires_at`, no trigger. Migration `0008_platform-retention.sql` (FIX-DATA-007) adds the partial
+`expires_at`, no trigger. Migration `0010_platform-retention.sql` (FIX-DATA-007) adds the partial
 index `idempotency_records_http_unexpired_idx (created_at)` over `http:` rows with a null `expires_at`
 (records written before FIX-DATA-007), which the retention expiry uses and which empties itself after
 30 days. This package writes `operation`, `idempotency_key` and `status` only; the other columns are

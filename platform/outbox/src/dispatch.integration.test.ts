@@ -22,8 +22,8 @@ import { createMemoryEventPublisher } from './testing.js';
 /**
  * Real PostgreSQL proof of the dispatcher (FIX-EVT-003, AC-01) against the dedicated test database
  * named by `DATABASE_URL`, under the marker guard shared with the other database suites, with
- * migrations 0003 and 0005 applied, and 0004 and 0008 since FIX-DATA-007 (D13: resolving a failure
- * writes `resolved_at`, and 0008 also indexes `platform.idempotency_records`). The publisher is the in-memory one: the real BullMQ publisher is
+ * migrations 0003 and 0005 applied, and 0004 and 0010 since FIX-DATA-007 (D13: resolving a failure
+ * writes `resolved_at`, and 0010 also indexes `platform.idempotency_records`). The publisher is the in-memory one: the real BullMQ publisher is
  * proven in `@fixora/platform-queues` and end to end by the worker smoke test. Fails closed without
  * `DATABASE_URL`; removes everything it creates.
  */
@@ -124,7 +124,7 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
         migrationSql('0003_outbox-events.sql'),
         migrationSql('0004_idempotency-records.sql'),
         migrationSql('0005_outbox-dispatch.sql'),
-        migrationSql('0008_platform-retention.sql'),
+        migrationSql('0010_platform-retention.sql'),
       ],
       tables: [
         'platform.scheduled_jobs',

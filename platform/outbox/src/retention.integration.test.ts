@@ -20,7 +20,7 @@ import {
 /**
  * Real PostgreSQL proof of the two retention classes this package owns (FIX-DATA-007 AC-07, AC-08)
  * against the dedicated test database named by `DATABASE_URL`, under the shared marker guard; fails
- * closed without it. Applies `0003`, `0004`, `0005` and `0008`. Rows are written at controlled ages
+ * closed without it. Applies `0003`, `0004`, `0005` and `0010`. Rows are written at controlled ages
  * relative to the database clock; the cutoff is computed here in UTC exactly as the registry's
  * reading does (FIX-DATA-007 D3), with the windows of FD-14 statement 8.
  */
@@ -116,7 +116,7 @@ describe('FIX-DATA-007 outbox and failure-record retention against a real Postgr
         migrationSql('0003_outbox-events.sql'),
         migrationSql('0004_idempotency-records.sql'),
         migrationSql('0005_outbox-dispatch.sql'),
-        migrationSql('0008_platform-retention.sql'),
+        migrationSql('0010_platform-retention.sql'),
       ],
       tables: [
         'platform.scheduled_jobs',
@@ -223,7 +223,7 @@ describe('FIX-DATA-007 outbox and failure-record retention against a real Postgr
     expect(await failureIds()).toEqual(['job-1']);
   });
 
-  test('both delete scans are served by their partial index of migration 0008', async () => {
+  test('both delete scans are served by their partial index of migration 0010', async () => {
     const plan = (sql: string) =>
       db().transaction(async (tx) => {
         await tx.query("SELECT set_config('enable_seqscan', 'off', true)");

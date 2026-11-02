@@ -699,19 +699,47 @@ importers:
         version: 6.0.3
 
   domains/home-intelligence:
+    dependencies:
+      '@fixora/platform-database':
+        specifier: workspace:*
+        version: link:../../platform/database
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../../platform/errors
+      '@fixora/platform-events':
+        specifier: workspace:*
+        version: link:../../platform/events
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
     devDependencies:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
       '@fixora/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
       eslint:
         specifier: 'catalog:'
         version: 10.11.0(supports-color@10.2.2)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
 
   domains/intelligence:
     devDependencies:
