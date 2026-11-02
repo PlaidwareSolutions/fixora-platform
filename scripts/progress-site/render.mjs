@@ -205,6 +205,10 @@ function renderWaveStrip(progress) {
   ].join('\n');
 }
 
+/** How many whole-wave exit criteria the report lists after its exit-gate table, in words. */
+const waveEndCount = ({ waveEnd }) =>
+  `${waveEnd.checks.length} ${waveEnd.checks.length === 1 ? 'criterion' : 'criteria'}`;
+
 /**
  * The status view at the top of the page: a one-line summary; the live row, holding the live
  * status slot the Worker fills in and, last, the static delivery timeline two cells wide; the
@@ -237,6 +241,9 @@ function renderStatus(model) {
     completed ? 'complete, ' : '',
     `${waveDone} of ${waveTotal} requirements merged`,
     gate ? `, ${gate.met} of ${gate.total} exit criteria met` : '',
+    gate?.waveEnd && !completed
+      ? ` (plus ${waveEndCount(gate)} checked at the wave’s final reconciliation)`
+      : '',
     '. ',
     next,
     claims.blocked.length
@@ -252,7 +259,10 @@ function renderStatus(model) {
         ? `All criteria met. ${gateLink}.`
         : `All criteria met. Wave ${nextWave} code waits for its approved plan. ${gateLink}.`;
   } else if (gate) {
-    gateHint = `Criteria met; all must be met before Wave ${gate.wave + 1} begins. ${gateLink}.`;
+    const waveEnd = gate.waveEnd
+      ? ` Another ${waveEndCount(gate)} ${gate.waveEnd.checks.length === 1 ? 'is' : 'are'} checked at the wave’s final reconciliation.`
+      : '';
+    gateHint = `Criteria met; all must be met before Wave ${gate.wave + 1} begins.${waveEnd} ${gateLink}.`;
   }
   const countsHint = counts
     ? `${counts['IN PROGRESS']} in progress, ${counts['NOT STARTED']} not started, ${counts.BLOCKED} blocked`

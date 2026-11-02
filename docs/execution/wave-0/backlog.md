@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `5070b339b6b4da25d1e2cde79f8c4a7fcbb4c09a`, 2026-11-02. Progress: 41 / 41 DONE, 0 IN PROGRESS. Wave 0 is complete.
+**As of `main`:** `a2cf74670ae7c7b847b98d27efd47b16df377ffe`, 2026-11-02. Progress: 41 / 41 DONE, 0 IN PROGRESS. Wave 0 is complete; Wave 1 started on 2026-11-02 and is tracked in `docs/execution/wave-1/backlog.md`.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -21,7 +21,7 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
-| - | none | No Wave 0 requirement remains: all 41 are DONE. Wave 1 has no detailed requirement files or execution sequence yet, so nothing is eligible | - | the Wave 1 execution sequence is a sequence change and needs the owner's approval (operating model section 2 step 8) |
+| - | none | No Wave 0 requirement remains: all 41 are DONE. Wave 1 eligibility is in `docs/execution/wave-1/backlog.md`, where FIX-ID-001 is eligible | - | none |
 
 Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claude-code-handover-assessment.md`.
 
@@ -81,5 +81,7 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | Local review worker | stopped and disabled 2026-10-31; scripts retired by PR #67 | none |
 | Progress website | derived from the report on `main`; rebuilt by Cloudflare Workers Builds on merge | republish by merging each reconciliation PR (operating model section 7) |
 | Wave 1 readiness proof (execution sequence, "Wave 1 Readiness Proof") | 2026-11-02: run; PR #145 (merged as `5070b33`) added `apps/api/src/readiness.integration.test.ts`, which CI runs on every PR | none |
-| Wave 1 detailed requirements, prompts and execution sequence | 2026-11-02: the owner decided the Wave 1 scope (21 requirements); being written in PR #146, with ADR-0010 to ADR-0012 in PR #147 | the owner approves PR #146 and accepts each ADR in PR #147 |
+| Wave 1 detailed requirements, prompts and execution sequence | 2026-11-02: done. The owner decided the Wave 1 scope (21 requirements) and approved and merged the plan through PR #146 (`56e721b`) | none; continued in `docs/execution/wave-1/backlog.md` |
+| ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary | 2026-11-02: done. Merged through PR #147 (`fac8cf7`) and Accepted by the owner through PR #151 (`a2cf746`) | none |
+| Counsel brief: open legal questions before beta | 2026-11-02: done. Merged through PR #150 (`fb7c366`), `docs/01-business/founder-decisions/counsel-brief-2026-11.md` | counsel answers the eight questions before beta |
 | Governance PR: a failed Staging smoke check stops new work (OD-DEP-007-07) | 2026-11-01: approved by the owner and merged as PR #142 (merge commit `90192a9`); in force in operating model sections 2 and 7 | none |

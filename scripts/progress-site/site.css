@@ -1098,6 +1098,17 @@ td a,
   font-weight: 600;
 }
 
+.gate-wave-end-lead {
+  margin: 12px 0 4px;
+  font-weight: 600;
+}
+
+.gate-wave-end {
+  margin: 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
 .gate-pending {
   flex-basis: 100%;
   display: flex;

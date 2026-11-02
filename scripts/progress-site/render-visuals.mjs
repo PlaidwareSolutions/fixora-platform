@@ -195,12 +195,22 @@ export function renderExitGate(gate) {
       : `<span class="gate-pending">Still to merge: ${entry.pending.map((req) => requirementChip(gate.wave, req)).join(' ')}</span>`;
     return `<li class="gate-item${entry.met ? ' gate-met' : ''}"><span class="gate-criterion">${escapeHtml(entry.criterion)}</span> ${state}${pending ? ` ${pending}` : ''}</li>`;
   });
+  // Criteria of the whole wave, listed after the exit-gate table: shown apart and never counted.
+  const waveEnd = gate.waveEnd
+    ? [
+        `<p class="gate-wave-end-lead">${escapeHtml(gate.waveEnd.lead)}</p>`,
+        '<ul class="gate-wave-end">',
+        ...gate.waveEnd.checks.map((criterion) => `<li>${escapeHtml(criterion)}</li>`),
+        '</ul>',
+      ]
+    : [];
   return [
     `<figure class="gate-figure" id="${id}" aria-labelledby="${id}-heading">`,
     `<h3 id="${id}-heading">Wave ${gate.wave} exit gate: ${gate.met} of ${gate.total} criteria met</h3>`,
     '<ol class="gate">',
     ...items,
     '</ol>',
+    ...waveEnd,
     `<figcaption>Criteria from the Wave ${gate.wave} execution sequence; each is met when every requirement the exit-gate table of the Current Wave Detail section maps to it is DONE.</figcaption>`,
     '</figure>',
   ].join('\n');
