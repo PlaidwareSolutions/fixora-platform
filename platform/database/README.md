@@ -418,6 +418,44 @@ the reference rows as `INSERT ... ON CONFLICT DO NOTHING`: the roles `homeowner`
 consent types of FD-14; no permission row. Rows are written only by the Customer & Identity
 repositories. Both use only SQL valid on PostgreSQL 16 and 18.
 
+`0008_risk-policy-foundation.sql` (FIX-RISK-001, owner `trust-risk`) creates the five Wave 1 tables
+of the `risk` schema: `risk.policy_definitions` (one row per declared policy name, with the
+per-policy version counter and the activation guard), `risk.policy_versions` (scope columns fixed at
+creation, effective window, ADR-0010 PE-12 state, the number `version_number` with its generated
+label `policy_version` = `v<n>`, and `version` for expected-version updates),
+`risk.policy_conditions` (a version's parameter values, governed placeholders stored as themselves),
+`risk.policy_decisions` (append-only decision records with a unique `operation_id` and a composite
+foreign key to the one version they name) and `risk.retention_holds` (legal and claim holds on a
+subject reference). It adds their named `CHECK` and unique constraints, the indexes the requirement
+lists, foreign keys inside `risk` only, a table comment with each table's Data Architecture section
+9 class, and `risk`'s own trigger functions: `reject_delete` (no `DELETE` or `TRUNCATE` on any of
+the five tables), `guard_policy_version_update` (content fixed once a version leaves `DRAFT`, never
+back to `DRAFT`, the approval written once, and after activation only a shortening of
+`effective_to`), `guard_policy_condition_write` (values written only while their version is
+`DRAFT`), `guard_policy_definition_update`, `reject_append_only_change` (decisions),
+`guard_retention_hold_update` (placement fixed, and the release record fixed while a hold stays
+`RELEASED`) and `guard_exclusive_active` (which leaves an `ACTIVE` row with no `effective_from` to
+`policy_versions_active_check`).
+Every guard raises SQLSTATE `23514` (`23P01` for the exclusive-activation guard) with a constraint
+name of its own, so the transaction runner reports `DATABASE_CONSTRAINT_VIOLATION` with that name on
+the internal cause. No policy definition, version, value or decision row is created by this or any
+later migration or seed (ADR-0010 PE-21; the architecture rule `ARCH_POLICY_BACKDOOR_WRITE`). Rows
+are written only by the Trust & Risk repositories.
+
+**No extension (FIX-RISK-001 D7).** "At most one `ACTIVE` version per policy and exact scope at any
+instant" (ADR-0010 PE-7(a)) is a locked check in the trigger `risk.guard_exclusive_active()`, not an
+exclusion constraint, so `0008` needs no `btree_gist` and no extension at all: `CREATE EXTENSION` is
+unclassified in `db:validate`, an extension is database-wide and outside the owner model, and an
+exclusion constraint with `=` treats null scope columns as distinct. The trigger first increments
+`activation_guard` on the definition row, which serialises every activation of one policy, then
+looks for another `ACTIVE` version whose five scope columns are `IS NOT DISTINCT FROM` the new row's
+and whose half-open `tstzrange` overlaps. Under READ COMMITTED a second writer waits and its check
+sees the committed first version; under REPEATABLE READ or SERIALIZABLE its update fails with
+`40001`, the retryable `DATABASE_SERIALIZATION_FAILURE`. Every trigger function names its tables
+schema-qualified and sets no `search_path`, because it runs inside the runner's empty
+`search_path`. Only SQL valid on PostgreSQL 16 and 18 (core `tstzrange`, stored generated columns,
+PL/pgSQL).
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
