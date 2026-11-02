@@ -2,7 +2,7 @@
   "name": "@fixora/platform-idempotency",
   "version": "0.0.0",
   "private": true,
-  "description": "Consumer idempotency and dedupe foundation for the Fixora backend deployables (FIX-EVT-004): consumeOnce records a processed event in platform.idempotency_records inside the consumer's own transaction, so a redelivered event applies no second effect. Server-only. It dispatches nothing, opens no transaction and holds no database handle; since FIX-API-003 it runs externally retried HTTP operations at most once per caller and key inside the transaction that carries their effects.",
+  "description": "Consumer idempotency and dedupe foundation for the Fixora backend deployables (FIX-EVT-004): consumeOnce records a processed event in platform.idempotency_records inside the consumer's own transaction, so a redelivered event applies no second effect. Server-only. It dispatches nothing, opens no transaction and holds no database handle; since FIX-API-003 it runs externally retried HTTP operations at most once per caller and key inside the transaction that carries their effects. Since FIX-DATA-007 an HTTP record expires 30 days after creation (the retention registry window) and HTTP_IDEMPOTENCY_RETENTION deletes expired HTTP records for the retention-expiry job.",
   "type": "module",
   "exports": {
     ".": {
@@ -24,6 +24,8 @@
     "@fixora/event-types": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
     "@fixora/platform-webhooks": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },

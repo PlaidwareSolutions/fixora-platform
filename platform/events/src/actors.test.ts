@@ -77,12 +77,13 @@ describe('the ADR-0012 actor vocabulary', () => {
   test('systemActorId names a registry entry or throws', () => {
     expect(systemActorId('anonymous')).toBe(ANONYMOUS_ID);
     expect(systemActorId('fixture-job', withJob)).toBe(JOB_ID);
-    expect(() => systemActorId('retention-expiry')).toThrow(TypeError);
+    expect(systemActorId('retention-expiry')).toBe('c4be69ce-95d0-43c4-a059-98de6da62645');
+    expect(() => systemActorId('fixture-job')).toThrow(TypeError);
   });
 });
 
 describe('removedEntries (R7: append-only)', () => {
-  const [anonymous] = SYSTEM_ACTORS.entries;
+  const [anonymous, ...later] = SYSTEM_ACTORS.entries;
   if (anonymous === undefined) throw new Error('the registry has no entry');
 
   test('nothing is removed by an unchanged or an appended registry', () => {
@@ -92,8 +93,8 @@ describe('removedEntries (R7: append-only)', () => {
 
   test('a dropped entry, a changed id, kind or since, or a renamed key is a removal', () => {
     const changed = (patch: Partial<typeof anonymous>): SystemActorRegistry => ({
-      version: 2,
-      entries: [{ ...anonymous, ...patch }],
+      version: SYSTEM_ACTORS.version,
+      entries: [{ ...anonymous, ...patch }, ...later],
     });
     expect(removedEntries(withJob, SYSTEM_ACTORS).map((entry) => entry.key)).toEqual([
       'fixture-job',
@@ -113,14 +114,14 @@ describe('removedEntries (R7: append-only)', () => {
   test('a changed owner or description is not a removal; the id keeps its meaning', () => {
     expect(
       removedEntries(SYSTEM_ACTORS, {
-        version: 2,
-        entries: [{ ...anonymous, owner: 'customer-identity', description: 'Reworded.' }],
+        version: SYSTEM_ACTORS.version,
+        entries: [{ ...anonymous, owner: 'customer-identity', description: 'Reworded.' }, ...later],
       }),
     ).toEqual([]);
     expect(
       removedEntries(SYSTEM_ACTORS, {
-        version: 2,
-        entries: [{ ...anonymous, actor_id: anonymous.actor_id.toUpperCase() }],
+        version: SYSTEM_ACTORS.version,
+        entries: [{ ...anonymous, actor_id: anonymous.actor_id.toUpperCase() }, ...later],
       }),
     ).toEqual([]);
   });

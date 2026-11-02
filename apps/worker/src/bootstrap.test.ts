@@ -6,9 +6,52 @@ import {
   type createDatabase,
 } from '@fixora/platform-database';
 import { createMemorySink } from '@fixora/platform-observability';
+import {
+  RETENTION_CLASSES,
+  type RetentionBindings,
+  type RetentionClass,
+  RetentionRegistryError,
+} from '@fixora/platform-retention';
 import { describe, expect, test } from 'vitest';
 
 import { MIGRATION_GATE, startWorker } from './bootstrap.js';
+import { RETENTION_BINDINGS } from './retention.js';
+
+/** The retention expiry settings of Development and Staging (FIX-DATA-007 D10). */
+const RETENTION_SOURCE = {
+  RETENTION_EXPIRY_INTERVAL_MS: '3600000',
+  RETENTION_EXPIRY_BATCH_SIZE: '500',
+  RETENTION_EXPIRY_MAX_BATCHES_PER_RUN: '100',
+  RETENTION_EXPIRY_RUN_BOUND_MS: '600000',
+};
+
+/** A complete configuration with unreachable services: a test that passes it must refuse first. */
+const COMPLETE_SOURCE = (): Record<string, string> => ({
+  APP_ENV: 'development',
+  NODE_ENV: 'test',
+  SERVICE_NAME: 'fixora-worker',
+  SERVICE_VERSION: 'test',
+  DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(':'),
+  REDIS_URL: 'redis://127.0.0.1:1/0',
+  OUTBOX_DISPATCH_POLL_INTERVAL_MS: '1000',
+  OUTBOX_DISPATCH_BATCH_SIZE: '10',
+  OUTBOX_DISPATCH_MAX_ATTEMPTS: '3',
+  OUTBOX_DISPATCH_BACKOFF_BASE_MS: '100',
+  OUTBOX_DISPATCH_BACKOFF_MAX_MS: '1000',
+  OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS: '2000',
+  ...RETENTION_SOURCE,
+});
+
+/** A `createDatabase` that records whether the bootstrap got as far as opening the database. */
+function countingCreate() {
+  const fake = refusingDatabase();
+  let created = 0;
+  const create = ((...args: Parameters<typeof createDatabase>) => {
+    created += 1;
+    return fake.create(...args);
+  }) as typeof createDatabase;
+  return { create, created: () => created, calls: fake.calls };
+}
 
 /**
  * A fake database handle whose migration gate refuses, as the real one does against a ledger
@@ -89,6 +132,7 @@ describe('startWorker', () => {
         OUTBOX_DISPATCH_BACKOFF_BASE_MS: '100',
         OUTBOX_DISPATCH_BACKOFF_MAX_MS: '1000',
         OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS: '2000',
+        ...RETENTION_SOURCE,
         WORKER_HEALTH_PORT: '8090', // never opened: the gate refuses first
         WORKER_HEALTH_CHECK_TIMEOUT_MS: '2000',
       },
@@ -121,4 +165,123 @@ describe('startWorker', () => {
     });
     expect(JSON.stringify(sink.records)).not.toContain('fixture-secret');
   });
+
+  test('AC-03 (FIX-DATA-007 D10): the four retention expiry variables are required, named in the findings, before anything opens', async () => {
+    const database = countingCreate();
+    const source: Record<string, string> = COMPLETE_SOURCE();
+    for (const key of Object.keys(RETENTION_SOURCE)) Reflect.deleteProperty(source, key);
+    const error = await startWorker({
+      source,
+      signal: new AbortController().signal,
+      createDatabase: database.create,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    const keys = (error as ConfigError).findings.map((finding) => finding.key).sort();
+    expect(keys).toEqual(Object.keys(RETENTION_SOURCE).sort());
+    expect(database.created()).toBe(0);
+    expect(JSON.stringify((error as ConfigError).findings)).not.toContain('fixture-secret');
+  });
+
+  test.each([
+    [
+      'above its one-day bound',
+      { RETENTION_EXPIRY_INTERVAL_MS: '86400001' },
+      'RETENTION_EXPIRY_INTERVAL_MS',
+    ],
+    ['malformed', { RETENTION_EXPIRY_BATCH_SIZE: 'five hundred' }, 'RETENTION_EXPIRY_BATCH_SIZE'],
+    [
+      'above the operation limit',
+      { RETENTION_EXPIRY_BATCH_SIZE: '10001' },
+      'RETENTION_EXPIRY_BATCH_SIZE',
+    ],
+    [
+      'negative',
+      { RETENTION_EXPIRY_MAX_BATCHES_PER_RUN: '-7' },
+      'RETENTION_EXPIRY_MAX_BATCHES_PER_RUN',
+    ],
+    [
+      'a run bound equal to the interval',
+      { RETENTION_EXPIRY_INTERVAL_MS: '600000', RETENTION_EXPIRY_RUN_BOUND_MS: '600000' },
+      'RETENTION_EXPIRY_RUN_BOUND_MS',
+    ],
+    [
+      'a run bound longer than the interval',
+      { RETENTION_EXPIRY_INTERVAL_MS: '600000', RETENTION_EXPIRY_RUN_BOUND_MS: '900000' },
+      'RETENTION_EXPIRY_RUN_BOUND_MS',
+    ],
+  ])(
+    'AC-03 (FIX-DATA-007 D10): %s is refused as a configuration finding naming the key, never the value, before anything opens',
+    async (_case, override, key) => {
+      const database = countingCreate();
+      const error = await startWorker({
+        source: { ...COMPLETE_SOURCE(), ...override },
+        signal: new AbortController().signal,
+        createDatabase: database.create,
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings.map((finding) => finding.key)).toEqual([key]);
+      const text = JSON.stringify((error as ConfigError).findings);
+      for (const value of Object.values(override)) expect(text).not.toContain(value);
+      expect(database.created()).toBe(0);
+    },
+  );
+
+  const deferred = RETENTION_CLASSES.find((entry) => entry.status === 'deferred');
+  const [first, ...rest] = RETENTION_CLASSES;
+  if (deferred === undefined || first === undefined) throw new Error('the registry is empty');
+  const withoutSource = { ...first, source: '' } as unknown as RetentionClass;
+  test.each([
+    [
+      'an active class without its source and a duplicate id',
+      [withoutSource, ...rest, first],
+      RETENTION_BINDINGS,
+      '100',
+      [
+        { code: 'RETENTION_SOURCE_MISSING', classId: first.id, index: 0 },
+        { code: 'RETENTION_CLASS_DUPLICATE', classId: first.id, index: RETENTION_CLASSES.length },
+      ],
+    ],
+    [
+      'an active class with no binding and a binding for a deferred class',
+      RETENTION_CLASSES,
+      {
+        ...Object.fromEntries(Object.entries(RETENTION_BINDINGS).filter(([id]) => id !== first.id)),
+        [deferred.id]: RETENTION_BINDINGS[first.id],
+      },
+      '100',
+      [
+        { code: 'RETENTION_OPERATION_UNBOUND', classId: first.id, index: 0 },
+        {
+          code: 'RETENTION_BINDING_UNKNOWN',
+          classId: deferred.id,
+          index: RETENTION_CLASSES.indexOf(deferred),
+        },
+      ],
+    ],
+    [
+      'a per-run batch limit below the number of active classes',
+      RETENTION_CLASSES,
+      RETENTION_BINDINGS,
+      '2',
+      [{ code: 'RETENTION_BATCH_LIMIT_BELOW_CLASSES' }],
+    ],
+  ] as const)(
+    'AC-02 (FIX-DATA-007 D2): %s refuses to start with registry findings, codes and class ids only, before anything opens',
+    async (_case, registry, bindings, maxBatches, findings) => {
+      const database = countingCreate();
+      const sink = createMemorySink();
+      const error = await startWorker({
+        source: { ...COMPLETE_SOURCE(), RETENTION_EXPIRY_MAX_BATCHES_PER_RUN: maxBatches },
+        signal: new AbortController().signal,
+        sink,
+        createDatabase: database.create,
+        retention: { registry, bindings: bindings as RetentionBindings },
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(RetentionRegistryError);
+      expect((error as RetentionRegistryError).findings).toEqual(findings);
+      expect(database.created()).toBe(0);
+      expect(sink.records).toEqual([]);
+      expect((error as Error).message).not.toContain('fixture-secret');
+    },
+  );
 });

@@ -468,6 +468,21 @@ schema-qualified and sets no `search_path`, because it runs inside the runner's 
 `search_path`. Only SQL valid on PostgreSQL 16 and 18 (core `tstzrange`, stored generated columns,
 PL/pgSQL).
 
+`0011_platform-retention.sql` (FIX-DATA-007, owner `platform`) is the storage side of the retention
+registry and the scheduled expiry job; expand only, and it deletes no row. It adds three partial
+indexes that bound every expiry scan: `idempotency_records_http_unexpired_idx` (`created_at` of
+`http:` records with a null `expires_at`, the records written before FIX-DATA-007),
+`outbox_events_published_idx` (`published_at` of delivered outbox rows; unpublished and parked rows
+are outside it and never expire) and `job_failures_resolved_idx` (`resolved_at` of resolved failure
+records). It adds `platform.job_failures.resolved_at`, set when a record is resolved and cleared
+when the job fails again, and backfills it with the migration time for records already resolved, so
+none of them expires before one year after the migration. Resolved failure records are then deleted
+one year after `resolved_at` by the retention expiry job of `fixora-worker` (FD-14 statement 8;
+irreversible). It creates `platform.scheduled_jobs`, one row per scheduled job of the worker (the run
+lease and the last run's start, end, outcome, per-class summary and correlation), written only by
+`@fixora/platform-scheduler` and overwritten on every run. The windows live only in the registry of
+`@fixora/platform-retention`, never in SQL. It uses only SQL valid on PostgreSQL 16 and 18.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
@@ -758,7 +773,7 @@ touching anything when an existing approved schema lacks the marker.
   expected-version convention is FIX-API-004's, and the internal driver seam (extended with a row
   count, a command tag and a driver-neutral statement error) is still not a public contract.
 - Tables of the `platform` schema belong to their owners and arrive as migrations `0002` onwards
-  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), idempotency FIX-EVT-004 (delivered as `0004`, `platform.idempotency_records`), outbox dispatch FIX-EVT-003 (delivered as `0005`, the dispatch columns and `platform.job_failures`), the rest
+  under this framework: audit FIX-SEC-003 (delivered as `0002`, `platform.audit_events`), outbox FIX-EVT-002 (delivered as `0003`, `platform.outbox_events`), idempotency FIX-EVT-004 (delivered as `0004`, `platform.idempotency_records`), outbox dispatch FIX-EVT-003 (delivered as `0005`, the dispatch columns and `platform.job_failures`), retention FIX-DATA-007 (delivered as `0011`, `platform.scheduled_jobs`, `platform.job_failures.resolved_at` and the expiry indexes), the rest
   FIX-EVT-002 and FIX-EVT-003, idempotency FIX-API-003, feature flags
   FIX-PLAT-007. Policy definitions, versions, scopes, conditions and decisions are Trust & Risk
   tables in the `risk` schema (FIX-RISK-001), not `platform` tables; FIX-PLAT-006 provides the

@@ -22,7 +22,8 @@ import { createMemoryEventPublisher } from './testing.js';
 /**
  * Real PostgreSQL proof of the dispatcher (FIX-EVT-003, AC-01) against the dedicated test database
  * named by `DATABASE_URL`, under the marker guard shared with the other database suites, with
- * migrations 0003 and 0005 applied. The publisher is the in-memory one: the real BullMQ publisher is
+ * migrations 0003 and 0005 applied, and 0004 and 0011 since FIX-DATA-007 (D13: resolving a failure
+ * writes `resolved_at`, and 0011 also indexes `platform.idempotency_records`). The publisher is the in-memory one: the real BullMQ publisher is
  * proven in `@fixora/platform-queues` and end to end by the worker smoke test. Fails closed without
  * `DATABASE_URL`; removes everything it creates.
  */
@@ -121,9 +122,16 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
     admin = createDatabaseTestAdmin(database, {
       migrations: [
         migrationSql('0003_outbox-events.sql'),
+        migrationSql('0004_idempotency-records.sql'),
         migrationSql('0005_outbox-dispatch.sql'),
+        migrationSql('0011_platform-retention.sql'),
       ],
-      tables: ['platform.job_failures', 'platform.outbox_events'],
+      tables: [
+        'platform.scheduled_jobs',
+        'platform.job_failures',
+        'platform.idempotency_records',
+        'platform.outbox_events',
+      ],
       functions: ['platform.outbox_events_event_immutable()'],
     });
     await admin.assertDedicated();
@@ -283,12 +291,13 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
     });
     expect((await rowOf(event.event_id))?.attempt_count).toBe(0); // the retry granted a fresh set of attempts
     const history = await db().transaction((tx) =>
-      tx.query<{ status: string; attempt_count: number }>(
-        'SELECT status, attempt_count FROM platform.job_failures WHERE job_id = $1',
+      tx.query<{ status: string; attempt_count: number; resolved: boolean }>(
+        'SELECT status, attempt_count, resolved_at IS NOT NULL AS resolved FROM platform.job_failures WHERE job_id = $1',
         [event.event_id],
       ),
     );
-    expect(history.rows[0]).toEqual({ status: 'resolved', attempt_count: 2 }); // the resolved record keeps the history
+    // the resolved record keeps the history and, since FIX-DATA-007 (AC-08), its resolution time
+    expect(history.rows[0]).toEqual({ status: 'resolved', attempt_count: 2, resolved: true });
     expect(await db().transaction((tx) => retryParked(tx, event.event_id))).toBe(false);
   });
 
