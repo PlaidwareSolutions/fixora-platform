@@ -9,6 +9,7 @@ import { domainExternalImportRule } from './domain-external-import.js';
 import { domainForeignSchemaReferenceRule } from './domain-foreign-schema-reference.js';
 import { domainInternalImportRule } from './domain-internal-import.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
+import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
 import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
 
 export interface ArchitectureRule {
@@ -73,6 +74,11 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_CLIENT_BUILD_TIME_ENV',
     title: 'no web client relies on build-time environment substitution',
     run: clientBuildTimeEnvRule,
+  },
+  {
+    code: 'ARCH_POLICY_BACKDOOR_WRITE',
+    title: 'no migration, seed or script writes a risk policy table (ADR-0010 PE-21)',
+    run: policyBackdoorWriteRule,
   },
 ]);
 
