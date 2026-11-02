@@ -256,37 +256,20 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.includes('<p class="masthead-meta">Updated '));
   });
 
-  test('the delivery timeline is the fourth tile of the status tiles row, and appears once', () => {
-    const tilesStart = html.indexOf('<div class="status-tiles">');
-    const tilesEnd = html.indexOf('</div>\n<ol class="wave-strip"', tilesStart);
-    assert.ok(tilesStart > 0 && tilesEnd > tilesStart);
-    const tiles = html.slice(tilesStart, tilesEnd);
+  test('the delivery timeline ends the live row, outside the live slot, and appears once', () => {
+    const rowStart = html.indexOf('<div class="status-live-row">');
+    const rowEnd = html.indexOf('</div>\n<div class="status-tiles">', rowStart);
+    assert.ok(rowStart > 0 && rowEnd > rowStart);
+    const row = html.slice(rowStart, rowEnd);
     const open = '<figure class="tile timeline-figure" id="delivery-timeline"';
     assert.equal(html.split(open).length, 2, 'once in the page');
     assert.equal(html.split('id="delivery-timeline"').length, 2);
     assert.equal(html.match(/<svg class="timeline"/g).length, 1);
-    // Every tile opens with its label; the hero counts as one tile.
-    const labels = [...tiles.matchAll(/<p class="tile-label"[^>]*>([^<]+)<\/p>/g)].map(
-      (match) => match[1],
-    );
-    assert.equal(labels.indexOf('Delivery timeline'), 3, labels.join(' | '));
-    assert.deepEqual(labels.slice(0, 4), [
-      `Wave ${model.visuals.progress.current} progress`,
-      'Exit gate',
-      'Whole plan',
-      'Delivery timeline',
-    ]);
-    assert.ok(!labels.includes('Hosting spend'), 'the spend tile is in the live row');
-    const openers = [...tiles.matchAll(/<(div|figure) class="tile[^"]*"/g)].map(
-      (match) => match[0],
-    );
-    assert.equal(openers.length, labels.length, 'one label per tile');
-    assert.equal(openers[3], '<figure class="tile timeline-figure"');
-    const figure = tiles.slice(
-      tiles.indexOf(open),
-      tiles.indexOf('</figure>', tiles.indexOf(open)),
-    );
-    assert.ok(!/tile-hero|grid-column|style=/.test(figure), 'one grid cell, no spanning');
+    assert.ok(row.includes(open), 'in the live row');
+    assert.ok(row.indexOf(open) > row.lastIndexOf('</section>'), 'after the live slot');
+    assert.ok(row.trimEnd().endsWith('</figure>'), 'last in the row');
+    const figure = row.slice(row.indexOf(open));
+    assert.ok(!/tile-hero|grid-column|style=/.test(figure), 'the stylesheet sets the span');
     assert.ok(figure.includes('<desc id="delivery-timeline-desc">Step chart rising from 0 to '));
     assert.ok(figure.includes('<ol class="visually-hidden timeline-steps">'));
     const glance = html.slice(
@@ -296,13 +279,40 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(!glance.includes('timeline'), 'gone from the progress charts');
   });
 
-  test('the stylesheet gives the timeline tile no column span', () => {
+  test('the status tiles row ends with the founder decisions and the hosting spend', () => {
+    const tilesStart = html.indexOf('<div class="status-tiles">');
+    const tilesEnd = html.indexOf('</div>\n<ol class="wave-strip"', tilesStart);
+    assert.ok(tilesStart > 0 && tilesEnd > tilesStart);
+    const tiles = html.slice(tilesStart, tilesEnd);
+    // Every tile opens with its label; the hero counts as one tile.
+    const labels = [...tiles.matchAll(/<p class="tile-label"[^>]*>([^<]+)<\/p>/g)].map(
+      (match) => match[1],
+    );
+    assert.deepEqual(labels.slice(0, 3), [
+      `Wave ${model.visuals.progress.current} progress`,
+      'Exit gate',
+      'Whole plan',
+    ]);
+    assert.ok(!labels.includes('Delivery timeline'), 'the timeline is in the live row');
+    assert.deepEqual(labels.slice(-2), ['Founder decisions', 'Hosting spend'], labels.join(' | '));
+    const openers = [...tiles.matchAll(/<(div|figure) class="tile[^"]*"/g)].map(
+      (match) => match[0],
+    );
+    assert.equal(openers.length, labels.length, 'one label per tile');
+  });
+
+  test('the stylesheet spans the timeline over two live-row cells from tablet width', () => {
     const css = generate().files['site.css'];
     const rules = [...css.matchAll(/([^{}]*\.timeline-figure[^{}]*)\{([^}]*)\}/g)];
     assert.ok(rules.length > 0);
-    for (const [, selector, body] of rules) {
-      assert.ok(!/grid-column|grid-template/.test(body), selector.trim());
-    }
+    const spanning = rules.filter(([, , body]) => /grid-column/.test(body));
+    assert.equal(spanning.length, 1);
+    assert.equal(spanning[0][1].trim(), '.status-live-row > .timeline-figure');
+    assert.match(spanning[0][2], /grid-column: span 2;/);
+    assert.match(
+      css,
+      /@media \(min-width: 640px\) \{\n\s*\.status-live-row > \.timeline-figure \{\n\s*grid-column: span 2;/,
+    );
     assert.ok(!css.includes('.timeline-label'), 'the large-chart labels are gone');
     assert.ok(!css.includes('.timeline-grid'), 'the large-chart grid lines are gone');
   });
@@ -330,7 +340,7 @@ describe('the page carries the report content and navigation', () => {
     );
     assert.ok(glance.includes(`<figure class="board-figure" id="wave-${board.wave}-board"`));
     assert.equal(html.match(/<li class="board-item/g).length, board.items.length);
-    assert.ok(html.includes('<svg class="timeline" viewBox="0 0 160 56" role="img"'));
+    assert.ok(html.includes('<svg class="timeline" viewBox="0 0 400 72" role="img"'));
     assert.ok(html.includes(`<p class="tile-value">${timeline.final} of ${timeline.total}</p>`));
     assert.ok(
       html.includes(

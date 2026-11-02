@@ -339,15 +339,14 @@ function statusWaiting(model) {
   );
 }
 
-function statusMomentum(model) {
+/** The momentum half of the combined tile: a verdict badge and its sentence. */
+function momentumPart(model) {
   const { momentum, nowMs } = model;
   if (!momentum || momentum.error) {
-    return statusTile(
-      'momentum',
-      'Momentum',
-      'Unknown',
-      statusUnavailable(momentum?.error ?? 'LIVE_INTERNAL'),
-    );
+    return {
+      value: 'Momentum unknown',
+      meta: statusUnavailable(momentum?.error ?? 'LIVE_INTERNAL'),
+    };
   }
   const value =
     momentum.stalled === true
@@ -359,33 +358,40 @@ function statusMomentum(model) {
   const last = momentum.latest
     ? `Last activity ${time(momentum.latest.iso, nowMs)}`
     : 'No recent activity returned';
-  const meta = momentum.stalled === true ? `${last}; the limit is ${limit}.` : `${last}.`;
-  return statusTile('momentum', 'Momentum', value, meta);
+  return {
+    value,
+    meta: momentum.stalled === true ? `${last}; the limit is ${limit}.` : `${last}.`,
+  };
 }
 
-function statusCi(model) {
+/** The CI half of the combined tile: the latest run on main and its sentence. */
+function ciPart(model) {
   const { ci, nowMs } = model;
   if (ci.state === 'unavailable') {
-    return statusTile(
-      'ci',
-      'CI on main',
-      'Unknown',
-      statusUnavailable(ci.error ?? 'LIVE_INTERNAL'),
-    );
+    return { value: 'CI unknown', meta: `CI: ${statusUnavailable(ci.error ?? 'LIVE_INTERNAL')}` };
   }
-  if (ci.state === 'none')
-    return statusTile(
-      'ci',
-      'CI on main',
-      'No run',
-      'No workflow run on main among the last 20 runs.',
-    );
-  const started = ci.startedIso ? `Started ${time(ci.startedIso, nowMs)}. ` : '';
+  if (ci.state === 'none') {
+    return { value: 'No CI run', meta: 'No workflow run on main among the last 20 runs.' };
+  }
+  const started = ci.startedIso ? ` started ${time(ci.startedIso, nowMs)}` : '';
+  return {
+    value: badge(ci.state, ci.label),
+    meta: `CI on main${started}: ${link(ci.url, 'view run')}.`,
+  };
+}
+
+/**
+ * Momentum and CI on main share one tile (owner request of 2026-11-01): both answer "is work
+ * flowing", so the tile carries both verdicts as badges and both sentences as its hint.
+ */
+function statusMomentumCi(model) {
+  const momentum = momentumPart(model);
+  const ci = ciPart(model);
   return statusTile(
-    'ci',
-    'CI on main',
-    badge(ci.state, ci.label),
-    `${started}${link(ci.url, 'View run')}.`,
+    'momentum-ci',
+    'Momentum and CI on main',
+    `${momentum.value} ${ci.value}`,
+    `${momentum.meta} ${ci.meta}`,
   );
 }
 
@@ -434,8 +440,7 @@ export function renderLiveStatus(model) {
     `<h3 class="visually-hidden" id="${STATUS_LIVE_ID}-heading">Live status</h3>`,
     '<div class="status-live">',
     statusWaiting(model),
-    statusMomentum(model),
-    statusCi(model),
+    statusMomentumCi(model),
     statusFreshness(model),
     '</div>',
     `<p class="status-live-note">Live from GitHub${fetched}: waiting on you, momentum, CI on main and report freshness. Not part of the authoritative report.</p>`,

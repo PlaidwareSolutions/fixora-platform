@@ -266,16 +266,28 @@ describe('renderLiveStatus', () => {
     assert.equal(locateLiveSlot(html, STATUS_LIVE_ID).evidenceSha, EVIDENCE_SHA);
   };
 
-  test('renders four compact tiles from the same model as the details', async () => {
+  test('renders three compact tiles from the same model as the details', async () => {
     const model = await modelFor();
     const html = renderLiveStatus(model);
     assertSafeStatus(html);
-    for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
+    for (const key of ['waiting', 'momentum-ci', 'freshness']) {
       assert.ok(html.includes(`class="tile status-tile status-live-${key}"`), key);
     }
     assert.ok(html.includes('<span class="badge badge-open">2 items</span>'));
     assert.ok(html.includes(`<a href="${REPOSITORY_URL}/pull/74" rel="noopener">#74</a>`));
     assert.ok(html.includes('<span class="badge badge-pass">moving</span>'));
+    // Momentum and CI on main share one tile: both verdicts and both sentences.
+    const combined = html.slice(
+      html.indexOf('status-live-momentum-ci'),
+      html.indexOf('</div>', html.indexOf('status-live-momentum-ci')),
+    );
+    assert.ok(combined.includes('>Momentum and CI on main</p>'));
+    assert.ok(combined.includes('<span class="badge badge-pass">moving</span>'));
+    assert.match(combined, /<span class="badge badge-[a-z]+">CI [a-z ]+<\/span>/);
+    assert.ok(!combined.includes('CI CI'));
+    assert.ok(combined.includes('Last activity '));
+    assert.ok(combined.includes('>view run</a>'));
+    assert.ok(!html.includes('status-live-ci"'), 'no separate CI tile');
     assert.ok(html.includes('commits behind main') || html.includes('commit behind main'));
     assert.ok(html.includes('Not part of the authoritative report.'));
   });
@@ -523,7 +535,7 @@ describe('the Now tile', () => {
     );
     const status = renderLiveStatus(model);
     assert.ok(!status.includes('status block'));
-    for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
+    for (const key of ['waiting', 'momentum-ci', 'freshness']) {
       assert.ok(status.includes(`status-live-${key}`), key);
     }
   });
