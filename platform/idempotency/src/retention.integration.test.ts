@@ -249,11 +249,26 @@ describe('FIX-DATA-007 HTTP idempotency retention against a real PostgreSQL', ()
         );
         return JSON.stringify(result.rows[0]?.['QUERY PLAN']);
       });
+    // Under a C-collation database (a bytewise locale) PostgreSQL may serve `operation LIKE
+    // 'http:%'` from the primary key's (operation, idempotency_key) btree as a prefix range, and it
+    // may judge that cheaper on a small table. Under the en_US collation family that CI and Railway
+    // use, LIKE cannot use that btree, so the partial index is the only index path. Either way no
+    // sequential scan serves the delete, which is the property this test protects.
+    const bytewise = await db().transaction(async (tx) => {
+      const result = await tx.query<{ datcollate: string }>(
+        'SELECT datcollate FROM pg_database WHERE datname = current_database()',
+      );
+      return ['C', 'POSIX'].includes(result.rows[0]?.datcollate ?? '');
+    });
+    const servedBy = (planText: string, partialIndex: string) => {
+      expect(planText).not.toContain('"Seq Scan"');
+      const indexes = bytewise ? [partialIndex, 'idempotency_records_pkey'] : [partialIndex];
+      expect(indexes.some((index) => planText.includes(index))).toBe(true);
+    };
     const now = new Date().toISOString();
-    expect(await plan(EXPIRE_HTTP_STAMPED_SQL, [now, 10])).toContain(
-      'idempotency_records_expires_idx',
-    );
-    expect(await plan(EXPIRE_HTTP_LEGACY_SQL, [now, 10])).toContain(
+    servedBy(await plan(EXPIRE_HTTP_STAMPED_SQL, [now, 10]), 'idempotency_records_expires_idx');
+    servedBy(
+      await plan(EXPIRE_HTTP_LEGACY_SQL, [now, 10]),
       'idempotency_records_http_unexpired_idx',
     );
   });
