@@ -171,6 +171,15 @@ requirements:
   deps: '-'
   priority: P0
   status: PLANNED
+- id: FIX-DATA-007
+  title: Retention registry and scheduled expiry job
+  category: Data
+  wave: 1
+  owner: platform
+  clients: '-'
+  deps: FIX-DATA-002,FIX-DATA-003,FIX-API-003,FIX-EVT-003,FIX-ID-001
+  priority: P0
+  status: PLANNED
 - id: FIX-EVT-001
   title: Canonical event registry and schema validation
   category: Events
@@ -475,6 +484,15 @@ requirements:
   owner: home-intelligence
   clients: '-'
   deps: FIX-HOME-002
+  priority: P0
+  status: PLANNED
+- id: FIX-HOME-006
+  title: 'Home Intelligence: geography, market model and out-of-area waitlist'
+  category: Domain
+  wave: 1
+  owner: home-intelligence
+  clients: '-'
+  deps: FIX-HOME-001,FIX-HOME-002,FIX-ID-002
   priority: P0
   status: PLANNED
 - id: FIX-DIAG-001
@@ -1111,37 +1129,37 @@ requirements:
 - id: FIX-HO-004
   title: Start diagnostic intake
   category: Client
-  wave: 1
+  wave: 2
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: FIX-DIAG-002
   priority: P0
   status: PLANNED
 - id: FIX-HO-005
   title: Guided video capture and upload
   category: Client
-  wave: 1
+  wave: 2
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: FIX-DIAG-002,FIX-DATA-004,FIX-DEP-005
   priority: P0
   status: PLANNED
 - id: FIX-HO-006
   title: Diagnostic processing status
   category: Client
-  wave: 1
+  wave: 2
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: FIX-DIAG-002
   priority: P1
   status: PLANNED
 - id: FIX-HO-007
   title: Diagnostic result and safety guidance
   category: Client
-  wave: 1
+  wave: 2
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: FIX-DIAG-002
   priority: P1
   status: PLANNED
 - id: FIX-HO-008

@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 208  
+**Total catalog items:** 210  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -49,6 +49,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-DATA-004` | R2 private object metadata and signed access | Data | 0 | platform | - | - | P0 |
 | `FIX-DATA-005` | Redis namespace/cache/lock foundation | Data | 0 | platform | - | - | P0 |
 | `FIX-DATA-006` | Backup/restore runbook and restore drill framework | Data | 0 | platform | - | - | P0 |
+| `FIX-DATA-007` | Retention registry and scheduled expiry job | Data | 1 | platform | - | FIX-DATA-002,FIX-DATA-003,FIX-API-003,FIX-EVT-003,FIX-ID-001 | P0 |
 | `FIX-EVT-001` | Canonical event registry and schema validation | Events | 0 | platform | - | - | P0 |
 | `FIX-EVT-002` | Transactional outbox | Events | 0 | platform | - | - | P0 |
 | `FIX-EVT-003` | Outbox dispatcher and retry visibility | Events | 0 | platform | - | - | P0 |
@@ -83,6 +84,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-HOME-003` | Home Intelligence: state-machine and invariant enforcement | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
 | `FIX-HOME-004` | Home Intelligence: canonical events and consumers | Domain | 1 | home-intelligence | - | FIX-HOME-002,FIX-EVT-002 | P0 |
 | `FIX-HOME-005` | Home Intelligence: authorization, policy, audit and failure tests | Domain | 1 | home-intelligence | - | FIX-HOME-002 | P0 |
+| `FIX-HOME-006` | Home Intelligence: geography, market model and out-of-area waitlist | Domain | 1 | home-intelligence | - | FIX-HOME-001,FIX-HOME-002,FIX-ID-002 | P0 |
 | `FIX-DIAG-001` | Diagnosis & AI: schema, aggregate and repository foundation | Domain | 2 | diagnosis-ai | - | - | P0 |
 | `FIX-DIAG-002` | Diagnosis & AI: command/query application layer | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001 | P0 |
 | `FIX-DIAG-003` | Diagnosis & AI: state-machine and invariant enforcement | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001 | P0 |
@@ -153,10 +155,10 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-HO-001` | Authentication and household entry | Client | 1 | platform | Homeowner | - | P0 |
 | `FIX-HO-002` | Property onboarding | Client | 1 | platform | Homeowner | - | P0 |
 | `FIX-HO-003` | Property dashboard / Digital Twin | Client | 1 | platform | Homeowner | - | P0 |
-| `FIX-HO-004` | Start diagnostic intake | Client | 1 | platform | Homeowner | - | P0 |
-| `FIX-HO-005` | Guided video capture and upload | Client | 1 | platform | Homeowner | - | P0 |
-| `FIX-HO-006` | Diagnostic processing status | Client | 1 | platform | Homeowner | - | P1 |
-| `FIX-HO-007` | Diagnostic result and safety guidance | Client | 1 | platform | Homeowner | - | P1 |
+| `FIX-HO-004` | Start diagnostic intake | Client | 2 | platform | Homeowner | FIX-DIAG-002 | P0 |
+| `FIX-HO-005` | Guided video capture and upload | Client | 2 | platform | Homeowner | FIX-DIAG-002,FIX-DATA-004,FIX-DEP-005 | P0 |
+| `FIX-HO-006` | Diagnostic processing status | Client | 2 | platform | Homeowner | FIX-DIAG-002 | P1 |
+| `FIX-HO-007` | Diagnostic result and safety guidance | Client | 2 | platform | Homeowner | FIX-DIAG-002 | P1 |
 | `FIX-HO-008` | Create service request / booking | Client | 4 | platform | Homeowner | - | P1 |
 | `FIX-HO-009` | Assignment and appointment tracking | Client | 4 | platform | Homeowner | - | P1 |
 | `FIX-HO-010` | Technician ETA/status | Client | 4 | platform | Homeowner | - | P1 |
