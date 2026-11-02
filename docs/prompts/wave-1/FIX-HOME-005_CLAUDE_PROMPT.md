@@ -21,7 +21,7 @@ Start only when every dependency is DONE on `main` and the entry gates of `docs/
 7. `platform/auth/README.md`, `platform/policy/README.md` and `platform/audit/src/index.ts`
 8. FIX-HOME-002, FIX-HOME-004, FIX-HOME-006, FIX-ID-004, FIX-ID-005 and FIX-RISK-002 records; ADR-0011 "Waitlist" and "Account deletion" rows
 - Authoritative requirement: `docs/requirements/wave-1/FIX-HOME-005.md`
-- Relevant ADRs: ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern and ADR-0012 Role vocabulary, once Accepted
+- Relevant ADRs: ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern and ADR-0012 Role vocabulary, all accepted on 2026-11-02
 
 ## Objective
 

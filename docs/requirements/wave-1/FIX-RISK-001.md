@@ -29,7 +29,7 @@ Stored actor references are internal identifiers only: a `user` id from Customer
 
 - Every dependency is DONE on `main` and ADR-0010 is Accepted. The Wave 1 entry gates of `docs/execution/wave-1/execution-sequence.md` hold.
 - FIX-ID-001 has merged and fixed the domain migration layout (finding M2) and the real-database repository test pattern (finding T9). This requirement reuses both and defines neither.
-- Rule numbers cited here (PE-n, OD-0010-n) are those of ADR-0010 as proposed on PR #147. The accepted text governs; the plan maps each acceptance criterion to it and reports any difference.
+- Rule numbers cited here (PE-n, OD-0010-n) are those of ADR-0010, accepted on 2026-11-02; the plan maps each acceptance criterion to it.
 
 ## Trigger
 
@@ -48,7 +48,7 @@ Begin when this requirement reaches its sequence position and its dependencies a
 
 ## Alternative Flows
 
-- **ADR-0010 accepted with changes.** Follow the accepted text. Nothing in this file overrides it.
+- **ADR-0010 amended.** ADR-0010 was accepted on 2026-11-02; if it is amended later, follow the amended text. Nothing in this file overrides it.
 - **Exclusive-activation constraint.** ADR-0010 lets this requirement choose between a PostgreSQL exclusion constraint and a locked check for "at most one ACTIVE version per exact scope at any instant" (PE-7(a)). An exclusion constraint over a time range needs the `btree_gist` extension. The plan checks that the migration role can create it on CI PostgreSQL 16 and Railway PostgreSQL 18 (OD-DEP-001-07, FIX-DEP-001); if not, it uses a locked check.
 - **Scope representation.** `PolicyScope` may be columns of the version row or its own table. The plan decides; ADR-0010 PE-2 (deepest node per dimension and the full geography path to it, fixed at creation) applies either way.
 
@@ -243,7 +243,7 @@ None. No deployable path changes beyond the migration, which the migration gate 
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| ADR-0010 | Policy engine semantics, proposed on PR #147 | Founder (acceptance) | The start of this requirement |
+| ADR-0010 | Policy engine semantics. Accepted by the founder on 2026-11-02 | Founder (acceptance) | Nothing |
 | OD-0010-2 | Retention of policy decision records and versions; a legal minimum that FD-14 F-3 does not cover | Founder with counsel | Nothing now: nothing is purged |
 | FD-14 F-6 (criteria) | When a legal or claim hold applies. F-6 assigns the mechanics to Trust & Risk; the criteria are legal (FD-14 counsel status) and are not invented | Founder with counsel | Nothing in Wave 1: holds are placed by an authorized person with a reason (FIX-RISK-002, FIX-RISK-005) |
 | FIX-PLAT-006 P-10 | Catalog owner of FIX-MGMT-004 and FIX-MGMT-005 (`platform` versus Trust & Risk) | Founder (catalog) | Nothing in Wave 1 |

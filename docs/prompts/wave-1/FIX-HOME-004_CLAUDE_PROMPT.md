@@ -22,7 +22,7 @@ Start only when every dependency is DONE on `main` and the entry gates of `docs/
 8. FD-14 statement 8 and the "Event registry `retention_class`" row
 9. FIX-EVT-001, FIX-EVT-002, FIX-HOME-002 and FIX-HOME-006 records
 - Authoritative requirement: `docs/requirements/wave-1/FIX-HOME-004.md`
-- Relevant ADRs: ADR-0011 Cross-domain call pattern (T3, E1) and ADR-0012 Role vocabulary (actor types), once Accepted
+- Relevant ADRs: ADR-0011 Cross-domain call pattern (T3, E1) and ADR-0012 Role vocabulary (actor types), both accepted on 2026-11-02
 
 ## Objective
 

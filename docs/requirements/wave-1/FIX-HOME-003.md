@@ -8,7 +8,7 @@
 **Participating domains:** none  
 **Client applications:** none  
 **Dependencies:** FIX-HOME-001  
-**Required reading:** Home Intelligence Domain Specification sections 5, 6 and 22 (`docs/04-domains/02-home-intelligence.md`), Architecture Constitution sections 5, 8 and 29, Data Architecture Specification section 8, FIX-HOME-001 requirement and implementation record, ADR-0012 Role vocabulary (proposed, PR #147: actor types)
+**Required reading:** Home Intelligence Domain Specification sections 5, 6 and 22 (`docs/04-domains/02-home-intelligence.md`), Architecture Constitution sections 5, 8 and 29, Data Architecture Specification section 8, FIX-HOME-001 requirement and implementation record, ADR-0012 Role vocabulary (actor types; accepted on 2026-11-02)
 
 ## Business Objective
 

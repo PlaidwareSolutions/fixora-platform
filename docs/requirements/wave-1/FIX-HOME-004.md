@@ -8,7 +8,7 @@
 **Participating domains:** Customer & Identity, as the first consumer of `PROPERTY_CREATED` (FIX-ID-004), not changed here  
 **Client applications:** none  
 **Dependencies:** FIX-HOME-002, FIX-HOME-006, FIX-EVT-001, FIX-EVT-002  
-**Required reading:** Canonical Event Catalog sections 3 to 10 and 24 to 26 (`docs/05-platform/canonical-event-catalog.md`), `contracts/events/README.md`, Home Intelligence Domain Specification sections 9 and 10, Architecture Constitution sections 6 and 22, FD-14 (statement 8 and the "Event registry `retention_class`" row), ADR-0011 (rules T3 and E1) and ADR-0012 (actor types), proposed in PR #147, FIX-EVT-001 and FIX-EVT-002 records, FIX-HOME-002 and FIX-HOME-006 records
+**Required reading:** Canonical Event Catalog sections 3 to 10 and 24 to 26 (`docs/05-platform/canonical-event-catalog.md`), `contracts/events/README.md`, Home Intelligence Domain Specification sections 9 and 10, Architecture Constitution sections 6 and 22, FD-14 (statement 8 and the "Event registry `retention_class`" row), ADR-0011 (rules T3 and E1) and ADR-0012 (actor types), both accepted on 2026-11-02, FIX-EVT-001 and FIX-EVT-002 records, FIX-HOME-002 and FIX-HOME-006 records
 
 ## Business Objective
 
