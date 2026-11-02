@@ -55,6 +55,15 @@ describe('FIX-HOME-001 D6 and D7: fact subject, attribute, value and identifiers
     }
   });
 
+  test('string values are well-formed UTF-16: a lone surrogate is refused, a surrogate pair is kept', () => {
+    // A lone surrogate becomes U+FFFD in UTF-8 text and is refused by jsonb input, so it is the
+    // caller's TypeError, never a changed value or a database failure.
+    expect(isFactValueFor('roof_material', 'tile \u{1F3E0}')).toBe(true);
+    for (const bad of ['a\uD800b', 'a\uDC00b', '\uD83D', 'end\uDBFF']) {
+      expect(isFactValueFor('roof_material', bad)).toBe(false);
+    }
+  });
+
   test('identifier types map to and from their fact attribute', () => {
     expect(IDENTIFIER_TYPES).toEqual(['model', 'serial']);
     expect(identifierAttribute('serial')).toBe('identifier.serial');
@@ -67,6 +76,13 @@ describe('FIX-HOME-001 D6 and D7: fact subject, attribute, value and identifiers
     expect(isIdentifierValue('SN-0001')).toBe(true);
     expect(isIdentifierValue('x'.repeat(128))).toBe(true);
     for (const bad of ['', ' ', 'x'.repeat(129), 'SN\u0000', 'SN\u0085', 42]) {
+      expect(isIdentifierValue(bad)).toBe(false);
+    }
+  });
+
+  test('identifier values are well-formed UTF-16: a lone surrogate is refused', () => {
+    expect(isIdentifierValue('SN-\u{1F527}-1')).toBe(true);
+    for (const bad of ['SN\uD800X', 'SN\uDFFFX', '\uD800', 'SN-1\uDBFF']) {
       expect(isIdentifierValue(bad)).toBe(false);
     }
   });

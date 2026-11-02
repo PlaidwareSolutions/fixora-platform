@@ -1,6 +1,6 @@
 # FIX-HOME-001 - Home Intelligence: schema, aggregate and repository foundation
 
-**Status:** IN_PROGRESS  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 04 of 21  
 **Priority:** P0  
@@ -271,10 +271,10 @@ Engineering decisions for the plan, inside the delegated boundary (operating mod
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
+- [x] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
 - [x] Migrations tested on an empty database and on the schema at `main`.
 - [x] Applicable lint, format, typecheck, architecture, unit, integration, migration and build checks pass at the final commit (operating model section 4).
 - [x] Manifest, README and implementation record are current.
 - [x] Security, observability and failure behaviour are explicit.
 - [x] No hidden architecture, vendor, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
-- [ ] Independent review recorded at tier HIGH (personal data, migrations); progress report row updated on the branch; reconciliation follows the merge (operating model section 7).
+- [x] Independent review recorded at tier HIGH (personal data, migrations); progress report row updated on the branch; reconciliation follows the merge (operating model section 7).

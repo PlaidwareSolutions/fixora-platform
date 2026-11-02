@@ -46,7 +46,10 @@ in `src/infrastructure/repositories/property-repository.ts`.
   an internal id: a `user` (Customer & Identity User id) or a registered `system` actor, checked
   with `actorViolation` of `@fixora/platform-events`; `anonymous` is refused.
 - **Confidence** is stored as supplied on the 0..1 scale, unrounded, and never compared with a
-  threshold (FD-03). A `source_reference` is an identifier such as `document:<uuid>`, never text.
+  threshold (FD-03). A `source_reference` is `document:<uuid>` or `template:<uuid>` (a closed set of
+  internal kinds), never text or an external identifier, because provenance is never deleted.
+- **Stored text is well-formed:** address lines, city, identifier values and string fact values
+  with a lone UTF-16 surrogate are a `TypeError`, since they would not load unchanged.
 
 ### Category mapping (D5)
 

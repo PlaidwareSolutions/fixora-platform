@@ -1,4 +1,4 @@
-import { CONTROL_CHARACTER, isPlainText } from './identifiers.js';
+import { CONTROL_CHARACTER, isPlainText, isWellFormedText } from './identifiers.js';
 
 /**
  * The subject, attribute and value of a fact (FIX-HOME-001 decisions D6 and D7), with the rules of
@@ -66,10 +66,11 @@ export function isFactValueFor(attribute: string, value: unknown): value is Fact
   if (identifierTypeOf(attribute) !== undefined) return value === null;
   if (typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value);
-  // a string value may be blank or padded: it is stored as given
+  // a string value may be blank or padded: it is stored as given, so it must be well-formed
   return (
     typeof value === 'string' &&
     value.length <= MAX_FACT_STRING_LENGTH &&
+    isWellFormedText(value) &&
     !CONTROL_CHARACTER.test(value)
   );
 }

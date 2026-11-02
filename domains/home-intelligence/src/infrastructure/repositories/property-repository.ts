@@ -365,7 +365,7 @@ function checkIdentifier(
   }
   if (!isIdentifierValue(v.value)) {
     throw new TypeError(
-      `${operation}: ${field}.value must be 1 to 128 characters, not blank, with no control character`,
+      `${operation}: ${field}.value must be 1 to 128 characters, not blank, well-formed, with no control character`,
     );
   }
   return Object.freeze({ factId, equipmentId, identifierType: v.identifierType, value: v.value });
@@ -385,7 +385,7 @@ function checkProvenance(
   }
   if (!isSourceReference(v.sourceReference)) {
     throw new TypeError(
-      `${operation}: ${field}.sourceReference must be null or an identifier such as document:<uuid>`,
+      `${operation}: ${field}.sourceReference must be null or document:<uuid> or template:<uuid>`,
     );
   }
   if (!isValidDate(v.observedAt)) {

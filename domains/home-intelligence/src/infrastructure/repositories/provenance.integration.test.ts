@@ -10,7 +10,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { PROPERTY_STATUSES, type PropertyAggregate } from '../../domain/aggregates/property.js';
 import { PROVENANCE_ACTOR_TYPES } from '../../domain/value-objects/actor.js';
 import { IDENTIFIER_TYPES, SUBJECT_TYPES } from '../../domain/value-objects/fact.js';
-import { FACT_STATUSES, SOURCE_TYPES } from '../../domain/value-objects/provenance.js';
+import {
+  FACT_STATUSES,
+  SOURCE_REFERENCE,
+  SOURCE_TYPES,
+} from '../../domain/value-objects/provenance.js';
 import {
   appRejection,
   columnOf,
@@ -139,6 +143,16 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
     expect(await checkValues('equipment_identifiers_identifier_type_check')).toEqual([
       ...IDENTIFIER_TYPES,
     ]);
+  });
+
+  test('D11: the source-reference CHECK of 0008 is the domain pattern, a closed kind and a uuid', async () => {
+    const rows = await adm().rows<{ def: string }>(
+      `SELECT pg_get_constraintdef(c.oid) AS def FROM pg_catalog.pg_constraint c
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
+       WHERE n.nspname = 'home' AND c.conname = 'fact_provenance_source_reference_check'`,
+    );
+    const pattern = /~ '([^']+)'::text/.exec(rows[0]?.def ?? '')?.[1];
+    expect(pattern).toBe(SOURCE_REFERENCE.source);
   });
 
   test('AC-03: a valid provenance row is stored (control)', async () => {

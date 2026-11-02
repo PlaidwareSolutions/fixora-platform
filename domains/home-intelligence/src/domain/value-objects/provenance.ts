@@ -113,20 +113,26 @@ export function isConfidence(value: unknown): value is number | null {
   );
 }
 
-/** The longest `source_reference` stored. */
-export const MAX_SOURCE_REFERENCE_LENGTH = 256;
+/**
+ * The internal record kinds a source reference may name (D11): a document a fact was extracted
+ * from and a builder template it was derived from. The set is closed; a later requirement adds a
+ * kind, with its own record, by a migration that widens `fact_provenance_source_reference_check`.
+ */
+export const SOURCE_REFERENCE_KINDS = Object.freeze(['document', 'template'] as const);
+
+export type SourceReferenceKind = (typeof SOURCE_REFERENCE_KINDS)[number];
 
 /**
- * A source reference is an identifier such as `document:<uuid>`, never free text, so no personal
- * text can enter provenance (D11); `fact_provenance_source_reference_check`.
+ * A source reference is `<kind>:<uuid>`: a kind of the closed set and one lowercase canonical uuid
+ * (D11). Provenance is never updated or deleted (D2), so the grammar admits no free text and no
+ * external identifier: a phone number, e-mail address, provider subject or name cannot be stored
+ * (requirement invariant 6, FD-14 statement 3). The source of
+ * `fact_provenance_source_reference_check`, held equal by the provenance integration suite.
  */
-export const SOURCE_REFERENCE = /^[a-z][a-z0-9_]*:[A-Za-z0-9._:/-]{1,200}$/;
+export const SOURCE_REFERENCE = new RegExp(
+  `^(${SOURCE_REFERENCE_KINDS.join('|')}):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+);
 
 export function isSourceReference(value: unknown): value is string | null {
-  return (
-    value === null ||
-    (typeof value === 'string' &&
-      value.length <= MAX_SOURCE_REFERENCE_LENGTH &&
-      SOURCE_REFERENCE.test(value))
-  );
+  return value === null || (typeof value === 'string' && SOURCE_REFERENCE.test(value));
 }

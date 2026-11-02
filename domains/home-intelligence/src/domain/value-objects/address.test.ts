@@ -42,6 +42,13 @@ describe('FIX-HOME-001 D3: the address value type', () => {
     expect(addressViolation({ ...valid, city: 'new\nline' })).toBe('city');
   });
 
+  test('lines and city are well-formed UTF-16: a lone surrogate is refused, a surrogate pair is kept', () => {
+    expect(addressViolation({ ...valid, line2: 'Unit \u{1F3E0}' })).toBeUndefined();
+    expect(addressViolation({ ...valid, line1: '100 Example \uD800Street' })).toBe('line1');
+    expect(addressViolation({ ...valid, line2: 'Unit \uDC00' })).toBe('line2');
+    expect(addressViolation({ ...valid, city: 'Houston\uDBFF' })).toBe('city');
+  });
+
   test('US postal codes: ZIP and ZIP+4 only', () => {
     expect(addressViolation({ ...valid, postalCode: '77001-1234' })).toBeUndefined();
     for (const bad of ['7700', '770011', '77001-12', 'ABCDE', '77001 1234']) {

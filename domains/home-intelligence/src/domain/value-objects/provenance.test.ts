@@ -6,6 +6,7 @@ import {
   FACT_CATEGORIES,
   FACT_STATUSES,
   NON_CONFIRMING_SOURCES,
+  SOURCE_REFERENCE_KINDS,
   SOURCE_TYPES,
   factCategory,
   isConfidence,
@@ -121,11 +122,13 @@ describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
     }
   });
 
-  test('D11: a source reference is null or an identifier, never free text', () => {
+  test('D11: a source reference is null or an internal kind and a uuid, never free text', () => {
+    expect(SOURCE_REFERENCE_KINDS).toEqual(['document', 'template']);
+    expect(Object.isFrozen(SOURCE_REFERENCE_KINDS)).toBe(true);
     for (const ok of [
       null,
       'document:2f0c2f7e-1d0a-4c43-9b2a-6c1b3d1f2e3a',
-      'partner_feed:a/b.c-1',
+      'template:6c0d4f8e-3a1b-4c2d-8e9f-0a1b2c3d4e5f',
     ]) {
       expect(isSourceReference(ok)).toBe(true);
     }
@@ -137,8 +140,21 @@ describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
       'document:has space',
       `document:${'x'.repeat(201)}`,
       undefined,
+      // payloads that identify a person: refused, because provenance can never be deleted (D2)
+      'tel:7135551234',
+      'oidc:google/112233445566778899',
+      'contact:jane.doe',
+      'mailto:jane.doe',
+      'partner_feed:a/b.c-1',
+      // an internal kind with anything but one lowercase canonical uuid
+      'document:jane.doe',
+      'document:2F0C2F7E-1D0A-4C43-9B2A-6C1B3D1F2E3A',
+      'document:2f0c2f7e-1d0a-4c43-9b2a-6c1b3d1f2e3a/7135551234',
+      'document:2f0c2f7e-1d0a-4c43-9b2a-6c1b3d1f2e3a\n',
+      // a uuid under a kind outside the closed set
+      'user:2f0c2f7e-1d0a-4c43-9b2a-6c1b3d1f2e3a',
     ]) {
-      expect(isSourceReference(bad)).toBe(false);
+      expect(isSourceReference(bad), String(bad)).toBe(false);
     }
   });
 });

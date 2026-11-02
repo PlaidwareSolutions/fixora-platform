@@ -118,7 +118,9 @@ CREATE INDEX equipment_property_id_idx ON home.equipment (property_id);
 -- value is refused. status is the status the source asserted; the fact's current status is
 -- facts.status. A machine or third-party source never asserts a confirmed status
 -- (Constitution section 8). confidence is stored as supplied, unrounded, on the 0..1 scale.
--- source_reference is an identifier such as document:<uuid>, never free text.
+-- source_reference is <kind>:<uuid>, the kind from a closed set of internal records (document,
+-- template), so no free text, phone number, e-mail address, provider subject or name can enter a
+-- row that is never deleted. A later requirement adds a kind by widening this CHECK.
 CREATE TABLE home.fact_provenance (
   fact_id uuid PRIMARY KEY,
   property_id uuid NOT NULL REFERENCES home.properties (id),
@@ -128,8 +130,8 @@ CREATE TABLE home.fact_provenance (
       'PARTNER_DATA', 'AI_INFERRED', 'HUMAN_REVIEWED', 'TECHNICIAN_CONFIRMED', 'SYSTEM_DERIVED'
     )),
   source_reference text CONSTRAINT fact_provenance_source_reference_check
-    CHECK (length(source_reference) <= 256
-      AND source_reference ~ '^[a-z][a-z0-9_]*:[A-Za-z0-9._:/-]{1,200}$'),
+    CHECK (source_reference ~
+      '^(document|template):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
   observed_at timestamptz NOT NULL,
   recorded_at timestamptz NOT NULL,
   confidence numeric CONSTRAINT fact_provenance_confidence_check

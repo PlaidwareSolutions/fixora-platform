@@ -678,6 +678,32 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
       control: () => factWithProvenance({}, { source_reference: `document:${newId()}` }),
     },
     {
+      name: 'fact_provenance.source_reference (tel: a phone number is not an internal reference)',
+      constraint: 'fact_provenance_source_reference_check',
+      rejected: () => factWithProvenance({}, { source_reference: 'tel:7135551234' }),
+      control: () => factWithProvenance({}, { source_reference: `template:${newId()}` }),
+    },
+    {
+      name: 'fact_provenance.source_reference (oidc: a provider subject is not an internal reference)',
+      constraint: 'fact_provenance_source_reference_check',
+      rejected: () =>
+        factWithProvenance({}, { source_reference: 'oidc:google/112233445566778899' }),
+      control: () => factWithProvenance({}, { source_reference: `document:${newId()}` }),
+    },
+    {
+      name: 'fact_provenance.source_reference (contact: a dotted name is not an internal reference)',
+      constraint: 'fact_provenance_source_reference_check',
+      rejected: () => factWithProvenance({}, { source_reference: 'contact:jane.doe' }),
+      control: () => factWithProvenance({}, { source_reference: `template:${newId()}` }),
+    },
+    {
+      name: 'fact_provenance.source_reference (document: an internal kind takes one uuid only)',
+      constraint: 'fact_provenance_source_reference_check',
+      rejected: () =>
+        factWithProvenance({}, { source_reference: `document:${newId()}/7135551234` }),
+      control: () => factWithProvenance({}, { source_reference: `document:${newId()}` }),
+    },
+    {
       name: 'fact_provenance.confidence (0 to 1)',
       constraint: 'fact_provenance_confidence_check',
       rejected: () => factWithProvenance({}, { confidence: '1.5' }),

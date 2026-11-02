@@ -157,7 +157,7 @@ const fakeRow = (fields: Partial<FactRow> = {}): FactRow => ({
   created_at: new Date('2026-10-02T00:00:00.000Z'),
   updated_at: new Date('2026-10-02T00:00:00.000Z'),
   source_type: 'AI_INFERRED',
-  source_reference: 'document:abc',
+  source_reference: 'document:2f0c2f7e-1d0a-4c43-9b2a-6c1b3d1f2e3a',
   observed_at: new Date('2026-10-01T00:00:00.000Z'),
   recorded_at: new Date('2026-10-02T00:00:00.000Z'),
   confidence: '0.123456789',
@@ -181,7 +181,7 @@ describe('FIX-HOME-001 D9 and D11: row mapping', () => {
       status: 'INFERRED',
       provenance: {
         sourceType: 'AI_INFERRED',
-        sourceReference: 'document:abc',
+        sourceReference: 'document:2f0c2f7e-1d0a-4c43-9b2a-6c1b3d1f2e3a',
         observedAt: row.observed_at,
         recordedAt: row.recorded_at,
         confidence: 0.123456789,
@@ -265,8 +265,15 @@ describe('FIX-HOME-001 AC-05 and D9: the repository surface', () => {
       ],
       [withProvenance({ confidence: 1.5 }), /provenance\.confidence/],
       [withProvenance({ sourceReference: 'a note about the owner' }), /sourceReference/],
+      [withProvenance({ sourceReference: 'tel:7135551234' }), /sourceReference/],
+      [withProvenance({ sourceReference: 'oidc:google/112233445566778899' }), /sourceReference/],
+      [withProvenance({ sourceReference: 'contact:jane.doe' }), /sourceReference/],
       [
         { ...base, address: { ...base.address, line1: `${ADDRESS_LINE}\n` } } as PropertyState,
+        /address\.line1/,
+      ],
+      [
+        { ...base, address: { ...base.address, line1: `${ADDRESS_LINE}\uD800` } } as PropertyState,
         /address\.line1/,
       ],
       [
@@ -275,6 +282,22 @@ describe('FIX-HOME-001 AC-05 and D9: the repository surface', () => {
           identifiers: [{ ...base.identifiers[0], value: `${SERIAL}\u0000` }],
         } as PropertyState,
         /identifiers\[0\]\.value/,
+      ],
+      [
+        {
+          ...base,
+          identifiers: [{ ...base.identifiers[0], value: `${SERIAL}\uD800X` }],
+        } as PropertyState,
+        /identifiers\[0\]\.value/,
+      ],
+      [
+        {
+          ...base,
+          facts: base.facts.map((fact, index) =>
+            index === 3 ? { ...fact, value: `${FACT_VALUE}\uD800` } : fact,
+          ),
+        },
+        /facts\[3\]\.value/,
       ],
       [{ ...base, property: { ...base.property, version: 0 } }, /version/],
       [{ ...base, facts: [...base.facts, base.facts[0]] } as PropertyState, /same id twice/],
