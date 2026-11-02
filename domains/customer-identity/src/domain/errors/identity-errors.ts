@@ -91,6 +91,118 @@ export const IDENTITY_WRITE_REJECTED = defineError({
   owner: OWNER,
 });
 
+const INVARIANTS_OWNER = 'FIX-ID-003';
+
+/*
+ * The state-machine and invariant refusals (FIX-ID-003, decision D5). Messages are fixed text;
+ * `details`, where present, carry state names, operation names and ids only, never personal data.
+ * A refused transition is 409 and a broken invariant 422 (API & Contract Specification section 7).
+ */
+
+/** The operation is not in the D1 table for the current state, a same-state request included. */
+export const IDENTITY_TRANSITION_NOT_ALLOWED = defineError({
+  code: 'IDENTITY_TRANSITION_NOT_ALLOWED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This change is not allowed from the current state.',
+  owner: INVARIANTS_OWNER,
+  description:
+    'details: machine, operation and current_state when a domain function refuses; none when a database backstop refuses (the aborted transaction cannot read the state).',
+});
+
+/** Specification section 6, invariant 5: the account's status forbids the operation. */
+export const IDENTITY_ACCOUNT_RESTRICTED = defineError({
+  code: 'IDENTITY_ACCOUNT_RESTRICTED',
+  category: 'CONFLICT',
+  status: 422,
+  retryable: false,
+  message: 'This account cannot perform or receive this change in its current state.',
+  owner: INVARIANTS_OWNER,
+  description: 'details: operation and account_status.',
+});
+
+/** ADR-0012 R20: a household with members keeps an active owner. */
+export const IDENTITY_HOUSEHOLD_OWNER_REQUIRED = defineError({
+  code: 'IDENTITY_HOUSEHOLD_OWNER_REQUIRED',
+  category: 'CONFLICT',
+  status: 422,
+  retryable: false,
+  message: 'The household must keep an owner.',
+  owner: INVARIANTS_OWNER,
+});
+
+/** The user is already an active member of the household. */
+export const IDENTITY_ALREADY_MEMBER = defineError({
+  code: 'IDENTITY_ALREADY_MEMBER',
+  category: 'CONFLICT',
+  status: 422,
+  retryable: false,
+  message: 'This account is already a member of the household.',
+  owner: INVARIANTS_OWNER,
+});
+
+/** Acceptance at or after `expires_at`, or with no `expires_at` while OD-ID-002-01 is open (fail closed). */
+export const IDENTITY_INVITATION_NOT_VALID = defineError({
+  code: 'IDENTITY_INVITATION_NOT_VALID',
+  category: 'CONFLICT',
+  status: 422,
+  retryable: false,
+  message: 'This invitation can no longer be accepted.',
+  owner: INVARIANTS_OWNER,
+});
+
+/** Expiry before `expires_at`, or of an invitation with no `expires_at`. */
+export const IDENTITY_INVITATION_NOT_EXPIRED = defineError({
+  code: 'IDENTITY_INVITATION_NOT_EXPIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This invitation has not expired.',
+  owner: INVARIANTS_OWNER,
+});
+
+/** Specification section 6, invariant 4: a marketing channel needs effective marketing consent. */
+export const IDENTITY_MARKETING_CONSENT_REQUIRED = defineError({
+  code: 'IDENTITY_MARKETING_CONSENT_REQUIRED',
+  category: 'CONFLICT',
+  status: 422,
+  retryable: false,
+  message: 'Marketing messages need marketing consent first.',
+  owner: INVARIANTS_OWNER,
+});
+
+/** ADR-0012 R8: an organization scope (no OrganizationMembership yet), or a scope id missing or misplaced. */
+export const IDENTITY_ROLE_SCOPE_NOT_ALLOWED = defineError({
+  code: 'IDENTITY_ROLE_SCOPE_NOT_ALLOWED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'This role scope is not allowed.',
+  owner: INVARIANTS_OWNER,
+});
+
+/** `ReinstateUser` needs a reason: not blank, at most 500 characters, no control character. */
+export const IDENTITY_REASON_REQUIRED = defineError({
+  code: 'IDENTITY_REASON_REQUIRED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'A reason is required.',
+  owner: INVARIANTS_OWNER,
+});
+
+/** A status, household role or grantee type outside its closed set, loaded or passed in. Fails closed. */
+export const IDENTITY_STATE_INVALID = defineError({
+  code: 'IDENTITY_STATE_INVALID',
+  category: 'INTERNAL',
+  status: 500,
+  retryable: false,
+  message: 'An identity record is in an unknown state.',
+  owner: INVARIANTS_OWNER,
+  description: 'Raised with no details; never treated as a valid state.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,
@@ -100,4 +212,14 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_USER_VERSION_CONFLICT,
   IDENTITY_HOUSEHOLD_VERSION_CONFLICT,
   IDENTITY_WRITE_REJECTED,
+  IDENTITY_TRANSITION_NOT_ALLOWED,
+  IDENTITY_ACCOUNT_RESTRICTED,
+  IDENTITY_HOUSEHOLD_OWNER_REQUIRED,
+  IDENTITY_ALREADY_MEMBER,
+  IDENTITY_INVITATION_NOT_VALID,
+  IDENTITY_INVITATION_NOT_EXPIRED,
+  IDENTITY_MARKETING_CONSENT_REQUIRED,
+  IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
+  IDENTITY_REASON_REQUIRED,
+  IDENTITY_STATE_INVALID,
 ] as const);

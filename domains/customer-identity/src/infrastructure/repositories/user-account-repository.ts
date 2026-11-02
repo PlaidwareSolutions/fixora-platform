@@ -15,6 +15,7 @@ import type {
   EraseOutcome,
   IdentityLinkOutcome,
   IdentityLookup,
+  LockedUser,
   NewUserAccount,
   User,
   UserAccount,
@@ -22,6 +23,7 @@ import type {
   UserProfile,
   UserStatus,
 } from '../../domain/aggregates/user-account.js';
+import { MARKETING_TOPICS } from '../../domain/aggregates/user-account-invariants.js';
 import { isUserStatus } from '../../domain/aggregates/user-account.js';
 import {
   IDENTITY_ALREADY_MAPPED,
@@ -29,6 +31,7 @@ import {
   IDENTITY_USER_NOT_FOUND,
   IDENTITY_USER_VERSION_CONFLICT,
 } from '../../domain/errors/identity-errors.js';
+import { stateInvalid } from '../../domain/state-machines/transition.js';
 import { isSnakeKey, isUuid } from '../../domain/value-objects/identifiers.js';
 import {
   assertTransaction,
@@ -45,7 +48,7 @@ import {
  * `identity.communication_preferences`. See `UserAccountRepository` for the contract.
  */
 
-interface UserRow extends QueryRow {
+export interface UserRow extends QueryRow {
   readonly id: string;
   readonly status: UserStatus;
   readonly status_changed_at: Date;
@@ -100,6 +103,11 @@ export const INSERT_IDENTITY_SQL =
 export const UPSERT_PREFERENCE_SQL = `INSERT INTO identity.communication_preferences (user_id, channel, topic, enabled) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, channel, topic) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now() RETURNING ${PREFERENCE_COLUMNS}`;
 export const LOCK_USER_FOR_ERASE_SQL =
   'SELECT erased_at IS NOT NULL AS erased FROM identity.users WHERE id = $1 FOR UPDATE';
+const LOCK_USERS_COLUMNS =
+  'id, status, erased_at IS NOT NULL AS erased, version FROM identity.users WHERE id = ANY($1::uuid[]) ORDER BY id';
+export const LOCK_USERS_FOR_CHANGE_SQL = `SELECT ${LOCK_USERS_COLUMNS} FOR NO KEY UPDATE`;
+export const LOCK_USERS_FOR_SHARE_SQL = `SELECT ${LOCK_USERS_COLUMNS} FOR SHARE`;
+export const DISABLE_MARKETING_SQL = `UPDATE identity.communication_preferences SET enabled = false, updated_at = now() WHERE user_id = $1 AND enabled AND topic = ANY($2::text[]) RETURNING ${PREFERENCE_COLUMNS}`;
 export const ERASE_SQL = Object.freeze([
   'DELETE FROM identity.auth_identity_references WHERE user_id = $1',
   'DELETE FROM identity.communication_preferences WHERE user_id = $1',
@@ -107,16 +115,50 @@ export const ERASE_SQL = Object.freeze([
   'UPDATE identity.users SET erased_at = now(), updated_at = now(), version = version + 1 WHERE id = $1',
 ]);
 
-function toUser(row: UserRow): User {
+/** D10: an unknown loaded status fails closed with `IDENTITY_STATE_INVALID`. */
+export function toUser(row: UserRow): User {
   return Object.freeze({
     id: row.id,
-    status: row.status,
+    status: isUserStatus(row.status) ? row.status : stateInvalid(),
     statusChangedAt: row.status_changed_at,
     erasedAt: row.erased_at,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
+}
+
+interface LockedUserRow extends QueryRow {
+  readonly id: string;
+  readonly status: string;
+  readonly erased: boolean;
+  readonly version: number;
+}
+
+/** Locks the distinct users in ascending id order (D8 lock order); every id must exist. */
+async function lockUsers(
+  tx: Transaction,
+  sql: string,
+  userIds: readonly string[],
+  operation: string,
+): Promise<readonly LockedUser[]> {
+  assertTransaction(tx, operation);
+  if (!Array.isArray(userIds) || userIds.length === 0) {
+    throw new TypeError(`${operation}: userIds must be a non-empty array of uuids`);
+  }
+  const ids = [...new Set(userIds.map((id) => assertUuid(id, operation, 'userIds[]')))];
+  const rows = (await tx.query<LockedUserRow>(sql, [ids])).rows;
+  if (rows.length !== ids.length) throw new AppError(IDENTITY_USER_NOT_FOUND);
+  return Object.freeze(
+    rows.map((row) =>
+      Object.freeze({
+        id: row.id,
+        status: isUserStatus(row.status) ? row.status : stateInvalid(),
+        erased: row.erased,
+        version: row.version,
+      }),
+    ),
+  );
 }
 
 function toProfile(row: ProfileRow): UserProfile {
@@ -320,5 +362,41 @@ export const userAccountRepository: UserAccountRepository = Object.freeze({
     if (locked.erased) return 'already-erased';
     for (const sql of ERASE_SQL) await write(tx, sql, [userId]);
     return 'erased';
+  },
+
+  lockUsersForChange(tx: Transaction, userIds: readonly string[]): Promise<readonly LockedUser[]> {
+    return lockUsers(tx, LOCK_USERS_FOR_CHANGE_SQL, userIds, 'lockUsersForChange');
+  },
+
+  lockUsersForShare(tx: Transaction, userIds: readonly string[]): Promise<readonly LockedUser[]> {
+    return lockUsers(tx, LOCK_USERS_FOR_SHARE_SQL, userIds, 'lockUsersForShare');
+  },
+
+  async disableMarketingPreferences(
+    tx: Transaction,
+    userId: string,
+  ): Promise<readonly CommunicationPreference[]> {
+    const operation = 'disableMarketingPreferences';
+    assertTransaction(tx, operation);
+    assertUuid(userId, operation, 'userId');
+    const result = await write<PreferenceRow>(tx, DISABLE_MARKETING_SQL, [
+      userId,
+      MARKETING_TOPICS,
+    ]);
+    return Object.freeze(
+      result.rows
+        .map(toPreference)
+        .sort((a, b) =>
+          a.channel === b.channel
+            ? a.topic < b.topic
+              ? -1
+              : a.topic > b.topic
+                ? 1
+                : 0
+            : a.channel < b.channel
+              ? -1
+              : 1,
+        ),
+    );
   },
 });

@@ -87,10 +87,18 @@ describe('FIX-ID-001 UserAccountRepository against a real PostgreSQL', () => {
 
   test('createAccount and loadAccount round-trip the root, its empty profile and no identity', async () => {
     const id = newId();
-    const created = await inTx((tx) => repository.createAccount(tx, { id, status: 'ACTIVE' }));
+    // an account is created as PENDING_VERIFICATION (users_status_transition_check, FIX-ID-003)
+    const created = await inTx((tx) =>
+      repository.createAccount(tx, { id, status: 'PENDING_VERIFICATION' }),
+    );
     const loaded = await inTx((tx) => repository.loadAccount(tx, id));
     expect(loaded).toEqual(created);
-    expect(loaded?.user).toMatchObject({ id, status: 'ACTIVE', version: 1, erasedAt: null });
+    expect(loaded?.user).toMatchObject({
+      id,
+      status: 'PENDING_VERIFICATION',
+      version: 1,
+      erasedAt: null,
+    });
     expect(loaded?.user.statusChangedAt).toBeInstanceOf(Date);
     expect(loaded?.profile).toMatchObject({ userId: id });
     expect(loaded?.identities).toEqual([]);

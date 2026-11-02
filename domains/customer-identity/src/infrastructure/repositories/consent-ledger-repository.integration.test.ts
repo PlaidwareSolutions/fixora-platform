@@ -10,8 +10,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { CONSENT_TYPES, type ConsentKey } from '../../domain/aggregates/consent-ledger.js';
 import { consentLedgerRepository as repository } from './consent-ledger-repository.js';
 import { householdRepository } from './household-repository.js';
-import { appRejection, connectTestDatabase, constraintOf, newId } from './identity.test-support.js';
-import { userAccountRepository } from './user-account-repository.js';
+import {
+  appRejection,
+  connectTestDatabase,
+  constraintOf,
+  createActiveAccount,
+  newId,
+} from './identity.test-support.js';
 
 /**
  * The Consent ledger repository against a real PostgreSQL (FIX-ID-001 AC-04 and AC-05, D8): the
@@ -32,7 +37,7 @@ describe('FIX-ID-001 ConsentLedgerRepository against a real PostgreSQL', () => {
   };
   const inTx = <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(fn);
   const createUser = async (): Promise<string> =>
-    (await inTx((tx) => userAccountRepository.createAccount(tx, { status: 'ACTIVE' }))).user.id;
+    (await inTx((tx) => createActiveAccount(tx))).user.id;
   const keyFor = (userId: string, overrides: Partial<ConsentKey> = {}): ConsentKey => ({
     userId,
     consentType: 'media_capture',

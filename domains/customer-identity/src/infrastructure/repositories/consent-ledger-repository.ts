@@ -18,6 +18,7 @@ import {
   isConsentStatus,
   isConsentType,
 } from '../../domain/aggregates/consent-ledger.js';
+import { stateInvalid } from '../../domain/state-machines/transition.js';
 import { isUuid, isVersionIdentifier } from '../../domain/value-objects/identifiers.js';
 import { assertTransaction, assertUuid, onlyRow, write } from './sql.js';
 
@@ -27,7 +28,7 @@ import { assertTransaction, assertUuid, onlyRow, write } from './sql.js';
  * `DELETE` and `TRUNCATE` on both tables. See `ConsentLedgerRepository`.
  */
 
-interface ConsentRow extends QueryRow {
+export interface ConsentRow extends QueryRow {
   readonly id: string;
   readonly seq: string;
   readonly user_id: string;
@@ -53,21 +54,26 @@ const CONSENT_COLUMNS =
   'id, seq::text AS seq, user_id, consent_type, scope, household_id, status, policy_or_terms_version, effective_at, recorded_at';
 const TERMS_COLUMNS = 'id, seq::text AS seq, user_id, terms_version, accepted_at, recorded_at';
 
-export const INSERT_CONSENT_SQL = `INSERT INTO identity.consents (user_id, consent_type, scope, household_id, status, policy_or_terms_version, effective_at) VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now())) RETURNING ${CONSENT_COLUMNS}`;
-export const SELECT_LATEST_CONSENT_SQL = `SELECT ${CONSENT_COLUMNS} FROM identity.consents WHERE user_id = $1 AND consent_type = $2 AND scope = $3 AND household_id IS NOT DISTINCT FROM $4 ORDER BY seq DESC LIMIT 1`;
-export const SELECT_CONSENTS_SQL = `SELECT ${CONSENT_COLUMNS} FROM identity.consents WHERE user_id = $1 ORDER BY seq`;
-export const INSERT_TERMS_SQL = `INSERT INTO identity.terms_acceptances (user_id, terms_version, accepted_at) VALUES ($1, $2, COALESCE($3, now())) RETURNING ${TERMS_COLUMNS}`;
-export const SELECT_TERMS_SQL = `SELECT ${TERMS_COLUMNS} FROM identity.terms_acceptances WHERE user_id = $1 ORDER BY seq`;
+// The select lists return `seq` as text under the name `seq`, and an unqualified ORDER BY name binds
+// to an output column first, so every ORDER BY names the table column (`consents.seq`): ordering by
+// the text alias puts seq 10 before seq 9 (found by FIX-ID-003).
 
-function toConsent(row: ConsentRow): ConsentRecord {
+export const INSERT_CONSENT_SQL = `INSERT INTO identity.consents (user_id, consent_type, scope, household_id, status, policy_or_terms_version, effective_at) VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now())) RETURNING ${CONSENT_COLUMNS}`;
+export const SELECT_LATEST_CONSENT_SQL = `SELECT ${CONSENT_COLUMNS} FROM identity.consents WHERE user_id = $1 AND consent_type = $2 AND scope = $3 AND household_id IS NOT DISTINCT FROM $4 ORDER BY consents.seq DESC LIMIT 1`;
+export const SELECT_CONSENTS_SQL = `SELECT ${CONSENT_COLUMNS} FROM identity.consents WHERE user_id = $1 ORDER BY consents.seq`;
+export const INSERT_TERMS_SQL = `INSERT INTO identity.terms_acceptances (user_id, terms_version, accepted_at) VALUES ($1, $2, COALESCE($3, now())) RETURNING ${TERMS_COLUMNS}`;
+export const SELECT_TERMS_SQL = `SELECT ${TERMS_COLUMNS} FROM identity.terms_acceptances WHERE user_id = $1 ORDER BY terms_acceptances.seq`;
+
+/** D10: an unknown loaded consent type or status fails closed with `IDENTITY_STATE_INVALID`. */
+export function toConsent(row: ConsentRow): ConsentRecord {
   return Object.freeze({
     id: row.id,
     seq: row.seq,
     userId: row.user_id,
-    consentType: row.consent_type,
+    consentType: isConsentType(row.consent_type) ? row.consent_type : stateInvalid(),
     scope: row.scope,
     householdId: row.household_id,
-    status: row.status,
+    status: isConsentStatus(row.status) ? row.status : stateInvalid(),
     policyOrTermsVersion: row.policy_or_terms_version,
     effectiveAt: row.effective_at,
     recordedAt: row.recorded_at,

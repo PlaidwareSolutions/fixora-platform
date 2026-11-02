@@ -17,6 +17,7 @@ import { householdRepository } from './household-repository.js';
 import {
   connectTestDatabase,
   contend,
+  createActiveAccount,
   newId,
   recordingTransaction,
 } from './identity.test-support.js';
@@ -61,7 +62,7 @@ describe('FIX-ID-001 erasePersonalData against a real PostgreSQL', () => {
       )
     )[0]?.n ?? -1;
   const createUser = async (): Promise<string> =>
-    (await inTx((tx) => repository.createAccount(tx, { status: 'ACTIVE' }))).user.id;
+    (await inTx((tx) => createActiveAccount(tx))).user.id;
 
   beforeAll(async () => {
     database = connectTestDatabase();
