@@ -200,7 +200,7 @@ None. A flag never replaces a policy (Constitution section 13).
 - [x] AC-09: A second decision row with an existing operation identifier is refused, and an `UPDATE` of a decision row is refused.
 - [x] AC-10: A subject with one `ACTIVE` hold reads as held; a subject with only `RELEASED` holds reads as not held.
 - [x] AC-11: The architecture suite passes. A fixture migration that inserts into a `risk` policy table fails the new PE-21 check. No cross-schema foreign key exists.
-- [ ] AC-12: The manifest, the domain README, `platform/database/README.md` and Trust & Risk specification section 3 are updated; no committed secret. *Partly met, so left unticked: the domain README and `platform/database/README.md` are updated and the secret scan is clean, but the specification section 3 and the manifest's entity line wait on OD-RISK-001-01, the owner's amendment pull request for `RetentionHold`, which is not yet open (implementation record section 2.6).*
+- [x] AC-12: The manifest, the domain README, `platform/database/README.md` and Trust & Risk specification section 3 are updated; no committed secret. *Met on 2026-11-02: the specification section 3 row and the manifest's entity line for `RetentionHold` merged through pull request #160 (OD-RISK-001-01, approved and merged by the founder, merge commit `54ccee5`), recorded by the post-merge reconciliation.*
 - [x] AC-13: The completion report records files, tests, migrations, open decisions and the review tier.
 
 ## Unit Tests
@@ -258,5 +258,5 @@ None. No deployable path changes beyond the migration, which the migration gate 
 - [x] Tests pass (every root command of operating model section 4, the integration suites and the recovery rehearsal at the PR head; counts in the implementation record section 2.4).
 - [x] Observability added (repositories log nothing of their own; no subject, hold reason or SQL in a log line, proven by test).
 - [x] Failure/Ops behavior implemented (malformed scope, forbidden update and delete, concurrent conflicting activation: failure tests above).
-- [ ] Docs updated. *Left unticked: `domains/trust-risk/README.md`, `platform/database/README.md`, `tests/architecture/README.md` and the implementation record are updated, but the Trust & Risk specification section 3 and the manifest entry for `RetentionHold` wait on OD-RISK-001-01 (see AC-12).*
+- [x] Docs updated. *Completed on 2026-11-02: the Trust & Risk specification section 3 and the manifest entry for `RetentionHold` merged through pull request #160 (OD-RISK-001-01, see AC-12).*
 - [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation). *Left unticked: this branch sets only its own rows to IMPLEMENTED / AWAITING MERGE; the DONE update is the post-merge reconciliation's.*
