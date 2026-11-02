@@ -13,7 +13,7 @@ export const EVENT_CONTRACT_VIOLATION: ErrorDefinition = defineError({
   message: 'An event did not satisfy its registered contract.',
   owner: 'FIX-EVT-001',
   description:
-    'A producer built an event that fails the envelope schema, names an unregistered or pending type or an unsupported version, carries metadata that disagrees with the registry, or whose payload fails its registered schema. Details carry issue codes and JSON pointers only.',
+    'A producer built an event that fails the envelope schema, carries an actor that ADR-0012 refuses, names an unregistered or pending type or an unsupported version, carries metadata that disagrees with the registry, or whose payload fails its registered schema. Details carry issue codes and JSON pointers only.',
 });
 
 /** Finding codes for a contracts tree that cannot be loaded; result codes, not application errors. */

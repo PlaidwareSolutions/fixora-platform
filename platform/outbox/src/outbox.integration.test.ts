@@ -68,7 +68,7 @@ const consentGranted = (overrides: Partial<OutboxEventInput> = {}): OutboxEventI
   aggregate_type: 'User',
   aggregate_id: IDS.user,
   occurred_at: new Date('2026-10-31T09:15:00Z'),
-  actor_type: 'homeowner',
+  actor_type: 'user',
   actor_id: IDS.actor,
   market_id: null,
   causation_id: null,
@@ -201,7 +201,7 @@ describe('FIX-EVT-002 transactional outbox against a real PostgreSQL', () => {
     expect(row.correlation_id).toBe(correlation(1));
     expect(row.causation_id).toBeNull();
     expect(row.market_id).toBe(IDS.market);
-    expect(row.actor_type).toBe('homeowner');
+    expect(row.actor_type).toBe('user');
     expect(row.actor_id).toBe(IDS.actor);
   });
 

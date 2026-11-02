@@ -42,6 +42,10 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '.
 const PROBE = 'operations.api005_provider_event';
 const SECRET = 'api005-integration-secret';
 const USER = '6b1f8a52-1c3d-4e5f-8a9b-0c1d2e3f4a5b';
+/**
+ * A fixture `user` actor (ADR-0012 R3). A real provider webhook writes as its adapter's registered
+ * `webhook` system actor (R4), whose registry entry arrives with the first provider adapter.
+ */
 const ACTOR = '6b1f8a52-1c3d-4e5f-8a9b-0c1d2e3f4a5c';
 const identity = {
   service_name: 'fixora-api',
@@ -107,7 +111,7 @@ describe('FIX-API-005 webhook delivery against the real database', () => {
               aggregate_type: 'User',
               aggregate_id: USER,
               occurred_at: new Date('2026-10-31T09:15:00Z'),
-              actor_type: 'homeowner',
+              actor_type: 'user',
               actor_id: ACTOR,
               market_id: null,
               causation_id: null,

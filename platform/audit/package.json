@@ -2,12 +2,16 @@
   "name": "@fixora/platform-audit",
   "version": "0.0.0",
   "private": true,
-  "description": "Append-oriented audit records of privileged and material changes for the Fixora backend deployables (FIX-SEC-003). Server-only and write-only: recordAuditEvent writes one row to platform.audit_events inside the caller's transaction, with the correlation of the current unit of work; it never opens a transaction, reads, updates, deletes, expires or publishes audit records, and wires nothing.",
+  "description": "Append-oriented audit records of privileged and material changes for the Fixora backend deployables (FIX-SEC-003). Server-only and write-only: recordAuditEvent writes one row to platform.audit_events inside the caller's transaction, with the correlation of the current unit of work and an ADR-0012 actor; it never opens a transaction, reads, updates, deletes, expires or publishes audit records, and wires nothing. The ./testing entry holds a test-only reader for integration suites.",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "files": [
@@ -21,7 +25,9 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@fixora/event-types": "workspace:*",
     "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-events": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },

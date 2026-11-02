@@ -331,16 +331,45 @@ M5). Nothing in application start-up runs a migration.
   it lands.
 - SQL only, up only. There is no down file: a change is reversed by a later forward migration
   under expand/migrate/contract (Constitution section 7.7; Deployment Manifest section 16).
-- No metadata contract. A leading comment describing the migration and naming its owner
-  (`-- owner: platform` in `0001`) is documentation, not something the runner parses.
+- One metadata line: each file declares its owner among its leading comments, `-- owner:
+<owner>`, where the owner is `platform` or the package of an approved domain schema
+  (`APPROVED_SCHEMAS[].package`, for example `customer-identity`). `db:validate` and the runner
+  enforce it (the owner rule below, FIX-ID-001 D2); nothing else in a comment is parsed.
 - The checksum is the SHA-256 hex digest of the file's content with `\r\n` normalised to `\n`.
 - An applied migration is immutable: its checksum is compared with the ledger on every connected
   run, and any difference is drift. Never edit, rename or delete a migration after it has merged
   to `main`; a migration that has not yet been applied anywhere may still change before it merges.
 - A migration imports nothing and depends on no application code; the runner sends the file to
   PostgreSQL as one simple multi-statement query, without splitting on semicolons.
-- Domain-owned tables and where their migrations live are not decided by FIX-DATA-002 (finding
-  M2); until then every migration lives here.
+
+### Domain migrations (FIX-ID-001, finding M2)
+
+**One directory, one sequence, one ledger** (FIX-ID-001 D1; owner decision OD-ID-001-03 (a) of
+2026-11-02). Every migration of every schema, `platform` and the thirteen domain schemas alike,
+lives in this directory as `NNNN_<slug>.sql`; the global version is the one deterministic apply
+order, and a domain file's slug starts with its schema (`0006_identity-foundation.sql`). The
+package ships the directory, so the API pre-deploy (`db:migrate --plan && db:migrate`), the
+workers' gate (`awaitMigrations`) and the restore drill (`migrate --plan`) see platform and domain
+files alike, with no change to the runner; a domain package ships no SQL. Repository code stays
+in the domain (`domains/<domain>/src/infrastructure/repositories/`, Data Architecture section 29).
+
+**Ownership is declared and enforced in the file.** A file's `-- owner:` line names who owns it,
+and the owner rule of `db:validate` makes that owner's schema the only one the file may name (see
+Static validation). A migration owned by `customer-identity` is a Customer & Identity migration,
+wherever it sits on disk, and is reviewed as a Customer & Identity change: only such a file may
+write `identity.roles`, `identity.permissions` or `identity.role_permissions` (ADR-0012 R11; a
+requirement that declares permissions adds them as a `-- owner: customer-identity` file). The
+package holds every domain's DDL but exposes no runtime write path for any domain, and each file
+may touch only its owner's schema, so it is no backdoor for cross-domain writes (Data Architecture
+section 29).
+
+**Version claims across lanes** (FIX-ID-001 D3). A migration is never renamed or edited once any
+ledger outside a test database has applied it. A version is claimed at merge: before a pull
+request that adds a migration merges, it merges current `main` and renumbers its own file if the
+version is taken. A duplicate that still reaches `main` fails CI there
+(`MIGRATION_VERSION_DUPLICATE`); Railway deploys only commits whose checks pass
+(`deploy/railway/development.json`, `checkSuites`), so that commit has been applied nowhere, and a
+fix pull request renumbers the later-merged file. No GitHub setting is needed for this.
 
 ### The first migration
 
@@ -376,6 +405,18 @@ trigger is re-created with the delivery columns named in its message), a partial
 dispatcher's claim, and creates `platform.job_failures` (Initial Deployment Specification section 19):
 one open row per failed job with a stable error code, the attempt count, the first and last failure
 times and the correlation. Written by `@fixora/platform-outbox`.
+
+`0006_identity-foundation.sql` (FIX-ID-001, owner `customer-identity`) creates the sixteen Wave 1
+tables of the `identity` schema for the five Customer & Identity aggregates (User account,
+Household, Property access, Consent ledger, Role catalog), their named `CHECK` and unique
+constraints, indexes, foreign keys inside `identity` only, a table comment with each table's Data
+Architecture section 9 class, and `identity.reject_append_only_change()` with the triggers that
+reject every `UPDATE`, `DELETE` and `TRUNCATE` of `identity.consents` and
+`identity.terms_acceptances`. `0007_identity-reference-data.sql` (owner `customer-identity`) adds
+the reference rows as `INSERT ... ON CONFLICT DO NOTHING`: the roles `homeowner` and
+`platform_admin` (ADR-0012 R12), the household roles `owner` and `member` (R20) and the five
+consent types of FD-14; no permission row. Rows are written only by the Customer & Identity
+repositories. Both use only SQL valid on PostgreSQL 16 and 18.
 
 ### The ledger
 
@@ -430,20 +471,24 @@ that matches no recognised form is `MIGRATION_STATEMENT_UNCLASSIFIED`: not certi
 silently passed. Human review of every migration remains required; runtime cross-domain table
 writes are FIX-DATA-003's to enforce.
 
-| Rule                                 | Finding                            |
-| ------------------------------------ | ---------------------------------- |
-| entry not `NNNN_<slug>.sql`          | `MIGRATION_FILE_NAME_INVALID`      |
-| unreadable, not a regular file       | `MIGRATION_FILE_UNREADABLE`        |
-| no statement                         | `MIGRATION_FILE_EMPTY`             |
-| two files with one version           | `MIGRATION_VERSION_DUPLICATE`      |
-| versions not contiguous from `0001`  | `MIGRATION_VERSION_GAP`            |
-| unterminated string, comment, quote  | `MIGRATION_SQL_UNTERMINATED`       |
-| forbidden statement (below)          | `MIGRATION_STATEMENT_FORBIDDEN`    |
-| destructive statement (below)        | `MIGRATION_STATEMENT_DESTRUCTIVE`  |
-| unrecognised statement               | `MIGRATION_STATEMENT_UNCLASSIFIED` |
-| schema outside the approved fourteen | `MIGRATION_SCHEMA_UNAPPROVED`      |
-| `public` as a target                 | `MIGRATION_TARGET_PUBLIC`          |
-| recognised target not qualified      | `MIGRATION_TARGET_UNQUALIFIED`     |
+| Rule                                 | Finding                              |
+| ------------------------------------ | ------------------------------------ |
+| entry not `NNNN_<slug>.sql`          | `MIGRATION_FILE_NAME_INVALID`        |
+| unreadable, not a regular file       | `MIGRATION_FILE_UNREADABLE`          |
+| no statement                         | `MIGRATION_FILE_EMPTY`               |
+| two files with one version           | `MIGRATION_VERSION_DUPLICATE`        |
+| versions not contiguous from `0001`  | `MIGRATION_VERSION_GAP`              |
+| unterminated string, comment, quote  | `MIGRATION_SQL_UNTERMINATED`         |
+| forbidden statement (below)          | `MIGRATION_STATEMENT_FORBIDDEN`      |
+| destructive statement (below)        | `MIGRATION_STATEMENT_DESTRUCTIVE`    |
+| unrecognised statement               | `MIGRATION_STATEMENT_UNCLASSIFIED`   |
+| schema outside the approved fourteen | `MIGRATION_SCHEMA_UNAPPROVED`        |
+| `public` as a target                 | `MIGRATION_TARGET_PUBLIC`            |
+| recognised target not qualified      | `MIGRATION_TARGET_UNQUALIFIED`       |
+| no `-- owner:` line                  | `MIGRATION_OWNER_MISSING`            |
+| owner not `platform` or a domain     | `MIGRATION_OWNER_UNKNOWN`            |
+| target outside the owner's schema    | `MIGRATION_TARGET_FOREIGN_SCHEMA`    |
+| another approved schema named        | `MIGRATION_FOREIGN_SCHEMA_REFERENCE` |
 
 Forbidden (the runner owns transactions; these cannot run in a transaction block or change the
 session): `BEGIN`, `START TRANSACTION`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`,
@@ -470,6 +515,21 @@ ALTER | DROP POLICY ... ON`, `COMMENT ON` a table, column, index, view, sequence
 procedure, trigger or policy, `INSERT INTO`, `UPDATE`, and `SET` of any other setting. Bare
 identifiers fold to lower case as PostgreSQL does; quoted identifiers are taken verbatim. The
 owning requirement that first needs another form extends this list in its own change.
+
+The owner rule (FIX-ID-001 D2) applies to every owner, `platform` included. A file without
+exactly one `-- owner:` line among its leading comments is `MIGRATION_OWNER_MISSING` or
+`MIGRATION_OWNER_UNKNOWN`, as is an owner that is neither `platform` nor an approved domain
+package. Every recognised target must be in the owner's schema, and `CREATE SCHEMA` and `COMMENT
+ON SCHEMA` are the `platform` baseline's alone (`MIGRATION_TARGET_FOREIGN_SCHEMA`); so a
+`home-intelligence` file inserting into `identity.roles` is refused. A qualified name anywhere else
+in a statement whose first part is another approved schema is
+`MIGRATION_FOREIGN_SCHEMA_REFERENCE`, whether it follows `REFERENCES`, `EXECUTE FUNCTION`, `FROM`,
+`JOIN` or `USING` or stands in a type position: a migration names nothing outside its owner's
+schema (Data Architecture section 10; no cross-schema foreign key), which is stricter than the
+keyword list of `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` for domain code. So a domain's append-only
+trigger calls its own function, never `platform.audit_events_append_only()`. The rule is lexical,
+not a parser: dollar-quoted function and trigger bodies stay masked, so SQL inside them, and SQL
+built at run time inside them, is covered by human review only.
 
 ### Drift
 
@@ -620,7 +680,12 @@ package's public API, never the driver, except for `applyBundledMigrations: true
 D4): `setUp` then applies every bundled migration through this package's own runner on the
 handle's pool (the runner itself stays unexported), so the ledger holds them and the migration
 gate passes; it needs a handle from `createDatabase`, excludes `migrations`, and the suite still
-declares the tables and functions the set creates for `tearDown`. The `fixora-api`,
+declares the tables and functions the set creates for `tearDown`. Those are one shared pair of
+constants, `BUNDLED_MIGRATION_TABLES` and `BUNDLED_MIGRATION_FUNCTIONS`, in drop order (a
+referencing table before the table it references), so a migration that adds a table changes the
+constants and no suite (FIX-ID-001 D14); the migration-gate suite holds them equal to the catalogue
+after the bundled set is applied, and proves that `migrate --plan` then finds nothing pending and
+no drift. The `fixora-api`,
 `fixora-worker` and `fixora-ai-worker` bootstrap suites use it. The audit, outbox and idempotency suites all use it; `setUp` and `tearDown` refuse before
 touching anything when an existing approved schema lacks the marker.
 

@@ -9,6 +9,13 @@
 /** The envelope version this package describes. */
 export const EVENT_ENVELOPE_VERSION = 1;
 
+/**
+ * Who performed a recorded action (ADR-0012 R2): a person through their internal `identity` User id
+ * (`user`), a registered system actor (`system`) or the registry's single anonymous entry
+ * (`anonymous`). A role name is never an actor type (R6). Adding a value amends ADR-0012.
+ */
+export type ActorType = 'user' | 'system' | 'anonymous';
+
 /** The lifecycle of an identity in the machine-readable registry (`contracts/events/registry.json`). */
 export type EventRegistrationStatus = 'pending' | 'registered';
 
@@ -36,7 +43,8 @@ export interface EventEnvelope<Payload extends object = Record<string, unknown>>
   readonly occurred_at: string;
   /** RFC 3339 date-time with offset: when the producer recorded it. */
   readonly recorded_at: string;
-  readonly actor_type: string;
+  /** ADR-0012 R2; `@fixora/platform-events` also checks `actor_id` against R3 to R5. */
+  readonly actor_type: ActorType;
   readonly actor_id: string;
   readonly market_id: string | null;
   readonly correlation_id: string;

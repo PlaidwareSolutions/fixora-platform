@@ -1,6 +1,6 @@
 /**
  * AC-01: the repository's real `contracts/events` tree loads and every registered example
- * validates. Runs under `pnpm test` and `pnpm test:contract`, and therefore in CI.
+ * validates, including the ADR-0012 actor rules (FIX-ID-001). Runs under `pnpm test` and `pnpm test:contract`, and therefore in CI.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
+import { systemActorId } from './actors.js';
 import { EventContractsError } from './errors.js';
 import { fileContractSources, loadEventContracts } from './load.js';
 import { assembleEventContracts } from './assemble.js';
@@ -92,6 +93,29 @@ describe('the repository event contracts', () => {
     );
     const missing = validateEvent(contracts, { ...example, payload: withoutHousehold });
     expect(missing.ok).toBe(false);
+  });
+
+  test('FIX-ID-001 AC-07: the real envelope refuses an actor_type outside ADR-0012 R2 and a registry id as a user', () => {
+    const [example] = contracts.byType
+      .get('fixora.customer_identity.consent_granted')
+      ?.versions.get(1)?.examples as [Record<string, unknown>];
+    expect(example.actor_type).toBe('user');
+    for (const actorType of ['homeowner', 'operations', 'technician']) {
+      const result = validateEvent(contracts, { ...example, actor_type: actorType });
+      expect(result.ok, actorType).toBe(false);
+      if (result.ok) continue;
+      expect(result.issues, actorType).toEqual([
+        { code: 'EVENT_ENVELOPE_INVALID', path: '/actor_type', keyword: 'enum' },
+      ]);
+    }
+    const registered = validateEvent(contracts, {
+      ...example,
+      actor_id: systemActorId('anonymous'),
+    });
+    expect(registered.ok).toBe(false);
+    if (!registered.ok) {
+      expect(registered.issues).toEqual([{ code: 'EVENT_ACTOR_INVALID', path: '/actor_id' }]);
+    }
   });
 
   test('AC-03: a mutated copy of the tree fails to load, naming the example and the issue', () => {

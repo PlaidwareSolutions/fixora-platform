@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { EventEnvelope } from '@fixora/event-types';
+import type { ActorType, EventEnvelope } from '@fixora/event-types';
 import {
   type JsonValue,
   type QueryParam,
@@ -38,7 +38,11 @@ export interface OutboxEventInput {
   readonly aggregate_id: string;
   /** When the fact happened; stored as RFC 3339 UTC with millisecond precision. */
   readonly occurred_at: Date;
-  readonly actor_type: string;
+  /**
+   * ADR-0012 R2 to R5 (FIX-ID-001): `user` with the internal User id, `system` with a registered
+   * system actor's id, `anonymous` with the registry's anonymous entry. Checked with the envelope.
+   */
+  readonly actor_type: ActorType;
   readonly actor_id: string;
   readonly market_id: string | null;
   /**
@@ -210,8 +214,9 @@ export function createOutbox(options: OutboxOptions): Outbox {
         metadata: { producer, schema: `${eventType}.v${String(eventVersion)}` },
       };
       for (const field of UUID_FIELDS) candidate[field] = lowerIfString(candidate[field]);
-      // Envelope v1, a registered type and version, producer equals owner, payload schema: anything
-      // else throws EVENT_CONTRACT_VIOLATION here, before any statement (FIX-EVT-001).
+      // Envelope v1, an ADR-0012 actor, a registered type and version, producer equals owner,
+      // payload schema: anything else throws EVENT_CONTRACT_VIOLATION here, before any statement
+      // (FIX-EVT-001, FIX-ID-001).
       const event = assertValidEvent(contracts, candidate);
       const params: readonly QueryParam[] = [
         event.event_id,

@@ -1,5 +1,6 @@
 import { type MigrationFile, defaultMigrationsDirectory, readMigrationDirectory } from './files.js';
 import { type MigrationFinding, finding, formatVersion } from './findings.js';
+import { ownershipFindings } from './ownership.js';
 import { scanMigrationSql } from './sql-scan.js';
 
 /**
@@ -7,8 +8,9 @@ import { scanMigrationSql } from './sql-scan.js';
  * repository-only, deterministic, no database and no environment variable. It proves what a
  * lexical scan can prove: file names, unique and contiguous versions from 0001, readable
  * non-empty files, checksums, approved `CREATE SCHEMA` targets, no `public` target, the closed
- * forbidden and destructive statement sets, and conservative schema qualification of the
- * recognised SQL forms. Anything it cannot classify is a finding, never a pass.
+ * forbidden and destructive statement sets, conservative schema qualification of the recognised
+ * SQL forms and, since FIX-ID-001 (D2), the owner rule: each file declares its owner, and names no
+ * approved schema but that owner's. Anything it cannot classify is a finding, never a pass.
  */
 export interface MigrationSet {
   readonly directory: string;
@@ -64,7 +66,12 @@ export async function validateMigrationSet(
 ): Promise<MigrationSet> {
   const listing = await readMigrationDirectory(directory);
   const findings: MigrationFinding[] = [...listing.findings, ...versionFindings(listing.files)];
-  for (const file of listing.files) findings.push(...scanMigrationSql(file.content, file.fileName));
+  for (const file of listing.files) {
+    findings.push(
+      ...scanMigrationSql(file.content, file.fileName),
+      ...ownershipFindings(file.content, file.fileName),
+    );
+  }
   return Object.freeze({
     directory,
     migrations: listing.files,

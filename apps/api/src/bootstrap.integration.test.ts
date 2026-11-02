@@ -1,6 +1,11 @@
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
-import { type DatabaseTestAdmin, createDatabaseTestAdmin } from '@fixora/platform-database/testing';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+} from '@fixora/platform-database/testing';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -42,18 +47,6 @@ const source = (version: string): Record<string, string> => ({
   API_CORS_ALLOWED_ORIGINS: BROWSER_ORIGIN,
 });
 
-/** The tables and functions the bundled migration set creates (FIX-DEP-007 D4), for `tearDown`. */
-const BUNDLED_TABLES = [
-  'platform.job_failures',
-  'platform.idempotency_records',
-  'platform.outbox_events',
-  'platform.audit_events',
-];
-const BUNDLED_FUNCTIONS = [
-  'platform.outbox_events_event_immutable()',
-  'platform.audit_events_append_only()',
-];
-
 /** Hides the migration ledger for `body`, so the gate sees no ledger at all, and restores it. */
 async function withoutLedger(admin: DatabaseTestAdmin, body: () => Promise<void>): Promise<void> {
   await admin.rows('ALTER TABLE platform.schema_versions RENAME TO schema_versions_gate_probe');
@@ -81,8 +74,8 @@ describe('fixora-api bootstrap against the real database', () => {
     admin = createDatabaseTestAdmin(database, {
       // FIX-DEP-007 D4: the bundled set through the package runner, so the migration gate passes
       applyBundledMigrations: true,
-      tables: BUNDLED_TABLES,
-      functions: BUNDLED_FUNCTIONS,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
     });
     await admin.assertDedicated();
     await admin.tearDown();

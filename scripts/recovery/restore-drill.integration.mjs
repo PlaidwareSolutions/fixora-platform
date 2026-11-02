@@ -16,14 +16,18 @@
  * `postgres` image through docker (refused without docker); the first test prints which, with the
  * majors, as a test diagnostic. Proven here: a faithful restore passes; rows deleted or a ledger checksum altered in the scratch
  * database (hook `afterRestore`) is `RESTORE_DRILL_MISMATCH`; a checksum altered in the source
- * (drift), ledger row 0005 deleted in the source (one pending) or the ledger dropped in the scratch
+ * (drift), the newest ledger row deleted in the source (one pending) or the ledger dropped in the scratch
  * database (hook `afterCompare`) is `RESTORE_DRILL_MIGRATION`; a migration landing in the source
  * after the dump (hook `afterRestore`) is no mismatch, since step 4 compares against the source as
  * step 3 read it; a marked leftover is
  * `RESTORE_DRILL_STALE` until `cleanup` drops it; an unmarked one is refused by `cleanup`
- * (`RESTORE_DRILL_TARGET`) and survives; and no scratch database is ever left behind.
+ * (`RESTORE_DRILL_TARGET`) and survives; and no scratch database is ever left behind. The expected
+ * ledger versions are derived from the bundled migration directory, and the expected table and row
+ * counts are read from the synthetic source before the dump (FIX-ID-001 D16), so a new migration or
+ * reference row changes no expectation here.
  */
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { after, afterEach, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,9 +42,16 @@ import {
   runCleanup,
   runDrill,
 } from './restore-drill.mjs';
-import { DRILL_MARKER } from './restore-drill-rules.mjs';
+import { APPROVED_SCHEMAS, DRILL_MARKER } from './restore-drill-rules.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** The versions the bundled migration set carries, `0001` style, in order. */
+const BUNDLED_VERSIONS = readdirSync(join(repoRoot, 'platform', 'database', 'migrations'))
+  .map((name) => /^(\d{4})_[a-z0-9-]+\.sql$/.exec(name)?.[1])
+  .filter((version) => version !== undefined)
+  .sort();
+const NEWEST = Number(BUNDLED_VERSIONS.at(-1));
 
 const UNSET =
   'DATABASE_URL must name the integration-test PostgreSQL server (postgres://...); the restore drill rehearsal fails closed without it';
@@ -114,6 +125,25 @@ function syntheticSource() {
   return name;
 }
 
+const APPROVED_TABLES = `table_type = 'BASE TABLE' AND table_schema IN (${APPROVED_SCHEMAS.map((schema) => `'${schema}'`).join(', ')})`;
+
+/**
+ * What step 3 of the drill should read from `database`: the number of base tables in the approved
+ * schemas and the sum of their exact row counts (the drill's own definition, D3 step 3).
+ */
+function counts(database) {
+  const tables = Number(
+    psql(database, `SELECT count(*) FROM information_schema.tables WHERE ${APPROVED_TABLES};`),
+  );
+  const rows = Number(
+    psql(
+      database,
+      `SELECT coalesce(sum((xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', table_schema, table_name), false, true, '')))[1]::text::bigint), 0) FROM information_schema.tables WHERE ${APPROVED_TABLES};`,
+    ),
+  );
+  return { tables, rows };
+}
+
 /** Drops a database by its exact name (test-owned only). */
 function dropExactly(name) {
   psql(maintenance(), `DROP DATABASE IF EXISTS "${name}" WITH (FORCE);`);
@@ -174,6 +204,7 @@ describe('the restore drill on a real PostgreSQL (local transport)', () => {
 
   test('restores a synthetic source, compares equal, plans up-to-date and drops the scratch database', (t) => {
     const source = syntheticSource();
+    const expected = counts(source);
     const result = drill(source);
     // The client and server majors and how the tools ran (direct, or the server major's image
     // through docker), in the CI log whatever the outcome; no URL or password is in this record.
@@ -186,10 +217,13 @@ describe('the restore drill on a real PostgreSQL (local transport)', () => {
     );
     assert.equal(result.outcome.result, 'passed');
     const evidence = result.evidence;
-    assert.deepEqual(evidence.ledger_versions, ['0001', '0002', '0003', '0004', '0005']);
-    // schema_versions, audit_events, outbox_events, idempotency_records, job_failures
-    assert.equal(evidence.tables_compared, 5);
-    assert.equal(evidence.rows_compared, 5 + 3 + 2 + 1);
+    assert.deepEqual(evidence.ledger_versions, BUNDLED_VERSIONS);
+    // every base table of the approved schemas (the ledger, the platform tables, the domain tables)
+    // and the sum of their rows (the ledger rows, the synthetic rows, the reference rows)
+    assert.equal(evidence.tables_compared, expected.tables);
+    assert.equal(evidence.rows_compared, expected.rows);
+    assert.equal(expected.tables > 5, true);
+    assert.equal(expected.rows >= BUNDLED_VERSIONS.length + 3 + 2 + 1, true);
     assert.deepEqual(evidence.migrate_plan, {
       result: 'up-to-date',
       ledger_present: true,
@@ -241,30 +275,34 @@ describe('the restore drill on a real PostgreSQL (local transport)', () => {
       afterRestore: () =>
         psql(
           source,
-          "INSERT INTO platform.schema_versions (version, name, checksum) VALUES (6, 'synthetic-later', 'synthetic');",
+          `INSERT INTO platform.schema_versions (version, name, checksum) VALUES (${String(NEWEST + 1)}, 'synthetic-later', 'synthetic');`,
         ),
     });
     assert.equal(result.code, 0, JSON.stringify(result.outcome));
-    assert.deepEqual(result.evidence.ledger_versions, ['0001', '0002', '0003', '0004', '0005']);
+    assert.deepEqual(result.evidence.ledger_versions, BUNDLED_VERSIONS);
     assert.equal(result.evidence.scratch_dropped, true);
     // the source really did change
-    assert.equal(psql(source, 'SELECT count(*) FROM platform.schema_versions;'), '6');
+    assert.equal(
+      psql(source, 'SELECT count(*) FROM platform.schema_versions;'),
+      String(BUNDLED_VERSIONS.length + 1),
+    );
   });
 
   test('a checksum altered in the source before the dump: both sides match, migrate --plan reports drift', () => {
     const source = syntheticSource();
     psql(source, "UPDATE platform.schema_versions SET checksum = 'tampered' WHERE version = 2;");
+    const expected = counts(source);
     const result = drill(source);
     assert.equal(result.code, 1);
     assert.equal(result.outcome.code, 'RESTORE_DRILL_MIGRATION');
     assert.match(result.outcome.message, /drift/);
-    assert.equal(result.evidence.tables_compared, 5);
+    assert.equal(result.evidence.tables_compared, expected.tables);
     assert.equal(result.evidence.scratch_dropped, true);
   });
 
-  test('ledger row 0005 deleted in the source: both sides match, one migration pending', () => {
+  test('the newest ledger row deleted in the source: both sides match, one migration pending', () => {
     const source = syntheticSource();
-    psql(source, 'DELETE FROM platform.schema_versions WHERE version = 5;');
+    psql(source, `DELETE FROM platform.schema_versions WHERE version = ${String(NEWEST)};`);
     const result = drill(source);
     assert.equal(result.code, 1);
     assert.equal(result.outcome.code, 'RESTORE_DRILL_MIGRATION');

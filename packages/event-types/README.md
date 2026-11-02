@@ -12,6 +12,11 @@ validates a value against it and returns an `EventEnvelope`. Types describe the 
 never make a value trustworthy by themselves. A domain adds its registered payload types here as it
 registers events.
 
+FIX-ID-001 added `ActorType`, the closed actor vocabulary of ADR-0012 R2 (`user`, `system`,
+`anonymous`), and typed the envelope's `actor_type` with it. The checks of `actor_id` against R3 to
+R5 and the system-actor registry (`contracts/schemas/system-actors.json`) live in
+`@fixora/platform-events`.
+
 ## Boundaries
 
 - Browser-safe by default: compiled with `@fixora/tsconfig/library.json`, which excludes Node.js

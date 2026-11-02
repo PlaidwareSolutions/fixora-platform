@@ -1,9 +1,11 @@
 import { SecretValue } from '@fixora/platform-config';
 import type { QueryParam, QueryResult, QueryRow, Transaction } from '@fixora/platform-database';
+import { ACTOR_CASES } from '@fixora/platform-events/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
 import {
+  type AuditActor,
   type AuditEventInput,
   INSERT_AUDIT_EVENT_SQL,
   MAX_AUDIT_ACTION_LENGTH,
@@ -15,6 +17,8 @@ import {
 } from './record.js';
 
 const AUDIT_ID = '00000000-0000-4000-8000-000000000001';
+/** A fixture internal User id (ADR-0012 R3); never a provider subject. */
+const USER_ID = '4d2c1b1a-0c9e-4a7f-8e2b-00000000a0e1';
 const CONTEXT = { correlation_id: 'fixture-correlation-1', request_id: 'fixture-request-1' };
 
 interface Call {
@@ -39,7 +43,7 @@ const jsonText = (param: QueryParam | undefined): unknown =>
   (param as unknown as { readonly text: string } | null)?.text;
 
 const minimal: AuditEventInput = {
-  actor: { type: 'fixture-operator', id: 'operator-1' },
+  actor: { type: 'user', id: USER_ID },
   action: 'fixture.case.close',
 };
 
@@ -64,8 +68,8 @@ describe('recordAuditEvent', () => {
     const params = call?.params ?? [];
     expect(params).toHaveLength(10);
     expect(params.slice(0, 5)).toEqual([
-      'fixture-operator',
-      'operator-1',
+      'user',
+      USER_ID,
       'fixture.case.close',
       'fixture_case',
       'case-7',
@@ -85,8 +89,8 @@ describe('recordAuditEvent', () => {
       recordAuditEvent(tx, minimal),
     );
     expect(calls[0]?.params).toEqual([
-      'fixture-operator',
-      'operator-1',
+      'user',
+      USER_ID,
       'fixture.case.close',
       null,
       null,
@@ -110,20 +114,24 @@ describe('recordAuditEvent', () => {
     const cases: [unknown, string][] = [
       [undefined, 'input must be an object'],
       [{ ...minimal, actor: undefined }, 'actor must be'],
-      [{ ...minimal, actor: { type: 'Operator', id: 'x' } }, 'actor must be'],
-      [{ ...minimal, actor: { type: 'operator', id: '' } }, 'actor must be'],
-      [{ ...minimal, actor: { type: 'operator', id: '   ' } }, 'actor must be'],
-      [{ ...minimal, actor: { type: 'operator', id: 'a\u0000b' } }, 'actor must be'],
+      [{ ...minimal, actor: null }, 'actor must be'],
+      [{ ...minimal, actor: { type: 'User', id: USER_ID } }, 'actor must be'],
+      [{ ...minimal, actor: { type: 'user', id: '' } }, 'actor must be'],
+      [{ ...minimal, actor: { type: 'user', id: '   ' } }, 'actor must be'],
+      [{ ...minimal, actor: { type: 'user', id: 'a\u0000b' } }, 'actor must be'],
+      [{ ...minimal, actor: { type: 'user', id: 'operator-1' } }, 'ACTOR_ID_INVALID'],
       [
-        { ...minimal, actor: { type: 'o'.repeat(MAX_AUDIT_TYPE_LENGTH + 1), id: 'x' } },
+        { ...minimal, actor: { type: 'u'.repeat(MAX_AUDIT_TYPE_LENGTH + 1), id: USER_ID } },
         'actor must be',
       ],
       [
-        {
-          ...minimal,
-          actor: { type: 'operator', id: 'i'.repeat(MAX_AUDIT_IDENTIFIER_LENGTH + 1) },
-        },
+        { ...minimal, actor: { type: 'user', id: 'i'.repeat(MAX_AUDIT_IDENTIFIER_LENGTH + 1) } },
         'actor must be',
+      ],
+      [{ ...minimal, resource: { type: 'Case', id: 'case-7' } }, 'resource must be'],
+      [
+        { ...minimal, resource: { type: 'case', id: 'i'.repeat(MAX_AUDIT_IDENTIFIER_LENGTH + 1) } },
+        'resource must be',
       ],
       [{ ...minimal, action: '' }, 'action must be'],
       [{ ...minimal, action: 'Case.Close' }, 'action must be'],
@@ -151,6 +159,47 @@ describe('recordAuditEvent', () => {
         runWithContext(CONTEXT, () => recordAuditEvent(tx, input as AuditEventInput)),
       ).rejects.toThrow(message);
     }
+    expect(calls).toHaveLength(0);
+  });
+
+  test('AC-07: every case of the shared ADR-0012 table is refused before any statement, or recorded', async () => {
+    for (const actorCase of ACTOR_CASES) {
+      const { tx, calls } = fakeTransaction();
+      const outcome = runWithContext(CONTEXT, () =>
+        recordAuditEvent(tx, {
+          ...minimal,
+          actor: { type: actorCase.type as AuditActor['type'], id: actorCase.id },
+        }),
+      );
+      if (actorCase.violation === undefined) {
+        await expect(outcome, actorCase.name).resolves.toEqual({ auditId: AUDIT_ID });
+        expect(calls[0]?.params?.slice(0, 2), actorCase.name).toEqual([
+          actorCase.type,
+          actorCase.id,
+        ]);
+      } else {
+        const error = await outcome.then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+        expect(error, actorCase.name).toBeInstanceOf(TypeError);
+        expect((error as TypeError).message, actorCase.name).toContain(actorCase.violation);
+        // the message names the rule, never the value
+        if (actorCase.id !== '') {
+          expect((error as TypeError).message, actorCase.name).not.toContain(actorCase.id);
+        }
+        expect(calls, actorCase.name).toHaveLength(0);
+      }
+    }
+  });
+
+  test("an audit write with actor_type 'homeowner' is refused before any statement", async () => {
+    const { tx, calls } = fakeTransaction();
+    await expect(
+      runWithContext(CONTEXT, () =>
+        recordAuditEvent(tx, { ...minimal, actor: { type: 'homeowner' as never, id: USER_ID } }),
+      ),
+    ).rejects.toThrow('ACTOR_TYPE_UNKNOWN');
     expect(calls).toHaveLength(0);
   });
 

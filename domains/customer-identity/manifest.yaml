@@ -13,7 +13,8 @@ purpose: Own people, households, memberships, access relationships, consent, pre
 owns:
   # Section 1
   schema: identity
-  # Section 3
+  # Section 3. FIX-ID-001 also stores household invitations and role assignments, which section 3
+  # does not list yet; they join this list once the specification amendment (OD-ID-001-02) merges.
   entities:
     - User
     - UserProfile
@@ -31,7 +32,9 @@ owns:
     - EmergencyContact
     - AuthIdentityReference
 operations:
-  # Section 7
+  # Section 7. ReinstateUser (amendment of 2026-11-02, OD-ID-003-02) joins this list when the
+  # section 7 table carries it: this list is held equal to that table
+  # (scripts/validate-workspace.domains.test.mjs), and the table change is the specification PR's.
   commands:
     - RegisterUser
     - VerifyUser

@@ -40,7 +40,7 @@ export function consentGrantedEnvelope(
     aggregate_id: FIXTURE_UUIDS.aggregate,
     occurred_at: '2026-10-31T09:15:00Z',
     recorded_at: '2026-10-31T09:15:00.250Z',
-    actor_type: 'homeowner',
+    actor_type: 'user',
     actor_id: FIXTURE_UUIDS.actor,
     market_id: null,
     correlation_id: FIXTURE_UUIDS.correlation,

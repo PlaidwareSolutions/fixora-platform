@@ -1,0 +1,144 @@
+import type { ActorType } from '@fixora/event-types';
+
+/**
+ * The actor vocabulary of ADR-0012 (FIX-ID-001, decisions D12 and D13): who performed a recorded
+ * action, as `platform.audit_events`, the event envelope and the outbox store it.
+ *
+ * - R2: `actor_type` is exactly one of `user`, `system`, `anonymous`.
+ * - R3: `user` carries the internal `identity` User id, never a provider subject, e-mail or phone.
+ * - R4: `system` carries the `actor_id` of a registry entry whose kind is not `anonymous`.
+ * - R5: `anonymous` carries the registry's single `anonymous` entry, and nothing else.
+ *
+ * Pure and synchronous. The registry is `contracts/schemas/system-actors.json`; `SYSTEM_ACTORS` is
+ * its frozen mirror, held equal to the file by `system-actors.contract.test.ts`, because neither
+ * `recordAuditEvent` nor `outbox.append` has configuration to load a file from.
+ */
+
+/** ADR-0012 R2, in the order the ADR names them. */
+export const ACTOR_TYPES: readonly ActorType[] = Object.freeze(['user', 'system', 'anonymous']);
+
+/** The kinds of a registry entry (ADR-0012, "System-actor registry"). */
+export const SYSTEM_ACTOR_KINDS = Object.freeze([
+  'job',
+  'consumer',
+  'webhook',
+  'automation',
+  'anonymous',
+] as const);
+
+export type SystemActorKind = (typeof SYSTEM_ACTOR_KINDS)[number];
+
+/** One registry entry, as `contracts/schemas/system-actors.schema.json` describes it. */
+export interface SystemActorEntry {
+  /** Lowercase kebab-case segments, dotted where needed; a consumer's key is its consumer name. */
+  readonly key: string;
+  /** A fixed lower-case UUID, never reused and never a User id. */
+  readonly actor_id: string;
+  readonly kind: SystemActorKind;
+  /** The requirement (`FIX-ID-001`) or domain directory that added the entry. */
+  readonly owner: string;
+  /** The registry version that added the entry. */
+  readonly since: number;
+  readonly description: string;
+}
+
+export interface SystemActorRegistry {
+  readonly version: number;
+  readonly entries: readonly SystemActorEntry[];
+}
+
+/**
+ * The mirror of `contracts/schemas/system-actors.json`. Append-only (R7): a requirement that adds a
+ * system actor appends its entry to the file and here, in the same pull request, and raises
+ * `version`; no entry is ever removed or changed.
+ */
+export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
+  version: 1,
+  entries: Object.freeze([
+    Object.freeze({
+      key: 'anonymous',
+      actor_id: '3f11deb8-70c5-46aa-8167-64685a2bc44b',
+      kind: 'anonymous',
+      owner: 'FIX-ID-001',
+      since: 1,
+      description:
+        'The single anonymous actor of ADR-0012 R5: the actor of a public unauthenticated write that its requirement explicitly approves. No Wave 1 requirement is known to need it.',
+    }),
+  ]),
+});
+
+/** Why an actor is refused; codes only, never the offending value. */
+export const ACTOR_VIOLATION_CODES = Object.freeze([
+  /** `actor_type` is not one of ADR-0012 R2. */
+  'ACTOR_TYPE_UNKNOWN',
+  /** `actor_id` is not a UUID. */
+  'ACTOR_ID_INVALID',
+  /** `system` with an id that no registry entry holds (R4). */
+  'ACTOR_SYSTEM_UNREGISTERED',
+  /** `system` with the id of the `anonymous` entry (R4, R5). */
+  'ACTOR_SYSTEM_ANONYMOUS',
+  /** `anonymous` with any id other than the `anonymous` entry's (R5). */
+  'ACTOR_ANONYMOUS_MISMATCH',
+  /** `user` with a registry id: a system actor is never a User (R3, R4). */
+  'ACTOR_USER_REGISTERED',
+] as const);
+
+export type ActorViolation = (typeof ACTOR_VIOLATION_CODES)[number];
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The `actor_id` of a registry entry; throws for a key the registry does not hold. */
+export function systemActorId(key: string, registry: SystemActorRegistry = SYSTEM_ACTORS): string {
+  const entry = registry.entries.find((candidate) => candidate.key === key);
+  if (entry === undefined) throw new TypeError(`systemActorId: no system actor has the key ${key}`);
+  return entry.actor_id;
+}
+
+/**
+ * The first ADR-0012 rule an actor breaks, or `undefined` when it satisfies R2 to R5. UUIDs compare
+ * case-insensitively. `registry` exists for tests that need a registered `system` actor before the
+ * real registry holds one; production callers use the default.
+ */
+export function actorViolation(
+  type: unknown,
+  id: unknown,
+  registry: SystemActorRegistry = SYSTEM_ACTORS,
+): ActorViolation | undefined {
+  if (typeof type !== 'string' || !(ACTOR_TYPES as readonly string[]).includes(type)) {
+    return 'ACTOR_TYPE_UNKNOWN';
+  }
+  if (typeof id !== 'string' || !UUID.test(id)) return 'ACTOR_ID_INVALID';
+  const entry = registry.entries.find(
+    (candidate) => candidate.actor_id.toLowerCase() === id.toLowerCase(),
+  );
+  switch (type as ActorType) {
+    case 'user':
+      return entry === undefined ? undefined : 'ACTOR_USER_REGISTERED';
+    case 'system':
+      if (entry === undefined) return 'ACTOR_SYSTEM_UNREGISTERED';
+      return entry.kind === 'anonymous' ? 'ACTOR_SYSTEM_ANONYMOUS' : undefined;
+    case 'anonymous':
+      return entry?.kind === 'anonymous' ? undefined : 'ACTOR_ANONYMOUS_MISMATCH';
+  }
+}
+
+/**
+ * The entries of `previous` that `current` no longer holds unchanged (R7): an entry is kept only
+ * when `current` has one with the same key, `actor_id`, kind and `since`. A changed id or kind is a
+ * removal, because an `actor_id` already written to audit or outbox rows must keep its meaning.
+ */
+export function removedEntries(
+  previous: SystemActorRegistry,
+  current: SystemActorRegistry,
+): readonly SystemActorEntry[] {
+  return previous.entries.filter(
+    (old) =>
+      !current.entries.some(
+        (entry) =>
+          entry.key === old.key &&
+          entry.actor_id.toLowerCase() === old.actor_id.toLowerCase() &&
+          entry.kind === old.kind &&
+          entry.since === old.since,
+      ),
+  );
+}

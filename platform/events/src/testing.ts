@@ -6,6 +6,7 @@
  * the import outside test files. The same assembler and compiler as the real tree, so a fixture
  * that would not load from disk does not load here either.
  */
+import { type ActorViolation, SYSTEM_ACTORS, systemActorId } from './actors.js';
 import { assembleEventContracts } from './assemble.js';
 import { expectedEventType } from './registry.js';
 import type { EventContracts } from './types.js';
@@ -63,7 +64,7 @@ export const FIXTURE_ENVELOPE_SCHEMA: object = {
     aggregate_id: { type: 'string', format: 'uuid' },
     occurred_at: { type: 'string', format: 'date-time' },
     recorded_at: { type: 'string', format: 'date-time' },
-    actor_type: { type: 'string', pattern: '\\S' },
+    actor_type: { type: 'string', enum: ['user', 'system', 'anonymous'] },
     actor_id: { type: 'string', format: 'uuid' },
     market_id: { type: ['string', 'null'], format: 'uuid' },
     correlation_id: { type: 'string', format: 'uuid' },
@@ -171,3 +172,83 @@ export function createFixtureEventContracts(options: FixtureEventContractsOption
     },
   });
 }
+
+/**
+ * One actor of the shared ADR-0012 case table (FIX-ID-001, AC-07): `violation` is what
+ * `actorViolation` reports, `undefined` for a valid actor. Every value is a conspicuous fixture.
+ */
+export interface ActorCase {
+  readonly name: string;
+  readonly type: string;
+  readonly id: string;
+  readonly violation: ActorViolation | undefined;
+}
+
+const FIXTURE_USER_ID = '4d2c1b1a-0c9e-4a7f-8e2b-00000000a0c1';
+const UNREGISTERED_ID = '4d2c1b1a-0c9e-4a7f-8e2b-00000000a0c2';
+const ANONYMOUS_ID = systemActorId('anonymous');
+const REGISTERED_SYSTEM = SYSTEM_ACTORS.entries.find((entry) => entry.kind !== 'anonymous');
+
+/**
+ * The R2 to R5 cases every actor boundary runs: `actorViolation` here, `recordAuditEvent` in
+ * `@fixora/platform-audit` and `outbox.append` in `@fixora/platform-outbox`, so the three cannot
+ * disagree. The valid `system` case joins the table once the registry holds a non-anonymous entry
+ * (the first is FIX-DATA-007's `retention-expiry`); until then `actors.test.ts` covers it with an
+ * injected registry.
+ */
+export const ACTOR_CASES: readonly ActorCase[] = Object.freeze(
+  [
+    { name: 'a user with an internal User id', type: 'user', id: FIXTURE_USER_ID },
+    { name: 'the anonymous entry', type: 'anonymous', id: ANONYMOUS_ID },
+    {
+      name: 'the anonymous entry, upper case',
+      type: 'anonymous',
+      id: ANONYMOUS_ID.toUpperCase(),
+    },
+    ...(REGISTERED_SYSTEM === undefined
+      ? []
+      : [{ name: 'a registered system actor', type: 'system', id: REGISTERED_SYSTEM.actor_id }]),
+    ...['homeowner', 'operations', 'technician', 'fixture-operator', 'User', ''].map((type) => ({
+      name: `the actor type "${type}"`,
+      type,
+      id: FIXTURE_USER_ID,
+      violation: 'ACTOR_TYPE_UNKNOWN' as const,
+    })),
+    {
+      name: 'a user with a provider subject',
+      type: 'user',
+      id: 'fixture-provider-subject',
+      violation: 'ACTOR_ID_INVALID' as const,
+    },
+    {
+      name: 'a system actor outside the registry',
+      type: 'system',
+      id: UNREGISTERED_ID,
+      violation: 'ACTOR_SYSTEM_UNREGISTERED' as const,
+    },
+    {
+      name: 'a system actor with the anonymous id',
+      type: 'system',
+      id: ANONYMOUS_ID,
+      violation: 'ACTOR_SYSTEM_ANONYMOUS' as const,
+    },
+    {
+      name: 'anonymous with another id',
+      type: 'anonymous',
+      id: FIXTURE_USER_ID,
+      violation: 'ACTOR_ANONYMOUS_MISMATCH' as const,
+    },
+    {
+      name: 'a user with a registry id',
+      type: 'user',
+      id: ANONYMOUS_ID,
+      violation: 'ACTOR_USER_REGISTERED' as const,
+    },
+    {
+      name: 'a user with a registry id, upper case',
+      type: 'user',
+      id: ANONYMOUS_ID.toUpperCase(),
+      violation: 'ACTOR_USER_REGISTERED' as const,
+    },
+  ].map((actorCase): ActorCase => Object.freeze({ violation: undefined, ...actorCase })),
+);

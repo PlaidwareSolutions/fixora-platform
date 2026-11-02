@@ -86,12 +86,107 @@ Failure tests: a forced constraint violation inside a repository save rolls the 
 
 **Out of scope** (requirement): commands, queries, routes, facade (FIX-ID-002); transition rules and invariants beyond constraints (FIX-ID-003); events, outbox writes, consumers, jobs (FIX-ID-004); the `Authorizer`, permissions and the matrix (FIX-ID-005); `OrganizationMembership`, `EmergencyContact`, export, provider reconciliation, any provider adapter; expiry of `platform` rows (FIX-DATA-007); the invitation secret column (FIX-ID-002, additive). **Size:** about 3,000 lines including tests, larger than a platform package because it carries five repositories and the supporting changes.
 
-**Risks.** (1) Version collisions between the three parallel lanes after this merge: D3, and CI on `main` before any deploy. (2) A migration valid on 16 failing on 18: D15's local 18 run; on Railway the pre-deploy fails, the old API keeps serving and the workers' gate holds; fix forward, never edit an applied file. (3) Test-database leftovers: all five bundled-set suites depend on the shared drop lists (D14), and a missed table breaks `tearDown` loudly, not silently. (4) Append-only consent history versus a future counsel answer requiring deletion (FD-14 F-1): relaxing the trigger would be a later migration with its own decision. (5) The registry append-only check needs `origin/main`: it runs uncached, fails in CI when the ref is missing and skips with a reason only locally (D12). (6) Mirror drift between the registry JSON and `SYSTEM_ACTORS`: a failing test, not silent. (7) Entry gate 3 holds: #151 is on `main` (`a2cf746`), merged into this branch before implementation. (8) OD-ID-001-03 answered (b): the migrations and the discovery code move before #152 merges; the repositories and tests are unaffected. (9) The D2 reference rule is lexical: SQL inside dollar-quoted bodies is checked by review only (stated in the README).
+**Risks.** (1) Version collisions between the three parallel lanes after this merge: D3, and CI on `main` before any deploy. (2) A migration valid on 16 failing on 18: D15's local 18 run; on Railway the pre-deploy fails, the old API keeps serving and the workers' gate holds; fix forward, never edit an applied file. (3) Test-database leftovers: all five bundled-set suites depend on the shared drop lists (D14), and a missed table breaks `tearDown` loudly, not silently. (4) Append-only consent history versus a future counsel answer requiring deletion (FD-14 F-1): relaxing the trigger would be a later migration with its own decision. (5) The registry append-only check needs `origin/main`: it runs uncached, fails in CI when the ref is missing and skips with a reason only locally (D12). (6) Mirror drift between the registry JSON and `SYSTEM_ACTORS`: a failing test, not silent. (7) Entry gate 3 holds: #151 is on `main` (`a2cf746`), merged into this branch before implementation. (8) OD-ID-001-03 was answered (a) by the founder on 2026-11-02: the shared folder with owner-tagged files stays; the ADR-0012 R11 clarifying note follows in a separate `needs-owner` pull request. (9) The D2 reference rule is lexical: SQL inside dollar-quoted bodies is checked by review only (stated in the README).
 
 ### 1.7 Critique round (2026-11-02)
 
 Two fresh-context critiques (feasibility and governance) were checked against the sources. Accepted and folded in: the D2 reference rule for cross-schema `REFERENCES`, `EXECUTE FUNCTION` and `FROM` (both critiques); the ADR-0012 R11 and Data Architecture section 29 reading (D17, OD-ID-001-03); derived counts in the restore-drill rehearsal (D16); the fifth drop-list copy in `migrations-gate.integration.test.ts`, which also takes the bundled-apply test (D14, both critiques); the readiness fixture and `FIXTURE_ENVELOPE_SCHEMA` (D13); `household_members.household_role` and the active-owner index (D6); `ON CONFLICT` outcomes for membership, grant and assignment (D11); D3 restated as "never renamed once applied outside a test database"; read-only seed suite and pre-clean lifecycle (D14, both critiques); the gate-3 status (#151 is on `main`); final erasure under a row lock (D10); consent key, order and scope grammar (D8); the shared actor case table at both boundaries (AC-07); the uncached registry history check (D12); constraint-named assertions with control inserts (AC-02); no `details` on `IDENTITY_ALREADY_MAPPED` (D9). One part was not done in this planning step: merging `origin/main` into the branch. This step makes no commit, so the merge is the first implementation step (header). One point was corrected: `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` matches a fixed keyword list (`from`, `into`, `update`, `join`, `table`, `only`, `truncate`, `lock`), not every qualified reference. D2's reference rule is therefore stricter than the arch rule, not a copy of it.
 
-## 2. Implementation evidence
+## 2. Phase 2 implementation record
 
-Placeholder: files, migrations, commands and results, review findings and the post-merge smoke outputs are recorded here in Phase 2 and Phase 3.
+Implemented on `req/FIX-ID-001-identity-foundation` (pull request #152, a draft from the start of work) in three sequential parts: A the database platform, B the actor contracts, C the identity domain. Then a three-lens review with a verifier per finding, and a fix pass. The plan commits are `691929a` and `fce6570`. The implementation is the commit that adds this section.
+
+### 2.1 Files
+
+- **Part A, database platform.**
+  - Migrations: `platform/database/migrations/0006_identity-foundation.sql` (16 tables, the append-only triggers) and `0007_identity-reference-data.sql` (the reference rows).
+  - Owner rule: `platform/database/src/migrations/ownership.ts`. `validate.ts`, `findings.ts` and `sql-scan.ts` gain four finding codes, among them `MIGRATION_FOREIGN_SCHEMA_REFERENCE` and `MIGRATION_OWNER_UNKNOWN`.
+  - Shared drop lists `BUNDLED_MIGRATION_TABLES` and `BUNDLED_MIGRATION_FUNCTIONS` in `@fixora/platform-database/testing`, used by every bundled-set suite (`apps/api`, `apps/worker`, `apps/ai-worker`, the readiness proof).
+  - The restore-drill rehearsal reads derived counts (D16).
+  - `platform/database/README.md` documents D1 to D3.
+- **Part B, actor contracts.**
+  - The system-actor registry: `contracts/schemas/system-actors.json`, with one `anonymous` entry, and its schema.
+  - `platform/events/src/actors.ts`, exporting `ACTOR_TYPES`, `SYSTEM_ACTORS`, `actorViolation` and `systemActorId`.
+  - `envelope.v1.schema.json` limits `actor_type` to `user | system | anonymous`. `EVENT_ACTOR_INVALID` covers the registry rules.
+  - `ActorType` in `@fixora/event-types`.
+  - `recordAuditEvent` and `outbox.append` refuse bad actors before any statement, and the shared `ACTOR_CASES` table runs at both boundaries.
+  - `@fixora/platform-audit/testing` (`readAuditEvents`).
+  - The uncached registry history check `scripts/contracts/system-actors-history.test.mjs`.
+  - Fixtures and READMEs changed to `user`.
+- **Part C, identity domain** (`domains/customer-identity`).
+  - Five aggregates with their status sets, identifiers and `IDENTITY_*` errors.
+  - Five repositories over `identity.*` only: user account, household, property access, consent ledger, role catalog.
+  - Eight integration suites and the shared harness `identity.test-support.ts`.
+  - Package, tsconfig, vitest and manifest changes, `domains/README.md` (tests beside source, migrations, data access, actors) and `tests/README.md`.
+- **Architecture rule.** `ARCH_DOMAIN_EXTERNAL_IMPORT` now allows exactly one third-party import, `vitest`, and only in a domain `*.test.<ext>` file (`DOMAIN_TEST_FILE_ALLOWLIST`). A vendor SDK in a test file, or `vitest` in a source file, still fails. This is the placement decision the rule's comment left to the first domain requirement with tests.
+
+### 2.2 Deviations from section 1, each inside the delegated boundary
+
+1. **Owner tags on test fixtures.** The runner calls `validateMigrationSet`, so the owner rule also applies to `db:migrate`. Every scratch migration in the database tests therefore carries `-- owner: platform`.
+2. **One restore-drill rehearsal test changed meaning.** "Ledger row 0005 deleted" became "the newest ledger row deleted": with 0006 and 0007 applied, deleting row 5 is a ledger gap, not a pending migration. The drill scripts are unchanged.
+3. **Constraints beyond D6:**
+   - `household_invitations.invited_by_user_id NOT NULL`;
+   - length and non-blank checks on the policy and terms versions, matching the `consent_granted` v1 rule;
+   - ordering checks on ended and revoked times;
+   - format checks on reference keys;
+   - unique `seq`;
+   - a file declaring two owners is `MIGRATION_OWNER_UNKNOWN`.
+4. **The registry history check adds one rule:** `version` never decreases. Its removed-entries list restates the canonical one in `actors.ts`, because it runs before any package is built. Each copy has its own negative tests.
+5. **More actor codes than the plan named.** `actorViolation` returns six codes. A bad type or a non-UUID id fails the envelope schema as `EVENT_ENVELOPE_INVALID`, and only the registry rules give `EVENT_ACTOR_INVALID`. Audit now also refuses a non-UUID actor id.
+6. **`ReinstateUser` is not yet in `manifest.yaml`.** `scripts/validate-workspace.domains.test.mjs` holds the manifest's command list equal to the specification's section 7 table, and the amendment of 2026-11-02 sits below that table and leaves the table unchanged. A manifest comment records this. FIX-ID-002, which implements the command, settles it.
+7. **Error mapping.** Constraint violations and refused statements map to `IDENTITY_WRITE_REJECTED`. Unavailable-database, serialization and commit-unknown errors keep their platform codes, because each has its own retry rule.
+8. **One AC-02 case names a different constraint.** PostgreSQL evaluates `CHECK` constraints in name order, so an unknown grantee type trips `property_access_grants_grantee_check` first. The test says so in a comment.
+9. **Two extra domain dependencies and some extra methods.**
+   - `@fixora/platform-auth`: the mapping methods take an `AuthIdentity`.
+   - `@fixora/shared-types`: `isRecord`.
+   - Methods beyond the plan's list: `ensureProfile`, `endMembership`, `revokeAccess`, `revokeAssignment` and others.
+   - Insert methods retry once if the conflicting row vanishes before the follow-up read.
+   - Ids must be lowercase UUIDs.
+   - Only consent `effectiveAt` and terms `acceptedAt` may be supplied, and only in the past.
+
+### 2.3 Review
+
+There were three implementation lenses (correctness and data, security and privacy, architecture and contracts). Each finding was checked by a fresh verifier. Two lenses found nothing. One finding was confirmed and fixed.
+
+**IDN1-1.** The ordering checks compared two `now()` values taken by different transactions. Suppose a transaction began before a membership, grant or assignment row was committed. When it ended or revoked that row, it wrote an end time earlier than the start time, so the check refused the write and the whole unit of work rolled back. The verifier reproduced this on PostgreSQL 16.
+
+The fix: the three statements write `GREATEST(now(), <start>)`. The checks stay, and the DDL is unchanged; only a comment was added. `insideOlderTransaction` replays the interleaving in one regression test per repository. The three tests fail on the old SQL and pass on the new.
+
+### 2.4 Tests and battery, at the implementation commit
+
+- **Root battery.** `pnpm lint` (69 tasks), `format:check`, `typecheck` (67), `test:architecture` (14 tests), `build` (49; the domain's `dist/` holds no test file), `bundles:check`, `contracts:validate`, `test:contract` and `events:validate` (161 event types) all pass. `db:validate` gives "7 migrations (0001..0007)". `check-planning-docs` passes.
+- **`pnpm test`.** 45 tasks; Vitest 1,377 passed; the node runner 1,244 tests with 1,243 passed and 1 skipped. The skip is the registry history check, which has no `origin/main` registry until this merges. It is uncached and fails rather than skips in CI when the ref is missing (D12). Its comparison path was exercised against the staged file.
+- **`pnpm test:integration --concurrency=1` on PostgreSQL 16.** 28 of 28 tasks, 175 tests. The domain suite is 62 tests and `platform-database` 49.
+- **`pnpm test:integration:recovery`.** 9 of 9.
+- **PostgreSQL 18.6 (D15).** The same integration run passed with the same counts on a throwaway local cluster, which was then stopped and deleted.
+
+### 2.5 Acceptance criteria to proof
+
+All test files below are under `domains/customer-identity/src/infrastructure/repositories/`, except where the row says otherwise.
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `validate.test.ts` owner and reference rules; the migration gate applies 0001..0007 with no drift; `db:validate`; both READMEs |
+| AC-02 | `schema.integration.test.ts`: the 16 tables, the ADR-0012 columns, and 13 closed-column cases, each with a refused insert naming its constraint and a valid control insert |
+| AC-03 | `user-account-repository.integration.test.ts`: an unmapped lookup sends one `SELECT`; two mappings for one user; `IDENTITY_ALREADY_MAPPED` without details; concurrent registrations give one user |
+| AC-04 | `consent-ledger-repository.integration.test.ts`: `UPDATE`, `DELETE` and `TRUNCATE` are refused on both tables; effective consent is derived, including a later withdrawal and future-dated rows refused |
+| AC-05 | `seeds.integration.test.ts`: exactly the five keys, equal to `CONSENT_TYPES` |
+| AC-06 | `seeds.integration.test.ts` (two roles, no permission links, household roles `owner` and `member` are not `roles` rows) and `role-catalog-repository.integration.test.ts` (`already-active`, sequential and concurrent) |
+| AC-07 | `ACTOR_CASES` run through `platform/events/src/actors.test.ts`, `platform/audit/src/record.test.ts` and `platform/outbox/src/outbox.test.ts`, plus the envelope contract suites |
+| AC-08 | `household-repository.integration.test.ts`: concurrent saves give one commit and `IDENTITY_HOUSEHOLD_VERSION_CONFLICT`; concurrent `addMember` leaves one active membership |
+| AC-09 | Eight suites under `pnpm test:integration`, each `assertDedicated`, `tearDown` then `setUp` with the shared drop lists; no transaction double |
+| AC-10 | `pnpm test:architecture` |
+| AC-11 | `erase.integration.test.ts`: profile, preferences and references are removed; the user row keeps `erased_at`; only `identity.*` statements; audit rows unchanged and free of the subject; both race orders |
+| AC-12 | `platform/events/src/system-actors.contract.test.ts` and `scripts/contracts/system-actors-history.test.mjs` |
+
+The forced-constraint rollback is in `household-repository.integration.test.ts`. The no-subject, no-SQL, no-parameter log check is in `user-account-repository.integration.test.ts`.
+
+### 2.6 Lifecycle, open decisions and follow-ups
+
+- **Requirement record DONE, with its boxes ticked.** The progress report changes to DONE only in the section 24 reconciliation after the merge.
+- **Post-merge.** 0006 and 0007 reach Development and Staging through each environment's pre-deploy migration. The smoke check (`scripts/railway/smoke.mjs`) must report ledger 0007 = build 0007 in both environments at the merge commit. Its outputs are posted on #152 and recorded in the reconciliation. A failure stops new work.
+- **Specification and ADR text** (OD-ID-001-02, the identity entities, the actor examples, the ADR-0012 R11 note) is in pull request #154, which needs the owner. This requirement does not depend on it.
+- **Follow-ups.**
+  - FIX-ID-002 adds `ReinstateUser` to the manifest once the section 7 table carries it (deviation 6).
+  - A real provider webhook writes as its adapter's registered `webhook` system actor once one exists; the webhook suite records this in a comment.
+  - The D2 reference rule is lexical, so SQL inside dollar-quoted bodies is checked by review only (section 1.6, risk 9).

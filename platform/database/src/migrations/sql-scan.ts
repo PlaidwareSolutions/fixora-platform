@@ -195,7 +195,7 @@ const ALTER_TABLE_DROP = re(
 );
 const SET_SCHEMA = re(String.raw`\bSET\s+SCHEMA\b`);
 
-type TargetKind = 'schema' | 'object';
+export type TargetKind = 'schema' | 'object';
 
 interface RecognisedForm {
   readonly pattern: RegExp;
@@ -327,6 +327,28 @@ function targetFinding(
       `schema "${schema}" is not one of the fourteen approved schemas`,
       index,
     );
+  }
+  return null;
+}
+
+/** The target of a statement in a recognised form, as name parts; `null` when it names none. */
+export interface StatementTarget {
+  readonly kind: TargetKind;
+  readonly parts: readonly string[];
+}
+
+/**
+ * The target of the first recognised form `statement` matches, for the owner rule of `db:validate`
+ * (FIX-ID-001 D2); `null` for an unrecognised statement or a form without a target. The
+ * qualification and approval of the target are `classifyStatement`'s findings, not this function's.
+ */
+export function recognisedTarget(statement: string): StatementTarget | null {
+  for (const form of RECOGNISED) {
+    const match = form.pattern.exec(statement);
+    if (!match) continue;
+    const raw = match[1];
+    if (form.target === null || raw === undefined) return null;
+    return Object.freeze({ kind: form.target, parts: nameParts(raw) });
   }
   return null;
 }

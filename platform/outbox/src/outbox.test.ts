@@ -1,5 +1,5 @@
 import { type AppError, isAppError } from '@fixora/platform-errors';
-import { createFixtureEventContracts } from '@fixora/platform-events/testing';
+import { ACTOR_CASES, createFixtureEventContracts } from '@fixora/platform-events/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
@@ -36,7 +36,7 @@ const example = {
   aggregate_id: IDS.user,
   occurred_at: '2026-10-31T09:15:00.000Z',
   recorded_at: '2026-10-31T09:15:00.250Z',
-  actor_type: 'homeowner',
+  actor_type: 'user',
   actor_id: IDS.actor,
   market_id: null,
   correlation_id: IDS.correlation,
@@ -67,7 +67,7 @@ const input = (): OutboxEventInput => ({
   aggregate_type: 'User',
   aggregate_id: IDS.user,
   occurred_at: new Date('2026-10-31T09:15:00Z'),
-  actor_type: 'homeowner',
+  actor_type: 'user',
   actor_id: IDS.actor,
   market_id: null,
   causation_id: null,
@@ -120,7 +120,7 @@ describe('append', () => {
       IDS.correlation,
       null,
       null,
-      'homeowner',
+      'user',
       IDS.actor,
     ]);
     expect(event).toEqual(example);
@@ -216,6 +216,38 @@ describe('append', () => {
       expect(JSON.stringify(error), name).not.toContain('Marketing');
     }
     expect(calls).toHaveLength(0);
+  });
+
+  test('AC-07: every case of the shared ADR-0012 table is refused before any statement, or appended', async () => {
+    for (const actorCase of ACTOR_CASES) {
+      const { tx, calls } = createRecordingTransaction({ rowCount: 1 });
+      const candidate = {
+        ...input(),
+        actor_type: actorCase.type as OutboxEventInput['actor_type'],
+        actor_id: actorCase.id,
+      };
+      if (actorCase.violation === undefined) {
+        const event = await inJourney(() => outbox.append(tx, candidate));
+        expect(event.actor_type, actorCase.name).toBe(actorCase.type);
+        expect(event.actor_id, actorCase.name).toBe(actorCase.id.toLowerCase());
+        expect(calls, actorCase.name).toHaveLength(1);
+        continue;
+      }
+      const error = await inJourney(() => rejection(outbox.append(tx, candidate)));
+      expect(isAppError(error), actorCase.name).toBe(true);
+      expect((error as AppError).code, actorCase.name).toBe('EVENT_CONTRACT_VIOLATION');
+      const issues = (error as AppError).details?.issues as readonly { code: string }[];
+      // R2 and the uuid form are the envelope schema's; R3 to R5 are the registry rule's
+      expect(
+        issues.map((issue) => issue.code),
+        actorCase.name,
+      ).toEqual([
+        ['ACTOR_TYPE_UNKNOWN', 'ACTOR_ID_INVALID'].includes(actorCase.violation)
+          ? 'EVENT_ENVELOPE_INVALID'
+          : 'EVENT_ACTOR_INVALID',
+      ]);
+      expect(calls, actorCase.name).toHaveLength(0);
+    }
   });
 
   test('a unit of work whose correlation is not a uuid cannot append: contract violation, nothing sent', async () => {

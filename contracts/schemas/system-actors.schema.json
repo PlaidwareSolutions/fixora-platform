@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:schemas:system-actors",
+  "title": "Fixora system-actor registry",
+  "description": "The system actors of ADR-0012 (R4, R5, R7), created by FIX-ID-001: every actor_id a system or anonymous audit row, event or outbox row may carry. Entries are append-only and never removed; each requirement that adds a system actor appends its entry and raises version. Rules the schema cannot express are checked by the contract suite of @fixora/platform-events and scripts/contracts/system-actors-history.test.mjs: unique keys and actor_ids, exactly one anonymous entry, since never above version, and no entry removed or changed against origin/main.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "entries"],
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "actor_id", "kind", "owner", "since", "description"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)*$"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["job", "consumer", "webhook", "automation", "anonymous"]
+          },
+          "owner": {
+            "type": "string",
+            "pattern": "^(?:FIX-[A-Z]+-[0-9]{3}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+          },
+          "since": { "type": "integer", "minimum": 1 },
+          "description": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S" }
+        }
+      }
+    }
+  }
+}

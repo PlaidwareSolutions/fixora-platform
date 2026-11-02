@@ -4,19 +4,30 @@ import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { databaseSection } from './config.js';
-import { type Database, createDatabase } from './database.js';
+import { type Database, createDatabase, handleInternals } from './database.js';
 import { defaultMigrationsDirectory, readMigrationDirectory } from './migrations/files.js';
 import { formatVersion } from './migrations/findings.js';
-import { type DatabaseTestAdmin, createDatabaseTestAdmin } from './testing.js';
+import { runMigrations } from './migrations/runner.js';
+import { APPROVED_SCHEMAS } from './schemas.js';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+} from './testing.js';
 
 /**
  * Real PostgreSQL proof of the FIX-DEP-007 migration gate (decision D4, AC-03) against the
  * dedicated test database named by `DATABASE_URL`, under the shared marker guard: the harness
  * applies the bundled set through the package's own runner; removing the newest ledger row makes
  * the gate refuse with `DATABASE_MIGRATION_PENDING` naming that version only; putting it back
- * while the gate waits lets it pass; no ledger at all leaves every version pending. Fails closed
- * without the variable; nothing is skipped.
+ * while the gate waits lets it pass; no ledger at all leaves every version pending. Since FIX-ID-001
+ * (D14) it also proves, on the same freshly applied database, that `migrate --plan` then finds
+ * nothing pending and no drift, and that the shared drop lists of `./testing` name exactly the
+ * tables and functions the bundled set creates, each referencing table before the one it
+ * references. Fails closed without the variable; nothing is skipped.
  */
+const SCHEMAS = APPROVED_SCHEMAS.map((schema) => schema.name);
 const UNSET =
   'DATABASE_URL must name the dedicated integration-test database (postgres://...); the integration suite fails closed without it';
 
@@ -37,18 +48,6 @@ async function rejection(promise: Promise<unknown>): Promise<AppError> {
   }
   throw new Error('expected a rejection');
 }
-
-/** The tables and functions the bundled migration set creates, for `tearDown`. */
-const BUNDLED_TABLES = [
-  'platform.job_failures',
-  'platform.idempotency_records',
-  'platform.outbox_events',
-  'platform.audit_events',
-];
-const BUNDLED_FUNCTIONS = [
-  'platform.outbox_events_event_immutable()',
-  'platform.audit_events_append_only()',
-];
 
 describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
   const sink = createMemorySink();
@@ -80,8 +79,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
     });
     admin = createDatabaseTestAdmin(database, {
       applyBundledMigrations: true,
-      tables: BUNDLED_TABLES,
-      functions: BUNDLED_FUNCTIONS,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
     });
     await admin.assertDedicated();
     await admin.tearDown();
@@ -108,6 +107,51 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       ledger_version: formatVersion(newest),
       bundled_version: formatVersion(newest),
     });
+  });
+
+  test('FIX-ID-001 D14: on the empty database the bundled set was applied to, the plan finds nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const plan = await runMigrations({
+      driver: internals.driver,
+      log: internals.log,
+      mode: 'plan',
+    });
+    expect(plan.ledger_version).toBe(newest);
+    expect(plan.pending).toEqual([]);
+    expect(plan.applied).toEqual([]);
+  });
+
+  test('FIX-ID-001 D14: the shared drop lists name exactly what the bundled set creates, in a working drop order', async () => {
+    const tables = await ta().rows<{ name: string }>(
+      `SELECT table_schema || '.' || table_name AS name FROM information_schema.tables
+       WHERE table_type = 'BASE TABLE' AND table_schema = ANY($1::text[])
+         AND (table_schema, table_name) <> ('platform', 'schema_versions')`,
+      [SCHEMAS],
+    );
+    expect(tables.map((row) => row.name).sort()).toEqual([...BUNDLED_MIGRATION_TABLES].sort());
+    const functions = await ta().rows<{ signature: string }>(
+      `SELECT p.oid::regprocedure::text AS signature FROM pg_catalog.pg_proc p
+       JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = ANY($1::text[])`,
+      [SCHEMAS],
+    );
+    expect(functions.map((row) => row.signature).sort()).toEqual(
+      [...BUNDLED_MIGRATION_FUNCTIONS].sort(),
+    );
+    // a referencing table is dropped before the table it references
+    const references = await ta().rows<{ child: string; parent: string }>(
+      `SELECT c.conrelid::regclass::text AS child, c.confrelid::regclass::text AS parent
+       FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
+       WHERE c.contype = 'f' AND n.nspname = ANY($1::text[])`,
+      [SCHEMAS],
+    );
+    expect(references.length).toBeGreaterThan(0);
+    for (const { child, parent } of references) {
+      if (child === parent) continue;
+      expect(BUNDLED_MIGRATION_TABLES.indexOf(child)).toBeLessThan(
+        BUNDLED_MIGRATION_TABLES.indexOf(parent),
+      );
+    }
   });
 
   test('violation: the newest ledger row removed, no wait: DATABASE_MIGRATION_PENDING naming that version only', async () => {
