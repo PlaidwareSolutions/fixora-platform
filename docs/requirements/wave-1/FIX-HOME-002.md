@@ -8,7 +8,7 @@
 **Participating domains:** Customer & Identity (decides property and household access, reached per ADR-0011)  
 **Client applications:** Homeowner, through the generated API client (FIX-HO-001) in FIX-HO-002 and FIX-HO-003  
 **Dependencies:** FIX-HOME-001, FIX-HOME-003, FIX-ID-002, FIX-API-003, FIX-API-004, ADR-0011 Cross-domain call pattern  
-**Required reading:** Home Intelligence Domain Specification sections 7, 8, 11, 13 and 15, API & Contract Specification sections 9, 12, 13 and 26 to 30 (`docs/05-platform/api-contract-specification.md`), Architecture Constitution sections 5, 9, 10, 16, 20 and 21, `apps/api/README.md` (pipeline steps 8 and 9), ADR-0011 Cross-domain call pattern and ADR-0012 Role vocabulary (proposed, PR #147), FIX-HOME-001 and FIX-HOME-003 records, FD-14 statement 8
+**Required reading:** Home Intelligence Domain Specification sections 7, 8, 11, 13 and 15, API & Contract Specification sections 9, 12, 13 and 26 to 30 (`docs/05-platform/api-contract-specification.md`), Architecture Constitution sections 5, 9, 10, 16, 20 and 21, `apps/api/README.md` (pipeline steps 8 and 9), ADR-0011 Cross-domain call pattern and ADR-0012 Role vocabulary (both accepted on 2026-11-02), FIX-HOME-001 and FIX-HOME-003 records, FD-14 statement 8
 
 ## Business Objective
 

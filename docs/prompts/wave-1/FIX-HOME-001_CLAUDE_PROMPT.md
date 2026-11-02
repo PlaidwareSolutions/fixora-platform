@@ -22,7 +22,7 @@ Start only when every dependency is DONE on `main` and the entry gates of `docs/
 8. FIX-ID-001 implementation record (`docs/implementation/FIX-ID-001-plan.md`)
 9. Revised Roadmap Phase C: "C3. Property Digital Twin foundation" and "Exit gate"
 - Authoritative requirement: `docs/requirements/wave-1/FIX-HOME-001.md`
-- Relevant ADRs: ADR-0012 Role vocabulary (actor types in provenance), once Accepted
+- Relevant ADRs: ADR-0012 Role vocabulary (actor types in provenance), accepted on 2026-11-02
 
 ## Objective
 

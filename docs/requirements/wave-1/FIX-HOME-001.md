@@ -18,7 +18,7 @@ The storage must let Fixora tell user-provided, inferred, template-derived and c
 
 ## User / Actor
 
-No end-user actor. The callers are Home Intelligence application code and its tests. Actors recorded in provenance are internal identifiers: a `user` actor is the internal User id from Customer & Identity (FIX-ID-001), and a `system` actor is a system-actor registry entry (ADR-0012 Role vocabulary, proposed in PR #147). No provider subject, e-mail or phone number is stored.
+No end-user actor. The callers are Home Intelligence application code and its tests. Actors recorded in provenance are internal identifiers: a `user` actor is the internal User id from Customer & Identity (FIX-ID-001), and a `system` actor is a system-actor registry entry (ADR-0012 Role vocabulary, accepted on 2026-11-02). No provider subject, e-mail or phone number is stored.
 
 ## Preconditions
 

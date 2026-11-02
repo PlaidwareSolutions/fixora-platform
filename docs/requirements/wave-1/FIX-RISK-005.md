@@ -30,7 +30,7 @@ Give Trust & Risk its authenticated authoring routes, and prove that Trust & Ris
 ## Preconditions
 
 - FIX-RISK-002, FIX-RISK-003 and FIX-RISK-004 are DONE. FIX-HOME-006 is DONE: Home Intelligence's geography query returns a node's full path and confirms that a Market or Service Region exists. FIX-ID-005 is DONE: the Customer & Identity `Authorizer` is composed in `apps/api`, and its facade answers whether a user is the sole `ACTIVE` holder of a platform-scope permission. ADR-0010, ADR-0011 and ADR-0012 are Accepted, and the Wave 1 entry gates hold.
-- Rule numbers (PE-n, OD-0010-n) are those of ADR-0010 as proposed on PR #147; the accepted text governs.
+- Rule numbers (PE-n, OD-0010-n) are those of ADR-0010, accepted on 2026-11-02.
 
 ## Trigger
 
@@ -251,7 +251,7 @@ AC-09 and AC-11, plus a geography read timeout, stale version and concurrent act
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| ADR-0010, ADR-0011, ADR-0012 | Policy engine semantics, cross-domain call pattern and role vocabulary (PR #147) | Founder (acceptance) | The start of this requirement |
+| ADR-0010, ADR-0011, ADR-0012 | Policy engine semantics, cross-domain call pattern and role vocabulary. All three accepted by the founder on 2026-11-02 | Founder (acceptance) | Nothing |
 | OD-0010-1 | Single-person exception to separation of duties. Decided by the founder on 2026-11-02: Development only, with a recorded reason, marked in the audit row; Staging and Production keep two-person approval | Founder | Nothing; AC-04 and AC-18 test it |
 | FD-14 F-6 (authority) | Who may place and release a legal or claim hold, and whether release needs a second person. Recommended until decided: only `platform_admin` holds the hold permissions, with no second-person rule invented | Founder with counsel | Granting hold permissions to any other role |
 | FD-14 F-3 | Retention of audit records | Founder with counsel and a CPA | Nothing; audit is not purged |
