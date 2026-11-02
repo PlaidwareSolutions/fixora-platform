@@ -483,7 +483,38 @@ lease and the last run's start, end, outcome, per-class summary and correlation)
 `@fixora/platform-scheduler` and overwritten on every run. The windows live only in the registry of
 `@fixora/platform-retention`, never in SQL. It uses only SQL valid on PostgreSQL 16 and 18.
 
-`0012_risk-lifecycle-guards.sql` (FIX-RISK-003, owner `trust-risk`) is the database side of the
+`0012_identity-invariants.sql` (FIX-ID-003, owner `customer-identity`) is the database backstop of
+the Customer & Identity state machines and invariants; expand only, with no new table, column or
+row. Trigger functions, each raising SQLSTATE `23514` with a constraint name of its own:
+`identity.users_status_guard()` (`users_status_transition_check`: an account is inserted as
+`PENDING_VERIFICATION` and changes status only along the FIX-ID-003 D1 pairs; a same-status update
+passes), `identity.household_invitations_status_guard()`
+(`household_invitations_status_transition_check`: inserted as `CREATED`, changed only along the D1
+pairs), `identity.lifecycle_end_guard()` with the end column and the constraint as trigger
+arguments (`household_members_lifecycle_check`, `property_access_grants_lifecycle_check`,
+`role_assignments_lifecycle_check`: a row is inserted active, its end time, once set, never
+changes, and `DELETE` and `TRUNCATE` are refused), `identity.household_members_transition_guard()`
+(`household_members_transition_check`: a membership ends only once its account is `CLOSED`; the
+household role moves only `member -> owner`, on an active row, never for a `CLOSED` account),
+`identity.household_owner_check()` (`household_members_owner_check`, after each inserted or updated
+membership and under the household-row lock: a household with active members keeps an active
+owner, ADR-0012 R20),
+`identity.marketing_consent_guard()` (`communication_preferences_marketing_consent_check`: a
+marketing preference is enabled only while the user's account marketing consent is `GRANTED`) and
+`identity.marketing_withdrawal_disable()` (after a `WITHDRAWN` marketing consent record, at any
+scope, every enabled marketing preference of the user is disabled in the same transaction; no
+backstop ever refuses a consent withdrawal); both marketing triggers lock the user row first, so
+an enable and a withdrawal on any path serialise. `identity.is_marketing_topic(text)` is the one place
+that says which preference topics are marketing channels. The status triggers let a value outside
+the closed set pass, so the `0006` closed-set `CHECK`s still name it. It reuses
+`identity.reject_append_only_change()` as a `BEFORE UPDATE` trigger on
+`identity.auth_identity_references` (a verified mapping never moves) and adds two named `CHECK`s:
+`role_assignments_scope_type_organization_check` (no `organization` assignment until
+`OrganizationMembership` exists) and `household_invitations_timestamps_check` (`sent_at` set from
+`SENT` on, `accepted_at` and `accepted_by_user_id` set exactly when `ACCEPTED`, `revoked_at`
+exactly when `REVOKED`). It uses only SQL valid on PostgreSQL 16 and 18.
+
+`0013_risk-lifecycle-guards.sql` (FIX-RISK-003, owner `trust-risk`) is the database side of the
 Trust & Risk lifecycles; expand only, with no table, column or row.
 `risk.guard_policy_version_transition()` (trigger `policy_versions_guard_edge`, `BEFORE UPDATE OF
 state`) admits a changed state of
@@ -771,6 +802,9 @@ after the bundled set is applied, and proves that `migrate --plan` then finds no
 no drift. The `fixora-api`,
 `fixora-worker` and `fixora-ai-worker` bootstrap suites use it. The audit, outbox and idempotency suites all use it; `setUp` and `tearDown` refuse before
 touching anything when an existing approved schema lacks the marker.
+
+A function is named by its signature: `<schema>.<name>()`, or with its argument types, such as
+`identity.is_marketing_topic(text)` (FIX-ID-003).
 
 ## Boundaries and hand-offs
 

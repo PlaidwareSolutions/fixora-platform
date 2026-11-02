@@ -16,6 +16,7 @@ import type {
   ScopeType,
 } from '../../domain/aggregates/role-catalog.js';
 import { isPermissionKey, isRoleKind, isScopeType } from '../../domain/aggregates/role-catalog.js';
+import { stateInvalid } from '../../domain/state-machines/transition.js';
 import { isSnakeKey, isUuid } from '../../domain/value-objects/identifiers.js';
 import { assertTransaction, assertUuid, onlyRow, write } from './sql.js';
 
@@ -43,11 +44,12 @@ interface PermissionRow extends QueryRow {
   readonly updated_at: Date;
 }
 
-interface AssignmentRow extends QueryRow {
+export interface AssignmentRow extends QueryRow {
   readonly id: string;
   readonly user_id: string;
   readonly role_id: string;
-  readonly scope_type: ScopeType;
+  /** Read as text: an unknown value fails closed in `toAssignment` (D10). */
+  readonly scope_type: string;
   readonly scope_id: string | null;
   readonly assigned_at: Date;
   readonly revoked_at: Date | null;
@@ -102,15 +104,18 @@ function toPermission(row: PermissionRow): Permission {
   });
 }
 
-function toAssignment(row: AssignmentRow): RoleAssignment {
-  // role_assignments_scope_id_check: a platform scope has no id, every other scope has one
+/** D10: an unknown scope type, or a scope id breaking `role_assignments_scope_id_check`, fails closed. */
+export function toAssignment(row: AssignmentRow): RoleAssignment {
   let scope: RoleScope;
   if (row.scope_type === 'platform') {
     scope = { type: 'platform' };
-  } else if (row.scope_id !== null) {
+  } else if (
+    (row.scope_type === 'market' || row.scope_type === 'organization') &&
+    row.scope_id !== null
+  ) {
     scope = { type: row.scope_type, id: row.scope_id };
   } else {
-    throw new Error('toAssignment: the row breaks role_assignments_scope_id_check');
+    return stateInvalid();
   }
   return Object.freeze({
     id: row.id,

@@ -29,7 +29,9 @@ export const TEST_MARKER =
 
 const MIGRATION_FILE = /^\d{4}_[a-z0-9-]+\.sql$/;
 const QUALIFIED_NAME = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/;
-const QUALIFIED_FUNCTION = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\(\)$/;
+// A signature: no argument, or argument types such as `(text)` or `(text, uuid)` (FIX-ID-003).
+const QUALIFIED_FUNCTION =
+  /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\((?:[a-z][a-z0-9_ ]*(?:, [a-z][a-z0-9_ ]*)*)?\)$/;
 
 /**
  * The tables the bundled migration set creates, in drop order (a referencing table before the
@@ -92,6 +94,14 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'risk.guard_policy_condition_write()',
   'risk.guard_policy_version_update()',
   'risk.reject_delete()',
+  'identity.marketing_withdrawal_disable()',
+  'identity.marketing_consent_guard()',
+  'identity.is_marketing_topic(text)',
+  'identity.household_members_transition_guard()',
+  'identity.household_owner_check()',
+  'identity.lifecycle_end_guard()',
+  'identity.household_invitations_status_guard()',
+  'identity.users_status_guard()',
   'home.facts_guard()',
   'home.reject_append_only_change()',
   'identity.reject_append_only_change()',
@@ -157,7 +167,7 @@ function schemaOf(qualified: string, kind: string, pattern: RegExp): string {
   const schema = pattern.exec(qualified)?.[1];
   if (schema === undefined || !isApprovedSchema(schema)) {
     throw new TypeError(
-      `createDatabaseTestAdmin: ${kind} "${qualified}" must be <approved schema>.<name>${kind === 'function' ? '()' : ''} in lower case`,
+      `createDatabaseTestAdmin: ${kind} "${qualified}" must be <approved schema>.<name>${kind === 'function' ? '(<argument types>)' : ''} in lower case`,
     );
   }
   return schema;

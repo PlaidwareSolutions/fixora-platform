@@ -81,6 +81,18 @@ describe('createDatabaseTestAdmin', () => {
     expect(() => createDatabaseTestAdmin(database, { functions: ['platform.fn'] })).toThrow(
       TypeError,
     );
+    // FIX-ID-003: a signature may name argument types, in lower case and nothing else
+    expect(() => createDatabaseTestAdmin(database, { functions: ['platform.fn(Text)'] })).toThrow(
+      TypeError,
+    );
+    expect(() =>
+      createDatabaseTestAdmin(database, { functions: ['platform.fn(text); select 1'] }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createDatabaseTestAdmin(database, {
+        functions: ['platform.fn(text)', 'platform.g(text, uuid)'],
+      }),
+    ).not.toThrow();
     expect(() =>
       createDatabaseTestAdmin(database, { probeTables: [{ name: 'operations.p', columns: '' }] }),
     ).toThrow(TypeError);

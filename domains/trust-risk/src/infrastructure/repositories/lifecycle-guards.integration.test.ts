@@ -48,7 +48,7 @@ import { write } from './sql.js';
 
 /**
  * The database side of FIX-RISK-003 against a real PostgreSQL (decisions D9 and D13; AC-01 and
- * AC-08, database half): migration `0012` refuses every policy version state change outside the
+ * AC-08, database half): migration `0013` refuses every policy version state change outside the
  * ADR-0010 PE-12 pairs (`policy_versions_transition_check`), an `APPROVED` or `ACTIVE` version
  * without an approval (`policy_versions_approval_present_check`) and any state change of a
  * `RELEASED` hold (`retention_holds_released_terminal`), leaving the row and the release record as
@@ -60,7 +60,7 @@ import { write } from './sql.js';
  * fires them in, so the comparison does not depend on the server's collation.
  */
 
-/** ADR-0010 PE-12 (FIX-RISK-003 D2): the state pairs `0012` admits. */
+/** ADR-0010 PE-12 (FIX-RISK-003 D2): the state pairs `0013` admits. */
 const LEGAL_PAIRS: ReadonlySet<string> = new Set([
   'DRAFT>VALIDATED',
   'VALIDATED>APPROVED',

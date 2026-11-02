@@ -9,7 +9,7 @@ import { POLICY_VERSION_TRANSITION_INVALID } from '../errors/risk-errors.js';
  * is terminal: a rollback is a new version, never a reactivation (PE-13). `ACTIVE` is reached only
  * from `APPROVED`, so an `ACTIVE` version always carries an approval. Retire and abandon are
  * distinct operations because their guards differ (PE-7(b) for retire, never `ACTIVE` for
- * abandon). Migration `0012` refuses the same state pairs in the database
+ * abandon). Migration `0013` refuses the same state pairs in the database
  * (`policy_versions_transition_check`).
  */
 

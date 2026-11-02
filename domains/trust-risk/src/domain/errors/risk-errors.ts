@@ -33,7 +33,7 @@ export const POLICY_SCOPE_INVALID = defineError({
  * PostgreSQL refused a Trust & Risk write that no repository outcome expects: a `CHECK`, `NOT
  * NULL`, foreign key or unique constraint the repository does not handle with `ON CONFLICT`, or one
  * of the `risk` guard triggers (immutability, no delete, append-only, the lifecycle guards of
- * `0012`). The FIX-DATA-003 error stays on `cause` with its constraint name for server-side
+ * `0013`). The FIX-DATA-003 error stays on `cause` with its constraint name for server-side
  * diagnosis; no raw `DATABASE_*` code of a rejected write leaves the domain, and the unit of work
  * rolls back. The exclusive-activation refusal is `POLICY_SCOPE_CONFLICT` instead (FIX-RISK-003
  * D9). Serialization and availability failures are not rejections and pass through unchanged.

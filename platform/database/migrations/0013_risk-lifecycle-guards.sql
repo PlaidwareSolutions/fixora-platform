@@ -1,4 +1,4 @@
--- 0012_risk-lifecycle-guards.sql (FIX-RISK-003)
+-- 0013_risk-lifecycle-guards.sql (FIX-RISK-003)
 -- owner: trust-risk
 --
 -- The database side of the Trust & Risk lifecycles (FIX-RISK-003 decision D13; ADR-0010 PE-12 and

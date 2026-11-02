@@ -125,7 +125,7 @@ empty `search_path`), every value bound, nothing logged:
   and availability failures pass through unchanged and stay retryable) and
   `isExclusiveActivationConflict`, true for a `POLICY_SCOPE_CONFLICT`, `RISK_WRITE_REJECTED` or
   `DATABASE_CONSTRAINT_VIOLATION` whose cause names `policy_versions_exclusive_active` (PE-7(a),
-  D7). The lifecycle guards of migration `0012` (FIX-RISK-003 D13: legal PE-12 state pairs only,
+  D7). The lifecycle guards of migration `0013` (FIX-RISK-003 D13: legal PE-12 state pairs only,
   an approval on every `APPROVED` or `ACTIVE` version, a `RELEASED` hold never reopened) surface as
   `RISK_WRITE_REJECTED` with their constraint name on `cause`. A stale save is the
   platform `VERSION_CONFLICT`; an absent row is `undefined` from `load`, `findByName` and

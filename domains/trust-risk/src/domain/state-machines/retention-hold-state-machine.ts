@@ -21,7 +21,7 @@ import { transitionReason } from './transition-reason.js';
  * and `ACTIVE -release-> RELEASED`. `RELEASED` is terminal: a new hold is placed instead. No hold
  * expires: there is no expiry, duration or automatic transition, and no operation but release
  * ends one. Both operations need a `user` and a reason. No criterion for placing or releasing a
- * hold is encoded (the F-6 criteria stay with the founder and counsel). Migration `0012` refuses a
+ * hold is encoded (the F-6 criteria stay with the founder and counsel). Migration `0013` refuses a
  * reopen in the database (`retention_holds_released_terminal`).
  */
 

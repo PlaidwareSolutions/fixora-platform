@@ -11,6 +11,7 @@ import { householdRepository } from './household-repository.js';
 import {
   connectTestDatabase,
   contend,
+  createActiveAccount,
   insideOlderTransaction,
   newId,
   rejection,
@@ -19,7 +20,6 @@ import {
   INSERT_GRANT_SQL,
   propertyAccessRepository as repository,
 } from './property-access-repository.js';
-import { userAccountRepository } from './user-account-repository.js';
 
 /**
  * The Property access repository against a real PostgreSQL (FIX-ID-001 D5, D6 and D11; ADR-0012
@@ -48,9 +48,7 @@ describe('FIX-ID-001 PropertyAccessRepository against a real PostgreSQL', () => 
     await admin.tearDown();
     await admin.setUp();
     await database.transaction(async (tx) => {
-      fixture.userId = (
-        await userAccountRepository.createAccount(tx, { status: 'ACTIVE' })
-      ).user.id;
+      fixture.userId = (await createActiveAccount(tx)).user.id;
       fixture.householdId = (await householdRepository.createHousehold(tx)).id;
     });
   });

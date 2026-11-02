@@ -29,7 +29,7 @@ const RISK_TABLES = [
   'retention_holds',
 ];
 
-/** The seven trigger functions of `0010` and the two lifecycle guards of `0012` (FIX-RISK-003 D13). */
+/** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
   'guard_exclusive_active',
   'guard_policy_condition_write',
@@ -273,7 +273,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     const triggers = await adm().rows<{ table_schema: string; function_schema: string }>(
       "SELECT tn.nspname AS table_schema, fn.nspname AS function_schema FROM pg_trigger AS t JOIN pg_class AS c ON c.oid = t.tgrelid JOIN pg_namespace AS tn ON tn.oid = c.relnamespace JOIN pg_proc AS p ON p.oid = t.tgfoid JOIN pg_namespace AS fn ON fn.oid = p.pronamespace WHERE NOT t.tgisinternal AND (tn.nspname = 'risk' OR fn.nspname = 'risk')",
     );
-    // 16 of 0010 and the two lifecycle guards of 0012 (FIX-RISK-003 D13)
+    // 16 of 0010 and the two lifecycle guards of 0013 (FIX-RISK-003 D13)
     expect(triggers.length).toBe(18);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
