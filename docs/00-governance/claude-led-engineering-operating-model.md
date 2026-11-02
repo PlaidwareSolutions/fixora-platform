@@ -1,7 +1,7 @@
 # FIXORA
 # Claude-Led Engineering Operating Model
 
-**Status:** Accepted 2026-10-31; amended 2026-10-31 (delegated merges, section 2 step 8 and section 6); amended 2026-10-31 (plan decisions delegated, section 2 steps 3 and 8, sections 6 and 9); amended 2026-11-01 (infrastructure inside an approved budget and setup merged under the delegated rule, section 2 step 8; owner instruction in the Claude Code session of that day, recorded on PR #118); amended 2026-11-01 (live Now status, section 2 step 2 and section 7); amended 2026-11-01 (a failed smoke check after a deployable merge stops new work, section 2 step 9 and section 7; owner decision OD-DEP-007-07 recorded in `docs/implementation/FIX-DEP-007-plan.md`; takes effect when the owner approves and merges its PR). The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
+**Status:** Accepted 2026-10-31; amended 2026-10-31 (delegated merges, section 2 step 8 and section 6); amended 2026-10-31 (plan decisions delegated, section 2 steps 3 and 8, sections 6 and 9); amended 2026-11-01 (infrastructure inside an approved budget and setup merged under the delegated rule, section 2 step 8; owner instruction in the Claude Code session of that day, recorded on PR #118); amended 2026-11-01 (live Now status, section 2 step 2 and section 7); amended 2026-11-01 (risk-tiered review depth, sections 3 and 5; owner request in the Claude Code session of that day; takes effect when the owner approves and merges its PR); amended 2026-11-01 (batched and tool-assisted reconciliation, sections 7 and 8; takes effect when the owner approves and merges its PR); amended 2026-11-01 (a failed smoke check after a deployable merge stops new work, section 2 step 9 and section 7; owner decision OD-DEP-007-07 recorded in `docs/implementation/FIX-DEP-007-plan.md`; takes effect when the owner approves and merges its PR). The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
 **Relationship to authority:** this document **supplements** the Claude Engineering Operating Manual (`claude-engineering-operating-manual.md`) and sits below it in the `CLAUDE.md` hierarchy. It adds a delivery workflow; it never overrides the Architecture Constitution, the Operating Manual, the Repository and Workspace Specification, requirement files or the execution sequence. Where this document and the Operating Manual differ, the Operating Manual wins and this document is corrected.
 **Purpose:** let Claude Code own routine engineering end to end, in VS Code, with the product owner approving only material decisions and merges.
 
@@ -35,10 +35,18 @@ select -> dependency check -> plan (short, decisions recorded) -> implement -> t
 
 # 3. Review stack per PR
 
+The plan (section 2 step 2) classifies the requirement into a **review tier** and states the reason; the PR body repeats both under `Independent review`. A PR without a requirement plan, such as a `tooling/` or `docs/reconcile-after-<ID>` PR, classifies itself the same way and states its tier and reason in the PR body.
+
+- **HIGH:** the requirement touches security, authentication or authorisation, personal data, payments or money, infrastructure or spend, migrations or destructive data operations, or an external provider.
+- **STANDARD:** none of those traits, for example documentation, tooling, presentation, or domain code without those traits.
+
+When in doubt the tier is HIGH. Any reviewer may raise a STANDARD requirement to HIGH, and the owner may mark any requirement HIGH; a raised tier is not lowered again. The tier sets only the depth of the plan critique and of the independent review; CI, the root checks of section 4, live evidence and the merge conditions of section 2 step 8 are the same for both tiers.
+
 | Check | When | Who |
 | --- | --- | --- |
 | Full root checks, output pasted in the PR body | every PR | engineering lead |
-| Fresh-context reviewer subagent given the requirement file, the relevant Constitution sections and the diff, asked for architecture compliance, acceptance criteria, failure paths, security, data ownership, test quality, missing negatives and scope creep | every code PR | independent reviewer |
+| Fresh-context critique of the plan for feasibility and governance | every requirement plan. HIGH: two critiques, one per lens; STANDARD: one critique covering both | independent reviewer |
+| Fresh-context reviewer subagent given the requirement file, the relevant Constitution sections and the diff, asked for architecture compliance, acceptance criteria, failure paths, security, data ownership, test quality, missing negatives and scope creep; each finding is checked by a separate verifier before it is applied or dismissed | every code PR. HIGH: three or more review lenses chosen for the requirement, with an adversarial verifier per finding; STANDARD: one lens covering all of these, with verification | independent reviewer |
 | `/code-review` | every code PR | engineering lead |
 | `/security-review` | any PR touching auth, secrets, configuration, data access, deployment or external calls | engineering lead |
 | CI on the PR | every PR once FIX-DEP-006 exists; until then the local run is the evidence | repository |
@@ -66,7 +74,7 @@ Files changed:
 Architecture impact:                        (none | describe; ADR needed yes/no and why)
 Decisions recorded:                         (D1..Dn, approval comment link)
 Checks run at <commit SHA>:                 (one line per command, PASS/FAIL/not applicable with reason)
-Independent review:                         (reviewer findings and resolution)
+Independent review:                         (review tier and reason; reviewer findings and resolution)
 Security implications:
 ADR status:                                 (accepted ADRs relied on; proposed ADRs, none assumed)
 Unresolved decisions:
@@ -97,6 +105,8 @@ The Fixora Development Plan and Progress Report (`docs/progress/COFOUNDER_DEVELO
 
 Also update `docs/execution/wave-0/backlog.md` in the same reconciliation PR (status, evidence, next action).
 
+**Batched and tool-assisted reconciliation.** Once the owner approves and merges the PR that adds this paragraph, one reconciliation PR may cover every requirement merged since the last reconciliation when several land close together; it is still opened immediately after those merges and before the next requirement's implementation begins, it never waits for a PR that has not yet merged, and its branch is named after the newest merged requirement. The mechanical parts are produced by the repository tool once it is merged (until then by hand) and the narrative parts are written and reviewed by the engineering lead, as Operating Manual section 24 ("Post-merge freshness rule") sets out; steps 2 to 5 above otherwise apply unchanged.
+
 **Live Now status.** Since 2026-11-01 (owner decision in the Claude Code session of that day) the draft PR is open from the start of the requirement's work, and the engineering lead keeps the `fixora-now` status block in its description current at every step change (research, plan, implement, checks, review, fixes, ready, merge, reconcile, or waiting with the question the owner must answer) with `node scripts/progress-site/now.mjs`. After the merge the block continues on the reconciliation PR with step `reconcile`, because the progress site reads open PRs only. The site shows the newest block as its "Now" tile and marks it stale after four hours without an update (`scripts/progress-site/README.md`, "The Now tile"). The block is a working note, not a requirement lifecycle status; the report on `main` stays authoritative.
 
 **Smoke check after each deployable merge.** Owner decision OD-DEP-007-07 (`docs/implementation/FIX-DEP-007-plan.md`): after every merge to `main` that touches a deployable's watched paths, whatever kind of PR it was, the engineering lead runs `node scripts/railway/smoke.mjs` for Development and for Staging (`deploy/railway/README.md`) and posts both outputs as a comment on the merged PR before the next requirement starts; a result that names a newer commit as superseding the target is rerun for that commit, and the rerun's result counts. If either result is a failure (exit 1) or ambiguous (exit 2), no new requirement starts and no other merge touching a deployable's watched paths happens, except the PR that fixes or reverts the cause, until the cause is fixed or reverted and a rerun passes (exit 0) in both environments. Meanwhile the Now status shows step `fixes`, or `waiting` with the question when the owner must answer or act, and a PR carrying such a question gets the `needs-owner` label.
@@ -106,7 +116,7 @@ The report remains a derived management view: it never changes architecture, req
 # 8. Branches and pull requests
 
 - `main` is the only long-lived branch. Everything else is `req/<ID>-<short-title>`, `adr/ADR-NNNN-<short-title>`, `docs/reconcile-after-<ID>` or `tooling/<short-title>`, created from current `main` and deleted after merge by the owner.
-- One requirement per PR. Plan and implementation share one PR and one branch. Unrelated changes never share a PR.
+- One requirement per PR (a reconciliation PR may cover several merged requirements, section 7). Plan and implementation share one PR and one branch. Unrelated changes never share a PR.
 - Historical branches from before the 2026-10-31 rollback are reference material; nothing is cherry-picked from them without the owner's approval.
 - The bare branch name `req/FIX-PLAT-008` is not used while the local review worker remains loaded (it watches that name).
 - Protect `main` with required checks as soon as the GitHub plan allows it (FIX-DEP-006). Until then, protection is this process.
