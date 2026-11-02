@@ -8,7 +8,12 @@ import {
 } from '@fixora/platform-auth/testing';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
-import { type DatabaseTestAdmin, createDatabaseTestAdmin } from '@fixora/platform-database/testing';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+} from '@fixora/platform-database/testing';
 import { assertValidEvent } from '@fixora/platform-events';
 import { createFixtureEventContracts } from '@fixora/platform-events/testing';
 import { consumeOnce } from '@fixora/platform-idempotency';
@@ -78,17 +83,6 @@ function testRedisUrl(): string {
   return outcome.value;
 }
 
-/** The tables and functions the bundled migration set creates (FIX-DEP-007 D4), for `tearDown`. */
-const BUNDLED_TABLES = [
-  'platform.job_failures',
-  'platform.idempotency_records',
-  'platform.outbox_events',
-  'platform.audit_events',
-];
-const BUNDLED_FUNCTIONS = [
-  'platform.outbox_events_event_immutable()',
-  'platform.audit_events_append_only()',
-];
 /** The test consumer's own effect, in a marked approved schema; it stands in for an owning domain's table. */
 const EFFECT = 'operations.readiness_probe_effect';
 
@@ -102,6 +96,13 @@ const WORKER_IDENTITY = { ...API_IDENTITY, service_name: 'fixora-worker' } as co
 
 /** Fixture identities: the operator holds the fixture permission, the outsider holds none. */
 const OPERATOR = { token: 'readiness-operator-token', subject: randomUUID() };
+/**
+ * The operator's internal User id: the audit and event actor of ADR-0012 R3, never the provider
+ * subject. Resolving it from the principal is Customer & Identity's (FIX-ID-002); this suite stands
+ * in with a fixed mapping.
+ */
+const OPERATOR_USER_ID = '4d2c1b1a-0c9e-4a7f-8e2b-00000000a0b1';
+const USER_IDS: ReadonlyMap<string, string> = new Map([[OPERATOR.subject, OPERATOR_USER_ID]]);
 const OUTSIDER = { token: 'readiness-outsider-token', subject: randomUUID() };
 
 /** A test-only permission; no business permission is declared anywhere. */
@@ -137,7 +138,7 @@ const contracts = createFixtureEventContracts({
           aggregate_id: EXAMPLE_ID,
           occurred_at: '2026-11-01T09:00:00.000Z',
           recorded_at: '2026-11-01T09:00:00.100Z',
-          actor_type: 'fixture-operator',
+          actor_type: 'user',
           actor_id: EXAMPLE_ID,
           market_id: null,
           correlation_id: EXAMPLE_ID,
@@ -187,8 +188,8 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
     });
     admin = createDatabaseTestAdmin(apiDatabase, {
       applyBundledMigrations: true,
-      tables: BUNDLED_TABLES,
-      functions: BUNDLED_FUNCTIONS,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
       probeTables: [
         {
           name: EFFECT,
@@ -236,9 +237,11 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
             const action = await authorize({ principal, permission: RECORD_PROBE }, { authorizer });
             const probeId = (request.body as { probe_id?: unknown }).probe_id;
             if (!isUuid(probeId)) throw new TypeError('fixture: probe_id must be a uuid');
-            const subject = action.principal.identity.subject;
+            const userId = USER_IDS.get(action.principal.identity.subject);
+            if (userId === undefined)
+              throw new Error('fixture: the subject is not mapped to a User');
             const audit = await recordAuditEvent(transaction, {
-              actor: { type: 'fixture-operator', id: subject },
+              actor: { type: 'user', id: userId },
               action: 'readiness_probe.record',
               resource: { type: 'readiness_probe', id: probeId },
               after: { recorded: true },
@@ -250,8 +253,8 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
               aggregate_type: 'ReadinessProbe',
               aggregate_id: probeId,
               occurred_at: new Date(),
-              actor_type: 'fixture-operator',
-              actor_id: subject,
+              actor_type: 'user',
+              actor_id: userId,
               market_id: null,
               // the request is the direct cause of the event (Canonical Event Architecture section 9)
               causation_id: request.context.request_id,
@@ -478,7 +481,7 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
     expect(await auditRows(correlationId)).toEqual([
       {
         request_id: requestId,
-        actor_id: OPERATOR.subject,
+        actor_id: OPERATOR_USER_ID,
         action: 'readiness_probe.record',
         resource_id: probeId,
       },

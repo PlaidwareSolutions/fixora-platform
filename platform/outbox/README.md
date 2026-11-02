@@ -38,8 +38,8 @@ await database.transaction(async (tx) => {
     aggregate_type: 'WorkOrder',
     aggregate_id: workOrderId,
     occurred_at: completedAt,
-    actor_type: 'technician',
-    actor_id: technicianId,
+    actor_type: 'user', // ADR-0012: a person is `user`, never a role name
+    actor_id: technicianUserId, // the technician's internal User id, never a provider subject
     market_id: marketId, // or null when the event has no market context
     causation_id: commandId, // or null when the direct cause is not known
     payload: { ... }, // the registered payload of the event
@@ -55,6 +55,13 @@ validated, frozen `EventEnvelope` exactly as stored: identifiers lower-cased, ti
 with millisecond precision. `causation_id` is the caller's, except that when the unit of work names
 a causation (`continueCorrelation` of `@fixora/platform-observability`) a `null` takes that value
 and a different identifier is refused, so the row and the context never disagree.
+
+The actor follows ADR-0012 (FIX-ID-001). `actor_type` is `user`, `system` or `anonymous` (envelope
+v1), and `actor_id` must fit it: the internal User id for `user`, a registered system actor of
+`contracts/schemas/system-actors.json` for `system`, the registry's single `anonymous` entry for
+`anonymous`. A `system` id outside the registry or equal to the `anonymous` entry, `anonymous` with
+another id, and `user` with a registry id are refused with `EVENT_CONTRACT_VIOLATION`
+(`EVENT_ACTOR_INVALID`), before any statement. A role name is never an actor type.
 
 ## Correlation
 
@@ -74,7 +81,7 @@ or mint them lower-case at the boundary.
 | Cause                                                                                                                                                                                                                                                                                            | Effect                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Bad transaction, wrong input keys, a non-string type or non-number version, invalid `occurred_at`, a payload holding a non-JSON value (`undefined`, `Date`, `bigint`, a cycle), no unit of work, a `causation_id` that differs from the unit of work's, an id source that does not return a uuid | `TypeError` before any statement; thrown in the caller's callback it rolls the transaction back                                           |
-| A pending or unregistered type, an unsupported version, a producer that is not the owner, an invalid payload, a non-uuid correlation                                                                                                                                                             | `EVENT_CONTRACT_VIOLATION` (FIX-EVT-001), before any statement; issue codes and pointers only                                             |
+| A pending or unregistered type, an unsupported version, a producer that is not the owner, an invalid payload, a non-uuid correlation, an actor ADR-0012 refuses                                                                                                                                  | `EVENT_CONTRACT_VIOLATION` (FIX-EVT-001), before any statement; issue codes and pointers only                                             |
 | Duplicate `event_id`                                                                                                                                                                                                                                                                             | `DATABASE_CONSTRAINT_VIOLATION` (FIX-DATA-003); the transaction rolls back                                                                |
 | An `UPDATE` to an event column of a stored row                                                                                                                                                                                                                                                   | `DATABASE_STATEMENT_FAILED`: the row's event columns are immutable; `published_at`, `attempt_count` and `last_error` are the dispatcher's |
 | Any other database failure                                                                                                                                                                                                                                                                       | the FIX-DATA-003 code, unchanged; the transaction rolls back                                                                              |

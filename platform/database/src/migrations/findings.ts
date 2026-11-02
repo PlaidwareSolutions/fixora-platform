@@ -31,6 +31,14 @@ export const MIGRATION_FINDING_CODES = Object.freeze([
   'MIGRATION_TARGET_PUBLIC',
   /** A recognised target is not schema-qualified. */
   'MIGRATION_TARGET_UNQUALIFIED',
+  /** No `-- owner: <owner>` line among the file's leading comments (FIX-ID-001 D2). */
+  'MIGRATION_OWNER_MISSING',
+  /** The declared owner is neither `platform` nor an approved domain package, or more than one is declared. */
+  'MIGRATION_OWNER_UNKNOWN',
+  /** A recognised target lies outside the owner's schema, or a domain owner creates or describes a schema. */
+  'MIGRATION_TARGET_FOREIGN_SCHEMA',
+  /** A statement names an approved schema other than the owner's. */
+  'MIGRATION_FOREIGN_SCHEMA_REFERENCE',
   /** An applied migration's file no longer matches the checksum the ledger recorded. */
   'MIGRATION_CHECKSUM_MISMATCH',
   /** The ledger records a version within the repository's range that no file carries. */

@@ -1,4 +1,6 @@
+import type { ActorType } from '@fixora/event-types';
 import { type JsonValue, type Transaction, jsonParam } from '@fixora/platform-database';
+import { actorViolation } from '@fixora/platform-events';
 import { getContext } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
 
@@ -20,13 +22,14 @@ const ACTION = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/;
 const CONTROL_CHARACTER = /\p{Cc}/u;
 
 /**
- * Who performed the action, as the caller's server-side state knows it. No actor vocabulary is
- * approved and the internal actor identifier arrives with the Customer & Identity domain
- * (FIX-ID-001), so the caller supplies both values; nothing here derives an actor from a request,
- * a credential or a provider subject.
+ * Who performed the action, as the caller's server-side state knows it: an ADR-0012 actor
+ * (FIX-ID-001). `user` with the internal `identity` User id, never a provider subject, e-mail or
+ * phone (R3); `system` with a registered system actor's id (R4); `anonymous` with the registry's
+ * single anonymous entry (R5). A role name is never an actor type (R6). Nothing here derives an
+ * actor from a request, a credential or a provider subject.
  */
 export interface AuditActor {
-  readonly type: string;
+  readonly type: ActorType;
   readonly id: string;
 }
 
@@ -76,13 +79,25 @@ function isIdentifier(value: unknown): value is string {
   );
 }
 
-function readPair(value: unknown, field: 'actor' | 'resource'): { type: string; id: string } {
+function readResource(value: unknown): { type: string; id: string } {
   if (!isRecord(value) || !isTypeToken(value.type) || !isIdentifier(value.id)) {
     throw new TypeError(
-      `recordAuditEvent: ${field} must be { type, id } with a lowercase type of at most ${String(MAX_AUDIT_TYPE_LENGTH)} characters and a non-blank id without control characters of at most ${String(MAX_AUDIT_IDENTIFIER_LENGTH)}`,
+      `recordAuditEvent: resource must be { type, id } with a lowercase type of at most ${String(MAX_AUDIT_TYPE_LENGTH)} characters and a non-blank id without control characters of at most ${String(MAX_AUDIT_IDENTIFIER_LENGTH)}`,
     );
   }
   return { type: value.type, id: value.id };
+}
+
+/** ADR-0012 R2 to R5 through `actorViolation`; each field is read once, and the message names the rule, never the value. */
+function readActor(value: unknown): { type: string; id: string } {
+  const { type, id } = isRecord(value) ? value : { type: undefined, id: undefined };
+  const violation = actorViolation(type, id);
+  if (violation !== undefined) {
+    throw new TypeError(
+      `recordAuditEvent: actor must be { type, id } with an ADR-0012 actor type (user, system or anonymous) and a uuid id that type allows (${violation})`,
+    );
+  }
+  return { type: type as string, id: id as string };
 }
 
 function summaryParam(value: unknown, field: 'before' | 'after') {
@@ -113,8 +128,9 @@ function isTransaction(value: unknown): value is Transaction {
  * - The correlation and request identifiers are those of the current unit of work
  *   (`@fixora/platform-observability`); outside one, recording is refused, so no audit row lacks
  *   its correlation.
- * - Invalid input, or a missing unit-of-work context, is a programming error: a `TypeError` thrown
- *   before any statement is sent. Thrown inside the caller's transaction callback, it rolls the
+ * - Invalid input, an actor that ADR-0012 R2 to R5 refuses (`actorViolation` of
+ *   `@fixora/platform-events`), or a missing unit-of-work context, is a programming error: a
+ *   `TypeError` thrown before any statement is sent. Thrown inside the caller's transaction callback, it rolls the
  *   whole transaction back.
  * - A database failure keeps its FIX-DATA-003 code and likewise rolls the transaction back.
  * - The row is append-only: there is no update, delete or read function here, and the database
@@ -128,7 +144,7 @@ export async function recordAuditEvent(
 ): Promise<RecordedAuditEvent> {
   if (!isTransaction(tx)) throw new TypeError('recordAuditEvent: tx must be a Transaction');
   if (!isRecord(input)) throw new TypeError('recordAuditEvent: input must be an object');
-  const actor = readPair(input.actor, 'actor');
+  const actor = readActor(input.actor);
   const action: unknown = input.action;
   if (
     typeof action !== 'string' ||
@@ -139,7 +155,7 @@ export async function recordAuditEvent(
       `recordAuditEvent: action must be lowercase dotted tokens of at most ${String(MAX_AUDIT_ACTION_LENGTH)} characters`,
     );
   }
-  const resource = input.resource === undefined ? undefined : readPair(input.resource, 'resource');
+  const resource = input.resource === undefined ? undefined : readResource(input.resource);
   const reason: unknown = input.reason;
   if (
     reason !== undefined &&

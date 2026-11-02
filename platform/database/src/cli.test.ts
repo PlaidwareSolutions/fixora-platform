@@ -6,6 +6,8 @@ import { createMemorySink } from '@fixora/platform-observability';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { type CliIo, USAGE, runCli } from './cli.js';
+import { defaultMigrationsDirectory, readMigrationDirectory } from './migrations/files.js';
+import { formatVersion } from './migrations/findings.js';
 import { LEDGER_INSERT_SQL } from './migrations/ledger.js';
 import {
   type FakeDriver,
@@ -65,9 +67,11 @@ function io(overrides: Partial<CliIo> & { driver?: FakeDriverOptions } = {}) {
   return { io: { ...base, ...rest }, out, err, sink, drivers, first };
 }
 
+/** The owner line every migration declares (FIX-ID-001 D2). */
+const OWNER = '-- owner: platform\n';
 const VALID = {
-  '0001_one.sql': 'CREATE TABLE platform.one (id integer);\n',
-  '0002_two.sql': 'CREATE TABLE platform.two (id integer);\n',
+  '0001_one.sql': `${OWNER}CREATE TABLE platform.one (id integer);\n`,
+  '0002_two.sql': `${OWNER}CREATE TABLE platform.two (id integer);\n`,
 };
 
 describe('the command line (S-10, S-11, S-16)', () => {
@@ -101,8 +105,8 @@ describe('the command line (S-10, S-11, S-16)', () => {
   test('validate prints every finding with its stable code and exits 1', async () => {
     const t = io({
       directory: await scratch({
-        '0001_one.sql': 'CREATE TABLE one (id integer);\n',
-        '0003_x.sql': 'DELETE FROM platform.one;\n',
+        '0001_one.sql': `${OWNER}CREATE TABLE one (id integer);\n`,
+        '0003_x.sql': `${OWNER}DELETE FROM platform.one;\n`,
       }),
     });
     expect(await runCli(['validate'], t.io)).toBe(1);
@@ -116,10 +120,17 @@ describe('the command line (S-10, S-11, S-16)', () => {
   });
 
   test("validate on the package's own directory passes", async () => {
+    // the count and range are derived from the bundled directory, so a new migration changes no test
+    const { files } = await readMigrationDirectory(defaultMigrationsDirectory());
+    const last = formatVersion(files.at(-1)?.version ?? 0);
     const t = io();
     expect(await runCli(['validate'], t.io)).toBe(0);
     expect(t.out).toEqual([
-      expect.stringMatching(/^db:validate OK: 5 migrations \(0001\.\.0005\) in /),
+      expect.stringMatching(
+        new RegExp(
+          String.raw`^db:validate OK: ${String(files.length)} migrations \(0001\.\.${last}\) in `,
+        ),
+      ),
     ]);
   });
 
@@ -194,7 +205,9 @@ describe('the command line (S-10, S-11, S-16)', () => {
 
     const invalid = io({
       env: ENV,
-      directory: await scratch({ '0002_two.sql': 'CREATE TABLE platform.two (id integer);\n' }),
+      directory: await scratch({
+        '0002_two.sql': `${OWNER}CREATE TABLE platform.two (id integer);\n`,
+      }),
     });
     expect(await runCli(['migrate'], invalid.io)).toBe(1);
     expect(invalid.sink.records.map((r) => r.error_code)).toContain('DATABASE_MIGRATION_INVALID');

@@ -16,7 +16,7 @@ import { claimDueEvents, readDispatchFailures, retryParked } from './dispatch.js
 import { createOutboxDispatcher } from './dispatcher.js';
 import { readOpenJobFailures } from './failures.js';
 import { readOutboxHealth } from './backlog.js';
-import { type Outbox, createOutbox } from './outbox.js';
+import { type Outbox, type OutboxEventInput, createOutbox } from './outbox.js';
 import { createMemoryEventPublisher } from './testing.js';
 
 /**
@@ -79,14 +79,14 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
   };
   let clock = new Date('2026-10-31T12:00:00.000Z').getTime();
   const now = () => new Date(clock);
-  const consent = (n: number) => ({
+  const consent = (n: number): OutboxEventInput => ({
     event_type: 'fixora.customer_identity.consent_granted',
     event_version: 1,
     producer: 'customer-identity',
     aggregate_type: 'User',
     aggregate_id: '4d2c1b1a-0c9e-4a7f-8e2b-00000000d010',
     occurred_at: new Date('2026-10-31T09:15:00Z'),
-    actor_type: 'homeowner',
+    actor_type: 'user',
     actor_id: '4d2c1b1a-0c9e-4a7f-8e2b-00000000d020',
     market_id: null,
     causation_id: null,

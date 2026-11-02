@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:fixora:events:envelope:v1",
   "title": "Fixora canonical event envelope, version 1",
-  "description": "Every canonical event is this object and nothing else (FIX-EVT-001, decision D5). Field names follow the Day-4 architecture section 13.1; the type follows the owner-derived naming rule fixora.<domain_segment>.<fact>. A new top-level field needs envelope version 2. Cross-field rules the schema cannot express are checked by @fixora/platform-events: metadata.producer equals the registry owner, metadata.schema equals <event_type>.v<event_version>, and the payload matches the registered payload schema.",
+  "description": "Every canonical event is this object and nothing else (FIX-EVT-001, decision D5). Field names follow the Day-4 architecture section 13.1; the type follows the owner-derived naming rule fixora.<domain_segment>.<fact>. A new top-level field needs envelope version 2. Cross-field rules the schema cannot express are checked by @fixora/platform-events: metadata.producer equals the registry owner, metadata.schema equals <event_type>.v<event_version>, the payload matches the registered payload schema, and actor_id satisfies ADR-0012 R3 to R5 against the system-actor registry (contracts/schemas/system-actors.json): a system id is a registered non-anonymous entry, an anonymous id is the anonymous entry, and a user id is never a registry id. actor_type is the closed set of ADR-0012 R2 (FIX-ID-001).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -32,7 +32,7 @@
     "aggregate_id": { "type": "string", "format": "uuid" },
     "occurred_at": { "type": "string", "format": "date-time" },
     "recorded_at": { "type": "string", "format": "date-time" },
-    "actor_type": { "type": "string", "pattern": "\\S" },
+    "actor_type": { "type": "string", "enum": ["user", "system", "anonymous"] },
     "actor_id": { "type": "string", "format": "uuid" },
     "market_id": { "type": ["string", "null"], "format": "uuid" },
     "correlation_id": { "type": "string", "format": "uuid" },

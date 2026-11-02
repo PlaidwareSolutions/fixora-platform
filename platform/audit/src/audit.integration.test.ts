@@ -27,6 +27,7 @@ import { createLogger, createMemorySink, runWithContext } from '@fixora/platform
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { recordAuditEvent } from './record.js';
+import { readAuditEvents } from './testing.js';
 
 /** The test-only probe table of the sample privileged operation, in a marked approved schema. */
 const PROBE_TABLE = 'operations.sec003_probe_case';
@@ -72,6 +73,12 @@ const CLOSE_CASE = definePermission({
 
 const TOKEN = 'fixture-token-operator';
 const SUBJECT = 'fixture-operator-subject';
+/**
+ * The operator's internal User id (ADR-0012 R3). Mapping the subject to it is Customer & Identity's
+ * (FIX-ID-002); the sample action stands in with a fixed mapping, and the subject never reaches a row.
+ */
+const OPERATOR_USER_ID = '4d2c1b1a-0c9e-4a7f-8e2b-00000000a0f1';
+const USER_IDS: ReadonlyMap<string, string> = new Map([[SUBJECT, OPERATOR_USER_ID]]);
 
 interface SampleInput {
   readonly authorization: string;
@@ -104,8 +111,10 @@ async function closeProbeCase(input: SampleInput, deps: SampleDeps): Promise<str
       [input.caseId],
     );
     if (changed.rowCount !== 1) throw new Error('probe case is not open');
+    const userId = USER_IDS.get(action.principal.identity.subject);
+    if (userId === undefined) throw new Error('fixture: the subject is not mapped to a User');
     const recorded = await recordAuditEvent(deps.auditTransaction?.(tx) ?? tx, {
-      actor: { type: 'fixture-operator', id: action.principal.identity.subject },
+      actor: { type: 'user', id: userId },
       action: 'probe_case.close',
       resource: { type: 'probe_case', id: input.caseId },
       reason: input.reason,
@@ -222,8 +231,8 @@ describe('FIX-SEC-003 audit events against a real PostgreSQL', () => {
     const [row] = rows;
     expect(row).toMatchObject({
       audit_id: auditId,
-      actor_type: 'fixture-operator',
-      actor_id: SUBJECT,
+      actor_type: 'user',
+      actor_id: OPERATOR_USER_ID,
       action: 'probe_case.close',
       resource_type: 'probe_case',
       resource_id: 'case-ac01',
@@ -235,6 +244,11 @@ describe('FIX-SEC-003 audit events against a real PostgreSQL', () => {
     });
     expect(row?.audit_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(row?.occurred_at).toBeInstanceOf(Date);
+    // the provider subject appears in no column; the actor is the internal User id only
+    expect(JSON.stringify(row)).not.toContain(SUBJECT);
+    // the test-only reader of ./testing returns the same row by actor
+    const byActor = await readAuditEvents(db(), { actorId: OPERATOR_USER_ID });
+    expect(byActor.find((candidate) => candidate.audit_id === auditId)).toEqual(row);
   });
 
   test('AC-03: a forced audit insert failure rolls the business change back with it', async () => {
@@ -275,7 +289,7 @@ describe('FIX-SEC-003 audit events against a real PostgreSQL', () => {
             'case-invalid',
           ]);
           await recordAuditEvent(tx, {
-            actor: { type: 'fixture-operator', id: SUBJECT },
+            actor: { type: 'user', id: OPERATOR_USER_ID },
             action: 'Not A Valid Action',
             resource: { type: 'probe_case', id: 'case-invalid' },
           });
@@ -287,6 +301,32 @@ describe('FIX-SEC-003 audit events against a real PostgreSQL', () => {
     expect(await auditRows('case-invalid')).toHaveLength(0);
   });
 
+  test("AC-07: an actor ADR-0012 refuses ('homeowner', a provider subject) rolls the change back before any audit statement", async () => {
+    await openCase('case-bad-actor');
+    for (const actor of [
+      { type: 'homeowner', id: OPERATOR_USER_ID },
+      { type: 'user', id: SUBJECT },
+    ]) {
+      const thrown = await rejection(
+        inRequest(5, () =>
+          db().transaction(async (tx) => {
+            await tx.query(`UPDATE ${PROBE_TABLE} SET state = 'closed' WHERE id = $1`, [
+              'case-bad-actor',
+            ]);
+            await recordAuditEvent(tx, {
+              actor: actor as never,
+              action: 'probe_case.close',
+              resource: { type: 'probe_case', id: 'case-bad-actor' },
+            });
+          }),
+        ),
+      );
+      expect(thrown).toBeInstanceOf(TypeError);
+    }
+    expect(await caseState('case-bad-actor')).toBe('open');
+    expect(await auditRows('case-bad-actor')).toHaveLength(0);
+  });
+
   test('AC-03: outside a unit of work the audit write is refused and the change rolls back', async () => {
     await openCase('case-no-context');
     const thrown = await rejection(
@@ -295,7 +335,7 @@ describe('FIX-SEC-003 audit events against a real PostgreSQL', () => {
           'case-no-context',
         ]);
         await recordAuditEvent(tx, {
-          actor: { type: 'fixture-operator', id: SUBJECT },
+          actor: { type: 'user', id: OPERATOR_USER_ID },
           action: 'probe_case.close',
         });
       }),

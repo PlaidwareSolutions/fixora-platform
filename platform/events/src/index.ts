@@ -7,7 +7,25 @@
  * files and compiles schemas. It publishes nothing, stores nothing and wires nothing; the outbox,
  * dispatcher and consumer dedupe are FIX-EVT-002 to FIX-EVT-004. In-memory fixtures for producer
  * tests live on `@fixora/platform-events/testing`. The schema evaluator is private to the package.
+ *
+ * FIX-ID-001 added the actor vocabulary of ADR-0012: `ACTOR_TYPES`, the system-actor registry
+ * mirror `SYSTEM_ACTORS` and `actorViolation`, which `validateEvent` and `recordAuditEvent` of
+ * `@fixora/platform-audit` both apply.
  */
+export {
+  ACTOR_TYPES,
+  ACTOR_VIOLATION_CODES,
+  SYSTEM_ACTORS,
+  SYSTEM_ACTOR_KINDS,
+  actorViolation,
+  systemActorId,
+} from './actors.js';
+export type {
+  ActorViolation,
+  SystemActorEntry,
+  SystemActorKind,
+  SystemActorRegistry,
+} from './actors.js';
 export { assembleEventContracts } from './assemble.js';
 export type { ContractSources } from './assemble.js';
 export {

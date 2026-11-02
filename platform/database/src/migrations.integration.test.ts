@@ -37,21 +37,23 @@ const identity = {
 } as const;
 const BASELINE = '0001_approved-schema-baseline.sql';
 const PROBE = 'data002_probe_seq';
+/** The owner line every migration declares (FIX-ID-001 D2). */
+const OWNER = '-- owner: platform\n';
 const TWO = {
   name: '0002_probe-sequence.sql',
-  content: `-- FIX-DATA-002 integration probe\nCREATE SEQUENCE "platform"."${PROBE}";\n`,
+  content: `-- FIX-DATA-002 integration probe\n${OWNER}CREATE SEQUENCE "platform"."${PROBE}";\n`,
 };
 const THREE = {
   name: '0003_probe-increment.sql',
-  content: `ALTER SEQUENCE "platform"."${PROBE}" INCREMENT BY 2;\n`,
+  content: `${OWNER}ALTER SEQUENCE "platform"."${PROBE}" INCREMENT BY 2;\n`,
 };
 const FOUR_BROKEN = {
   name: '0004_probe-broken.sql',
-  content: `ALTER SEQUENCE "platform"."${PROBE}" INCREMENT BY 3;\nALTER SEQUENCE "platform"."data002_does_not_exist" INCREMENT BY 1;\n`,
+  content: `${OWNER}ALTER SEQUENCE "platform"."${PROBE}" INCREMENT BY 3;\nALTER SEQUENCE "platform"."data002_does_not_exist" INCREMENT BY 1;\n`,
 };
 const FOUR = {
   name: '0004_probe-again.sql',
-  content: `ALTER SEQUENCE "platform"."${PROBE}" INCREMENT BY 4;\n`,
+  content: `${OWNER}ALTER SEQUENCE "platform"."${PROBE}" INCREMENT BY 4;\n`,
 };
 const FOUR_EDITED = { name: FOUR.name, content: `-- edited after it was applied\n${FOUR.content}` };
 

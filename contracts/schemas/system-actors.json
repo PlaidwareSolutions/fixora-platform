@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "key": "anonymous",
+      "actor_id": "3f11deb8-70c5-46aa-8167-64685a2bc44b",
+      "kind": "anonymous",
+      "owner": "FIX-ID-001",
+      "since": 1,
+      "description": "The single anonymous actor of ADR-0012 R5: the actor of a public unauthenticated write that its requirement explicitly approves. No Wave 1 requirement is known to need it."
+    }
+  ]
+}

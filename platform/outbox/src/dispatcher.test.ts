@@ -36,7 +36,7 @@ function storedRow(n: number, attempts = 0) {
     correlation_id: CORRELATION,
     causation_id: null,
     market_id: null,
-    actor_type: 'homeowner',
+    actor_type: 'user',
     actor_id: '4d2c1b1a-0c9e-4a7f-8e2b-00000000e020',
     attempt_count: attempts,
     last_error: null,

@@ -21,6 +21,12 @@ The machine-readable canonical event contracts (FIX-EVT-001). Validated by
   support several versions of one type; the first second-version entry also needs a matching entry
   in `docs/05-platform/canonical-event-registry.yaml` and a change to `scripts/validate-workspace.mjs`,
   which today keys the catalog by constant alone, in the requirement that first needs it.
+- **The actor is an ADR-0012 actor.** `actor_type` is `user`, `system` or `anonymous`, never a
+  role name (envelope schema). `actor_id` must fit it, which the validator checks against the
+  system-actor registry `contracts/schemas/system-actors.json` (`EVENT_ACTOR_INVALID`): `user` is
+  the internal User id and never a registry id, `system` a registered entry other than `anonymous`,
+  `anonymous` the registry's single `anonymous` entry. An operations agent acting on a homeowner's
+  case is `user` with the agent's own id (FIX-ID-001).
 - **Metadata agrees with the registry.** `metadata.producer` is the owner; `metadata.schema` is
   `<event_type>.v<event_version>`. The validator checks both.
 - **Payloads are facts, not rows.** Identifiers and business facts only: no secrets, documents,

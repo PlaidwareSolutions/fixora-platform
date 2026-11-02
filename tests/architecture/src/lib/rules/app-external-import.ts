@@ -1,24 +1,9 @@
 import { APP_EXTERNAL_ALLOWLIST } from '../allowlist.js';
 import type { ScanResult } from '../scan.js';
 import type { Violation } from '../violation.js';
-import { externalImportViolations } from './external-import.js';
+import { externalImportViolations, isTestFile } from './external-import.js';
 
-/**
- * A test file by the one piece of evidence the deployables' builds give: `tsconfig.build.json` of
- * every Node.js deployable excludes `src/**\/*.test.ts`, so a `*.test.<ext>` module never reaches
- * `dist/`. Nothing else is exempt: a `*.spec.*` file, a `__tests__/` or `test-support/` directory
- * is compiled and shipped by those builds, so a vendor import there would ship too, and the lint
- * preset's wider `testFiles` list (which also governs where a `/testing` entry may be imported) is
- * deliberately not mirrored here. A deployable that wants a test-support directory excludes it in
- * its build first, and this exemption is widened with that evidence.
- */
-const TEST_FILE = /\.test\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
-
-/** True for a file the deployables' builds leave out of `dist/`; `path` is relative to `src/`. */
-export function isTestFile(path: string): boolean {
-  const basename = path.slice(path.lastIndexOf('/') + 1);
-  return TEST_FILE.test(basename);
-}
+export { isTestFile } from './external-import.js';
 
 /**
  * Source under `apps/<app>/src/` of a deployable that extends the Node.js preset imports no

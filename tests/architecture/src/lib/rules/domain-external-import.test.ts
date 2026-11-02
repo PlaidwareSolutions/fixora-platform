@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'vitest';
 
-import { DOMAIN_EXTERNAL_ALLOWLIST } from '../allowlist.js';
+import { DOMAIN_EXTERNAL_ALLOWLIST, DOMAIN_TEST_FILE_ALLOWLIST } from '../allowlist.js';
 import { scanWorkspace } from '../scan.js';
 import { makeFixture, removeFixture } from '../test-support/fixture.js';
 import { formatViolation } from '../violation.js';
@@ -35,6 +35,31 @@ describe('ARCH_DOMAIN_EXTERNAL_IMPORT', () => {
     expect(run({ 'domains/alpha/src/domain/entities/vendor.ts': vendorFile })).toEqual([
       'ARCH_DOMAIN_EXTERNAL_IMPORT [domains/alpha/src/domain/entities/vendor.ts:1] "some-vendor-sdk": third-party module "some-vendor-sdk" in domain source; domains import only their own internals, other domains\' public entry points, platform and shared packages, and provider SDKs stay behind platform adapters',
       'ARCH_DOMAIN_EXTERNAL_IMPORT [domains/alpha/src/domain/entities/vendor.ts:2] "@vendor/sdk/sub": third-party module "@vendor/sdk" in domain source; domains import only their own internals, other domains\' public entry points, platform and shared packages, and provider SDKs stay behind platform adapters',
+    ]);
+  });
+
+  test('FIX-ID-001: a domain test file may import the test runner and nothing else third-party', () => {
+    expect([...DOMAIN_TEST_FILE_ALLOWLIST]).toEqual(['vitest']);
+    const runner = "import { expect, test } from 'vitest';\ntest('t', () => expect(1).toBe(1));\n";
+    expect(
+      run({
+        'domains/alpha/src/infrastructure/repositories/alpha.integration.test.ts': runner,
+        'domains/alpha/src/domain/aggregates/alpha.test.ts': runner,
+      }),
+    ).toEqual([]);
+    expect(
+      run({
+        // a vendor SDK stays refused in a test file
+        'domains/alpha/src/infrastructure/repositories/vendor.test.ts': vendorFile,
+        // the test runner stays refused outside a test file, which the build ships
+        'domains/alpha/src/infrastructure/repositories/support.spec.ts': runner,
+        'domains/alpha/src/infrastructure/repositories/harness.ts': runner,
+      }),
+    ).toEqual([
+      'ARCH_DOMAIN_EXTERNAL_IMPORT [domains/alpha/src/infrastructure/repositories/harness.ts:1] "vitest": third-party module "vitest" in domain source; domains import only their own internals, other domains\' public entry points, platform and shared packages, and provider SDKs stay behind platform adapters',
+      'ARCH_DOMAIN_EXTERNAL_IMPORT [domains/alpha/src/infrastructure/repositories/support.spec.ts:1] "vitest": third-party module "vitest" in domain source; domains import only their own internals, other domains\' public entry points, platform and shared packages, and provider SDKs stay behind platform adapters',
+      'ARCH_DOMAIN_EXTERNAL_IMPORT [domains/alpha/src/infrastructure/repositories/vendor.test.ts:1] "some-vendor-sdk": third-party module "some-vendor-sdk" in domain source; domains import only their own internals, other domains\' public entry points, platform and shared packages, and provider SDKs stay behind platform adapters',
+      'ARCH_DOMAIN_EXTERNAL_IMPORT [domains/alpha/src/infrastructure/repositories/vendor.test.ts:2] "@vendor/sdk/sub": third-party module "@vendor/sdk" in domain source; domains import only their own internals, other domains\' public entry points, platform and shared packages, and provider SDKs stay behind platform adapters',
     ]);
   });
 

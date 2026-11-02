@@ -26,9 +26,11 @@ const identity = {
   environment: 'development',
 } as const;
 
-const ONE = 'CREATE TABLE platform.one (id integer);\n';
-const TWO = 'CREATE TABLE platform.two (id integer);\n';
-const THREE = 'CREATE TABLE platform.three (id integer);\n';
+/** The owner line every migration declares (FIX-ID-001 D2). */
+const OWNER = '-- owner: platform\n';
+const ONE = `${OWNER}CREATE TABLE platform.one (id integer);\n`;
+const TWO = `${OWNER}CREATE TABLE platform.two (id integer);\n`;
+const THREE = `${OWNER}CREATE TABLE platform.three (id integer);\n`;
 const SET = { '0001_one.sql': ONE, '0002_two.sql': TWO, '0003_three.sql': THREE };
 const sum = (content: string) => checksumOf(content);
 
@@ -412,7 +414,7 @@ describe('runMigrations: drift (S-9)', () => {
   test('an applied file that was edited is DATABASE_MIGRATION_DRIFT with a checksum mismatch; nothing is applied', async () => {
     const dir = await scratch({
       ...SET,
-      '0002_two.sql': 'CREATE TABLE platform.two (id integer, edited boolean);\n',
+      '0002_two.sql': `${OWNER}CREATE TABLE platform.two (id integer, edited boolean);\n`,
     });
     const h = harness({ ledger });
     const failure = await rejection(h.run(dir));
@@ -507,7 +509,7 @@ describe('runMigrations: an invalid set never connects (S-10)', () => {
   test('static findings become DATABASE_MIGRATION_INVALID with the findings as details', async () => {
     const dir = await scratch({
       '0001_one.sql': ONE,
-      '0003_three.sql': 'DROP TABLE platform.one;\n',
+      '0003_three.sql': `${OWNER}DROP TABLE platform.one;\n`,
     });
     const h = harness();
     const failure = await rejection(h.run(dir));

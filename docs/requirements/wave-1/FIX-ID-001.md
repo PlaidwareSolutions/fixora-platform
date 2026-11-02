@@ -1,6 +1,6 @@
 # FIX-ID-001 - Customer & Identity: schema, aggregate and repository foundation
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 01 of 21  
 **Priority:** P0  
@@ -196,18 +196,18 @@ None. No database-backed feature-flag store exists in Wave 1 (founder decision 2
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The domain migration layout is decided, documented in `platform/database/README.md` and `domains/README.md`, and `pnpm db:validate` applies `platform` and `identity` migrations in one deterministic order under one ledger.
-- [ ] AC-02: The `identity` schema holds the Wave 1 tables listed under Owned / Referenced Entities, with the columns ADR-0012 assigns here (role kind and scope type, assignment scope id, permission resource type and recovery mark, grant grantee type). Each status column refuses a value outside specification section 5 (integration test per column).
-- [ ] AC-03: One `(provider, subject)` pair cannot map to two Users. One User can hold two mappings. A lookup of an unmapped pair returns "not mapped" and creates nothing.
-- [ ] AC-04: `UPDATE` and `DELETE` on consent and terms records are refused by the database. Effective consent per type is derived from the latest record.
-- [ ] AC-05: The consent types are exactly the five of FD-14 statement 1 as amended on 2026-11-02 (the four original consents and the waitlist consent of OD-0011-3), and each type is stored and read on its own.
-- [ ] AC-06: The role catalog contains exactly `homeowner` (`customer`, `platform`) and `platform_admin` (`staff`, `platform`), with no permission links. The household roles are exactly `owner` and `member`, and neither is a `Role` row (ADR-0012 R13, R20).
-- [ ] AC-07: `outbox.append` and `recordAuditEvent` refuse an `actor_type` outside `user | system | anonymous`, a `system` id not in the registry or equal to the `anonymous` entry, `anonymous` with any other id, and `user` with a registry id (unit tests). Every changed example and fixture validates.
-- [ ] AC-08: Two concurrent saves of one Household at the same version: exactly one commits, and the other surfaces the domain's version-conflict code (integration test).
-- [ ] AC-09: Repository integration suites run against real PostgreSQL in the existing CI step `pnpm test:integration`, using `@fixora/platform-database/testing`. No in-memory `Transaction` double is introduced (T9 decided and documented).
-- [ ] AC-10: No file in `domains/customer-identity/src` names another schema in SQL, imports another domain, or imports a vendor SDK (`pnpm test:architecture`).
-- [ ] AC-11: The User account repository's erase operation removes the profile, contact details and every `AuthIdentityReference` of a User, keeps the anonymous User row, issues no statement on `platform.audit_events`, and leaves the audit rows that name that User id unchanged (integration test).
-- [ ] AC-12: The system-actor registry exists at the path this requirement fixes, holds exactly one `anonymous` entry, and its contract test refuses duplicate keys or UUIDs, an unknown `kind`, a missing owner and a removed entry.
+- [x] AC-01: The domain migration layout is decided, documented in `platform/database/README.md` and `domains/README.md`, and `pnpm db:validate` applies `platform` and `identity` migrations in one deterministic order under one ledger.
+- [x] AC-02: The `identity` schema holds the Wave 1 tables listed under Owned / Referenced Entities, with the columns ADR-0012 assigns here (role kind and scope type, assignment scope id, permission resource type and recovery mark, grant grantee type). Each status column refuses a value outside specification section 5 (integration test per column).
+- [x] AC-03: One `(provider, subject)` pair cannot map to two Users. One User can hold two mappings. A lookup of an unmapped pair returns "not mapped" and creates nothing.
+- [x] AC-04: `UPDATE` and `DELETE` on consent and terms records are refused by the database. Effective consent per type is derived from the latest record.
+- [x] AC-05: The consent types are exactly the five of FD-14 statement 1 as amended on 2026-11-02 (the four original consents and the waitlist consent of OD-0011-3), and each type is stored and read on its own.
+- [x] AC-06: The role catalog contains exactly `homeowner` (`customer`, `platform`) and `platform_admin` (`staff`, `platform`), with no permission links. The household roles are exactly `owner` and `member`, and neither is a `Role` row (ADR-0012 R13, R20).
+- [x] AC-07: `outbox.append` and `recordAuditEvent` refuse an `actor_type` outside `user | system | anonymous`, a `system` id not in the registry or equal to the `anonymous` entry, `anonymous` with any other id, and `user` with a registry id (unit tests). Every changed example and fixture validates.
+- [x] AC-08: Two concurrent saves of one Household at the same version: exactly one commits, and the other surfaces the domain's version-conflict code (integration test).
+- [x] AC-09: Repository integration suites run against real PostgreSQL in the existing CI step `pnpm test:integration`, using `@fixora/platform-database/testing`. No in-memory `Transaction` double is introduced (T9 decided and documented).
+- [x] AC-10: No file in `domains/customer-identity/src` names another schema in SQL, imports another domain, or imports a vendor SDK (`pnpm test:architecture`).
+- [x] AC-11: The User account repository's erase operation removes the profile, contact details and every `AuthIdentityReference` of a User, keeps the anonymous User row, issues no statement on `platform.audit_events`, and leaves the audit rows that name that User id unchanged (integration test).
+- [x] AC-12: The system-actor registry exists at the path this requirement fixes, holds exactly one `anonymous` entry, and its contract test refuses duplicate keys or UUIDs, an unknown `kind`, a missing owner and a removed entry.
 
 ## Unit Tests
 
@@ -260,10 +260,10 @@ None. No deployable behaviour changes. The Development deploy runs the new migra
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied (`pnpm test:architecture`, no cross-domain SQL or import).
-- [ ] Migrations tested (`pnpm db:validate`, integration suites, PostgreSQL 16 in CI with SQL valid on 18).
-- [ ] Contracts updated (envelope `actor_type`, examples, fixtures, the system-actor registry; `pnpm test:contract`, `pnpm events:validate`).
-- [ ] Tests pass (all root commands of operating model section 4 at the PR head).
-- [ ] Observability added (nothing sensitive logged, proven by test).
-- [ ] Failure/Ops behavior implemented (failure tests above).
-- [ ] Docs updated (`domains/README.md`, `platform/database/README.md`, domain README and manifest, specification amendments raised for invitations and role assignments).
+- [x] Architecture rules satisfied (`pnpm test:architecture`, no cross-domain SQL or import).
+- [x] Migrations tested (`pnpm db:validate`, integration suites, PostgreSQL 16 in CI with SQL valid on 18).
+- [x] Contracts updated (envelope `actor_type`, examples, fixtures, the system-actor registry; `pnpm test:contract`, `pnpm events:validate`).
+- [x] Tests pass (all root commands of operating model section 4 at the PR head).
+- [x] Observability added (nothing sensitive logged, proven by test).
+- [x] Failure/Ops behavior implemented (failure tests above).
+- [x] Docs updated (`domains/README.md`, `platform/database/README.md`, domain README and manifest, specification amendments raised for invitations and role assignments).

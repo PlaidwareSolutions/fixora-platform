@@ -7,7 +7,7 @@ import {
   FIXTURE_UUIDS,
   consentGrantedEnvelope,
 } from './test-support/fixtures.js';
-import { createFixtureEventContracts } from './testing.js';
+import { ACTOR_CASES, createFixtureEventContracts } from './testing.js';
 import { EVENT_ISSUE_CODES, assertValidEvent, validateEvent } from './validate.js';
 
 const contracts = createFixtureEventContracts({
@@ -55,7 +55,7 @@ describe('validateEvent', () => {
 
   test('envelope issues stop the pipeline and name pointers and keywords, never values', () => {
     const noisy = consentGrantedEnvelope({ event_id: 'secret-token-do-not-leak' });
-    (noisy as Record<string, unknown>).actor = { type: 'homeowner', id: FIXTURE_UUIDS.actor };
+    (noisy as Record<string, unknown>).actor = { type: 'user', id: FIXTURE_UUIDS.actor };
     const result = validateEvent(contracts, noisy);
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -245,9 +245,33 @@ describe('validateEvent', () => {
     expect(codes(hostile)).toEqual(['EVENT_ENVELOPE_INVALID@']);
   });
 
-  test('issue codes are the documented six, in pipeline order', () => {
+  test('AC-07: actor_type is the ADR-0012 R2 enum, and the R3 to R5 registry rules follow the envelope', () => {
+    for (const actorCase of ACTOR_CASES) {
+      const issues = codes(
+        consentGrantedEnvelope({ actor_type: actorCase.type as never, actor_id: actorCase.id }),
+      );
+      if (actorCase.violation === undefined) expect(issues, actorCase.name).toEqual([]);
+      else if (actorCase.violation === 'ACTOR_TYPE_UNKNOWN') {
+        expect(issues, actorCase.name).toEqual(['EVENT_ENVELOPE_INVALID@/actor_type']);
+      } else if (actorCase.violation === 'ACTOR_ID_INVALID') {
+        expect(issues, actorCase.name).toEqual(['EVENT_ENVELOPE_INVALID@/actor_id']);
+      } else expect(issues, actorCase.name).toEqual(['EVENT_ACTOR_INVALID@/actor_id']);
+    }
+    // an actor issue stops the pipeline before the registry stages, like any envelope issue
+    expect(
+      codes(
+        consentGrantedEnvelope({
+          actor_type: 'system',
+          event_type: 'fixora.commerce.refund_issued',
+        }),
+      ),
+    ).toEqual(['EVENT_ACTOR_INVALID@/actor_id']);
+  });
+
+  test('issue codes are the documented seven, in pipeline order', () => {
     expect([...EVENT_ISSUE_CODES]).toEqual([
       'EVENT_ENVELOPE_INVALID',
+      'EVENT_ACTOR_INVALID',
       'EVENT_TYPE_UNREGISTERED',
       'EVENT_TYPE_PENDING',
       'EVENT_VERSION_UNSUPPORTED',

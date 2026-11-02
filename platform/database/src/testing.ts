@@ -31,6 +31,45 @@ const MIGRATION_FILE = /^\d{4}_[a-z0-9-]+\.sql$/;
 const QUALIFIED_NAME = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/;
 const QUALIFIED_FUNCTION = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\(\)$/;
 
+/**
+ * The tables the bundled migration set creates, in drop order (a referencing table before the
+ * table it references, the newest migration first), for the `tables` of a suite that sets
+ * `applyBundledMigrations` (FIX-ID-001 D14). The one list every such suite shares, so a migration
+ * that adds a table changes this constant, not each suite; the migration-gate suite holds it equal
+ * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
+ */
+export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0006_identity-foundation.sql (FIX-ID-001)
+  'identity.role_assignments',
+  'identity.role_permissions',
+  'identity.permissions',
+  'identity.roles',
+  'identity.terms_acceptances',
+  'identity.consents',
+  'identity.consent_types',
+  'identity.property_access_grants',
+  'identity.household_invitations',
+  'identity.household_members',
+  'identity.household_roles',
+  'identity.households',
+  'identity.communication_preferences',
+  'identity.auth_identity_references',
+  'identity.user_profiles',
+  'identity.users',
+  // 0005 (FIX-EVT-003), 0004 (FIX-EVT-004), 0003 (FIX-EVT-002), 0002 (FIX-SEC-003)
+  'platform.job_failures',
+  'platform.idempotency_records',
+  'platform.outbox_events',
+  'platform.audit_events',
+]);
+
+/** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
+export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  'identity.reject_append_only_change()',
+  'platform.outbox_events_event_immutable()',
+  'platform.audit_events_append_only()',
+]);
+
 /** The text of one migration this package owns, by file name, for a suite that applies it itself. */
 export function migrationSql(fileName: string): string {
   if (typeof fileName !== 'string' || !MIGRATION_FILE.test(fileName)) {
@@ -56,7 +95,8 @@ export interface DatabaseTestAdminOptions {
    * own runner, after the schemas are provisioned and marked, so the ledger `platform.schema_versions`
    * holds them and the migration gate (`Database.awaitMigrations`) passes. Needs a handle created by
    * `createDatabase`; not together with `migrations`. The suite still declares the `tables` and
-   * `functions` the bundled set creates, for `tearDown`.
+   * `functions` the bundled set creates, for `tearDown`: `BUNDLED_MIGRATION_TABLES` and
+   * `BUNDLED_MIGRATION_FUNCTIONS` (FIX-ID-001 D14).
    */
   readonly applyBundledMigrations?: boolean;
   /** Test-only tables created by `setUp` and dropped first by `tearDown`. */

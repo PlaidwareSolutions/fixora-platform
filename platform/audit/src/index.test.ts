@@ -6,6 +6,7 @@ import { isRecord } from '@fixora/shared-types';
 import { describe, expect, test } from 'vitest';
 
 import * as entry from './index.js';
+import * as testing from './testing.js';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (file: string): Record<string, unknown> => {
@@ -43,12 +44,17 @@ describe('the package contract', () => {
     }
   });
 
-  test('declares one entry point and depends at runtime on Fixora workspace packages only', () => {
+  test('declares the root and test-only entry points and depends at runtime on Fixora workspace packages only', () => {
     const manifest = readJson('package.json');
-    expect(isRecord(manifest.exports) ? Object.keys(manifest.exports) : []).toEqual(['.']);
+    expect(isRecord(manifest.exports) ? Object.keys(manifest.exports) : []).toEqual([
+      '.',
+      './testing',
+    ]);
     const dependencies = isRecord(manifest.dependencies) ? manifest.dependencies : {};
     expect(Object.keys(dependencies).sort()).toEqual([
+      '@fixora/event-types',
       '@fixora/platform-database',
+      '@fixora/platform-events',
       '@fixora/platform-observability',
       '@fixora/shared-types',
     ]);
@@ -57,6 +63,14 @@ describe('the package contract', () => {
       ...(isRecord(manifest.devDependencies) ? manifest.devDependencies : {}),
     };
     expect(all).not.toHaveProperty('pg');
+  });
+
+  test('the testing entry exposes only the test-only reader and its statement, and nothing of the root', () => {
+    expect(Object.keys(testing).sort()).toEqual([
+      'SELECT_AUDIT_EVENTS_BY_ACTOR_SQL',
+      'readAuditEvents',
+    ]);
+    expect('readAuditEvents' in entry).toBe(false);
   });
 
   test('extends the Node.js preset, so the architecture suite keeps it out of browser bundles', () => {

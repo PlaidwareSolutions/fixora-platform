@@ -58,7 +58,15 @@ domains/<domain>/
 
 - **Library preset.** `tsconfig.json` extends `@fixora/tsconfig/library.json`, so domain logic
   carries no Node.js globals; `node.json` is allowed once a requirement adds Node-dependent
-  infrastructure (`REPO_DOMAIN_TSCONFIG_PRESET`).
+  infrastructure (`REPO_DOMAIN_TSCONFIG_PRESET`). `customer-identity` switched to `node.json` with
+  its repositories (FIX-ID-001).
+- **Tests beside the source.** A test sits in the leaf directory of the code it tests, as
+  `*.test.ts` (unit, hermetic) or `*.integration.test.ts` (real PostgreSQL, see "Repository
+  tests"); a shared test helper is a `*.test-support.ts` file in the same leaf. `tsconfig.build.json`
+  excludes `src/**/*.test.ts` and `src/**/*.test-support.ts`, so neither reaches `dist/`. A
+  `*.test.ts` file may import the test runner `vitest` and nothing else third-party
+  (`ARCH_DOMAIN_EXTERNAL_IMPORT`, FIX-ID-001); a test-support file imports no third-party module and
+  no `/testing` entry, so it passes the production lint and architecture rules.
 - **No package-level dependency between domain packages** (`REPO_DOMAIN_DEPENDENCY`). See
   "Cross-domain dependencies" below.
 - **Manifest.** `manifest.yaml` is present, readable and consistent with the approved table and the
@@ -133,8 +141,10 @@ is empty, and provider SDKs are never added to it), any import of a domain from 
 `packages/*`, public entry points included (`ARCH_FOUNDATION_DOMAIN_IMPORT`), and, since
 FIX-DATA-003, a recognisable literal SQL reference in a domain's `src/` to a schema other than its
 own, `platform` included (`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`; a static guard that reads the
-domain's schema from `owns.schema` of its manifest, not complete runtime enforcement). See
-`tests/architecture/README.md`.
+domain's schema from `owns.schema` of its manifest, not complete runtime enforcement). The guard
+scans test files too, so a domain's test names no `platform` table either: it reads what a platform
+package wrote through that package's `/testing` entry (`readAuditEvents` of
+`@fixora/platform-audit/testing`). See `tests/architecture/README.md`.
 
 ## Data access
 
@@ -157,10 +167,89 @@ convention is:
   transaction stays inside one domain plus the platform rows (Data Architecture section 11), and
   another domain is reached through its public interface or a canonical event;
 - parameters are always bound (`$1`), JSON through `jsonParam(...)`; the `Row` type given to
-  `tx.query<Row>` is a compile-time assertion, not runtime validation.
+  `tx.query<Row>` is a compile-time assertion, not runtime validation;
+- a malformed argument is the caller's `TypeError` before any statement, and its message names the
+  rule, never the value;
+- an expected duplicate is an outcome, never a caught error: the write runs `INSERT ... ON
+CONFLICT (<columns>) [WHERE <partial predicate>] DO NOTHING RETURNING id`, and with no row the
+  repository reads the existing row and returns `already-active` or `already-linked` with its id. A
+  unique violation cannot be caught and handled, because the failed statement has already aborted
+  the transaction (FIX-ID-001 D9, D11; the FIX-API-003 and FIX-EVT-004 precedent);
+- an unexpected refusal (a `CHECK`, `NOT NULL` or foreign key) is translated into the domain's own
+  code with the FIX-DATA-003 error kept on `cause`, so no raw `DATABASE_*` code of a rejected write
+  leaves the domain and its constraint name stays available to server-side diagnosis
+  (`IDENTITY_WRITE_REJECTED` in Customer & Identity); a version conflict is the domain's own
+  `CONFLICT` definition passed to `versionedUpdate` (FIX-API-004);
+- a repository logs nothing; the `database.transaction` line of FIX-DATA-003 is the record, and no
+  SQL, parameter, row, e-mail address, phone number or provider subject reaches a log line.
 
 No base repository class or generic repository interface exists; the domain foundations define
-their own aggregate repository interfaces against their specifications.
+their own aggregate repository interfaces against their specifications. FIX-ID-001 defined the
+first: five aggregate types and repository interfaces under `customer-identity/src/domain/aggregates/`,
+implemented under `src/infrastructure/repositories/` (see that package's README).
+
+## Migrations
+
+A domain's tables are created by migrations in **`platform/database/migrations/`**, the one
+directory, one sequence and one ledger of every schema (FIX-ID-001 D1, finding M2 of FIX-DATA-002;
+owner decision OD-ID-001-03 (a) of 2026-11-02). A domain package ships no SQL. The rules, in
+`platform/database/README.md` ("Domain migrations" and "Static validation"):
+
+- a domain file is `NNNN_<schema>-<slug>.sql` (`0006_identity-foundation.sql`) and declares
+  `-- owner: <domain directory>` among its leading comments (`-- owner: customer-identity`);
+- `pnpm db:validate` and the runner make the owner's schema the only one the file may name: every
+  target in it, no reference to another approved schema, `platform` included (no cross-schema
+  foreign key, no call to a `platform` function), and no `CREATE SCHEMA`
+  (`MIGRATION_TARGET_FOREIGN_SCHEMA`, `MIGRATION_FOREIGN_SCHEMA_REFERENCE`);
+- a migration owned by a domain is that domain's change wherever it sits, and is reviewed as one:
+  only `-- owner: customer-identity` files write the role catalog (ADR-0012 R11), so a requirement
+  that declares permissions adds them as such a file;
+- a version is claimed at merge: before a pull request that adds a migration merges, it merges
+  current `main` and renumbers its own file if the version is taken; a migration is never renamed
+  or edited once any ledger outside a test database has applied it (D3);
+- only SQL valid on PostgreSQL 16 (CI) and 18 (Railway); expand-only, no destructive statement;
+- a migration that adds a table or function also adds it to `BUNDLED_MIGRATION_TABLES` or
+  `BUNDLED_MIGRATION_FUNCTIONS` of `@fixora/platform-database/testing`, in drop order; the
+  migration-gate suite fails until it does.
+
+## Repository tests
+
+The repository test pattern of FIX-ID-001 (D14, finding T9 of FIX-DATA-003). Repositories are
+tested against a real PostgreSQL only; no in-memory `Transaction` double exists, because what a
+repository must prove is PostgreSQL's own behaviour (constraints, triggers, `ON CONFLICT`, locks).
+
+- **Where.** `*.integration.test.ts` beside the repository, run by the package's
+  `vitest.integration.config.ts` (`fileParallelism: false`) through its `test:integration` script,
+  so the existing CI step `pnpm test:integration --concurrency=1` runs it against the dedicated
+  test database named by `DATABASE_URL`. The suite fails closed without the variable.
+- **Lifecycle, per suite.** `beforeAll` creates the handle (`createDatabase`) and
+  `createDatabaseTestAdmin(database, { applyBundledMigrations: true, tables:
+BUNDLED_MIGRATION_TABLES, functions: BUNDLED_MIGRATION_FUNCTIONS })`, then runs
+  `assertDedicated()`, `tearDown()` (an interrupted run's leftovers, under the marker guard) and
+  `setUp()`, so every suite starts from freshly applied migrations and reference rows; `afterAll`
+  runs `tearDown()` and closes the handle.
+- **Tracked ids.** A test writes its rows under fresh uuids (and fresh keys) and asserts only over
+  the rows it created. Nothing is cleaned per test: append-only tables cannot be.
+- **Exact sets in a read-only suite.** An assertion over a whole table of reference data ("exactly
+  these roles") lives in a suite that writes nothing and checks that every statement it sent was a
+  `SELECT` (`customer-identity`'s `seeds.integration.test.ts`).
+- **Concurrency behind a barrier.** A race is two transactions on one row: the first runs and holds
+  its locks uncommitted, the second sends its contested statement, then the first commits
+  (`contend` in `customer-identity`'s `identity.test-support.ts`). The outcome is the same whether
+  the statement reached the server before or after the commit, so the test is deterministic.
+- **Platform rows.** A domain test reads what a platform package wrote through that package's
+  `/testing` entry, never by naming a `platform` table.
+
+## Actors
+
+Every audit row and event names an ADR-0012 actor: `user` with the internal `identity` User id,
+never a provider subject, e-mail address or phone number (R3); `system` with the id of an entry of
+the system-actor registry `contracts/schemas/system-actors.json` (R4); `anonymous` with the
+registry's single anonymous entry (R5). A role name is never an actor type (R6).
+`recordAuditEvent` and `outbox.append` refuse anything else before any statement (FIX-ID-001).
+A requirement that adds a job, consumer, webhook or automation that writes as a system actor
+appends its entry to the registry in its own pull request; entries are never removed (R7), and
+`@fixora/platform-events` (`systemActorId(key)`) is how code reads an id.
 
 ## Unresolved findings
 

@@ -6,7 +6,13 @@ import { type Database, createDatabaseWithDriver } from './database.js';
 import { defaultMigrationsDirectory, readMigrationDirectory } from './migrations/files.js';
 import { APPROVED_SCHEMAS } from './schemas.js';
 import { createFakeDriver } from './test-support/fake-driver.js';
-import { TEST_MARKER, createDatabaseTestAdmin, migrationSql } from './testing.js';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  TEST_MARKER,
+  createDatabaseTestAdmin,
+  migrationSql,
+} from './testing.js';
 import type { QueryParam } from './transaction/params.js';
 import type { QueryResult, QueryRow, Transaction } from './transaction/transaction.js';
 
@@ -187,6 +193,26 @@ describe('createDatabaseTestAdmin', () => {
       /growth/,
     );
     expect(unmarkedSchema.statements.filter((s) => s.startsWith('DROP SCHEMA'))).toEqual([]);
+  });
+
+  test('the shared bundled drop lists (FIX-ID-001 D14) are frozen, unique and accepted by the administration', () => {
+    expect(Object.isFrozen(BUNDLED_MIGRATION_TABLES)).toBe(true);
+    expect(Object.isFrozen(BUNDLED_MIGRATION_FUNCTIONS)).toBe(true);
+    expect(new Set(BUNDLED_MIGRATION_TABLES).size).toBe(BUNDLED_MIGRATION_TABLES.length);
+    expect(BUNDLED_MIGRATION_TABLES).toContain('identity.users');
+    expect(BUNDLED_MIGRATION_TABLES.at(-1)).toBe('platform.audit_events');
+    expect(BUNDLED_MIGRATION_TABLES).not.toContain('platform.schema_versions');
+    const { database } = fakeDatabase({
+      comments: new Map(),
+      tables: new Set(),
+      functions: new Set(),
+    });
+    expect(() =>
+      createDatabaseTestAdmin(database, {
+        tables: BUNDLED_MIGRATION_TABLES,
+        functions: BUNDLED_MIGRATION_FUNCTIONS,
+      }),
+    ).not.toThrow();
   });
 
   test('applyBundledMigrations (FIX-DEP-007 D4) needs a handle of this package, is a boolean and excludes migrations', () => {

@@ -2,6 +2,7 @@ import type { EventEnvelope } from '@fixora/event-types';
 import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
+import { actorViolation } from './actors.js';
 import { EVENT_CONTRACT_VIOLATION } from './errors.js';
 import type { EventContracts } from './types.js';
 
@@ -9,6 +10,11 @@ import type { EventContracts } from './types.js';
 export const EVENT_ISSUE_CODES = Object.freeze([
   /** The candidate is not an envelope: wrong shape, a missing or extra field, a format violation. */
   'EVENT_ENVELOPE_INVALID',
+  /**
+   * The actor breaks ADR-0012 R3 to R5: a `system` id outside the registry or equal to the
+   * `anonymous` entry, `anonymous` with another id, or `user` with a registry id (FIX-ID-001).
+   */
+  'EVENT_ACTOR_INVALID',
   /** The event type is not in the registry at all. */
   'EVENT_TYPE_UNREGISTERED',
   /** The event type is catalogued but has no registered contract yet, at any version. */
@@ -70,6 +76,10 @@ export function validateEvent(
       return fail(envelopeIssues.map((issue) => ({ code: 'EVENT_ENVELOPE_INVALID', ...issue })));
     }
     if (!isRecord(copy)) return fail([{ code: 'EVENT_ENVELOPE_INVALID', path: '' }]);
+    // The schema holds actor_type to ADR-0012 R2 and actor_id to a uuid; the registry rules are here.
+    if (actorViolation(copy.actor_type, copy.actor_id) !== undefined) {
+      return fail([{ code: 'EVENT_ACTOR_INVALID', path: '/actor_id' }]);
+    }
     const eventType = String(copy.event_type);
     const typeContracts = contracts.byType.get(eventType);
     if (typeContracts === undefined) {

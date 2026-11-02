@@ -12,6 +12,14 @@
 export const DOMAIN_EXTERNAL_ALLOWLIST: ReadonlySet<string> = new Set<string>([]);
 
 /**
+ * Third-party modules a domain's test file (`*.test.<ext>` under `src/`, left out of `dist/` by the
+ * domain build) may import (`ARCH_DOMAIN_EXTERNAL_IMPORT`). Exactly the test runner: added by
+ * FIX-ID-001, whose repository suites are the first tests beside a domain's source. Any other
+ * third-party module, a vendor SDK above all, stays refused in a domain test file too.
+ */
+export const DOMAIN_TEST_FILE_ALLOWLIST: ReadonlySet<string> = new Set<string>(['vitest']);
+
+/**
  * Third-party modules the `src/` of a Node.js deployable under `apps/` may import
  * (`ARCH_APP_EXTERNAL_IMPORT`).
  *

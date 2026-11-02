@@ -5,14 +5,14 @@ deployables. Created by **FIX-SEC-003**. Server-only and write-only: one functio
 audit event in `platform.audit_events` inside the caller's transaction, so an audited change and
 its audit record commit together or not at all.
 
-| Item         | Value                                                                                                                                                                                                                                               |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directory    | `platform/audit` (Repository & Workspace Specification section 2)                                                                                                                                                                                   |
-| Entry point  | `@fixora/platform-audit`                                                                                                                                                                                                                            |
-| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code (`ARCH_BROWSER_SERVER_IMPORT`)                                                                                                      |
-| Table        | `platform.audit_events`, created by migration `0002_audit-events.sql` of `@fixora/platform-database`                                                                                                                                                |
-| Dependencies | `@fixora/platform-database` (`Transaction`, `jsonParam`), `@fixora/platform-observability` (`getContext`), `@fixora/shared-types`; no external dependency and no driver import                                                                      |
-| Authority    | Architecture Constitution sections 21 and 23; Data Architecture Specification sections 11 and 14; Initial Deployment Specification sections 46 and 61; Operations Domain Specification sections 2, 15 and 17; the FIX-SEC-003 implementation record |
+| Item         | Value                                                                                                                                                                                                                                                                         |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/audit` (Repository & Workspace Specification section 2)                                                                                                                                                                                                             |
+| Entry point  | `@fixora/platform-audit`                                                                                                                                                                                                                                                      |
+| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code (`ARCH_BROWSER_SERVER_IMPORT`)                                                                                                                                |
+| Table        | `platform.audit_events`, created by migration `0002_audit-events.sql` of `@fixora/platform-database`                                                                                                                                                                          |
+| Dependencies | `@fixora/platform-database` (`Transaction`, `jsonParam`), `@fixora/platform-observability` (`getContext`), `@fixora/platform-events` (`actorViolation`, FIX-ID-001), `@fixora/event-types` (`ActorType`), `@fixora/shared-types`; no external dependency and no driver import |
+| Authority    | Architecture Constitution sections 21 and 23; Data Architecture Specification sections 11 and 14; Initial Deployment Specification sections 46 and 61; Operations Domain Specification sections 2, 15 and 17; the FIX-SEC-003 implementation record                           |
 
 ## Usage
 
@@ -23,7 +23,7 @@ import { recordAuditEvent } from '@fixora/platform-audit';
 await database.transaction(async (tx) => {
   await repository.closeCase(tx, caseId); // the business change
   await recordAuditEvent(tx, {
-    actor: { type: actorType, id: actorId }, // from server-side state, never from the request
+    actor: { type: 'user', id: userId }, // the internal User id, never the provider subject
     action: 'case.close',
     resource: { type: 'case', id: caseId },
     reason, // where the owning domain requires one
@@ -42,7 +42,7 @@ recording is refused without one.
 | Column                            | From                                                                   |
 | --------------------------------- | ---------------------------------------------------------------------- |
 | `audit_id`                        | generated by the database (`gen_random_uuid()`), returned as `auditId` |
-| `actor_type`, `actor_id`          | `actor`, supplied by the caller                                        |
+| `actor_type`, `actor_id`          | `actor`, supplied by the caller; an ADR-0012 actor (below)             |
 | `action`                          | `action`, lowercase dotted tokens                                      |
 | `resource_type`, `resource_id`    | `resource`, optional                                                   |
 | `before_summary`, `after_summary` | `before`, `after`: optional JSON summaries                             |
@@ -60,11 +60,28 @@ snapshots or unnecessary personal data in a summary or a reason. Summaries are b
 `MAX_AUDIT_SUMMARY_BYTES` (16 KiB) and a `SecretValue` is refused; minimising the content is the
 caller's duty.
 
+## The actor
+
+`actor` is an ADR-0012 actor, checked by `actorViolation` of `@fixora/platform-events` (FIX-ID-001):
+
+| `type`      | `id`                                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------- |
+| `user`      | the internal `identity` User id (R3); never a provider subject, e-mail or phone, and never a registry id |
+| `system`    | the `actor_id` of a registered system actor whose kind is not `anonymous` (R4)                           |
+| `anonymous` | the `actor_id` of the registry's single `anonymous` entry (R5)                                           |
+
+The registry is `contracts/schemas/system-actors.json`. A role name is never an actor type (R6): an
+operations agent acting on a homeowner's case is `user` with the agent's own id. Any other value is
+refused with a `TypeError` that names the rule (`ACTOR_TYPE_UNKNOWN`, `ACTOR_ID_INVALID`,
+`ACTOR_SYSTEM_UNREGISTERED`, `ACTOR_SYSTEM_ANONYMOUS`, `ACTOR_ANONYMOUS_MISMATCH`,
+`ACTOR_USER_REGISTERED`), never the value, before any statement. The table has no database check on
+the actor: the rule lives here and in the outbox, so rows written before FIX-ID-001 stay readable.
+
 ## Failure behaviour
 
 | Situation                                                   | Result                                                                      |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
-| invalid input, or no unit-of-work context                   | `TypeError` before any statement; the caller's transaction rolls back       |
+| invalid input, a refused actor, or no unit-of-work context  | `TypeError` before any statement; the caller's transaction rolls back       |
 | a database failure                                          | its FIX-DATA-003 code (`DATABASE_*`), unchanged; the transaction rolls back |
 | `UPDATE`, `DELETE` or `TRUNCATE` of `platform.audit_events` | rejected by the database triggers (`DATABASE_STATEMENT_FAILED`)             |
 
@@ -84,22 +101,32 @@ pnpm --filter @fixora/platform-audit test                                   # un
 DATABASE_URL=postgres://... pnpm --filter @fixora/platform-audit test:integration
 ```
 
-The unit suite drives `recordAuditEvent` against a recording fake transaction. The integration
-suite runs against the dedicated test database of `@fixora/platform-database` under the same marker
-guard, using only that package's public API: it creates the approved schemas, applies migration
+The unit suite drives `recordAuditEvent` against a recording fake transaction, including the shared
+ADR-0012 actor case table (`ACTOR_CASES` of `@fixora/platform-events/testing`): every refused actor
+reaches no statement. The integration suite runs against the dedicated test database of
+`@fixora/platform-database` under the same marker guard, using only that package's public API: it creates the approved schemas, applies migration
 `0002`, and with a test-only privileged sample action (authenticate, authorise, change a probe row
 and record its audit event in one transaction) proves that the change and its record commit
 together with actor, reason and correlation; that a forced audit insert failure and an invalid audit
 input roll the change back; that a denied action changes and records nothing; that update, delete
-and truncate are rejected; and that concurrent actions keep their own correlation. It fails closed
+and truncate are rejected; that a refused actor rolls the change back and the provider subject
+reaches no column; and that concurrent actions keep their own correlation. It fails closed
 without `DATABASE_URL`, removes everything it created, and runs on its own rather than concurrently
 with the database package's suites.
+
+### The test-only reader
+
+`@fixora/platform-audit/testing` exports `readAuditEvents(database, { actorId })` (FIX-ID-001 D14):
+every row of one actor, oldest first, read in its own transaction. It exists so that a domain's
+integration suite can check what its operation recorded without naming `platform.audit_events` in
+its own SQL (`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`). It is test-only by contract: the shared lint
+preset refuses a `/testing` import outside test files, and the root entry stays write-only.
 
 ## Boundaries
 
 Not here, deliberately: reading, searching or exporting audit records and `GET
 /api/v1/manage/audit`, and who may read them (no owner named); retention, purge, de-identification
-and legal hold (founder decision FD-14 is open); an outbox event or audit-to-event linkage; an actor
-vocabulary, the internal actor identifier (Customer & Identity, FIX-ID-001) and a system principal
-for background jobs; policy/version context (FIX-PLAT-006); database roles and grants; deciding
+and legal hold (founder decision FD-14 is open); an outbox event or audit-to-event linkage; mapping
+a principal to its internal User id (Customer & Identity, FIX-ID-002) and adding system actors (each
+requirement that needs one appends its registry entry); policy/version context (FIX-PLAT-006); database roles and grants; deciding
 which actions are audited, which each owning domain or requirement does.

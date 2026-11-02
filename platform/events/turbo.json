@@ -3,10 +3,10 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "../../contracts/events/**"]
+      "inputs": ["$TURBO_DEFAULT$", "../../contracts/events/**", "../../contracts/schemas/**"]
     },
     "test:contract": {
-      "inputs": ["$TURBO_DEFAULT$", "../../contracts/events/**"]
+      "inputs": ["$TURBO_DEFAULT$", "../../contracts/events/**", "../../contracts/schemas/**"]
     }
   }
 }
