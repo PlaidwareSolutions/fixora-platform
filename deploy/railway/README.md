@@ -464,11 +464,12 @@ node scripts/railway/smoke.mjs --environment development [--sha <merge commit>]
 
 **When (D7).** The engineering lead runs it locally after every merge to `main` that touches a
 deployable's watched paths, whatever kind of pull request it was, and posts the output as a comment
-on that merged pull request; a failure or an exit 2 is fixed by a follow-up pull request. It is an
-engineering practice, not a governance step: no automatic run exists in GitHub (OD-DEP-007-02: a
-step in `checks` or a `push: main` workflow deadlocks with Railway's Wait for CI, and the full form
-would need a Railway token stored in GitHub), and whether a failure formally stops the next piece of
-work is the owner's separate governance pull request (OD-DEP-007-07).
+on that merged pull request; a failure or an exit 2 is fixed or reverted by a follow-up pull
+request (a superseded result is rerun for the newer commit, see below). It is a local run: no
+automatic run exists in GitHub (OD-DEP-007-02: a step in `checks` or a `push: main` workflow
+deadlocks with Railway's Wait for CI, and the full form would need a Railway token stored in
+GitHub). A failure or an ambiguous result stops new work until a rerun passes (operating model
+section 7, "Smoke check after each deployable merge"; OD-DEP-007-07).
 
 **What it reads.** Without `--sha`, the newest `main` commit whose statuses include a real
 deployment of the environment. It refuses at once (exit 2) a commit that is not an ancestor of
