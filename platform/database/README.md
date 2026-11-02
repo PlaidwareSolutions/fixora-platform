@@ -483,6 +483,16 @@ lease and the last run's start, end, outcome, per-class summary and correlation)
 `@fixora/platform-scheduler` and overwritten on every run. The windows live only in the registry of
 `@fixora/platform-retention`, never in SQL. It uses only SQL valid on PostgreSQL 16 and 18.
 
+`0012_home-fact-lifecycle.sql` (FIX-HOME-003, owner `home-intelligence`) adds the fact status
+`REPORTED`, the initial (source, status) pairs and the user-only confirmation check on
+`home.fact_provenance`, the unique partial index `facts_one_current_key` (one current fact per
+subject and attribute, `NULLS NOT DISTINCT`, replacing `facts_current_subject_attribute_idx`), the
+append-only `home.fact_disputes`, a replaced `home.facts_guard()` (in-place moves only to `DISPUTED`
+with its dispute row or to `SUPERSEDED`, a final `SUPERSEDED`, a successor of the same subject and
+attribute never weaker than a confirmed predecessor) and `home.properties_guard()` (status changes
+`DRAFT -> ACTIVE`, `DRAFT -> ARCHIVED`, `ACTIVE -> ARCHIVED` only), each refusal a named check
+violation; forward only, SQL valid on PostgreSQL 16 and 18.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is

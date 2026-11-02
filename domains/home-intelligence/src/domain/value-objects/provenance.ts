@@ -1,8 +1,9 @@
 /**
  * The provenance value types of a fact (FIX-HOME-001 decisions D1, D5 and D11; Data Architecture
- * section 8; Architecture Constitution section 8). Each closed set here equals a named `CHECK` of
- * migration `0008`, held equal by the unit suite. No code here interprets `confidence` against a
- * threshold (FD-03).
+ * section 8; Architecture Constitution section 8) and the fact lifecycle tables of FIX-HOME-003
+ * (decisions D3, D4 and D8). Each closed set here equals a named `CHECK` of migrations `0008` and
+ * `0012`, held equal by the provenance integration suite; `home.facts_guard()` mirrors the tables.
+ * No code here interprets `confidence` against a threshold (FD-03).
  */
 
 /** Architecture Constitution section 8, in its order; `fact_provenance_source_type_check`. */
@@ -26,11 +27,14 @@ export function isSourceType(value: unknown): value is SourceType {
 
 /**
  * Home Intelligence specification section 5, with `EXPECTED/TEMPLATE` spelled without the slash
- * (D5); `facts_status_check` and `fact_provenance_status_check`.
+ * (FIX-HOME-001 D5), and `REPORTED`, the status of a homeowner's statement (FIX-HOME-003 D3; the
+ * specification text is open decision OD-HOME-003-02); `facts_status_check` and
+ * `fact_provenance_status_check` of `0012`, in this order.
  */
 export const FACT_STATUSES = Object.freeze([
   'EXPECTED_TEMPLATE',
   'INFERRED',
+  'REPORTED',
   'HUMAN_REVIEWED',
   'TECHNICIAN_CONFIRMED',
   'DISPUTED',
@@ -58,8 +62,8 @@ export const CONFIRMING_SOURCES: readonly SourceType[] = Object.freeze([
 /**
  * Machine and third-party sources, which never assert a confirmed status (Constitution section 8:
  * inference never silently becomes confirmed truth); `fact_provenance_confirmed_source_check` and
- * `home.facts_guard()` refuse the pair. `USER_PROVIDED` is not here: FIX-HOME-003 chooses its
- * initial status, and D5 rule 1 keeps its category whatever the status.
+ * `home.facts_guard()` refuse the pair. `USER_PROVIDED` is not here: its asserted status is
+ * `REPORTED` (FIX-HOME-003 D3), and D5 rule 1 keeps its category whatever the status.
  */
 export const NON_CONFIRMING_SOURCES: readonly SourceType[] = Object.freeze([
   'AI_INFERRED',
@@ -87,7 +91,7 @@ export type FactCategory = (typeof FACT_CATEGORIES)[number];
 
 /**
  * The category of a fact (D5): a pure function of its immutable provenance row, total over the
- * 9 x 6 pairs, so a fact's category never changes. Evaluated in order: (1) a `USER_PROVIDED`
+ * 9 x 7 pairs, so a fact's category never changes. Evaluated in order: (1) a `USER_PROVIDED`
  * source is user-provided whatever the status, so a homeowner's statement never reads as
  * confirmed; (2) a confirming source is confirmed (source-led, so it fails closed); (3) a
  * `BUILDER_TEMPLATE` source or an `EXPECTED_TEMPLATE` status is template-derived; (4) anything else
@@ -99,6 +103,97 @@ export function factCategory(sourceType: SourceType, status: FactStatus): FactCa
   if (sourceType === 'BUILDER_TEMPLATE' || status === 'EXPECTED_TEMPLATE')
     return 'TEMPLATE_DERIVED';
   return 'INFERRED';
+}
+
+// The fact lifecycle (FIX-HOME-003 D4 and D8) ----------------------------------------------------
+
+const MACHINE_INITIAL: readonly FactStatus[] = Object.freeze(['INFERRED', 'EXPECTED_TEMPLATE']);
+
+const INITIAL_STATUSES: Readonly<Record<SourceType, readonly FactStatus[]>> = Object.freeze({
+  USER_PROVIDED: Object.freeze(['REPORTED']),
+  DOCUMENT_EXTRACTED: MACHINE_INITIAL,
+  BUILDER_TEMPLATE: Object.freeze(['EXPECTED_TEMPLATE']),
+  MANUFACTURER_DATA: MACHINE_INITIAL,
+  PARTNER_DATA: MACHINE_INITIAL,
+  AI_INFERRED: MACHINE_INITIAL,
+  HUMAN_REVIEWED: Object.freeze(['HUMAN_REVIEWED']),
+  TECHNICIAN_CONFIRMED: Object.freeze(['TECHNICIAN_CONFIRMED']),
+  SYSTEM_DERIVED: MACHINE_INITIAL,
+} satisfies Record<SourceType, readonly FactStatus[]>);
+
+/**
+ * The statuses a source may assert when a fact is created (D4), the first being the usual one; the
+ * fact's lifecycle status starts equal to it. `USER_PROVIDED` asserts `REPORTED` only, so a
+ * homeowner's statement never reads as confirmed, inferred or template; `BUILDER_TEMPLATE`
+ * `EXPECTED_TEMPLATE`; a document, a manufacturer, a partner, an AI or the platform `INFERRED` or
+ * `EXPECTED_TEMPLATE`; a review or a technician its own confirmed status, and then only from a
+ * `user` actor (`isConfirmationActorType`). `DISPUTED` and `SUPERSEDED` are never asserted.
+ * `fact_provenance_initial_status_check` of `0012`.
+ */
+export function initialStatuses(sourceType: SourceType): readonly FactStatus[] {
+  return INITIAL_STATUSES[sourceType];
+}
+
+/** True when a source may assert `status` at creation (D4). */
+export function isInitialStatus(sourceType: SourceType, status: FactStatus): boolean {
+  return initialStatuses(sourceType).includes(status);
+}
+
+/**
+ * A confirming source is recorded only by a `user` actor: a confirmation is never attributed to a
+ * `system` or `anonymous` actor (the requirement's Security/Privacy section; D4, D7);
+ * `fact_provenance_confirmed_actor_check`.
+ */
+export function isConfirmationActorType(actorType: string): boolean {
+  return actorType === 'user';
+}
+
+/** The statuses a stored fact can be in while it is current: every status but `SUPERSEDED` (D5). */
+export function isCurrentStatus(status: FactStatus): boolean {
+  return status !== 'SUPERSEDED';
+}
+
+/**
+ * What a change of a stored fact's lifecycle status is (D4): `unchanged`; `dispute`, from any live
+ * status to `DISPUTED`; `supersede`, from any status but `SUPERSEDED` to `SUPERSEDED`, always with a
+ * successor in the same save; or `undefined` for every other pair of the 7 x 7 table, refused as
+ * `HOME_FACT_TRANSITION_INVALID`. `SUPERSEDED` is final. The ladder of section 5 is a lineage of
+ * superseding facts, each with its own provenance, never an in-place change (D4), so no move up the
+ * ladder exists here. `home.facts_guard()` applies the same table.
+ */
+export type FactStatusChange = 'unchanged' | 'dispute' | 'supersede';
+
+export function factStatusChange(from: FactStatus, to: FactStatus): FactStatusChange | undefined {
+  if (from === to) return 'unchanged';
+  if (from === 'SUPERSEDED') return undefined;
+  if (to === 'SUPERSEDED') return 'supersede';
+  if (to === 'DISPUTED') return 'dispute';
+  return undefined;
+}
+
+/**
+ * The confirmation rank of an asserted status (D7, D8): `HUMAN_REVIEWED` 1, `TECHNICIAN_CONFIRMED`
+ * 2, every other status 0. A fact asserted at rank 1 or 2 is superseded only by a confirmation of
+ * at least its rank (OD-HOME-003-03's safe default; `facts_supersession_precedence_check`); among
+ * rank-0 sources no order is imposed.
+ */
+export type ConfirmationRank = 0 | 1 | 2;
+
+export function confirmationRank(status: FactStatus): ConfirmationRank {
+  if (status === 'TECHNICIAN_CONFIRMED') return 2;
+  if (status === 'HUMAN_REVIEWED') return 1;
+  return 0;
+}
+
+/**
+ * True when a successor asserted as `successor` may supersede a fact asserted as `predecessor`
+ * (D8): a confirmed predecessor needs a successor of at least its rank; anything else may be
+ * superseded by any initial status. Whether an equal rank needs a corrected value is the
+ * `confirmFact` operation's rule, not storage's.
+ */
+export function supersedesWithPrecedence(predecessor: FactStatus, successor: FactStatus): boolean {
+  const rank = confirmationRank(predecessor);
+  return rank === 0 || confirmationRank(successor) >= rank;
 }
 
 /**

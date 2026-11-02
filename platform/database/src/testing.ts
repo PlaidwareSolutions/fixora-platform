@@ -47,6 +47,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'risk.policy_conditions',
   'risk.policy_versions',
   'risk.policy_definitions',
+  // 0012_home-fact-lifecycle.sql (FIX-HOME-003)
+  'home.fact_disputes',
   // 0008_home-foundation.sql (FIX-HOME-001)
   'home.equipment_identifiers',
   'home.facts',
@@ -90,6 +92,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'risk.guard_policy_condition_write()',
   'risk.guard_policy_version_update()',
   'risk.reject_delete()',
+  'home.properties_guard()',
   'home.facts_guard()',
   'home.reject_append_only_change()',
   'identity.reject_append_only_change()',

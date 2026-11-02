@@ -8,12 +8,20 @@ import {
   NON_CONFIRMING_SOURCES,
   SOURCE_REFERENCE_KINDS,
   SOURCE_TYPES,
+  type FactStatus,
+  confirmationRank,
   factCategory,
+  factStatusChange,
+  initialStatuses,
   isConfidence,
+  isConfirmationActorType,
+  isCurrentStatus,
   isFactStatus,
+  isInitialStatus,
   isRefusedConfirmation,
   isSourceReference,
   isSourceType,
+  supersedesWithPrecedence,
 } from './provenance.js';
 
 describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
@@ -36,10 +44,11 @@ describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
     }
   });
 
-  test('the six section 5 fact statuses, EXPECTED/TEMPLATE spelled without the slash', () => {
+  test('the six section 5 fact statuses, EXPECTED/TEMPLATE spelled without the slash, and REPORTED (FIX-HOME-003 D3)', () => {
     expect(FACT_STATUSES).toEqual([
       'EXPECTED_TEMPLATE',
       'INFERRED',
+      'REPORTED',
       'HUMAN_REVIEWED',
       'TECHNICIAN_CONFIRMED',
       'DISPUTED',
@@ -59,7 +68,7 @@ describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
     expect(CONFIRMED_STATUSES).toEqual(['HUMAN_REVIEWED', 'TECHNICIAN_CONFIRMED']);
   });
 
-  test('D5: the category function is total over the 9 x 6 pairs and gives exactly one category each', () => {
+  test('D5: the category function is total over the 9 x 7 pairs and gives exactly one category each', () => {
     let pairs = 0;
     const seen = new Set<string>();
     for (const source of SOURCE_TYPES) {
@@ -71,7 +80,7 @@ describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
         pairs += 1;
       }
     }
-    expect(pairs).toBe(54);
+    expect(pairs).toBe(63);
     expect([...seen].sort()).toEqual([...FACT_CATEGORIES].sort());
   });
 
@@ -110,6 +119,8 @@ describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
 
   test('the four Phase C exit-gate fixtures map as recorded in the plan', () => {
     expect(factCategory('USER_PROVIDED', 'INFERRED')).toBe('USER_PROVIDED');
+    // FIX-HOME-003 D3: the status a homeowner's statement is now stored with
+    expect(factCategory('USER_PROVIDED', 'REPORTED')).toBe('USER_PROVIDED');
     expect(factCategory('AI_INFERRED', 'INFERRED')).toBe('INFERRED');
     expect(factCategory('BUILDER_TEMPLATE', 'EXPECTED_TEMPLATE')).toBe('TEMPLATE_DERIVED');
     expect(factCategory('TECHNICIAN_CONFIRMED', 'TECHNICIAN_CONFIRMED')).toBe('CONFIRMED');
@@ -156,5 +167,107 @@ describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
     ]) {
       expect(isSourceReference(bad), String(bad)).toBe(false);
     }
+  });
+});
+
+describe('FIX-HOME-003 D3, D4 and D8: the fact lifecycle tables', () => {
+  const LIVE: readonly FactStatus[] = [
+    'EXPECTED_TEMPLATE',
+    'INFERRED',
+    'REPORTED',
+    'HUMAN_REVIEWED',
+    'TECHNICIAN_CONFIRMED',
+  ];
+
+  test('D4: the initial statuses of each source; DISPUTED and SUPERSEDED are never asserted', () => {
+    expect(
+      Object.fromEntries(SOURCE_TYPES.map((source) => [source, initialStatuses(source)])),
+    ).toEqual({
+      USER_PROVIDED: ['REPORTED'],
+      DOCUMENT_EXTRACTED: ['INFERRED', 'EXPECTED_TEMPLATE'],
+      BUILDER_TEMPLATE: ['EXPECTED_TEMPLATE'],
+      MANUFACTURER_DATA: ['INFERRED', 'EXPECTED_TEMPLATE'],
+      PARTNER_DATA: ['INFERRED', 'EXPECTED_TEMPLATE'],
+      AI_INFERRED: ['INFERRED', 'EXPECTED_TEMPLATE'],
+      HUMAN_REVIEWED: ['HUMAN_REVIEWED'],
+      TECHNICIAN_CONFIRMED: ['TECHNICIAN_CONFIRMED'],
+      SYSTEM_DERIVED: ['INFERRED', 'EXPECTED_TEMPLATE'],
+    });
+    let accepted = 0;
+    for (const source of SOURCE_TYPES) {
+      expect(Object.isFrozen(initialStatuses(source))).toBe(true);
+      for (const status of FACT_STATUSES) {
+        const ok = isInitialStatus(source, status);
+        if (ok) accepted += 1;
+        // an initial pair never presents machine output as confirmed
+        if (ok) expect(isRefusedConfirmation(source, status)).toBe(false);
+      }
+      expect(isInitialStatus(source, 'DISPUTED')).toBe(false);
+      expect(isInitialStatus(source, 'SUPERSEDED')).toBe(false);
+    }
+    expect(accepted).toBe(14);
+  });
+
+  test('AC-07: a user statement starts REPORTED and reads as user-provided in every status it can reach', () => {
+    expect(initialStatuses('USER_PROVIDED')).toEqual(['REPORTED']);
+    for (const status of ['REPORTED', 'DISPUTED', 'SUPERSEDED'] as const) {
+      expect(factCategory('USER_PROVIDED', status)).toBe('USER_PROVIDED');
+    }
+    for (const status of [
+      'INFERRED',
+      'EXPECTED_TEMPLATE',
+      'HUMAN_REVIEWED',
+      'TECHNICIAN_CONFIRMED',
+    ] as const) {
+      expect(isInitialStatus('USER_PROVIDED', status)).toBe(false);
+    }
+  });
+
+  test('D4: the 7 x 7 in-place table: unchanged, any live status to DISPUTED, any but SUPERSEDED to SUPERSEDED; nothing else', () => {
+    let allowed = 0;
+    for (const from of FACT_STATUSES) {
+      for (const to of FACT_STATUSES) {
+        const change = factStatusChange(from, to);
+        if (from === to) expect(change, `${from}->${to}`).toBe('unchanged');
+        else if (from === 'SUPERSEDED') expect(change, `${from}->${to}`).toBeUndefined();
+        else if (to === 'SUPERSEDED') expect(change, `${from}->${to}`).toBe('supersede');
+        else if (to === 'DISPUTED') expect(change, `${from}->${to}`).toBe('dispute');
+        else expect(change, `${from}->${to}`).toBeUndefined();
+        if (change !== undefined && change !== 'unchanged') allowed += 1;
+      }
+    }
+    // 5 live statuses to DISPUTED, 6 statuses to SUPERSEDED
+    expect(allowed).toBe(11);
+    for (const status of LIVE) expect(factStatusChange(status, 'DISPUTED')).toBe('dispute');
+    // no move up the ladder in place (AC-05)
+    expect(factStatusChange('INFERRED', 'HUMAN_REVIEWED')).toBeUndefined();
+    expect(factStatusChange('REPORTED', 'TECHNICIAN_CONFIRMED')).toBeUndefined();
+    expect(factStatusChange('DISPUTED', 'REPORTED')).toBeUndefined();
+  });
+
+  test('D5: every status but SUPERSEDED is current, DISPUTED included', () => {
+    expect(FACT_STATUSES.filter(isCurrentStatus)).toEqual([...LIVE, 'DISPUTED']);
+  });
+
+  test('D7 and D8: confirmation ranks and the precedence of a confirmed predecessor', () => {
+    expect(FACT_STATUSES.map(confirmationRank)).toEqual([0, 0, 0, 1, 2, 0, 0]);
+    for (const predecessor of FACT_STATUSES) {
+      for (const successor of FACT_STATUSES) {
+        expect(
+          supersedesWithPrecedence(predecessor, successor),
+          `${predecessor}<-${successor}`,
+        ).toBe(confirmationRank(successor) >= confirmationRank(predecessor));
+      }
+    }
+    expect(supersedesWithPrecedence('TECHNICIAN_CONFIRMED', 'INFERRED')).toBe(false);
+    expect(supersedesWithPrecedence('TECHNICIAN_CONFIRMED', 'HUMAN_REVIEWED')).toBe(false);
+    expect(supersedesWithPrecedence('HUMAN_REVIEWED', 'TECHNICIAN_CONFIRMED')).toBe(true);
+    expect(supersedesWithPrecedence('INFERRED', 'REPORTED')).toBe(true);
+  });
+
+  test('D4: a confirmation is recorded only by a user actor', () => {
+    expect(isConfirmationActorType('user')).toBe(true);
+    for (const other of ['system', 'anonymous', ''])
+      expect(isConfirmationActorType(other)).toBe(false);
   });
 });

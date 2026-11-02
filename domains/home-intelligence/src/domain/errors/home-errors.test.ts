@@ -2,20 +2,26 @@ import { AppError, createErrorCatalog } from '@fixora/platform-errors';
 import { describeError } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
-import { HOME_ERRORS, HOME_PROPERTY_NOT_FOUND, HOME_WRITE_REJECTED } from './home-errors.js';
+import {
+  HOME_ERRORS,
+  HOME_ERROR_DETAIL_KEYS,
+  HOME_LIFECYCLE_ERRORS,
+  HOME_PROPERTY_NOT_FOUND,
+  HOME_WRITE_REJECTED,
+} from './home-errors.js';
 
 describe('FIX-HOME-001 D10: home errors', () => {
-  test('the two definitions compose into one catalog, owned by FIX-HOME-001', () => {
+  test('the two FIX-HOME-001 definitions compose into one catalog with the lifecycle ones', () => {
     const catalog = createErrorCatalog(HOME_ERRORS);
-    expect(HOME_ERRORS.map((definition) => definition.code)).toEqual([
+    expect(HOME_ERRORS.slice(0, 2).map((definition) => definition.code)).toEqual([
       'HOME_PROPERTY_NOT_FOUND',
       'HOME_WRITE_REJECTED',
     ]);
     for (const definition of HOME_ERRORS) {
       expect(catalog.get(definition.code)).toBe(definition);
-      expect(definition.owner).toBe('FIX-HOME-001');
       expect(definition.retryable).toBe(false);
     }
+    for (const definition of HOME_ERRORS.slice(0, 2)) expect(definition.owner).toBe('FIX-HOME-001');
     expect([HOME_PROPERTY_NOT_FOUND.category, HOME_PROPERTY_NOT_FOUND.status]).toEqual([
       'NOT_FOUND',
       404,
@@ -23,7 +29,7 @@ describe('FIX-HOME-001 D10: home errors', () => {
     expect([HOME_WRITE_REJECTED.category, HOME_WRITE_REJECTED.status]).toEqual(['INTERNAL', 500]);
   });
 
-  test('both serialise and log as fixed text with no details', () => {
+  test('every definition serialises and logs as fixed text; with no details, none appear', () => {
     for (const definition of HOME_ERRORS) {
       const error = new AppError(definition);
       expect(JSON.parse(JSON.stringify(error))).toEqual({
@@ -35,5 +41,49 @@ describe('FIX-HOME-001 D10: home errors', () => {
       expect(described.error).not.toHaveProperty('details');
       expect(described.error.message).toBe(definition.message);
     }
+  });
+});
+
+describe('FIX-HOME-003 D10: lifecycle errors', () => {
+  test('eleven definitions, owned by FIX-HOME-003, with the D10 category and status', () => {
+    expect(
+      HOME_LIFECYCLE_ERRORS.map((definition) => [
+        definition.code,
+        definition.category,
+        definition.status,
+      ]),
+    ).toEqual([
+      ['HOME_PROPERTY_TRANSITION_INVALID', 'CONFLICT', 409],
+      ['HOME_PROPERTY_ARCHIVED', 'CONFLICT', 409],
+      ['HOME_PROPERTY_ADDRESS_REQUIRED', 'CONFLICT', 409],
+      ['HOME_FACT_TRANSITION_INVALID', 'CONFLICT', 409],
+      ['HOME_FACT_CURRENT_EXISTS', 'CONFLICT', 409],
+      ['HOME_FACT_NOT_FOUND', 'NOT_FOUND', 404],
+      ['HOME_SUBJECT_NOT_FOUND', 'NOT_FOUND', 404],
+      ['HOME_FACT_SOURCE_INVALID', 'VALIDATION', 422],
+      ['HOME_FACT_CONFIRMATION_ACTOR_INVALID', 'VALIDATION', 422],
+      ['HOME_EQUIPMENT_CATEGORY_MISMATCH', 'VALIDATION', 422],
+      ['HOME_ACTOR_INVALID', 'VALIDATION', 422],
+    ]);
+    for (const definition of HOME_LIFECYCLE_ERRORS) {
+      expect(definition.owner).toBe('FIX-HOME-003');
+      expect(definition.retryable).toBe(false);
+      expect(definition.message).toMatch(/^[A-Z][a-z ,.]+\.$/);
+    }
+    expect(HOME_ERRORS).toHaveLength(13);
+  });
+
+  test('the detail keys are the three enum-valued keys only; details serialise as given', () => {
+    expect(HOME_ERROR_DETAIL_KEYS).toEqual(['current_status', 'target_status', 'operation']);
+    const [transition] = HOME_LIFECYCLE_ERRORS;
+    const error = new AppError(transition, {
+      details: { current_status: 'ACTIVE', target_status: 'DRAFT' },
+    });
+    expect(JSON.parse(JSON.stringify(error))).toEqual({
+      code: 'HOME_PROPERTY_TRANSITION_INVALID',
+      message: transition.message,
+      retryable: false,
+      details: { current_status: 'ACTIVE', target_status: 'DRAFT' },
+    });
   });
 });

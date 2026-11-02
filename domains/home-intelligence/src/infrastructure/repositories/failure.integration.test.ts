@@ -104,22 +104,19 @@ describe('FIX-HOME-001 AC-10: a failed save commits nothing and logs nothing sen
 
   test('AC-10: a constraint violation forced after the version update rolls the whole save back', async () => {
     const created = await create();
-    const other = await create();
-    const otherFact = factInput({ subject: { type: 'property' }, attribute: 'stories', value: 1 });
-    await inTx((tx) => repository.saveProperty(tx, { ...other, facts: [otherFact] }));
     const { next } = populatedState(created);
-    // the last statement of the save is refused: a supersession of another property's fact
-    const refused = factInput({
-      subject: { type: 'property' },
-      attribute: 'stories',
-      value: 2,
-      provenance: { supersedesFactId: otherFact.id },
-    });
+    // a late statement of the save is refused by the database alone: a second current fact for
+    // one subject and attribute (FIX-HOME-003 D5; the repository refuses a supersession across
+    // properties itself since FIX-HOME-003 D11, before any write)
+    const stories = (value: number) =>
+      factInput({ subject: { type: 'property' }, attribute: 'stories', value });
     const error = await appRejection(
-      inTx((tx) => repository.saveProperty(tx, { ...next, facts: [...next.facts, refused] })),
+      inTx((tx) =>
+        repository.saveProperty(tx, { ...next, facts: [...next.facts, stories(1), stories(2)] }),
+      ),
     );
     expect(error.code).toBe('HOME_WRITE_REJECTED');
-    expect(constraintOf(error)).toBe('fact_provenance_supersedes_fact_id_property_id_fkey');
+    expect(constraintOf(error)).toBe('facts_one_current_key');
     const stored = await load(created.property.id);
     expect(stored).toEqual(created);
     expect(stored.property.version).toBe(1);
@@ -129,7 +126,8 @@ describe('FIX-HOME-001 AC-10: a failed save commits nothing and logs nothing sen
             + (SELECT count(*) FROM home.equipment WHERE property_id = $1)
             + (SELECT count(*) FROM home.fact_provenance WHERE property_id = $1)
             + (SELECT count(*) FROM home.facts WHERE property_id = $1)
-            + (SELECT count(*) FROM home.equipment_identifiers WHERE property_id = $1) AS n`,
+            + (SELECT count(*) FROM home.equipment_identifiers WHERE property_id = $1)
+            + (SELECT count(*) FROM home.fact_disputes WHERE property_id = $1) AS n`,
       [created.property.id],
     );
     expect(rows?.[0]?.n).toBe('0');
