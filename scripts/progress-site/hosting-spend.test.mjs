@@ -259,22 +259,23 @@ describe('the status view shows the hosting spend', () => {
     assert.ok(!tile.includes('<progress'));
   });
 
-  test('sits last in the live row, after the live-status slot and outside it, once', () => {
+  test('sits last in the status tiles row, after the founder decisions, once', () => {
     const { model } = parseSpend(FIXTURE_SPEND);
     const html = renderSite(model);
-    const { row, slot, tiles } = liveRowOf(statusOf(html));
-    const tile = spendTileOf(row);
+    const { row, tiles } = liveRowOf(statusOf(html));
+    const tile = spendTileOf(tiles);
     assert.ok(tile);
     assert.equal(html.split(SPEND_LABEL).length, 2, 'once in the page');
-    assert.ok(!row.slice(slot.start, slot.end).includes(SPEND_LABEL), 'not in the replaced slot');
-    assert.equal(row.slice(slot.end), `\n${tile}\n</div>\n`, 'right after the slot, last');
-    assert.ok(!tiles.includes(SPEND_LABEL), 'not in the status tiles row');
+    assert.ok(!row.includes(SPEND_LABEL), 'not in the live row');
+    assert.equal(tiles.slice(tiles.indexOf(tile)), `${tile}\n</div>\n`, 'last in the row');
+    const decisions = tiles.lastIndexOf('Founder decisions');
+    assert.ok(decisions === -1 || decisions < tiles.indexOf(tile), 'after the founder decisions');
   });
 
-  test('no block: the live row holds the slot alone', () => {
+  test('no block: the status tiles row has no spend tile', () => {
     const { model } = parseReport(makeReport());
-    const { row, slot } = liveRowOf(statusOf(renderSite(model)));
-    assert.equal(row.slice(slot.end), '\n</div>\n');
+    const { tiles } = liveRowOf(statusOf(renderSite(model)));
+    assert.ok(!tiles.includes(SPEND_LABEL));
   });
 
   test('within budget: spend of budget, a bar, the period, projection and read time', () => {
