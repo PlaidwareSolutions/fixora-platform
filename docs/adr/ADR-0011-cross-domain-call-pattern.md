@@ -13,7 +13,7 @@ Wave 1 is the first time domain code calls another domain. The sources agree on 
   - Trust & Risk depends on "Identity for actor/permissions" and on the "Relevant owning domain for contextual facts" (`docs/04-domains/08-trust-risk.md:174-175`).
   - Home Intelligence depends on "Customer & Identity for property access" (`docs/04-domains/02-home-intelligence.md:181`).
   - The Customer & Identity / Trust & Risk cycle is recorded as open by FIX-REPO-004 and FIX-REPO-005 (`docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md:277,550`; `domains/README.md:106-125`).
-  - ADR-0010, in the same PR, adds reads of Home Intelligence geography by Trust & Risk (ADR-0010 R-7, R-15).
+  - ADR-0010, in the same PR, needs Home Intelligence geography for Trust & Risk: the subject's geography path at evaluation and the scope's existence and path at authoring (ADR-0010 PE-2, PE-3, PE-15). It gives Trust & Risk no port to Home Intelligence; the caller or the route supplies the geography as input.
 - **What is enforced today.** The validator rejects package dependencies between domains (`REPO_DOMAIN_DEPENDENCY`, `scripts/validate-workspace.mjs:784`). The architecture suite rejects imports of domain internals, cycles (`ARCH_DOMAIN_CYCLE`) and literal foreign-schema SQL. It still permits imports of another domain's public entry points and leaves the wiring open (`tests/architecture/README.md:120-125`).
 - **The API pipeline.**
   - On an idempotent route, the pipeline opens the transaction, `runIdempotent` inserts the `in_progress` claim, and only then does the handler run. "The transaction outlives a deadline" (`apps/api/src/http/pipeline.ts:569-573`; `platform/idempotency/src/http.ts:228-236`). The doc comments require every effect of the handler to go through that transaction (`apps/api/src/http/router.ts:73-75,133-135`; `http.ts:147`).
@@ -104,8 +104,8 @@ Adopt option B. "Domain code" means `domains/*/src`. The "composition root" is t
 
 | Caller | Provider | Operations |
 | --- | --- | --- |
-| Customer & Identity | Trust & Risk | `EvaluatePolicy`, the hold query |
-| Home Intelligence | Trust & Risk | `EvaluatePolicy`, the hold query |
+| Customer & Identity | Trust & Risk | the hold query; `EvaluatePolicy` once a Customer & Identity policy is declared (none in Wave 1) |
+| Home Intelligence | Trust & Risk | the hold query; `EvaluatePolicy` once a Home Intelligence policy is declared (none in Wave 1) |
 | Home Intelligence | Customer & Identity | `GetEffectiveConsent` |
 | Trust & Risk | none | none |
 
@@ -115,25 +115,26 @@ A new edge that would close a cycle uses route composition instead (S4).
 
 | Interaction | Requirements | How it is done |
 | --- | --- | --- |
-| Account registration | FIX-ID-002, FIX-HO-001, FIX-VS-001 | `RegisterUser` runs in one Customer & Identity transaction. It writes `User`, `AuthIdentityReference`, an audit row and `USER_REGISTERED`. If FIX-HO-001 creates a household at registration, that happens in the same Identity transaction, which also writes `HOUSEHOLD_CREATED` (`01-customer-identity.md:102,153`). Whether it does is FIX-HO-001's flow decision. The identity provider sits behind the platform authentication port. |
-| Risk screening of a new account | FIX-ID-002, FIX-RISK-002, FIX-RISK-004 | **Gating screening:** the Identity port calls `EvaluatePolicy` (S3) before the Identity write and stores the decision id. A `deny` or `review` outcome blocks registration with a stable code. **Post-hoc screening:** Trust & Risk consumes `USER_REGISTERED` and may record an `EligibilityBlock`. Enforcement returns through `ENTITY_SUSPENDED`, which Identity consumes (`SuspendUser`). Which of the two applies is OD-0011-1. |
-| Policy evaluation | FIX-ID-005, FIX-HOME-005, FIX-RISK-002 | The caller's port calls `EvaluatePolicy` with a context snapshot that includes the subject's geography path (ADR-0010 R-3). Home Intelligence reads the path from its own data. Customer & Identity gets it from the route, which reads Home's facade, because Home already depends on Identity (S4). Trust & Risk persists the decision, plus an audit row for `deny` and `review` (ADR-0010 R-22). |
-| Geography for policy authoring | FIX-RISK-002, FIX-RISK-003, FIX-HOME-002 | `ValidatePolicyVersion`, `ActivatePolicyVersion` and `RetirePolicyVersion` need the scope nodes' existence and ancestry (ADR-0010 R-7, R-15). The operator route reads them from Home's geography facade at command time (P1) and passes them as command input. Trust & Risk declares no port to Home (S4). ADR-0010 R-5 still fails closed at evaluation. |
+| Account registration | FIX-ID-002, FIX-HO-001, FIX-VS-001 | `RegisterUser` runs in one Customer & Identity transaction. It writes `User`, `AuthIdentityReference`, an audit row and `USER_REGISTERED`. If registration also creates the first household, that happens in the same Identity transaction, which also writes `HOUSEHOLD_CREATED` (`01-customer-identity.md:102,153`). Whether it does is decided in the plan of FIX-ID-002, which implements `RegisterUser` and `CreateHousehold`. The default is a separate `CreateHousehold` call, and FIX-HO-001's flow follows FIX-ID-002's result. The identity provider sits behind the platform authentication port. |
+| Risk screening of a new account | none in Wave 1 | **Not in Wave 1** (OD-0011-1, decided by the founder on 2026-11-02; revisited before beta). `RegisterUser` evaluates no policy, Customer & Identity declares no `EvaluatePolicy` port, and Trust & Risk does not consume `USER_REGISTERED`. If screening is chosen when the decision is revisited, one of two shapes applies, in a requirement that runs after FIX-RISK-002: **gating**, an Identity port calls `EvaluatePolicy` (S3) before the Identity write, stores the decision id and refuses on `deny` or `review` with a stable code; or **post-hoc**, Trust & Risk consumes `USER_REGISTERED`, may record an `EligibilityBlock`, and enforces through `ENTITY_SUSPENDED`, which Identity consumes (`SuspendUser`). |
+| Policy evaluation | FIX-RISK-002 | The caller's port calls `EvaluatePolicy` with the subject's geography path and a context snapshot (ADR-0010 PE-3). Home Intelligence reads the path from its own data. Customer & Identity gets it from the route, which reads Home's facade, because Home already depends on Identity (S4). Trust & Risk persists the decision, plus an audit row for `deny` and `review` (ADR-0010 PE-22). The Wave 1 sequence declares no business policy and no `EvaluatePolicy` port: the founder decided on 2026-11-02 against registration screening in Wave 1 (OD-0011-1) and against refusing out-of-area property creation (OD-HOME-006-01). FIX-RISK-002 delivers and tests the command; the first later requirement that declares a policy adds its caller's port. |
+| Geography for policy authoring | FIX-RISK-005, FIX-RISK-002, FIX-RISK-003, FIX-HOME-006 | The FIX-RISK-005 authoring route reads the scope node's existence and full geography path from Home's geography query (FIX-HOME-006) at command time (P1). It passes the path to `CreatePolicyVersion` as command input, where it is stored (ADR-0010 PE-2), and confirms existence before validation (ADR-0010 PE-15). `ActivatePolicyVersion` and `RetirePolicyVersion` compare stored paths only (ADR-0010 PE-7). Trust & Risk declares no port to Home (S4). If geography moves later, ADR-0010 PE-4 and PE-5 fail closed at evaluation. |
 | Property creation (used by FIX-VS-001) | FIX-HOME-002, FIX-HOME-004, FIX-ID-004, FIX-VS-001, FIX-HO-002 | See the sub-decision below. **Route:** `access` is `property.create` on `household:<id>`. **Home Intelligence transaction:** `CreateProperty` writes `Property`, `Address`, an audit row and `PROPERTY_CREATED`, whose payload carries the property id, the household id and the actor. **Customer & Identity transaction:** its `PROPERTY_CREATED` consumer (`01-customer-identity.md:169`) records the household grant (ADR-0012 R14) through `consumeOnce` and publishes `PROPERTY_ACCESS_GRANTED`. |
 | Property reads and updates | FIX-HOME-002, FIX-HOME-005, FIX-HO-003 | `access` is the permission on `property:<id>` (S5). Access is never cached or projected. A denied or unknown property answers 404. |
 | "My properties" | FIX-HO-003, FIX-VS-001 | API-layer composition (R1): Identity `GetPropertyAccess` returns the property ids, then Home Intelligence returns those properties. |
-| Waitlist (FD-01 statement 7) | FIX-HOME-002, FIX-HO-002, FIX-VS-001 | This row assumes Home Intelligence owns the waitlist entry (brief item A4); the Wave 1 sequence decides ownership. Keeping the details needs consent (FD-14 `:59`), so joining calls Identity `GetEffectiveConsent` through a port, which fails closed. Home consumes `CONSENT_WITHDRAWN` and the deletion event, and deletes the entry. The consent type is OD-0011-3; the owner of the zone check is OD-0011-4. |
-| Geography records | FIX-HOME-001 to FIX-HOME-006 | Internal to Home Intelligence. |
-| Access revocation and member removal | FIX-ID-002, FIX-ID-004 | Internal to Customer & Identity. It takes effect on the next request, because no domain caches access (R2). |
-| Account closure | FIX-ID-002, FIX-ID-003 | `CloseAccount` publishes `USER_CLOSED`. A closed account cannot perform protected mutations (`01-customer-identity.md:93`). Closure does not trigger deletion. |
-| Account deletion | FIX-ID-002, FIX-ID-004, FIX-HOME-004, FIX-RISK | `AccountDeletionWorkflow` (`01-customer-identity.md:246`) publishes a new Identity deletion event after the OD-0011-2 delay. The requirement that implements the workflow registers the event's name. Each domain that holds the user's data (Identity and Home Intelligence) consumes the event. For each subject it asks the Trust & Risk hold query through a port; a failed query means "do not delete" (S6). It then deletes or anonymises its own rows in its own transaction, as FD-14 statement 2 requires. A held subject is retried when the hold ends (hold mechanics: FD-14 F-6). |
-| Retention expiry | FIX-DATA-007 | Each expiry job deletes from one schema only (T1). A job over domain data that may be held asks the hold query first. FD-14 sets the durations; this ADR sets none. |
+| Waitlist (FD-01 statement 7) | FIX-HOME-006, FIX-HOME-005, FIX-HO-002, FIX-VS-001 | Home Intelligence owns the waitlist entry and the zone check (founder decision of 2026-11-02, OD-0011-4); FIX-HOME-006 builds both. Keeping the details needs consent (FD-14 `:59`), so joining calls Identity `GetEffectiveConsent` through a Home port, which fails closed. The consent is a fifth FD-14 consent type for the waitlist (purpose: contact me when Fixora serves my area), decided by the founder on 2026-11-02 (OD-0011-3) and seeded by FIX-ID-001. Home's consumers of `CONSENT_WITHDRAWN` and the deletion event (FIX-HOME-005) delete the entry. A waitlisted homeowner may still create a property record (OD-HOME-006-01, decided 2026-11-02). |
+| Geography records and the zone check | FIX-HOME-006 | Internal to Home Intelligence (OD-0011-4). Other domains reach geography only through Home's public query, read by a route (S4). |
+| Access revocation | FIX-ID-002, FIX-ID-004 | Internal to Customer & Identity. It takes effect on the next request, because no domain caches access (R2). Member removal is not in Wave 1: the founder deferred it on 2026-11-02 to the wave that ships invitations (OD-ID-003-02). |
+| Account closure | FIX-ID-002, FIX-ID-003, FIX-ID-004 | `CloseAccount` publishes `USER_CLOSED`. A closed account cannot perform protected mutations (`01-customer-identity.md:93`). Closure does not trigger deletion. When the closing user is a household's last owner and another member remains, the same Customer & Identity transaction promotes that member to owner and publishes the promotion for the member's notice (ADR-0012 R20; OD-0012-1, decided 2026-11-02). |
+| Sole-approver check for policy approval | FIX-RISK-005, FIX-ID-005, FIX-RISK-003 | ADR-0010 PE-19 allows a Development self-approval only for a sole `platform_admin` (OD-0010-1, decided 2026-11-02). The FIX-RISK-005 approval route reads from Customer & Identity's facade (FIX-ID-005) whether the approver is the only `ACTIVE` user holding the approve permission and passes it, with the environment, to `ApprovePolicyVersion` as command input (S4). Trust & Risk declares no port to Customer & Identity. |
+| Account deletion | FIX-ID-004, FIX-HOME-005, FIX-RISK-002 | `AccountDeletionWorkflow` (`01-customer-identity.md:246`) publishes a new Identity deletion event after the OD-0011-2 delay. FIX-ID-004, which implements the workflow, registers the event's name. Each domain that holds the user's data consumes the event: Identity in FIX-ID-004, Home Intelligence in FIX-HOME-005. For each subject it asks the Trust & Risk hold query through a port; a failed query means "do not delete" (S6). It then deletes or anonymises its own rows in its own transaction, as FD-14 statement 2 requires. A held subject is retried when the hold ends (hold mechanics: FD-14 F-6). |
+| Retention expiry | FIX-DATA-007 | Each expiry job deletes from one schema only (T1). A job over domain data that may be held asks the hold query first. FIX-DATA-007 registers only `platform` technical records, none of which can be held, so it asks no hold query; the requirement that first registers a holdable class adds the check. FD-14 sets the durations; this ADR sets none. |
 
 ### Sub-decision: access to a new property
 
 | Option | Consequences |
 | --- | --- |
-| **P-a. Asynchronous household grant (chosen)** | Identity stays the only source of access, so the `Authorizer` decides from its own data (ADR-0012 R14, R17). Cost: a window between creation and the grant, and FIX-VS-001 needs the consume runner. |
+| **P-a. Asynchronous household grant (chosen)** | Identity stays the only source of access, so the `Authorizer` decides from its own data (ADR-0012 R14, R17). Cost: a window between creation and the grant, and FIX-VS-001 needs the consumer runner. |
 | P-b. Synchronous `GrantPropertyAccess` for a pre-allocated id, before `CreateProperty` | No window. But it adds a second synchronous cross-domain command that is half of a business effect, against S3, and a failed creation leaves a dangling grant. |
 | P-c. The route reads the property's household from Home and authorizes on `household:<id>` | No window and no consumer. But the `Authorizer` no longer decides property access from its own data, every property request needs a Home lookup first, and access gets two mechanisms. ADR-0012 R14 and R17 would have to change. |
 
@@ -154,24 +155,24 @@ Rules for P-a:
 - **Extraction.** Composition-root adapters become remote clients. Domain code, transaction scope and event flow do not change.
 - **New dependency edges.** These are inputs to the owner-approved Wave 1 sequence, because catalog edges are owner-reserved.
   - FIX-ID-004 depends on FIX-HOME-004, which registers `PROPERTY_CREATED` v1 with the household id.
-  - FIX-HOME-002, FIX-HOME-005, FIX-VS-001, FIX-HO-002 and FIX-HO-003 depend on FIX-ID-005, which delivers the `Authorizer` (ADR-0012).
-  - Every caller of `EvaluatePolicy` depends on FIX-RISK-002. Every caller of the hold query, and FIX-DATA-007, depends on the FIX-RISK requirement that delivers holds.
-  - The waitlist depends on FIX-ID-002 for `GetEffectiveConsent`.
-  - FIX-ID-004, the FIX-VS-001 end-to-end test and the deletion consumers depend on the consume runner (brief section 1, hop 4b; item A10).
-  - The first authenticated domain route, expected in FIX-ID-002, builds the S5 `access` declaration. The first port, in FIX-RISK-002 or FIX-HOME-002, builds P1 to P3 and the port checks.
+  - FIX-HOME-005, FIX-RISK-005 and FIX-HO-001 depend on FIX-ID-005, which delivers the `Authorizer` (ADR-0012); FIX-HO-002, FIX-HO-003 and FIX-VS-001 depend on it through FIX-HO-001. FIX-HOME-002 does not: that edge would close a cycle (FIX-ID-005 needs FIX-ID-004, which needs FIX-HOME-004, which needs FIX-HOME-002). FIX-HOME-002 is tested with the fake authorizer, and FIX-HOME-005 runs its matrix against the real one.
+  - No Wave 1 requirement calls `EvaluatePolicy` (OD-0011-1 and OD-HOME-006-01, decided 2026-11-02); a later caller depends on FIX-RISK-002. Every caller of the hold query (FIX-ID-004, FIX-HOME-005) depends on FIX-RISK-002, which delivers it. FIX-DATA-007 has no hold dependency (see "Retention expiry").
+  - The waitlist (FIX-HOME-006) depends on FIX-ID-002 for `GetEffectiveConsent`.
+  - FIX-ID-004 builds the consumer runner, which the worker lacks (`apps/worker/README.md`, "What is deliberately not here"; readiness proof PR #145 delivered only a test-only queue harness). The FIX-VS-001 end-to-end test and the Home Intelligence deletion consumers (FIX-HOME-005) depend on it.
+  - Owners of the Verification checks:
+    - FIX-ID-002, the first authenticated domain route and the first facade: the S5 `access` declaration and its route test, `ARCH_DOMAIN_CROSS_IMPORT` (S2), the T1 transaction helper and the T2 facade check.
+    - FIX-HOME-006, the first port (Home Intelligence's consent port): P1 to P3, the manifest `ports` key and its validator with the `kind: command` allowlist (S3), `ARCH_DOMAIN_CYCLE` extended over the declared port graph with the check that `trust-risk` declares no ports (S4), the port contract test pattern with a decision pool of one connection, and the P1 pool-saturation integration test.
+    - The R2 projection test: the first requirement that adds a module under `src/infrastructure/projections/`. No Wave 1 requirement adds one.
 - **Changes to Wave 1 requirements.**
-  - FIX-ID-002, FIX-HOME-002 and FIX-RISK-002 publish facades and declare their ports.
-  - FIX-RISK-002 implements `EvaluatePolicy` under S3 and takes the geography inputs described above.
+  - FIX-ID-002, FIX-HOME-002, FIX-HOME-006 and FIX-RISK-002 publish facades. Ports are declared by the requirement that first calls through them: Home Intelligence's consent port in FIX-HOME-006 and its hold-query port in FIX-HOME-005; Customer & Identity's hold-query port in FIX-ID-004. No Wave 1 requirement declares an `EvaluatePolicy` port (OD-0011-1 and OD-HOME-006-01, decided 2026-11-02). Trust & Risk declares none (S4).
+  - FIX-RISK-002 implements `EvaluatePolicy` under S3 and the hold query, and its lifecycle commands take the geography inputs described above. FIX-RISK-005 adds the authoring routes that read them from FIX-HOME-006's query.
   - FIX-ID-004 consumes `PROPERTY_CREATED` under P-a, and FIX-HOME-004 registers `PROPERTY_CREATED` v1.
-  - FIX-ID-005, FIX-HOME-005 and FIX-RISK-005 add the tests listed under Verification.
-- **ADR-0010 must be aligned in this PR before either ADR is accepted.**
-  - R-3 (`:83`) and its Consequences (`:196`): the path comes from the caller, or from the route under S4.
-  - R-7 (`:101`) and R-15 (`:134-136`): ancestry and existence arrive as command input that the route reads.
-  - R-22 (`:173`): replace "before the caller opens its own transaction, as with `authorize`" with the S3 wording.
+  - FIX-ID-005, FIX-HOME-005 and FIX-RISK-005 add the remaining tests listed under Verification.
+- **ADR-0010 is aligned with this ADR in the same PR.** Its PE-3 takes the subject path from the caller, or from the route under S4. Its PE-2 and PE-15 take the scope's path and existence as command input that the route reads, its PE-7 compares stored paths only, and it declares no Trust & Risk port. Its PE-22 commits `EvaluatePolicy` under S3. A later change to either ADR on these points revisits the other.
 - **Documents that need amendment.** They are named here and not edited by this ADR.
-  - `docs/04-domains/01-customer-identity.md`: §7 handler pipeline (`:118-130`) and §8 (`:143`), where S5 satisfies the authorization step; §10, which adds `ENTITY_SUSPENDED` if post-hoc screening is chosen; §11 (`:178`).
+  - `docs/04-domains/01-customer-identity.md`: §7 handler pipeline (`:118-130`) and §8 (`:143`), where S5 satisfies the authorization step; §10, which adds `ENTITY_SUSPENDED` only if post-hoc screening is chosen when OD-0011-1 is revisited before beta; §11 (`:178`).
   - `docs/04-domains/02-home-intelligence.md`: §7 (`:120-130`); §8 (`:146`); §10, which adds `CONSENT_WITHDRAWN` and the deletion event; §11 (`:181`), which adds the ports to Trust & Risk and Customer & Identity.
-  - `docs/04-domains/08-trust-risk.md`: §7 (`:116-126`); §8 (`:140`); §10, which adds `USER_REGISTERED` if post-hoc screening is chosen; §11 (`:174-175`), which states that Trust & Risk has no ports and receives facts in the snapshot or as route input.
+  - `docs/04-domains/08-trust-risk.md`: §7 (`:116-126`); §8 (`:140`); §10, which adds `USER_REGISTERED` only if post-hoc screening is chosen when OD-0011-1 is revisited before beta; §11 (`:174-175`), which states that Trust & Risk has no ports and receives facts in the snapshot or as route input.
   - `docs/06-build/repository-workspace-specification.md:169`, tightened to "consumer-owned port only".
   - The doc comments at `apps/api/src/http/router.ts:73-75,124-126,133-135` and `platform/idempotency/src/http.ts:147`, which must name S3's provider write as the sanctioned exception.
   - `platform/database/src/config.ts:54-55` (P3). If the settings become environment variables, Initial Deployment Specification section 30 too.
@@ -182,19 +183,18 @@ Rules for P-a:
 
 ## Open founder decisions
 
-- **OD-0011-1: Is account registration gated by risk screening?**
-  - The choice is between a synchronous screen that blocks registration and a post-hoc screen that may later suspend the account.
-  - The screening criteria and thresholds are founder and legal decisions under Constitution sections 13.6 and 33.
-  - Until the founder decides, `RegisterUser` invokes no screening policy, and Trust & Risk does not consume `USER_REGISTERED`.
+- **OD-0011-1: Is account registration gated by risk screening?** **Decided 2026-11-02 by the founder** (founder decision round of 2026-11-02, recorded in PR #146): no risk screening at sign-up in Wave 1; the founder revisits it before beta.
+  - The question was a synchronous screen that blocks registration or a post-hoc screen that may later suspend the account.
+  - In Wave 1 there is no screening policy and no `EvaluatePolicy` port for registration, `RegisterUser` invokes no policy, and Trust & Risk does not consume `USER_REGISTERED`.
+  - The screening criteria and thresholds, if screening is chosen later, are founder and legal decisions under Constitution sections 13.6 and 33.
 - **OD-0011-2: How long after a deletion request, or after closure, does deletion happen?**
   - FD-14 statement 2 sets what is deleted, not when. Retention durations are founder decisions (Constitution `:557`).
   - The decision also settles whether `CloseAccount` counts as a deletion request.
   - Until it is decided, the delay is a governed placeholder and the workflow deletes nothing.
-- **OD-0011-3: Which consent covers keeping waitlist details?** FD-14 `:59` requires a consent, but statement 1 lists only four consent types. Until this is decided, joining the waitlist fails closed.
-- **OD-0011-4: Which domain owns the Wave 1 zone check?** This is a sequence decision for the owner.
-  - FD-01 `:43` places the ZIP-list `ServiceZone` in Marketplace & Supply, which is Wave 3. Home Intelligence owns `ServiceRegion`.
-  - If Home Intelligence owns the check in Wave 1, no cross-domain call is needed.
-  - If Marketplace & Supply owns it, the check is a query port from Home to Marketplace & Supply, and that Marketplace & Supply work moves into Wave 1.
+- **OD-0011-3: Which consent covers keeping waitlist details?** **Decided 2026-11-02 by the founder** (founder decision round of 2026-11-02, recorded in PR #146): a new, fifth FD-14 consent type for the waitlist, whose purpose is "contact me when Fixora serves my area". It amends FD-14 statement 1, which listed four (a dated amendment note is added to the FD-14 record). The consent wording is for counsel (FD-14 F-1). Once FIX-ID-001 seeds the type, joining the waitlist works; it no longer fails closed for lack of a type, and still fails closed when the user has not granted the consent or the consent query fails.
+- **OD-0011-4: Which domain owns the Wave 1 zone check?** **Decided 2026-11-02 by the founder** (Wave 1 sequence decisions, recorded in PR #146): Home Intelligence owns the Wave 1 geography, including the ZIP-list zones and the zone check, in FIX-HOME-006.
+  - FD-01 `:43` places the ZIP-list `ServiceZone` in Marketplace & Supply, which is Wave 3. Home Intelligence's ZIP list is the service region's coverage for homeowner serviceability, and Marketplace & Supply keeps the name `ServiceZone` for its own zones.
+  - No cross-domain call is needed, and no Marketplace & Supply work moves into Wave 1.
 
 ## Verification
 
@@ -214,7 +214,7 @@ Rules for P-a:
 - **Port contract tests.** One suite per port runs against both the consumer's fake and the real adapter with PostgreSQL.
 - **Behaviour tests** (Constitution section 29):
   - A port failure writes nothing (S6).
-  - A retried request is denied when its first attempt rolled back and an `EligibilityBlock` was created in between (S3).
+  - A retried request is denied when its first attempt rolled back and an `EligibilityBlock` was created in between (S3), in the first requirement that declares a gating policy (none in Wave 1; OD-0011-1).
   - A duplicate `PROPERTY_CREATED` grants access once, and a grant to a closed household gives no access (P-a).
   - `USER_CLOSED` deletes nothing. A deletion event deletes nothing while a hold is active or while the hold query fails.
   - Joining the waitlist writes nothing when the consent query fails, and `CONSENT_WITHDRAWN` removes the entry.
