@@ -39,6 +39,8 @@ const QUALIFIED_FUNCTION = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\(\)$/;
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0008_platform-retention.sql (FIX-DATA-007)
+  'platform.scheduled_jobs',
   // 0006_identity-foundation.sql (FIX-ID-001)
   'identity.role_assignments',
   'identity.role_permissions',

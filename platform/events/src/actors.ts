@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 1,
+  version: 2,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -63,6 +63,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 1,
       description:
         'The single anonymous actor of ADR-0012 R5: the actor of a public unauthenticated write that its requirement explicitly approves. No Wave 1 requirement is known to need it.',
+    }),
+    Object.freeze({
+      key: 'retention-expiry',
+      actor_id: 'c4be69ce-95d0-43c4-a059-98de6da62645',
+      kind: 'job',
+      owner: 'FIX-DATA-007',
+      since: 2,
+      description:
+        'The scheduled retention expiry job of fixora-worker (FIX-DATA-007, ADR-0012): the actor of every audit record the job writes and the only actor the expiry operations of the retention registry accept.',
     }),
   ]),
 });

@@ -6,9 +6,11 @@ import * as testing from './testing.js';
 describe('the entry points', () => {
   test('the root entry exposes exactly the public contract; the statements stay internal', () => {
     expect(Object.keys(entry).sort()).toEqual([
+      'DELIVERED_OUTBOX_RETENTION',
       'OUTBOX_DISPATCH_JOB_TYPE',
       'OUTBOX_PUBLISH_TIMEOUT',
       'OUTBOX_TABLE',
+      'RESOLVED_JOB_FAILURE_RETENTION',
       'backoffDelayMs',
       'claimDueEvents',
       'createOutbox',

@@ -514,6 +514,26 @@ describe('deploy/railway/development.json', () => {
       }
     }
     assert.ok(context.keys.get('fixora-worker').required.has('OUTBOX_DISPATCH_BATCH_SIZE'));
+    // FIX-DATA-007 D10: the retention expiry section, required in both manifests
+    const retention = [
+      'RETENTION_EXPIRY_INTERVAL_MS',
+      'RETENTION_EXPIRY_BATCH_SIZE',
+      'RETENTION_EXPIRY_MAX_BATCHES_PER_RUN',
+      'RETENTION_EXPIRY_RUN_BOUND_MS',
+    ];
+    for (const key of retention) {
+      assert.ok(context.keys.get('fixora-worker').required.has(key), key);
+      assert.equal(context.keys.get('fixora-api').allowed.has(key), false, key);
+    }
+    for (const file of ['development.json', 'staging.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      const worker = manifest.services.find((service) => service.name === 'fixora-worker');
+      assert.deepEqual(
+        retention.map((key) => worker.variables[key]),
+        ['3600000', '500', '100', '600000'],
+        file,
+      );
+    }
     assert.ok(context.keys.get('fixora-ai-worker').required.has('REDIS_URL'));
     assert.equal(context.keys.get('fixora-api').allowed.has('R2_SECRET_KEY'), false);
   });
@@ -891,6 +911,25 @@ describe('deploy/railway/development.json', () => {
           API_SSE_MAX_STREAMS: '5',
         }),
       'RAILWAY_VARIABLE_INVALID fixora-api',
+    ],
+    [
+      'a retention run bound not shorter than its interval (FIX-DATA-007 D10)',
+      (m) =>
+        Object.assign(byName(m, 'fixora-worker').variables, {
+          RETENTION_EXPIRY_INTERVAL_MS: '600000',
+          RETENTION_EXPIRY_RUN_BOUND_MS: '600000',
+        }),
+      'RAILWAY_VARIABLE_INVALID fixora-worker',
+    ],
+    [
+      'a retention batch size above the operation limit (FIX-DATA-007 D10)',
+      (m) => (byName(m, 'fixora-worker').variables.RETENTION_EXPIRY_BATCH_SIZE = '10001'),
+      'RAILWAY_VARIABLE_INVALID fixora-worker',
+    ],
+    [
+      'a missing retention expiry key (FIX-DATA-007 D10)',
+      (m) => delete byName(m, 'fixora-worker').variables.RETENTION_EXPIRY_RUN_BOUND_MS,
+      'RAILWAY_VARIABLE_MISSING fixora-worker',
     ],
     [
       'a database without its template',

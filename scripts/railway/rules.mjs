@@ -190,6 +190,7 @@ export const SECTION_SOURCES = Object.freeze({
   storageSection: 'platform/storage/src/config.ts',
   apiSection: 'apps/api/src/config.ts',
   workerHealthSection: 'apps/worker/src/config.ts',
+  retentionExpirySection: 'platform/retention/src/config.ts',
 });
 
 /** The deploy and build settings of D5, in the order `apply` writes them. */
@@ -596,7 +597,8 @@ export function sameOrigins(value, expected) {
 
 /**
  * The cross-field rules the processes enforce at start-up (`apiSettingsFrom`,
- * `workerHealthSettingsFrom`, `createOutboxDispatcher`), checked before Railway starts them.
+ * `workerHealthSettingsFrom`, `createOutboxDispatcher`, `retentionExpirySettingsFrom`), checked
+ * before Railway starts them.
  */
 function checkCrossField(service, variables) {
   const findings = [];
@@ -624,6 +626,12 @@ function checkCrossField(service, variables) {
   const lifetime = int('API_SSE_MAX_LIFETIME_MS');
   if (heartbeat !== undefined && lifetime !== undefined && heartbeat >= lifetime) {
     fail('API_SSE_HEARTBEAT_MS must be shorter than API_SSE_MAX_LIFETIME_MS');
+  }
+  // FIX-DATA-007 D10: a run and its lease (twice the bound) end well before the next run
+  const interval = int('RETENTION_EXPIRY_INTERVAL_MS');
+  const runBound = int('RETENTION_EXPIRY_RUN_BOUND_MS');
+  if (interval !== undefined && runBound !== undefined && runBound >= interval) {
+    fail('RETENTION_EXPIRY_RUN_BOUND_MS must be shorter than RETENTION_EXPIRY_INTERVAL_MS');
   }
   return findings;
 }

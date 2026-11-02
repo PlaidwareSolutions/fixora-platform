@@ -23,12 +23,33 @@ export const RETRY_PARKED_SQL =
 export const READ_DISPATCH_FAILURES_SQL =
   'SELECT id, event_type, attempt_count, last_error, next_attempt_at, parked_at, recorded_at, correlation_id FROM platform.outbox_events WHERE published_at IS NULL AND attempt_count > 0 ORDER BY recorded_at, id LIMIT $1';
 
-/** One open row per (job_type, job_id); a repeated failure updates the count, code and last time; a reopened (resolved) record restarts its first failure time. */
+/** One open row per (job_type, job_id); a repeated failure updates the count, code and last time; a reopened (resolved) record restarts its first failure time and clears its resolution time (FIX-DATA-007 D6). */
 export const UPSERT_JOB_FAILURE_SQL =
-  "INSERT INTO platform.job_failures (job_type, job_id, entity_type, entity_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, 'open') ON CONFLICT (job_type, job_id) DO UPDATE SET last_error_code = EXCLUDED.last_error_code, attempt_count = EXCLUDED.attempt_count, first_failed_at = CASE WHEN platform.job_failures.status = 'resolved' THEN EXCLUDED.first_failed_at ELSE platform.job_failures.first_failed_at END, last_failed_at = EXCLUDED.last_failed_at, status = 'open'";
+  "INSERT INTO platform.job_failures (job_type, job_id, entity_type, entity_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, 'open') ON CONFLICT (job_type, job_id) DO UPDATE SET last_error_code = EXCLUDED.last_error_code, attempt_count = EXCLUDED.attempt_count, first_failed_at = CASE WHEN platform.job_failures.status = 'resolved' THEN EXCLUDED.first_failed_at ELSE platform.job_failures.first_failed_at END, last_failed_at = EXCLUDED.last_failed_at, status = 'open', resolved_at = NULL";
 
+/** Resolution records its time on the database clock; resolved records expire one year after it (FIX-DATA-007 D6). */
 export const RESOLVE_JOB_FAILURE_SQL =
-  "UPDATE platform.job_failures SET status = 'resolved' WHERE job_type = $1 AND job_id = $2 AND status = 'open'";
+  "UPDATE platform.job_failures SET status = 'resolved', resolved_at = now() WHERE job_type = $1 AND job_id = $2 AND status = 'open'";
 
 export const READ_OPEN_JOB_FAILURES_SQL =
   "SELECT id, job_type, job_id, entity_type, entity_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status, ops_case_id FROM platform.job_failures WHERE status = 'open' ORDER BY last_failed_at, id LIMIT $1";
+
+/**
+ * FIX-DATA-007 expiry statements (decision D4), internal. `$1` is the cutoff, `$2` the batch limit.
+ * Delivered rows only: an unpublished or parked row has a null `published_at` and is never deleted
+ * ("do not delete failed events to clear a queue"). Resolved failure records only: an open record
+ * never expires. Each scan is served by a partial index of migration `0008`
+ * (`outbox_events_published_idx`, `job_failures_resolved_idx`), and rows another transaction holds
+ * are skipped, never waited on.
+ */
+export const EXPIRE_DELIVERED_EVENTS_SQL =
+  'DELETE FROM platform.outbox_events WHERE id IN (SELECT id FROM platform.outbox_events WHERE published_at IS NOT NULL AND published_at <= $1 ORDER BY published_at LIMIT $2 FOR UPDATE SKIP LOCKED)';
+
+export const OLDEST_DELIVERED_OVERDUE_SQL =
+  'SELECT min(published_at) AS anchor FROM platform.outbox_events WHERE published_at IS NOT NULL AND published_at <= $1';
+
+export const EXPIRE_RESOLVED_FAILURES_SQL =
+  "DELETE FROM platform.job_failures WHERE id IN (SELECT id FROM platform.job_failures WHERE status = 'resolved' AND resolved_at <= $1 ORDER BY resolved_at LIMIT $2 FOR UPDATE SKIP LOCKED)";
+
+export const OLDEST_RESOLVED_OVERDUE_SQL =
+  "SELECT min(resolved_at) AS anchor FROM platform.job_failures WHERE status = 'resolved' AND resolved_at <= $1";

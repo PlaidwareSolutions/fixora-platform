@@ -1,0 +1,105 @@
+/**
+ * AC-01 (FIX-DATA-007): the real retention registry registers exactly the FD-14 statement 8 classes,
+ * cites the founder decision for every active window with words that statement contains, and keeps
+ * the two duplicate-check markers deferred with their reason and blocking decision. Runs under
+ * `pnpm test` and `pnpm test:contract`.
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+import { RETENTION_CLASSES } from './registry.js';
+import { validateRetentionRegistry } from './validate.js';
+
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const fd14 = readFileSync(
+  join(repositoryRoot, 'docs', '01-business', 'founder-decisions', 'FD-14-retention-consent.md'),
+  'utf8',
+);
+const statement8 = /^8\. \*\*Technical records\.\*\* (.+)$/m.exec(fd14)?.[1] ?? '';
+
+describe('the real retention registry (FD-14 statement 8)', () => {
+  test('is valid and lists the five classes in run order with their owner, status and classification', () => {
+    expect(validateRetentionRegistry(RETENTION_CLASSES)).toEqual([]);
+    expect(
+      RETENTION_CLASSES.map((entry) => [
+        entry.id,
+        entry.status,
+        entry.owner,
+        entry.table,
+        entry.classification,
+      ]),
+    ).toEqual([
+      [
+        'http-idempotency-key',
+        'active',
+        '@fixora/platform-idempotency',
+        'platform.idempotency_records',
+        'CONFIDENTIAL',
+      ],
+      [
+        'delivered-outbox-event',
+        'active',
+        '@fixora/platform-outbox',
+        'platform.outbox_events',
+        'CONFIDENTIAL',
+      ],
+      [
+        'resolved-job-failure',
+        'active',
+        '@fixora/platform-outbox',
+        'platform.job_failures',
+        'INTERNAL',
+      ],
+      [
+        'consumer-dedupe-marker',
+        'deferred',
+        '@fixora/platform-idempotency',
+        'platform.idempotency_records',
+        'INTERNAL',
+      ],
+      [
+        'webhook-receipt-marker',
+        'deferred',
+        '@fixora/platform-idempotency',
+        'platform.idempotency_records',
+        'INTERNAL',
+      ],
+    ]);
+  });
+
+  test('every active window is the one statement 8 sets, quoted from it, with the operation the owner exports', () => {
+    expect(statement8).not.toBe('');
+    const active = RETENTION_CLASSES.filter((entry) => entry.status === 'active');
+    expect(active.map((entry) => [entry.id, entry.window, entry.source, entry.operation])).toEqual([
+      ['http-idempotency-key', { days: 30 }, 'FD-14 statement 8', 'HTTP_IDEMPOTENCY_RETENTION'],
+      ['delivered-outbox-event', { days: 30 }, 'FD-14 statement 8', 'DELIVERED_OUTBOX_RETENTION'],
+      ['resolved-job-failure', { years: 1 }, 'FD-14 statement 8', 'RESOLVED_JOB_FAILURE_RETENTION'],
+    ]);
+    for (const entry of active) {
+      expect(statement8, entry.id).toContain(entry.sourceText);
+    }
+    expect(statement8).toContain('**supersedes**');
+  });
+
+  test('the consumer and webhook markers are deferred with a reason and the decision that blocks them', () => {
+    const deferred = RETENTION_CLASSES.filter((entry) => entry.status === 'deferred');
+    expect(deferred.map((entry) => [entry.id, entry.blockedBy])).toEqual([
+      ['consumer-dedupe-marker', expect.stringContaining('FIX-ID-004')],
+      ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
+    ]);
+    for (const entry of deferred) {
+      expect(entry.reason, entry.id).toMatch(/redelivery horizon/);
+      expect(entry, entry.id).not.toHaveProperty('window');
+      expect(entry, entry.id).not.toHaveProperty('operation');
+    }
+  });
+
+  test('audit and policy records are not registered: they never expire here (FD-14 F-3, OD-0010-2)', () => {
+    const tables = RETENTION_CLASSES.map((entry) => entry.table);
+    expect(tables).not.toContain('platform.audit_events');
+    expect(tables.some((table) => table.startsWith('risk.'))).toBe(false);
+  });
+});

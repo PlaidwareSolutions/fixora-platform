@@ -26,10 +26,21 @@ import {
   createQueueDepthReader,
   redisSection,
 } from '@fixora/platform-queues';
+import {
+  createRetentionExpiryJob,
+  retentionExpirySection,
+  retentionExpirySettingsFrom,
+} from '@fixora/platform-retention';
+import { createScheduler } from '@fixora/platform-scheduler';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
 import { tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
+import {
+  DEFAULT_WORKER_RETENTION,
+  type WorkerRetention,
+  assertWorkerRetention,
+} from './retention.js';
 
 export interface WorkerBootstrapOptions {
   /** The environment the process reads its configuration from; `process.env` in production. */
@@ -46,6 +57,12 @@ export interface WorkerBootstrapOptions {
   readonly telemetryExporter?: TelemetryExporter;
   /** Creates the database handle; `createDatabase` by default (a test injects a fake, FIX-DEP-007 D4). */
   readonly createDatabase?: typeof createDatabase;
+  /**
+   * The retention registry and the bindings the expiry job runs (FIX-DATA-007 D8); the real
+   * `RETENTION_CLASSES` and `RETENTION_BINDINGS` by default. `main.ts` never passes it: a test passes
+   * an invalid registry (refused at start) or a test class whose operation waits on a gate.
+   */
+  readonly retention?: WorkerRetention;
 }
 
 /**
@@ -57,22 +74,56 @@ export interface WorkerBootstrapOptions {
 export const MIGRATION_GATE = Object.freeze({ waitMs: 240_000, intervalMs: 5_000 });
 
 /**
+ * Runs the long-lived loops side by side and waits for every one (FIX-DATA-007 D8): a loop that
+ * rejects is logged and marked, the others keep running until the stop signal, and the first
+ * rejection is rethrown once all have ended, so no handle closes under a running loop.
+ */
+async function runSideBySide(
+  loops: readonly { readonly name: string; readonly run: () => Promise<void> }[],
+  onFailure: (name: string, error: unknown) => void,
+): Promise<void> {
+  const results = await Promise.allSettled(
+    loops.map(({ name, run }) =>
+      run().catch((error: unknown) => {
+        onFailure(name, error);
+        throw error;
+      }),
+    ),
+  );
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+  }
+}
+
+/**
  * The `fixora-worker` process (FIX-EVT-003, decision D1): load and validate the configuration
- * (runtime, database, redis, outbox), create the logger, the database handle (asserting the schema
+ * (runtime, database, redis, outbox, retention expiry), check the retention registry against the
+ * worker's bindings (FIX-DATA-007 D2), create the logger, the database handle (asserting the schema
  * baseline, never creating structure, then waiting at the migration gate of FIX-DEP-007 D4 until the
  * ledger holds every migration this build carries), the queue connection and the publisher, run the outbox
- * dispatcher until the signal aborts, sampling the workflow health at its poll interval (FIX-OBS-003),
- * then close the publisher, the connection and the database.
- * A configuration error throws before anything is opened; nothing here reads a secret except the
- * two adapters that need it.
+ * dispatcher and the scheduler with the retention expiry job (FIX-DATA-007 D8, D9) side by side until
+ * the signal aborts, sampling the workflow health at its poll interval (FIX-OBS-003), wait for both
+ * to stop (a retention run in progress finishes its batch, records `interrupted` and releases its
+ * lease), then close the publisher, the connection and the database.
+ * A configuration error (`ConfigError`) or an invalid registry (`RetentionRegistryError`) throws
+ * before anything is opened; nothing here reads a secret except the two adapters that need it.
  */
 export async function startWorker(options: WorkerBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
     source: options.source,
-    sections: [databaseSection, redisSection, outboxDispatchSection, workerHealthSection],
+    sections: [
+      databaseSection,
+      redisSection,
+      outboxDispatchSection,
+      workerHealthSection,
+      retentionExpirySection,
+    ],
   });
   const settings = dispatchSettingsFrom(config.outbox);
   const healthSettings = workerHealthSettingsFrom(config.worker_health);
+  const retentionSettings = retentionExpirySettingsFrom(config.retention_expiry);
+  const retention = options.retention ?? DEFAULT_WORKER_RETENTION;
+  assertWorkerRetention(retention, retentionSettings.maxBatchesPerRun);
   const identity = serviceIdentityFrom(config.runtime);
   const logger = createLogger({
     identity,
@@ -128,6 +179,16 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             options.onTick?.(result);
           },
         });
+        // FIX-DATA-007 D8, D9: logs the active and deferred classes it runs (ids only)
+        const retentionJob = createRetentionExpiryJob({
+          database,
+          logger,
+          telemetry,
+          settings: retentionSettings,
+          bindings: retention.bindings,
+          registry: retention.registry,
+        });
+        const scheduler = createScheduler({ database, logger, telemetry, jobs: [retentionJob] });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
           batch_size: settings.batchSize,
@@ -137,6 +198,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           publish_timeout_ms: settings.publishTimeoutMs,
         });
         let running = true;
+        let loopFailed = false;
         let health: WorkerHealthServer | undefined;
         sampler.sample();
         const sampling = setInterval(() => {
@@ -148,7 +210,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             health = await startWorkerHealthServer({
               port: healthSettings.port,
               checkTimeoutMs: healthSettings.checkTimeoutMs,
-              alive: () => running,
+              alive: () => running && !loopFailed,
               // single-flight: neither probe observes its abort, so at most one runs at a time
               checks: [
                 singleFlight({ name: 'database', run: () => database.ping() }),
@@ -162,7 +224,29 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             logger.info('fixora-worker health listener started', { health_port: health.port });
             options.onHealthListening?.(health.port);
           }
-          await dispatcher.run(options.signal, settings.pollIntervalMs);
+          logger.info('fixora-worker scheduler running', {
+            jobs: [retentionJob.name],
+            interval_ms: retentionSettings.intervalMs,
+            run_bound_ms: retentionSettings.runBoundMs,
+          });
+          // FIX-DATA-007 D8: side by side; neither loop's failure stops the other, and both must
+          // end (the scheduler after releasing its lease) before any handle closes
+          await runSideBySide(
+            [
+              {
+                name: 'outbox-dispatcher',
+                run: () => dispatcher.run(options.signal, settings.pollIntervalMs),
+              },
+              { name: 'scheduler', run: () => scheduler.run(options.signal) },
+            ],
+            (name, error) => {
+              loopFailed = true;
+              logger.error('fixora-worker loop stopped; the other keeps running until the signal', {
+                loop: name,
+                ...describeError(error),
+              });
+            },
+          );
         } finally {
           running = false;
           clearInterval(sampling);

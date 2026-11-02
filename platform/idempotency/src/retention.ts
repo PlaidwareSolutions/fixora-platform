@@ -1,0 +1,167 @@
+import type { QueryRow, Transaction } from '@fixora/platform-database';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  actorViolation,
+  systemActorId,
+} from '@fixora/platform-events';
+import {
+  MAX_RETENTION_BATCH_SIZE,
+  RETENTION_EXPIRY_ACTOR_KEY,
+  type RetentionExpireInput,
+  RETENTION_CLASSES,
+  type RetentionOperation,
+  type RetentionOverdueInput,
+  type RetentionRegistry,
+  type WindowParams,
+  windowParams,
+} from '@fixora/platform-retention';
+import { isRecord } from '@fixora/shared-types';
+
+import { EXPIRE_HTTP_LEGACY_SQL, EXPIRE_HTTP_STAMPED_SQL, OLDEST_HTTP_OVERDUE_SQL } from './sql.js';
+
+/** The retention class of HTTP idempotency records (FIX-DATA-007 registry). */
+export const HTTP_IDEMPOTENCY_CLASS_ID = 'http-idempotency-key';
+
+/**
+ * The bind parameters of the HTTP window in a registry (decision D5), or `null` while the class is
+ * deferred. Deferring the class is the requirement's Ops Fallback for stopping its expiry, a reviewed
+ * registry change, so it must not stop the package from loading: with `null` the claim stamps no
+ * `expires_at` and `runIdempotent` treats no record as expired, so no record expires at request time
+ * either. A registry without the class at all is a programming error (`TypeError`).
+ */
+export function httpRecordWindow(
+  registry: RetentionRegistry = RETENTION_CLASSES,
+): WindowParams | null {
+  const entry = registry.find((candidate) => candidate.id === HTTP_IDEMPOTENCY_CLASS_ID);
+  if (entry === undefined) {
+    throw new TypeError(
+      `httpRecordWindow: the registry holds no class ${HTTP_IDEMPOTENCY_CLASS_ID}`,
+    );
+  }
+  return entry.status === 'active' ? windowParams(entry.window) : null;
+}
+
+/**
+ * The HTTP window read once from the registry, the only place the 30 days exist (decision D5), or
+ * `null` while the class is deferred. Internal.
+ */
+export const HTTP_RECORD_WINDOW: WindowParams | null = httpRecordWindow(RETENTION_CLASSES);
+
+const isDate = (value: unknown): value is Date =>
+  value instanceof Date && Number.isFinite(value.getTime());
+
+/**
+ * ADR-0012 ("the operation names the system actors that may invoke it"; FIX-DATA-007 D4): only the
+ * registered system actor `retention-expiry` may expire records. A `user`, the `anonymous` actor,
+ * an unregistered id and any other registered system actor are refused with a `TypeError` naming the
+ * rule, never the value. Built only on the exports of `@fixora/platform-events`.
+ */
+export function assertRetentionActor(
+  actor: unknown,
+  where: string,
+  registry: SystemActorRegistry = SYSTEM_ACTORS,
+): void {
+  const candidate = isRecord(actor) ? actor : {};
+  const violation = actorViolation(candidate.type, candidate.id, registry);
+  const allowed = registry.entries.some((entry) => entry.key === RETENTION_EXPIRY_ACTOR_KEY);
+  if (
+    violation !== undefined ||
+    candidate.type !== 'system' ||
+    !allowed ||
+    typeof candidate.id !== 'string' ||
+    candidate.id.toLowerCase() !== systemActorId(RETENTION_EXPIRY_ACTOR_KEY, registry).toLowerCase()
+  ) {
+    throw new TypeError(
+      `${where}: actor must be the system actor ${RETENTION_EXPIRY_ACTOR_KEY} (ADR-0012; FIX-DATA-007)`,
+    );
+  }
+}
+
+function assertTimes(input: unknown, where: string): asserts input is RetentionOverdueInput {
+  if (!isRecord(input) || !isDate(input.asOf) || !isDate(input.cutoff)) {
+    throw new TypeError(`${where}: asOf and cutoff must be valid Dates`);
+  }
+  if (input.cutoff.getTime() > input.asOf.getTime()) {
+    throw new TypeError(`${where}: cutoff must not be later than asOf`);
+  }
+}
+
+function assertTransaction(tx: unknown, where: string): asserts tx is Transaction {
+  if (!isRecord(tx) || typeof tx.query !== 'function') {
+    throw new TypeError(`${where}: tx must be a Transaction`);
+  }
+}
+
+interface OverdueRow extends QueryRow {
+  readonly stamped: Date | null;
+  readonly legacy: Date | null;
+}
+
+export interface HttpIdempotencyRetentionOptions {
+  /** The system-actor registry the actor is checked against; the real one by default (tests only). */
+  readonly registry?: SystemActorRegistry;
+}
+
+/**
+ * The expiry operation of `http-idempotency-key` (FIX-DATA-007 D4, D5). `expire` deletes, within one
+ * batch, `http:` records past their `expires_at` first and then records written before FIX-DATA-007
+ * whose creation is at or before the cutoff; consumer and webhook markers are never touched.
+ */
+export function createHttpIdempotencyRetention(
+  options: HttpIdempotencyRetentionOptions = {},
+): RetentionOperation {
+  const registry = options.registry ?? SYSTEM_ACTORS;
+  return Object.freeze({
+    async expire(tx: Transaction, input: RetentionExpireInput) {
+      const where = 'HTTP_IDEMPOTENCY_RETENTION.expire';
+      assertRetentionActor(isRecord(input) ? input.actor : undefined, where, registry);
+      assertTransaction(tx, where);
+      assertTimes(input, where);
+      const { batchSize } = input;
+      if (
+        !Number.isSafeInteger(batchSize) ||
+        batchSize < 1 ||
+        batchSize > MAX_RETENTION_BATCH_SIZE
+      ) {
+        throw new TypeError(
+          `${where}: batchSize must be an integer from 1 to ${String(MAX_RETENTION_BATCH_SIZE)}`,
+        );
+      }
+      const stamped = await tx.query(EXPIRE_HTTP_STAMPED_SQL, [
+        input.asOf.toISOString(),
+        batchSize,
+      ]);
+      let deleted = stamped.rowCount;
+      if (deleted < batchSize) {
+        const legacy = await tx.query(EXPIRE_HTTP_LEGACY_SQL, [
+          input.cutoff.toISOString(),
+          batchSize - deleted,
+        ]);
+        deleted += legacy.rowCount;
+      }
+      return Object.freeze({ deleted });
+    },
+    async oldestOverdue(tx: Transaction, input: RetentionOverdueInput) {
+      const where = 'HTTP_IDEMPOTENCY_RETENTION.oldestOverdue';
+      assertTransaction(tx, where);
+      assertTimes(input, where);
+      const result = await tx.query<OverdueRow>(OLDEST_HTTP_OVERDUE_SQL, [
+        input.asOf.toISOString(),
+        input.cutoff.toISOString(),
+      ]);
+      const row = result.rows[0];
+      // a legacy record became due one window after its creation: asOf - cutoff later
+      const due = [
+        row?.stamped?.getTime(),
+        row?.legacy === null || row?.legacy === undefined
+          ? undefined
+          : row.legacy.getTime() + (input.asOf.getTime() - input.cutoff.getTime()),
+      ].filter((time): time is number => time !== undefined);
+      return due.length === 0 ? null : new Date(Math.min(...due));
+    },
+  });
+}
+
+/** The expiry operation the worker binds to `http-idempotency-key`; accepts only `retention-expiry`. */
+export const HTTP_IDEMPOTENCY_RETENTION: RetentionOperation = createHttpIdempotencyRetention();

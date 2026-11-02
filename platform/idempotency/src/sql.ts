@@ -27,11 +27,18 @@ export const HTTP_OPERATION_PREFIX = 'http:';
 export const TRY_KEY_LOCK_SQL =
   'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked';
 
+/**
+ * FIX-DATA-007 (decisions D3 and D5): a record is honoured for the registry window of the class
+ * `http-idempotency-key` from its creation. The window arrives as the bind parameters of
+ * `windowParams` (`$3`, `$4` here; `$5`, `$6` in the claim) and is applied in UTC, so 30 days is
+ * exactly 720 hours in every session time zone. `expired` reads `expires_at`, or for a record written
+ * before FIX-DATA-007 (null `expires_at`) its creation time plus the window.
+ */
 export const READ_HTTP_RECORD_SQL =
-  'SELECT request_hash, status, response_snapshot_or_hash FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
+  "SELECT request_hash, status, response_snapshot_or_hash, COALESCE(expires_at, (created_at AT TIME ZONE 'UTC' + make_interval(years => $3::int, days => $4::int)) AT TIME ZONE 'UTC') <= now() AS expired FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2";
 
 export const CLAIM_HTTP_RECORD_SQL =
-  "INSERT INTO platform.idempotency_records (operation, idempotency_key, actor_id, request_hash, status) VALUES ($1, $2, $3, $4, 'in_progress')";
+  "INSERT INTO platform.idempotency_records (operation, idempotency_key, actor_id, request_hash, status, expires_at) VALUES ($1, $2, $3, $4, 'in_progress', (now() AT TIME ZONE 'UTC' + make_interval(years => $5::int, days => $6::int)) AT TIME ZONE 'UTC')";
 
 export const COMPLETE_HTTP_RECORD_SQL =
   "UPDATE platform.idempotency_records SET status = 'completed', response_snapshot_or_hash = $3 WHERE operation = $1 AND idempotency_key = $2";
@@ -61,3 +68,22 @@ export const READ_WEBHOOK_RECEIPT_SQL =
 
 export const RELEASE_WEBHOOK_RECEIPT_SQL =
   'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
+
+/**
+ * FIX-DATA-007 expiry of the class `http-idempotency-key` (decisions D4 and D5), all internal. Every
+ * statement names the `http:` namespace literally, so a consumer or webhook marker is never deleted
+ * or counted here whatever its `expires_at` (those classes are deferred), and each scan is served by
+ * a partial index: stamped records by `idempotency_records_expires_idx` (`expires_at`), records
+ * written before FIX-DATA-007 by `idempotency_records_http_unexpired_idx` (`created_at`, migration
+ * `0008`). Rows another transaction holds are skipped, never waited on. `$1` is the reference time
+ * or the cutoff, `$2` the batch limit.
+ */
+export const EXPIRE_HTTP_STAMPED_SQL =
+  "DELETE FROM platform.idempotency_records WHERE (operation, idempotency_key) IN (SELECT operation, idempotency_key FROM platform.idempotency_records WHERE expires_at IS NOT NULL AND expires_at <= $1 AND operation LIKE 'http:%' ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED)";
+
+export const EXPIRE_HTTP_LEGACY_SQL =
+  "DELETE FROM platform.idempotency_records WHERE (operation, idempotency_key) IN (SELECT operation, idempotency_key FROM platform.idempotency_records WHERE expires_at IS NULL AND operation LIKE 'http:%' AND created_at <= $1 ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)";
+
+/** The oldest overdue stamped expiry (`$1` the reference time) and legacy creation time (`$2` the cutoff). */
+export const OLDEST_HTTP_OVERDUE_SQL =
+  "SELECT (SELECT min(expires_at) FROM platform.idempotency_records WHERE expires_at IS NOT NULL AND expires_at <= $1 AND operation LIKE 'http:%') AS stamped, (SELECT min(created_at) FROM platform.idempotency_records WHERE expires_at IS NULL AND operation LIKE 'http:%' AND created_at <= $2) AS legacy";

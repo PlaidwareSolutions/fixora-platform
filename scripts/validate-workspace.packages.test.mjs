@@ -62,6 +62,8 @@ const CANONICAL_PACKAGES = [
   'platform/policy',
   'platform/queues',
   'platform/realtime',
+  'platform/retention',
+  'platform/scheduler',
   'platform/security',
   'platform/storage',
   'platform/webhooks',

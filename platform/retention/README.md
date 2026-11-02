@@ -1,0 +1,110 @@
+# @fixora/platform-retention
+
+The retention registry of **FIX-DATA-007**. FD-14 statement 8 (decided 2026-11-01) sets how long Fixora keeps its technical records: delivered outbox rows 30 days, resolved failure records one year, stored HTTP idempotency keys 30 days, and consumer and webhook duplicate-check markers 30 days only once their redelivery horizon is bounded. This package holds those decisions in one source-controlled list and the contract by which each owning package expires its own rows. The implementation record is `docs/implementation/FIX-DATA-007-plan.md`.
+
+Server-only. Nothing here deletes a row: each class's expiry statement lives in the package that owns its table (Architecture Constitution section 3).
+
+## The registry
+
+`RETENTION_CLASSES`, in run order (decision D2):
+
+| Class id                 | Status   | Window                                | Owner                          | Table                          | Classification | Operation                        |
+| ------------------------ | -------- | ------------------------------------- | ------------------------------ | ------------------------------ | -------------- | -------------------------------- |
+| `http-idempotency-key`   | active   | 30 days from creation                 | `@fixora/platform-idempotency` | `platform.idempotency_records` | CONFIDENTIAL   | `HTTP_IDEMPOTENCY_RETENTION`     |
+| `delivered-outbox-event` | active   | 30 days after delivery                | `@fixora/platform-outbox`      | `platform.outbox_events`       | CONFIDENTIAL   | `DELIVERED_OUTBOX_RETENTION`     |
+| `resolved-job-failure`   | active   | one year after resolution             | `@fixora/platform-outbox`      | `platform.job_failures`        | INTERNAL       | `RESOLVED_JOB_FAILURE_RETENTION` |
+| `consumer-dedupe-marker` | deferred | blocked by FIX-ID-004                 | `@fixora/platform-idempotency` | `platform.idempotency_records` | INTERNAL       |                                  |
+| `webhook-receipt-marker` | deferred | blocked by the first webhook provider | `@fixora/platform-idempotency` | `platform.idempotency_records` | INTERNAL       |                                  |
+
+Every active class cites `FD-14 statement 8` and quotes the words that set its window (`sourceText`); the contract suite checks the quote against the decision record. A deferred class carries its `reason` and `blockedBy`, has no window and no operation, and is never run. Unpublished and parked outbox rows, open failure records, audit records (FD-14 F-3) and policy records (OD-0010-2) are not registered and never expire here.
+
+A class id is lower-case kebab-case of at most 64 characters. It is also the audit resource type of the job's records, the metric label `data_class` and the `job_id` of the job's failure record.
+
+**Changing a window** needs a founder decision and a reviewed change to `src/registry.ts` that cites it. No window is a code constant elsewhere, no window lives in SQL, and none comes from configuration. **Adding a class** (for example raw diagnosis media, FD-14 statement 5, Wave 2) is a registry entry plus the owner's operation and the deployable's binding; the job does not change.
+
+## Validation
+
+`validateRetentionRegistry(registry)` and `validateRetentionBindings(registry, bindings)` return findings, codes only, each naming the class by id (or by position when the id itself is invalid), never a value:
+
+| Code                                | When                                                                    |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| `RETENTION_CLASS_ID_INVALID`        | the id is not lower-case kebab-case of at most 64 characters            |
+| `RETENTION_CLASS_DUPLICATE`         | two classes share an id                                                 |
+| `RETENTION_STATUS_INVALID`          | the status is neither `active` nor `deferred`                           |
+| `RETENTION_OWNER_MISSING`           | the owner or the table is blank                                         |
+| `RETENTION_CLASSIFICATION_INVALID`  | not PUBLIC, INTERNAL, CONFIDENTIAL or RESTRICTED (Data Architecture §9) |
+| `RETENTION_SOURCE_MISSING`          | an active class without its deciding source or quoted words             |
+| `RETENTION_OPERATION_MISSING`       | an active class without the export name of its operation                |
+| `RETENTION_WINDOW_INVALID`          | not exactly `{ days: n }` (1 to 36,500) or `{ years: n }` (1 to 100)    |
+| `RETENTION_DEFERRED_REASON_MISSING` | a deferred class without its reason or blocking decision                |
+| `RETENTION_OPERATION_UNBOUND`       | an active class the deployable binds to no operation                    |
+| `RETENTION_BINDING_UNKNOWN`         | a binding for a deferred class or for no class                          |
+
+The worker refuses to start on any finding.
+
+## Reading a window
+
+A window is applied in UTC on the database clock (decision D3): `cutoff = (asOf AT TIME ZONE 'UTC' - make_interval(years, days)) AT TIME ZONE 'UTC'`. Thirty days is therefore exactly 720 hours whatever the session time zone, and one year is the calendar year in UTC: a record resolved on 29 February 2024 at 10:00 is kept on 28 February 2025 at 23:59 and expires from 1 March 2025 at 00:00 (kept 366 days).
+
+- `windowParams(window)` gives the `{ years, days }` bind parameters every window statement uses, so owners never write a window into SQL.
+- `readRetentionCutoff(tx, window, asOf?)` reads `asOf` (the transaction's `now()` unless a fixed instant is given) and the cutoff in one statement.
+- `describeWindow(window)` gives plain text such as `30 days` or `1 year`.
+
+A `Date` carries milliseconds and PostgreSQL microseconds, so a cutoff passed through JavaScript is at most one millisecond earlier than the database's: a row is never deleted before its window ends, and a row at the exact boundary waits for the next batch.
+
+## The operation contract
+
+`RetentionOperation` (decision D4) is what an owning package implements and a deployable binds by class id:
+
+- `expire(tx, { actor, asOf, cutoff, batchSize })` refuses any actor but the system actor `retention-expiry` (ADR-0012 registry; `RETENTION_EXPIRY_ACTOR_KEY`) with a `TypeError` before any statement, then deletes at most `batchSize` rows (1 to `MAX_RETENTION_BATCH_SIZE`, 10,000) past the cutoff in the caller's transaction through an index, skipping rows another transaction holds, and returns `{ deleted }`. It writes no log and returns no identifier. Running it twice with the same cutoff deletes nothing the second time.
+- `oldestOverdue(tx, { asOf, cutoff })` returns when the oldest row still past its window became due, or `null`.
+
+`@fixora/platform-outbox` restates the shape structurally (`ExpiryOperation`) rather than importing it, because this package will record the job's failures through that one.
+
+## The expiry job (decisions D9, D16)
+
+`createRetentionExpiryJob({ database, logger, telemetry, settings, bindings, registry? })` returns the `ScheduledJob` named `retention-expiry` that `@fixora/platform-scheduler` runs in `fixora-worker`. Creating it validates the registry, the deployable's bindings and the batch budget, and throws a `RetentionRegistryError` carrying every finding (codes and class ids only) when any is found, so the worker refuses to start.
+
+One run:
+
+1. takes the active classes in registry order; deferred classes are never run;
+2. gives each class `floor(remaining batch budget / classes still to run)` batches: the run never executes more than `RETENTION_EXPIRY_MAX_BATCHES_PER_RUN` batches over all classes, every class gets at least one, and a share a class does not use passes to the classes after it;
+3. runs each batch in **one transaction**: read `asOf` and the cutoff on the database clock (`readRetentionCutoff`), call the owner's `expire` as the system actor `retention-expiry` with `RETENTION_EXPIRY_BATCH_SIZE`, and, only when it deleted rows, write **one audit record** through `recordAuditEvent` in the same transaction: actor `system` / `retention-expiry`, action `retention.expire`, resource `{ type: <class id>, id: <run correlation id> }`, after-summary `{ deleted, cutoff, window, source }`. No row key, identifier or payload is ever recorded, logged or labelled. A run that deletes nothing writes no audit record;
+4. stops a class on a batch shorter than the batch size (drained), at the end of its share (`limited`; the next run continues), at the run bound or on the stop signal (between batches, never inside one);
+5. reads `oldestOverdue` and sets `retention.overdue.oldest_age` for the class (0 when nothing is overdue);
+6. on a class whose batch throws: the transaction rolls back with its audit record; the class is recorded `failed` with the stable code (`AppError.code`, otherwise `UNKNOWN`), counted in `retention.class.failures`, logged once at `warn`, and a `platform.job_failures` record is opened or updated through `recordJobFailure` (`job_type` `retention-expiry`, `job_id` the class id, `attempt_count` the consecutive failures counted in this process, reset on success and on restart; `first_failed_at` and `last_failed_at` stay authoritative), in its own transaction; the run continues with the next class;
+7. on a class that completes: `resolveJobFailure` closes its open failure record, if any.
+
+The run is `succeeded` when every class completed (a class that used its whole share included), `partial` when some failed, `failed` when all failed, and `interrupted` when the run bound or the stop signal ended it (the classes not reached are `not_run`). Its summary, stored by the scheduler in `platform.scheduled_jobs.last_summary`, is `{ batches, deleted, classes: [{ data_class, outcome, batches, deleted, limited, error_code? }] }` in run order.
+
+The job, not the owner's operation, sends the audit insert (decision D16): one implementation for every class, so no class can omit or duplicate its record, and the owner packages need no dependency on `@fixora/platform-audit`. The first domain class (Wave 2) checks this against the FIX-ID-002 transaction helper.
+
+## Configuration (decision D10)
+
+Section `retention_expiry` (`retentionExpirySection`, owner FIX-DATA-007), composed by `fixora-worker` only. All four are required with no default and none is secret:
+
+| Variable                               | Bounds                       | Meaning                                                            |
+| -------------------------------------- | ---------------------------- | ------------------------------------------------------------------ |
+| `RETENTION_EXPIRY_INTERVAL_MS`         | 60,000 to 86,400,000         | from the end of one run to the start of the next (at most one day) |
+| `RETENTION_EXPIRY_BATCH_SIZE`          | 1 to 10,000                  | most rows one batch deletes                                        |
+| `RETENTION_EXPIRY_MAX_BATCHES_PER_RUN` | 1 to 100,000                 | most batches one run executes over all classes                     |
+| `RETENTION_EXPIRY_RUN_BOUND_MS`        | 1,000 and below the interval | longest one run continues; the scheduler's lease lasts twice this  |
+
+`retentionExpirySettingsFrom(config)` refuses a run bound not shorter than the interval with a `ConfigError` naming `RETENTION_EXPIRY_RUN_BOUND_MS`, never a value. A batch limit below the number of active classes is the registry finding `RETENTION_BATCH_LIMIT_BELOW_CLASSES`. They are engineering values, not founder thresholds; no variable can disable a class or change a window. While the budget suffices, a row is deleted at most one interval plus one run bound after its window ends.
+
+## Metrics (decision D11)
+
+| Name                           | Kind    | Unit | Labels                     | Meaning                                                               |
+| ------------------------------ | ------- | ---- | -------------------------- | --------------------------------------------------------------------- |
+| `retention.rows.expired`       | counter | `1`  | `data_class`               | rows deleted in committed batches                                     |
+| `retention.class.failures`     | counter | `1`  | `data_class`, `error_code` | classes whose expiry failed in a run                                  |
+| `retention.overdue.oldest_age` | gauge   | `ms` | `data_class`               | how long the oldest row still past its window has been due; 0 if none |
+
+The scheduler adds `scheduler.ticks.skipped`, `scheduler.run.duration` and `scheduler.last_success.age` for the job `retention-expiry`. No threshold lives in code (OD-DATA-007-01).
+
+## Boundaries
+
+- The worker's bindings, its start-up refusal output and its configuration on Railway arrive with the last part of FIX-DATA-007 in `fixora-worker`.
+- No hold mechanism: a class whose data can be under a legal or claim hold checks the hold inside its own operation (FD-14 F-6, Trust & Risk). No Wave 1 class is holdable (ADR-0011).
+- Audit records are never expired here (FD-14 F-3); the job only writes them.
+- Redis holds no record of what was deleted or when.

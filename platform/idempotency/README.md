@@ -7,14 +7,14 @@ first delivery, so a redelivered event creates no second effect. Nothing here di
 publishes (FIX-EVT-003); since **FIX-API-003** it also runs externally retried HTTP operations at most
 once per caller and key, inside the transaction that carries their effects (see "HTTP idempotency").
 
-| Item         | Value                                                                                                                                                                                                                                                    |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directory    | `platform/idempotency` (Repository & Workspace Specification section 2; reserved for FIX-EVT-004 and FIX-API-003)                                                                                                                                        |
-| Entry point  | `@fixora/platform-idempotency` (`consumeOnce`, `consumerOperation`, `isConsumerName`, the name grammar and the table name; the statement is internal)                                                                                                    |
-| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code                                                                                                                                          |
-| Table        | `platform.idempotency_records`, created by migration `0004_idempotency-records.sql` of `@fixora/platform-database` (Data Architecture section 13)                                                                                                        |
-| Dependencies | `@fixora/platform-database` (`Transaction`), `@fixora/shared-types`, `@fixora/event-types` (the envelope type); no driver import, no external dependency                                                                                                 |
-| Authority    | Architecture Constitution sections 6, 10, 22 and 23; Canonical Event Catalog sections 6, 8, 29 and 30; Data Architecture Specification sections 11 and 13; Initial Deployment Specification sections 4, 10 and 40; the FIX-EVT-004 implementation record |
+| Item         | Value                                                                                                                                                                                                                                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/idempotency` (Repository & Workspace Specification section 2; reserved for FIX-EVT-004 and FIX-API-003)                                                                                                                                                                           |
+| Entry point  | `@fixora/platform-idempotency` (`consumeOnce`, `consumerOperation`, `isConsumerName`, the name grammar and the table name; `runIdempotent` and the HTTP helpers; `receiveOnce`; `HTTP_IDEMPOTENCY_RETENTION`; the statements are internal)                                                  |
+| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code                                                                                                                                                                             |
+| Table        | `platform.idempotency_records`, created by migration `0004_idempotency-records.sql` of `@fixora/platform-database` (Data Architecture section 13)                                                                                                                                           |
+| Dependencies | `@fixora/platform-database` (`Transaction`), `@fixora/shared-types`, `@fixora/event-types` (the envelope type), `@fixora/platform-retention` (the HTTP window, FIX-DATA-007), `@fixora/platform-events` (the actor check of the expiry operation); no driver import, no external dependency |
+| Authority    | Architecture Constitution sections 6, 10, 22 and 23; Canonical Event Catalog sections 6, 8, 29 and 30; Data Architecture Specification sections 11 and 13; Initial Deployment Specification sections 4, 10 and 40; the FIX-EVT-004 implementation record                                    |
 
 ## Usage
 
@@ -83,11 +83,15 @@ count"; FIX-OBS-003 owns the metric).
 `idempotency_key`, `actor_id`, `request_hash`, `status`, `result_reference`,
 `response_snapshot_or_hash`, `created_at`, `expires_at`), primary key `(operation,
 idempotency_key)`, `status` constrained to `in_progress`, `completed` or `failed`, a partial index on
-`expires_at` for a future clean-up job, no trigger. This package writes `operation`,
-`idempotency_key` and `status` only; the other columns are FIX-API-003's. Consumer markers carry no
-expiry: how long a marker must outlive the last possible redelivery is the dispatcher's horizon
-(FIX-EVT-003), recorded as an open decision; until then the table grows by one row per consumer and
-event, which is the documented cost of this foundation.
+`expires_at`, no trigger. Migration `0008_platform-retention.sql` (FIX-DATA-007) adds the partial
+index `idempotency_records_http_unexpired_idx (created_at)` over `http:` rows with a null `expires_at`
+(records written before FIX-DATA-007), which the retention expiry uses and which empties itself after
+30 days. This package writes `operation`, `idempotency_key` and `status` only; the other columns are
+FIX-API-003's. Consumer markers carry no expiry: how long a marker must outlive the last possible
+redelivery is the dispatcher's horizon (FIX-EVT-003), recorded as an open decision; the retention
+registry of `@fixora/platform-retention` lists them as the deferred class `consumer-dedupe-marker`
+(blocked by FIX-ID-004), so until then the table grows by one row per consumer and event, which is
+the documented cost of this foundation.
 
 ## HTTP idempotency (FIX-API-003)
 
@@ -110,18 +114,46 @@ committed successes are replayed (API & Contract Specification section 8). Keys 
 answers `IDEMPOTENCY_KEY_REQUIRED` or `IDEMPOTENCY_KEY_INVALID` (400). The actor scope is the first 32
 hexadecimal characters of SHA-256 over the verified identity; `requestFingerprint` is SHA-256 over
 canonical JSON of the method, the operation id, the path parameters, the sorted query and the body.
-`expires_at` stays null: the retention window is the owner's decision, kept unlimited for now
-(2026-10-31). An effect outside the database is not covered; it needs the claim-then-complete protocol
+A record is honoured for **30 days from its first use** (FD-14 statement 8, decided 2026-11-01,
+which supersedes the owner's "unlimited for now" of 2026-10-31): the claim stamps `expires_at` 30 days
+after `created_at`, computed in UTC on the database clock from the window of the registry class
+`http-idempotency-key` (no window is written in this package's SQL). A record past its window is
+treated as absent: the unlocked read never replays it, and under the advisory lock it is released and
+the request runs as a first request, whatever its fingerprint, so a key reused after 30 days starts a
+new operation instead of answering 409. A record written before FIX-DATA-007 (null `expires_at`)
+expires 30 days after its `created_at` in the same UTC reading. While the registry marks
+`http-idempotency-key` deferred (the requirement's Ops Fallback for stopping its expiry, a reviewed
+registry change), the package still loads, a claim stamps a null `expires_at` and no record is
+treated as expired, so keys are honoured without limit until the class is active again. An effect outside the database is not covered; it needs the claim-then-complete protocol
 with a lease that FIX-EVT-004 decision D4 recorded. A claim whose handler throws is released before the error
 propagates, and a committed record that is not completed is stale (nothing holds its lock) and is
 released, so a key can never be stuck in progress.
 
 **Data kept.** A completed record stores the full success body so a retry can be answered with it,
-and `actor_id` stores the verified identity. With retention unlimited for now, an idempotent route
-that returns personal or sensitive data keeps a copy of it here beyond the owning domain's own
-controls; such a route returns identifiers rather than personal data and takes none it does not need in
-its body (the stored fingerprint is a plain SHA-256 of the request, which a reader of the table could
-test guesses against for low-entropy values), or the retention window is decided before it ships (recorded in the FIX-API-003 implementation record).
+and `actor_id` stores the verified identity, for 30 days (FD-14 statement 8): the retention expiry
+job of `fixora-worker` (FIX-DATA-007) deletes it afterwards through `HTTP_IDEMPOTENCY_RETENTION`
+(below). Within those 30 days an idempotent route that returns personal or sensitive data keeps a copy
+of it here beyond the owning domain's own controls; such a route still returns identifiers rather
+than personal data and takes none it does not need in its body (the stored fingerprint is a plain
+SHA-256 of the request, which a reader of the table could test guesses against for low-entropy
+values).
+
+## Retention expiry (FIX-DATA-007)
+
+`HTTP_IDEMPOTENCY_RETENTION` is the expiry operation of the registry class `http-idempotency-key`
+(`RetentionOperation` of `@fixora/platform-retention`, decision D4), bound to that class by
+`fixora-worker` and called by the retention expiry job. `expire(tx, { actor, asOf, cutoff,
+batchSize })` refuses any actor but the system actor `retention-expiry` (ADR-0012) with a `TypeError`
+before any statement, then, in the caller's transaction, deletes at most `batchSize` (at most 10,000)
+`http:` rows: first rows whose `expires_at` is at or before `asOf` (`idempotency_records_expires_idx`),
+then, with what is left of the batch, rows with a null `expires_at` created at or before the cutoff
+(`idempotency_records_http_unexpired_idx`), each with `FOR UPDATE SKIP LOCKED`, so a request holding
+its record is never waited on. It returns the count only. `oldestOverdue` gives when the oldest such
+row became due. Both carry `operation LIKE 'http:%'`, so consumer (`event-consumer:`) and webhook
+(`webhook:`) markers are never deleted or counted, even if a later requirement stamps their
+`expires_at`: those classes are deferred in the registry and become active only through a reviewed
+registry change with their own operation. The cutoff passed as a `Date` is at most one millisecond
+earlier than the database's value, never later, so nothing is deleted early.
 
 ## Webhook receipts (FIX-API-005)
 
@@ -138,8 +170,9 @@ and hold connections. Acquired, it records the receipt `completed` and runs `han
 transaction, whose result is `applied`; the receipt and the owning domain's effects commit or roll back
 together. A handler that throws has its receipt released, so the provider's retry applies; the
 caller's transaction rolls back with it. A receipt keeps the id and the body hash, never the payload;
-`expires_at` stays null, and its retention is raised with the owner (FIX-API-005 implementation record
-section 1.6).
+`expires_at` stays null: FD-14 statement 8 gives webhook markers 30 days, but they must outlive the
+provider's redelivery horizon, which no provider binds yet (FD-11), so the registry lists them as the
+deferred class `webhook-receipt-marker` and nothing deletes them (FIX-DATA-007).
 
 ## Tests
 
@@ -153,5 +186,7 @@ real-database proof through the shared test administration of `@fixora/platform-
 
 In-transaction effects only. A consumer whose effect is external (a message sent, a vendor called)
 needs a claim-then-complete protocol with a lease for crashed consumers, which this foundation does
-not define; the first requirement with such a consumer decides it. No HTTP idempotency, no
-retention or expiry, no ordering guarantee, no dispatcher, no metric.
+not define; the first requirement with such a consumer decides it. No expiry of consumer or webhook
+markers (deferred classes), no ordering guarantee, no dispatcher, no metric; the retention expiry
+job, its schedule and its metrics belong to `@fixora/platform-retention` and
+`@fixora/platform-scheduler`.

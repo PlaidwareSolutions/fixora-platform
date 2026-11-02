@@ -72,3 +72,11 @@ export {
   webhookOperation,
 } from './webhook.js';
 export type { ReceiveOnceInput, ReceiveOutcome } from './webhook.js';
+
+/*
+ * Retention (FIX-DATA-007): an HTTP record expires 30 days after creation, the window of the class
+ * `http-idempotency-key` in @fixora/platform-retention; the worker's expiry job deletes expired HTTP
+ * records through this operation as the system actor retention-expiry. Consumer and webhook markers
+ * are deferred classes and never expire here.
+ */
+export { HTTP_IDEMPOTENCY_RETENTION } from './retention.js';
