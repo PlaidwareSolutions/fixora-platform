@@ -29,6 +29,7 @@
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
+    "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-events": "workspace:*",
     "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-queues": "workspace:*",
