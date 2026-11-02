@@ -28,6 +28,7 @@ owns:
     - FraudSignal
     - ManualOverride
     - ComplianceDecision
+    - RetentionHold
 operations:
   # Section 7
   commands:
