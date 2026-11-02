@@ -22,7 +22,7 @@ Start only when every dependency is DONE on `main` and the entry gates of `docs/
 8. FD-14 statement 8 (idempotency keys kept 30 days)
 9. FIX-HOME-001, FIX-HOME-003 and FIX-ID-002 records
 - Authoritative requirement: `docs/requirements/wave-1/FIX-HOME-002.md`
-- Relevant ADRs: ADR-0011 Cross-domain call pattern and ADR-0012 Role vocabulary, once Accepted
+- Relevant ADRs: ADR-0011 Cross-domain call pattern and ADR-0012 Role vocabulary, both accepted on 2026-11-02
 
 ## Objective
 

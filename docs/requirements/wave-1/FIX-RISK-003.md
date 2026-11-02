@@ -21,7 +21,7 @@ No end-user surface. The aggregates of FIX-RISK-001 gain transition methods that
 ## Preconditions
 
 - FIX-RISK-001 is DONE and ADR-0010 is Accepted. The Wave 1 entry gates hold.
-- Rule numbers (PE-n, OD-0010-n) are those of ADR-0010 as proposed on PR #147; the accepted text governs, and the plan maps each criterion to it.
+- Rule numbers (PE-n, OD-0010-n) are those of ADR-0010, accepted on 2026-11-02; the plan maps each criterion to it.
 
 ## Trigger
 
@@ -229,7 +229,7 @@ Illegal transitions, separation of duties, back-dating, scope conflict and stale
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| ADR-0010 | Policy engine semantics, proposed on PR #147 | Founder (acceptance) | The start of this requirement |
+| ADR-0010 | Policy engine semantics. Accepted by the founder on 2026-11-02 | Founder (acceptance) | Nothing |
 | OD-0010-1 | Whether a recorded single-person exception to separation of duties exists while only one administrator exists. Decided by the founder on 2026-11-02: yes, in Development only, with a recorded reason, marked in the audit row; Staging and Production keep two-person approval | Founder | Nothing; AC-04 implements it |
 | FD-14 F-6 (criteria) | When a legal or claim hold applies, and whether release needs a second person | Founder with counsel | Nothing: the mechanics are built; no criterion is encoded |
 

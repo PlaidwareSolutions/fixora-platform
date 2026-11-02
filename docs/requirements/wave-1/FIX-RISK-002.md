@@ -26,7 +26,7 @@ Expose the Trust & Risk operations: authoring, validating, approving, activating
 - FIX-RISK-001, FIX-RISK-003, FIX-API-003 and FIX-API-004 are DONE. ADR-0010 and ADR-0011 are Accepted. The Wave 1 entry gates hold.
 - The commands call the FIX-RISK-003 transition methods and do not reimplement them.
 - Trust & Risk declares no port in Wave 1 (ADR-0011 S4). Facts from another domain arrive in the caller's context snapshot or as command input from the route.
-- Rule numbers (PE-n, OD-0010-n) are those of ADR-0010 as proposed on PR #147; the accepted text governs.
+- Rule numbers (PE-n, OD-0010-n) are those of ADR-0010, accepted on 2026-11-02.
 
 ## Trigger
 
@@ -266,7 +266,7 @@ Source unavailable, persist failure, moved ancestor, ambiguous scope, stale vers
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| ADR-0010, ADR-0011 | Policy engine semantics; cross-domain call pattern (PR #147) | Founder (acceptance) | The start of this requirement |
+| ADR-0010, ADR-0011 | Policy engine semantics; cross-domain call pattern. Both accepted by the founder on 2026-11-02 | Founder (acceptance) | Nothing |
 | ADR-0011 OD-0011-1 | Whether account registration is gated by risk screening. Decided: no screening in Wave 1, revisited before beta | Founder | Nothing |
 | OD-0010-1 | Separation-of-duties exception. Decided: Development-only self-approval by a sole `platform_admin`, with a reason, marked in the audit row | Founder | Nothing; AC-02 |
 | OD-0010-2 | Retention of decision records and versions | Founder with counsel | Nothing: nothing is purged |
