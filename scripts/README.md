@@ -321,7 +321,21 @@ only on a feature branch are not reachable and never count. Check failures carry
 `PROGRESS_REPORT_STALE`, `PROGRESS_COUNT_MISMATCH`, `PROGRESS_DONE_MISMATCH`,
 `PROGRESS_FALSE_DONE`, `PROGRESS_STATUS_MISMATCH`, `PROGRESS_NEXT_MISMATCH`,
 `PROGRESS_CLAIMS_BLOCK_MISSING`; evidence discrepancies are `DONE_WITHOUT_REACHABLE_COMMIT`,
-`MERGED_COMMIT_WITHOUT_DONE_STATUS` and `NOT_IN_CATALOG`.
+`MERGED_COMMIT_WITHOUT_DONE_STATUS`, `NOT_IN_CATALOG`, `DONE_REQUIREMENT_FILE_MISSING` (a
+requirement DONE on main has no file in the tree), `REQUIREMENT_FILE_MISSING` (a requirement that
+main holds as anything but READY, or with an implementation commit, has no file in the tree) and
+`DUPLICATE_REQUIREMENT_FILE`. Every requirement file on main is still checked against main when
+the tree deletes it, so a deletion never hides a merged commit or a BLOCKED or IN_PROGRESS status.
+
+The plan is read from the working tree, which is the pull request's own tree: the catalog, the
+requirement files and the execution sequences. The evidence is read from the main ref: the main
+SHA, each requirement's status on main (matched by ID, whichever wave folder holds the file),
+commit reachability, rollbacks and accepted ADRs. A pull request that adds a catalog row with its
+requirement file is therefore counted consistently. `next` comes from the current wave: the lowest
+wave with `docs/execution/wave-N/execution-sequence.md` and a requirement not DONE. It is the first
+row of that sequence that is NOT STARTED and whose dependencies are met; a requirement dependency
+is met when DONE, an `ADR-NNNN` dependency only when `docs/adr/ADR-NNNN-*.md` on main has
+`**Status:** Accepted`. With no eligible row, or no current wave, `next` is `none`.
 
 ## progress-site/ (governance tooling)
 

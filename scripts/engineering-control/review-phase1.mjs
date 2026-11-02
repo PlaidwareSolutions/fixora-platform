@@ -24,7 +24,8 @@ if (!evidence.dependencies_agree || !evidence.prerequisites_done_at_trusted_main
 const plan = readFileSync(resolve(root, 'plan-source', planPath), 'utf8');
 const policy = readFileSync('engineering/control/review-policy.md', 'utf8');
 const claude = readFileSync('CLAUDE.md', 'utf8');
-const requirementPath = `docs/requirements/wave-0/${requirementId}.md`;
+// The requirement file the evidence located at the trusted main SHA, in whichever wave folder holds it.
+const requirementPath = evidence.requirement.path;
 const requirement = readFileSync(requirementPath, 'utf8');
 if (requirement.length > 80_000) throw new Error('Requirement exceeds pilot input limit');
 const key = process.env.OPENAI_API_KEY;
