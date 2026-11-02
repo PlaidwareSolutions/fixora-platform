@@ -295,6 +295,31 @@ describe('FIX-HOME-003: transitions against a real PostgreSQL', () => {
       expect(await load(stored.property.id)).toEqual(stored);
     });
 
+    test('review fix: a disputed technician-confirmed fact re-affirmed at its rank persists (D5, D7)', async () => {
+      let stored = await active();
+      const confirmFrom = (aggregate: PropertyAggregate, factId: string) =>
+        confirmFact(
+          aggregate,
+          { factId, successorId: newId(), sourceType: 'TECHNICIAN_CONFIRMED', observedAt: T1 },
+          user,
+        );
+      stored = await apply(confirmFrom(stored, fact(stored, 'year_built').id));
+      const confirmed = fact(stored, 'year_built');
+      expect(confirmed.status).toBe('TECHNICIAN_CONFIRMED');
+      stored = await apply(disputeFact(stored, { factId: confirmed.id, disputedAt: T1 }, user));
+      expect(fact(stored, 'year_built').status).toBe('DISPUTED');
+      const result = confirmFrom(stored, confirmed.id);
+      stored = await apply(result);
+      const current = fact(stored, 'year_built');
+      expect(current).toMatchObject({
+        value: confirmed.value,
+        status: 'TECHNICIAN_CONFIRMED',
+        provenance: { sourceType: 'TECHNICIAN_CONFIRMED', supersedesFactId: confirmed.id },
+      });
+      expect(stored.facts.find((item) => item.id === confirmed.id)?.status).toBe('SUPERSEDED');
+      expect(await load(stored.property.id)).toEqual(stored);
+    });
+
     test('an in-place move to a confirmed status is refused by the repository and by facts_guard', async () => {
       const stored = await active();
       const roof = fact(stored, 'roof_material');

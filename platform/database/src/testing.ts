@@ -92,6 +92,8 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'risk.guard_policy_condition_write()',
   'risk.guard_policy_version_update()',
   'risk.reject_delete()',
+  'home.fact_disputes_status_check()',
+  'home.facts_superseded_successor_check()',
   'home.properties_guard()',
   'home.facts_guard()',
   'home.reject_append_only_change()',

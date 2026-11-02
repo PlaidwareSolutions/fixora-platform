@@ -135,8 +135,9 @@ provenance, never a rewrite. Rules:
   `system` actor, checked first). A `user` may also record a confirmed fact with no current
   predecessor (`recordFact`, a first `identifyEquipment`). No confidence is read (FD-03).
 - **Precedence** (safe default of OD-HOME-003-03): a fact asserted as confirmed is superseded only
-  through `confirmFact`, by a successor of higher rank, or equal rank with a corrected value
-  (`EXPECTED_TEMPLATE`, `INFERRED`, `REPORTED` < `HUMAN_REVIEWED` < `TECHNICIAN_CONFIRMED`).
+  through `confirmFact`, by a successor of higher rank, or equal rank with a corrected value, or
+  equal rank keeping the value when the target is `DISPUTED` (a re-affirmation that resolves the
+  dispute) (`EXPECTED_TEMPLATE`, `INFERRED`, `REPORTED` < `HUMAN_REVIEWED` < `TECHNICIAN_CONFIRMED`).
   `supersedeFact` and a repeat `identifyEquipment` take a non-confirming source only
   (`HOME_FACT_SOURCE_INVALID`).
 - **Identification** (`identifyEquipment`) records an `identifier.model` or `identifier.serial` fact
@@ -160,8 +161,12 @@ accepts; every list is empty in Wave 1, so a registered `system` actor is refuse
 state bypasses nothing), and `0012` adds named database refusals: `fact_provenance_initial_status_check`,
 `fact_provenance_confirmed_actor_check`, `facts_one_current_key`, and in `home.facts_guard()`
 `facts_initial_status_check`, `facts_superseded_final_check`, `facts_status_transition_check`,
-`facts_dispute_record_check`, `facts_supersession_check` and `facts_supersession_precedence_check`.
-A database refusal reaches the caller as `HOME_WRITE_REJECTED` with the constraint on its cause.
+`facts_dispute_record_check`, `facts_supersession_check` and `facts_supersession_precedence_check`;
+`fact_provenance_supersedes_fact_id_key` (one successor per fact); and, checked at commit by
+deferred constraint triggers, `facts_superseded_successor_check` (a fact moved to `SUPERSEDED` is
+named by a successor, so a direct write cannot retire a confirmed fact and put an unlinked weaker
+one in its place) and `fact_disputes_fact_status_check` (a dispute row is for a live fact that has
+moved to `DISPUTED`, or was superseded by a second save in the same transaction). A database refusal reaches the caller as `HOME_WRITE_REJECTED` with the constraint on its cause.
 
 ### Deferred entities
 

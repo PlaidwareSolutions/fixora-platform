@@ -309,22 +309,24 @@ describe('systems and equipment (FIX-HOME-001 D6; FIX-HOME-003 D8)', () => {
     expect(transition.sourceType).toBe('USER_PROVIDED');
   });
 
-  test('addEquipment needs a system of the property: HOME_SUBJECT_NOT_FOUND', () => {
+  test('addEquipment needs a system of the property: HOME_SUBJECT_NOT_FOUND, for other too', () => {
     const { aggregate } = fixture();
-    const error = refusal(() =>
-      addEquipment(
-        aggregate,
-        {
-          equipmentId: newId(),
-          systemId: newId(),
-          categoryKey: 'furnace',
-          categoryFactId: newId(),
-          assertion,
-        },
-        user,
-      ),
-    );
-    expect(error.code).toBe('HOME_SUBJECT_NOT_FOUND');
+    for (const categoryKey of ['furnace', 'other']) {
+      const error = refusal(() =>
+        addEquipment(
+          aggregate,
+          {
+            equipmentId: newId(),
+            systemId: newId(),
+            categoryKey,
+            categoryFactId: newId(),
+            assertion,
+          },
+          user,
+        ),
+      );
+      expect(error.code, categoryKey).toBe('HOME_SUBJECT_NOT_FOUND');
+    }
   });
 
   test('an equipment category must belong to the system category, except other', () => {

@@ -231,11 +231,15 @@ export function checkActor(
   return Object.freeze({ type, id });
 }
 
-/** The source type of `input.assertion` (or `input.successor.assertion`) as given, unchecked. */
-export function assertionSource(input: unknown): unknown {
+/**
+ * The source type of the assertion the operation reads, as given, unchecked: `input.assertion`, or
+ * `input.successor.assertion` for `supersedeFact` (`holder: 'successor'`). Fixed by the operation,
+ * never by the input's shape, so a stray key cannot move the confirmation-actor check elsewhere.
+ */
+export function assertionSource(input: unknown, holder: 'input' | 'successor' = 'input'): unknown {
   if (!isRecord(input)) return undefined;
-  const holder = isRecord(input.successor) ? input.successor : input;
-  return isRecord(holder.assertion) ? holder.assertion.sourceType : undefined;
+  const source = holder === 'successor' ? input.successor : input;
+  return isRecord(source) && isRecord(source.assertion) ? source.assertion.sourceType : undefined;
 }
 
 /** A fact lifecycle refusal: `HOME_FACT_TRANSITION_INVALID` naming the fact status and operation. */
@@ -384,9 +388,10 @@ export function refuseIdentifierAttribute(attribute: string, operation: HomeOper
 }
 
 /**
- * The provenance of a new fact (D4): the assertion's shape (a `TypeError` naming the field), then
- * a status the source may assert at creation, else `HOME_FACT_SOURCE_INVALID`. The actor rule for a
- * confirming source is `checkActor`'s.
+ * The provenance of a new fact (D4): the assertion's shape (a `TypeError` naming the field), a
+ * confirming source only from a `user` actor (`HOME_FACT_CONFIRMATION_ACTOR_INVALID`; `checkActor`
+ * applies it first, this is its second check on the provenance actually built), then a status the
+ * source may assert at creation, else `HOME_FACT_SOURCE_INVALID`.
  */
 export function provenanceOf(
   assertion: unknown,
@@ -400,6 +405,9 @@ export function provenanceOf(
     throw new TypeError(
       `${operation}: ${field}.sourceType must be a Constitution section 8 source`,
     );
+  }
+  if (CONFIRMING_SOURCES.includes(v.sourceType) && !isConfirmationActorType(actor.type)) {
+    throw new AppError(HOME_FACT_CONFIRMATION_ACTOR_INVALID);
   }
   const sourceReference = v.sourceReference ?? null;
   if (!isSourceReference(sourceReference)) {

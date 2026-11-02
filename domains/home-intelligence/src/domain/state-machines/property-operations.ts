@@ -20,6 +20,7 @@ import {
   assertEquipmentCategoryFits,
   assertNewFactId,
   assertRecord,
+  assertSubjectExists,
   assertUuid,
   assertionSource,
   checkActor,
@@ -223,6 +224,8 @@ export function addEquipment(
   const categoryKey = v.categoryKey;
   const factId = assertNewFactId(loaded, v.categoryFactId, operation, 'input.categoryFactId');
   const provenance = provenanceOf(v.assertion, checkedActor, null, operation, 'input.assertion');
+  // the system exists for every category, `other` included (assertEquipmentCategoryFits skips it)
+  assertSubjectExists(loaded, { type: 'system', systemId });
   assertEquipmentCategoryFits(loaded, systemId, categoryKey);
   const fact = newFact(
     factId,

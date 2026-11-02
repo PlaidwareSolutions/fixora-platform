@@ -17,7 +17,7 @@ import {
   recordFact,
   supersedeFact,
 } from './fact-operations.js';
-import type { OperationResult } from './operation-support.js';
+import { type OperationResult, provenanceOf } from './operation-support.js';
 import {
   ANONYMOUS_ACTOR,
   MARKERS,
@@ -33,7 +33,7 @@ import {
   userActor,
   withFactAt,
 } from './operations.test-support.js';
-import { addEquipment } from './property-operations.js';
+import { addEquipment, addPropertySystem } from './property-operations.js';
 
 /**
  * FIX-HOME-003 AC-02, AC-05, AC-07 and AC-09 over the pure fact operations (decisions D3 to D8):
@@ -883,5 +883,150 @@ describe('recordFact, disputeFact and supersedeFact rules', () => {
         ),
       ),
     ).toBeInstanceOf(TypeError);
+  });
+});
+
+describe('review fixes: a disputed confirmed fact can be re-affirmed (D5, D7)', () => {
+  /** `aggregate` saved after disputing `factId`, with the stored fact. */
+  const disputed = (aggregate: PropertyAggregate, factId: string) => {
+    const saved = reload(aggregate, disputeFact(aggregate, { factId, disputedAt: T1 }, user).state);
+    const stored = saved.facts.find((item) => item.id === factId);
+    if (stored?.status !== 'DISPUTED') throw new Error('fixture: not disputed');
+    return { aggregate: saved, fact: stored };
+  };
+  const reaffirm = (aggregate: PropertyAggregate, factId: string, sourceType: SourceType) =>
+    confirmFact(aggregate, { factId, successorId: newId(), sourceType, observedAt: T1 }, user);
+
+  test('a disputed TECHNICIAN_CONFIRMED serial is resolved by a technician keeping its value', () => {
+    const { aggregate: base, ids } = fixture();
+    const confirmedId = newId();
+    const confirmed = reload(
+      base,
+      confirmFact(
+        base,
+        {
+          factId: ids.serialFactId,
+          successorId: confirmedId,
+          sourceType: 'TECHNICIAN_CONFIRMED',
+          observedAt: T1,
+        },
+        user,
+      ).state,
+    );
+    const target = disputed(confirmed, confirmedId);
+    const result = reaffirm(target.aggregate, confirmedId, 'TECHNICIAN_CONFIRMED');
+    expect(statusIn(result, confirmedId)).toBe('SUPERSEDED');
+    const successor = result.state.facts.at(-1);
+    expect(successor).toMatchObject({
+      status: 'TECHNICIAN_CONFIRMED',
+      provenance: { sourceType: 'TECHNICIAN_CONFIRMED', supersedesFactId: confirmedId },
+    });
+    expect(result.state.identifiers.at(-1)).toMatchObject({
+      factId: successor?.id,
+      identifierType: 'serial',
+      value: MARKERS.serial,
+    });
+    // a weaker confirmation still cannot resolve it (D8 precedence)
+    expect(refusal(() => reaffirm(target.aggregate, confirmedId, 'HUMAN_REVIEWED')).code).toBe(
+      'HOME_FACT_TRANSITION_INVALID',
+    );
+  });
+
+  test('a disputed HUMAN_REVIEWED fact is resolved by a reviewer keeping its value', () => {
+    const { aggregate: base } = fixture();
+    const human = withFactAt(base, 'HUMAN_REVIEWED');
+    const target = disputed(human.aggregate, human.fact.id);
+    const result = reaffirm(target.aggregate, human.fact.id, 'HUMAN_REVIEWED');
+    expect(statusIn(result, human.fact.id)).toBe('SUPERSEDED');
+    expect(result.state.facts.at(-1)).toMatchObject({
+      value: MARKERS.value,
+      status: 'HUMAN_REVIEWED',
+      provenance: { sourceType: 'HUMAN_REVIEWED', supersedesFactId: human.fact.id },
+    });
+    // not disputed: an equal-rank confirmation still needs a corrected value (D7)
+    expect(refusal(() => reaffirm(human.aggregate, human.fact.id, 'HUMAN_REVIEWED')).code).toBe(
+      'HOME_FACT_TRANSITION_INVALID',
+    );
+  });
+});
+
+describe('review fixes: the confirmation actor rule reads the operation own assertion (D4)', () => {
+  const { aggregate, ids } = fixture();
+  const confirming = { sourceType: 'TECHNICIAN_CONFIRMED', observedAt: T1 } as const;
+  /** A stray `successor` key, as a spread request body could carry. */
+  const stray = { successor: {} };
+
+  test('a stray successor key never skips HOME_FACT_CONFIRMATION_ACTOR_INVALID', () => {
+    const calls: Readonly<Record<string, () => unknown>> = {
+      recordFact: () =>
+        recordFact(
+          aggregate,
+          {
+            factId: newId(),
+            subject: { type: 'property' },
+            attribute: 'probe',
+            value: 1,
+            assertion: confirming,
+            ...stray,
+          },
+          TEST_JOB_ACTOR,
+          { registry: TEST_REGISTRY },
+        ),
+      identifyEquipment: () =>
+        identifyEquipment(
+          aggregate,
+          {
+            equipmentId: ids.equipmentId,
+            identifierType: 'serial',
+            value: 'SN-2',
+            factId: newId(),
+            assertion: confirming,
+            ...stray,
+          },
+          TEST_JOB_ACTOR,
+          { registry: TEST_REGISTRY },
+        ),
+      addPropertySystem: () =>
+        addPropertySystem(
+          aggregate,
+          {
+            systemId: newId(),
+            categoryKey: 'electrical',
+            categoryFactId: newId(),
+            assertion: confirming,
+            ...stray,
+          },
+          TEST_JOB_ACTOR,
+          { registry: TEST_REGISTRY },
+        ),
+      addEquipment: () =>
+        addEquipment(
+          aggregate,
+          {
+            equipmentId: newId(),
+            systemId: ids.systemId,
+            categoryKey: 'tank_water_heater',
+            categoryFactId: newId(),
+            assertion: confirming,
+            ...stray,
+          },
+          TEST_JOB_ACTOR,
+          { registry: TEST_REGISTRY },
+        ),
+    };
+    for (const [name, call] of Object.entries(calls)) {
+      expect(refusal(call).code, name).toBe('HOME_FACT_CONFIRMATION_ACTOR_INVALID');
+    }
+  });
+
+  test('provenanceOf refuses a confirming source from a non-user actor on its own', () => {
+    for (const actor of [TEST_JOB_ACTOR, UNREGISTERED_SYSTEM_ACTOR]) {
+      expect(
+        refusal(() => provenanceOf(confirming, actor, null, 'recordFact', 'input.assertion')).code,
+      ).toBe('HOME_FACT_CONFIRMATION_ACTOR_INVALID');
+    }
+    expect(provenanceOf(confirming, user, null, 'recordFact', 'input.assertion').createdBy).toEqual(
+      user,
+    );
   });
 });

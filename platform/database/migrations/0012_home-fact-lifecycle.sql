@@ -8,8 +8,11 @@
 -- source may assert when a fact is created (D4); allows at most one current fact per subject and
 -- attribute, DISPUTED counting as current (D5); records who disputed a fact, append-only (D6); and
 -- replaces home.facts_guard() so a stored fact's status moves only to DISPUTED (with its dispute
--- row) or SUPERSEDED (by a successor of the same subject and attribute, never weaker than a
--- confirmed predecessor), and SUPERSEDED is final. home.properties_guard() allows only the status
+-- row) or SUPERSEDED, and SUPERSEDED is final; a successor names a superseded fact of the same
+-- subject and attribute and is never weaker than a confirmed predecessor; and, checked at commit,
+-- each fact moved to SUPERSEDED has exactly one successor naming it and each dispute row's fact
+-- has moved to DISPUTED, so no direct write retires a fact without a successor or replaces confirmed
+-- truth with an unlinked fact. home.properties_guard() allows only the status
 -- changes DRAFT -> ACTIVE, DRAFT -> ARCHIVED and ACTIVE -> ARCHIVED; it checks the status column
 -- only, because FD-14 statement 2 needs a deleted account's household reference removable from an
 -- archived property too (D14). The domain operations and the repository apply the same tables
@@ -74,6 +77,10 @@ CREATE UNIQUE INDEX facts_one_current_key
 
 -- The key a dispute references; implied by the primary key, needed by a composite foreign key.
 ALTER TABLE home.facts ADD CONSTRAINT facts_id_property_id_key UNIQUE (id, property_id);
+
+-- A fact has at most one successor, so a lineage never branches (D11). Nulls stay distinct.
+ALTER TABLE home.fact_provenance ADD CONSTRAINT fact_provenance_supersedes_fact_id_key
+  UNIQUE (supersedes_fact_id);
 
 -- Who disputed a stored fact and when, one row per fact (DISPUTED is entered once). The reason is a
 -- key of FIX-HOME-002's vocabulary, never free text; the actor is an internal id (ADR-0012 R3).
@@ -207,6 +214,72 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- Checked at commit (D6, D11) --------------------------------------------------------------------
+
+-- The repository writes a dispute row before the move to DISPUTED, and moves a fact to SUPERSEDED
+-- before it inserts the successor (facts_one_current_key cannot be deferred), so these two rules
+-- hold only at the end of the transaction: deferred constraint triggers. A fact moved to SUPERSEDED
+-- is named by a stored successor's supersedes_fact_id (one at most, by
+-- fact_provenance_supersedes_fact_id_key); that successor's insert ran facts_supersession_check and
+-- facts_supersession_precedence_check. A dispute row is recorded only for a live fact (at once: never
+-- for a SUPERSEDED one), whose status at commit is DISPUTED, or SUPERSEDED when a second save of
+-- the same command superseded the disputed fact (D9); a dispute row for a fact that never moved to
+-- DISPUTED is refused unless that fact was superseded in the same transaction.
+CREATE FUNCTION home.facts_superseded_successor_check() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM home.fact_provenance p JOIN home.facts s
+      ON s.id = p.fact_id AND s.property_id = p.property_id
+    WHERE p.supersedes_fact_id = NEW.id AND p.property_id = NEW.property_id
+  ) THEN
+    RAISE EXCEPTION 'home.facts: a superseded fact needs a successor naming it'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'facts_superseded_successor_check',
+        SCHEMA = 'home', TABLE = 'facts';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER facts_superseded_successor_check
+  AFTER UPDATE OF status ON home.facts
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW
+  WHEN (NEW.status = 'SUPERSEDED' AND OLD.status IS DISTINCT FROM 'SUPERSEDED')
+  EXECUTE FUNCTION home.facts_superseded_successor_check();
+
+-- TG_ARGV[0] is 'insert' (at once) or 'commit' (deferred). An unknown fact is left to
+-- fact_disputes_fact_id_property_id_fkey: its null status passes both tests.
+CREATE FUNCTION home.fact_disputes_status_check() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  fact_status text;
+BEGIN
+  SELECT f.status INTO fact_status
+    FROM home.facts f WHERE f.id = NEW.fact_id AND f.property_id = NEW.property_id;
+  IF (TG_ARGV[0] = 'insert' AND fact_status IN ('DISPUTED', 'SUPERSEDED'))
+    OR (TG_ARGV[0] = 'commit' AND fact_status NOT IN ('DISPUTED', 'SUPERSEDED'))
+  THEN
+    RAISE EXCEPTION 'home.fact_disputes: a dispute row records a live fact moved to DISPUTED'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'fact_disputes_fact_status_check',
+        SCHEMA = 'home', TABLE = 'fact_disputes';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER fact_disputes_fact_status_guard
+  AFTER INSERT ON home.fact_disputes
+  FOR EACH ROW EXECUTE FUNCTION home.fact_disputes_status_check('insert');
+
+CREATE CONSTRAINT TRIGGER fact_disputes_fact_status_check
+  AFTER INSERT ON home.fact_disputes
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW
+  EXECUTE FUNCTION home.fact_disputes_status_check('commit');
 
 -- The Property lifecycle (D1, D2, D14) ----------------------------------------------------------
 

@@ -117,7 +117,8 @@ export interface DisputeFactInput {
 
 /**
  * A stored fact in a live status moves to `DISPUTED` with its dispute record (D6); any other status
- * is `HOME_FACT_TRANSITION_INVALID`. The fact stays current and is resolved only by a successor.
+ * is `HOME_FACT_TRANSITION_INVALID`. The fact stays current and is resolved only by a successor:
+ * `supersedeFact`, or `confirmFact`, which may re-affirm a disputed fact at its own rank (D7).
  */
 export function disputeFact(
   aggregate: PropertyAggregate,
@@ -172,7 +173,7 @@ export function supersedeFact(
   const operation = 'supersedeFact';
   const loaded = assertAggregate(aggregate, operation);
   refuseArchived(loaded);
-  const checkedActor = checkActor(operation, actor, options, assertionSource(input));
+  const checkedActor = checkActor(operation, actor, options, assertionSource(input, 'successor'));
   const v = assertRecord(input, operation, 'input');
   const successor = assertRecord(v.successor, operation, 'input.successor');
   const successorId = assertNewFactId(
@@ -257,7 +258,8 @@ function identifierOf(aggregate: PropertyAggregate, fact: Fact) {
  * for `anonymous` and every `system` actor, registered or not, with no registry read; (2) the
  * property is not `ARCHIVED`; (3) the user actor's shape (`HOME_ACTOR_INVALID`); (4) the source, the
  * target and the rank rule: the successor ranks above the target's asserted status, or equals it
- * with a corrected value, else `HOME_FACT_TRANSITION_INVALID`. No confidence is read (FD-03).
+ * with a corrected value or when the target is `DISPUTED` (a re-affirmation that resolves the
+ * dispute, D5), else `HOME_FACT_TRANSITION_INVALID`. No confidence is read (FD-03).
  */
 export function confirmFact(
   aggregate: PropertyAggregate,
@@ -323,7 +325,14 @@ export function confirmFact(
 
   const targetRank = confirmationRank(target.provenance.status);
   const successorRank = confirmationRank(provenance.status);
-  if (successorRank < targetRank || (successorRank === targetRank && !corrected)) {
+  // At equal rank a confirmation adds something only as a correction, or as a re-affirmation that
+  // resolves a dispute: without it a disputed fact asserted at the top rank could never leave
+  // DISPUTED when its value is right (D5).
+  const reaffirmsDisputed = target.status === 'DISPUTED';
+  if (
+    successorRank < targetRank ||
+    (successorRank === targetRank && !corrected && !reaffirmsDisputed)
+  ) {
     throw factTransitionInvalid(target.status, operation);
   }
   if (corrected) {

@@ -489,7 +489,9 @@ lease and the last run's start, end, outcome, per-class summary and correlation)
 subject and attribute, `NULLS NOT DISTINCT`, replacing `facts_current_subject_attribute_idx`), the
 append-only `home.fact_disputes`, a replaced `home.facts_guard()` (in-place moves only to `DISPUTED`
 with its dispute row or to `SUPERSEDED`, a final `SUPERSEDED`, a successor of the same subject and
-attribute never weaker than a confirmed predecessor) and `home.properties_guard()` (status changes
+attribute never weaker than a confirmed predecessor), one successor per fact
+(`fact_provenance_supersedes_fact_id_key`), two deferred constraint triggers checked at commit (a
+fact moved to `SUPERSEDED` has its successor; a dispute row's fact has moved to `DISPUTED`) and `home.properties_guard()` (status changes
 `DRAFT -> ACTIVE`, `DRAFT -> ARCHIVED`, `ACTIVE -> ARCHIVED` only), each refusal a named check
 violation; forward only, SQL valid on PostgreSQL 16 and 18.
 
