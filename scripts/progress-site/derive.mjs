@@ -458,10 +458,38 @@ export function deriveDecisionRunway({ sections }, progress, fail) {
   return { open, closed, current: progress.current };
 }
 
+/** Lead of the optional paragraph after the exit-gate table that introduces the wave-end checks. */
+const WAVE_END_LEAD = "checked at the wave's final reconciliation";
+
+/**
+ * The criteria listed after the exit-gate table under a paragraph that starts with
+ * WAVE_END_LEAD: checks of the whole wave, confirmed at its final reconciliation rather than
+ * by one requirement, with the paragraph's text. Returns null when the report lists none,
+ * false after reporting a finding.
+ */
+function waveEndChecks(section, table, fail) {
+  const at = section.tokens.indexOf(table);
+  const lead = section.tokens
+    .slice(at + 1)
+    .find((token) => token.type === 'paragraph' && normal(token.text).startsWith(WAVE_END_LEAD));
+  if (!lead) return null;
+  const list = section.tokens[section.tokens.indexOf(lead) + 1];
+  if (!list || list.type !== 'list' || list.items.length === 0) {
+    fail(
+      'SITE_GATE_WAVE_END_INVALID',
+      `a paragraph starting "${WAVE_END_LEAD}" must be followed directly by a list of those criteria`,
+      lead.line,
+    );
+    return false;
+  }
+  return { lead: plain(lead.text), checks: list.items.map((item) => plain(item.text)) };
+}
+
 /**
  * The current wave's exit criteria, each mapped in the report to the requirements that deliver
  * it; a criterion is met when every mapped requirement is DONE. Every sequence requirement must
- * appear under exactly one criterion.
+ * appear under exactly one criterion. Criteria that check the whole wave are listed after the
+ * table (waveEndChecks) and are counted apart, never as met.
  */
 export function deriveExitGate({ sections }, board, fail) {
   const section = sections.find((candidate) => candidate.key === 'waveDetail');
@@ -520,10 +548,13 @@ export function deriveExitGate({ sections }, board, fail) {
     );
     return null;
   }
+  const waveEnd = waveEndChecks(section, table, fail);
+  if (waveEnd === false) return null;
   return {
     wave: board.wave,
     criteria,
     met: criteria.filter((entry) => entry.met).length,
     total: criteria.length,
+    waveEnd,
   };
 }

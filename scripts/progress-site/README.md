@@ -129,7 +129,10 @@ requirements and the "What the business gets" text, the current wave outlined; a
 "delivered" only when every one of its requirements is merged. The **exit gate** lists the current wave's exit criteria from the `Exit criterion | Requirements`
 table of the Current Wave Detail section; a criterion is met when every requirement mapped to it
 is DONE in the sequence table, otherwise it shows how many are merged and links the ones still to
-merge. The **founder decision runway** lists the open decisions of the Founder Decisions Required
+merge. Criteria that check the whole wave rather than one requirement (a final smoke check, for
+example) may follow the table as a list introduced by a paragraph starting "Checked at the
+wave's final reconciliation"; the figure shows that paragraph and list after the table, the
+summary and the exit gate tile give their number, and they are never counted as met. The **founder decision runway** lists the open decisions of the Founder Decisions Required
 table, nearest first: for each, the number of requirements still to merge before the wave in its
 "Earliest wave affected" column begins, summed from the roadmap table's per-wave `N / M` counts
 (cross-checked against the claims block); a decision whose wave is the current one reads "needed
@@ -333,6 +336,7 @@ The build writes nothing unless every check passes. Findings print as
 | `SITE_GATE_TABLE_MISSING`      | the Current Wave Detail section has no `Exit criterion                                                           | Requirements` table                                                                 | restore the exit-gate mapping |
 | `SITE_GATE_ROW_INVALID`        | an exit criterion is empty or names a requirement outside the sequence table                                     | fix the row at the reported line                                                    |
 | `SITE_GATE_COVERAGE`           | a sequence requirement is mapped to no exit criterion, or to more than one                                       | map every requirement exactly once                                                  |
+| `SITE_GATE_WAVE_END_INVALID`   | the "Checked at the wave's final reconciliation" paragraph is not followed directly by a list                    | list the whole-wave criteria right after that paragraph                             |
 | `SITE_SOURCE_UNSAFE`           | the report contains an email address or a credential-like string                                                 | remove it from the report; the site never publishes it                              |
 | `SITE_OUTPUT_UNSAFE`           | generated output would load or run something, or lost a header                                                   | fix the renderer, stylesheet or `static/` file                                      |
 | `SITE_STATIC_FILE_MISSING`     | `site.css`, `static/404.html` or `static/_headers` is missing                                                    | restore the file                                                                    |
