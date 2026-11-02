@@ -418,7 +418,19 @@ the reference rows as `INSERT ... ON CONFLICT DO NOTHING`: the roles `homeowner`
 consent types of FD-14; no permission row. Rows are written only by the Customer & Identity
 repositories. Both use only SQL valid on PostgreSQL 16 and 18.
 
-`0008_risk-policy-foundation.sql` (FIX-RISK-001, owner `trust-risk`) creates the five Wave 1 tables
+`0008_home-foundation.sql` (FIX-HOME-001, owner `home-intelligence`) creates the nine tables of the
+`home` schema for the Property aggregate (properties, the current address, systems, equipment,
+equipment identifiers, facts and their append-only provenance, and the two category tables), their
+named constraints, composite same-property foreign keys, indexes and table classifications, and the
+functions `home.reject_append_only_change()` and `home.facts_guard()` with the triggers that refuse
+every `UPDATE`, `DELETE` and `TRUNCATE` of `home.fact_provenance` and `home.equipment_identifiers`,
+every `DELETE` and `TRUNCATE` of `home.facts`, an update of a fact's assertion columns, and a
+confirmed status from a machine or third-party source. `0009_home-reference-data.sql` (owner
+`home-intelligence`) adds the 7 system and 24 equipment category keys as `INSERT ... ON CONFLICT DO
+NOTHING`. Rows are written only by the Home Intelligence repository. Both use only SQL valid on
+PostgreSQL 16 and 18.
+
+`0010_risk-policy-foundation.sql` (FIX-RISK-001, owner `trust-risk`) creates the five Wave 1 tables
 of the `risk` schema: `risk.policy_definitions` (one row per declared policy name, with the
 per-policy version counter and the activation guard), `risk.policy_versions` (scope columns fixed at
 creation, effective window, ADR-0010 PE-12 state, the number `version_number` with its generated
@@ -444,7 +456,7 @@ are written only by the Trust & Risk repositories.
 
 **No extension (FIX-RISK-001 D7).** "At most one `ACTIVE` version per policy and exact scope at any
 instant" (ADR-0010 PE-7(a)) is a locked check in the trigger `risk.guard_exclusive_active()`, not an
-exclusion constraint, so `0008` needs no `btree_gist` and no extension at all: `CREATE EXTENSION` is
+exclusion constraint, so `0010` needs no `btree_gist` and no extension at all: `CREATE EXTENSION` is
 unclassified in `db:validate`, an extension is database-wide and outside the owner model, and an
 exclusion constraint with `=` treats null scope columns as distinct. The trigger first increments
 `activation_guard` on the definition row, which serialises every activation of one policy, then

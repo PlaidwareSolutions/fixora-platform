@@ -9,7 +9,7 @@ Trust & Risk domain module. Owning PostgreSQL schema: `risk`. Specification:
 
 Skeleton created by FIX-REPO-004. FIX-RISK-001 (Trust & Risk: schema, aggregate and repository
 foundation; record `docs/implementation/FIX-RISK-001-plan.md`) adds the first tables, in migration
-`0008_risk-policy-foundation.sql` of `platform/database/migrations/`, and the domain model in
+`0010_risk-policy-foundation.sql` of `platform/database/migrations/`, and the domain model in
 `src/domain/`:
 
 - `value-objects/policy-scope.ts`: `PolicyScope`, the version scope of ADR-0010 PE-2 (Country,

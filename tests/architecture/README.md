@@ -129,7 +129,7 @@ A violation prints as `CODE [path:line] "specifier": message`.
   `domains/trust-risk/src/infrastructure/`. A `-- owner: trust-risk` migration is therefore caught
   too, which the owner rule of `db:validate` does not catch. Comments and dollar-quoted bodies are
   read, because a `DO` block in a migration is exactly the back door PE-21 forbids. One statement
-  shape is spared: the serialisation bump of the exclusive-activation guard in `0008`, an update of
+  shape is spared: the serialisation bump of the exclusive-activation guard in `0010`, an update of
   the definitions table whose assignment list is exactly `activation_guard = activation_guard + 1`
   followed by `WHERE`, `;` or the end of the text; any other column in the list is reported, and
   widening the exception is a reviewed change to the rule and its test. The rule's own test builds

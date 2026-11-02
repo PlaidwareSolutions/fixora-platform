@@ -14,7 +14,7 @@ import { write } from './sql.js';
 /**
  * AC-01, AC-02 and the schema half of AC-11 against a real PostgreSQL (FIX-RISK-001 decisions D1
  * to D10, D15 and D16): the `risk` schema holds exactly the five tables, their trigger functions
- * and indexes, with no foreign key leaving `risk` and no object of `0008` elsewhere; each closed
+ * and indexes, with no foreign key leaving `risk` and no object of `0010` elsewhere; each closed
  * column refuses a value outside its set with its own named constraint, through the repositories'
  * `write`, so it surfaces as `RISK_WRITE_REJECTED`; a control insert with a valid value succeeds.
  * Structure is read through `information_schema` and the catalogue views PostgreSQL 16 and 18
@@ -238,14 +238,14 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     expect(types).toEqual([]);
   });
 
-  test('AC-01: no object of 0008 exists outside risk', async () => {
+  test('AC-01: no object of 0010 exists outside risk', async () => {
     const tables = await adm().rows<{ nspname: string }>(
       "SELECT n.nspname FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace WHERE c.relname = ANY($1::text[]) AND n.nspname <> 'risk'",
       [RISK_TABLES],
     );
     expect(tables).toEqual([]);
     // a function of another schema may share a generic name (reject_delete), but none names a
-    // risk table: every function of 0008 is in risk
+    // risk table: every function of 0010 is in risk
     const functions = await adm().rows<{ nspname: string; proname: string }>(
       "SELECT n.nspname, p.proname FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname <> 'risk' AND p.prosrc ~ ('risk\\.(' || array_to_string($1::text[], '|') || ')')",
       [RISK_TABLES],

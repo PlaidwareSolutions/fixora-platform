@@ -39,12 +39,22 @@ const QUALIFIED_FUNCTION = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\(\)$/;
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // 0008_risk-policy-foundation.sql (FIX-RISK-001)
+  // 0010_risk-policy-foundation.sql (FIX-RISK-001)
   'risk.retention_holds',
   'risk.policy_decisions',
   'risk.policy_conditions',
   'risk.policy_versions',
   'risk.policy_definitions',
+  // 0008_home-foundation.sql (FIX-HOME-001)
+  'home.equipment_identifiers',
+  'home.facts',
+  'home.fact_provenance',
+  'home.equipment',
+  'home.property_systems',
+  'home.equipment_categories',
+  'home.system_categories',
+  'home.property_addresses',
+  'home.properties',
   // 0006_identity-foundation.sql (FIX-ID-001)
   'identity.role_assignments',
   'identity.role_permissions',
@@ -78,6 +88,8 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'risk.guard_policy_condition_write()',
   'risk.guard_policy_version_update()',
   'risk.reject_delete()',
+  'home.facts_guard()',
+  'home.reject_append_only_change()',
   'identity.reject_append_only_change()',
   'platform.outbox_events_event_immutable()',
   'platform.audit_events_append_only()',

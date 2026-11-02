@@ -1,4 +1,4 @@
--- 0008_risk-policy-foundation.sql (FIX-RISK-001)
+-- 0010_risk-policy-foundation.sql (FIX-RISK-001)
 -- owner: trust-risk
 --
 -- The Trust & Risk tables of Wave 1 in the risk schema (Trust & Risk Domain Specification section

@@ -1,7 +1,7 @@
 import { isRecord } from '@fixora/shared-types';
 
 /**
- * The identifier and text shapes the `risk` schema stores (migration `0008`, FIX-RISK-001 decisions
+ * The identifier and text shapes the `risk` schema stores (migration `0010`, FIX-RISK-001 decisions
  * D2, D4, D8 and D9). The aggregates check them before any statement, so a malformed value is the
  * caller's `TypeError`, never a database failure; the database `CHECK`s stay the final guard. The
  * grammars are those of `@fixora/platform-policy` (`definePolicy`, `unresolved`, the decision

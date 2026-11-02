@@ -16,3 +16,6 @@ repository tooling itself live beside the tooling in `scripts/`.
 `pnpm test:architecture` runs the architecture suite against the whole repository and is the CI
 architecture gate (FIX-DEP-006 wires it). Its Turborepo task depends on `^build` and is never
 cached, because its inputs are every source file in the workspace, not the package's own files.
+
+`pnpm test:integration` also runs the FIX-HOME-001 Home Intelligence schema and repository suites in
+`domains/home-intelligence` (the same domain repository test pattern and guarded test database).
