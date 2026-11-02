@@ -261,17 +261,26 @@ every record with the deployable's `service_name`, `service_version` and `enviro
 
 Telemetry must answer "is there a backlog?" and "does a human need to act?" from metrics, not logs
 alone (Constitution section 22). The platform's own workflow health, recorded by `fixora-worker`
-(counters and the histogram from each dispatch tick, gauges sampled at the dispatch poll interval):
+(counters and the histogram from each dispatch tick, gauges sampled at the dispatch poll interval;
+since FIX-DATA-007 also the scheduler's and the retention expiry job's instruments, recorded per run.
+`data_class` is the retention class id and `job` the scheduled job name, both closed sets fixed in
+source):
 
-| Metric                                            | Kind      | Unit | Labels           | Source                                                         |
-| ------------------------------------------------- | --------- | ---- | ---------------- | -------------------------------------------------------------- |
-| `outbox.dispatch.published`, `.failed`, `.parked` | counter   | `1`  | none             | the tick result                                                |
-| `outbox.dispatch.latency`                         | histogram | `ms` | none             | each published row, `recorded_at` to publication               |
-| `outbox.backlog.pending`                          | gauge     | `1`  | none             | `readOutboxHealth`: rows due now or waiting for a retry        |
-| `outbox.backlog.parked`                           | gauge     | `1`  | none             | `readOutboxHealth`: rows parked after their last attempt       |
-| `outbox.backlog.oldest_age`                       | gauge     | `ms` | none             | `readOutboxHealth`: age of the oldest pending row, 0 when none |
-| `jobs.failures.open`                              | gauge     | `1`  | none             | `readOutboxHealth`: open `platform.job_failures` rows          |
-| `queue.jobs`                                      | gauge     | `1`  | `queue`, `state` | `createQueueDepthReader`: BullMQ counts per approved queue     |
+| Metric                                            | Kind      | Unit | Labels                     | Source                                                                                                                                                                     |
+| ------------------------------------------------- | --------- | ---- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outbox.dispatch.published`, `.failed`, `.parked` | counter   | `1`  | none                       | the tick result                                                                                                                                                            |
+| `outbox.dispatch.latency`                         | histogram | `ms` | none                       | each published row, `recorded_at` to publication                                                                                                                           |
+| `outbox.backlog.pending`                          | gauge     | `1`  | none                       | `readOutboxHealth`: rows due now or waiting for a retry                                                                                                                    |
+| `outbox.backlog.parked`                           | gauge     | `1`  | none                       | `readOutboxHealth`: rows parked after their last attempt                                                                                                                   |
+| `outbox.backlog.oldest_age`                       | gauge     | `ms` | none                       | `readOutboxHealth`: age of the oldest pending row, 0 when none                                                                                                             |
+| `jobs.failures.open`                              | gauge     | `1`  | none                       | `readOutboxHealth`: open `platform.job_failures` rows                                                                                                                      |
+| `queue.jobs`                                      | gauge     | `1`  | `queue`, `state`           | `createQueueDepthReader`: BullMQ counts per approved queue                                                                                                                 |
+| `scheduler.ticks.skipped`                         | counter   | `1`  | `job`                      | `@fixora/platform-scheduler` (FIX-DATA-007): a tick that found the job's lease held by another instance                                                                    |
+| `scheduler.run.duration`                          | histogram | `ms` | `job`, `outcome`           | `@fixora/platform-scheduler`: each run, from start to its recorded outcome                                                                                                 |
+| `scheduler.last_success.age`                      | gauge     | `ms` | `job`                      | `@fixora/platform-scheduler`: time since the job's last `succeeded` run, read from its run-state row on every tick (skipped ones included); absent until the first success |
+| `retention.rows.expired`                          | counter   | `1`  | `data_class`               | `@fixora/platform-retention` (FIX-DATA-007): rows deleted by each committed expiry batch                                                                                   |
+| `retention.class.failures`                        | counter   | `1`  | `data_class`, `error_code` | `@fixora/platform-retention`: a class whose batch failed and rolled back in a run                                                                                          |
+| `retention.overdue.oldest_age`                    | gauge     | `ms` | `data_class`               | `@fixora/platform-retention`: how long the oldest row still past its window has been due, 0 when none, after each class's run                                              |
 
 The convention every domain follows for its own workflow health (the Operations domain
 specification asks each for state-machine backlog, command failures, event lag and business

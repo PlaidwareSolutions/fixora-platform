@@ -18,11 +18,13 @@ describe('0001_approved-schema-baseline.sql', () => {
     // 0002 is the platform.audit_events table of FIX-SEC-003, 0003 the platform.outbox_events table
     // of FIX-EVT-002, 0004 the platform.idempotency_records table of FIX-EVT-004, 0005 the dispatch columns and
     // platform.job_failures of FIX-EVT-003, 0006 and 0007 the identity tables and reference rows of
-    // FIX-ID-001; later migrations follow. The set is derived, so a new migration changes no test:
-    // the baseline comes first and the versions run 1..n in file-name order.
+    // FIX-ID-001, 0008 and 0009 the home tables and category keys of FIX-HOME-001, 0010 the risk
+    // policy tables of FIX-RISK-001, 0011 the retention indexes, job_failures.resolved_at and
+    // platform.scheduled_jobs of FIX-DATA-007; later migrations follow. The set is derived, so a new migration changes no test: the baseline comes first and the
+    // versions run 1..n in file-name order.
     expect(set.migrations[0]?.fileName).toBe('0001_approved-schema-baseline.sql');
     expect(set.migrations.map((m) => m.version)).toEqual(set.migrations.map((_, i) => i + 1));
-    expect(set.migrations.slice(0, 7).map((m) => m.fileName)).toEqual([
+    expect(set.migrations.slice(0, 11).map((m) => m.fileName)).toEqual([
       '0001_approved-schema-baseline.sql',
       '0002_audit-events.sql',
       '0003_outbox-events.sql',
@@ -30,6 +32,10 @@ describe('0001_approved-schema-baseline.sql', () => {
       '0005_outbox-dispatch.sql',
       '0006_identity-foundation.sql',
       '0007_identity-reference-data.sql',
+      '0008_home-foundation.sql',
+      '0009_home-reference-data.sql',
+      '0010_risk-policy-foundation.sql',
+      '0011_platform-retention.sql',
     ]);
   });
 

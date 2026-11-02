@@ -7,6 +7,7 @@ describe('the entry point', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'CONSUMER_NAME_PATTERN',
       'CONSUMER_OPERATION_PREFIX',
+      'HTTP_IDEMPOTENCY_RETENTION',
       'HTTP_OPERATION_PREFIX',
       'IDEMPOTENCY_ERRORS',
       'IDEMPOTENCY_KEY_HEADER',

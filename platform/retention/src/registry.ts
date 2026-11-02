@@ -1,0 +1,161 @@
+/**
+ * The retention registry of FIX-DATA-007 (decision D2): one source-controlled list of the data
+ * classes whose rows expire, in the order the expiry job runs them. A class is `active` only when a
+ * founder decision sets its window, cited with its statement and words; otherwise it is `deferred`,
+ * with the reason and the decision or requirement that blocks it. The registry is data: it names
+ * each active class's expiry operation by its export name in the owning package and imports none,
+ * so this package never depends on an owner (a deployable binds the names to the operations).
+ *
+ * Changing a window needs a founder decision and a reviewed change to this file; no window lives
+ * anywhere else, and none comes from configuration.
+ */
+
+/** Data Architecture Specification section 9. */
+export const DATA_CLASSIFICATIONS = Object.freeze([
+  'PUBLIC',
+  'INTERNAL',
+  'CONFIDENTIAL',
+  'RESTRICTED',
+] as const);
+
+export type DataClassification = (typeof DATA_CLASSIFICATIONS)[number];
+
+/**
+ * A retention window: a whole number of days or of years, a closed set (decision D3). It is read in
+ * UTC on the database clock: days are exact multiples of 24 hours; a year is the calendar year.
+ */
+export type RetentionWindow = { readonly days: number } | { readonly years: number };
+
+interface RetentionClassBase {
+  /**
+   * Lower-case kebab-case: also the audit resource type, the metric label `data_class` and the
+   * `job_id` of the job's failure record.
+   */
+  readonly id: string;
+  /** The package or domain that owns the table and the expiry operation. */
+  readonly owner: string;
+  /** The table the class lives in, for documentation. */
+  readonly table: string;
+  readonly classification: DataClassification;
+  /** What the class holds, in one sentence. */
+  readonly description: string;
+}
+
+export interface ActiveRetentionClass extends RetentionClassBase {
+  readonly status: 'active';
+  readonly window: RetentionWindow;
+  /** The decision that sets the window, for example `FD-14 statement 8`. */
+  readonly source: string;
+  /** The words of that decision which set this window, quoted exactly. */
+  readonly sourceText: string;
+  /** The export name of the expiry operation in the owning package. */
+  readonly operation: string;
+}
+
+export interface DeferredRetentionClass extends RetentionClassBase {
+  readonly status: 'deferred';
+  /** Why the class cannot be active yet. */
+  readonly reason: string;
+  /** The decision or requirement that activates it, by a reviewed registry change. */
+  readonly blockedBy: string;
+}
+
+export type RetentionClass = ActiveRetentionClass | DeferredRetentionClass;
+
+export type RetentionRegistry = readonly RetentionClass[];
+
+const FD14_STATEMENT_8 = 'FD-14 statement 8';
+
+/**
+ * The registered classes, in run order: the three FD-14 statement 8 windows that are decided, then
+ * the two duplicate-check markers whose 30 days FD-14 makes conditional on a redelivery horizon
+ * nothing bounds yet. Frozen to the leaves.
+ */
+export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
+  Object.freeze({
+    id: 'http-idempotency-key',
+    owner: '@fixora/platform-idempotency',
+    table: 'platform.idempotency_records',
+    classification: 'CONFIDENTIAL',
+    description:
+      'Stored HTTP idempotency records (operation http:*): the stored response and the verified identity of the caller; expire 30 days from creation.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText: 'stored HTTP idempotency keys 30 days',
+    operation: 'HTTP_IDEMPOTENCY_RETENTION',
+  }),
+  Object.freeze({
+    id: 'delivered-outbox-event',
+    owner: '@fixora/platform-outbox',
+    table: 'platform.outbox_events',
+    classification: 'CONFIDENTIAL',
+    description:
+      'Delivered outbox rows and their event payloads; expire 30 days after published_at. Unpublished and parked rows never expire.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText:
+      'Delivered outbox rows and consumer and webhook duplicate-check markers are kept 30 days',
+    operation: 'DELIVERED_OUTBOX_RETENTION',
+  }),
+  Object.freeze({
+    id: 'resolved-job-failure',
+    owner: '@fixora/platform-outbox',
+    table: 'platform.job_failures',
+    classification: 'INTERNAL',
+    description:
+      'Resolved persistent failure records (stable codes and correlation); expire one year after resolved_at. Open records never expire.',
+    status: 'active',
+    window: Object.freeze({ years: 1 }),
+    source: FD14_STATEMENT_8,
+    sourceText: 'resolved failure records one year',
+    operation: 'RESOLVED_JOB_FAILURE_RETENTION',
+  }),
+  Object.freeze({
+    id: 'consumer-dedupe-marker',
+    owner: '@fixora/platform-idempotency',
+    table: 'platform.idempotency_records',
+    classification: 'INTERNAL',
+    description: 'Processed-event markers of event consumers (operation event-consumer:*).',
+    status: 'deferred',
+    reason:
+      "FD-14 keeps a marker 30 days only provided the dispatcher's redelivery horizon is shorter; no source bounds that horizon yet, so markers keep a null expires_at and are never deleted.",
+    blockedBy: 'FIX-ID-004, which runs the first consumer and states the redelivery horizon',
+  }),
+  Object.freeze({
+    id: 'webhook-receipt-marker',
+    owner: '@fixora/platform-idempotency',
+    table: 'platform.idempotency_records',
+    classification: 'INTERNAL',
+    description: 'Receipt markers of verified webhook deliveries (operation webhook:*).',
+    status: 'deferred',
+    reason:
+      "FD-14 keeps a marker 30 days only provided the provider's redelivery horizon is shorter; no webhook provider is selected, so no horizon is known and markers keep a null expires_at.",
+    blockedBy: 'the requirement that binds the first webhook provider (FD-11 open)',
+  }),
+] satisfies readonly RetentionClass[]);
+
+/** The active classes of a registry, in run order. */
+export function activeRetentionClasses(
+  registry: RetentionRegistry = RETENTION_CLASSES,
+): readonly ActiveRetentionClass[] {
+  return Object.freeze(
+    registry.filter((entry): entry is ActiveRetentionClass => entry.status === 'active'),
+  );
+}
+
+/**
+ * The active class with this id; a `TypeError` when the registry holds no such active class. The
+ * owner packages read their window through it, so the window exists only in the registry.
+ */
+export function activeRetentionClass(
+  id: string,
+  registry: RetentionRegistry = RETENTION_CLASSES,
+): ActiveRetentionClass {
+  const entry = registry.find((candidate) => candidate.id === id);
+  if (entry?.status !== 'active') {
+    throw new TypeError(`activeRetentionClass: the registry holds no active class ${id}`);
+  }
+  return entry;
+}

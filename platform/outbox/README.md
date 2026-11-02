@@ -110,7 +110,33 @@ alert lives here.
 `actor_id` (envelope v1), four indexes (unpublished rows by recorded time, aggregate, type and
 time, correlation), and a trigger that rejects any change to an event column. `id` has no database
 default: only a fully validated event can be inserted. No foreign key: aggregates live in domain
-schemas. Retention and clean-up are a later decision.
+schemas. Migration `0011_platform-retention.sql` (FIX-DATA-007) adds the partial index
+`outbox_events_published_idx (published_at) WHERE published_at IS NOT NULL` for the retention expiry,
+and `platform.job_failures.resolved_at` (backfilled to the migration time for rows already resolved)
+with the partial index `job_failures_resolved_idx (resolved_at) WHERE status = 'resolved'`.
+
+## Retention expiry (FIX-DATA-007)
+
+FD-14 statement 8 (decided 2026-11-01) sets the windows of the two retention classes this package
+owns; the retention registry of `@fixora/platform-retention` lists them, and the retention expiry job
+of `fixora-worker` calls their operations:
+
+| Class                    | Rows                                    | Kept                                        | Operation                        |
+| ------------------------ | --------------------------------------- | ------------------------------------------- | -------------------------------- |
+| `delivered-outbox-event` | `outbox_events` with `published_at` set | 30 days after delivery (`published_at`)     | `DELIVERED_OUTBOX_RETENTION`     |
+| `resolved-job-failure`   | `job_failures` with `status = resolved` | one calendar year (UTC) after `resolved_at` | `RESOLVED_JOB_FAILURE_RETENTION` |
+
+Unpublished, retrying and parked rows (`published_at` null) and open failure records never expire,
+at any age. Resolving a failure (`resolveJobFailure`, and so `retryParked`) sets `resolved_at = now()`;
+reopening it (`recordJobFailure` on a resolved row) clears it, so a reopened record never expires
+while open. Each operation (`ExpiryOperation`, the `RetentionOperation` contract restated
+structurally, because `@fixora/platform-retention` depends on this package; the worker's bindings
+test holds the two shapes and their 10,000-row batch limit together) refuses any actor but the system
+actor `retention-expiry` (ADR-0012) with a `TypeError` before any statement, then deletes at most
+`batchSize` rows at or before the cutoff in the caller's transaction, oldest first, through its
+partial index, with `FOR UPDATE SKIP LOCKED`, so a dispatch tick or an operator retry is never waited
+on; it returns the count only. `oldestOverdue` gives when the oldest such row became due. The outbox
+immutability trigger is unchanged: it guards event columns, not deletion.
 
 ## Tests
 
@@ -133,7 +159,8 @@ failed one with one more attempt, the failure's stable code in `last_error` and 
 `min(backoffBaseMs * 2^(attempts - 1), backoffMaxMs)` later. At `maxAttempts` the row is parked
 (`parked_at`, no due time) and one open `platform.job_failures` row records the job type
 `outbox-dispatch`, the event id, the aggregate, the code, the attempt count, the failure times and
-the correlation. Rows are never deleted. Every publish and its log lines run inside the event's own
+the correlation. The dispatcher never deletes a row; a published row is deleted 30 days after
+delivery by the retention expiry (above). Every publish and its log lines run inside the event's own
 correlation.
 
 | State       | Columns                                     | Who moves it on                                 |
@@ -141,14 +168,14 @@ correlation.
 | `pending`   | `published_at` null, `attempt_count` 0      | the next tick                                   |
 | `retrying`  | `attempt_count` > 0, `next_attempt_at` set  | the first tick after `next_attempt_at`          |
 | `parked`    | `parked_at` set, an open `job_failures` row | an operator, through `retryParked(tx, eventId)` |
-| `published` | `published_at` set                          | nobody; the row is history                      |
+| `published` | `published_at` set                          | the retention expiry, 30 days after delivery    |
 
 Visibility (AC-01): `readDispatchFailures(tx, { limit })` lists unpublished rows that have failed at
 least once with their attempts, code, due time and parked time; `readOpenJobFailures(tx, { limit })`
 lists the open failure records; `readOutboxBacklog(tx)` still answers "is there a backlog?".
 `retryParked(tx, eventId)` makes a parked row due at once with a fresh set of attempts (its
-`attempt_count` and `last_error` reset) and resolves its failure record, which keeps the last cycle
-until the job fails again. `run(signal, intervalMs)` ticks until the signal aborts; a failed tick is logged
+`attempt_count` and `last_error` reset) and resolves its failure record (setting `resolved_at`), which
+keeps the last cycle until the job fails again or the record expires one year after resolution. `run(signal, intervalMs)` ticks until the signal aborts; a failed tick is logged
 and the loop continues. Settings come from the `outbox` configuration section
 (`OUTBOX_DISPATCH_POLL_INTERVAL_MS`, `_BATCH_SIZE`, `_MAX_ATTEMPTS`, `_BACKOFF_BASE_MS`,
 `_BACKOFF_MAX_MS`, `_PUBLISH_TIMEOUT_MS`), all required with no default, through
@@ -163,8 +190,9 @@ The failure code recorded is an `AppError`'s code or `UNKNOWN`, never a message.
 
 ## Bounds
 
-No consumer runner, no Operations case, no retention rule for published rows or resolved failure
-records, no metric (FIX-OBS-003 reads the counts), no domain call site. The queue itself and its
+No consumer runner, no Operations case, no metric (FIX-OBS-003 reads the counts), no domain call
+site, and no schedule: the retention operations above run only when the retention expiry job of
+`@fixora/platform-retention` calls them. The queue itself and its
 connection live in `@fixora/platform-queues`; the dispatcher only knows the `EventPublisher` port. The row-to-envelope mapping is
 fixed here (`event_id` is `id`; `payload` and `metadata` are the two `jsonb` columns; every other
 field is the column of the same name) so FIX-EVT-003's reader reconstructs exactly the envelope

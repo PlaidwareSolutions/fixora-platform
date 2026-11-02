@@ -1,6 +1,6 @@
 # FIX-DATA-007 - Retention registry and scheduled expiry job
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 02 of 21  
 **Priority:** P0  
@@ -230,25 +230,25 @@ None. No database-backed flag store exists in Wave 1, and a flag must not replac
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The registry lists HTTP idempotency keys (30 days), delivered outbox rows (30 days after delivery) and resolved job failure records (one year) as active, each with owner, FD-14 statement 8 as source, classification and expiry operation; consumer and webhook markers are listed as deferred with their condition and blocking decision.
-- [ ] AC-02: The worker refuses to start, with a finding and no value, when the registry has a duplicate class, an active class without a cited decision or operation, a non-positive window, or a deferred class without a reason (unit tests per case).
-- [ ] AC-03: The worker refuses to start when a scheduler variable is missing or malformed; `.env.example`, `apps/worker/.env.example` and `deploy/railway/development.json` and `staging.json` name the new variables with no secret.
-- [ ] AC-04: Against PostgreSQL, an `http:` record older than 30 days is deleted; one younger is kept; consumer (`event-consumer:*`) and webhook (`webhook:*`) records of any age are kept with `expires_at` still null.
-- [ ] AC-05: Every new HTTP idempotency record has `expires_at` = `created_at` + 30 days, and existing `http:` records with a null `expires_at` come under the same window, with the 30 days defined in one place.
-- [ ] AC-06: An idempotent request whose stored record is past `expires_at` but not yet deleted runs as a first request and replaces the record; within the window, replay and conflict behave exactly as before (FIX-API-003 tests still pass).
-- [ ] AC-07: A published outbox row older than 30 days after `published_at` is deleted; a younger one is kept; unpublished and parked rows of any age are kept.
-- [ ] AC-08: A resolved failure record older than one year after `resolved_at` is deleted; an open one of any age is kept; `retryParked` sets `resolved_at`, and a reopened record clears it.
-- [ ] AC-09: Each committed batch that deletes rows writes exactly one audit record in the same transaction, with actor `system` / `retention-expiry` and counts only; a failed batch leaves neither deletions nor audit; a run that deletes nothing writes no audit record.
-- [ ] AC-10: No batch deletes more than the configured batch size and no run exceeds the configured batch limit; leftover rows are deleted by the next run and show in the overdue metric meanwhile.
-- [ ] AC-11: Two worker instances against one database never run the job concurrently; the second skips and counts the skip; deleting the same rows twice changes nothing.
-- [ ] AC-12: A failing class records `partial`, opens or updates a `platform.job_failures` record and does not stop the other classes; the next successful run resolves the record.
-- [ ] AC-13: An expiry operation called with any actor other than `retention-expiry` is refused before any statement.
-- [ ] AC-14: The run-state record holds start, end, outcome, per-class counts and correlation for every run; the metrics listed under Observability are emitted with bounded labels only; no log line or audit record contains a key, identifier or payload of a deleted row.
-- [ ] AC-15: The worker smoke test runs the dispatcher and the scheduler together and stops both cleanly on the signal; a stop during a run finishes the current batch, records `interrupted` and releases the lock.
-- [ ] AC-16: Adding a test-only data class to the registry makes the job expire it with no change to the job or scheduler code.
-- [ ] AC-17: Migrations apply after `0005`, pass `pnpm db:validate`, and leave the outbox immutability and audit append-only triggers unchanged (existing tests pass).
-- [ ] AC-18: `platform/idempotency/README.md`, `apps/worker/README.md`, `platform/outbox/README.md` and the API contract text state the windows; FIX-API-003 D6's "unlimited" is recorded as superseded by FD-14 statement 8; FD-14 F-2 is recorded as delivered except the deferred markers.
-- [ ] AC-19: Applicable root checks are green and the completion report records files, tests, configuration, security and observability evidence and the open decisions below.
+- [x] AC-01: The registry lists HTTP idempotency keys (30 days), delivered outbox rows (30 days after delivery) and resolved job failure records (one year) as active, each with owner, FD-14 statement 8 as source, classification and expiry operation; consumer and webhook markers are listed as deferred with their condition and blocking decision.
+- [x] AC-02: The worker refuses to start, with a finding and no value, when the registry has a duplicate class, an active class without a cited decision or operation, a non-positive window, or a deferred class without a reason (unit tests per case).
+- [x] AC-03: The worker refuses to start when a scheduler variable is missing or malformed; `.env.example`, `apps/worker/.env.example` and `deploy/railway/development.json` and `staging.json` name the new variables with no secret.
+- [x] AC-04: Against PostgreSQL, an `http:` record older than 30 days is deleted; one younger is kept; consumer (`event-consumer:*`) and webhook (`webhook:*`) records of any age are kept with `expires_at` still null.
+- [x] AC-05: Every new HTTP idempotency record has `expires_at` = `created_at` + 30 days, and existing `http:` records with a null `expires_at` come under the same window, with the 30 days defined in one place.
+- [x] AC-06: An idempotent request whose stored record is past `expires_at` but not yet deleted runs as a first request and replaces the record; within the window, replay and conflict behave exactly as before (FIX-API-003 tests still pass).
+- [x] AC-07: A published outbox row older than 30 days after `published_at` is deleted; a younger one is kept; unpublished and parked rows of any age are kept.
+- [x] AC-08: A resolved failure record older than one year after `resolved_at` is deleted; an open one of any age is kept; `retryParked` sets `resolved_at`, and a reopened record clears it.
+- [x] AC-09: Each committed batch that deletes rows writes exactly one audit record in the same transaction, with actor `system` / `retention-expiry` and counts only; a failed batch leaves neither deletions nor audit; a run that deletes nothing writes no audit record.
+- [x] AC-10: No batch deletes more than the configured batch size and no run exceeds the configured batch limit; leftover rows are deleted by the next run and show in the overdue metric meanwhile.
+- [x] AC-11: Two worker instances against one database never run the job concurrently; the second skips and counts the skip; deleting the same rows twice changes nothing.
+- [x] AC-12: A failing class records `partial`, opens or updates a `platform.job_failures` record and does not stop the other classes; the next successful run resolves the record.
+- [x] AC-13: An expiry operation called with any actor other than `retention-expiry` is refused before any statement.
+- [x] AC-14: The run-state record holds start, end, outcome, per-class counts and correlation for every run; the metrics listed under Observability are emitted with bounded labels only; no log line or audit record contains a key, identifier or payload of a deleted row.
+- [x] AC-15: The worker smoke test runs the dispatcher and the scheduler together and stops both cleanly on the signal; a stop during a run finishes the current batch, records `interrupted` and releases the lock.
+- [x] AC-16: Adding a test-only data class to the registry makes the job expire it with no change to the job or scheduler code.
+- [x] AC-17: Migrations apply after `0005`, pass `pnpm db:validate`, and leave the outbox immutability and audit append-only triggers unchanged (existing tests pass).
+- [x] AC-18: `platform/idempotency/README.md`, `apps/worker/README.md`, `platform/outbox/README.md` and the API contract text state the windows; FIX-API-003 D6's "unlimited" is recorded as superseded by FD-14 statement 8; FD-14 F-2 is recorded as delivered except the deferred markers.
+- [x] AC-19: Applicable root checks are green and the completion report records files, tests, configuration, security and observability evidence and the open decisions below.
 
 ## Unit Tests
 
@@ -322,13 +322,13 @@ Delegated to Phase 1 (engineering, recorded in the plan's decision list): packag
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass, each mapped to a test or evidence in the plan record.
-- [ ] Architecture rules satisfied: no cross-package or cross-domain table write; no window outside the registry; no vendor; no new deployable, database or queue.
-- [ ] Migrations tested and validated (`pnpm db:validate`, integration suite).
-- [ ] Contracts updated: idempotency window text, system-actor registry entry, environment examples and Railway manifests.
-- [ ] Applicable lint, format, typecheck, architecture, unit, integration, contract, migration and build checks pass on the PR head commit.
-- [ ] Observability added: run records, metrics, logs, failure records.
-- [ ] Failure and Ops behaviour implemented and tested.
-- [ ] Docs updated: package READMEs, `apps/worker/README.md`, `platform/README.md`, `docs/implementation/FIX-DATA-007-plan.md` with decisions and evidence.
-- [ ] Progress report updated on the branch and republished after merge; smoke check passed on Development and Staging after merge.
-- [ ] No hidden architecture, founder, legal or commercial decision was introduced.
+- [x] Acceptance criteria pass, each mapped to a test or evidence in the plan record.
+- [x] Architecture rules satisfied: no cross-package or cross-domain table write; no window outside the registry; no vendor; no new deployable, database or queue.
+- [x] Migrations tested and validated (`pnpm db:validate`, integration suite).
+- [x] Contracts updated: idempotency window text, system-actor registry entry, environment examples and Railway manifests.
+- [x] Applicable lint, format, typecheck, architecture, unit, integration, contract, migration and build checks pass on the PR head commit.
+- [x] Observability added: run records, metrics, logs, failure records.
+- [x] Failure and Ops behaviour implemented and tested.
+- [x] Docs updated: package READMEs, `apps/worker/README.md`, `platform/README.md`, `docs/implementation/FIX-DATA-007-plan.md` with decisions and evidence.
+- [ ] Progress report updated on the branch and republished after merge; smoke check passed on Development and Staging after merge. Not yet proven: the report row is updated on the branch (IMPLEMENTED / AWAITING MERGE), but the republish and the smoke check (ledger `0011` on Development and Staging) can only happen after the merge, in the reconciliation.
+- [x] No hidden architecture, founder, legal or commercial decision was introduced.
