@@ -1,0 +1,73 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  IDENTIFIER_TYPES,
+  SUBJECT_TYPES,
+  identifierAttribute,
+  identifierTypeOf,
+  isAttribute,
+  isFactSubject,
+  isFactValueFor,
+  isIdentifierValue,
+} from './fact.js';
+import { isUuid } from './identifiers.js';
+
+const ID = '6c0d4f8e-3a1b-4c2d-8e9f-0a1b2c3d4e5f';
+
+describe('FIX-HOME-001 D6 and D7: fact subject, attribute, value and identifiers', () => {
+  test('subjects are the property, a system or an equipment item, never a person', () => {
+    expect(SUBJECT_TYPES).toEqual(['property', 'system', 'equipment']);
+    expect(isFactSubject({ type: 'property' }, isUuid)).toBe(true);
+    expect(isFactSubject({ type: 'system', systemId: ID }, isUuid)).toBe(true);
+    expect(isFactSubject({ type: 'equipment', equipmentId: ID }, isUuid)).toBe(true);
+    for (const bad of [
+      { type: 'user', userId: ID },
+      { type: 'household', householdId: ID },
+      { type: 'system' },
+      { type: 'system', systemId: ID, equipmentId: ID },
+      { type: 'property', systemId: ID },
+      { type: 'equipment', equipmentId: 'not-a-uuid' },
+      null,
+    ]) {
+      expect(isFactSubject(bad, isUuid)).toBe(false);
+    }
+  });
+
+  test('attributes are dotted snake-case keys of at most 64 characters', () => {
+    for (const ok of ['year_built', 'category', 'identifier.serial', 'a.b_c.d1']) {
+      expect(isAttribute(ok)).toBe(true);
+    }
+    for (const bad of ['Year', 'notes about the house', '.x', 'x.', 'x..y', 'a'.repeat(65), 1]) {
+      expect(isAttribute(bad)).toBe(false);
+    }
+  });
+
+  test('values are JSON scalars; null exactly for the identifier attributes', () => {
+    for (const ok of ['gas', '', 1998, 0.5, true, false, 'x'.repeat(256)]) {
+      expect(isFactValueFor('year_built', ok)).toBe(true);
+    }
+    for (const bad of [null, 'x'.repeat(257), 'line\nbreak', Number.NaN, {}, [], undefined]) {
+      expect(isFactValueFor('year_built', bad)).toBe(false);
+    }
+    for (const type of IDENTIFIER_TYPES) {
+      expect(isFactValueFor(identifierAttribute(type), null)).toBe(true);
+      expect(isFactValueFor(identifierAttribute(type), 'SN-1')).toBe(false);
+    }
+  });
+
+  test('identifier types map to and from their fact attribute', () => {
+    expect(IDENTIFIER_TYPES).toEqual(['model', 'serial']);
+    expect(identifierAttribute('serial')).toBe('identifier.serial');
+    expect(identifierTypeOf('identifier.model')).toBe('model');
+    expect(identifierTypeOf('identifier.vin')).toBeUndefined();
+    expect(identifierTypeOf('category')).toBeUndefined();
+  });
+
+  test('identifier values: 1 to 128 characters, not blank, no control character', () => {
+    expect(isIdentifierValue('SN-0001')).toBe(true);
+    expect(isIdentifierValue('x'.repeat(128))).toBe(true);
+    for (const bad of ['', ' ', 'x'.repeat(129), 'SN\u0000', 'SN\u0085', 42]) {
+      expect(isIdentifierValue(bad)).toBe(false);
+    }
+  });
+});

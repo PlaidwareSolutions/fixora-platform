@@ -418,6 +418,18 @@ the reference rows as `INSERT ... ON CONFLICT DO NOTHING`: the roles `homeowner`
 consent types of FD-14; no permission row. Rows are written only by the Customer & Identity
 repositories. Both use only SQL valid on PostgreSQL 16 and 18.
 
+`0008_home-foundation.sql` (FIX-HOME-001, owner `home-intelligence`) creates the nine tables of the
+`home` schema for the Property aggregate (properties, the current address, systems, equipment,
+equipment identifiers, facts and their append-only provenance, and the two category tables), their
+named constraints, composite same-property foreign keys, indexes and table classifications, and the
+functions `home.reject_append_only_change()` and `home.facts_guard()` with the triggers that refuse
+every `UPDATE`, `DELETE` and `TRUNCATE` of `home.fact_provenance` and `home.equipment_identifiers`,
+every `DELETE` and `TRUNCATE` of `home.facts`, an update of a fact's assertion columns, and a
+confirmed status from a machine or third-party source. `0009_home-reference-data.sql` (owner
+`home-intelligence`) adds the 7 system and 24 equipment category keys as `INSERT ... ON CONFLICT DO
+NOTHING`. Rows are written only by the Home Intelligence repository. Both use only SQL valid on
+PostgreSQL 16 and 18.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is

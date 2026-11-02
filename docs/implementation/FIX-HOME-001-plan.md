@@ -123,4 +123,94 @@ Fifteen findings from the feasibility and governance critiques, each checked aga
 
 ## 2. Phase 2 implementation record
 
-Placeholder: filled at the implementation commit (files, deviations from section 1, review, tests and battery, acceptance criteria to proof, lifecycle and follow-ups).
+Implemented on `req/FIX-HOME-001-home-foundation` (draft pull request #157) in three sequential parts: 1 the schema (migrations, drop lists, package setup, schema and seed suites), 2 the aggregate, value types, repository and their suites, 3 the documentation, the PostgreSQL 18 run, the full battery and this record. The branch first merged `origin/main` at `c600a70` (commit `43d9749`); the changes after `6b0053e` were documentation only. The plan commits are `fa6e5e6` and `05a8436`. The implementation is the commit that adds this section.
+
+### 2.1 Files
+
+- **Part 1, schema** (`platform/database`).
+  - `migrations/0008_home-foundation.sql` (`-- owner: home-intelligence`): the nine `home` tables of D6, their named constraints, composite same-property foreign keys, seven indexes and a classification `COMMENT` on every table; the functions `home.reject_append_only_change()` and `home.facts_guard()` and seven triggers. No foreign-key cycle exists between two tables; the only self-reference is the supersession key inside `fact_provenance`.
+  - `migrations/0009_home-reference-data.sql` (`-- owner: home-intelligence`): the 7 system and 24 equipment category keys of D4, `INSERT ... ON CONFLICT (key) DO NOTHING`.
+  - `src/testing.ts`: the 9 tables and 2 functions added to `BUNDLED_MIGRATION_TABLES` and `BUNDLED_MIGRATION_FUNCTIONS` in drop order (additive).
+  - `src/migrations-gate.integration.test.ts`: the D12 case. It finds the first `home-intelligence` file by its owner tag, applies every bundled file below it from a scratch directory, then the full set, and finds nothing pending, no drift and tables equal to the drop list.
+  - `README.md`: one paragraph on `0008` and `0009`.
+- **Part 1 and 2, domain package** (`domains/home-intelligence`).
+  - Package setup per D13: `package.json` (dependencies `@fixora/platform-database`, `platform-errors`, `platform-events`, `shared-types`; `test` and `test:integration` scripts), `tsconfig.json` on `node.json`, `tsconfig.build.json` excluding `*.test-support.ts`, `eslint.config.js` on the `node` preset, `vitest.config.ts`, `vitest.integration.config.ts`; the two `.gitkeep` files removed.
+  - `src/domain/aggregates/property.ts`: the frozen aggregate and input types and the `PropertyRepository` interface.
+  - `src/domain/errors/home-errors.ts`: `HOME_PROPERTY_NOT_FOUND` (404) and `HOME_WRITE_REJECTED` (500).
+  - `src/domain/value-objects/`: `categories.ts` (`SYSTEM_CATEGORIES`, `EQUIPMENT_CATEGORIES`), `identifiers.ts`, `address.ts` (D3), `provenance.ts` (source types, statuses, `factCategory` of D5, confidence, source-reference grammar), `actor.ts` (D11), `fact.ts` (subject, attribute, value and identifier-type rules).
+  - `src/infrastructure/repositories/`: `sql.ts` (error translation, row helpers) and `property-repository.ts` (`createProperty`, `loadProperty`, `saveProperty`, `listFacts`).
+  - Unit tests (8 files): `categories`, `provenance`, `address`, `actor`, `fact`, `home-errors`, `sql`, `property-repository`.
+  - Integration suites (7 files): `schema`, `seeds`, `property-repository`, `provenance`, `supersession`, `category`, `failure`, sharing the test-only `home.test-support.ts` (a copy of the identity helpers, plus `columnOf` and `sqlstateOf` for `NOT NULL` refusals).
+  - `README.md`: status, tables, the D5 mapping, deferred entities with their owners, errors and tests.
+- **Shared docs, additive:** one line in `domains/README.md` (the `node.json` preset switch), one paragraph in `tests/README.md` (the new suites), `pnpm-lock.yaml`.
+- **Manifest:** unchanged. `owns.entities` already lists every specification section 3 entity, the deferred ones and `ProvenanceRecord` included, and no command, query or event is implemented here.
+- **Lifecycle files:** this record, the requirement file (section 2.6) and the progress report's own two FIX-HOME-001 rows and `awaiting_merge` claim.
+- `contracts/public.ts` and `contracts/events.ts` still export nothing; nothing in the domain logs.
+
+### 2.2 Deviations from section 1, each inside the delegated boundary
+
+1. **Guard refusals are named.** `home.facts_guard()` runs on `INSERT` and `UPDATE`. Its refusals are check violations named `facts_assertion_immutable_check` (an assertion column changed) and `facts_confirmed_source_check` (a confirmed status on a machine or third-party source), so a test and a diagnosis can tell which rule fired.
+2. **Identifiers are never rewritten.** `equipment_identifiers` refuses `UPDATE`, `DELETE` and `TRUNCATE` through `home.reject_append_only_change()`, as provenance does. A serial number is the value of a fact, and fact values never change (D7); the plan stated the rule, the trigger enforces it.
+3. **Constraints beyond D6:**
+   - `fact_provenance_supersedes_fact_id_check`: a fact cannot supersede itself;
+   - `facts_value_check` also requires an identifier fact to have subject `equipment`;
+   - `source_reference` is at most 256 characters, besides its grammar;
+   - `created_by_id` is `uuid`, because actor ids are uuids;
+   - `facts.id` and `fact_provenance.fact_id` have no generated default: the fact id must equal its provenance id, so the repository supplies it.
+4. **Index name.** The current-facts index is `facts_current_subject_attribute_idx`; the column-derived name exceeds PostgreSQL's 63-character limit.
+5. **Dependencies.** `@fixora/platform-audit` is not a dev dependency, because nothing here writes or reads audit rows. The dev dependencies are `@fixora/platform-config`, `@fixora/platform-observability`, `@fixora/test-utils`, `@types/node` and `vitest`.
+6. **One new value-object file**, `value-objects/fact.ts`, not in the section 1.3 list: it holds the subject, attribute, value and identifier-type rules the repository and its tests share.
+7. **Repository construction.** `createPropertyRepository({ systemActors })` builds the repository, and `propertyRepository` is the default over `SYSTEM_ACTORS`. Tests pass a registry that holds a test `system` actor, as D11 requires; no registry entry is added.
+8. **The machine-cannot-confirm rule lives in the database only.** TypeScript does not repeat it. A refusal reaches the caller as `HOME_WRITE_REJECTED` with the constraint name on its cause, so the integration suites prove the database guard through the repository.
+9. **Additional save rules:** a new identifier fact must arrive with its identifier row, and an identifier must belong to a new identifier fact on the same item; a save cannot change the household id; `status_changed_at` is set by the server and moves only when the status changes; new facts that supersede one another are inserted in dependency order, whatever the input order.
+10. **`TRUNCATE` of provenance has two refusals.** `TRUNCATE home.fact_provenance` alone is refused by the foreign key from `facts` before the trigger runs; truncating the referencing tables with it reaches the trigger. The AC-05 test asserts both.
+11. **`tests/README.md`** gains a paragraph below its table, not an edit to the table row: editing the row made the formatter re-pad the whole table, which would complicate the merges of the parallel lanes.
+12. **No `listPropertyIdsByHousehold`.** Section 1.7 C13 removed it; the by-ids read is FIX-HOME-002's (section 1.4).
+
+### 2.3 Review
+
+The independent review at tier HIGH (personal data, migrations) has not run at this commit. Its lenses, findings, verifier results and any fix are recorded here when it completes, before the pull request leaves draft.
+
+### 2.4 Tests and battery, at the implementation commit
+
+All runs below were uncached (`--force` or `TURBO_FORCE=true`), on 2026-11-02, against the staged implementation.
+
+- **Root battery.** `pnpm lint` (69 tasks), `format:check`, `typecheck` (67), `test:architecture` (19 tasks, 14 tests), `build` (49; the domain's `dist/` holds no test or test-support file), `bundles:check` (5 web clients), `contracts:validate`, `test:contract` (13 tests) and `events:validate` (161 event types) all pass. `db:validate` gives "9 migrations (0001..0009)". `check-planning-docs` passes (48 files).
+- **`pnpm test`.** 46 tasks; Vitest 1,421 passed across 28 packages, 44 of them in `domain-home-intelligence` (8 files); the node runner 1,246 tests, all passed, none skipped.
+- **`pnpm test:integration --concurrency=1` on PostgreSQL 16** (the lane database). 29 of 29 tasks, 282 tests. The domain suites are 106 tests (`schema` 63, `provenance` 16, `property-repository` 10, `category` 5, `supersession` 4, `failure` 4, `seeds` 4); `platform-database` 50, `domain-customer-identity` 62.
+- **`pnpm test:integration:recovery`.** 9 of 9.
+- **PostgreSQL 18.6 (D12).** The same integration run passed with the same counts, 29 of 29 tasks and 282 tests, on a throwaway local Homebrew cluster (TCP only, its own port), which was then stopped and deleted.
+- **One fix during the battery.** The first Part 3 `pnpm lint` failed in the secret scan (`SECRET_CREDENTIAL_URL`): the AC-10 unreachable-database URL in `failure.integration.test.ts` carried a literal password. It now uses the `NOT_A_REAL_PASSWORD` placeholder of `platform/database/src/transaction.integration.test.ts`. After the fix `pnpm lint` and `pnpm test` were rerun uncached with the counts above, and the domain integration suites again (106 of 106 on PostgreSQL 16). The PostgreSQL 18 run preceded this test-only change.
+- `node scripts/progress-metrics.mjs --check` reports only the expected branch mismatches (section 2.6); `pnpm progress-site:build` renders the report.
+
+### 2.5 Acceptance criteria to proof
+
+All test files below are under `domains/home-intelligence/src/infrastructure/repositories/`, except where the row says otherwise.
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `db:validate` reports `9 migrations (0001..0009)`; `platform/database/src/migrations-gate.integration.test.ts`: the bundled set on an empty database, and the D12 case from the ledger at `main` (every file below the first `home-intelligence` file, then the rest), each with nothing pending and no drift; `schema.integration.test.ts`: the `home` tables, functions, triggers and indexes, no foreign key leaving or entering `home`; the PostgreSQL 18.6 run |
+| AC-02 | `property-repository.integration.test.ts`: a property with an address, a system, an item with a model and a serial identifier, and facts of `USER_PROVIDED`, `AI_INFERRED`, `BUILDER_TEMPLATE` and `TECHNICIAN_CONFIRMED` sources saves and loads unchanged, confidence with more than four decimals included |
+| AC-03 | `provenance.integration.test.ts`: one refused insert per missing field (SQLSTATE `23502` and the column), an unknown source type (`fact_provenance_source_type_check`), a fact without provenance (foreign key), a valid control row, and `HOME_WRITE_REJECTED` with nothing committed through the repository |
+| AC-04 | `domain/value-objects/provenance.test.ts`: `factCategory` over all 54 pairs; `category.integration.test.ts`: the four exit-gate fixtures each once under their category, every stored pair under `factCategory`, a confirmed status from a machine source refused in provenance and in `facts.status`, origin `category` facts of a system and an item |
+| AC-05 | `property-repository.test.ts`: exactly four methods, no update of provenance, identifier or fact value; `provenance.integration.test.ts`: `UPDATE`, `DELETE` and `TRUNCATE` of provenance refused and the row unchanged, an update of each fact assertion column refused, a status update allowed |
+| AC-06 | `supersession.integration.test.ts`: a supersession of another property's fact refused through the repository and by direct insert, nothing written; a valid supersession stores and the superseded fact and its provenance stay readable |
+| AC-07 | `property-repository.integration.test.ts`: a stale save gives `VERSION_CONFLICT` and writes nothing; two saves at one version behind a barrier, exactly one commits |
+| AC-08 | `schema.integration.test.ts`: no `home` column matches the anchored name, e-mail, phone or provider-subject patterns; `facts` and `fact_provenance` hold no household or user column, the actor id being the only person reference |
+| AC-09 | `pnpm test:architecture`; `src/contracts/public.ts` and `events.ts` export nothing; the package declares no `@fixora/domain-*` dependency |
+| AC-10 | `failure.integration.test.ts`: an unreachable database gives `DATABASE_UNAVAILABLE` and the stored property is unchanged; a constraint violation forced after the version update rolls the whole save back; neither the errors nor the memory sink carry an address line, model or serial number or fact value. `property-repository.test.ts`: a fake transaction failing at every statement of a save returns `DATABASE_UNAVAILABLE` or `DATABASE_COMMIT_UNKNOWN`, never success |
+| AC-11 | `domains/home-intelligence/README.md` (tables, the D5 mapping, deferred entities with their owners); this section |
+
+Every named `CHECK`, unique and foreign-key constraint of `home` is exercised by `schema.integration.test.ts`, which fails when a new one is neither tested nor on its short exception list.
+
+### 2.6 Lifecycle, open decisions and follow-ups
+
+- **Requirement file:** status `IN_PROGRESS`; AC-01 to AC-11 and five Definition of Done boxes ticked on the evidence above. Two boxes stay open until done: the acceptance-criteria mapping in the pull request body, and the independent review at tier HIGH. `DONE` follows the merge.
+- **Progress report:** on this branch only the FIX-HOME-001 rows change, to IN PROGRESS with "IMPLEMENTED / AWAITING MERGE" in their evidence, and `awaiting_merge: FIX-HOME-001`. `node scripts/progress-metrics.mjs --check` reports the expected branch mismatches (`main_sha`, the header SHA and `awaiting_merge` against `main`). DONE is set only by the section 24 reconciliation after the merge.
+- **Merge and post-merge.** If FIX-DATA-007 or FIX-RISK-001 merges a `0008` first, `0008` and `0009` are renumbered before this merges (D8); the D12 gate case finds the home files by owner tag, so it needs no change. After the merge `0008` and `0009` reach Development and Staging through each environment's pre-deploy migration, and `node scripts/railway/smoke.mjs` must report the ledger equal to the build in both, posted on #157.
+- **Open decisions,** unchanged from section 1.4 and blocking nothing: FD-14 F-4, FD-13, FD-14 F-1, OD-DATA-006-05, FD-03; OI-1 (historical facts), OI-2 (a redaction path for fact values) and OI-3 (the pg driver's missing error listener on a checked-out client, for the lead as a separate platform-database change).
+- **Hand-offs to FIX-HOME-003:** the initial status of a `USER_PROVIDED` fact; whether `DISPUTED` counts as current (the index excludes only `SUPERSEDED`); how `DRAFT -> ACTIVE` is triggered; whether an equipment category must match its system's category; the dispute record of its invariant 5 (new columns stay writable under the D1 deny-list, or an append-only table); how a superseding `category` fact relates to the row's `category_key`; and extending `home.facts_guard()` to any assertion column it adds.
+- **Hand-offs to FIX-HOME-002 and FIX-HOME-005:** FIX-HOME-002 adds the by-ids read for "My properties" and keeps free-text attributes out of facts; FIX-HOME-005 adds the household clearing write and its consumers' system-actor registry entries.
+- **Other follow-ups.**
+  - `home.test-support.ts` copies helpers from `identity.test-support.ts`; hoisting them into a shared test package is a later clean-up, done outside the parallel lanes.
+  - `platform/database/src/migrations.integration.test.ts` counts migration-lock holders across the whole server. Two of the Part 1 runs on the lane database failed there while another lane migrated on the same server; the third passed. Parallel lanes on one local server can repeat this; CI is unaffected (one job, one server).
