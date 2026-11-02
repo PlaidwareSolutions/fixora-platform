@@ -101,7 +101,7 @@ None declared. The job applies the ADR-0010 window rule only; it introduces no b
 
 ## Events Consumed
 
-- **Event:** none in Wave 1. `SAFETY_ESCALATED`, `WORK_COMPLETED`, `PAYMENT_CAPTURED`, `CREDENTIAL_EXPIRED` and `REVIEW_SUBMITTED` (specification section 10) are published by later waves; their consumers arrive then. `USER_REGISTERED` is consumed only if the founder chooses post-hoc screening (ADR-0011 OD-0011-1).
+- **Event:** none in Wave 1. `SAFETY_ESCALATED`, `WORK_COMPLETED`, `PAYMENT_CAPTURED`, `CREDENTIAL_EXPIRED` and `REVIEW_SUBMITTED` (specification section 10) are published by later waves; their consumers arrive then. `USER_REGISTERED` is not consumed: the founder decided on 2026-11-02 that registration is not risk-screened in Wave 1 (ADR-0011 OD-0011-1).
 - **Consumer behavior:** not applicable.
 - **Dedupe:** not applicable. No consumer runner is needed by this requirement.
 
@@ -210,7 +210,7 @@ Outbox append failure, invalid payload, job failure on one version, unlisted sys
 
 - Consumers of any event, and the worker's consumer runner (FIX-ID-004 or the readiness proof).
 - Events for complaints, claims, findings, eligibility blocks, overrides, suspensions and holds.
-- Risk screening of new accounts (ADR-0011 OD-0011-1).
+- Risk screening of new accounts: none in Wave 1 (ADR-0011 OD-0011-1, decided by the founder on 2026-11-02; revisited before beta).
 - The scheduler itself (FIX-DATA-007).
 - Outbox row expiry (FIX-DATA-007).
 
@@ -218,7 +218,7 @@ Outbox append failure, invalid payload, job failure on one version, unlisted sys
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| ADR-0011 OD-0011-1 | Whether registration is risk-screened, and so whether Trust & Risk consumes `USER_REGISTERED` | Founder | Nothing; until decided nothing is consumed |
+| ADR-0011 OD-0011-1 | Whether registration is risk-screened, and so whether Trust & Risk consumes `USER_REGISTERED`. Decided: no screening in Wave 1, revisited before beta | Founder | Nothing; nothing is consumed |
 | FD-14 F-3 | Retention of audit records | Founder with counsel and a CPA | Nothing; nothing is purged |
 | OD-0010-2 | Retention of policy decisions and versions | Founder with counsel | Nothing; nothing is purged |
 | Plan decision | Payload fields beyond policy, version, scope and window | Engineering lead | Nothing |

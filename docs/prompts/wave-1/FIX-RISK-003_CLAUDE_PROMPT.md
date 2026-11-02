@@ -40,7 +40,7 @@ Implement the policy version and retention hold state machines and the ADR-0010 
 - Business authority stays server-side.
 - No secrets in browser/source control.
 - Do not invent commercial, payout, insurance, credential, safety, retention, launch-market or AI thresholds, a hold duration or a hold criterion.
-- No exception to separation of duties (ADR-0010 OD-0010-1 is open).
+- Separation of duties has one exception (ADR-0010 OD-0010-1, decided by the founder on 2026-11-02): in Development only, a sole `platform_admin` may approve their own version with a recorded reason, marked as a self-approval; Staging and Production allow none.
 - Material architecture change -> ADR proposal; stop only affected portion.
 
 ## Delivery Workflow

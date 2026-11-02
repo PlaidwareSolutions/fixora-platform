@@ -59,7 +59,7 @@ Follow the Claude-Led Engineering Operating Model (`docs/00-governance/claude-le
    - the operations called (Home Intelligence property creation and read, systems and equipment, the ZIP-only zone check, waitlist join and leave; Customer & Identity consent grant and withdrawal as separate calls, ADR-0011 T1), with permissions, idempotency and expected-version rules from the contract;
    - the routes and screens, including the equipment step as its own route usable for an existing property, and the agreement with FIX-HO-003 on which of the two adds the dashboard link;
    - every async, error, conflict and access-denied state, and the zone-check failure state that shows neither outcome;
-   - the consent screen and the leave-waitlist path: consent through FIX-ID-002, join and leave through FIX-HOME-006, leaving does not withdraw consent; the "not available yet" state while OD-0011-3 is open;
+   - the consent screen and the leave-waitlist path: consent through FIX-ID-002, join and leave through FIX-HOME-006, leaving does not withdraw consent; the waitlist consent is the fifth FD-14 type (OD-0011-3, decided 2026-11-02) with counsel's wording pending (a governed placeholder); an out-of-area homeowner may also create the property record (OD-HOME-006-01, decided 2026-11-02);
    - the bounded retry on a 404 for the new property before the access grant arrives, then the pending state (ADR-0011 option P-a), and the E2E composition with the worker and Redis;
    - the funnel event definitions (with `market_id` at most) and the reporting of failures;
    - the test matrix mapped to AC-01 to AC-14, the fixture strategy for zones, and the files expected to change.

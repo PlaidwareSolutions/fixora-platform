@@ -27,7 +27,7 @@ Expose the Wave 1 Home Intelligence commands and queries through the application
 ## Preconditions
 
 - FIX-HOME-001 and FIX-HOME-003 are merged: the commands call FIX-HOME-003's transitions.
-- FIX-ID-002 is merged. It provides the ADR-0011 S5 route `access` declaration and the Customer & Identity facade (`GetPropertyAccess`). The real `Authorizer` that decides household and property access is FIX-ID-005's (sequence 15), after this requirement, so the tests here use the fake authorizer and FIX-HOME-005 re-runs the matrix against the real one. ADR-0011 lists FIX-ID-005 as a dependency of FIX-HOME-002; adopting that edge would create a cycle (FIX-ID-005 needs FIX-ID-004, which needs FIX-HOME-004, which needs this requirement), so FIX-HOME-005 carries it.
+- FIX-ID-002 is merged. It provides the ADR-0011 S5 route `access` declaration and the Customer & Identity facade (`GetPropertyAccess`). The real `Authorizer` that decides household and property access is FIX-ID-005's (sequence 15), after this requirement, so the tests here use the fake authorizer and FIX-HOME-005 re-runs the matrix against the real one. ADR-0011 (Consequences, "New dependency edges") excludes a FIX-HOME-002 to FIX-ID-005 edge because it would close a cycle (FIX-ID-005 needs FIX-ID-004, which needs FIX-HOME-004, which needs this requirement); FIX-HOME-005 carries the dependency.
 - FIX-API-003 (idempotency) and FIX-API-004 (expected version) are on `main`.
 - ADR-0011 and ADR-0012 are Accepted.
 
@@ -39,7 +39,7 @@ FIX-HOME-002 reaches sequence position 10 and its dependencies are DONE on `main
 
 1. Read the required sources and the FIX-HOME-001, FIX-HOME-003 and FIX-ID-002 records.
 2. Write `docs/implementation/FIX-HOME-002-plan.md` with the decision list.
-3. Declare the Home Intelligence permissions in the ADR-0012 form.
+3. Declare the Home Intelligence permissions in the ADR-0012 form, and land their rows under ADR-0012 R11: a Customer & Identity migration in this pull request (or a FIX-ID follow-up) adds an `identity.Permission` row for each key under Authorization, with its resource type, the `RolePermission` rows for `platform_admin`, and the household-role grants for `owner` and `member` listed under Authorization (ADR-0012 R20; OD-0012-1 and OD-ID-005-01, decided by the founder on 2026-11-02). It is reviewed as a Customer & Identity change, as FIX-RISK-005 does for Trust & Risk.
 4. Implement each command handler in the order of Home Intelligence Domain Specification section 7, in `src/application/`:
 
    ```text
@@ -98,12 +98,19 @@ Only through FIX-HOME-003's domain operations:
 
 ## Policy Decisions
 
-This requirement declares no policy, as ADR-0010's Consequences require a requirement that declares none to say. No Wave 1 Home Intelligence command is known to need a business policy. ADR-0011 lists FIX-HOME-002 among the possible callers of Trust & Risk `EvaluatePolicy`; any policy hook found to be needed is declared in FIX-HOME-005, which depends on FIX-RISK-002. No threshold is introduced.
+This requirement declares no policy, as ADR-0010's Consequences require a requirement that declares none to say. No Wave 1 Home Intelligence command needs a business policy: the founder decided on 2026-11-02 that an out-of-area homeowner may create their property record while on the waitlist (OD-HOME-006-01), so `CreateProperty` is not refused for an out-of-area address and no Home Intelligence `EvaluatePolicy` port is declared in Wave 1. No threshold is introduced.
 
 ## Authorization
 
 - **Actor:** an authenticated `user`.
-- **Permission:** declared by Home Intelligence in the ADR-0012 R16 form `<resource>.<action>`. Indicative keys, fixed in the plan: `property.create` with resource type `household` (ADR-0011, "Property creation"); `property.read`, `property.update`, `property.archive`, `equipment.write` and `fact.dispute` with resource type `property` (R17). Intended holders (R11): the household roles approved under OD-0012-1, through the household grant on the property (R14), and `platform_admin` (R17 (b)). `homeowner` holds none of them directly, because they carry a resource type (R17).
+- **Permission:** declared by Home Intelligence in the ADR-0012 R16 form `<resource>.<action>`. Indicative keys, fixed in the plan: `property.create` with resource type `household` (ADR-0011, "Property creation"); `property.read`, `property.update`, `property.archive`, `equipment.write` and `fact.dispute` with resource type `property` (R17). Intended holders (R11), through the household grant on the property (R14), follow OD-ID-005-01 (decided by the founder on 2026-11-02; ADR-0012 R20), with `platform_admin` holding all of them (R17 (b)):
+
+  | Key | `owner` | `member` |
+  | --- | --- | --- |
+  | `property.read`, `property.update`, `equipment.write`, `fact.dispute` | yes | yes (members view and edit property details) |
+  | `property.create`, `property.archive` | yes | no (denied until OD-HOME-002-01 is decided) |
+
+  `property.create` and `property.archive` are not viewing or editing a property's details, so they stay with owners, the least-privilege reading of OD-ID-005-01. Whether a member may create or archive a property is open owner decision OD-HOME-002-01; the member cell denies until it is decided. `homeowner` holds none of these keys directly, because they carry a resource type (R17).
 - **Resource relationship:** each route declares `access: { permission, resource }` (household or property), and the pipeline authorizes before any transaction opens or the domain operation runs (ADR-0011 S5). Customer & Identity decides household membership and property access (ADR-0011). The domain code does not hold the `Authorizer`.
 - **Negative cases:** anonymous 401; no permission 403; a property not granted 404. Nothing is written in any of them. FIX-HOME-005 completes the full matrix; this requirement tests one negative per route.
 
@@ -231,6 +238,7 @@ None. There is no database-backed flag store in Wave 1, and a flag never replace
 - [ ] AC-10: `contracts/api/openapi.yaml` describes every new operation, its errors, its idempotency and its version requirement; `pnpm contracts:validate` and the API contract test pass.
 - [ ] AC-11: No route exposes `ConfirmPropertyFact`. A homeowner request cannot produce a `HUMAN_REVIEWED` or `TECHNICIAN_CONFIRMED` fact (negative test).
 - [ ] AC-12: Manifest, README and the domain's public contract export only DTOs and operations, never repositories.
+- [ ] AC-13: Every permission a FIX-HOME-002 route authorizes has an `identity.Permission` row with its resource type, and its `RolePermission` and approved household-role grant rows, landed through a Customer & Identity migration (ADR-0012 R11); FIX-ID-005's composition test then passes for these routes.
 
 ## Unit Tests
 
@@ -285,7 +293,9 @@ None. The homeowner journey is FIX-VS-001.
 | --- | --- | --- |
 | OD-SEC-002-01, OD-SEC-002-08 to -10 | Rate-limit numbers per surface | Binding a rate-limit bucket; not this requirement |
 | FD-14 F-1 | Counsel review of statements 2 and 6 | Nothing before beta |
-| OD-0012-1 | Which household roles exist | Which household role holds each permission above; until decided, only `platform_admin` and the fake authorizer in tests |
+| OD-0012-1, OD-ID-005-01 | Which household roles exist and what each may do. Decided by the founder on 2026-11-02 (ADR-0012 R20) | Nothing; the table under Authorization follows them |
+| OD-HOME-006-01 | Out-of-area property creation. Decided by the founder on 2026-11-02: allowed while waitlisted, no policy | Nothing |
+| OD-HOME-002-01 | May a household `member` create or archive a property (`property.create`, `property.archive`)? Open; not settled by OD-ID-005-01 | Nothing in Wave 1: the member cell denies until decided |
 
 Engineering decisions for the plan:
 

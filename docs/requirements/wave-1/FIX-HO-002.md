@@ -12,7 +12,7 @@
 
 ## Business Objective
 
-Let a signed-in homeowner add their home with as little effort as possible: enter the address, learn whether Fixora serves it, and either create the property record or, outside the open zones, join the waitlist for their area. Optionally they record systems and equipment they know about. The waitlist is demand evidence for expansion (FD-01 statement 7).
+Let a signed-in homeowner add their home with as little effort as possible: enter the address, learn whether Fixora serves it, and create the property record; outside the open zones, also join the waitlist for their area. Optionally they record systems and equipment they know about. The waitlist is demand evidence for expansion (FD-01 statement 7).
 
 Value comes before completeness: onboarding never forces exhaustive data entry (Homeowner App Specification section 7, "Onboard Home"; section 3).
 
@@ -20,7 +20,7 @@ Value comes before completeness: onboarding never forces exhaustive data entry (
 
 - A signed-in homeowner whose household has no property yet, or who adds another one.
 - A signed-in homeowner whose address is outside the open service zones.
-- A household member, when the server allows that role to add a property (ADR-0012 vocabulary, FIX-HOME-005).
+- A household `member`, who may view and edit property details but not create a property (OD-ID-005-01, decided by the founder on 2026-11-02; FIX-HOME-002 permission table). The app follows the server's effective permissions, never the role name (ADR-0012 R19).
 
 ## Preconditions
 
@@ -42,7 +42,7 @@ The homeowner chooses "add your home" on the authenticated home (FIX-HO-001) or 
 
 ## Alternative Flows
 
-- **Outside the open zones (FD-01 statement 7).** The app explains that Fixora does not serve the area yet and offers the waitlist. Joining asks a separate consent to keep the homeowner's details for that purpose (FD-14, "Waitlist entries"), not pre-selected and not combined with any other consent or with the terms (FD-14 statement 1). With consent, the app makes two separate calls: it grants the waitlist consent through the FIX-ID-002 consent operation, then calls the FIX-HOME-006 `JoinWaitlist` operation, and confirms (ADR-0011 T1: one domain per transaction). Without consent, nothing is kept and the app says so. The homeowner keeps their account either way. Which consent type covers waitlist details is open founder decision OD-0011-3; until it is decided the server refuses the join with `HOME_WAITLIST_CONSENT_REQUIRED`, and the app shows that the waitlist is not available yet.
+- **Outside the open zones (FD-01 statement 7).** The app explains that Fixora does not serve the area yet and offers the waitlist. Joining asks a separate consent to keep the homeowner's details for that purpose (FD-14, "Waitlist entries"), not pre-selected and not combined with any other consent or with the terms (FD-14 statement 1). With consent, the app makes two separate calls: it grants the waitlist consent through the FIX-ID-002 consent operation, then calls the FIX-HOME-006 `JoinWaitlist` operation, and confirms (ADR-0011 T1: one domain per transaction). Without consent, nothing is kept and the app says so. The homeowner keeps their account either way. The waitlist consent is the fifth FD-14 consent type, whose purpose is "contact me when Fixora serves my area" (OD-0011-3, decided by the founder on 2026-11-02); its wording is a governed placeholder until counsel reviews it (FD-14 F-1). Whether or not they join, the homeowner may also create the property record for that address (OD-HOME-006-01, decided by the founder on 2026-11-02): the server records it with no market, and the app offers no service action for it.
 - **Leave the waitlist.** A homeowner on the waitlist can leave it through the FIX-HOME-006 `LeaveWaitlist` operation, which deletes the entry and does not change consent. The app offers withdrawing the waitlist consent as a separate choice, through the FIX-ID-002 consent operation. The app shows the server-confirmed results.
 - **Equipment later.** Skipping step 4 leaves the property complete. The equipment step is its own route, usable for any property the household can see, so the homeowner can return to it after onboarding; FIX-HO-003 links to it (whichever of the two merges second adds the link).
 - **Another property.** A household that already has a property may add another when the server allows it.
@@ -53,7 +53,6 @@ The homeowner chooses "add your home" on the authenticated home (FIX-HO-001) or 
 - **Zone check unavailable** (a retryable `PROVIDER_*` or `INTERNAL_*` code): a retry state. An unknown answer is never shown as "served" or as "not served" (Constitution section 23).
 - **Duplicate or conflicting property** (the stable code FIX-HOME-002 or FIX-HOME-003 returns): the server's explanation, with a path to the existing property when the server returns one the caller may see.
 - **Forbidden** (403): the access-denied state; nothing written. **Not found** (404 for a property the caller may not see): the not-found state.
-- **Policy rejection** (`POLICY_*`): shown as the server returns it.
 - **Timeout or network failure:** retry with the same idempotency key (see Idempotency).
 - **Conflict** (`VERSION_CONFLICT`): refetch, explain, keep input where safe (Client Standard section 26).
 - **Session expired:** re-authenticate through FIX-HO-001 and keep the form input.
@@ -170,7 +169,7 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02).
 
 - [ ] AC-01: An address inside an open zone of the placeholder market creates one property for the household, shows the market and region the server names, and lands on the dashboard or the confirmation screen once the access grant arrives (E2E).
 - [ ] AC-02: An address outside every open zone is never shown as served; the app offers the waitlist and offers no service action for it (E2E).
-- [ ] AC-03: The waitlist consent is a separate, unselected choice. While OD-0011-3 is undecided, joining shows the "not available yet" state and nothing is kept. With a test-only consent type in CI: joining without consent keeps nothing; joining with it makes the consent grant call and then the join call, and creates one waitlist entry (E2E with a server read of the consent through the Customer & Identity query).
+- [ ] AC-03: The waitlist consent is a separate, unselected choice (OD-0011-3). Joining without consent keeps nothing; joining with it makes the consent grant call and then the join call, and creates one waitlist entry (E2E with a server read of the consent through the Customer & Identity query).
 - [ ] AC-04: A homeowner on the waitlist can leave it, and the entry is gone while the consent is unchanged; withdrawing the consent is a separate action through the FIX-ID-002 operation (E2E).
 - [ ] AC-05: The browser bundle contains no ZIP list, zone, market or community constant and no time-zone literal; the zone decision comes only from the zone-check operation (bundle check and unit test).
 - [ ] AC-06: A zone-check failure shows a retry state and neither the served nor the waitlist outcome (component test).
@@ -178,6 +177,7 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02).
 - [ ] AC-08: A property creation retried after a timeout reuses its key and yields one property (integration test).
 - [ ] AC-09: Anonymous access shows the sign-in state; a role without the permission gets the access-denied state with nothing written; another household's property identifier gets the not-found state (E2E against FIX-HOME-005's authorization).
 - [ ] AC-10: No client report or analytics event contains an address, ZIP code or consent text (test on the reporting port).
+- [ ] AC-11: Outside the open zones the homeowner can create the property record, with or without joining the waitlist; the dashboard shows it with no market and offers no service action (E2E; OD-HOME-006-01).
 - [ ] AC-11: No real pilot community name or ZIP code appears in the change (review checklist and a fixture scan for the placeholder markers FIX-HOME-006 defines).
 - [ ] AC-12: Each screen has loading, empty, error, retry, conflict and access-denied states and passes automated accessibility checks for WCAG 2.2 AA rules that tooling can test.
 - [ ] AC-13: The app never requests device location (test that the geolocation API is not called).
@@ -201,7 +201,7 @@ AC-01 to AC-04 and AC-09 in `tests/e2e` (the FIX-HO-001 harness), against the AP
 
 ## Failure Tests
 
-Zone check unavailable; timeout followed by a same-key retry; duplicate address; policy rejection; session expiry during the form; offline at submission.
+Zone check unavailable; timeout followed by a same-key retry; duplicate address; session expiry during the form; offline at submission.
 
 ## Out of Scope
 
@@ -216,10 +216,11 @@ Zone check unavailable; timeout followed by a same-key retry; duplicate address;
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | FD-01 F-1, F-4 | The two pilot communities and the ZIP codes of each zone | Founder and operations | Nothing in Wave 1: placeholders only; real zones before Wave 3 supply onboarding |
-| OD-0011-3 | Which consent covers keeping waitlist details | Founder | Joining the waitlist outside CI: the server refuses it until decided |
+| OD-0011-3 | Which consent covers keeping waitlist details. Decided by the founder on 2026-11-02: a fifth FD-14 consent type | Founder | Nothing |
+| OD-HOME-006-01 | Out-of-area property creation. Decided by the founder on 2026-11-02: allowed while waitlisted | Founder | Nothing; AC-11 |
 | FD-14 F-1 | Counsel review of the consent wording and the waitlist's handling of personal data | Founder with counsel | Beta, not the build: the consent text is a governed placeholder |
-| Constitution section 33, "final observability provider" | Client analytics vendor | Founder | Delivery of the funnel events; they are defined only |
-| Constitution section 33 (geocoder, maps and address-validation vendor; Initial Deployment Specification section 44) | Not chosen | Founder | Nothing here: the ZIP-first check needs none |
+| OD-HO-001-05 | Client error reporting and analytics vendor (Constitution section 33, "final observability provider") | Founder | Delivery of the funnel events; they are defined only |
+| OD-HOME-006-02 | Geocoder, maps and address-validation vendor (Constitution section 33; Initial Deployment Specification section 44) | Founder | Nothing here: the ZIP-first check needs none |
 
 ## Definition of Done
 

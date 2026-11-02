@@ -23,7 +23,7 @@ This is the first requirement of the wave and runs alone: FIX-DATA-007, FIX-RISK
 7. Wave 1 Execution Sequence (`docs/execution/wave-1/execution-sequence.md`), entry gates and stop rules
 8. Customer & Identity Domain Specification (`docs/04-domains/01-customer-identity.md`)
 9. Data Architecture Specification sections 5 to 11, 14, 15, 25, 27 and 29 (`docs/05-platform/data-architecture.md`)
-10. ADR-0012 (R1 to R19, system-actor registry, Consequences for FIX-ID-001) and ADR-0011 (T1, T2, "Account closure", "Account deletion", OD-0011-2, OD-0011-3) in `docs/adr/`
+10. ADR-0012 (R1 to R20, system-actor registry, Consequences for FIX-ID-001) and ADR-0011 (T1, T2, "Account closure", "Account deletion", OD-0011-2, OD-0011-3) in `docs/adr/`
 11. FD-14 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`)
 12. `platform/auth/README.md`, `platform/audit/README.md`, `platform/database/README.md`, `domains/README.md`
 13. `docs/implementation/FIX-DATA-002-plan.md` (finding M2), `docs/implementation/FIX-DATA-003-plan.md` (finding T9), `docs/implementation/FIX-DEP-001-plan.md` (PostgreSQL 16 in CI, 18 on Railway)
@@ -45,13 +45,13 @@ Create the `identity` schema, the Customer & Identity aggregates and their repos
 - Authorization is server-side and deny by default; handlers check declared permissions, never role names (ADR-0012 R16).
 - Audit and events name a person only by the internal User id, never a provider subject, e-mail address or phone number (FD-14 statement 3; ADR-0012 R3).
 - Redis, caches and client state are never authoritative; no access, role or consent answer is cached.
-- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (Constitution section 33). Work against `platform/auth` and its test provider.
-- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond ADR-0012 OD-0012-1, a waitlist consent type (OD-0011-3), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
+- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (OD-HO-001-04; Constitution section 33). Work against `platform/auth` and its test provider.
+- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond `owner` and `member` (ADR-0012 R20), consent types beyond the five of FD-14 as amended on 2026-11-02, consent wording (FD-14 F-1), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
 - A material architecture change, or a finding that ADR-0010, ADR-0011 or ADR-0012 is insufficient, means an ADR proposal or amendment for the founder. Stop only the affected part (execution sequence, "Stop Rules").
 - This requirement owns three shared contracts: the domain migration layout (M2), the repository test pattern (T9) and the system-actor registry (ADR-0012). Document each where the later requirements will read it.
 - No command, route, transition rule, event or `Authorizer` here (FIX-ID-002 to FIX-ID-005).
 - Use only SQL valid on PostgreSQL 16 and 18. Never rename or reorder an applied migration.
-- Seed only the two ADR-0012 R12 roles, `homeowner` (`customer`, `platform`) and `platform_admin` (`staff`, `platform`), with no permission links, and household roles only as ADR-0012 OD-0012-1 records them. Add the columns ADR-0012's Consequences assign here: role kind and scope type, assignment scope id, permission resource type and recovery mark, grant grantee type.
+- Seed only the two ADR-0012 R12 roles, `homeowner` (`customer`, `platform`) and `platform_admin` (`staff`, `platform`), with no permission links, and the household roles `owner` and `member` (ADR-0012 R20; OD-0012-1, decided by the founder on 2026-11-02). Add the columns ADR-0012's Consequences assign here: role kind and scope type, assignment scope id, permission resource type and recovery mark, grant grantee type.
 
 ## Delivery Workflow
 
@@ -85,11 +85,11 @@ Settle these points in the plan:
 - Repository test pattern (T9): real PostgreSQL through `@fixora/platform-database/testing`, the fixture lifecycle, and running under `--concurrency=1`.
 - Aggregate boundaries, and how household invitations and role assignments (missing from specification section 3) are modelled. Raise the specification amendment.
 - The minimal profile fields, each with the Wave 1 flow that needs it.
-- Consent-type keys for the four FD-14 statement 1 consents only; a waitlist consent type waits for OD-0011-3.
+- Consent-type keys for the five consents of FD-14 statement 1 as amended on 2026-11-02, the waitlist consent of OD-0011-3 included; its wording stays counsel's (FD-14 F-1).
 - The repository erase operation that FD-14 statements 2 and 3 need, and proof that it leaves `platform.audit_events` untouched. Only the FIX-ID-004 deletion path calls it; `CloseAccount` never does.
 - The system-actor registry: its path under `contracts/schemas/`, its schema, the `anonymous` entry and its contract test.
 - The ADR-0012 `actor_type` enum change and the R2 to R5 actor checks: every file, example and fixture touched.
-- Status of ADR-0012 OD-0012-1, OD-0012-2 and OD-0012-3, and of ADR-0011 OD-0011-2 and OD-0011-3, at plan time.
+- Status of ADR-0012 OD-0012-2 and OD-0012-3 and of ADR-0011 OD-0011-2 at plan time (OD-0012-1 and OD-0011-3 were decided by the founder on 2026-11-02).
 
 End the plan with a numbered decision list. Each item states the recommended option, the alternatives and what adopting it permits. Adopt the recommended option of every decision that stays inside the delegated boundary (operating model sections 2 step 3 and 6) and proceed. A decision that selects a vendor, invents a founder, legal or commercial value, meets an ADR trigger (Constitution section 31), or changes sequence, ownership, a deployable, infrastructure, spend or a security control is recorded as an open owner decision in the plan and the PR. Label the PR `needs-owner` and stop only the part that depends on it.
 

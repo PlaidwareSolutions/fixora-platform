@@ -36,7 +36,7 @@ Prove that every Home Intelligence route denies by default and fails closed befo
 - Authorization is server-side and deny by default. Client, cache and projection state is never authoritative.
 - Do not invent founder, legal, commercial, retention, launch-market, vendor or AI thresholds. Record each as an open decision with its register ID (FD-xx, OD-xxx) and what it blocks, held as a governed placeholder (Architecture Constitution section 33).
 - Write the authorization matrix, the audit inventory, the policy applicability review and the failure inventory in the plan before writing tests.
-- No speculative policy: a command evaluates a policy only when the founder has decided one (for example out-of-area property creation), through Trust & Risk with name and version.
+- No speculative policy: no Wave 1 Home Intelligence command evaluates a policy. The founder decided on 2026-11-02 that an out-of-area homeowner may create their property record while waitlisted (OD-HOME-006-01), so this requirement declares no policy and no `EvaluatePolicy` port; a later policy would follow ADR-0010, with a `deny` mapped to a Home Intelligence code (PE-10).
 - Each negative case asserts that no `home`, audit, outbox or idempotency row was written.
 - Authorization denials are security log events, not audit rows; a flag never branches authorization.
 - Material architecture change, or an ADR that proves insufficient: write an ADR proposal or amendment for the founder and stop only the affected part.

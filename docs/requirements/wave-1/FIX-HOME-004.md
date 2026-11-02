@@ -12,7 +12,7 @@
 
 ## Business Objective
 
-Publish Home Intelligence's material state changes as registered canonical events. Each event is written through the transactional outbox in the same transaction as the change, so that other domains can react without reading `home`. The first and most important is `PROPERTY_CREATED`: through it, Customer & Identity grants the creator access to the new property (ADR-0011, "Property creation and ownership").
+Publish Home Intelligence's material state changes as registered canonical events. Each event is written through the transactional outbox in the same transaction as the change, so that other domains can react without reading `home`. The first and most important is `PROPERTY_CREATED`: through it, Customer & Identity grants the creator access to the new property (ADR-0011, "Property creation").
 
 ## User / Actor
 
@@ -83,7 +83,7 @@ None new. Events record transitions made by FIX-HOME-003's operations through FI
    The plan fixes the exact mapping.
 2. These events stay `pending`, because no Wave 1 command produces them: `PROPERTY_FACT_INFERRED`, `PROPERTY_FACT_CONFIRMED`, `WARRANTY_RECORDED`, `WARRANTY_EXPIRING`, `MAINTENANCE_DUE`, `MAINTENANCE_COMPLETED`, `PROPERTY_DOCUMENT_ATTACHED`.
 3. Payloads are facts, not rows (Canonical Event Catalog section 10). They carry identifiers, statuses, provenance source type and versions. They never carry an address line, serial number, fact value, name, e-mail or phone.
-4. `PROPERTY_CREATED` carries at least the property id, the household id and the creating actor's internal id (ADR-0011, "Property creation and ownership"). FIX-ID-004's consumer reads these fields to grant access.
+4. `PROPERTY_CREATED` carries at least the property id, the household id and the creating actor's internal id (ADR-0011, "Property creation"). FIX-ID-004's consumer reads these fields to grant access.
 5. `PROPERTY_UPDATED` names what changed (address, status), not the new address.
 6. `EQUIPMENT_IDENTIFIED` names the identifier types, not their values.
 7. One effect produces one event, in the same transaction as the state change and the audit row (Constitution section 6.5).

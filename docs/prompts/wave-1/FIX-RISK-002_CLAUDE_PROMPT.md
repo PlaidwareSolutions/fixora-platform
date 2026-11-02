@@ -19,7 +19,7 @@ Do not start until every dependency is DONE on `main`, ADR-0010 and ADR-0011 are
 5. Fixora Claude Engineering Operating Manual
 6. Claude-Led Engineering Operating Model (`docs/00-governance/claude-led-engineering-operating-model.md`)
 7. Trust & Risk Domain Specification (`docs/04-domains/08-trust-risk.md`), sections 7, 8, 11, 13, 14 and 17
-8. ADR-0010 Policy engine semantics (PE-2 to PE-6, PE-15, PE-17, PE-18, PE-20 to PE-25, Verification) and ADR-0011 Cross-domain call pattern (S3, S4, T2, P1)
+8. ADR-0010 Policy engine semantics (PE-2 to PE-6, PE-12, PE-15, PE-17, PE-18, PE-20 to PE-25, Verification) and ADR-0011 Cross-domain call pattern (S3, S4, T2, P1)
 9. `platform/policy/src/source.ts` and the in-memory source of `@fixora/platform-policy/testing`
 10. `platform/policy/README.md`, `platform/auth/README.md`, `platform/audit/README.md`, `platform/database/README.md`
 11. Implementation records: `docs/implementation/FIX-RISK-001-plan.md`, `FIX-RISK-003-plan.md`, `FIX-API-003-plan.md`, `FIX-API-004-plan.md`, `FIX-ID-002-plan.md` (if merged)
@@ -65,7 +65,7 @@ Report:
 3. data/migrations: none expected, or the expand-only addition and why;
 4. HTTP/OpenAPI: none (FIX-RISK-005);
 5. events/jobs: none (FIX-RISK-004);
-6. auth/authz/policy: permission keys with resource types and intended holder `platform_admin` (ADR-0012 R11), `EvaluatePolicy` semantics (PE-22, PE-25), the adapter's resolution (PE-3 to PE-6), definition intake and the frozen-definition snapshot (PE-17);
+6. auth/authz/policy: permission keys with resource types and intended holder `platform_admin` (ADR-0012 R11), `EvaluatePolicy` semantics (PE-22, PE-25), the adapter's resolution (PE-3 to PE-6), definition intake and the frozen-definition snapshot (PE-17), and the three further checks this requirement owns: `ARCH_POLICY_PURITY` (PE-23), the policy-version write-repository import rule (PE-12) and the policy-context schema contract test (PE-25);
 7. idempotency/concurrency: expected versions, the `EvaluatePolicy` operation identifier (ADR-0011 S3), decision-pool use during a synchronous call (P1);
 8. audit/observability: audit per command, logs, metrics;
 9. failure behavior: each fail-closed path;

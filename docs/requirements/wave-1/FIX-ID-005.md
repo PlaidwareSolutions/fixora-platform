@@ -5,10 +5,10 @@
 **Sequence:** 15 of 21  
 **Priority:** P0  
 **Owner:** customer-identity  
-**Participating domains:** Trust & Risk (policy evaluation, only if a Customer & Identity policy is declared); Home Intelligence (its routes are authorised by this `Authorizer` for `household` and `property` resources)  
+**Participating domains:** Trust & Risk (no runtime call: Customer & Identity declares no policy in Wave 1; the FIX-RISK-005 approval route reads this requirement's sole-approver facade query); Home Intelligence (its routes are authorised by this `Authorizer` for `household` and `property` resources)  
 **Client applications:** none directly; the Homeowner, Operations and Management clients rely on it for every protected call (FIX-HO-001 onward)  
 **Dependencies:** FIX-ID-002, FIX-ID-004, FIX-RISK-002, ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
-**Required reading:** Customer & Identity Domain Specification sections 6, 14, 15, 17, 18 and 22 (`docs/04-domains/01-customer-identity.md`), Architecture Constitution sections 16, 20, 21, 23 and 29, `platform/auth/README.md` ("Authorisation"), `platform/audit/README.md`, ADR-0012 (R1 to R19, Verification), ADR-0011 (S5, S6, R2, Verification), ADR-0010 (PE-8 to PE-11, PE-22, PE-25), Day-4 Target Architecture section 34 (`docs/02-architecture/day4-target-architecture.md`), the FIX-ID-001 to FIX-ID-004 implementation records
+**Required reading:** Customer & Identity Domain Specification sections 6, 14, 15, 17, 18 and 22 (`docs/04-domains/01-customer-identity.md`), Architecture Constitution sections 16, 20, 21, 23 and 29, `platform/auth/README.md` ("Authorisation"), `platform/audit/README.md`, ADR-0012 (R1 to R20, Verification), ADR-0011 (S5, S6, R2, Verification), ADR-0010 (PE-8 to PE-11, PE-19, PE-22, PE-25, and OD-0010-1, decided by the founder on 2026-11-02), Day-4 Target Architecture section 34 (`docs/02-architecture/day4-target-architecture.md`), the FIX-ID-001 to FIX-ID-004 implementation records
 
 ## Business Objective
 
@@ -24,14 +24,14 @@ This is the domain's "authorization, policy, audit and failure tests" row of the
 
 ## User / Actor
 
-- Every authenticated `user` actor, through the permissions its roles, household roles and access grants give it (ADR-0012 R8 to R19).
+- Every authenticated `user` actor, through the permissions its roles, household roles and access grants give it (ADR-0012 R8 to R20).
 - Anonymous principals are refused before the `Authorizer` is consulted (`authorize` returns `AUTH_REQUIRED`).
 - System actors do not pass through the `Authorizer` (ADR-0012, "System-actor registry"). Their allowed operations are tested here as a negative matrix.
 
 ## Preconditions
 
 - FIX-ID-002 is DONE: commands, queries, declared permissions and routes exist. FIX-ID-004 (sequence 13) is DONE, so every mutation also writes its event.
-- FIX-RISK-002 is DONE: Trust & Risk exposes `EvaluatePolicy` (ADR-0010 PE-22, ADR-0011 S3).
+- FIX-RISK-002 is DONE (Trust & Risk's facade, whose hold query FIX-ID-004 already uses). No Customer & Identity policy is declared in Wave 1: the founder decided on 2026-11-02 that registration is not risk-screened (ADR-0011 OD-0011-1).
 - ADR-0010, ADR-0011 and ADR-0012 are Accepted on `main`.
 
 ## Trigger
@@ -41,37 +41,36 @@ The requirement reaches sequence position 15 and its dependencies are DONE on `m
 ## Primary Flow
 
 1. Implement `Authorizer.decide({ principal, permission, resource })` in Customer & Identity.
-   - Resolve the principal to the internal User through `AuthIdentityReference`. An unmapped principal is allowed only the registration and own-context permissions. A `SUSPENDED` or `CLOSED` account is denied every protected mutation whatever its roles, grants or household roles (ADR-0012 R18). Once the FIX-ID-004 deletion path erases its identity link, its principal is unmapped.
+   - Resolve the principal to the internal User through `AuthIdentityReference`. An unmapped principal is allowed only the registration and own-context permissions. A `SUSPENDED` or `CLOSED` account is denied every protected mutation whatever its roles, grants or household roles, except a permission carrying the R18 mark, which FIX-ID-002 sets on closure and consent withdrawal. The mark lifts the denial for a `SUSPENDED` account only; a `CLOSED` account is terminal (FIX-ID-003 invariant 5; ADR-0012 R18; AC-08). Once the FIX-ID-004 deletion path erases its identity link, its principal is unmapped.
    - Load the User's current active role assignments with their scope, household memberships with household roles, and property access grants.
    - Map them to permissions through `RolePermission` and the household-role grants.
    - Check that the resource lies inside the granting scope or relationship.
    - Answer exactly `allow` or `deny`. Throw on operational failure. No cache (`platform/auth/README.md`; ADR-0011 R2).
 2. Support the resource types Wave 1 needs: `user` (self), `household`, `property` (through `PropertyAccessGrant` and household membership), and the `platform` scope of role assignments. A `market` or `organization` assignment grants nothing in Wave 1 (ADR-0012 R9).
-3. Define the authorization matrix: for each Customer & Identity permission, the roles, household roles and relationships that grant it. Seed the `RolePermission` and household-role grants for these permissions by migration. Only rows the matrix approves are seeded (ADR-0012 R11, R12, R17).
-4. Provide the mechanism through which permissions declared by other domains are granted to roles and household roles. It must work without Customer & Identity importing another domain package (ADR-0011 S2), and without another domain writing `identity` tables. The plan proposes it. If ADR-0012 does not cover it, an ADR amendment is raised for the founder and the affected part stops.
+3. Define the authorization matrix: for each Customer & Identity permission, the roles, household roles and relationships that grant it. Seed the `RolePermission` and household-role grants for these permissions by migration. Only rows the matrix approves are seeded (ADR-0012 R11, R12, R17). The household cells follow the founder's decision of 2026-11-02 (OD-ID-005-01; ADR-0012 R20): only `owner` holds inviting a member, revoking a property's access and closing the household's grants; `member` holds viewing the household and viewing and editing property details (the Home Intelligence keys of FIX-HOME-002); `ReinstateUser`, `SuspendUser`, `AssignRole` and `RevokeRole` are held by `platform_admin` only.
+4. Permissions declared by other domains reach roles and household roles by the mechanism ADR-0012 R11 decides: the declaring requirement lists each key, its resource type and its intended holders, and the rows land through a Customer & Identity migration or command in that requirement's pull request or a FIX-ID follow-up, reviewed as a Customer & Identity change. Customer & Identity imports no other domain package (ADR-0011 S2), and no other domain writes `identity` tables. FIX-HOME-002, FIX-HOME-006 and FIX-RISK-005 land their own rows this way. The step 8 test proves that every route's permission has its row.
 5. Decide and implement the 404 rule: a `household` or `property` the actor has no relationship to answers 404, indistinguishable from a missing one. A resource the actor can see but may not change answers 403. Every Customer & Identity route applies it.
 6. Compose the `Authorizer` in the `apps/api` bootstrap. The authentication provider stays unselected until the identity provider round (FIX-HO-001), so a deployed credential still answers 503.
 7. Add the ADR-0012 architecture rule as its Verification defines it: in `apps/*/src` and `domains/*/src` outside `domains/customer-identity`, no comparison (`===`, `!==`, `includes`, `case`) of a member named `role`, `roles`, `householdRole` or `household_role` with a string literal (R10).
 8. Add the API composition integration test of ADR-0012 Verification: every permission a route authorizes has an `identity.Permission` row with the same key and resource type, and every `RolePermission` row names a declared key.
-9. Declare a Customer & Identity policy only if ADR-0011 OD-0011-1 has been decided as gating screening. Its version, scope and parameters follow ADR-0010 (PE-8 to PE-11, PE-22, PE-25), and every unresolved value is a placeholder that fails closed. Otherwise the requirement records that it declares none (ADR-0010 consequences).
+9. Declare no Customer & Identity policy and no `EvaluatePolicy` port, and record that in the requirement report (ADR-0010 consequences). The founder decided on 2026-11-02 that sign-up is not risk-screened in Wave 1 and revisits it before beta (ADR-0011 OD-0011-1).
+   - Export on the facade the query the FIX-RISK-005 approval route needs for ADR-0010 PE-19: whether a given user is the only `ACTIVE` user who holds a given platform-scope permission. It answers from the same data as the `Authorizer`, takes and returns no role key (ADR-0012 R10) and no `Transaction` (ADR-0011 T2).
 10. Write the audit-coverage, authorisation-matrix and failure test suites below.
 
 ## Alternative Flows
 
-- **ADR-0012 OD-0012-1 not recorded.** The household-role rows of the matrix wait. Platform-scope and self-service rows proceed. FIX-HO-001 cannot start its household entry, and the report says so.
-- **A matrix cell is a business choice the sources do not settle** (for example whether a household member may invite others, or revoke property access). The cell is raised as an owner decision. Until decided, it denies.
+- **A matrix cell is a business choice that neither the sources nor the founder's decisions of 2026-11-02 settle.** The cell is raised as an owner decision with its register ID. Until decided, it denies. The household cells that OD-ID-005-01 settles are not among them.
 
 ## Failure Flows
 
 - The `Authorizer` cannot read its data: it throws, and `authorize` answers `AUTH_AUTHORIZER_UNAVAILABLE` (503, retryable). Nothing is written (ADR-0011 S6).
-- A policy evaluation needed by a command fails or is unavailable: the command fails closed with a stable code and writes nothing (ADR-0011 S6, ADR-0010 PE-22).
 - A principal whose account is `SUSPENDED` or `CLOSED` gets `deny` for every protected permission except those invariant 5 allows (FIX-ID-003).
 - Roles or groups carried in provider claims grant nothing (ADR-0012 R1).
 
 ## Owned / Referenced Entities
 
 - Owned: `Role`, `Permission`, `RolePermission`, role assignments, `HouseholdRole` grants, `PropertyAccessGrant` (read here, written by FIX-ID-002 and FIX-ID-004), and the Customer & Identity `Authorizer` implementation.
-- Referenced: permissions declared by other domains, as data. Trust & Risk `EvaluatePolicy` through its port, only if a policy is declared.
+- Referenced: permissions declared by other domains, as data. No Trust & Risk call: no Customer & Identity policy is declared in Wave 1.
 
 ## State Transitions
 
@@ -92,8 +91,8 @@ None new.
 
 ## Policy Decisions
 
-- Customer & Identity declares no policy in Wave 1 unless OD-0011-1 chooses gating screening. The requirement report states which.
-- If a policy is declared: it is defined with `definePolicy`, its decisions go through Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22), the decision id is stored on the Customer & Identity side, a `review` outcome never applies the action automatically (PE-9), reason codes are not sent raw to clients (PE-10), its context holds no personal data (PE-25), and every threshold is an unresolved placeholder until the founder decides it (Constitution section 33).
+- Customer & Identity declares no policy in Wave 1. Registration is not risk-screened (ADR-0011 OD-0011-1, decided by the founder on 2026-11-02, to be revisited before beta). The requirement report states it.
+- A Customer & Identity policy added after the revisit follows ADR-0010 (PE-8 to PE-11, PE-22, PE-25) in the requirement that adds it.
 
 ## Authorization
 
@@ -129,7 +128,7 @@ None new.
 ## Data Changes
 
 - **Owner schema:** `identity`.
-- **Tables:** none new, unless the step 4 mechanism needs one.
+- **Tables:** none new.
 - **Migration:** expand-only seeds of `Permission`, `RolePermission` and household-role grants for the approved matrix rows.
 - **Indexes:** the lookups the `Authorizer` runs per request (assignments by user, memberships by user, grants by property). The plan shows their query plans.
 - **Backfill:** none.
@@ -157,7 +156,7 @@ Not applicable to authorisation. A replayed request is authorised again (FIX-PLA
 ## Audit Requirements
 
 - An audit-coverage test enumerates every mutating Customer & Identity operation. It asserts that each writes exactly one audit row with an ADR-0012 actor, the internal id (never a provider subject), the action, the resource, before and after summaries without personal data, and the request and correlation ids. A reason is present where FIX-ID-002 requires one.
-- Denied attempts are not audit rows: they are logged with their `error_code` and counted. Only policy-driven blocks are audited (specification section 15), and only if a policy is declared.
+- Denied attempts are not audit rows: they are logged with their `error_code` and counted. Policy-driven blocks are audited (specification section 15); Customer & Identity declares no policy in Wave 1, so none occurs here.
 - Who may read audit records stays open (finding S-8) and is not built here.
 
 ## Observability
@@ -173,7 +172,7 @@ Not applicable to authorisation. A replayed request is authorised again (FIX-PLA
 - Least privilege: the seeded matrix grants only what a Wave 1 flow needs.
 - No role, permission or scope is ever read from the client or from provider claims.
 - The 404 rule prevents probing for the existence of households and properties.
-- Step-up authentication, recent authentication, MFA and separation of duties are not decided (finding Z-7). Privileged permissions (`AssignRole`, `SuspendUser`) are seeded only to `platform_admin`, and the gap is reported.
+- Step-up authentication, recent authentication, MFA and separation of duties are not decided (finding Z-7, owned by the identity provider founder round, OD-HO-001-04). Privileged permissions (`AssignRole`, `SuspendUser`, `ReinstateUser`) are seeded only to `platform_admin`, and the gap is reported.
 
 ## Offline Behavior
 
@@ -196,18 +195,22 @@ None. Authorisation is never switched by a flag.
 - [ ] AC-01: The deployed `apps/api` composition uses the Customer & Identity `Authorizer`. `DENY_ALL_AUTHORIZER` remains the default only where no implementation is composed (bootstrap test).
 - [ ] AC-02: For every Customer & Identity route: anonymous gets 401; authenticated without the permission gets 403 and writes no `identity`, audit, outbox or idempotency row; a household or property outside the actor's relationships gets 404 (route-table-driven test).
 - [ ] AC-03: A `market` or `organization` assignment grants nothing in Wave 1, and `platform_admin` is allowed through ADR-0012 R17 (b) (ADR-0012 R9 and Verification).
-- [ ] AC-04: A member of household H1 is refused on household H2 and on H2's properties, with 404. A member without payer authority holds no payer permission.
+- [ ] AC-04: A member of household H1 is refused on household H2 and on H2's properties, with 404. No household role holds a payer permission (ADR-0012 R15).
 - [ ] AC-05: After `RevokeRole` or `RevokePropertyAccess` commits, the next request is denied (ADR-0011 R2).
+- [ ] AC-19: After `CloseAccount` commits, the closing user's next request on their former household and on its properties is denied, and a household left with no member gives no access to anyone through its grants (ADR-0012 R20 and Verification; ADR-0011 R2; integration test with the real `Authorizer`).
 - [ ] AC-06: Roles or groups placed in provider claims grant nothing (fake provider with claims; ADR-0012 R1).
 - [ ] AC-07: A system-actor operation refuses an unlisted system actor (ADR-0012 Verification).
 - [ ] AC-08: A `SUSPENDED` actor is denied every protected permission except closure and consent withdrawal. A `CLOSED` or unmapped principal is denied everything except registration and its own context.
-- [ ] AC-09: `Authorizer` data unavailable gives 503 `AUTH_AUTHORIZER_UNAVAILABLE` with nothing written. If a policy is declared, a policy port failure gives the stable fail-closed code with nothing written (ADR-0011 S6).
+- [ ] AC-09: `Authorizer` data unavailable gives 503 `AUTH_AUTHORIZER_UNAVAILABLE` with nothing written (ADR-0011 S6).
 - [ ] AC-10: The audit-coverage test passes for every mutating operation. No audit row anywhere in the suite contains a provider subject or e-mail address.
 - [ ] AC-11: The architecture rule refuses, outside `domains/customer-identity`, a comparison of a `role`, `roles`, `householdRole` or `household_role` member with a string literal (fixture-proven, ADR-0012 Verification).
 - [ ] AC-12: The seeded matrix contains only approved rows. Every cell that is a business choice is either recorded as decided, with its source, or denies and is listed as an open owner decision.
-- [ ] AC-13: The requirement report states whether a Customer & Identity policy was declared (ADR-0010 consequences). If one was, its decisions are persisted by `EvaluatePolicy` and replayable (PE-22, PE-24).
+- [ ] AC-13: The requirement report states that no Customer & Identity policy is declared (ADR-0010 consequences; OD-0011-1, decided 2026-11-02), and the Customer & Identity manifest declares no `EvaluatePolicy` port.
 - [ ] AC-14: Every permission a route authorizes has an `identity.Permission` row with the same key and resource type, and every `RolePermission` row names a declared key (API composition integration test, ADR-0012 Verification).
 - [ ] AC-15: Household-grant access follows the member's household role; a user grant allows only its own set; a resource-bound permission requested without a resource is denied (ADR-0012 Verification).
+- [ ] AC-16: The owner and member cells follow OD-ID-005-01 (ADR-0012 R20): an `owner` is allowed to invite, to revoke a property's access and to close the household's grants, and a `member` is refused each with 403; a `member` is allowed to view the household and to view and edit the details of a property the household holds (route-table-driven test with one owner and one member).
+- [ ] AC-17: `ReinstateUser` is allowed to `platform_admin` only; a `homeowner`, an `owner` or a `member` gets 403 and nothing is written.
+- [ ] AC-18: The sole-holder facade query answers true for the only `ACTIVE` holder of a platform-scope permission, false when a second `ACTIVE` holder exists or the user does not hold it, and ignores `SUSPENDED` and `CLOSED` holders (integration test).
 
 ## Unit Tests
 
@@ -219,7 +222,7 @@ None. Authorisation is never switched by a flag.
 
 - The `Authorizer` against PostgreSQL with seeded roles, memberships and grants.
 - The route-table authorisation suite through the real pipeline (fake provider, real `Authorizer`).
-- Revocation visibility on the next request.
+- Revocation visibility on the next request, including the end of a membership at account closure and a household left with no member (AC-19).
 
 ## Contract Tests
 
@@ -235,7 +238,6 @@ None here. FIX-VS-001 exercises authorisation end to end. After merge, the `apps
 - Database outage during `decide`: 503 and no write.
 - A malformed `Authorizer` answer: `AUTH_AUTHORIZER_UNAVAILABLE` (the FIX-PLAT-005 guard).
 - A command forced to fail after authorisation: no partial rows (re-run of the FIX-ID-002 atomicity cases with the real `Authorizer`).
-- A policy port timeout, if a policy is declared.
 
 ## Out of Scope
 
@@ -249,11 +251,11 @@ None here. FIX-VS-001 exercises authorisation end to end. After merge, the `apps
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-0012-1 | Household roles, several owners, tenant and guest | Founder | The household rows of the matrix; household entry in FIX-HO-001 |
-| ADR-0011 OD-0011-1 | Gating or post-hoc risk screening of registration | Founder | Whether this requirement declares a screening policy |
-| OD-ID-005-01 | Matrix cells that are business choices: whether a household member may invite, revoke access or close the household's grants | Founder | Those cells only; they deny until decided |
-| Finding Z-7 | Step-up, recent authentication, MFA and separation of duties for privileged identity actions | Founder or ADR | Nothing; privileged permissions go to `platform_admin` only meanwhile |
-| Finding A-13 | Session and cookie mechanism | FIX-HO-001 with the identity provider round | Nothing here |
+| OD-0012-1 | Household roles, several owners, tenant and guest. Decided by the founder on 2026-11-02 (ADR-0012 R20) | Founder | Nothing; the household rows of the matrix follow it |
+| ADR-0011 OD-0011-1 | Gating or post-hoc risk screening of registration. Decided by the founder on 2026-11-02: no screening in Wave 1, revisited before beta | Founder | Nothing; no policy is declared |
+| OD-ID-005-01 | Matrix cells that are business choices: whether a household member may invite, revoke access or close the household's grants. Decided by the founder on 2026-11-02: only owners invite, revoke a property's access or close the household's grants; members view and edit property details | Founder | Nothing; AC-16 tests it |
+| Finding Z-7 | Step-up, recent authentication, MFA and separation of duties for privileged identity actions | Founder, in the identity provider founder round (OD-HO-001-04) | Nothing; privileged permissions go to `platform_admin` only meanwhile |
+| Finding A-13 | Session and cookie mechanism | FIX-HO-001 with the identity provider round (OD-HO-001-04) | Nothing here |
 | Finding S-8 | Who may read audit records | No owner named | Nothing here |
 | FD-14 F-3 | Audit record retention | Founder with counsel and a CPA | Nothing; no purge |
 

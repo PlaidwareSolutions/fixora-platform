@@ -312,11 +312,11 @@ Founder, legal and vendor items this requirement meets. None blocks the requirem
 | FD-14 F-3 | Legal minimum retention of audit records | Founder with counsel and a CPA | Any audit expiry (none here; audit rows written by this job are kept) |
 | FD-14 F-6 | When a legal or claim hold applies | Founder with counsel; mechanics in FIX-RISK-001 to 005 | Classes whose data can be held (raw media, Wave 2); none registered here |
 | OD-DATA-006-05 | How long backup copies may live and what must happen after a restore | Founder with counsel (new FD-14 follow-up), before beta or production | Nothing here: time-based expiry re-applies itself after a restore |
-| IDS section 48; observability package convention | Missed-run and overdue alert thresholds and routing | Owner (operational decision) | Alerts only; metrics are emitted without thresholds |
+| OD-DATA-007-01 (IDS section 48; observability package convention) | Missed-run and overdue alert thresholds and routing | Owner (operational decision) | Alerts only; metrics are emitted without thresholds |
 
 The system-actor registry is FIX-ID-001's shared contract (ADR-0012: "created by FIX-ID-001"). This requirement appends the `retention-expiry` entry and changes nothing else in it.
 
-Alignment item for PR #147, not decided here: ADR-0011's Consequences make FIX-DATA-007 depend on the Trust & Risk requirement that delivers holds. This requirement registers no class that can be held (Out of Scope), so the sequence gives it no such dependency; the requirement that registers the first holdable class takes it.
+No hold dependency: this requirement registers no class that can be held (Out of Scope), so it asks no hold query and does not depend on FIX-RISK-002 (ADR-0011, "Retention expiry" and Consequences). The requirement that registers the first holdable class adds the hold check and takes that dependency.
 
 Delegated to Phase 1 (engineering, recorded in the plan's decision list): package placement of the registry and scheduler (a new `platform/` package or an existing one), the run-state table name and columns, the lock mechanism, the job and class names, the metric names, the variable names and their Development and Staging values, the backfill mechanism for existing `http:` rows, and the reading of "one year".
 

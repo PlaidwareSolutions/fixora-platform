@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 210  
+**Total catalog items:** 219  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -79,6 +79,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-ID-003` | Customer & Identity: state-machine and invariant enforcement | Domain | 1 | customer-identity | - | FIX-ID-001 | P0 |
 | `FIX-ID-004` | Customer & Identity: canonical events and consumers | Domain | 1 | customer-identity | - | FIX-ID-002,FIX-EVT-002 | P0 |
 | `FIX-ID-005` | Customer & Identity: authorization, policy, audit and failure tests | Domain | 1 | customer-identity | - | FIX-ID-002 | P0 |
+| `FIX-ID-006` | Customer & Identity: homeowner privacy controls and data export | Domain | 2 | customer-identity | Homeowner | FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001 | P0 |
 | `FIX-HOME-001` | Home Intelligence: schema, aggregate and repository foundation | Domain | 1 | home-intelligence | - | - | P0 |
 | `FIX-HOME-002` | Home Intelligence: command/query application layer | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
 | `FIX-HOME-003` | Home Intelligence: state-machine and invariant enforcement | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
@@ -115,6 +116,14 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-RISK-003` | Trust & Risk: state-machine and invariant enforcement | Domain | 1 | trust-risk | - | FIX-RISK-001 | P0 |
 | `FIX-RISK-004` | Trust & Risk: canonical events and consumers | Domain | 1 | trust-risk | - | FIX-RISK-002,FIX-EVT-002 | P0 |
 | `FIX-RISK-005` | Trust & Risk: authorization, policy, audit and failure tests | Domain | 1 | trust-risk | - | FIX-RISK-002 | P0 |
+| `FIX-RISK-006` | Trust & Risk: risk findings | Domain | 2 | trust-risk | - | FIX-RISK-002,FIX-DIAG-004 | P1 |
+| `FIX-RISK-007` | Trust & Risk: incidents | Domain | 5 | trust-risk | - | FIX-RISK-002,FIX-SVC-004 | P1 |
+| `FIX-RISK-008` | Trust & Risk: complaints | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-SVC-004 | P1 |
+| `FIX-RISK-009` | Trust & Risk: claims | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-SVC-004,FIX-COM-004 | P0 |
+| `FIX-RISK-010` | Trust & Risk: eligibility blocks | Domain | 3 | trust-risk | - | FIX-RISK-002,FIX-SUP-004 | P0 |
+| `FIX-RISK-011` | Trust & Risk: fraud signals | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-COM-004 | P1 |
+| `FIX-RISK-012` | Trust & Risk: manual overrides | Domain | 3 | trust-risk | - | FIX-RISK-002,FIX-RISK-010 | P1 |
+| `FIX-RISK-013` | Trust & Risk: compliance decisions | Domain | 3 | trust-risk | - | FIX-RISK-002,FIX-SUP-004 | P0 |
 | `FIX-ENG-001` | Engagement: schema, aggregate and repository foundation | Domain | 7 | engagement | - | - | P0 |
 | `FIX-ENG-002` | Engagement: command/query application layer | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |
 | `FIX-ENG-003` | Engagement: state-machine and invariant enforcement | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |

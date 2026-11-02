@@ -41,7 +41,8 @@ Add markets, service regions and communities to Home Intelligence as data, with 
 - The time zone is market data. `America/Chicago` appears only in the seed migration and tests, and a test enforces it.
 - No geocoder, maps or address-validation vendor; the check is ZIP-first behind a Home Intelligence interface that the `ServiceZoneEvaluator` port can back later.
 - Do not create an entity named `ServiceZone`; Marketplace & Supply owns that name.
-- The waitlist consent is read through a Home Intelligence port backed by Customer & Identity's `GetEffectiveConsent` at decision time per ADR-0011, and fails closed. Which consent type it is, is open founder decision OD-0011-3: until it is decided, joining fails closed; test the join with a test-only type in the port fake. This requirement never writes consent. It is the first port of the wave, so it builds the manifest `ports` key and validator, the decision pool and its settings (ADR-0011 P1 to P3) and the port contract test pattern.
+- The waitlist consent is read through a Home Intelligence port backed by Customer & Identity's `GetEffectiveConsent` at decision time per ADR-0011, and fails closed. It is the fifth FD-14 consent type, decided by the founder on 2026-11-02 (OD-0011-3) and seeded by FIX-ID-001; joining fails closed only when the user has not granted it or the consent query fails. This requirement never writes consent. It is the first port of the wave, so it builds the manifest `ports` key and validator, the `kind: command` allowlist (only `trust-risk` `EvaluatePolicy`), `ARCH_DOMAIN_CYCLE` over the declared port graph, the decision pool and its settings (ADR-0011 P1 to P3), the port contract test pattern and the P1 pool-saturation integration test. It does not build the ADR-0011 R2 projection rule, which waits for the first projection.
+- Land this requirement's `identity.Permission` and `RolePermission` rows through a Customer & Identity migration under ADR-0012 R11, reviewed as a Customer & Identity change.
 - Do not refuse `CreateProperty` for an out-of-area address; whether to is an open founder decision.
 - Waitlist data is the internal user id, the ZIP code and the market only. Demand evidence is aggregate only.
 - Export one geography query (existence and full path: country code, state code, market, service region) on `src/contracts/public.ts`. The FIX-RISK-005 authoring routes read it in the API layer; bind no port for Trust & Risk (ADR-0011 S4).
@@ -65,7 +66,7 @@ Write `docs/implementation/FIX-HOME-006-plan.md` (Operating Manual section 3 che
 3. the placeholder display names and the fixed seed identifiers
 4. the permission keys, the proposed paths and the stable error codes, including the code that names the open consent decision
 5. the wording of the specification amendment (sections 3, 7 and 8) and the manifest change
-6. the owner decision OD-HOME-006-01 on out-of-area property creation (FD-01 statement 7 is silent)
+6. the founder decision OD-HOME-006-01 of 2026-11-02 on out-of-area property creation: allowed while waitlisted, with no policy
 7. the decision-pool size and acquire timeout, with their rationale (ADR-0011 P3)
 
 Adopt each recommended option that stays inside the delegated boundary (operating model section 2 step 3), and record the adoption in the plan and the PR body. An item outside it becomes an open owner decision: stop the part that depends on it and continue the rest.
@@ -90,7 +91,7 @@ Validate the plan against the Architecture Constitution before editing code. A f
 
 ## Phase 2 - Implement
 
-Implement only the geography model, the seed, the serviceability check, the property's market reference in `CreateProperty` and `UpdatePropertyAddress`, the waitlist, the privileged geography commands and queries, their routes and OpenAPI operations, the audit rows, the consent port and the shared port machinery, the facade geography query, the geography fields on the property responses, the specification and manifest amendment, and the tests. Add no event, consumer, client code or market creation.
+Implement only the geography model, the seed, the serviceability check, the property's market reference in `CreateProperty` and `UpdatePropertyAddress`, the waitlist, the privileged geography commands and queries, their routes and OpenAPI operations, the audit rows, the consent port and the shared port machinery and its checks, the Customer & Identity permission-row migration (ADR-0012 R11), the facade geography query, the geography fields on the property responses, the specification and manifest amendment, and the tests. Add no event, consumer, client code or market creation.
 
 ## Phase 3 - Verify
 

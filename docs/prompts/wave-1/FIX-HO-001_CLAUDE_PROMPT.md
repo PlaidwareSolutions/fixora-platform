@@ -6,7 +6,7 @@ Wave 1 sequence: **18/21**
 
 ## Dependencies
 
-FIX-ID-002, FIX-ID-005, FIX-API-002, FIX-SEC-001, FIX-SEC-002, Identity provider founder round (Architecture Constitution section 33)
+FIX-ID-002, FIX-ID-005, FIX-API-002, FIX-SEC-001, FIX-SEC-002, Identity provider founder round (OD-HO-001-04; Architecture Constitution section 33)
 
 Do not start until every dependency is DONE on `main` and the identity provider founder round has been held with its choice recorded in an Accepted ADR (Wave 1 entry gate 5). Never select, name or assume a vendor yourself.
 
@@ -45,7 +45,7 @@ Let a homeowner sign in through the chosen identity provider, be registered as a
 - Every screen defines loading, empty, error, retry, conflict, access-denied, session-expired and offline states (Client Standard sections 8, 25, 26; template section 8, "Client/PWA Prompt").
 - No service worker, Web App Manifest or offline mutation in Wave 1 (FIX-HO-018, FIX-HO-019); no client feature flag (no flag store in Wave 1, founder decision of 2026-11-02).
 - `@fixora/platform-auth` stays server-only. The test provider is composed only in tests, never in a deployed bootstrap.
-- Terms acceptance carries no consent; the four FD-14 consents are separate choices and are not asked here (FD-14 statement 1). Terms and privacy text is a governed placeholder marked "not for release".
+- Terms acceptance carries no consent; the FD-14 consents are separate choices and are not asked here (FD-14 statement 1). Terms and privacy text is a governed placeholder marked "not for release".
 - No credential, token, idempotency key, email address or provider subject in a log, report, analytics event or URL.
 
 ## Phase 1 - Plan Before Code
@@ -67,7 +67,7 @@ Follow the Claude-Led Engineering Operating Model (`docs/00-governance/claude-le
    - the `PUBLIC_*` configuration keys and their delivery to the browser, and the owner actions per environment (provider tenant, redirect addresses, values);
    - correlation and client headers, the idempotency-key lifecycle per intent, the vendor-neutral client reporting port and the funnel event definitions;
    - the E2E harness under `tests/e2e`: the API composed with the test provider, real PostgreSQL, and its step in the existing CI job without a new job (`.github/workflows/ci.yml`, `scripts/check-ci-workflow.mjs`);
-   - the status of ADR-0012 OD-0012-1 (household roles: household entry shows only approved roles and waits until it is decided) and ADR-0011 OD-0011-1 (a screening-refusal state only if gating is chosen);
+   - the household roles decided by the founder on 2026-11-02 (ADR-0012 R20: the creator is `owner`), no screening state (ADR-0011 OD-0011-1: no screening in Wave 1), and joining by invitation deferred to the wave that ships invitation sending (AC-05);
    - the test matrix mapped to AC-01 to AC-17, and the files and packages expected to change.
 5. Validate the plan against the Architecture Constitution and the accepted ADRs.
 6. End the plan with a numbered decision list (recommended option, alternatives, what adopting it permits). Adopt every recommendation inside the delegated boundary (operating model section 6) and record the adoption in the plan and the PR body. A decision that selects a vendor, sets a founder, legal or commercial value, meets an ADR trigger, or changes sequence, ownership, a deployable, infrastructure, spend or a security control is an open owner decision: record it, add the `needs-owner` label to the PR, stop that part and continue the rest.

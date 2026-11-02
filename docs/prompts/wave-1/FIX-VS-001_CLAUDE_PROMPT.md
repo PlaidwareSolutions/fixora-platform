@@ -8,7 +8,7 @@ Wave 1 sequence: **21/21**
 
 FIX-ID-001, FIX-HOME-001, FIX-ID-004, FIX-HOME-004, FIX-HOME-006, FIX-HO-002, FIX-HO-003, ADR-0011 Cross-domain call pattern
 
-Do not start until every dependency is DONE on `main`, ADR-0011 is Accepted and the readiness proof suite of PR #145 passes on `main`. The Staging part (AC-14) also needs the identity provider founder round, its Accepted ADR and the owner decisions OD-VS-001-01, -02 and -03; the CI part does not wait for them. The waitlist join waits for OD-0011-3 outside CI; CI also runs it with a test-only consent type.
+Do not start until every dependency is DONE on `main`, ADR-0011 is Accepted and the readiness proof suite of PR #145 passes on `main`. The Staging part (AC-14) also needs the identity provider founder round (OD-HO-001-04), its Accepted ADR and the owner decisions OD-VS-001-01, -02 and -03; the CI part does not wait for them. The waitlist join uses the fifth FD-14 consent type decided by the founder on 2026-11-02 (OD-0011-3).
 
 ## Required Reading
 

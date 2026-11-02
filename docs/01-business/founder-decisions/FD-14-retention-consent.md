@@ -7,7 +7,7 @@
 | Decided | 2026-11-01 |
 | Decided by | Founder (Nawaz) |
 | How | Structured interview: each question gave the background, the options and their trade-offs; the founder chose one option per question |
-| Status | DECIDED as the business position; counsel review recommended before beta (see Counsel status) |
+| Status | DECIDED as the business position; counsel review recommended before beta (see Counsel status); amended 2026-11-02 (see the amendment at the end) |
 
 ## Background
 
@@ -80,3 +80,15 @@ Recommended before beta. The repository records no legal analysis of these quest
 5. Disclosure of AI vendor safety retention (statement 7) and the contract terms that enforce it.
 6. Keeping anonymised property history after account deletion (statement 2) and its disclosure.
 7. Minimum retention for payment, tax, audit and claims records (F-3).
+
+## Amendment 2026-11-02: a fifth consent for the waitlist
+
+| Record | |
+|---|---|
+| Amends | Statement 1 (separate consents), which lists four consents |
+| Decided | 2026-11-02 |
+| Decided by | Founder (Nawaz), in the founder decision round of 2026-11-02 (ADR-0011 open decision OD-0011-3), recorded in PR #146 |
+
+**Decision.** A new, fifth consent is added to the separate, individually withdrawable consents of statement 1: the **waitlist** consent, whose purpose is "contact me when Fixora serves my area". It covers keeping an out-of-area homeowner's waitlist details, which the consequences table ("Waitlist entries") already required a consent for. Statement 1 above is not rewritten; it now reads together with this amendment.
+
+**Consequences (engineering reading).** FIX-ID-001 seeds the consent type with the other four; joining the waitlist (FIX-HOME-006, FIX-HO-002) works once the type exists and the homeowner has granted it; withdrawing it removes the homeowner's waitlist entries (FIX-HOME-005). The consent wording is legal text for counsel under F-1 and is not invented; until counsel reviews it, it is a governed placeholder marked "not for release".

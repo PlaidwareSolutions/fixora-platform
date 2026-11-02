@@ -19,7 +19,7 @@ Do not start until every dependency is DONE on `main`, ADR-0010 to ADR-0012 are 
 5. Fixora Claude Engineering Operating Manual
 6. Claude-Led Engineering Operating Model (`docs/00-governance/claude-led-engineering-operating-model.md`)
 7. Trust & Risk Domain Specification (`docs/04-domains/08-trust-risk.md`), sections 6, 15, 17, 18 and 22
-8. ADR-0010 Policy engine semantics (PE-2, PE-3, PE-9, PE-15, PE-18 to PE-25, Consequences for FIX-RISK-005), ADR-0011 Cross-domain call pattern (R1, S4, S5, S6, Verification), ADR-0012 Role vocabulary (R9, R11, R12, R16, Verification)
+8. ADR-0010 Policy engine semantics (PE-2, PE-3, PE-9, PE-15, PE-18 to PE-25, Consequences for FIX-RISK-005), ADR-0011 Cross-domain call pattern (S4, P1, S5, S6, Verification), ADR-0012 Role vocabulary (R9, R11, R12, R16, Verification)
 9. API & Contract Specification (`docs/05-platform/api-contract-specification.md`) section 18 (Management API Surface), `platform/auth/README.md`, `platform/audit/README.md`, `apps/api/README.md`
 10. Implementation records: `docs/implementation/FIX-RISK-002-plan.md`, `FIX-RISK-003-plan.md`, `FIX-RISK-004-plan.md`, `FIX-HOME-006-plan.md`, `FIX-ID-005-plan.md`, `FIX-PLAT-005-plan.md` (finding Z-8), `FIX-SEC-003-plan.md`
 11. Founder decision FD-14, statement 3 and follow-ups F-3 and F-6
@@ -28,7 +28,7 @@ Do not start until every dependency is DONE on `main`, ADR-0010 to ADR-0012 are 
 
 ## Objective
 
-Add the Trust & Risk authoring routes under `/api/v1/manage/`, which read Home Intelligence's geography query in the API layer and call the FIX-RISK-002 commands. Prove that Trust & Risk denies by default and refuses without writing. Show that policy administration is held by `platform_admin` only and separated between two people, that every material action is audited with internal actor identifiers only, and that every policy failure stops the action. Fix inside Trust & Risk any gap the tests expose.
+Add the Trust & Risk authoring routes under `/api/v1/manage/`, which read Home Intelligence's geography query in the API layer and call the FIX-RISK-002 commands. Prove that Trust & Risk denies by default and refuses without writing. Show that policy administration is held by `platform_admin` only and separated between two people in Staging and Production, with the Development-only self-approval of a sole `platform_admin` (ADR-0010 PE-19, OD-0010-1, decided by the founder on 2026-11-02; the approval route reads the sole-holder fact from the FIX-ID-005 facade query), that every material action is audited with internal actor identifiers only, and that every policy failure stops the action. Fix inside Trust & Risk any gap the tests expose.
 
 ## Non-Negotiable Rules
 

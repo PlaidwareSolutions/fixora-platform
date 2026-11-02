@@ -23,7 +23,7 @@ The commands call the FIX-ID-003 transitions and guards and do not re-implement 
 7. Wave 1 Execution Sequence (`docs/execution/wave-1/execution-sequence.md`), entry gates and stop rules
 8. Customer & Identity Domain Specification (`docs/04-domains/01-customer-identity.md`)
 9. API & Contract Specification sections 3 to 9, 12, 13 and 33 (`docs/05-platform/api-contract-specification.md`)
-10. ADR-0011 (T1 to T3, S1 to S6, R1, Wave 1 interactions, OD-0011-1) and ADR-0012 (R2 to R5, R10, R11, R16, R17, R19)
+10. ADR-0011 (T1 to T3, S1 to S6, R1, Wave 1 interactions, OD-0011-1) and ADR-0012 (R2 to R5, R10, R11, R16, R17, R19, R20), and the amendment of 2026-11-02 to the Customer & Identity specification (`ReinstateUser`)
 11. FD-14 statements 1 to 3 and 8
 12. `apps/api/README.md` (pipeline steps 5 to 9 and 14), `platform/auth/README.md`, `platform/audit/README.md`, `platform/idempotency/README.md`
 13. `docs/implementation/FIX-SEC-002-plan.md` ("Deferred": first Turnstile flow, first rate-limited route)
@@ -46,13 +46,15 @@ Expose the Customer & Identity commands and queries as authorised, idempotent, v
 - Authorization is server-side and deny by default; handlers check declared permissions, never role names (ADR-0012 R16).
 - Audit and events name a person only by the internal User id, never a provider subject, e-mail address or phone number (FD-14 statement 3; ADR-0012 R3).
 - Redis, caches and client state are never authoritative; no access, role or consent answer is cached.
-- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (Constitution section 33). Work against `platform/auth` and its test provider.
-- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond ADR-0012 OD-0012-1, a waitlist consent type (OD-0011-3), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
+- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (OD-HO-001-04; Constitution section 33). Work against `platform/auth` and its test provider.
+- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond `owner` and `member` (ADR-0012 R20), consent types beyond the five of FD-14 as amended on 2026-11-02, consent wording (FD-14 F-1), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
 - A material architecture change, or a finding that ADR-0010, ADR-0011 or ADR-0012 is insufficient, means an ADR proposal or amendment for the founder. Stop only the affected part (execution sequence, "Stop Rules").
 - Every mutating route declares `idempotency: 'required'`; aggregate updates declare `concurrency: 'expected-version'`.
 - Each route declares `access: { permission, resource }`; the pipeline calls `authorize` before it opens any transaction (ADR-0011 S5). Tests use the fake authoriser; the deployed API keeps `DENY_ALL_AUTHORIZER` until FIX-ID-005.
 - Do not append events: the outbox refuses `pending` types until FIX-ID-004 registers them. Leave each command transaction ready for that append.
-- `RegisterUser` invokes no screening policy unless ADR-0011 OD-0011-1 is decided as gating screening.
+- `RegisterUser` invokes no screening policy and this requirement declares no port: the founder decided on 2026-11-02 that registration is not risk-screened in Wave 1 (ADR-0011 OD-0011-1).
+- `ReinstateUser` (`SUSPENDED -> ACTIVE`, `platform_admin` only, reason required, audited) is in scope (OD-ID-003-02). Member removal is not: it is deferred to the wave that ships invitations.
+- `CloseAccount` by a household's last owner promotes the earliest remaining member to `owner` in the same transaction (ADR-0012 R20). Only owners invite and revoke a property's access (OD-ID-005-01).
 - Bind no Turnstile challenge or rate-limit bucket unless OD-SEC-002-11, -12 or -01 is decided first.
 
 ## Delivery Workflow
@@ -84,14 +86,14 @@ Write `docs/implementation/FIX-ID-002-plan.md` with the Operating Manual section
 Settle these points in the plan:
 
 - The route paths beyond the four of API & Contract Specification section 13, and the surface (homeowner, operations or management) of each privileged command.
-- Whether `RegisterUser` creates the first household in the same transaction (ADR-0011 Wave 1 interactions table).
+- Whether `RegisterUser` also creates the first household in the same transaction: this plan decides it (ADR-0011 "Account registration", ADR-0012 R13). The default is a separate `CreateHousehold` call; FIX-HO-001's flow follows this requirement's result.
 - `resolveActor` wiring in the `apps/api` composition root; adding `actor_id` to the request context; whether `auth_subject` stays on the log line.
 - Permission keys (`<resource>.<action>`, ADR-0012 R16) with each key's resource type and intended holders (R11, R17), DTOs and the HTTP mapping of the FIX-ID-003 domain codes.
 - The ADR-0011 S5 `access` declaration on `defineRoute`: this is the first authenticated domain route, so this requirement builds it and closes finding Z-8.
 - `CloseAccount` as a state change only: it erases nothing (ADR-0011, "Account closure"); deletion is FIX-ID-004's.
-- The ADR-0011 T1 test helper and T2 architecture check, if no earlier Wave 1 requirement added them.
-- The pending-account limits (OD-ID-002-02), the invitation validity (OD-ID-002-01), invitation delivery (OD-ID-003-01), the last-owner closure case and the household roles (ADR-0012 OD-0012-1), and when deletion happens (OD-0011-2): record the status of each and what stays fail-closed.
-- Connection-pool sizing, only if a synchronous port is added (ADR-0011 consequences).
+- The ADR-0011 T1 test helper and T2 architecture check, if no earlier Wave 1 requirement added them, and the `ARCH_DOMAIN_CROSS_IMPORT` rule (ADR-0011 S2), which this requirement owns as the first domain facade.
+- The ADR-0012 R18 mark on the `CloseAccount` and `WithdrawConsent` permissions, and on no other. The `VerifyUser` system actor's registry entry is added by the provider-adapter requirement, not here.
+- The pending-account limits (OD-ID-002-02), the invitation validity (OD-ID-002-01), invitation delivery (OD-ID-003-01), and when deletion happens (OD-0011-2): record the status of each and what stays fail-closed. The household roles, the last-owner closure case, the owner and member permissions and `ReinstateUser` were decided by the founder on 2026-11-02 (OD-0012-1, OD-ID-005-01, OD-ID-003-02).
 
 End the plan with a numbered decision list. Each item states the recommended option, the alternatives and what adopting it permits. Adopt the recommended option of every decision that stays inside the delegated boundary (operating model sections 2 step 3 and 6) and proceed. A decision that selects a vendor, invents a founder, legal or commercial value, meets an ADR trigger (Constitution section 31), or changes sequence, ownership, a deployable, infrastructure, spend or a security control is recorded as an open owner decision in the plan and the PR. Label the PR `needs-owner` and stop only the part that depends on it.
 

@@ -8,7 +8,7 @@
 **Participating domains:** Customer & Identity and Home Intelligence call `EvaluatePolicy` and the hold query through the facade (ADR-0011 port graph). Trust & Risk calls no other domain: it declares no port (ADR-0011 S4).  
 **Client applications:** none in Wave 1; policy administration screens are FIX-MGMT-004 and FIX-MGMT-005 (Management Web, Wave 8)  
 **Dependencies:** FIX-RISK-001, FIX-RISK-003, FIX-API-003, FIX-API-004, ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern  
-**Required reading:** Trust & Risk Domain Specification sections 7, 8, 11, 13, 14 and 17; ADR-0010 Policy engine semantics (PE-2 to PE-6, PE-10, PE-15, PE-17, PE-18, PE-20 to PE-25); ADR-0011 Cross-domain call pattern (S3, S4, T2, P1); `platform/policy/README.md`; `platform/auth/README.md` (`definePermission`, `authorize`); `platform/audit/README.md`; the FIX-RISK-001 and FIX-RISK-003 implementation records; founder decision FD-14, statements 3 and 8 and follow-up F-6
+**Required reading:** Trust & Risk Domain Specification sections 7, 8, 11, 13, 14 and 17; ADR-0010 Policy engine semantics (PE-2 to PE-6, PE-10, PE-12, PE-15, PE-17, PE-18, PE-20 to PE-25, Verification); ADR-0011 Cross-domain call pattern (S3, S4, T2, P1); `platform/policy/README.md`; `platform/auth/README.md` (`definePermission`, `authorize`); `platform/audit/README.md`; the FIX-RISK-001 and FIX-RISK-003 implementation records; founder decision FD-14, statements 3 and 8 and follow-up F-6
 
 ## Business Objective
 
@@ -47,7 +47,10 @@ Begin when this requirement reaches its sequence position and its dependencies a
    - `GetRetentionHolds`, which answers "is this subject held".
 5. Implement the Trust & Risk `PolicySource` adapter over committed data: applicability, winner selection, whole-version override and the fail-closed cases of ADR-0010 PE-3 to PE-6, including a moved ancestor (PE-4).
 6. Add the port-level `PolicySource` contract suite to `@fixora/platform-policy/testing` (one version or `undefined`, throws on failure, no caching between calls). The in-memory test source and the Trust & Risk adapter both pass it. The port signature is unchanged; the `platform/policy` README and `source.ts` comment point to ADR-0010.
-7. Accept the code policy definitions each composition root hands over from each domain's public contract (PE-17). Reject a version for an undeclared policy name. Add the committed snapshot of each declared definition's name, owner, parameters, reasons and a SHA-256 of its module source, which fails CI when an existing entry changes or disappears: a definition is frozen from its first merge to `main`. This requirement is the single owner of that rule.
+7. Accept the code policy definitions each composition root hands over from each domain's public contract (PE-17). Reject a version for an undeclared policy name. Add the committed snapshot of each declared definition's name, owner, parameters, reasons and a SHA-256 of its module source, which fails CI when an existing entry changes or disappears: a definition is frozen from its first merge to `main`. This requirement is the single owner of that rule and of three further ADR-0010 checks (Verification):
+   - `ARCH_POLICY_PURITY` (PE-23): modules under `domains/*/src/policies/` reference no `Date`, `Math.random`, `crypto`, `performance` or `process`, and import only `@fixora/platform-policy`, `@fixora/shared-types` and sibling policy modules;
+   - the policy-version write rule (PE-12): only the lifecycle command modules under `src/application/commands/` import the policy-version write repository;
+   - the policy-context schema contract test (PE-25): each declared policy's context schema lives under `contracts/schemas/policy-context/` and allows only identifier, enumerated, numeric, boolean and date values, with no property on the personal-data list (name, email, phone, address, free text). It is vacuous until a policy is declared, and a fixture proves it fails.
 8. Publish the facade in `src/contracts/public.ts`: `EvaluatePolicy` (the one synchronous command of ADR-0011 S3) and the hold query. List both in the manifest `operations`. No `Transaction` crosses the facade.
 9. Amend Trust & Risk specification sections 7, 8 and 11 and the manifest (commands, queries, operations; no `ports`), citing ADR-0010, ADR-0011 and FD-14 F-6.
 10. Run the checks and report.
@@ -204,7 +207,7 @@ None. A flag never replaces policy or authorization (Constitution section 13).
 ## Acceptance Criteria
 
 - [ ] AC-01: Each lifecycle command runs end to end through its handler against real PostgreSQL: `DRAFT` to `RETIRED`, and abandonment.
-- [ ] AC-02: `ApprovePolicyVersion` exists; approval by the creator is refused.
+- [ ] AC-02: `ApprovePolicyVersion` exists and takes the environment and the sole-holder fact as command input. Approval by the creator is refused except the Development self-approval of ADR-0010 PE-19 (OD-0010-1, decided by the founder on 2026-11-02), whose audit row carries the self-approval mark and the reason.
 - [ ] AC-03: A version for an undeclared policy name is refused. The committed definition snapshot fails CI when an existing entry changes or disappears (PE-17, fixture-proven).
 - [ ] AC-04: `EvaluatePolicy` through the facade persists one decision with policy name, version, subject, inputs, outcome, reason codes, evaluation time, `service_version` and correlation identifiers. It audits `deny` and `review`, and returns the decision identifier.
 - [ ] AC-05: A repeated operation identifier returns the stored decision and writes nothing new. A retried request with a fresh operation identifier is evaluated again: it is denied when its first attempt rolled back and the facts changed in between (ADR-0011 S3 behaviour test). A caller that rolls back after the call leaves the decision in place.
@@ -220,8 +223,11 @@ None. A flag never replaces policy or authorization (Constitution section 13).
 - [ ] AC-09: A trade-scoped version is refused with `POLICY_SCOPE_INVALID`; a stale expected version is `VERSION_CONFLICT`. Nothing is written in either case.
 - [ ] AC-10: Every lifecycle and hold command writes its audit record in the same transaction. A forced failure after the state change leaves neither the change nor the audit row.
 - [ ] AC-11: Place, query and release a hold through the commands; the hold query reports a held subject as held, and throws when Trust & Risk cannot answer.
-- [ ] AC-12: The facade imports no `Transaction`. The manifest declares no `ports` and lists `EvaluatePolicy` and the hold query as operations (ADR-0011 Verification, "trust-risk declares no ports").
+- [ ] AC-12: The facade imports no `Transaction`. The manifest lists `EvaluatePolicy` and the hold query as operations and adds no `ports` key. The validator check that `trust-risk` declares no ports arrives with the `ports` key in FIX-HOME-006 (its AC-17), which runs later (ADR-0011 Verification).
 - [ ] AC-13: Specification sections 7, 8 and 11, the manifest and the `platform/policy` README are amended; checks green; completion report written.
+- [ ] AC-14: `ARCH_POLICY_PURITY` fails on fixture policy modules that reference `Date`, `Math.random`, `crypto`, `performance` or `process`, or import any other module, and passes on the repository (PE-23).
+- [ ] AC-15: The architecture suite fails on a fixture module outside the lifecycle commands that imports the policy-version write repository (PE-12).
+- [ ] AC-16: The policy-context contract test fails on fixture schemas holding a free-text string or a property on the personal-data list, and passes on a schema of identifiers, enumerations, numbers, booleans and dates (PE-25).
 
 ## Unit Tests
 
@@ -235,6 +241,7 @@ Commands against real PostgreSQL: lifecycle, expected version, audit atomicity, 
 
 - The `PolicySource` contract suite against the in-memory source and the Trust & Risk adapter.
 - The definition snapshot check.
+- The policy-context schema shape check (AC-16).
 
 ## E2E Tests
 
@@ -251,7 +258,7 @@ Source unavailable, persist failure, moved ancestor, ambiguous scope, stale vers
 - The authoring routes, the full authorization matrix and audit-content tests (FIX-RISK-005).
 - Any Trust & Risk port: Trust & Risk declares none in Wave 1 (ADR-0011 S4).
 - Any declared business policy or version value.
-- Risk screening of account registration (ADR-0011 OD-0011-1).
+- Risk screening of account registration: none in Wave 1 (ADR-0011 OD-0011-1, decided by the founder on 2026-11-02).
 - Management Web screens.
 - Complaints, claims, findings, eligibility blocks and overrides.
 
@@ -260,8 +267,8 @@ Source unavailable, persist failure, moved ancestor, ambiguous scope, stale vers
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | ADR-0010, ADR-0011 | Policy engine semantics; cross-domain call pattern (PR #147) | Founder (acceptance) | The start of this requirement |
-| ADR-0011 OD-0011-1 | Whether account registration is gated by risk screening | Founder | Nothing here; until decided no screening policy is invoked |
-| OD-0010-1 | Separation-of-duties exception | Founder | Approval in practice until two people hold `platform_admin` |
+| ADR-0011 OD-0011-1 | Whether account registration is gated by risk screening. Decided: no screening in Wave 1, revisited before beta | Founder | Nothing |
+| OD-0010-1 | Separation-of-duties exception. Decided: Development-only self-approval by a sole `platform_admin`, with a reason, marked in the audit row | Founder | Nothing; AC-02 |
 | OD-0010-2 | Retention of decision records and versions | Founder with counsel | Nothing: nothing is purged |
 | FD-14 F-6 (criteria) | When a legal or claim hold applies | Founder with counsel | Nothing: holds are manual, with a reason |
 | FD-06, FD-07, FD-08, FD-12, FD-15 and others | Business policy values | Founder | Nothing here; no value is entered |

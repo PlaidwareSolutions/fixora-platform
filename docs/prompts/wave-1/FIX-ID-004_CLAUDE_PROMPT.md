@@ -6,7 +6,7 @@ Wave 1 sequence: **13/21**
 
 ## Dependencies
 
-FIX-ID-002, FIX-HOME-004, FIX-RISK-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004
+FIX-ID-002, FIX-HOME-004, FIX-RISK-002, FIX-DATA-007, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004
 
 Start only when every dependency is DONE on `main`, every `ADR-NNNN` dependency is Accepted on `main`, and the Wave 1 entry gates hold (`docs/execution/wave-1/execution-sequence.md`, "Entry Gates"). A frozen public contract is not enough for an ADR dependency.
 
@@ -46,8 +46,8 @@ Register the Customer & Identity events, write each through the outbox in its co
 - Authorization is server-side and deny by default; handlers check declared permissions, never role names (ADR-0012 R16).
 - Audit and events name a person only by the internal User id, never a provider subject, e-mail address or phone number (FD-14 statement 3; ADR-0012 R3).
 - Redis, caches and client state are never authoritative; no access, role or consent answer is cached.
-- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (Constitution section 33). Work against `platform/auth` and its test provider.
-- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond ADR-0012 OD-0012-1, a waitlist consent type (OD-0011-3), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
+- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (OD-HO-001-04; Constitution section 33). Work against `platform/auth` and its test provider.
+- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond `owner` and `member` (ADR-0012 R20), consent types beyond the five of FD-14 as amended on 2026-11-02, consent wording (FD-14 F-1), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
 - A material architecture change, or a finding that ADR-0010, ADR-0011 or ADR-0012 is insufficient, means an ADR proposal or amendment for the founder. Stop only the affected part (execution sequence, "Stop Rules").
 - The consumer runner is a shared Wave 1 contract owned here. BullMQ is imported only inside `platform/queues`.
 - Payloads carry identifiers only. A consumer reads another domain's event through its registered schema, never its package.
@@ -84,6 +84,7 @@ Settle these points in the plan:
 
 - The runner design inside `platform/queues` (PR #145, merged at `5070b33`, delivered only a test-only queue harness), its configuration keys, attempts, back-off and timeout.
 - Payload schemas, `pii_classification` and `retention_class` per event (FD-14 statement 8).
+- The two new events: `USER_REINSTATED`, written by `ReinstateUser` (specification amendment of 2026-11-02, OD-ID-003-02), and the household-role event for the ADR-0012 R20 promotion when a last owner closes their account (its name fixed here, for example `HOUSEHOLD_OWNER_PROMOTED`; the Engagement domain notifies the promoted member once a messaging channel exists, and nothing consumes it in Wave 1).
 - The search showing no non-test producer of `consent_granted`, before tightening `consent_type`.
 - The redelivery horizon set by this runner and the dispatcher, which decides whether consumer markers may expire at 30 days; if it is shorter, activate the deferred marker class in the FIX-DATA-007 retention registry.
 - A `PROPERTY_CREATED` naming a closed household: the grant is written and is inert (ADR-0011 option P-a); never refuse a well-formed event.
@@ -98,7 +99,7 @@ Obtain the fresh-context plan critiques of the HIGH tier (one per lens: feasibil
 
 Implement only this requirement plus the minimum supporting work. Tests go alongside the code.
 
-Update `contracts/events/` (schemas, examples, `registry.json`), `docs/05-platform/canonical-event-registry.yaml`, the system-actor registry, `apps/worker` configuration and README, `platform/queues/README.md` and the domain manifest.
+Update `contracts/events/` (schemas, examples, `registry.json`), `docs/05-platform/canonical-event-registry.yaml`, `docs/05-platform/canonical-event-catalog.md` and section 9 of `docs/04-domains/01-customer-identity.md` (adding `USER_REINSTATED` and the promotion event), the system-actor registry, `apps/worker` configuration and README, `platform/queues/README.md` and the domain manifest.
 
 ## Phase 3 - Verify
 

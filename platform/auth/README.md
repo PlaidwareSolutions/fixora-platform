@@ -242,7 +242,8 @@ const action = await authorize(
   `{ kind: 'deny' }`. An implementation answers only from current, authoritative, server-side
   data, never from anything the client sent, throws on operational failure and never allows by
   default. The Customer & Identity domain provides the implementation with its foundation work;
-  none exists yet. `isAuthorizationDecision` guards an answer.
+  none exists yet. `isAuthorizationDecision` guards an answer. Forward note (Wave 1 plan, PR #146):
+  FIX-ID-005 builds the Customer & Identity `Authorizer` implementation and composes it in `apps/api`.
 - **`DENY_ALL_AUTHORIZER`** denies every request: the composition for a deployable before an
   implementation exists, so a process without one denies rather than allows.
 - **`AuthorizationResource`** `{ type, id }` names what an action targets so the implementation can

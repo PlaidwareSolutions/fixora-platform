@@ -48,7 +48,7 @@ All dependencies merge. The CI run is part of every later CI run; the Staging ru
 
 ## Alternative Flows
 
-- **Out of area.** A second new person enters an address outside every open zone and is offered the waitlist; no service is offered for that address (FD-01 statement 7). Joining needs the separate waitlist consent (FD-14, "Waitlist entries"), whose type is open founder decision OD-0011-3: until it is decided the server refuses the join and writes nothing; in CI the path is also run with a test-only consent type, granting the consent and then joining.
+- **Out of area.** A second new person enters an address outside every open zone and is offered the waitlist; no service is offered for that address (FD-01 statement 7). Joining needs the separate waitlist consent (FD-14, "Waitlist entries"), the fifth FD-14 consent type decided by the founder on 2026-11-02 (OD-0011-3): the person grants it and then joins. They may also create the property record for that address, which carries no market (OD-HOME-006-01, decided 2026-11-02).
 - **Retry.** The property creation request is repeated with the same `Idempotency-Key` after a forced client timeout; the result is replayed.
 - **Redelivery.** The same `PROPERTY_CREATED` event is delivered to the consumer twice; the second delivery has no effect.
 
@@ -180,7 +180,7 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02).
 - [ ] AC-07: With the worker stopped, property creation succeeds and the outbox row stays pending; after restart it is delivered and consumed once (CI).
 - [ ] AC-08: The property creation retried with the same key replays with `idempotency-replayed: true`; one property, one audit row and one outbox row exist (CI).
 - [ ] AC-09: Anonymous creation is 401 and forbidden creation is 403, each with no audit, outbox or domain row written; another household's property is 404 (CI).
-- [ ] AC-10: The out-of-area path offers the waitlist and offers no service. While OD-0011-3 is undecided the join is refused with `HOME_WAITLIST_CONSENT_REQUIRED` and nothing is written; with a test-only consent type the separate consent grant and the join record one waitlist entry (CI).
+- [ ] AC-10: The out-of-area path offers the waitlist and offers no service. The separate waitlist consent grant and the join record one waitlist entry; a join without the consent is refused with `HOME_WAITLIST_CONSENT_REQUIRED` and writes nothing (CI and Staging).
 - [ ] AC-11: The equipment added on the path is shown on the dashboard as user-provided (CI).
 - [ ] AC-12: No API or worker log line written during the run contains the credential, the provider subject or the address (CI log scan).
 - [ ] AC-13: The architecture suite passes: no cross-domain repository import or table write on the path (`pnpm test:architecture`).
@@ -221,11 +221,12 @@ Worker stopped and restarted; consumer failing once; HTTP retry with the same ke
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| Constitution section 33, "final identity provider" | The identity provider, chosen in the founder round and recorded in an ADR | Founder | AC-14 (the Staging run); the CI run uses the test provider |
+| OD-HO-001-04 | The identity provider (Constitution section 33), chosen in the identity provider founder round and recorded in an ADR | Founder | AC-14 (the Staging run); the CI run uses the test provider |
 | OD-VS-001-01 | Staging test identities at the chosen provider and where their credentials are held (outside the repository and GitHub) | Founder (owner action) | AC-14 |
 | OD-VS-001-02 | Approval to create synthetic records in Staging, including permanent append-only audit and outbox rows, and the read-only access path used to check those rows on Staging | Founder | AC-14 |
 | OD-VS-001-03 | Approval for a `platform_admin` to set synthetic, non-pilot coverage on Staging and open the placeholder region for the run, then close it | Founder | AC-14, AC-17 |
-| OD-0011-3 | Which consent covers keeping waitlist details | Founder | The waitlist join outside CI; AC-10 passes with the refusal until decided |
+| OD-0011-3 | Which consent covers keeping waitlist details. Decided by the founder on 2026-11-02: a fifth FD-14 consent type | Founder | Nothing; AC-10 |
+| OD-0012-1 | Household roles. Decided by the founder on 2026-11-02 (`owner` and `member`, ADR-0012 R20) | Founder | Nothing; the person who creates the household is its `owner` |
 | OD-DATA-006-05 | How long deleted data may survive in backups and what a restore must re-apply | Founder with counsel | Nothing here; before beta |
 | FD-01 F-1, F-4 | Pilot communities and their ZIP codes | Founder and operations | Nothing in Wave 1: the slice uses the placeholder seed |
 | FD-14 F-1 | Counsel review of FD-14 statements 1 to 7 | Founder with counsel | Nothing here; before beta |

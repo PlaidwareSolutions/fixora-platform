@@ -34,7 +34,7 @@ Begin when this requirement reaches its sequence position and its dependencies a
 3. Implement the invariants as pure domain functions on the aggregates:
    - content immutability after `DRAFT` (PE-13);
    - validation of values against the code definition, listing placeholders (PE-15);
-   - separation of duties: the approver is never the creator (PE-19);
+   - separation of duties: the approver is never the creator (PE-19), with the one exception of OD-0010-1 (decided by the founder on 2026-11-02): in Development, a sole `platform_admin` may approve their own version with a recorded reason, and the transition marks the approval as a self-approval for its audit row. The command input carries the environment and whether the approver is the sole `ACTIVE` holder of the approve permission (supplied by the FIX-RISK-005 route); Staging and Production never allow it;
    - effective dating: no back-dating, `effective_to` after `effective_from`, closing an open-ended predecessor at the same exact scope (PE-16);
    - the authoring-time conflict rule across scopes (PE-7(a) and (b)), comparing stored geography paths only.
 4. Implement the `RetentionHold` state machine: `ACTIVE -> RELEASED`; `RELEASED` is terminal.
@@ -52,7 +52,7 @@ Begin when this requirement reaches its sequence position and its dependencies a
 
 - An illegal transition (for example `ACTIVE -> APPROVED`, `RETIRED -> ACTIVE`, or `DRAFT -> ACTIVE`): refused with a stable conflict code; nothing is written.
 - A content change after `DRAFT`: refused in the domain, and refused again by the FIX-RISK-001 database guard.
-- Approval by the version's creator: refused. No exception mechanism exists (ADR-0010 OD-0010-1 is open).
+- Approval by the version's creator: refused, except the Development self-approval of OD-0010-1 (decided by the founder on 2026-11-02) by a sole `platform_admin` with a reason. A creator's approval in Staging or Production, or in Development by an approver who is not the sole holder or gives no reason, is refused.
 - Activation with `effective_from` before the activation time, or `effective_to` not after `effective_from`: refused.
 - Activation or retirement that would break PE-7(a) or PE-7(b): refused with `POLICY_SCOPE_CONFLICT`.
 - A stale aggregate version: `VERSION_CONFLICT`; nothing is written.
@@ -93,7 +93,7 @@ Every other pair is illegal. A version holding a placeholder may become `ACTIVE`
 1. Every transition goes through an explicit domain operation; nothing sets a status field directly (Trust & Risk specification section 5).
 2. After `DRAFT`, only `state` and a shortening of `effective_to` change (PE-13). Rollback is a new version with an earlier version's values.
 3. Validation uses `readVersion` of `@fixora/platform-policy` against the deployed definition: exactly the declared parameters, of the declared kinds (PE-15).
-4. The approver differs from the creator (PE-19), with no exception unless OD-0010-1 creates one.
+4. The approver differs from the creator (PE-19), except a Development self-approval by a sole `platform_admin` with a recorded reason, marked as such (OD-0010-1, decided by the founder on 2026-11-02).
 5. `effective_from` is at or after the activation time. Activating at the same exact scope as an open-ended `ACTIVE` predecessor sets the predecessor's `effective_to` to the new `effective_from` in the same transaction (PE-16).
 6. PE-7(a): at most one `ACTIVE` version per exact scope at any instant. PE-7(b): two `ACTIVE` versions with overlapping windows and incomparable ranks that could both apply to one subject (one stored path equal to, or a prefix of, the other) require an `ACTIVE` version at their combined scope across the whole overlap.
 7. Freezing code policy definitions from their first merge (PE-17) is FIX-RISK-002's snapshot check, not a domain transition rule.
@@ -178,7 +178,7 @@ None.
 
 ## Ops Fallback
 
-A refused activation is fixed by a new or adjusted version through the commands, never by a table edit. Until a second person holds `platform_admin`, approval is impossible by design (ADR-0010 OD-0010-1).
+A refused activation is fixed by a new or adjusted version through the commands, never by a table edit. In Staging and Production, approval needs a second person holding `platform_admin`; in Development a sole holder may approve their own version with a reason (ADR-0010 OD-0010-1).
 
 ## Feature Flags
 
@@ -189,7 +189,7 @@ None.
 - [ ] AC-01: A unit table test covers every legal `PolicyVersion` transition and every illegal pair; each illegal pair is refused with its stable code and changes nothing.
 - [ ] AC-02: Any content change to a version after `DRAFT` is refused by the domain; rollback creates a new version.
 - [ ] AC-03: Validation refuses a missing, extra or wrongly typed parameter and lists every placeholder's decision reference.
-- [ ] AC-04: Approval by the creator is refused; approval by a different actor succeeds.
+- [ ] AC-04: Approval by a different actor succeeds. Approval by the creator is refused in Staging and Production, and in Development when the approver is not the sole holder or gives no reason; a Development self-approval by a sole holder with a reason succeeds and carries the self-approval mark (unit table test over environment, sole-holder fact and reason).
 - [ ] AC-05: Activation with `effective_from` in the past is refused; `effective_to` not after `effective_from` is refused.
 - [ ] AC-06: Activating at the same exact scope as an open-ended predecessor closes the predecessor's window at the new `effective_from` in the same transaction (integration test).
 - [ ] AC-07: PE-7 table test over stored paths: same-scope overlap refused; incomparable overlapping scopes refused with `POLICY_SCOPE_CONFLICT` unless a combined-scope version covers the overlap; comparable scopes accepted.
@@ -222,7 +222,6 @@ Illegal transitions, separation of duties, back-dating, scope conflict and stale
 - Commands, queries, permissions and the definition snapshot (FIX-RISK-002); the authoring routes (FIX-RISK-005).
 - Events and the effective-date job (FIX-RISK-004).
 - The authorization matrix and audit coverage (FIX-RISK-005).
-- An exception to separation of duties (ADR-0010 OD-0010-1).
 - The criteria for placing or releasing a hold, and who may do it.
 - State machines of complaints, claims and eligibility blocks.
 
@@ -231,7 +230,7 @@ Illegal transitions, separation of duties, back-dating, scope conflict and stale
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | ADR-0010 | Policy engine semantics, proposed on PR #147 | Founder (acceptance) | The start of this requirement |
-| OD-0010-1 | Whether a recorded single-person exception to separation of duties exists while only one administrator exists | Founder | Nothing in this requirement. Until decided there is no exception, so no version can be approved until two people hold `platform_admin` |
+| OD-0010-1 | Whether a recorded single-person exception to separation of duties exists while only one administrator exists. Decided by the founder on 2026-11-02: yes, in Development only, with a recorded reason, marked in the audit row; Staging and Production keep two-person approval | Founder | Nothing; AC-04 implements it |
 | FD-14 F-6 (criteria) | When a legal or claim hold applies, and whether release needs a second person | Founder with counsel | Nothing: the mechanics are built; no criterion is encoded |
 
 ## Definition of Done

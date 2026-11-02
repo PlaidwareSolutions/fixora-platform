@@ -8,4 +8,4 @@ Use:
 - `docs/requirements/wave-1/FIX-ID-001.md` and `docs/prompts/wave-1/FIX-ID-001_CLAUDE_PROMPT.md`
 - then `docs/requirements/wave-1/FIX-DATA-007.md` and `docs/prompts/wave-1/FIX-DATA-007_CLAUDE_PROMPT.md`
 
-Do not give Claude the entire Wave 1 as one coding prompt. Complete, review and merge each requirement, then advance using `docs/execution/wave-1/execution-sequence.md` and `docs/execution/wave-1/backlog.md`. FIX-HO-001 waits for the identity provider founder round.
+Do not give Claude the entire Wave 1 as one coding prompt. Complete, review and merge each requirement, then advance using `docs/execution/wave-1/execution-sequence.md` and `docs/execution/wave-1/backlog.md`. FIX-HO-001 waits for the identity provider founder round (OD-HO-001-04).

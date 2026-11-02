@@ -441,6 +441,15 @@ requirements:
   deps: FIX-ID-002
   priority: P0
   status: PLANNED
+- id: FIX-ID-006
+  title: 'Customer & Identity: homeowner privacy controls and data export'
+  category: Domain
+  wave: 2
+  owner: customer-identity
+  clients: Homeowner
+  deps: FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001
+  priority: P0
+  status: PLANNED
 - id: FIX-HOME-001
   title: 'Home Intelligence: schema, aggregate and repository foundation'
   category: Domain
@@ -763,6 +772,78 @@ requirements:
   owner: trust-risk
   clients: '-'
   deps: FIX-RISK-002
+  priority: P0
+  status: PLANNED
+- id: FIX-RISK-006
+  title: 'Trust & Risk: risk findings'
+  category: Domain
+  wave: 2
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-DIAG-004
+  priority: P1
+  status: PLANNED
+- id: FIX-RISK-007
+  title: 'Trust & Risk: incidents'
+  category: Domain
+  wave: 5
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-SVC-004
+  priority: P1
+  status: PLANNED
+- id: FIX-RISK-008
+  title: 'Trust & Risk: complaints'
+  category: Domain
+  wave: 6
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-SVC-004
+  priority: P1
+  status: PLANNED
+- id: FIX-RISK-009
+  title: 'Trust & Risk: claims'
+  category: Domain
+  wave: 6
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-SVC-004,FIX-COM-004
+  priority: P0
+  status: PLANNED
+- id: FIX-RISK-010
+  title: 'Trust & Risk: eligibility blocks'
+  category: Domain
+  wave: 3
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-SUP-004
+  priority: P0
+  status: PLANNED
+- id: FIX-RISK-011
+  title: 'Trust & Risk: fraud signals'
+  category: Domain
+  wave: 6
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-COM-004
+  priority: P1
+  status: PLANNED
+- id: FIX-RISK-012
+  title: 'Trust & Risk: manual overrides'
+  category: Domain
+  wave: 3
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-RISK-010
+  priority: P1
+  status: PLANNED
+- id: FIX-RISK-013
+  title: 'Trust & Risk: compliance decisions'
+  category: Domain
+  wave: 3
+  owner: trust-risk
+  clients: '-'
+  deps: FIX-RISK-002,FIX-SUP-004
   priority: P0
   status: PLANNED
 - id: FIX-ENG-001

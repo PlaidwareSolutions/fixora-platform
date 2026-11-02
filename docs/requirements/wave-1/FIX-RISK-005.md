@@ -5,10 +5,10 @@
 **Sequence:** 17 of 21  
 **Priority:** P0  
 **Owner:** trust-risk  
-**Participating domains:** Customer & Identity (implements the `Authorizer` and holds the role and permission data of ADR-0012; Trust & Risk never writes it); Home Intelligence (its geography query, read by the authoring routes in the API layer); Home Intelligence and Customer & Identity as callers of `EvaluatePolicy`, whose fail-closed behaviour is tested from the Trust & Risk side  
+**Participating domains:** Customer & Identity (implements the `Authorizer`, holds the role and permission data of ADR-0012 and answers the sole-holder query the approval route reads; Trust & Risk never writes it); Home Intelligence (its geography query, read by the authoring routes in the API layer); no Wave 1 domain calls `EvaluatePolicy` (OD-0011-1 and OD-HOME-006-01), so its fail-closed behaviour is tested from the Trust & Risk side  
 **Client applications:** none  
 **Dependencies:** FIX-RISK-002, FIX-RISK-003, FIX-RISK-004, FIX-HOME-006, FIX-ID-005, ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
-**Required reading:** Trust & Risk Domain Specification sections 6, 15, 17, 18 and 22; ADR-0010 Policy engine semantics (PE-2, PE-3, PE-9, PE-15, PE-18 to PE-25); ADR-0011 Cross-domain call pattern (rules R1, S4, S5, S6 and its Verification section); API & Contract Specification section 18 (`/api/v1/manage/`); `apps/api/README.md` (idempotency, `expected_version`); ADR-0012 Role vocabulary (actor types, system actors, scoped roles, permissions); Architecture Constitution sections 12, 20, 21, 23 and 29; `platform/auth/README.md`; `platform/audit/README.md`; the FIX-RISK-002, FIX-RISK-003, FIX-RISK-004, FIX-HOME-006 and FIX-ID-005 implementation records; founder decision FD-14, statement 3 and follow-ups F-3 and F-6
+**Required reading:** Trust & Risk Domain Specification sections 6, 15, 17, 18 and 22; ADR-0010 Policy engine semantics (PE-2, PE-3, PE-9, PE-15, PE-18 to PE-25); ADR-0011 Cross-domain call pattern (rules S4, P1, S5, S6 and its Verification section); API & Contract Specification section 18 (`/api/v1/manage/`); `apps/api/README.md` (idempotency, `expected_version`); ADR-0012 Role vocabulary (actor types, system actors, scoped roles, permissions); Architecture Constitution sections 12, 20, 21, 23 and 29; `platform/auth/README.md`; `platform/audit/README.md`; the FIX-RISK-002, FIX-RISK-003, FIX-RISK-004, FIX-HOME-006 and FIX-ID-005 implementation records; founder decision FD-14, statement 3 and follow-ups F-3 and F-6
 
 ## Business Objective
 
@@ -16,7 +16,7 @@ Give Trust & Risk its authenticated authoring routes, and prove that Trust & Ris
 
 - the authoring routes call the FIX-RISK-002 commands, with geography read from Home Intelligence in the API layer (ADR-0010 PE-15, PE-21; ADR-0011 S4);
 - every route denies by default and refuses the wrong caller without writing anything;
-- policy administration is privileged and separated between two people;
+- policy administration is privileged and separated between two people in Staging and Production, with a recorded Development-only exception for a sole administrator (OD-0010-1);
 - every material action leaves an audit record that names the actor by internal identifier only;
 - every policy failure stops the action instead of allowing it.
 
@@ -29,7 +29,7 @@ Give Trust & Risk its authenticated authoring routes, and prove that Trust & Ris
 
 ## Preconditions
 
-- FIX-RISK-002, FIX-RISK-003 and FIX-RISK-004 are DONE. FIX-HOME-006 is DONE: Home Intelligence's geography query returns a node's full path and confirms that a Market or Service Region exists. FIX-ID-005 is DONE: the Customer & Identity `Authorizer` is composed in `apps/api`. ADR-0010, ADR-0011 and ADR-0012 are Accepted, and the Wave 1 entry gates hold.
+- FIX-RISK-002, FIX-RISK-003 and FIX-RISK-004 are DONE. FIX-HOME-006 is DONE: Home Intelligence's geography query returns a node's full path and confirms that a Market or Service Region exists. FIX-ID-005 is DONE: the Customer & Identity `Authorizer` is composed in `apps/api`, and its facade answers whether a user is the sole `ACTIVE` holder of a platform-scope permission. ADR-0010, ADR-0011 and ADR-0012 are Accepted, and the Wave 1 entry gates hold.
 - Rule numbers (PE-n, OD-0010-n) are those of ADR-0010 as proposed on PR #147; the accepted text governs.
 
 ## Trigger
@@ -48,7 +48,7 @@ Begin when this requirement reaches its sequence position and its dependencies a
    - `POST /retention-holds`;
    - `POST /retention-holds/{id}/release`;
    - `GET /retention-holds?subject_type=&subject_id=`.
-3. For a version scoped to a Market or Service Region, the create route reads Home Intelligence's geography query (FIX-HOME-006) in the API layer, confirms the node exists and passes its full path to `CreatePolicyVersion` as command input (ADR-0010 PE-2, PE-3, PE-15; ADR-0011 R1, S4). A failed or unknown answer fails closed with a stable code and writes nothing (S6). Trust & Risk declares no port.
+3. For a version scoped to a Market or Service Region, the create route reads Home Intelligence's geography query (FIX-HOME-006) in the API layer, confirms the node exists and passes its full path to `CreatePolicyVersion` as command input (ADR-0010 PE-2, PE-3, PE-15; ADR-0011 S4, P1). A failed or unknown answer fails closed with a stable code and writes nothing (S6). Trust & Risk declares no port.
 4. Define the resource each route passes to `authorize`: the version, decision or hold. In Wave 1 only `platform`-scoped authority exists, so no market descriptor is needed (ADR-0012 R9).
 5. During planning, list in this file's Authorization section each Trust & Risk permission with its resource type and intended holder, `platform_admin` (ADR-0012 R11, R12). The grants are Customer & Identity data, applied through a Customer & Identity migration or command in this pull request or a FIX-ID follow-up and reviewed as a Customer & Identity change, never by a Trust & Risk write.
 6. Add the authorization matrix tests over every Trust & Risk route and facade operation, against the composed Customer & Identity `Authorizer`.
@@ -59,7 +59,7 @@ Begin when this requirement reaches its sequence position and its dependencies a
 
 ## Alternative Flows
 
-- **Separation of duties.** Approval needs two people holding `platform_admin` (PE-19; ADR-0012 R12). The tests use two `platform_admin` users. Until OD-0010-1 is decided there is no single-person exception.
+- **Separation of duties.** Approval needs two people holding `platform_admin` in Staging and Production (PE-19; ADR-0012 R12). In Development a sole `platform_admin` may approve their own version with a recorded reason, marked in the audit row (OD-0010-1, decided by the founder on 2026-11-02). The approval route reads the sole-holder fact from the FIX-ID-005 facade query and the environment from configuration, and passes both to `ApprovePolicyVersion` as command input (ADR-0011 S4; "Sole-approver check for policy approval"). The tests use two `platform_admin` users, and one for the Development case.
 - **A test exposes a defect in an earlier Trust & Risk requirement.** Fix it here with a regression test, inside Trust & Risk only, and record it in the completion report.
 
 ## Failure Flows
@@ -90,7 +90,7 @@ None added. The routes drive the FIX-RISK-003 transitions through the FIX-RISK-0
 
 1. Authorization is server-side and denies by default (Constitution section 20). Routes authorize declared permissions, never role names (ADR-0012 R16).
 2. Roles in identity-provider claims grant nothing (ADR-0012 R1).
-3. Separation of duties for policy versions has no exception until the founder decides one (ADR-0010 PE-19, OD-0010-1).
+3. Separation of duties for policy versions has one exception, the Development self-approval of OD-0010-1 (ADR-0010 PE-19); Staging and Production have none.
 4. Every lifecycle and hold command is audited in the same transaction as the change (PE-20). `deny` and `review` decisions are audited with the decision identifier (PE-22).
 5. Reads of holds are audited: claim and legal information is least-privilege and audited (Trust & Risk specification section 18).
 6. Audit records name actors by internal identifier only (FD-14 statement 3). They never hold context values, parameter values beyond the policy and version references, or document content.
@@ -201,7 +201,7 @@ None. A flag never replaces authorization or policy (Constitution section 13).
 - [ ] AC-01: For every Trust & Risk route: anonymous gets 401; authenticated without the permission gets 403; neither writes a `risk`, audit, outbox or idempotency row (asserted by row counts).
 - [ ] AC-02: A hold or decision the caller may not read answers 404 and reveals nothing about the subject.
 - [ ] AC-03: A `market` or `organization` assignment grants no Trust & Risk permission in Wave 1 (ADR-0012 R9); `platform_admin` holds them.
-- [ ] AC-04: The creator cannot approve their own version through the route, even holding every permission; a second `platform_admin` can.
+- [ ] AC-04: In Staging and Production configuration, the creator cannot approve their own version through the route, even holding every permission; a second `platform_admin` can.
 - [ ] AC-05: A role present only in identity-provider claims grants nothing.
 - [ ] AC-06: The FIX-RISK-004 job's retire operation refuses an unlisted system actor; the facade refuses an `actor_type` outside ADR-0012.
 - [ ] AC-07: Every Trust & Risk route declares `access` (ADR-0011 S5); a fixture route without it fails at `defineRoute`.
@@ -215,6 +215,7 @@ None. A flag never replaces authorization or policy (Constitution section 13).
 - [ ] AC-15: Every Trust & Risk permission a route authorizes has a matching `identity.Permission` row with its resource type, held by `platform_admin` (the FIX-ID-005 integration test passes with these routes).
 - [ ] AC-16: The ADR-0011 port-graph check shows no Trust & Risk port (ADR-0010 Verification).
 - [ ] AC-17: The plan records the permission table and the hold permissions as an open founder decision; checks green; completion report written.
+- [ ] AC-18: In Development configuration, a sole `platform_admin` approves their own version through the route with a reason, and the audit row marks it as a self-approval; without a reason, or once a second `ACTIVE` `platform_admin` exists, the same approval is refused; a failed sole-holder read fails closed and writes nothing (OD-0010-1).
 
 ## Unit Tests
 
@@ -240,9 +241,9 @@ AC-09 and AC-11, plus a geography read timeout, stale version and concurrent act
 ## Out of Scope
 
 - The Customer & Identity `Authorizer` and the role and permission data (FIX-ID-001 to FIX-ID-005).
-- Business policies of other domains and their tests (FIX-ID-005, FIX-HOME-005).
+- Business policies of other domains and their tests: none in Wave 1 (OD-0011-1 and OD-HOME-006-01, decided by the founder on 2026-11-02).
 - Who may read audit records (finding S-8, FIX-SEC-003).
-- Step-up authentication and MFA (finding Z-7).
+- Step-up authentication and MFA (finding Z-7, owned by the identity provider founder round, OD-HO-001-04).
 - Operations cases (Wave 8).
 - Complaints, claims and eligibility blocks.
 
@@ -251,11 +252,11 @@ AC-09 and AC-11, plus a geography read timeout, stale version and concurrent act
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | ADR-0010, ADR-0011, ADR-0012 | Policy engine semantics, cross-domain call pattern and role vocabulary (PR #147) | Founder (acceptance) | The start of this requirement |
-| OD-0010-1 | Single-person exception to separation of duties | Founder | Nothing here; tests assert no exception exists |
+| OD-0010-1 | Single-person exception to separation of duties. Decided by the founder on 2026-11-02: Development only, with a recorded reason, marked in the audit row; Staging and Production keep two-person approval | Founder | Nothing; AC-04 and AC-18 test it |
 | FD-14 F-6 (authority) | Who may place and release a legal or claim hold, and whether release needs a second person. Recommended until decided: only `platform_admin` holds the hold permissions, with no second-person rule invented | Founder with counsel | Granting hold permissions to any other role |
 | FD-14 F-3 | Retention of audit records | Founder with counsel and a CPA | Nothing; audit is not purged |
 | Finding S-8 (FIX-SEC-003) | Who may read audit records | Engineering, with the owner if a business role is involved | Nothing in this requirement |
-| Finding Z-7 | Step-up and MFA for privileged policy administration | Founder (security) | Nothing in Wave 1; recorded |
+| Finding Z-7 | Step-up and MFA for privileged policy administration | Founder, in the identity provider founder round (OD-HO-001-04) | Nothing in Wave 1; recorded |
 
 ## Definition of Done
 

@@ -54,7 +54,7 @@ Expose the Wave 1 Home Intelligence commands (`CreateProperty`, `UpdatePropertyA
 
 Write `docs/implementation/FIX-HOME-002-plan.md` (Operating Manual section 3 checklist, about 100 to 150 lines). It ends with a numbered decision list; each item gives the recommended option, the alternatives and what adopting it permits. The list must cover:
 
-1. the permission keys, in the ADR-0012 form
+1. the permission keys, in the ADR-0012 form, with each key's resource type and intended holders, and the Customer & Identity migration that lands their rows (ADR-0012 R11)
 2. the paths not listed in API & Contract Specification section 13
 3. the stable error codes and the request and response DTOs
 4. whether `UpdatePropertyAddress` on a `DRAFT` property also activates it
@@ -82,7 +82,7 @@ Validate the plan against the Architecture Constitution before editing code. A f
 
 ## Phase 2 - Implement
 
-Implement only the in-scope commands and queries, their routes in `apps/api/src/routes/index.ts`, their operations in `contracts/api/openapi.yaml`, the composed property list, the permission declarations, the audit rows and the tests. Add no event, geography, policy hook or client code.
+Implement only the in-scope commands and queries, their routes in `apps/api/src/routes/index.ts`, their operations in `contracts/api/openapi.yaml`, the composed property list, the permission declarations and the Customer & Identity migration that lands their rows (ADR-0012 R11), the audit rows and the tests. Add no event, geography, policy hook or client code.
 
 ## Phase 3 - Verify
 

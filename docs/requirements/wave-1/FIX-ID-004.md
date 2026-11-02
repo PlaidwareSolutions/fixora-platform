@@ -7,12 +7,12 @@
 **Owner:** customer-identity  
 **Participating domains:** Home Intelligence (publisher of `PROPERTY_CREATED`, FIX-HOME-004); Trust & Risk (the hold query asked before any deletion, FIX-RISK-002)  
 **Client applications:** none directly; the Homeowner app sees the effect when the property access grant arrives (FIX-HO-002, FIX-VS-001)  
-**Dependencies:** FIX-ID-002, FIX-HOME-004, FIX-RISK-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004  
+**Dependencies:** FIX-ID-002, FIX-HOME-004, FIX-RISK-002, FIX-DATA-007, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004  
 **Required reading:** Customer & Identity Domain Specification sections 9, 10 and 16 (`docs/04-domains/01-customer-identity.md`), Canonical Event Catalog sections 3, 12 and 24 (`docs/05-platform/canonical-event-catalog.md`), `contracts/events/README.md`, `platform/outbox/README.md`, `platform/idempotency/README.md`, `platform/queues/README.md`, `apps/worker/README.md` ("What is deliberately not here"), ADR-0011 (T3, E1, Wave 1 interactions), ADR-0012 (R2, R4, R14, system-actor registry), ADR-0011 "Account deletion" and OD-0011-2, FD-14 statements 2, 3 and 8, `docs/implementation/FIX-EVT-004-plan.md` (decision D4)
 
 ## Business Objective
 
-Make every material Customer & Identity state change publish its canonical event through the transactional outbox, in the same transaction as the change. Run the domain's first consumer: when Home Intelligence publishes `PROPERTY_CREATED`, Customer & Identity grants the creating household access to that property, in its own transaction, exactly once (ADR-0011, "Property creation and ownership").
+Make every material Customer & Identity state change publish its canonical event through the transactional outbox, in the same transaction as the change. Run the domain's first consumer: when Home Intelligence publishes `PROPERTY_CREATED`, Customer & Identity grants the creating household access to that property, in its own transaction, exactly once (ADR-0011, "Property creation").
 
 The worker has no consumer runner (`apps/worker/README.md`). Readiness proof PR #145 (merged at `5070b33`) delivered only a test-only queue harness on `@fixora/platform-queues/testing`. This requirement therefore builds the production consumer runner as a shared Wave 1 contract (execution sequence, "Controlled Parallelism").
 
@@ -30,6 +30,7 @@ It also builds the account-deletion path of ADR-0011 ("Account deletion"): `Acco
 - FIX-EVT-001 (registry, validator), FIX-EVT-002 (`outbox.append`), FIX-EVT-003 (dispatcher, `platform.job_failures`) and FIX-EVT-004 (`consumeOnce`) are DONE.
 - The system-actor registry exists (FIX-ID-001).
 - FIX-RISK-002 is DONE: the Trust & Risk hold query is on its facade.
+- FIX-DATA-007 is DONE: it owns the worker's in-process scheduler that runs `AccountDeletionWorkflow`, and the retention registry whose deferred consumer-marker class this requirement may activate.
 
 ## Trigger
 
@@ -80,8 +81,8 @@ None new. The consumer drives the FIX-ID-003 property-access transition (none to
 ## Business Rules / Invariants
 
 - Every material state change and its event commit together (Constitution section 6; specification section 9). The registered Wave 1 events are those the FIX-ID-002 commands produce:
-  - `USER_REGISTERED`, `USER_VERIFIED`, `USER_SUSPENDED`, `USER_CLOSED`;
-  - `HOUSEHOLD_CREATED`, `HOUSEHOLD_MEMBER_INVITED`, `HOUSEHOLD_MEMBER_JOINED`;
+  - `USER_REGISTERED`, `USER_VERIFIED`, `USER_SUSPENDED`, `USER_CLOSED`, and `USER_REINSTATED`, new with `ReinstateUser` (specification amendment of 2026-11-02, OD-ID-003-02);
+  - `HOUSEHOLD_CREATED`, `HOUSEHOLD_MEMBER_INVITED`, `HOUSEHOLD_MEMBER_JOINED`, and a new household-role event for the promotion of ADR-0012 R20 when a last owner closes their account (name fixed in the plan, for example `HOUSEHOLD_OWNER_PROMOTED`), so that the promoted member is notified once a messaging channel exists (the Engagement domain consumes it; none does in Wave 1);
   - `PROPERTY_ACCESS_GRANTED`, `PROPERTY_ACCESS_REVOKED`;
   - `CONSENT_GRANTED`, `CONSENT_WITHDRAWN`, `TERMS_ACCEPTED`;
   - `COMMUNICATION_PREFERENCE_CHANGED`, `ROLE_ASSIGNED`, `ROLE_REVOKED`;
@@ -113,7 +114,7 @@ None. No policy gates a consumer.
 
 ## Events Published
 
-- **Event:** the sixteen listed under Business Rules.
+- **Event:** the eighteen listed under Business Rules. The two new names (`USER_REINSTATED` and the promotion event) are added to specification section 9 and the canonical event catalog with their registration.
 - **Version:** v1 each. `consent_granted` v1 is tightened as described.
 - **Payload:** Canonical Event Catalog section 12 minimums, identifiers only. One JSON Schema and examples per event under `contracts/events/customer-identity/`.
 - **Outbox required:** yes, in the same transaction as the state change, for every event.
@@ -198,7 +199,7 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Each of the sixteen events has a registered v1 schema and examples. `pnpm events:validate` and the registry mirror test pass. No event of this domain stays `pending` if a Wave 1 command produces it.
+- [ ] AC-01: Each of the eighteen events has a registered v1 schema and examples. `pnpm events:validate` and the registry mirror test pass. No event of this domain stays `pending` if a Wave 1 command produces it.
 - [ ] AC-02: Each FIX-ID-002 command that changes state appends its event in the same transaction. A forced failure after the append rolls back the state change, the audit row and the outbox row together (integration test per command family).
 - [ ] AC-03: No payload contains a name, e-mail address, phone number or provider subject (schema `additionalProperties: false`, plus a test over every example).
 - [ ] AC-04: `consent_granted` v1 accepts only the FIX-ID-001 consent-type keys, and its examples validate.

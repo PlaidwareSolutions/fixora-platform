@@ -132,6 +132,7 @@ requirements:
   - FIX-ID-002
   - FIX-HOME-004
   - FIX-RISK-002
+  - FIX-DATA-007
   - FIX-EVT-001
   - FIX-EVT-002
   - FIX-EVT-004

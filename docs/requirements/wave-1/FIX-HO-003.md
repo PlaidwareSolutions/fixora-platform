@@ -205,7 +205,7 @@ Twin query unavailable; access revoked mid-session; session expiry; unknown enum
 | --- | --- | --- | --- |
 | FD-13 | Warranty and insurance language | Founder | Nothing here: no warranty coverage statement is shown |
 | FD-14 F-4 | Retention of property documents and other media classes | Founder; engineering proposes | Nothing here: documents are not shown |
-| Constitution section 33, "final observability provider" | Client analytics vendor | Founder | Delivery of the funnel events; they are defined only |
+| OD-HO-001-05 | Client analytics vendor (Constitution section 33, "final observability provider") | Founder | Delivery of the funnel events; they are defined only |
 
 ## Definition of Done
 

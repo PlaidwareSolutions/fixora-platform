@@ -5,14 +5,14 @@
 **Sequence:** 08 of 21  
 **Priority:** P0  
 **Owner:** customer-identity  
-**Participating domains:** Trust & Risk (only if ADR-0011 OD-0011-1 chooses gating screening; see Open Decisions)  
+**Participating domains:** none. Registration is not risk-screened in Wave 1 (ADR-0011 OD-0011-1, decided by the founder on 2026-11-02)  
 **Client applications:** Homeowner (through FIX-HO-001 to FIX-HO-003); Operations and Management reach the privileged commands later through their own requirements  
 **Dependencies:** FIX-ID-001, FIX-ID-003, FIX-API-003, FIX-API-004, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
-**Required reading:** Customer & Identity Domain Specification sections 7, 8, 11, 13, 16 and 17 (`docs/04-domains/01-customer-identity.md`), API & Contract Specification sections 3 to 9, 12, 13 and 33 (`docs/05-platform/api-contract-specification.md`), ADR-0011 (T1 to T3, S1 to S6, R1), ADR-0012 (R2 to R5, R10, R16, R19), FD-14 statements 1 to 3 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`), `apps/api/README.md` (pipeline steps 5 to 9 and 14), `platform/auth/README.md`, `platform/audit/README.md`, the FIX-ID-001 and FIX-ID-003 implementation records
+**Required reading:** Customer & Identity Domain Specification sections 7, 8, 11, 13, 16 and 17 (`docs/04-domains/01-customer-identity.md`), API & Contract Specification sections 3 to 9, 12, 13 and 33 (`docs/05-platform/api-contract-specification.md`), ADR-0011 (T1 to T3, S1 to S6, R1), ADR-0012 (R2 to R5, R10, R16, R19, R20), the amendment of 2026-11-02 to specification sections 5 and 7 (`ReinstateUser`), FD-14 statements 1 to 3 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`), `apps/api/README.md` (pipeline steps 5 to 9 and 14), `platform/auth/README.md`, `platform/audit/README.md`, the FIX-ID-001 and FIX-ID-003 implementation records
 
 ## Business Objective
 
-Expose the Customer & Identity commands and queries as explicit application operations and `/api/v1` routes. A homeowner can register, create a household, invite and accept members, record consents and terms acceptance, set communication preferences and close their account. Privileged actors can suspend users and assign or revoke roles.
+Expose the Customer & Identity commands and queries as explicit application operations and `/api/v1` routes. A homeowner can register, create a household, record consents and terms acceptance, set communication preferences and close their account. Invitation and acceptance of household members exist as operations but fail closed with a stable code until OD-ID-002-01 and OD-ID-003-01 are decided. Privileged actors can suspend and reinstate users and assign or revoke roles.
 
 Every mutation is authorised at the API edge, idempotent, version-checked where it updates an aggregate, audited, and committed in one Customer & Identity transaction (ADR-0011 T1).
 
@@ -22,7 +22,7 @@ This requirement also publishes the domain's facade in `contracts/public.ts` and
 
 - **Homeowner:** an authenticated principal. Unmapped before `RegisterUser`, then a `user` actor (ADR-0012 R3).
 - **Privileged operator:** a `user` holding `platform_admin`, the only Wave 1 staff role (ADR-0012 R12). A `market` or `organization` assignment grants nothing in Wave 1 (R9). Which role grants which permission is FIX-ID-005's matrix.
-- **System actors:** registered system actors (ADR-0012 R4 and the system-actor registry) may invoke the operations that name them, for example `VerifyUser` from the provider integration and `GrantPropertyAccess` from the FIX-ID-004 consumer.
+- **System actors:** registered system actors (ADR-0012 R4 and the system-actor registry) may invoke the operations that name them, for example `VerifyUser` from the provider integration and `GrantPropertyAccess` from the FIX-ID-004 consumer. Each requirement that adds a system actor adds its registry entry: the `VerifyUser` actor's entry is added by the requirement that delivers the identity provider adapter (FIX-HO-001 unless OD-HO-001-01 decides otherwise), and until then no registered actor invokes `VerifyUser` outside tests.
 
 ## Preconditions
 
@@ -51,18 +51,19 @@ Commands (specification section 7):
 
 | Command | Actor | Notes |
 | --- | --- | --- |
-| `RegisterUser` | authenticated, unmapped principal | One transaction: `User` (`PENDING_VERIFICATION`), `AuthIdentityReference`, minimal profile, audit row. A principal already mapped gets its existing User (idempotent by `(provider, subject)`). Whether the first household is created in the same transaction (ADR-0011 Wave 1 interactions table) or by a separate `CreateHousehold` call is decided in the plan. |
+| `RegisterUser` | authenticated, unmapped principal | One transaction: `User` (`PENDING_VERIFICATION`), `AuthIdentityReference`, minimal profile, audit row. A principal already mapped gets its existing User (idempotent by `(provider, subject)`). By default it creates no household: the household is created by a separate `CreateHousehold` call, the flow FIX-HO-001 step 7 uses. Whether registration also creates the first household, in the same Customer & Identity transaction, is decided in this requirement's plan (ADR-0011 "Account registration", ADR-0012 R13). The default is the separate `CreateHousehold` call, and FIX-HO-001's flow follows this requirement's result. |
 | `VerifyUser` | registered system actor | `PENDING_VERIFICATION -> ACTIVE`. The provider-specific trigger arrives with the identity provider adapter. In CI the tests invoke it directly. |
-| `CreateHousehold` | `user` | The creator becomes a member with the owner household role once ADR-0012 OD-0012-1 is recorded. |
-| `InviteHouseholdMember` | `user` with household permission | Creates an invitation. An acceptance secret is stored only as a hash. Fails closed with a stable code until OD-ID-002-01 and OD-ID-003-01 are decided. |
+| `CreateHousehold` | `user` | The creator becomes a member with the `owner` household role (ADR-0012 R13, R20). |
+| `InviteHouseholdMember` | `user` holding `owner` in that household (OD-ID-005-01) | Creates an invitation. An acceptance secret is stored only as a hash. Fails closed with a stable code until OD-ID-002-01 and OD-ID-003-01 are decided. |
 | `AcceptHouseholdInvitation` | `user` | Single-use. Creates the membership. |
 | `GrantPropertyAccess` | registered system actor (FIX-ID-004 consumer), or a privileged `user` | Grants the household access to a property id. |
-| `RevokePropertyAccess` | privileged `user`, or household owner per the FIX-ID-005 matrix | Takes effect on the next request (no cache, ADR-0011 R2). |
+| `RevokePropertyAccess` | privileged `user`, or a `user` holding `owner` in the household that holds the grant (OD-ID-005-01) | Takes effect on the next request (no cache, ADR-0011 R2). Revoking all of a household's grants is the same command per grant, owners only. |
 | `GrantConsent`, `WithdrawConsent` | `user` (self) | One consent type per call. |
 | `AcceptTerms` | `user` (self) | Records a document type and version identifier supplied as data. |
 | `UpdateCommunicationPreference` | `user` (self) | Invariant 4. |
 | `SuspendUser` | privileged `user` | A reason is required. |
-| `CloseAccount` | `user` (self), or privileged `user` | `CLOSED` only. Closure erases nothing and does not trigger deletion (ADR-0011, "Account closure"). Deletion is the FIX-ID-004 account-deletion path, which deletes nothing until OD-0011-2 is decided. |
+| `ReinstateUser` | privileged `user` (`platform_admin` only) | `SUSPENDED -> ACTIVE` through the FIX-ID-003 transition. A reason is required, and the command is audited. Added by the specification amendment of 2026-11-02 that the founder approved under OD-ID-003-02. |
+| `CloseAccount` | `user` (self), or privileged `user` | `CLOSED`, and the user's household memberships end. If the user was a household's last owner and another member remains, the same transaction promotes the remaining member with the earliest membership start to `owner` (FIX-ID-003; ADR-0012 R20). Closure erases nothing and does not trigger deletion (ADR-0011, "Account closure"). Deletion is the FIX-ID-004 account-deletion path, which deletes nothing until OD-0011-2 is decided. |
 | `AssignRole`, `RevokeRole` | privileged `user` | Role key plus scope type and scope id (ADR-0012). A reason is required. |
 
 Queries (specification section 8), each authorised and returning DTOs:
@@ -74,12 +75,15 @@ Queries (specification section 8), each authorised and returning DTOs:
 
 The facade in `contracts/public.ts` exports the queries other modules and the composition root need (`resolveActor`, `GetPropertyAccess`, `GetEffectiveConsent`). It accepts and returns no `Transaction` (ADR-0011 T2) and exports no role key (ADR-0012 R10).
 
+This is the first domain facade of the wave, so this requirement adds the architecture rule `ARCH_DOMAIN_CROSS_IMPORT` (ADR-0011 S2 and Verification): no file in `domains/*/src` imports another `@fixora/domain-*` package, including its `.` and `./events` entry points. `REPO_DOMAIN_DEPENDENCY` stays. `tests/architecture/README.md` stops describing cross-domain public-entry imports as permitted.
+
 ## Alternative Flows
 
 - **Replay.** A retry with the same `Idempotency-Key` and request returns the committed result with `Idempotency-Replayed: true` (FIX-API-003). A no-op transition, for example granting an already effective consent, returns the current state without a new record.
 - **Unmapped principal.** Any route other than `RegisterUser` and `GetCurrentUserContext` answers a stable "not registered" refusal and writes nothing.
 - **Pending account.** Until OD-ID-002-02 is decided, a `PENDING_VERIFICATION` account may read its own context, accept terms, grant or withdraw consents and close its account. Every other mutation is refused (fail closed).
-- **Gating screening chosen (OD-0011-1).** `RegisterUser` calls the Trust & Risk `EvaluatePolicy` port (ADR-0011 S3) before its own transaction and stores the decision id. A `deny` or `review` outcome refuses registration with a stable code. The port, its manifest `ports` entry and the port-graph checks are added then. Otherwise no port is added.
+- **No registration screening.** The founder decided on 2026-11-02 that sign-up is not risk-screened in Wave 1 and revisits it before beta (ADR-0011 OD-0011-1). `RegisterUser` calls no policy and this requirement declares no port.
+- **Last owner closes their account.** Covered in the command table: closure always succeeds, and the promotion runs in the same transaction. In Wave 1 a household has only its creator, because invitations fail closed (AC-13), so the promotion path is exercised by tests.
 
 ## Failure Flows
 
@@ -110,13 +114,14 @@ Those of FIX-ID-003, invoked by the commands above. No handler sets a status fie
 
 ## Policy Decisions
 
-- No policy is evaluated unless OD-0011-1 chooses gating screening. If it does, the screening policy and its parameters are Trust & Risk's (ADR-0010), and every threshold is an unresolved placeholder until the founder decides it (Constitution section 33).
+- This requirement declares and evaluates no policy (ADR-0010 Consequences). Registration is not screened in Wave 1 (OD-0011-1, decided 2026-11-02).
 - The invitation validity period is not a constant: see OD-ID-002-01.
 
 ## Authorization
 
 - **Actor:** as in the command table.
-- **Permission:** one `definePermission` per operation, keys of the form `<resource>.<action>` (ADR-0012 R16), owned by `customer-identity`. Handlers check permissions, never role names. The plan adds to this section a table of each key, its resource type (R17) and the roles or household roles meant to hold it (R11): `homeowner` for self-service, the OD-0012-1 household roles for household operations, `platform_admin` for privileged commands.
+- **Permission:** one `definePermission` per operation, keys of the form `<resource>.<action>` (ADR-0012 R16), owned by `customer-identity`. Handlers check permissions, never role names. The plan adds to this section a table of each key, its resource type (R17) and the roles or household roles meant to hold it (R11): `homeowner` for self-service; the household roles `owner` and `member` for household operations as OD-ID-005-01 decides them (only owners invite, revoke a property's access or close the household's grants; members view; FIX-ID-005 seeds the matrix); `platform_admin` for privileged commands, `ReinstateUser` included.
+- **Recovery mark (ADR-0012 R18):** the permissions of `CloseAccount` and `WithdrawConsent` carry the R18 mark on their `identity.Permission` rows, set by this requirement's migration, because FIX-ID-003 invariant 5 keeps closure and consent withdrawal open to a `SUSPENDED` account. No other permission is marked. The FIX-ID-005 `Authorizer` reads the mark.
 - **Resource relationship:** `{ type: 'user', id }` for self-service operations, `{ type: 'household', id }` for household operations, `{ type: 'property', id }` for property access, and the scope id for role operations.
 - **Negative cases:** anonymous gets 401; an authenticated principal without the permission gets 403 with no row written; an unmapped principal on any non-registration route is refused.
 - The deployed API keeps composing `DENY_ALL_AUTHORIZER` until FIX-ID-005 provides the Customer & Identity `Authorizer`. Tests use `createFakeAuthorizer` of `@fixora/platform-auth/testing`.
@@ -187,7 +192,8 @@ Those of FIX-ID-003, invoked by the commands above. No handler sets a status fie
 - `action` is `identity.<resource>.<verb>`.
 - The resource is the aggregate.
 - Summaries carry states and identifiers only, never names, e-mail addresses, phone numbers or provider subjects.
-- A reason is required for `SuspendUser`, `AssignRole`, `RevokeRole` and a privileged `CloseAccount`.
+- A reason is required for `SuspendUser`, `ReinstateUser`, `AssignRole`, `RevokeRole` and a privileged `CloseAccount`.
+- A promotion inside `CloseAccount` records the promoted member and the household in the audit summary.
 
 ## Observability
 
@@ -237,8 +243,12 @@ None. No database-backed feature-flag store exists in Wave 1.
 - [ ] AC-11: `contracts/public.ts` exports the facade queries, imports no `Transaction` and exports no role key. An architecture check fails on either (ADR-0011 T2, ADR-0012 R10), added here if not already present.
 - [ ] AC-12: The OpenAPI contract lists every route, request, response and error code. `pnpm contracts:validate` and `pnpm test:contract` pass.
 - [ ] AC-13: `InviteHouseholdMember` fails closed with its stable code while OD-ID-002-01 or OD-ID-003-01 is open, and the requirement report states which.
-- [ ] AC-14: `RegisterUser` invokes no screening policy unless OD-0011-1 is decided as gating screening (ADR-0011).
+- [ ] AC-14: `RegisterUser` invokes no screening policy, and the Customer & Identity manifest declares no `ports` (ADR-0011 OD-0011-1, decided 2026-11-02: no screening in Wave 1).
 - [ ] AC-15: An authenticated route declared without `access` fails at `defineRoute`, and a denied request answers 403 without running the handler (ADR-0011 S5 Verification).
+- [ ] AC-16: The `identity.Permission` rows of the `CloseAccount` and `WithdrawConsent` permissions carry the ADR-0012 R18 mark, and no other row does (migration test).
+- [ ] AC-17: `ARCH_DOMAIN_CROSS_IMPORT` fails on a fixture in which one domain's `src` imports another `@fixora/domain-*` package through its `.` or `./events` entry point, and passes on the repository (ADR-0011 S2 Verification).
+- [ ] AC-18: `ReinstateUser` returns a `SUSPENDED` user to `ACTIVE` with a required reason and one audit row; a non-`platform_admin` caller gets 403 (fake authoriser); any other starting state is refused with the FIX-ID-003 code.
+- [ ] AC-19: `CloseAccount` by a household's last owner succeeds, ends their memberships and promotes the earliest remaining member to `owner` in the same transaction; a household with two owners keeps the other owner and promotes nobody (integration tests).
 
 ## Unit Tests
 
@@ -275,22 +285,24 @@ None in CI beyond the integration suites. The deployed API still denies everythi
 - Browser authentication and the generated API client (FIX-HO-001).
 - Invitation delivery by message (Engagement domain).
 - Account deletion and `AccountDeletionWorkflow` (FIX-ID-004).
-- Privacy export (`PrivacyExportPreparation`).
+- Privacy export (`PrivacyExportPreparation`) (FIX-ID-006, Wave 2).
 - Organization memberships and `GetOrganizationMemberships` (Wave 3).
 - Provider reconciliation.
-- Step-up authentication, MFA and separation of duties (finding Z-7).
+- Step-up authentication, MFA and separation of duties (finding Z-7, owned by the identity provider founder round, OD-HO-001-04).
+- Removing a household member (deferred to the wave that ships invitations, OD-ID-003-02).
 - Who may read audit records (finding S-8).
 
 ## Open Decisions
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| ADR-0011 OD-0011-1 | Is account registration gated by risk screening? | Founder | Nothing; the default is no screening. If gating is chosen, the S3 port is added here |
-| OD-0012-1 | Household roles, and what happens to a household and its property access when its last owner closes their account | Founder | `CreateHousehold`, invitations; `CloseAccount` by a last owner |
+| ADR-0011 OD-0011-1 | Is account registration gated by risk screening? Decided by the founder on 2026-11-02: no screening in Wave 1, revisited before beta | Founder | Nothing |
+| OD-0012-1 | Household roles, and what happens when the last owner closes their account. Decided by the founder on 2026-11-02 (ADR-0012 R20) | Founder | Nothing; `CreateHousehold` and `CloseAccount` implement it |
+| OD-ID-003-02 | `ReinstateUser` and member removal. Decided by the founder on 2026-11-02: `ReinstateUser` approved; member removal deferred to the wave that ships invitations | Founder | Nothing |
 | OD-0011-2 | When deletion follows a deletion request or a closure, and whether `CloseAccount` counts as a deletion request | Founder | Nothing here; closure stays a state change |
 | OD-ID-002-01 | Invitation validity period: a security setting with no source value | Founder | `InviteHouseholdMember`, `ExpireHouseholdInvitations` |
 | OD-ID-003-01 | What marks an invitation `SENT` while no messaging channel exists | Founder | Invitation acceptance |
-| OD-ID-002-02 | What verification means and what a `PENDING_VERIFICATION` account may do. Depends on the identity provider round | Founder (identity provider round, Constitution section 33) | `VerifyUser`'s trigger; the household path of FIX-HO-001 on Staging |
+| OD-ID-002-02 | What verification means and what a `PENDING_VERIFICATION` account may do. Depends on the identity provider round | Founder (identity provider round, OD-HO-001-04) | `VerifyUser`'s trigger; the household path of FIX-HO-001 on Staging |
 | OD-SEC-002-11, OD-SEC-002-12 | Turnstile flows, mode and keys | Owner | Binding a challenge to registration or recovery |
 | OD-SEC-002-01 | Rate-limit values per surface | Owner | Binding a rate-limit bucket |
 | FD-14 F-1 | Counsel review of statements 1 to 7 (consent wording) | Founder with counsel | Nothing; due before beta |
@@ -299,7 +311,7 @@ None in CI beyond the integration suites. The deployed API still denies everythi
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied (ADR-0011 T1, T2, S5; ADR-0012 R3, R10, R16; `pnpm test:architecture`).
+- [ ] Architecture rules satisfied (ADR-0011 T1, T2, S2, S5; ADR-0012 R3, R10, R16, R18; `pnpm test:architecture`, including the new `ARCH_DOMAIN_CROSS_IMPORT`).
 - [ ] Migrations tested (if any; `pnpm db:validate`).
 - [ ] Contracts updated (OpenAPI, error catalog, facade, domain manifest operations).
 - [ ] Tests pass (all root commands of operating model section 4 at the PR head).

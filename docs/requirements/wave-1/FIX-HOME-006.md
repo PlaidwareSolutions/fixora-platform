@@ -30,7 +30,7 @@ Fixora must not encode a city as an assumption (Revised Roadmap section 4.7). Ma
 ## Preconditions
 
 - FIX-HOME-001 and FIX-HOME-002 are merged. The application-layer and route patterns exist.
-- FIX-ID-002 is merged. Customer & Identity exposes `GetEffectiveConsent` on its facade. Which consent covers waitlist details is open founder decision OD-0011-3; until it is decided no such consent type exists and joining the waitlist fails closed.
+- FIX-ID-002 is merged. Customer & Identity exposes `GetEffectiveConsent` on its facade, and FIX-ID-001 has seeded the waitlist consent type: a fifth FD-14 consent whose purpose is "contact me when Fixora serves my area" (OD-0011-3, decided by the founder on 2026-11-02; FD-14 amendment note).
 - ADR-0011 and ADR-0012 are Accepted.
 
 ## Trigger
@@ -46,10 +46,19 @@ FIX-HOME-006 reaches sequence position 11 and its dependencies are DONE on `main
 5. Seed by migration one placeholder market (country code `US`, state code `US-TX` as ADR-0010 PE-1 requires, time zone `America/Chicago`) with one placeholder service region and one placeholder community. The ZIP coverage is empty and the region is closed. No pilot community name and no ZIP code is seeded.
 6. Implement the serviceability check behind a Home Intelligence interface, shaped so that the `ServiceZoneEvaluator` port of Initial Deployment Specification section 44 can back it later. There is no geocoder.
 7. Resolve and store the property's market reference in `CreateProperty` and `UpdatePropertyAddress` (FIX-HOME-002) from the address ZIP code. Add the property's geography to the FIX-HOME-002 property and twin responses: market reference and display name, IANA time zone, and service region and community when known. Clients read these and hold no geography constant.
-8. Implement the waitlist commands and queries. `JoinWaitlist` reads consent through a Home Intelligence port, `src/application/ports/`, that a composition-root adapter backs with Customer & Identity `GetEffectiveConsent` (ADR-0011 S2, port graph). This is the first port of the wave, so this requirement also builds the shared port machinery: the manifest `ports` key and its validator, the decision pool with a bounded acquire wait and its settings with their rationale in `@fixora/platform-database` (P1 to P3), and the port contract test pattern (ADR-0011 Verification).
+8. Implement the waitlist commands and queries. `JoinWaitlist` reads consent through a Home Intelligence port, `src/application/ports/`, that a composition-root adapter backs with Customer & Identity `GetEffectiveConsent` (ADR-0011 S2, port graph). This is the first port of the wave, so this requirement also builds the shared port machinery and is the single owner of these ADR-0011 checks (Verification):
+   - the manifest `ports` key (`{ port, provider, operation, kind }`) and its validator: the provider is in `APPROVED_DOMAINS` and the operation is in the provider's `operations`;
+   - the `kind: command` allowlist, which cites ADR-0011 and holds only `trust-risk` `EvaluatePolicy`; any other `kind: command` entry fails validation;
+   - `ARCH_DOMAIN_CYCLE` extended from import edges to the declared port graph, so a port that closes a cycle fails, and a check that `trust-risk` declares no ports (S3, S4);
+   - the decision pool with a bounded acquire wait and its settings with their rationale in `@fixora/platform-database` (P1 to P3);
+   - the port contract test pattern, run with a decision pool of one connection;
+   - the P1 pool-saturation integration test: more concurrent mutating requests than the request pool holds, each making a port call (`JoinWaitlist`), each completing or failing with the retryable code, none outliving the deadline plus the acquire bound.
+
+   The projection import rule of ADR-0011 R2 is not built here: it is added by the first requirement that creates a module under `src/infrastructure/projections/`, and no Wave 1 requirement plans one.
 9. Implement the privileged geography commands and queries, with routes and OpenAPI.
-10. Export the geography query on the public facade: for a market or service region id, whether it exists and its full geography path (country code, state code, market, service region). The FIX-RISK-005 authoring routes read it in the API layer (ADR-0010 PE-3, PE-15; ADR-0011 R1, S4). No port is bound for Trust & Risk.
-11. Add tests, run every root check and write the completion report.
+10. Export the geography query on the public facade: for a market or service region id, whether it exists and its full geography path (country code, state code, market, service region). The FIX-RISK-005 authoring routes read it in the API layer (ADR-0010 PE-3, PE-15; ADR-0011 S4). No port is bound for Trust & Risk.
+11. Land the permission rows of this requirement under ADR-0012 R11: a Customer & Identity migration in this pull request (or a FIX-ID follow-up) adds an `identity.Permission` row for each key under Authorization, with its resource type, and the `RolePermission` rows for `homeowner` and `platform_admin`. It is reviewed as a Customer & Identity change, as FIX-RISK-005 does for Trust & Risk.
+12. Add tests, run every root check and write the completion report.
 
 ## Alternative Flows
 
@@ -61,7 +70,7 @@ FIX-HOME-006 reaches sequence position 11 and its dependencies are DONE on `main
 
 ## Failure Flows
 
-- No waitlist consent type exists yet (OD-0011-3 open), or the user has no effective consent to keep waitlist details: `HOME_WAITLIST_CONSENT_REQUIRED`, nothing written.
+- The user has no effective waitlist consent: `HOME_WAITLIST_CONSENT_REQUIRED`, nothing written.
 - Consent query unavailable or unknown: fail closed with a stable code, nothing written (ADR-0011).
 - Invalid ZIP code: a stable 400 code, without echoing the value.
 - An invalid time zone on a market update: refused. Time zones are validated against the runtime's IANA list.
@@ -100,18 +109,18 @@ Marketplace & Supply owns `ServiceZone` (technician service zones, `SERVICE_ZONE
    - the region is closed.
 
    The pilot community names and ZIP codes are FD-01 F-1 and F-4. Renaming the placeholder market to the corridor of FD-01 statement 1 is a data change through the privileged command, not code.
-4. A waitlist entry requires the homeowner's effective consent to keep waitlist details (FD-14, "Waitlist entries"). Which consent that is, is open founder decision OD-0011-3: FD-14 statement 1 lists four consents and none covers it. Until OD-0011-3 is decided, joining fails closed. The consent is read through Customer & Identity's `GetEffectiveConsent` at decision time, per ADR-0011, never from a cache or projection. Granting or withdrawing it is a Customer & Identity command; this requirement never writes consent.
+4. A waitlist entry requires the homeowner's effective waitlist consent (FD-14, "Waitlist entries"), the fifth FD-14 consent type decided by the founder on 2026-11-02 (OD-0011-3). The consent is read through Customer & Identity's `GetEffectiveConsent` at decision time, per ADR-0011, never from a cache or projection. Granting or withdrawing it is a Customer & Identity command; this requirement never writes consent.
 5. Waitlist data is minimised to the internal user id, the ZIP code and the market. A user has at most one entry per ZIP code.
 6. `LeaveWaitlist` and the removal of all of a user's entries share one deletion path, invocable by the user or by a named system actor (ADR-0012 registry). The FIX-HOME-005 consumers of `CONSENT_WITHDRAWN` and the account-deletion event call it.
 7. Demand evidence is aggregate only: counts by ZIP code and market, never user ids.
-8. `CreateProperty` is not refused for an out-of-area address in Wave 1. Whether it should be is an open founder decision (see Open Decisions). The property records a null market reference when its ZIP code is in no known market.
+8. `CreateProperty` is not refused for an out-of-area address: the founder decided on 2026-11-02 that an out-of-area homeowner may create their property record while on the waitlist (OD-HOME-006-01). No policy and no Home Intelligence `EvaluatePolicy` port exist for it in Wave 1. The property records a null market reference when its ZIP code is in no known market.
 9. The property's market reference becomes `market_id` in logs and, through FIX-HOME-004, in the event envelope.
 10. Home Intelligence exports one geography query on `src/contracts/public.ts`. It answers whether a market or service region exists and returns its full path (country code, state code, market, service region). It accepts no `Transaction` and returns no persistence row (ADR-0011 T2). The FIX-RISK-005 authoring routes read it and pass the path to Trust & Risk as command input (ADR-0010 PE-3, PE-15).
 
 ## Policy Decisions
 
 - Serviceability is coverage data, not a policy threshold.
-- Whether an out-of-area homeowner may create a property, and whether service eligibility depends on more than coverage, are open decisions. If decided as policy, they are evaluated through Trust & Risk per ADR-0010 and ADR-0011 as an additive change.
+- An out-of-area homeowner may create a property record while waitlisted (OD-HOME-006-01, decided by the founder on 2026-11-02); this is not a policy. Whether service eligibility will depend on more than coverage is not decided and is not needed in Wave 1; a later policy would follow ADR-0010 and ADR-0011 in the requirement that adds it.
 - No threshold is introduced.
 
 ## Authorization
@@ -243,11 +252,11 @@ None. Flags may target the market by its identifier later (FD-01 consequences), 
 
 ## Acceptance Criteria
 
-- [ ] AC-01: After `pnpm db:migrate` on an empty database there is exactly one market (country US, jurisdiction TX, time zone `America/Chicago`) with one service region and one community. The coverage is empty, the region is closed, and no seeded name is a pilot community name or contains a ZIP code.
+- [ ] AC-01: After `pnpm db:migrate` on an empty database there is exactly one market (country code `US`, state code `US-TX`, time zone `America/Chicago`) with one service region and one community. The coverage is empty, the region is closed, and no seeded name is a pilot community name or contains a ZIP code.
 - [ ] AC-02: A test fails if the string `America/Chicago` appears in source outside the seed migration and tests.
 - [ ] AC-03: With fixture coverage, a ZIP code in an open region answers serviceable with its market and region. A ZIP code in a closed region, or in none, answers out of area with the waitlist offered. An invalid ZIP code answers a stable 400 without echoing the value.
 - [ ] AC-04: `CreateProperty` and `UpdatePropertyAddress` record the market reference resolved from the ZIP code, or null when it is in no known market. Neither refuses an out-of-area address.
-- [ ] AC-05: While OD-0011-3 is undecided, `JoinWaitlist` answers `HOME_WAITLIST_CONSENT_REQUIRED` and writes nothing. With a test-only consent type in the consent-port fake: effective consent creates one entry and a second join for the same ZIP code returns it; without consent it answers `HOME_WAITLIST_CONSENT_REQUIRED`; with the consent query unavailable it fails closed. No failure writes anything (integration tests; ADR-0011 Verification).
+- [ ] AC-05: With the waitlist consent type seeded by FIX-ID-001 (OD-0011-3): effective consent creates one entry and a second join for the same ZIP code returns it; without consent it answers `HOME_WAITLIST_CONSENT_REQUIRED`; with the consent query unavailable it fails closed. No failure writes anything (integration tests; ADR-0011 Verification).
 - [ ] AC-06: `LeaveWaitlist` does not change the user's consent. Consent is withdrawn only through Customer & Identity (test asserts no `identity` write and no consent call other than the read).
 - [ ] AC-07: `LeaveWaitlist` deletes the entry, and the user-removal path deletes all of a user's entries. Both are audited without the ZIP code. A system actor not named for the removal path is refused.
 - [ ] AC-08: `GetWaitlistDemand` returns counts by ZIP code and market and never a user id.
@@ -259,6 +268,9 @@ None. Flags may target the market by its identifier later (FD-01 consequences), 
 - [ ] AC-14: The facade's geography query returns existence and the full path (`US`, `US-TX`, market, region) for the seeded market and region, and "not found" for an unknown id. It imports no `Transaction` (ADR-0011 T2).
 - [ ] AC-15: The property and twin responses of FIX-HOME-002 carry the market reference and name, the IANA time zone, and the region and community when known; a property in no known market carries nulls.
 - [ ] AC-16: The consent port is declared in the manifest `ports` key and accepted by the validator; the port contract suite passes against the fake and the real adapter with a decision pool of one connection; a decision-pool acquire timeout fails closed with the retryable code (ADR-0011 P1 to P3 and Verification).
+- [ ] AC-17: Fixtures prove the port checks: a port naming an unknown provider or operation fails the validator; a `kind: command` port not on the allowlist fails; a port that closes a cycle in the declared port graph fails `ARCH_DOMAIN_CYCLE`; a `trust-risk` port fails (ADR-0011 Verification, "Declared ports").
+- [ ] AC-18: The P1 pool-saturation integration test passes: with more concurrent `JoinWaitlist` requests than the request pool holds, each completes or fails with the retryable code, and none outlives the deadline plus the acquire bound (ADR-0011 Verification, "Pools").
+- [ ] AC-19: Every permission a FIX-HOME-006 route authorizes has an `identity.Permission` row with its resource type and the `RolePermission` rows for its intended holders, landed through a Customer & Identity migration (ADR-0012 R11).
 
 ## Unit Tests
 
@@ -315,10 +327,10 @@ None. FIX-HO-002 and FIX-VS-001 cover the journey.
 | --- | --- | --- |
 | FD-01 F-1 | Name the two pilot communities | Replacing the placeholder community; Wave 3 supply onboarding |
 | FD-01 F-4 | The ZIP codes of each zone | Real coverage and opening a real region; before Wave 3 |
-| OD-0011-3 | Which consent covers keeping waitlist details; FD-14 statement 1 lists four consents and none covers it | Joining the waitlist: it fails closed until decided |
+| OD-0011-3 | Which consent covers keeping waitlist details. Decided by the founder on 2026-11-02: a fifth FD-14 consent type ("contact me when Fixora serves my area"), amending statement 1 | Nothing; joining works once FIX-ID-001 has seeded the type |
 | FD-14 F-1 | Counsel review of the consent wording | Nothing in Wave 1; before beta |
-| OD-HOME-006-01 | Whether a homeowner outside the open areas may create a property record while waitlisted (FD-01 statement 7 is silent) | Nothing in Wave 1: the default refuses nothing. A refusal later is a policy per ADR-0010 |
-| Constitution section 33 (geocoder, maps and address-validation vendor) | Vendor selection | Nothing: the check is ZIP-first |
+| OD-HOME-006-01 | Whether a homeowner outside the open areas may create a property record while waitlisted (FD-01 statement 7 is silent). Decided by the founder on 2026-11-02: yes, with no policy | Nothing |
+| OD-HOME-006-02 | Geocoder, maps and address-validation vendor (Constitution section 33; Initial Deployment Specification section 44) | Nothing: the check is ZIP-first |
 | OD-SEC-002-01, OD-SEC-002-08 to -10 | Rate-limit numbers | An anonymous check; nothing here |
 | OD-DATA-006-05 | Deleted data in backups | Nothing before beta |
 
@@ -330,11 +342,6 @@ Engineering decisions for the plan:
 - The placeholder display names.
 - The fixed seed identifiers.
 - Permission keys, paths and error codes.
-
-Alignment items for PR #147, not decided here:
-
-- ADR-0011's "Waitlist" row names FIX-HOME-002 and brief item A4, and its OD-0011-4 asks which domain owns the zone check. The founder placed both in Home Intelligence, in FIX-HOME-006, on 2026-11-02; the row should name FIX-HOME-006 and OD-0011-4 can be marked answered.
-- ADR-0010's Consequences give FIX-HOME-002 the public geography path query; after the same decision it is FIX-HOME-006's.
 
 ## Definition of Done
 

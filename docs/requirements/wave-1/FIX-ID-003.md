@@ -8,7 +8,7 @@
 **Participating domains:** none  
 **Client applications:** none directly; the Homeowner app sees the results through FIX-ID-002 error codes  
 **Dependencies:** FIX-ID-001  
-**Required reading:** Customer & Identity Domain Specification sections 5, 6, 13, 17 and 22 (`docs/04-domains/01-customer-identity.md`), Architecture Constitution sections 5, 10 and 29, FD-14 statements 1 to 3 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`), ADR-0012 R13 and R14, the FIX-ID-001 implementation record
+**Required reading:** Customer & Identity Domain Specification sections 5, 6, 13, 17 and 22 (`docs/04-domains/01-customer-identity.md`), Architecture Constitution sections 5, 10 and 29, FD-14 statements 1 to 3 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`), ADR-0012 R13, R14 and R20, the amendment of 2026-11-02 to specification section 5 (`ReinstateUser`), the FIX-ID-001 implementation record
 
 ## Business Objective
 
@@ -40,8 +40,7 @@ The requirement reaches sequence position 05 and FIX-ID-001 is DONE on `main`.
 
 ## Alternative Flows
 
-- **A transition the specification does not name is needed by a later flow** (for example reinstating a suspended account, or removing a household member). It is not added here. The plan raises a specification amendment, and the transition stays refused until the amendment is accepted.
-- **ADR-0012 OD-0012-1 not yet recorded.** The household-role invariants are written against the roles OD-0012-1 approves. Until then, the "at least one owner" invariant and the role checks are built behind the closed household-role set, which is empty, so no membership can be created. This blocks household creation in FIX-ID-002, which is visible and intended.
+- **A transition the specification does not name is needed by a later flow** (for example removing a household member, which the founder deferred on 2026-11-02 to the wave that ships invitations, OD-ID-003-02). It is not added here. The plan raises a specification amendment, and the transition stays refused until the amendment is accepted.
 
 ## Failure Flows
 
@@ -63,6 +62,7 @@ From specification section 5. Allowed transitions only; anything else is refused
 | --- | --- | --- | --- |
 | Account | `PENDING_VERIFICATION` | `ACTIVE` | `VerifyUser` |
 | Account | `ACTIVE` | `SUSPENDED` | `SuspendUser` |
+| Account | `SUSPENDED` | `ACTIVE` | `ReinstateUser` (specification amendment of 2026-11-02, OD-ID-003-02) |
 | Account | `PENDING_VERIFICATION`, `ACTIVE`, `SUSPENDED` | `CLOSED` | `CloseAccount` |
 | Household invitation | `CREATED` | `SENT` | the delivery step (see Open Decisions) |
 | Household invitation | `SENT` | `ACCEPTED` | `AcceptHouseholdInvitation` |
@@ -74,11 +74,13 @@ From specification section 5. Allowed transitions only; anything else is refused
 | Property access grant | granted | revoked | `RevokePropertyAccess` |
 | Role assignment | (none) | assigned | `AssignRole` |
 | Role assignment | assigned | revoked | `RevokeRole` |
+| Household membership | active | ended | `CloseAccount` of the member (ADR-0012 R20) |
+| Household role | `member` | `owner` | promotion inside `CloseAccount` of the household's last owner (R20) |
 
 Readings recorded in the plan, because the section 5 diagram is not explicit:
 
 - `CLOSED` is reachable from every non-closed account state. FD-14 statement 2 gives a homeowner account deletion, and invariant 5 allows privacy flows for a suspended account. `CLOSED` is terminal.
-- `SUSPENDED -> ACTIVE` is not in the specification and has no command. It is refused.
+- `SUSPENDED -> ACTIVE` is `ReinstateUser`, added to specification section 5 by the amendment of 2026-11-02 that the founder approved under OD-ID-003-02. It takes a required reason and is invoked only by a `platform_admin` (FIX-ID-002, FIX-ID-005). No other state reaches `ACTIVE` through it, and `CLOSED` stays terminal.
 - A consent grant after a withdrawal appends a new `GRANTED` record. No record is ever rewritten ("Each change appends history; it does not rewrite the past").
 - Revoking a `CREATED` invitation is the reading of the diagram's branches; expiry applies to `SENT` only.
 
@@ -88,14 +90,16 @@ Specification section 6, each with a guard and a test:
 
 1. One internal User may map to several provider identities; the internal id stays canonical. A mapping is never moved from one User to another.
 2. Property access is explicit. A grant names the household or user and the property id; possession of a property id grants nothing.
-3. Consent history is append-only, and effective consent is the latest record per user and type. Each of the four FD-14 statement 1 consents is granted and withdrawn on its own; a waitlist consent type joins them once OD-0011-3 is decided. Withdrawing one never changes another, and none is implied by terms acceptance.
+3. Consent history is append-only, and effective consent is the latest record per user and type. Each of the five consents of FD-14 statement 1 as amended on 2026-11-02 (the four original consents and the waitlist consent of OD-0011-3) is granted and withdrawn on its own. Withdrawing one never changes another, and none is implied by terms acceptance.
 4. A communication preference cannot broaden legal consent. A marketing channel cannot be enabled unless marketing consent is effective, and withdrawing marketing consent disables every marketing channel in the same transaction.
-5. A `SUSPENDED` or `CLOSED` account cannot perform protected mutations. The approved exceptions are `CloseAccount` from `SUSPENDED` and consent withdrawal. Withdrawal must stay possible; the plan records this reading for counsel review under FD-14 F-1.
+5. A `SUSPENDED` or `CLOSED` account cannot perform protected mutations. The approved exceptions are `CloseAccount` and consent withdrawal by a `SUSPENDED` account. A `CLOSED` account is terminal and keeps no exception; whether it must keep consent withdrawal goes to counsel under FD-14 F-1 and to the privacy-controls requirement FIX-ID-006 (Wave 2).
 6. Role and permission checks are server-side only. Nothing here reads a client value.
 
 Also enforced:
 
-- A household always has at least one member holding the owner household role, if ADR-0012 OD-0012-1 approves that rule, together with what happens when the last owner closes their account.
+- Household roles are exactly `owner` and `member`, and a household may have several owners (ADR-0012 R20; OD-0012-1, decided by the founder on 2026-11-02).
+- A household's last owner is never removed or demoted: a guard refuses it, ready for the removal and role-change commands of a later wave (no Wave 1 command removes or demotes a member).
+- The last owner may always close their account. `CloseAccount` ends the closing user's memberships, and if the user was a household's last owner and another member remains, the same transaction promotes the remaining member with the earliest membership start (ties broken by the lowest membership id) to `owner`. That rule is this plan's engineering choice for the founder's "a remaining member is promoted". If no member remains, the household is left without members and its grants give no access. The transition returns the promoted member so that FIX-ID-004 can publish the promotion for the member's notice.
 - An invitation is accepted at most once, and only by an authenticated User who is not already an active member of that household.
 - A role assignment grants nothing outside its scope id (ADR-0012 R8). An `organization`-scoped assignment is refused while `OrganizationMembership` does not exist (R8).
 - No household role implies payment authority (R15).
@@ -203,16 +207,18 @@ None.
 
 - [ ] AC-01: Every allowed transition in the table above has one domain function and a passing unit test. Every pair of states not in the table is refused with the stable transition code (generated table test).
 - [ ] AC-02: `CLOSED` is terminal: every operation on a closed account is refused.
-- [ ] AC-03: Each of the four FD-14 statement 1 consents is granted and withdrawn independently. Withdrawing one leaves the others unchanged, and accepting terms grants none of them. A waitlist consent type is added additively once OD-0011-3 is decided.
+- [ ] AC-03: Each of the five consents of FD-14 statement 1 as amended on 2026-11-02, the waitlist consent included, is granted and withdrawn independently. Withdrawing one leaves the others unchanged, and accepting terms grants none of them.
 - [ ] AC-04: A re-grant after withdrawal appends a new record, and the earlier records are unchanged (integration test reading the history).
 - [ ] AC-05: Enabling a marketing channel without effective marketing consent is refused. Withdrawing marketing consent disables every marketing channel in the same transaction (invariant 4).
-- [ ] AC-06: A `SUSPENDED` account is refused every protected mutation except `CloseAccount` and consent withdrawal (invariant 5).
+- [ ] AC-06: A `SUSPENDED` account is refused every protected mutation except `CloseAccount` and consent withdrawal, and a `CLOSED` account is refused every operation (invariant 5).
 - [ ] AC-07: `CloseAccount` removes no `AuthIdentityReference`, profile or audit row (integration test); only the FIX-ID-004 deletion path calls the FIX-ID-001 erase operation.
 - [ ] AC-08: An invitation cannot be accepted twice, cannot be accepted after `EXPIRED` or `REVOKED`, and cannot be accepted by a User who is already an active member.
 - [ ] AC-09: An `organization`-scoped role assignment is refused. A `market`-scoped assignment without a scope id is refused.
 - [ ] AC-10: Two concurrent transitions of one Account at the same version: exactly one commits (integration test).
 - [ ] AC-11: Two concurrent identical consent grants produce one effective record (integration test).
-- [ ] AC-12: The household-owner invariant is enforced exactly as ADR-0012 OD-0012-1 records it. If OD-0012-1 is not recorded, the requirement report says so and the invariant is pending.
+- [ ] AC-12: The household-role invariants hold as ADR-0012 R20 records them: a second owner is accepted; the guard refuses removing or demoting the last owner; the last owner's `CloseAccount` succeeds, ends their memberships and promotes the remaining member with the earliest membership start (lowest membership id on a tie), in one transaction (integration test with two and with three members); with no other member, closure succeeds and leaves the household without members.
+- [ ] AC-13: `ReinstateUser` moves `SUSPENDED` to `ACTIVE`, requires a reason, and is refused from every other state (generated table test).
+- [ ] AC-14: Promotion is deterministic: the same household state always promotes the same member (property test over membership start times and ids).
 
 ## Unit Tests
 
@@ -243,18 +249,18 @@ None.
 - Commands, routes and the API mapping of codes (FIX-ID-002).
 - Events (FIX-ID-004).
 - Authorisation (FIX-ID-005).
-- Reinstating a suspended account, removing a household member, and organization memberships: none has a command in the specification.
+- Removing a household member, deferred by the founder on 2026-11-02 to the wave that ships invitations (OD-ID-003-02), and organization memberships (Wave 3).
 - Invitation delivery (Engagement domain, not in Wave 1).
 
 ## Open Decisions
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-0012-1 | Household roles, the several-owners rule and the last owner's account closure | Founder | AC-12 and household creation in FIX-ID-002 |
-| OD-0011-3 | Which consent covers keeping waitlist details | Founder | The waitlist consent type; nothing else here |
+| OD-0012-1 | Household roles, the several-owners rule and the last owner's account closure: decided by the founder on 2026-11-02 (ADR-0012 R20) | Founder | Nothing; AC-12 implements it |
+| OD-0011-3 | Waitlist consent: decided by the founder on 2026-11-02 (a fifth FD-14 consent type) | Founder | Nothing; AC-03 covers it |
 | OD-0011-2 | When deletion follows a deletion request or closure, and whether `CloseAccount` counts as one | Founder | Nothing here; closure stays a state change |
 | OD-ID-003-01 | What marks an invitation `SENT` in Wave 1, while no messaging channel exists (the Engagement domain and a messaging vendor arrive later) | Founder | The `CREATED -> SENT` transition and therefore acceptance in FIX-ID-002 |
-| OD-ID-003-02 | A reinstatement transition (`SUSPENDED -> ACTIVE`) and member removal: specification amendments | Specification owner, founder approval | Nothing in Wave 1 |
+| OD-ID-003-02 | A reinstatement transition (`SUSPENDED -> ACTIVE`) and member removal: decided by the founder on 2026-11-02. `ReinstateUser` is approved and added by the dated amendment to specification section 5; member removal is deferred to the wave that ships invitations | Founder | Nothing in Wave 1 |
 | FD-14 F-1 | Counsel review, including whether consent withdrawal must stay open to suspended accounts | Founder with counsel | Nothing; due before beta |
 
 ## Definition of Done

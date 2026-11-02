@@ -5,7 +5,7 @@
 **Sequence:** 16 of 21  
 **Priority:** P0  
 **Owner:** home-intelligence  
-**Participating domains:** Customer & Identity (the composed `Authorizer`, the consent read, and the `CONSENT_WITHDRAWN` and account-deletion events), Trust & Risk (the hold query, and policy evaluation per ADR-0010 and ADR-0011)  
+**Participating domains:** Customer & Identity (the composed `Authorizer`, the consent read, and the `CONSENT_WITHDRAWN` and account-deletion events), Trust & Risk (the hold query; no policy evaluation, because no Wave 1 Home Intelligence command is policy-governed)  
 **Client applications:** none directly; it completes the server-side authorization that FIX-HO-002, FIX-HO-003 and FIX-VS-001 run against  
 **Dependencies:** FIX-HOME-002, FIX-HOME-004, FIX-HOME-006, FIX-ID-004, FIX-ID-005, FIX-RISK-002, ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
 **Required reading:** Home Intelligence Domain Specification sections 6, 14, 15, 17, 18 and 22, Architecture Constitution sections 10, 13, 20, 21, 23 and 29, API & Contract Specification section 30, ADR-0010, ADR-0011 and ADR-0012 (proposed, PR #147), `platform/auth/README.md`, `platform/audit/src/index.ts`, `platform/policy/README.md`, FIX-HOME-002, FIX-HOME-004 and FIX-HOME-006 records, FIX-RISK-002 record, FIX-ID-004 and FIX-ID-005 records
@@ -28,8 +28,8 @@ This requirement also adds Home Intelligence's two Wave 1 consumers, which delet
 ## Preconditions
 
 - FIX-HOME-002, FIX-HOME-004 and FIX-HOME-006 are merged, so that outbox rows exist to assert on.
-- FIX-ID-004 is merged: the consumer runner, `CONSENT_WITHDRAWN` and the account-deletion event are registered. FIX-ID-005 is merged: the Customer & Identity `Authorizer` is composed in `apps/api` (ADR-0011 lists it as a dependency of this requirement and of FIX-HOME-002).
-- FIX-RISK-002 is merged: Trust & Risk's policy evaluation and hold query (ADR-0011).
+- FIX-ID-004 is merged: the consumer runner, `CONSENT_WITHDRAWN` and the account-deletion event are registered. FIX-ID-005 is merged: the Customer & Identity `Authorizer` is composed in `apps/api` (ADR-0011 Consequences make it a dependency of this requirement and exclude the FIX-HOME-002 to FIX-ID-005 edge, which would close a cycle).
+- FIX-RISK-002 is merged: Trust & Risk's hold query (ADR-0011).
 - ADR-0010, ADR-0011 and ADR-0012 are Accepted.
 
 ## Trigger
@@ -41,27 +41,25 @@ FIX-HOME-005 reaches sequence position 16 and its dependencies are DONE on `main
 1. Read the required sources and the records of the requirements under test.
 2. Write `docs/implementation/FIX-HOME-005-plan.md`. It contains the authorization matrix (every Home Intelligence route against every actor kind), the audit inventory (every mutation and its audit row), the policy applicability review (every Wave 1 command: does a business policy apply?) and the failure inventory.
 3. Implement the matrix as tests. Fix every gap the tests expose in the owning code.
-4. Apply policy where the review finds a decided Wave 1 policy (see Policy Decisions).
-5. Add the consumers `home-intelligence.consent-withdrawn` and `home-intelligence.account-deleted` (ADR-0011 T3 names), each under `consumeOnce` with its own system-actor registry entry. Each reads its event through the registered schema (E1). Before deleting, each asks the Trust & Risk hold query through a declared port; a failed query means "do not delete" and the job retries (S6). It then deletes through the FIX-HOME-006 removal path in one `home` transaction. The consent consumer acts only on the waitlist consent type, which exists once OD-0011-3 is decided; it is tested with a test-only type. The account-deletion consumer also clears the household reference where FD-14 statement 2 requires it, keeping the property's anonymised history.
+4. Record the policy applicability review. Its expected result is that no Wave 1 Home Intelligence command is policy-governed (see Policy Decisions), so this requirement declares no policy and no `EvaluatePolicy` port.
+5. Add the consumers `home-intelligence.consent-withdrawn` and `home-intelligence.account-deleted` (ADR-0011 T3 names), each under `consumeOnce` with its own system-actor registry entry. Each reads its event through the registered schema (E1). Before deleting, each asks the Trust & Risk hold query through a declared port; a failed query means "do not delete" and the job retries (S6). It then deletes through the FIX-HOME-006 removal path in one `home` transaction. The consent consumer acts only on the waitlist consent type, the fifth FD-14 consent that FIX-ID-001 seeds (OD-0011-3, decided by the founder on 2026-11-02). The account-deletion consumer also clears the household reference where FD-14 statement 2 requires it, keeping the property's anonymised history.
 6. Amend Home Intelligence Domain Specification section 10 and the manifest for the two consumed events.
 7. Add the failure tests.
 8. Run every root check and write the completion report.
 
 ## Alternative Flows
 
-- **The review finds no Wave 1 Home Intelligence command governed by a decided policy:** the plan records the review table as the evidence. No speculative policy call is added; ADR-0010 forbids policies without a decision behind them.
-- **The founder has decided OD-HOME-006-01 (out-of-area property creation) by this point:** if the answer is a refusal or a condition, `CreateProperty` evaluates it through Trust & Risk per ADR-0010 and ADR-0011, and the policy's version is recorded with the decision.
+- **The review finds a command that a founder decision has made policy-governed since 2026-11-02:** the work stops for that command and the plan raises it; declaring the policy and Home Intelligence's `EvaluatePolicy` port is a scope change for the owner. As planned, none exists: the founder decided on 2026-11-02 that an out-of-area homeowner may create their property record while on the waitlist (OD-HOME-006-01), so `CreateProperty` evaluates no policy.
 
 ## Failure Flows
 
 - `AUTH_REQUIRED` (401), `AUTH_FORBIDDEN` (403), `HOME_PROPERTY_NOT_FOUND` (404 for a hidden property), and `AUTH_AUTHORIZER_UNAVAILABLE` when the authorizer is unavailable. Nothing is written in any case.
-- If a policy applies: `POLICY_BLOCKED`, `POLICY_REVIEW_REQUIRED`, `POLICY_UNRESOLVED` (a governed placeholder) and `POLICY_SOURCE_UNAVAILABLE` (or the codes ADR-0010 settles) each fail the command with nothing written.
 - A database failure at any step: no partial state, audit or outbox row.
 
 ## Owned / Referenced Entities
 
 - **Owned:** the Home Intelligence permission declarations and the tests. Fixes go in the owning Home Intelligence code.
-- **Referenced:** `platform.audit_events`, `platform.outbox_events` and `platform.idempotency_records` (read only in tests); the Customer & Identity `Authorizer`; the Trust & Risk policy-evaluation interface.
+- **Referenced:** `platform.audit_events`, `platform.outbox_events` and `platform.idempotency_records` (read only in tests); the Customer & Identity `Authorizer`; the Trust & Risk hold query.
 
 ## State Transitions
 
@@ -85,7 +83,7 @@ None new. The tests assert that a refused command causes no transition.
 ## Policy Decisions
 
 - **Policy name/versioning:** none is known for Wave 1 Home Intelligence commands. The plan's applicability review lists each command and records "no decided policy" or the policy's name.
-- **Candidate:** out-of-area property creation, pending the founder (OD-HOME-006-01). If decided, it is evaluated through Trust & Risk with its name and version (ADR-0010), and the decision record links to the command's audit row.
+- **Out-of-area property creation:** decided by the founder on 2026-11-02 (OD-HOME-006-01): an out-of-area homeowner may create their property record while on the waitlist. It is not a policy, and Wave 1 declares no Home Intelligence `EvaluatePolicy` port.
 - **Not hardcoded:** no unresolved threshold is written into code.
 
 ## Authorization
@@ -202,15 +200,16 @@ None. A test asserts that no Home Intelligence route branches authorization on a
 - [ ] AC-02: Every route answers 401 for an anonymous caller and 403 for a caller without the permission. Nothing is written in either case: no `home`, audit, outbox or idempotency row.
 - [ ] AC-03: Every property route answers 404 for a property the caller may not see, identical to an unknown id in status, code and body shape.
 - [ ] AC-04: Administration by a user holding only a `market` assignment answers 403 (ADR-0012 R9). Reading another user's waitlist entry answers 404. The demand query returns no user id.
-- [ ] AC-05: With the authorizer, the consent read or (where a policy applies) the policy interface unavailable, the command fails closed with a stable code and writes nothing.
+- [ ] AC-05: With the authorizer, the consent read or the hold query unavailable, the command or consumer fails closed with a stable code and writes nothing.
 - [ ] AC-06: The audit inventory test shows exactly one audit row per material action, with the internal actor id, request and correlation ids and the resource, and with no address, ZIP code, serial number or fact value.
 - [ ] AC-07: Refused and failed commands append no outbox row. A successful command that FIX-HOME-004 maps to an event appends exactly one; a successful FIX-HOME-006 command appends none.
 - [ ] AC-08: The idempotency and concurrency cases above pass.
-- [ ] AC-09: The policy applicability review is recorded. Either no Wave 1 Home Intelligence command is policy-governed, or each governed command evaluates its policy through Trust & Risk with name and version and fails closed on block, review, unresolved and unavailable outcomes (tests).
+- [ ] AC-09: The policy applicability review is recorded and shows no Wave 1 Home Intelligence command is policy-governed; `CreateProperty` for an out-of-area address succeeds and records a null market reference (OD-HOME-006-01), and the manifest declares no `EvaluatePolicy` port.
 - [ ] AC-10: A route declared without a permission fails the architecture or route contract test (a deliberate-violation fixture).
 - [ ] AC-11: Every negative response is documented in `contracts/api/openapi.yaml`; `pnpm contracts:validate` passes.
-- [ ] AC-12: `CONSENT_WITHDRAWN` for the waitlist consent type (a test-only type until OD-0011-3 is decided) removes the user's waitlist entries; a duplicate delivery removes nothing more (ADR-0011 Verification).
+- [ ] AC-12: `CONSENT_WITHDRAWN` for the waitlist consent type (OD-0011-3) removes the user's waitlist entries, `CONSENT_WITHDRAWN` for another consent type removes nothing, and a duplicate delivery removes nothing more (ADR-0011 Verification).
 - [ ] AC-13: The account-deletion event removes the user's waitlist entries and clears the household reference, and deletes nothing while a hold is active or while the hold query fails; the job retries (ADR-0011 Verification). Each consumer writes as its registered system actor, and an unlisted system actor is refused on the removal path.
+- [ ] AC-14: The property cells of the matrix follow OD-ID-005-01 (ADR-0012 R20) with the real `Authorizer`: a household `member` may read a property and update its details, equipment and fact disputes, and is refused `property.create` and `property.archive` with 403, the deny-until-decided default of open decision OD-HOME-002-01; an `owner` may do all of them.
 
 ## Unit Tests
 
@@ -226,7 +225,7 @@ Through the API pipeline against PostgreSQL, with the Customer & Identity `Autho
 - the audit inventory
 - outbox absence on refusal
 - idempotency and concurrency cases
-- consent and policy failure
+- consent and hold-query failure
 
 ## Contract Tests
 
@@ -239,7 +238,7 @@ None. FIX-VS-001 runs the journey.
 
 ## Failure Tests
 
-- Authorizer, consent read and policy interface unavailable.
+- Authorizer, consent read and hold query unavailable.
 - Database failure mid-command.
 - Request deadline with a retried key.
 - A deliberate route without a permission.
@@ -249,7 +248,7 @@ None. FIX-VS-001 runs the journey.
 - New commands or routes. The two consumers are the only new operations.
 - Policies without a founder decision.
 - Rate-limit buckets (OD-SEC-002-01, -08 to -10).
-- Step-up, MFA and separation of duties (ADR-0012 leaves them open; finding Z-7).
+- Step-up, MFA and separation of duties (ADR-0012 leaves them open; finding Z-7, owned by the identity provider founder round, OD-HO-001-04).
 - Client screens.
 - Who may read audit records (`GET /api/v1/manage/audit` has no owner yet).
 
@@ -257,12 +256,13 @@ None. FIX-VS-001 runs the journey.
 
 | Register ID | Item | Blocks |
 | --- | --- | --- |
-| OD-HOME-006-01 | Whether `CreateProperty` is refused or conditioned for an out-of-area address | AC-09 policy tests for that command, only if decided |
-| OD-0011-3 | Which consent covers keeping waitlist details | Which consent type the `CONSENT_WITHDRAWN` consumer acts on; tested with a test-only type until decided |
+| OD-HOME-006-01 | Whether `CreateProperty` is refused or conditioned for an out-of-area address. Decided by the founder on 2026-11-02: allowed while waitlisted, no policy | Nothing; AC-09 tests it |
+| OD-0011-3 | Which consent covers keeping waitlist details. Decided by the founder on 2026-11-02: a fifth FD-14 consent type | Nothing; AC-12 tests it |
 | OD-0011-2 | When deletion follows a request or closure | Nothing here; the account-deletion event is published only once it is decided |
 | FD-14 F-1 (counsel review) | Wording of the waitlist consent | Nothing before beta |
 | OD-SEC-002-01, OD-SEC-002-08 to -10 | Rate-limit numbers | Nothing here |
-| OD-0012-1 | Which household roles exist | The property-access cases use the household roles Customer & Identity provides; none is invented here |
+| OD-0012-1, OD-ID-005-01 | Which household roles exist and what each may do. Decided by the founder on 2026-11-02 (ADR-0012 R20) | Nothing; AC-14 tests the property cells |
+| OD-HOME-002-01 | May a household `member` create or archive a property (`property.create`, `property.archive`)? Open; not settled by OD-ID-005-01 (FIX-HOME-002) | Nothing in Wave 1: the member cell denies until decided, and AC-14 tests the denial |
 | FD-14 F-3 | Audit retention period | Nothing: no audit purge exists |
 
 

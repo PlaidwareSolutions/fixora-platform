@@ -37,15 +37,14 @@ The requirement reaches sequence position 01 and its dependencies are DONE on `m
 2. Add the `identity` tables for the Wave 1 aggregates (see Data Changes) as migrations under that layout.
 3. Define the aggregate types and repository interfaces in `domains/customer-identity/src/domain` and implement the repositories under `src/infrastructure/repositories/`, one per transactional aggregate (`domains/README.md`, "Data access").
 4. Implement the identity mapping in the domain: look up the internal User for a `(provider, subject)` pair and add a mapping for a User. Exposing it to the API is FIX-ID-002's.
-5. Seed the two Wave 1 roles of ADR-0012 R12, `homeowner` (kind `customer`, scope type `platform`) and `platform_admin` (kind `staff`, scope type `platform`), with no permission links, and the household roles that ADR-0012 OD-0012-1 approves. Permission rows and role-permission links are added by the requirements that declare permissions (R11) and by FIX-ID-005.
-6. Create the system-actor registry of ADR-0012: one versioned JSON contract under `contracts/schemas/`, its schema (`key`, `actor_id`, `kind`, `owner`, description) and the single `anonymous` entry (R7). This requirement fixes its path. Later requirements append their own entries: FIX-DATA-007 `retention-expiry`, FIX-ID-004 its consumers, FIX-RISK-004 its job.
+5. Seed the two Wave 1 roles of ADR-0012 R12, `homeowner` (kind `customer`, scope type `platform`) and `platform_admin` (kind `staff`, scope type `platform`), with no permission links, and the two household roles `owner` and `member` (ADR-0012 R20; OD-0012-1, decided by the founder on 2026-11-02). Permission rows and role-permission links are added by the requirements that declare permissions (R11) and by FIX-ID-005.
+6. Create the system-actor registry of ADR-0012: one versioned JSON contract under `contracts/schemas/`, its schema (`key`, `actor_id`, `kind`, `owner`, description) and the single `anonymous` entry (R7). This requirement fixes its path. Each requirement that adds a system actor appends its entry. ADR-0012 names these: `retention-expiry` (FIX-DATA-007); one per Customer & Identity consumer and one for the `AccountDeletionWorkflow` job (FIX-ID-004); one per Home Intelligence consumer (FIX-HOME-005); `trust-risk.policy-effective-date-activation` (FIX-RISK-004). The `VerifyUser` actor's entry comes with the identity provider adapter, as FIX-ID-002 records.
 7. Apply the ADR-0012 minimum supporting work: the event envelope's `actor_type` becomes the enum `user | system | anonymous`; `recordAuditEvent` and `outbox.append` validate actors against R2 to R5, refusing any other value, a `system` id that is not in the registry or is the `anonymous` entry, `anonymous` with any other id, and `user` with a registry id. Test fixtures and examples that use `homeowner`, `operations` or `technician` as an actor type change to `user`.
 8. Document the repository test pattern in `domains/README.md` and prove it with integration suites against real PostgreSQL.
 9. Run every root check and update the manifest, READMEs and contracts that changed.
 
 ## Alternative Flows
 
-- **ADR-0012 OD-0012-1 not yet decided.** The household-role table and its constraint are created, with no household-role value seeded. The parts of FIX-ID-002 and FIX-HO-001 that need a household role wait. Nothing else stops.
 - **A later requirement needs a system actor.** It appends its entry to the registry in its own pull request; entries are append-only and never removed (ADR-0012 R7). This requirement adds only `anonymous`.
 - **The chosen migration layout needs a runner change.** The change is made in `@fixora/platform-database` with its own tests, and no migration already applied on any environment is renamed or reordered.
 
@@ -82,8 +81,8 @@ None enforced here. The status columns carry the states of specification section
 - The internal User id is canonical. One User may have several `AuthIdentityReference` rows; one `(provider, subject)` pair maps to at most one User (unique constraint). Specification section 6, invariant 1.
 - Property access exists only as an explicit `PropertyAccessGrant` or household relationship. Possession of a property id grants nothing (invariant 2).
 - Consent and terms records are append-only. Effective consent is derived from the latest record, never stored by overwriting (invariant 3). The database refuses `UPDATE` and `DELETE` on them.
-- Consent types are the four separate choices of FD-14 statement 1: media capture, audio narration, AI training and evaluation use, and marketing. Each is its own record stream and is never bundled with terms acceptance.
-- Which consent covers keeping out-of-area waitlist details (FD-14 consequences table, "Waitlist entries"; FD-01 statement 7) is open founder decision OD-0011-3. No waitlist consent type is seeded; the type is added additively once OD-0011-3 is decided.
+- Consent types are the five separate choices of FD-14 statement 1 as amended on 2026-11-02: media capture, audio narration, AI training and evaluation use, marketing, and the waitlist consent, whose purpose is "contact me when Fixora serves my area" (OD-0011-3, decided by the founder on 2026-11-02; FD-14 amendment note). Each is its own record stream and is never bundled with terms acceptance.
+- This requirement seeds the waitlist consent type with the other four. Its wording is legal text for counsel (FD-14 F-1); the schema stores the type key only, never wording, as for terms (OD-ID-001-01).
 - The plan fixes the stored keys of the consent types (lowercase snake case, as the registered `consent_granted` v1 schema requires). Adding a type later is additive.
 - Role keys are lowercase snake case. Each role has a kind (`customer`, `partner` or `staff`) and one scope type (`platform`, `market` or `organization`). An assignment names its scope id, none for `platform` (ADR-0012 R8). Role keys are data and are not exported from `contracts/public.ts` as constants (R10).
 - Each `Permission` row records no resource type or exactly one, and carries the recovery mark of R18 (ADR-0012 R17, R18). This requirement marks no permission.
@@ -94,7 +93,7 @@ None enforced here. The status columns carry the states of specification section
 
 ## Policy Decisions
 
-No policy is declared or evaluated. No unresolved threshold is stored as a constant. Values that sources leave open (household-role set, invitation validity, terms versions) are data supplied later, never defaults invented here.
+No policy is declared or evaluated. No unresolved threshold is stored as a constant. Values that sources leave open (invitation validity, terms versions) are data supplied later, never defaults invented here. The household-role set is decided (OD-0012-1).
 
 ## Authorization
 
@@ -130,7 +129,7 @@ No policy is declared or evaluated. No unresolved threshold is stored as a const
 
 - **Owner schema:** `identity`.
 - **Tables:** one per owned Wave 1 entity, plus invitation and role-assignment tables. Common columns follow Data Architecture section 6: `id` (uuid), `created_at`, `updated_at`, and `version` where optimistic concurrency is needed. Explicit business timestamps (`effective_at`, `accepted_at`, `revoked_at`, `expires_at`) are used, and `updated_at` is never business history.
-- **Migration:** under the layout this requirement decides (M2). Expand-only; no destructive statement. Seeds are limited to the two ADR-0012 R12 roles and the OD-0012-1 household roles, once decided.
+- **Migration:** under the layout this requirement decides (M2). Expand-only; no destructive statement. Seeds are limited to the two ADR-0012 R12 roles, the household roles `owner` and `member` (R20) and the five consent types.
 - **Columns ADR-0012 assigns here:** role kind and scope type; the assignment's scope id; the permission's resource type and recovery mark; the access grant's grantee type.
 - **Indexes:** unique `(provider, subject)` on `AuthIdentityReference`; lookups by user, by household and by property id; status and time columns used by the expiry and deletion paths.
 - **Backfill:** none (no data exists).
@@ -201,8 +200,8 @@ None. No database-backed feature-flag store exists in Wave 1 (founder decision 2
 - [ ] AC-02: The `identity` schema holds the Wave 1 tables listed under Owned / Referenced Entities, with the columns ADR-0012 assigns here (role kind and scope type, assignment scope id, permission resource type and recovery mark, grant grantee type). Each status column refuses a value outside specification section 5 (integration test per column).
 - [ ] AC-03: One `(provider, subject)` pair cannot map to two Users. One User can hold two mappings. A lookup of an unmapped pair returns "not mapped" and creates nothing.
 - [ ] AC-04: `UPDATE` and `DELETE` on consent and terms records are refused by the database. Effective consent per type is derived from the latest record.
-- [ ] AC-05: The consent types are exactly the four of FD-14 statement 1, and each type is stored and read on its own. A waitlist consent type is added additively once OD-0011-3 is decided.
-- [ ] AC-06: The role catalog contains exactly `homeowner` (`customer`, `platform`) and `platform_admin` (`staff`, `platform`), with no permission links. No household role is seeded unless ADR-0012 OD-0012-1 is recorded.
+- [ ] AC-05: The consent types are exactly the five of FD-14 statement 1 as amended on 2026-11-02 (the four original consents and the waitlist consent of OD-0011-3), and each type is stored and read on its own.
+- [ ] AC-06: The role catalog contains exactly `homeowner` (`customer`, `platform`) and `platform_admin` (`staff`, `platform`), with no permission links. The household roles are exactly `owner` and `member`, and neither is a `Role` row (ADR-0012 R13, R20).
 - [ ] AC-07: `outbox.append` and `recordAuditEvent` refuse an `actor_type` outside `user | system | anonymous`, a `system` id not in the registry or equal to the `anonymous` entry, `anonymous` with any other id, and `user` with a registry id (unit tests). Every changed example and fixture validates.
 - [ ] AC-08: Two concurrent saves of one Household at the same version: exactly one commits, and the other surfaces the domain's version-conflict code (integration test).
 - [ ] AC-09: Repository integration suites run against real PostgreSQL in the existing CI step `pnpm test:integration`, using `@fixora/platform-database/testing`. No in-memory `Transaction` double is introduced (T9 decided and documented).
@@ -249,10 +248,10 @@ None. No deployable behaviour changes. The Development deploy runs the new migra
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-0012-1 | Which household roles exist in Wave 1, whether a household may have several owners, whether tenant, guest and property manager are roles or access grants, and what happens when the last owner closes their account | Founder | The household-role seed here; the household parts of FIX-ID-002, FIX-ID-003 and FIX-HO-001 |
-| OD-0011-3 | Which consent covers keeping out-of-area waitlist details | Founder | The waitlist consent type; joining the waitlist (FIX-HOME-006) fails closed until it is decided |
+| OD-0012-1 | Household roles: decided by the founder on 2026-11-02 (`owner` and `member`, several owners, promotion when the last owner closes their account; ADR-0012 R20) | Founder | Nothing; seeded here |
+| OD-0011-3 | Waitlist consent: decided by the founder on 2026-11-02 (a fifth FD-14 consent type; FD-14 amendment note) | Founder | Nothing; seeded here. Its wording is counsel's (FD-14 F-1) |
 | OD-0011-2 | How long after a deletion request, or after closure, deletion happens, and whether `CloseAccount` counts as a deletion request | Founder | When the erase operation is called (FIX-ID-004); nothing here |
-| Constitution section 33 | Final identity provider | Founder round before FIX-HO-001 | Nothing here; the mapping is provider-neutral |
+| OD-HO-001-04 | Final identity provider (Constitution section 33), chosen in the identity provider founder round before FIX-HO-001 | Founder | Nothing here; the mapping is provider-neutral |
 | FD-14 F-1 | Counsel review of statements 1 to 7, including keeping consent history after account deletion | Founder with counsel | Nothing here; due before beta |
 | FD-14 F-3 | Retention of audit records, and whether consent and terms history follows it | Founder with counsel and a CPA | Nothing here; no purge is built |
 | OD-DATA-006-05 | How long deleted personal data may survive in backups, and what must happen after a restore | Founder with counsel | Nothing here; due before beta |

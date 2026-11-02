@@ -42,8 +42,8 @@ Implement every Customer & Identity state transition as one explicit, tested dom
 - Authorization is server-side and deny by default; handlers check declared permissions, never role names (ADR-0012 R16).
 - Audit and events name a person only by the internal User id, never a provider subject, e-mail address or phone number (FD-14 statement 3; ADR-0012 R3).
 - Redis, caches and client state are never authoritative; no access, role or consent answer is cached.
-- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (Constitution section 33). Work against `platform/auth` and its test provider.
-- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond ADR-0012 OD-0012-1, a waitlist consent type (OD-0011-3), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
+- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (OD-HO-001-04; Constitution section 33). Work against `platform/auth` and its test provider.
+- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond `owner` and `member` (ADR-0012 R20), consent types beyond the five of FD-14 as amended on 2026-11-02, consent wording (FD-14 F-1), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
 - A material architecture change, or a finding that ADR-0010, ADR-0011 or ADR-0012 is insufficient, means an ADR proposal or amendment for the founder. Stop only the affected part (execution sequence, "Stop Rules").
 - Implement only the transitions specification section 5 names, plus the readings recorded in the requirement. A missing transition is a specification amendment, not code.
 - Domain functions are pure and do not authorise; authorisation stays at the API edge.
@@ -77,9 +77,9 @@ Write `docs/implementation/FIX-ID-003-plan.md` with the Operating Manual section
 
 Settle these points in the plan:
 
-- The transition table, each reading of the section 5 diagram (closure from every state, re-grant after withdrawal, revoking a `CREATED` invitation) and the error codes.
+- The transition table, each reading of the section 5 diagram (closure from every state, re-grant after withdrawal, revoking a `CREATED` invitation), `ReinstateUser` (`SUSPENDED -> ACTIVE`, from the specification amendment of 2026-11-02, OD-ID-003-02) and the error codes.
 - Which invariants are enforced in the database (partial unique indexes, append-only triggers) and which only in the domain. Closing an account erases nothing (ADR-0011, "Account closure").
-- The household-owner invariant and the last owner's closure as ADR-0012 OD-0012-1 records them, or their pending state.
+- The household-role invariants and the last owner's closure as ADR-0012 R20 records them (OD-0012-1, decided by the founder on 2026-11-02), with the promotion rule: the remaining member with the earliest membership start, lowest membership id on a tie.
 - The `CREATED -> SENT` trigger while OD-ID-003-01 is open.
 
 End the plan with a numbered decision list. Each item states the recommended option, the alternatives and what adopting it permits. Adopt the recommended option of every decision that stays inside the delegated boundary (operating model sections 2 step 3 and 6) and proceed. A decision that selects a vendor, invents a founder, legal or commercial value, meets an ADR trigger (Constitution section 31), or changes sequence, ownership, a deployable, infrastructure, spend or a security control is recorded as an open owner decision in the plan and the PR. Label the PR `needs-owner` and stop only the part that depends on it.

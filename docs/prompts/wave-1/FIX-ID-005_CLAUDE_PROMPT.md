@@ -25,7 +25,7 @@ The tests assert that no outbox row is written on denial (FIX-ID-004) and implem
 9. Architecture Constitution sections 16, 20, 21, 23 and 29
 10. Day-4 Target Architecture section 34 (`docs/02-architecture/day4-target-architecture.md`)
 11. `platform/auth/README.md` ("Authorisation"), `platform/audit/README.md`
-12. ADR-0012 (R1 to R19, Verification), ADR-0011 (S5, S6, R2, Verification), ADR-0010 (PE-8 to PE-11, PE-22, PE-24, PE-25)
+12. ADR-0012 (R1 to R20, Verification), ADR-0011 (S5, S6, R2, Verification), ADR-0010 (PE-8 to PE-11, PE-19, PE-22, PE-24, PE-25, and OD-0010-1, decided by the founder on 2026-11-02)
 13. The progress report findings Z-5, Z-6, Z-7, Z-8, Z-11 and S-8 (`docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`)
 14. The FIX-ID-001 to FIX-ID-004 implementation records
 - Authoritative requirement: `docs/requirements/wave-1/FIX-ID-005.md`
@@ -46,13 +46,14 @@ Implement the Customer & Identity `Authorizer` from current `identity` data, com
 - Authorization is server-side and deny by default; handlers check declared permissions, never role names (ADR-0012 R16).
 - Audit and events name a person only by the internal User id, never a provider subject, e-mail address or phone number (FD-14 statement 3; ADR-0012 R3).
 - Redis, caches and client state are never authoritative; no access, role or consent answer is cached.
-- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (Constitution section 33). Work against `platform/auth` and its test provider.
-- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond ADR-0012 OD-0012-1, a waitlist consent type (OD-0011-3), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
+- Vendor SDKs stay behind adapters. Name no identity provider: the vendor is chosen in a founder round before FIX-HO-001 (OD-HO-001-04; Constitution section 33). Work against `platform/auth` and its test provider.
+- Do not invent founder, legal or commercial values: retention beyond FD-14, terms or privacy text, household roles beyond `owner` and `member` (ADR-0012 R20), consent types beyond the five of FD-14 as amended on 2026-11-02, consent wording (FD-14 F-1), when deletion happens (OD-0011-2), screening criteria, invitation validity. Record each as an open decision with its register ID and what it blocks, and stop only that part.
 - A material architecture change, or a finding that ADR-0010, ADR-0011 or ADR-0012 is insufficient, means an ADR proposal or amendment for the founder. Stop only the affected part (execution sequence, "Stop Rules").
 - This is a security control. Deny by default, no cache, no allow-all switch, no bypass.
 - Seed only matrix rows with a source. A business-choice cell denies until the owner decides it.
-- Declare a Customer & Identity policy only if ADR-0011 OD-0011-1 is decided as gating screening. Every threshold stays an unresolved placeholder.
-- Permissions declared by other domains are granted without importing their packages and without another domain writing `identity`. If ADR-0012 does not cover the mechanism, raise an amendment.
+- Declare no Customer & Identity policy and no `EvaluatePolicy` port: the founder decided on 2026-11-02 that registration is not risk-screened in Wave 1 (ADR-0011 OD-0011-1). Export the sole-holder facade query that the FIX-RISK-005 approval route needs (requirement step 9; ADR-0010 PE-19, OD-0010-1).
+- The household cells follow OD-ID-005-01, decided by the founder on 2026-11-02: only owners invite, revoke a property's access or close the household's grants; members view and edit property details. `ReinstateUser` is `platform_admin` only.
+- Permissions declared by other domains are granted by the ADR-0012 R11 mechanism: Customer & Identity migrations or commands, landed by the declaring requirement or a FIX-ID follow-up. No import of their packages, and no other domain writes `identity`.
 
 ## Delivery Workflow
 
@@ -83,13 +84,14 @@ Write `docs/implementation/FIX-ID-005-plan.md` with the Operating Manual section
 Settle these points in the plan:
 
 - The `Authorizer` query design, its indexes and query plans, and its latency.
-- The authorization matrix, one row per permission, with the source of each cell; the cells raised as OD-ID-005-01.
-- The mechanism for granting other domains' permissions (Primary Flow step 4 of the requirement).
+- The authorization matrix, one row per permission, with the source of each cell (OD-ID-005-01 for the household cells); any cell no source or decision settles is raised with a register ID and denies.
+- Which other domains' permission rows exist at this merge (ADR-0012 R11, requirement step 4), checked by the step 8 test.
 - The 404 versus 403 rule and the not-found code used.
+- How the end of a membership at account closure, and a household left with no member, are denied on the next request (AC-19, ADR-0012 R20).
 - Wave 1 resolves `platform` scope only: a `market` or `organization` assignment grants nothing (ADR-0012 R9).
 - The ADR-0012 architecture rule as its Verification defines it, and the API composition integration test (every authorized permission has a matching `identity.Permission` row; every `RolePermission` names a declared key).
 - The shared port contract suite run against both the fake and the real `Authorizer`.
-- Whether a policy is declared (OD-0011-1), and if so its ADR-0010 definition.
+- That no Customer & Identity policy is declared (OD-0011-1, decided 2026-11-02), and the shape of the sole-holder facade query.
 
 End the plan with a numbered decision list. Each item states the recommended option, the alternatives and what adopting it permits. Adopt the recommended option of every decision that stays inside the delegated boundary (operating model sections 2 step 3 and 6) and proceed. A decision that selects a vendor, invents a founder, legal or commercial value, meets an ADR trigger (Constitution section 31), or changes sequence, ownership, a deployable, infrastructure, spend or a security control is recorded as an open owner decision in the plan and the PR. Label the PR `needs-owner` and stop only the part that depends on it.
 

@@ -7,12 +7,12 @@
 **Owner:** client/homeowner  
 **Participating domains:** Customer & Identity (users, households, terms, consents, the provider-subject mapping); Trust & Risk (server-evaluated policy behind the Customer & Identity operations, never called by the client)  
 **Client applications:** Homeowner (`apps/homeowner`, Railway service `homeowner-web`)  
-**Dependencies:** FIX-ID-002, FIX-ID-005, FIX-API-002, FIX-SEC-001, FIX-SEC-002, Identity provider founder round (Architecture Constitution section 33)  
+**Dependencies:** FIX-ID-002, FIX-ID-005, FIX-API-002, FIX-SEC-001, FIX-SEC-002, Identity provider founder round (OD-HO-001-04; Architecture Constitution section 33)  
 **Required reading:** Homeowner App Specification (sections 2, 5 to 7, 9, 10, 14, 16, 17, 20, 21); Client & Experience Architecture Standard (sections 3 to 8, 21, 22, 25 to 30, 32 to 35); Customer & Identity Domain Specification (sections 5 to 8, 17, 18); API & Contract Specification (sections 4 to 9, 12, 13, 24); `platform/auth/README.md`; `packages/auth-client/README.md`; `packages/api-client/README.md`; `apps/homeowner/README.md`; `docs/implementation/FIX-API-002-plan.md` (owner decisions of 2026-10-31); `docs/implementation/FIX-PLAT-004-plan.md` (D-2, D-7); `docs/implementation/FIX-SEC-002-plan.md` (OD-SEC-002-08, -11, -12, -15); FD-14 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`); ADR-0012 Role vocabulary; the ADR that records the identity provider choice; `docs/requirements/wave-1/FIX-ID-002.md` and `FIX-ID-005.md`
 
 ## Business Objective
 
-Let a homeowner sign in to the homeowner app through the chosen identity provider, become a known Fixora user, accept the terms, and create or join a household, so that the onboarding journey (Homeowner App Specification section 7, "Onboard Home") can continue to property onboarding (FIX-HO-002).
+Let a homeowner sign in to the homeowner app through the chosen identity provider, become a known Fixora user, accept the terms, and create a household, so that the onboarding journey (Homeowner App Specification section 7, "Onboard Home") can continue to property onboarding (FIX-HO-002).
 
 This requirement is also the first web-app requirement that calls the API. By the owner's decision of 2026-10-31 (`docs/implementation/FIX-API-002-plan.md`) it chooses the typed client generator and generates `@fixora/api-client` from `contracts/api/openapi.yaml`, and it gives `@fixora/auth-client` its first API. Both are shared client contracts that FIX-HO-002, FIX-HO-003 and every later client requirement reuse.
 
@@ -20,7 +20,6 @@ This requirement is also the first web-app requirement that calls the API. By th
 
 - A homeowner using the app for the first time (no Fixora user yet for their provider identity).
 - A returning homeowner or household member with an existing user and household.
-- A person invited to an existing household who opens the invitation link.
 - The anonymous visitor, who reaches only the public entry screen.
 
 ## Preconditions
@@ -32,7 +31,7 @@ This requirement is also the first web-app requirement that calls the API. By th
 
 ## Trigger
 
-A person opens the homeowner app, a deep link into it, or a household invitation link.
+A person opens the homeowner app or a deep link into it.
 
 ## Primary Flow
 
@@ -41,15 +40,14 @@ A person opens the homeowner app, a deep link into it, or a household invitation
 3. On return, the app holds a session and calls the API with the provider credential through `@fixora/api-client`. The API verifies the credential through the `AuthenticationProvider` port; the client never decides who the user is.
 4. The app loads the current user context (the FIX-ID-002 query behind `GET /api/v1/me`, API & Contract Specification section 13).
 5. When no Fixora user is mapped to the provider identity, the app calls the FIX-ID-002 registration operation, which maps the provider subject to an internal user identifier (FIX-ID-001; FD-14 statement 3).
-6. When the user has not accepted the current terms version, the app shows the terms and privacy notice version the server names and calls the terms acceptance operation. Terms acceptance carries no consent: the four FD-14 consents are separate choices (FD-14 statement 1) and are not asked here.
+6. When the user has not accepted the current terms version, the app shows the terms and privacy notice version the server names and calls the terms acceptance operation. Terms acceptance carries no consent: the FD-14 consents are separate choices (FD-14 statement 1, amended on 2026-11-02 with the waitlist consent) and are not asked here.
 7. When the user belongs to no household, the app offers to create one and calls the household creation operation.
-8. The app lands on the authenticated home, which shows the household and its role labels from the server, and offers "add your home", the entry to FIX-HO-002.
+8. The app lands on the authenticated home, which shows the household and its role label from the server (the creator is `owner`; ADR-0012 R20), and offers "add your home", the entry to FIX-HO-002.
 9. Sign-out ends the session at the provider and in the app and clears all client state of the user.
 
 ## Alternative Flows
 
 - **Returning user.** Steps 5 to 7 are skipped when the server says they are done; the app goes to the authenticated home or to the deep link the person asked for (Homeowner App Specification section 6).
-- **Invitation.** A person opening a household invitation link signs in (steps 1 to 6) and then accepts the invitation through the FIX-ID-002 operation instead of creating a household. An expired, revoked or already accepted invitation shows the state the server returns and offers to create a household.
 - **Deep link before sign-in.** The intended destination is kept through sign-in and resolved after it only if the server authorizes it; otherwise the app shows the access-denied or not-found state.
 - **Turnstile.** If FIX-ID-002 bound a challenged route (OD-SEC-002-11 and -12 decided), the app renders the challenge widget for that call and sends its token as the route requires. If it did not, no widget and no site key are added.
 
@@ -58,7 +56,7 @@ A person opens the homeowner app, a deep link into it, or a household invitation
 - **Provider unavailable** (`AUTH_PROVIDER_UNAVAILABLE`, 503, retryable): a retry state that keeps the person's place; never treated as signed in or as signed out.
 - **Credential invalid or expired** (`AUTH_CREDENTIAL_INVALID`, `AUTH_CREDENTIAL_EXPIRED`, `AUTH_REQUIRED`, 401): the app renews the session where the provider allows it, otherwise asks the person to sign in again and keeps any unsent form input (Client Standard section 5).
 - **Forbidden** (`AUTH_FORBIDDEN`, 403): an access-denied state that shows no protected data.
-- **Not found** (404 for a household or invitation the caller may not see): a not-found state identical to that of a resource that does not exist.
+- **Not found** (404 for a household the caller may not see): a not-found state identical to that of a resource that does not exist.
 - **Suspended or closed account** (the stable code FIX-ID-002 returns): an explanatory state with a support path; no protected action is offered.
 - **Validation** (`VALIDATION_*` or the operation's codes): field-level errors where the server names a field; input is kept.
 - **Conflict** (`VERSION_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`): the conflict pattern of Client Standard section 26: refetch, explain, never overwrite.
@@ -70,7 +68,7 @@ The client decides behaviour from the stable error `code` only, never from the E
 
 ## Owned / Referenced Entities
 
-The client owns no business entity. It reads and changes, only through Customer & Identity operations, `User`, `UserProfile`, `Household`, `HouseholdMember`, `HouseholdRole`, `TermsAcceptance` and household invitations (Customer & Identity Domain Specification section 3). It owns two shared client packages: `@fixora/api-client` (generated) and `@fixora/auth-client` (session handling behind a port).
+The client owns no business entity. It reads and changes, only through Customer & Identity operations, `User`, `UserProfile`, `Household`, `HouseholdMember`, `HouseholdRole` and `TermsAcceptance` (Customer & Identity Domain Specification section 3). It owns two shared client packages: `@fixora/api-client` (generated) and `@fixora/auth-client` (session handling behind a port).
 
 ## State Transitions
 
@@ -98,7 +96,7 @@ The client evaluates no policy and holds no threshold. A policy rejection from a
 
 ## API Contracts
 
-- **Method/path:** the Customer & Identity operations of FIX-ID-002 as published in `contracts/api/openapi.yaml`: current user context, registration, terms acceptance, household creation, household read and invitation acceptance. API & Contract Specification section 13 names `GET /api/v1/me`, `POST /api/v1/households` and `GET /api/v1/households/{id}` as the illustrative surface; the published operations are authoritative.
+- **Method/path:** the Customer & Identity operations of FIX-ID-002 as published in `contracts/api/openapi.yaml`: current user context, registration, terms acceptance, household creation and household read. API & Contract Specification section 13 names `GET /api/v1/me`, `POST /api/v1/households` and `GET /api/v1/households/{id}` as the illustrative surface; the published operations are authoritative.
 - **Request:** sent only through `@fixora/api-client`, generated from the contract; no hand-written path, type or DTO. Every request carries `x-request-id` and `x-correlation-id` (uuids), `x-fixora-client: homeowner-web`, `x-fixora-client-version` and `x-fixora-build-id` (`apps/api/README.md`, pipeline steps 1 and 2).
 - **Response:** the `{ data, meta }` envelope; the client reads `x-request-id`, `x-correlation-id` and `idempotency-replayed`.
 - **Errors:** the standard error envelope, mapped by `code` (Client Standard section 8).
@@ -109,7 +107,7 @@ This requirement adds no API operation. A gap in FIX-ID-002's contract goes back
 
 ## Events Published
 
-None. The client publishes no canonical event. The server-side events of these operations (`USER_REGISTERED`, `TERMS_ACCEPTED`, `HOUSEHOLD_CREATED`, `HOUSEHOLD_MEMBER_JOINED`) belong to Customer & Identity (FIX-ID-004).
+None. The client publishes no canonical event. The server-side events of these operations (`USER_REGISTERED`, `TERMS_ACCEPTED`, `HOUSEHOLD_CREATED`) belong to Customer & Identity (FIX-ID-004).
 
 - **Outbox required:** not applicable to the client.
 
@@ -168,7 +166,7 @@ The client writes no audit. Customer & Identity audits registration, terms accep
 
 ## Offline Behavior
 
-Online-only. Sign-in, registration, terms acceptance, household creation and invitation acceptance are never treated as committed while offline (Homeowner App Specification section 11). Offline shows a connectivity state and keeps unsent form input in memory. No service worker is added here (FIX-HO-018 owns installability and updates, Wave 7).
+Online-only. Sign-in, registration, terms acceptance and household creation are never treated as committed while offline (Homeowner App Specification section 11). Offline shows a connectivity state and keeps unsent form input in memory. No service worker is added here (FIX-HO-018 owns installability and updates, Wave 7).
 
 ## Realtime Behavior
 
@@ -188,8 +186,8 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02),
 - [ ] AC-02: Every request made through `@fixora/api-client` carries a uuid `x-request-id` and `x-correlation-id` and the three `x-fixora-*` client headers; the API's echoed `x-correlation-id` equals the one sent (integration test against the API).
 - [ ] AC-03: A first-time person signs in, is registered, accepts the current terms version and creates a household, and lands on the authenticated home showing that household (E2E, test provider).
 - [ ] AC-04: A returning user with a household goes straight to the authenticated home; a deep link requested before sign-in is resolved after it when authorized, and shows the not-found state when the server answers 404 (E2E).
-- [ ] AC-05: An invited person signs in and joins the inviting household; an expired or revoked invitation shows the server's state and offers household creation (E2E).
-- [ ] AC-06: Terms acceptance asks for no consent; no FD-14 consent (media capture, audio narration, AI training and evaluation, marketing) is requested or pre-set in this flow (component and E2E test).
+- [ ] AC-05: Deferred. Joining a household by invitation moves to the wave that ships invitation sending: `InviteHouseholdMember` fails closed until OD-ID-002-01 and OD-ID-003-01 are decided (FIX-ID-002 AC-13), so no invitation can reach a person in Wave 1. The number is kept so that the other criteria keep theirs.
+- [ ] AC-06: Terms acceptance asks for no consent; no FD-14 consent (media capture, audio narration, AI training and evaluation, marketing, waitlist) is requested or pre-set in this flow (component and E2E test).
 - [ ] AC-07: Anonymous access to any authenticated screen shows the sign-in state and fetches no protected data; a 403 shows the access-denied state with no protected data; a 404 for another household's identifier shows the same state as a missing household (E2E against the real API with FIX-ID-005's authorizer).
 - [ ] AC-08: An expired credential mid-flow leads to re-authentication and keeps unsent form input; `AUTH_PROVIDER_UNAVAILABLE` shows a retry state and neither signs the person in nor out (component tests with the fake provider states).
 - [ ] AC-09: A household creation retried after a timeout reuses its `Idempotency-Key` and yields one household; a replayed response is shown as success (integration test).
@@ -211,7 +209,7 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02),
 
 ## Integration Tests
 
-- `@fixora/api-client` against the real API composed with the test provider and FIX-ID-005's authorizer: registration, terms, household creation and read, invitation acceptance; idempotent retry; 401, 403, 404.
+- `@fixora/api-client` against the real API composed with the test provider and FIX-ID-005's authorizer: registration, terms, household creation and read; idempotent retry; 401, 403, 404.
 - CORS from the homeowner origin: a preflight and an actual request succeed from a listed origin (FIX-SEC-002).
 - Headers of the built homeowner app on `next start`.
 
@@ -222,7 +220,7 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02),
 
 ## E2E Tests
 
-Browser E2E with Playwright under `tests/e2e` (Repository & Workspace Specification sections 2 and 3), run by `pnpm test:e2e` in the existing CI job without a new job: AC-03, AC-04, AC-05, AC-07 and AC-12, against the API composed with the test provider and real PostgreSQL. This requirement creates the E2E harness that FIX-HO-002, FIX-HO-003 and FIX-VS-001 reuse.
+Browser E2E with Playwright under `tests/e2e` (Repository & Workspace Specification sections 2 and 3), run by `pnpm test:e2e` in the existing CI job without a new job: AC-03, AC-04, AC-07 and AC-12, against the API composed with the test provider and real PostgreSQL. This requirement creates the E2E harness that FIX-HO-002, FIX-HO-003 and FIX-VS-001 reuse.
 
 ## Failure Tests
 
@@ -231,9 +229,10 @@ Provider unavailable, credential expired mid-flow, API timeout followed by a sam
 ## Out of Scope
 
 - Property onboarding, zone check and waitlist (FIX-HO-002); the property dashboard (FIX-HO-003); the end-to-end slice and its Staging run (FIX-VS-001).
-- Sending household invitations, managing members, profile and preference screens, consent overview and withdrawal of the FD-14 consents, notification preferences (FIX-HO-017, Wave 7).
-- Account deletion and data export entry points (Homeowner App Specification section 17; FD-14 statement 2): not placed in a Wave 1 client requirement.
-- Step-up or recent authentication, MFA and separation of duties (no owner assigned, `platform/auth/README.md`); no Wave 1 homeowner action needs them.
+- Sending and accepting household invitations and managing members: deferred to the wave that ships invitation sending (OD-ID-002-01, OD-ID-003-01; member removal, OD-ID-003-02).
+- Profile and notification preference screens (FIX-HO-017, Wave 7).
+- Consent overview and withdrawal, closing the account, and requesting deletion or an export of one's data (Homeowner App Specification section 17; FD-14 statement 2): FIX-ID-006, homeowner privacy controls and data export (Wave 2), approved by the founder on 2026-11-02.
+- Step-up or recent authentication, MFA and separation of duties (finding Z-7, owned by the identity provider founder round, OD-HO-001-04); no Wave 1 homeowner action needs them.
 - Web App Manifest, service worker, install and update behaviour, `CLIENT_VERSION_UNSUPPORTED` handling (FIX-HO-018); offline resilience (FIX-HO-019); the accessibility and analytics baseline (FIX-HO-020).
 - Any new API operation, schema or event.
 - Any client feature flag.
@@ -242,19 +241,20 @@ Provider unavailable, credential expired mid-flow, API timeout followed by a sam
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| Constitution section 33, "final identity provider" | The identity provider vendor, chosen in a dedicated founder round and recorded in an ADR (section 31, material security/auth architecture) | Founder | The start of this requirement (entry gate 5 of the Wave 1 sequence) |
+| OD-HO-001-04 | The identity provider vendor (Constitution section 33, "final identity provider"), chosen in the identity provider founder round and recorded in an ADR (section 31, material security/auth architecture). The round also owns finding Z-7 (step-up, recent authentication, MFA) | Founder | The start of this requirement (entry gate 5 of the Wave 1 sequence) |
 | OD-HO-001-01 | Who delivers the server-side adapter for the chosen provider behind `AuthenticationProvider`; recommended: this requirement, since no other Wave 1 requirement names it | Founder (sequence scope) | The Staging sign-in; CI runs on the test provider meanwhile |
 | OD-HO-001-02 | The browser session mechanism and the API credential transport. FIX-PLAT-004 D-7 keeps `Authorization: Bearer` only and defers cookie or session transport to the provider choice or the first client flow; a server-side session, a backend-for-frontend or a cookie credential at the API is a material auth architecture change and needs an ADR | Plan decision; ADR and founder if the transport changes | The session part of this requirement, if an ADR is needed |
 | OD-HO-001-03 (owner action) | Provider tenant or application per environment, redirect addresses, public client configuration values and any secret as sealed Railway variables; any provider spend | Founder | Sign-in on Development and Staging |
-| OD-0012-1 | Which household roles exist, several owners, and the last owner's account closure | Founder | Household creation and invitation acceptance on every environment: the screens show only the household roles the founder approved, and household entry waits until it is decided |
-| OD-0011-1 | Whether account registration is gated by risk screening | Founder | Nothing until decided: no screening runs. If gating is chosen, the registration flow gains a screening-refusal state that shows the server's stable code |
+| OD-0012-1 | Which household roles exist, several owners, and the last owner's account closure. Decided by the founder on 2026-11-02: `owner` and `member` (ADR-0012 R20) | Founder | Nothing; the creator of a household is its `owner` |
+| OD-0011-1 | Whether account registration is gated by risk screening. Decided by the founder on 2026-11-02: no screening in Wave 1, revisited before beta | Founder | Nothing; the flow has no screening state |
+| OD-ID-002-01, OD-ID-003-01 | Invitation validity and what marks an invitation sent | Founder | Joining by invitation (AC-05), deferred to the wave that ships invitation sending |
 | OD-SEC-002-11, OD-SEC-002-12 | Turnstile flows, widget mode, keys and the specification additions | Founder | The challenge widget, only if FIX-ID-002 bound a challenged route |
 | OD-SEC-002-15 | Where HSTS and `nosniff` are set for the API | Founder | HSTS; not the client CSP |
 | OD-SEC-002-08 | The 429 category | Founder | Nothing here: the client reads `code` and `Retry-After` |
 | OD-ID-001-01 | Terms of service and privacy notice text and version: legal text; no source owns it (`docs/04-domains/01-customer-identity.md`) | Founder with counsel | Beta, not the build: a governed placeholder marked "not for release" is shown, and its version is server data |
 | FD-14 F-1 | Counsel review of FD-14 statements 1 to 7 | Founder with counsel | Beta, not the build |
 | FD-14 F-4 | Retention of data stored on devices | Founder; engineering proposes | Nothing while the client keeps only session material |
-| Constitution section 33, "final observability provider" | Client error reporting and analytics vendor | Founder | Delivery of client reports and analytics; the port has no vendor adapter |
+| OD-HO-001-05 | Client error reporting and analytics vendor (Constitution section 33, "final observability provider") | Founder | Delivery of client reports and analytics; the port has no vendor adapter |
 
 The generator choice and the E2E runner wiring are engineering decisions delegated by the owner (FIX-API-002, owner decision of 2026-10-31; Workspace Specification section 3 names Playwright). Each new development dependency is recorded for the owner in the plan, as `yaml` was in FIX-API-002 (D2).
 
