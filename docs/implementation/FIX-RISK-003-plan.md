@@ -102,12 +102,12 @@ One fresh-context critique (16 findings, 14 distinct: the AC-06 rollback test an
 
 ## 2. Phase 2 implementation record
 
-Implemented on `req/FIX-RISK-003-policy-invariants` (draft pull request #162) in three sequential parts: A the database guard, the codes and the repository changes; B the pure state machines and invariants; C the lifecycle persistence, observability, the lifecycle integration suites and the records. The branch was not merged with `main` during the work; `main` has since taken `0012_identity-invariants.sql` (FIX-ID-003, PR #159), so this branch's `0012` is renumbered at merge (section 2.6).
+Implemented on `req/FIX-RISK-003-policy-invariants` (draft pull request #162) in three sequential parts: A the database guard, the codes and the repository changes; B the pure state machines and invariants; C the lifecycle persistence, observability, the lifecycle integration suites and the records. The parts were committed together as `fe6a63c`; `origin/main` (FIX-ID-003, PR #159, and its reconciliation #165) was then merged in as `cab1a5f`. `main` had taken `0012_identity-invariants.sql`, so this branch's unapplied migration was renumbered on the branch to `0013_risk-lifecycle-guards.sql` (deviation 23), and the final battery of section 2.4 ran at that merge.
 
 ### 2.1 Files
 
 - **Part A, database guard, codes and repository changes.**
-  - `platform/database/migrations/0012_risk-lifecycle-guards.sql` (`-- owner: trust-risk`, expand-only): `risk.guard_policy_version_transition()` with trigger `policy_versions_guard_edge` (D2 pairs only, else 23514 `policy_versions_transition_check`; fires after `policy_versions_guard_content` and before `policy_versions_guard_exclusive_active`), `policy_versions_approval_present_check`, and `risk.guard_retention_hold_transition()` with trigger `retention_holds_released_terminal`. `platform/database/src/testing.ts`: the two functions added to `BUNDLED_MIGRATION_FUNCTIONS`. `platform/database/README.md`: the `0012` paragraph.
+  - `platform/database/migrations/0013_risk-lifecycle-guards.sql` (written as `0012`, renumbered at the merge of `main`; `-- owner: trust-risk`, expand-only): `risk.guard_policy_version_transition()` with trigger `policy_versions_guard_edge` (D2 pairs only, else 23514 `policy_versions_transition_check`; fires after `policy_versions_guard_content` and before `policy_versions_guard_exclusive_active`), `policy_versions_approval_present_check`, and `risk.guard_retention_hold_transition()` with trigger `retention_holds_released_terminal`. `platform/database/src/testing.ts`: the two functions added to `BUNDLED_MIGRATION_FUNCTIONS`. `platform/database/README.md`: the `0013` paragraph, after FIX-ID-003's `0012` paragraph.
   - `domains/trust-risk/src/domain/errors/risk-errors.ts`: the fourteen D3 codes (owner `FIX-RISK-003`) after the two FIX-RISK-001 codes; `risk-errors.test.ts` rewritten; `risk-errors.contract.test.ts`, `vitest.contract.config.ts` and the `test:contract` script added.
   - `policy-version-repository.ts` (interface and implementation): `serialiseLifecycle` (`SERIALISE_LIFECYCLE_SQL`, exactly the activation-guard bump); `save` maps the exclusive-activation refusal to `POLICY_SCOPE_CONFLICT` (`details { rule: 'exclusive-scope' }`, cause kept). `sql.ts`: `isExclusiveActivationConflict` accepts `POLICY_SCOPE_CONFLICT`.
   - Suites: `exclusive-activation` and `schema` updated; `lifecycle-guards.integration.test.ts` new (37 tests).
@@ -118,14 +118,14 @@ Implemented on `req/FIX-RISK-003-policy-invariants` (draft pull request #162) in
   - `domains/trust-risk/package.json`: `@fixora/platform-observability` moved from dev to runtime dependency; `pnpm-lock.yaml` changed only in the trust-risk importer (with Part B's move, +6/-6 lines; `pnpm install --frozen-lockfile` reports it up to date).
   - Integration (`src/infrastructure/repositories/`): `lifecycle.test-support.ts` (the lifecycles over the real repositories with `TEST_REGISTRY`, a memory log sink and an in-file memory exporter), `policy-version-lifecycle.integration.test.ts` (40), `retention-hold-lifecycle.integration.test.ts` (7), `lifecycle-concurrency.integration.test.ts` (9).
   - `domains/trust-risk/README.md`: the "Lifecycles (FIX-RISK-003)" section (operations, codes, the H-2 drop rule, observability), the suites, and the manifest sentence (D17).
-- **Records.** This file and the progress report's own FIX-RISK-003 row (IMPLEMENTED / AWAITING MERGE) with its claims block entry. `manifest.yaml` is unchanged (D17: no entity, command, query, job or event, and the manifest has no state-machine field). `docs/04-domains/` is not edited (OD-RISK-003-01).
+- **Records.** This file and `docs/requirements/wave-1/FIX-RISK-003.md` (status DONE, boxes ticked as the evidence proves). The progress report is identical to `main` (deviation 2): it changes only in the post-merge reconciliation. `manifest.yaml` is unchanged (D17: no entity, command, query, job or event, and the manifest has no state-machine field). `docs/04-domains/` is not edited (OD-RISK-003-01).
 
 ### 2.2 Deviations from section 1, each inside the delegated boundary
 
 Part A:
 
 1. **Fourteen codes.** All D3 codes are defined, including `RISK_ACTOR_NOT_PERMITTED`, `POLICY_DEFINITION_NOT_FOUND` and `POLICY_DECISION_NOT_FOUND`, which Parts B and C, H-3 and FIX-RISK-002 need.
-2. **Progress report claims block.** Besides the row, the claims block lists FIX-RISK-003 (first `in_progress`, now `awaiting_merge`); with the row alone the progress-site report check fails (`SITE_BOARD_CLAIMS_MISMATCH`). FIX-RISK-001 did the same.
+2. **Progress report not changed on this branch.** Parts A and C set the FIX-RISK-003 row and the claims block (`in_progress`, then `awaiting_merge`; with the row alone the progress-site report check fails with `SITE_BOARD_CLAIMS_MISMATCH`). The reconciliation after FIX-ID-003 (#165) rewrote the same rows on `main`, describing #162 as begun and not counted, so the merge of `origin/main` took `main`'s report whole; the file is identical to `main` and the section 24 reconciliation after merge alone moves the row (as FIX-ID-003 deviation 8).
 3. **README in Part A.** `domains/trust-risk/README.md` statements made false by Part A (error file, `save`, suites) were corrected then; Part C wrote the lifecycle section.
 4. **Drop-list order.** The two functions go at the top of `BUNDLED_MIGRATION_FUNCTIONS`, matching its newest-first order; still a two-line addition.
 5. **No fixture changes.** The FIX-RISK-001 fixtures already walk the legal order and no test reopened a hold; only the schema suite's raw `ACTIVE` control row and two exclusive-activation assertions changed.
@@ -153,7 +153,7 @@ Part C:
 
 ### 2.3 Review
 
-The tier HIGH review of the whole branch confirmed two findings, both fixed on 2026-11-02, each with regression tests that failed before the fix and pass after it.
+The tier HIGH review of the whole branch raised four findings; verification against the code and sources confirmed two and refuted two, which needed no change. The two confirmed findings were both fixed on 2026-11-02, each with regression tests that failed before the fix and pass after it.
 
 | # | Finding (severity) | Fix | Regression tests |
 | --- | --- | --- | --- |
@@ -165,11 +165,26 @@ Part D (review fixes):
 21. **Release before placement is clamped, not refused (R-1).** Clock skew between instances is not the caller's fault and a refusal would not succeed on retry, so the release is stamped at `placedAt`, the earliest instant the 0010 check allows (the reading its comment gives: a release stamped with the placement instant satisfies the check). No code is added.
 22. **The creator is the only author (R-2).** No editor column is added (the requirement adds no table or column); restricting edit and never-approved rollback to the creator makes the stored `createdBy` the only author, so the existing PE-19 check covers the requirement's goal ("approved by its own author"). An approved source may still be rolled back by any `user`, since its values passed separation of duties once. Another user who wants different values creates a new draft. If the owner prefers shared drafting, the alternative is a stored last editor joined to the PE-19 check (a schema change); recorded, not decided here.
 
+Merge with `main`:
+
+23. **Migration renumbered on the branch, not at merge.** `main` took `0012_identity-invariants.sql` (FIX-ID-003) before this branch merged, so `0012_risk-lifecycle-guards.sql` became `0013_risk-lifecycle-guards.sql` with every reference (the file header, the `platform/database` and trust-risk READMEs, the doc comments of `risk-errors.ts` and both state machines, and the `schema` and `lifecycle-guards` suites); its SQL is unchanged. The `platform/database/README.md` conflict kept both paragraphs, `0012` then `0013`; `BUNDLED_MIGRATION_FUNCTIONS` merged without conflict (this branch's two lines at the top, FIX-ID-003's lines below the `risk` block). `db:validate` reports 13 migrations (`0001..0013`).
+
 After the fixes, on the staged tree (2026-11-02): `@fixora/domain-trust-risk` unit 389 / 389 in 19 files and integration 227 / 227 in 10 files (`fixora_test_risk003`, PostgreSQL 16.14); `pnpm test:integration --concurrency=1 --force` 35 / 35 tasks, 547 tests, none failed; `pnpm test:integration:recovery` 9 / 9; root battery green (`lint`, `format:check`, `typecheck`, `test:architecture`, `pnpm test` 52 / 52 tasks with Vitest 1,960 passed and the node runner 1,249 / 1,249, `build`, `bundles:check`, `contracts:validate`, `test:contract`, `events:validate`, `db:validate`, planning-docs check). No SQL changed, so the PostgreSQL 18 run of section 2.4 was not repeated.
 
-### 2.4 Tests and battery, at the implementation commit
+### 2.4 Tests and battery
 
-All run and passed on 2026-11-02 on the staged tree of Parts A to C.
+**Final, at the merge of `main` (`cab1a5f`), migration `0013`; all run and passed on 2026-11-02.**
+
+| Check | Result |
+| --- | --- |
+| Root battery | `pnpm lint` 74 / 74 tasks (workspace 34 rules, 53 packages; secret scan clean, 1,465 files); `format:check` clean; `typecheck` 72 / 72; `test:architecture` 22 / 22 tasks, 15 tests; `pnpm test` 52 / 52 tasks, Vitest 2,078 passed (trust-risk 389 / 389) and the node runner 1,249 / 1,249, 0 failed; `build` 51 / 51; `bundles:check` OK (45 files); `contracts:validate` OK (3 operations, contract 1.0.0); `test:contract` 26 / 26 tasks, 20 tests (trust-risk 2); `events:validate` OK (161 event types); `db:validate` OK, 13 migrations (`0001..0013`); planning-docs check OK (52 files) |
+| `pnpm test:integration --concurrency=1 --force`, `fixora_test_risk003` (PostgreSQL 16.14), Redis db 1 | 35 / 35 tasks, none cached; 664 Vitest tests, none failed (trust-risk 227 / 227; the rise from 547 is FIX-ID-003's suites from `main`) |
+| `pnpm test:integration:recovery` | 9 / 9 |
+| PostgreSQL 18.6, throwaway cluster on port 55465 (D15 of FIX-ID-001) | `test:integration --concurrency=1 --force` 35 / 35 tasks, 664 tests, none failed (trust-risk 227); cluster stopped, data directory removed |
+
+`progress-metrics --check` reports only the expected branch mismatches; it is not part of the requirement's battery here.
+
+**Earlier, at the implementation commit:** all run and passed on 2026-11-02 on the staged tree of Parts A to C, before the review fixes and the merge of `main`.
 
 | Check | Result |
 | --- | --- |
@@ -203,7 +218,9 @@ Observability (D15) is proven by the integration suites (one `warn` line with th
 
 ### 2.6 Lifecycle, open decisions and follow-ups
 
-- **Migration renumbering at merge.** `main` now holds `0012_identity-invariants.sql` (FIX-ID-003, PR #159), so this branch's unapplied `0012_risk-lifecycle-guards.sql` becomes `0013` at merge (FIX-ID-001 D3); its drop-list lines are additive. After merge it runs in the API pre-deploy migration on Development and Staging, and `node scripts/railway/smoke.mjs` must report the ledger equal to the build in both, posted on #162.
+- **Requirement record DONE, with its boxes ticked** where the evidence proves them; AC-10 and the progress-report box stay unticked (reasons in the requirement file).
+- **Progress report.** Updated only by the Operating Manual section 24 reconciliation after the merge (deviation 2); this branch never marks itself DONE there.
+- **Post-merge.** `0013` reaches Development and Staging through each environment's pre-deploy migration, with the workers waiting on the migration gate. The smoke check (`node scripts/railway/smoke.mjs`) must report ledger `0013` equal to build `0013` in both environments at the merge commit; its outputs are posted on #162 and recorded in the reconciliation. A failure stops new work. If a parallel lane takes `0013` first, the lead renumbers this unapplied file at merge (FIX-ID-001 D3) and the smoke check must show the new number.
 - **OD-RISK-003-01, open for the owner.** The section 5 amendment of `docs/04-domains/08-trust-risk.md` (abandonment transitions; the `RetentionHold` state machine, terminal, no expiry). Specification text is reserved; this branch does not draft it. Until it merges AC-10 is only partly met.
 - **OD-RISK-003-02, open for the owner.** The ADR-0010 Verification line for a PE-7(b) integration test waits for trade scopes (D8); PE-7(b) is enforced and unit-proven now.
 - **H-1, still open.** ISO 3166 list membership of a well-formed Country or State code is checked by no Wave 1 requirement; PE-15 asks for the scope form only, so none was added here. For the Wave 1 reconciliation to place.
