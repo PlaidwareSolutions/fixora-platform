@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   FIXTURE_CLAIMS,
+  FIXTURE_SECTIONS,
   FIXTURE_SHA,
   makeReport,
 } from '../test-support/progress-report-fixture.mjs';
@@ -72,27 +73,32 @@ describe('the authoritative report satisfies the model', () => {
   });
 
   test('the derived visuals trace to the report tables and the claims block', () => {
-    const { board, timeline } = result.model.visuals;
+    const { board, timeline, progress, completed } = result.model.visuals;
     const { claims } = result.model;
-    assert.equal(board.wave, 0);
-    assert.equal(board.items.length, claims.waveTotals[0]);
-    assert.equal(board.total, claims.waveTotals[0]);
-    assert.equal(board.counts.DONE, claims.wave0Done);
+    // The ledger covers the first wave with work left, or a completed wave whose successor has no
+    // ledger yet; which wave that is changes as the build moves on, so it is derived, not fixed.
+    const wave = board.wave;
+    assert.ok(wave === progress.current || completed?.wave === wave, `ledger wave ${wave}`);
+    const merged = progress.waves.find((entry) => entry.wave === wave).done;
+    assert.equal(board.items.length, claims.waveTotals[wave]);
+    assert.equal(board.total, claims.waveTotals[wave]);
+    assert.equal(board.counts.DONE, merged);
+    if (wave === 0) assert.equal(board.counts.DONE, claims.wave0Done);
     assert.ok(board.items.every((item, index) => item.order === index + 1));
     assert.ok(board.items.every((item) => item.title.length > 0));
-    assert.equal(timeline.wave, 0);
-    assert.equal(timeline.total, claims.waveTotals[0]);
-    assert.equal(timeline.final, claims.wave0Done);
-    assert.equal(timeline.merges.length, claims.wave0Done);
+    assert.equal(timeline.wave, wave);
+    assert.equal(timeline.total, claims.waveTotals[wave]);
+    assert.equal(timeline.final, merged);
+    assert.equal(timeline.merges.length, merged);
     assert.equal(
       timeline.end,
       result.model.identity.find((row) => row.label === 'Last updated').text,
     );
-    assert.ok(timeline.steps.length >= 1);
+    assert.equal(timeline.steps.length === 0, merged === 0);
     assert.ok(
       timeline.merges.every((merge) => merge.date >= timeline.start && merge.date <= timeline.end),
     );
-    assert.equal(timeline.steps.at(-1).cumulative, timeline.final);
+    assert.equal(timeline.steps.at(-1)?.cumulative ?? 0, timeline.final);
     assert.ok(timeline.spanDays >= 0);
   });
 });
@@ -490,21 +496,51 @@ describe('exit gate, wave progress and decision runway', () => {
     assert.deepEqual(visuals.runway.closed, []);
   });
 
-  test('the real report maps every Wave 0 requirement to exactly one criterion', () => {
+  test('the real report maps every requirement of its ledger wave to exactly one criterion', () => {
     const text = readFileSync(join(repoRoot, REPORT_PATH), 'utf8');
     const { visuals, claims } = parseReport(text).model;
-    const mapped = visuals.gate.criteria.flatMap((entry) => entry.ids);
-    assert.equal(mapped.length, claims.waveTotals[0]);
+    const { board, gate, progress, runway } = visuals;
+    assert.equal(gate.wave, board.wave);
+    const mapped = gate.criteria.flatMap((entry) => entry.ids);
+    assert.equal(mapped.length, claims.waveTotals[board.wave]);
     assert.equal(new Set(mapped).size, mapped.length);
+    const current = progress.waves.find((entry) => entry.wave === board.wave);
     assert.equal(
-      visuals.gate.criteria.reduce((total, entry) => total + entry.done, 0),
-      claims.wave0Done,
+      gate.criteria.reduce((total, entry) => total + entry.done, 0),
+      current.done,
     );
-    const wave0 = visuals.progress.waves.find((entry) => entry.wave === 0);
+    assert.equal(current.done, board.counts.DONE);
+    const wave0 = progress.waves.find((entry) => entry.wave === 0);
     assert.equal(wave0.done, claims.wave0Done);
-    for (const entry of visuals.runway.open) {
-      if (entry.wave === 1) assert.equal(entry.runway, wave0.remaining);
+    // Every wave before the ledger wave is complete, so a decision first needed by the wave after
+    // it is exactly the ledger wave's remaining requirements away.
+    for (const entry of runway.open) {
+      if (entry.wave === board.wave + 1) assert.equal(entry.runway, current.remaining);
     }
+  });
+
+  test('whole-wave criteria after the gate table are read apart and never counted', () => {
+    assert.equal(parseReport(makeReport()).model.visuals.gate.waveEnd, null);
+    const { gate } = parseReport(
+      makeReport({
+        sections: {
+          waveDetail: [
+            FIXTURE_SECTIONS.waveDetail,
+            '',
+            "**Checked at the wave's final reconciliation.** Two more:",
+            '',
+            '- The smoke check passes.',
+            '- Decisions are recorded.',
+          ].join('\n'),
+        },
+      }),
+    ).model.visuals;
+    assert.deepEqual(gate.waveEnd, {
+      lead: "Checked at the wave's final reconciliation. Two more:",
+      checks: ['The smoke check passes.', 'Decisions are recorded.'],
+    });
+    assert.equal(gate.met, 1);
+    assert.equal(gate.total, 2);
   });
 
   test('gate rows that are unknown, unmapped or repeated fail closed', () => {
@@ -532,6 +568,18 @@ describe('exit gate, wave progress and decision runway', () => {
           ]),
         },
       }).includes('SITE_GATE_COVERAGE'),
+    );
+    const lead = "**Checked at the wave's final reconciliation.** One more.";
+    assert.ok(
+      findingCodes({
+        sections: {
+          waveDetail: gateTable([
+            '| A | FIX-REPO-001, FIX-REPO-003, FIX-REPO-002, FIX-REPO-004 |',
+            '',
+            lead,
+          ]),
+        },
+      }).includes('SITE_GATE_WAVE_END_INVALID'),
     );
     const noGate = gateTable([]).split('\n').slice(0, 8).join('\n');
     assert.ok(
