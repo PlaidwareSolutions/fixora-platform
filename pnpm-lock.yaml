@@ -821,6 +821,9 @@ importers:
 
   domains/trust-risk:
     dependencies:
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../../platform/config
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
@@ -830,6 +833,9 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/platform-policy':
         specifier: workspace:*
         version: link:../../platform/policy
@@ -840,12 +846,6 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
-      '@fixora/platform-config':
-        specifier: workspace:*
-        version: link:../../platform/config
-      '@fixora/platform-observability':
-        specifier: workspace:*
-        version: link:../../platform/observability
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

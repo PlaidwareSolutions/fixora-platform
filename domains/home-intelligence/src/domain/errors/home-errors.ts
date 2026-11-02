@@ -3,10 +3,11 @@ import { defineError } from '@fixora/platform-errors';
 const OWNER = 'FIX-HOME-001';
 
 /**
- * The stable errors of the Home Intelligence repository (FIX-HOME-001 decision D10). FIX-HOME-002
- * lists them in the API contract. Messages are fixed text, and no definition is raised with
- * `details`: an address line, a serial number or a fact value never reaches an error, a log or a
- * response. A stale save is `VERSION_CONFLICT` of `@fixora/platform-database` (409,
+ * The stable errors of the Home Intelligence repository (FIX-HOME-001 decision D10) and of the
+ * lifecycle (FIX-HOME-003 decision D10). FIX-HOME-002 lists them in the API contract. Messages are
+ * fixed text; the two FIX-HOME-001 definitions are never raised with `details`, and a lifecycle
+ * error's details hold only closed-set enum values (`HOME_ERROR_DETAIL_KEYS`): an id, an address
+ * line, a serial number or a fact value never reaches an error, a log or a response. A stale save is `VERSION_CONFLICT` of `@fixora/platform-database` (409,
  * `details.current_version`), the code the requirement names, not a domain code.
  */
 
@@ -36,5 +37,163 @@ export const HOME_WRITE_REJECTED = defineError({
   owner: OWNER,
 });
 
+// The lifecycle and invariant errors (FIX-HOME-003 decision D10) ---------------------------------
+
+const LIFECYCLE_OWNER = 'FIX-HOME-003';
+
+/**
+ * The detail keys a lifecycle error may carry; each value is a closed-set enum (a property status, a
+ * fact status or an operation name), never an id, value, serial, model or address line.
+ */
+export const HOME_ERROR_DETAIL_KEYS = Object.freeze([
+  'current_status',
+  'target_status',
+  'operation',
+] as const);
+
+/**
+ * The property status move is not a section 5 transition: `ACTIVE -> DRAFT`, or a creation in any
+ * status but `DRAFT`. `details.current_status` (absent at creation) and `details.target_status`.
+ */
+export const HOME_PROPERTY_TRANSITION_INVALID = defineError({
+  code: 'HOME_PROPERTY_TRANSITION_INVALID',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The property cannot move to that status.',
+  owner: LIFECYCLE_OWNER,
+  description: 'details.current_status and details.target_status name the property statuses.',
+});
+
+/** The property is `ARCHIVED`: every mutation is refused (invariant 7; D14 names the one exception). */
+export const HOME_PROPERTY_ARCHIVED = defineError({
+  code: 'HOME_PROPERTY_ARCHIVED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The property is archived and cannot be changed.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/** `DRAFT -> ACTIVE` needs the property's address (D1). */
+export const HOME_PROPERTY_ADDRESS_REQUIRED = defineError({
+  code: 'HOME_PROPERTY_ADDRESS_REQUIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The property needs an address before it can be activated.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/**
+ * The fact status move is not in the D4 table, or a supersession breaks D8's rules (a different
+ * subject or attribute, or a confirmed fact superseded by a weaker source).
+ * `details.current_status` (a fact status) and `details.operation`.
+ */
+export const HOME_FACT_TRANSITION_INVALID = defineError({
+  code: 'HOME_FACT_TRANSITION_INVALID',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The fact cannot change in that way.',
+  owner: LIFECYCLE_OWNER,
+  description: 'details.current_status names the fact status; details.operation the operation.',
+});
+
+/** The subject already has a current fact for the attribute: a correction supersedes it (D5). */
+export const HOME_FACT_CURRENT_EXISTS = defineError({
+  code: 'HOME_FACT_CURRENT_EXISTS',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'A current fact already exists for this subject and attribute.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/** No stored fact of the property has the given id (a new fact is not yet stored, D9). */
+export const HOME_FACT_NOT_FOUND = defineError({
+  code: 'HOME_FACT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The fact was not found.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/** No system or equipment item of the property has the given id. */
+export const HOME_SUBJECT_NOT_FOUND = defineError({
+  code: 'HOME_SUBJECT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The system or equipment item was not found.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/**
+ * The source may not assert that status at creation (D4), the fact does not start at its asserted
+ * status, or the operation does not accept that source (a confirming source outside `confirmFact`).
+ */
+export const HOME_FACT_SOURCE_INVALID = defineError({
+  code: 'HOME_FACT_SOURCE_INVALID',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The fact source does not allow that status.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/** A confirming source from an actor that is not a `user` (D4, D7). */
+export const HOME_FACT_CONFIRMATION_ACTOR_INVALID = defineError({
+  code: 'HOME_FACT_CONFIRMATION_ACTOR_INVALID',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'Only a person can confirm a fact.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/** The equipment category does not belong to its system's category, and is not `other` (D8). */
+export const HOME_EQUIPMENT_CATEGORY_MISMATCH = defineError({
+  code: 'HOME_EQUIPMENT_CATEGORY_MISMATCH',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The equipment category does not belong to the system category.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/**
+ * The operation's actor is refused: an ADR-0012 violation, `anonymous`, or a `system` actor the
+ * operation does not list (D9, D15).
+ */
+export const HOME_ACTOR_INVALID = defineError({
+  code: 'HOME_ACTOR_INVALID',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The actor may not perform this operation.',
+  owner: LIFECYCLE_OWNER,
+});
+
+/** The FIX-HOME-003 definitions, in D10 order. */
+export const HOME_LIFECYCLE_ERRORS = Object.freeze([
+  HOME_PROPERTY_TRANSITION_INVALID,
+  HOME_PROPERTY_ARCHIVED,
+  HOME_PROPERTY_ADDRESS_REQUIRED,
+  HOME_FACT_TRANSITION_INVALID,
+  HOME_FACT_CURRENT_EXISTS,
+  HOME_FACT_NOT_FOUND,
+  HOME_SUBJECT_NOT_FOUND,
+  HOME_FACT_SOURCE_INVALID,
+  HOME_FACT_CONFIRMATION_ACTOR_INVALID,
+  HOME_EQUIPMENT_CATEGORY_MISMATCH,
+  HOME_ACTOR_INVALID,
+] as const);
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
-export const HOME_ERRORS = Object.freeze([HOME_PROPERTY_NOT_FOUND, HOME_WRITE_REJECTED] as const);
+export const HOME_ERRORS = Object.freeze([
+  HOME_PROPERTY_NOT_FOUND,
+  HOME_WRITE_REJECTED,
+  ...HOME_LIFECYCLE_ERRORS,
+] as const);

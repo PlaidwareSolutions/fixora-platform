@@ -113,6 +113,7 @@ Every state transition MUST have an explicit command/operation and test. Control
 | `DisputePropertyFact` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `ConfirmPropertyFact` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `SupersedePropertyFact` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ActivateProperty` | Mutation | Idempotent when externally retryable; validates actor, policy and current state (amendment below) |
 | `ArchiveProperty` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 
 Each command handler follows:
@@ -360,3 +361,14 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment: property activation and the fact lifecycle
+
+**Approved by the founder by merging this amendment's pull request**, under open decisions OD-HOME-003-01 and OD-HOME-003-02 (FIX-HOME-003 plan, decisions D1 to D8, pull request #163). This amendment adds one row to section 7 and adds to sections 5 and 6; the rest of the text above is unchanged and reads together with it.
+
+- **Section 5, Property state machine (OD-HOME-003-01).** A property is created `DRAFT`. `DRAFT -> ACTIVE` requires a stored address and happens only through `ActivateProperty`. `DRAFT -> ARCHIVED` is added beside `ACTIVE -> ARCHIVED`, so an abandoned onboarding can be closed without deleting anything. `ARCHIVED` is terminal and refuses every mutation, except the removal of a deleted account's household reference that FD-14 statement 2 requires.
+- **Section 7, Command contract (OD-HOME-003-01).** `ActivateProperty` (Mutation): idempotent when externally retryable; validates actor, policy and current state. It is the row added to the section 7 table, and the domain manifest lists it.
+- **Section 5, Fact state machine (OD-HOME-003-02).** A seventh fact status, `REPORTED`, is the status of every `USER_PROVIDED` fact when recorded; it reads neither as confirmed nor as inferred or template-derived. A fact starts at the status its source may assert (`USER_PROVIDED`: `REPORTED`; `BUILDER_TEMPLATE`: `EXPECTED_TEMPLATE`; document, manufacturer, partner, AI and system sources: `INFERRED` or `EXPECTED_TEMPLATE`; `HUMAN_REVIEWED` and `TECHNICIAN_CONFIRMED`: the same-named status). The ladder `EXPECTED/TEMPLATE -> INFERRED -> HUMAN_REVIEWED -> TECHNICIAN_CONFIRMED` is a lineage of facts: each step is a new fact with its own provenance that supersedes the previous one, never an in-place change of status. In place, a fact moves only to `DISPUTED` (with a record of who disputed it and when) or to `SUPERSEDED` (with a successor); `SUPERSEDED` is final, and a `DISPUTED` fact is still current.
+- **Section 6, invariant 2, clarified (OD-HOME-003-02).** A fact with a confirming source (`HUMAN_REVIEWED`, `TECHNICIAN_CONFIRMED`) is always recorded by a `user` actor, never by a `system` or `anonymous` actor, whether it confirms an earlier fact or is a first reading.
+- **Not decided here.** Which sources may supersede which (OD-HOME-003-03): until the specification owner refines it, a fact asserted as confirmed is replaced only by a confirmation of the same rank or higher. Whether a "historical" fact (a replaced item, Constitution section 8) needs its own status stays an open question for the specification owner (FIX-HOME-001 OI-1); today a replaced unit's new serial reads as a correction.
+- **Requirements.** FIX-HOME-003 implements the transitions and their guards, FIX-HOME-002 the commands, FIX-HOME-004 the events (activation as `PROPERTY_UPDATED`).

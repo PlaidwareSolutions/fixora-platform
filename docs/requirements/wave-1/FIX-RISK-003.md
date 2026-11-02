@@ -1,6 +1,6 @@
 # FIX-RISK-003 - Trust & Risk: state-machine and invariant enforcement
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 06 of 21  
 **Priority:** P0  
@@ -186,16 +186,16 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: A unit table test covers every legal `PolicyVersion` transition and every illegal pair; each illegal pair is refused with its stable code and changes nothing.
-- [ ] AC-02: Any content change to a version after `DRAFT` is refused by the domain; rollback creates a new version.
-- [ ] AC-03: Validation refuses a missing, extra or wrongly typed parameter and lists every placeholder's decision reference.
-- [ ] AC-04: Approval by a different actor succeeds. Approval by the creator is refused in Staging and Production, and in Development when the approver is not the sole holder or gives no reason; a Development self-approval by a sole holder with a reason succeeds and carries the self-approval mark (unit table test over environment, sole-holder fact and reason).
-- [ ] AC-05: Activation with `effective_from` in the past is refused; `effective_to` not after `effective_from` is refused.
-- [ ] AC-06: Activating at the same exact scope as an open-ended predecessor closes the predecessor's window at the new `effective_from` in the same transaction (integration test).
-- [ ] AC-07: PE-7 table test over stored paths: same-scope overlap refused; incomparable overlapping scopes refused with `POLICY_SCOPE_CONFLICT` unless a combined-scope version covers the overlap; comparable scopes accepted.
-- [ ] AC-08: Hold transitions: place with kind, subject and reason; release with reason; a second release and a release without a reason are refused; no time-based expiry exists.
-- [ ] AC-09: Two concurrent activations at one exact scope against real PostgreSQL: exactly one commits; a stale expected version is `VERSION_CONFLICT`.
-- [ ] AC-10: Trust & Risk specification section 5 and the manifest are updated; checks green; completion report written.
+- [x] AC-01: A unit table test covers every legal `PolicyVersion` transition and every illegal pair; each illegal pair is refused with its stable code and changes nothing.
+- [x] AC-02: Any content change to a version after `DRAFT` is refused by the domain; rollback creates a new version.
+- [x] AC-03: Validation refuses a missing, extra or wrongly typed parameter and lists every placeholder's decision reference.
+- [x] AC-04: Approval by a different actor succeeds. Approval by the creator is refused in Staging and Production, and in Development when the approver is not the sole holder or gives no reason; a Development self-approval by a sole holder with a reason succeeds and carries the self-approval mark (unit table test over environment, sole-holder fact and reason).
+- [x] AC-05: Activation with `effective_from` in the past is refused; `effective_to` not after `effective_from` is refused.
+- [x] AC-06: Activating at the same exact scope as an open-ended predecessor closes the predecessor's window at the new `effective_from` in the same transaction (integration test).
+- [x] AC-07: PE-7 table test over stored paths: same-scope overlap refused; incomparable overlapping scopes refused with `POLICY_SCOPE_CONFLICT` unless a combined-scope version covers the overlap; comparable scopes accepted.
+- [x] AC-08: Hold transitions: place with kind, subject and reason; release with reason; a second release and a release without a reason are refused; no time-based expiry exists.
+- [x] AC-09: Two concurrent activations at one exact scope against real PostgreSQL: exactly one commits; a stale expected version is `VERSION_CONFLICT`.
+- [x] AC-10: Trust & Risk specification section 5 and the manifest are updated; checks green; completion report written. *Met on 2026-11-02: the section 5 amendment (abandonment of never-active versions per ADR-0010 PE-12; the hold lifecycle `ACTIVE -> RELEASED`, terminal, no expiry; OD-RISK-003-01) merged through pull request #166, approved and merged by the founder (merge commit `b2d6fbf`), recorded by the post-merge reconciliation; the manifest needs no change (recorded with its reason).*
 
 ## Unit Tests
 
@@ -235,11 +235,11 @@ Illegal transitions, separation of duties, back-dating, scope conflict and stale
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied
-- [ ] Migrations tested (if a guard migration is added)
-- [ ] Contracts updated
-- [ ] Tests pass
-- [ ] Observability added
-- [ ] Failure/Ops behavior implemented
-- [ ] Docs updated
-- [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation)
+- [x] Architecture rules satisfied (state machines and lifecycles are domain modules importing only domain interfaces and `platform` abstractions; `test:architecture` green)
+- [x] Migrations tested (if a guard migration is added) (`0013_risk-lifecycle-guards.sql`: `db:validate`, the `lifecycle-guards` and `schema` integration suites on PostgreSQL 16 and 18)
+- [x] Contracts updated (the Trust & Risk error codes with their contract test; no event or OpenAPI change here)
+- [x] Tests pass (all root commands of operating model section 4, the integration suite on PostgreSQL 16 and 18 and the recovery rehearsal, at the branch head)
+- [x] Observability added (one warning line and one `trust_risk.policy_transition.refused` count per refused transition)
+- [x] Failure/Ops behavior implemented (the failure tests of the implementation record, section 2.5)
+- [x] Docs updated (`domains/trust-risk`, `platform/database` and `platform/policy` READMEs; the implementation record)
+- [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation). Not ticked: the post-merge reconciliation makes this update; a feature branch never marks itself DONE.

@@ -9,8 +9,10 @@ import type { FactCategory, FactStatus, SourceType } from '../value-objects/prov
  * The Property aggregate (FIX-HOME-001 decision D9; Home Intelligence specification sections 3 and
  * 4): the property root with its version, its current address, its systems, their equipment, the
  * equipment identifiers and the facts with their provenance, in the `home` tables of migration
- * `0008`. One aggregate, one repository. Objects are frozen. Transition rules and domain
- * invariants beyond storage are FIX-HOME-003's: no repository method sets a status by name.
+ * `0008`, and the dispute records of `0014`. One aggregate, one repository. Objects are frozen. The
+ * Property and fact lifecycles are FIX-HOME-003's (`value-objects/property-lifecycle.ts`,
+ * `value-objects/provenance.ts`): no repository method sets a status by name, and `saveProperty`
+ * refuses any status change those tables refuse.
  */
 
 /** Specification section 5; `properties_status_check`. */
@@ -109,6 +111,21 @@ export interface CategorisedFact extends Fact {
   readonly category: FactCategory;
 }
 
+/**
+ * Who disputed a stored fact and when (FIX-HOME-003 D6), one per fact, never updated or deleted.
+ * The fact's status is `DISPUTED` from the save that recorded it until a successor supersedes it.
+ */
+export interface FactDispute {
+  readonly factId: string;
+  readonly propertyId: string;
+  readonly disputedBy: ProvenanceActor;
+  readonly disputedAt: Date;
+  /** A key of FIX-HOME-002's reason vocabulary, never free text, or `null`. */
+  readonly reasonCode: string | null;
+  /** Server-set: the recording transaction's time. */
+  readonly recordedAt: Date;
+}
+
 export interface PropertyAggregate {
   readonly property: Property;
   readonly address: PropertyAddress | null;
@@ -120,6 +137,8 @@ export interface PropertyAggregate {
   readonly identifiers: readonly EquipmentIdentifier[];
   /** In recording order (the provenance sequence). */
   readonly facts: readonly Fact[];
+  /** In the recording order of their facts. */
+  readonly disputes: readonly FactDispute[];
 }
 
 // What a caller supplies. Server-set fields (recordedAt, createdAt, updatedAt, statusChangedAt,
@@ -130,7 +149,11 @@ export interface NewProperty {
   /** Server-generated when omitted (Data Architecture section 5). */
   readonly id?: string;
   readonly householdId: string;
-  readonly status: PropertyStatus;
+  /**
+   * Every property is created `DRAFT` (FIX-HOME-003 D1); activation is its own transition. Any
+   * other status is refused with `HOME_PROPERTY_TRANSITION_INVALID`.
+   */
+  readonly status?: 'DRAFT';
   readonly address?: AddressValue | null;
 }
 
@@ -172,6 +195,14 @@ export interface EquipmentIdentifierInput {
   readonly value: string;
 }
 
+/** A new dispute of a stored fact (FIX-HOME-003 D6). */
+export interface FactDisputeInput {
+  readonly factId: string;
+  readonly disputedBy: ProvenanceActor;
+  readonly disputedAt: Date;
+  readonly reasonCode: string | null;
+}
+
 /** The whole next state of an aggregate, at the version the caller read. */
 export interface PropertyState {
   readonly property: {
@@ -186,6 +217,11 @@ export interface PropertyState {
   readonly equipment: readonly EquipmentInput[];
   readonly identifiers: readonly EquipmentIdentifierInput[];
   readonly facts: readonly FactInput[];
+  /**
+   * The stored disputes, unchanged, and a new one for each fact this save moves to `DISPUTED`.
+   * Omitted: the stored disputes and no new one (a loaded aggregate carries them).
+   */
+  readonly disputes?: readonly FactDisputeInput[];
 }
 
 export type FactScope = 'current' | 'all';
@@ -199,19 +235,30 @@ export type FactScope = 'current' | 'all';
  * There is no update path for a provenance row, an identifier, or a fact's value (AC-05).
  */
 export interface PropertyRepository {
-  /** A new property at version 1, with its address when given; returns the stored aggregate. */
+  /**
+   * A new `DRAFT` property at version 1, with its address when given; returns the stored aggregate.
+   * Any other status is `HOME_PROPERTY_TRANSITION_INVALID` before any statement (FIX-HOME-003 D1).
+   */
   createProperty(tx: Transaction, input: NewProperty): Promise<PropertyAggregate>;
   /** The whole aggregate, or `undefined` when no property has the id. Takes no lock. */
   loadProperty(tx: Transaction, propertyId: string): Promise<PropertyAggregate | undefined>;
   /**
-   * Saves `next` at the version the caller read. The version update runs first and locks the row,
-   * so a stale save writes nothing and raises `VERSION_CONFLICT`, and of two saves at one version
-   * exactly one commits; an unknown property is `HOME_PROPERTY_NOT_FOUND`. Under that lock the
-   * stored children are read and only the difference is written: the address upserted, new
-   * systems, equipment, provenance rows, facts and identifiers inserted, a stored fact's status
-   * updated. Removing or changing anything else stored, a new system or equipment item without its
-   * origin `category` fact, or an identifier that does not match its fact, is a `TypeError` before
-   * any child write. Returns the stored aggregate, re-read in the same transaction.
+   * Saves `next` at the version the caller read. The property row is read and locked first, so a
+   * stale save writes nothing and raises `VERSION_CONFLICT`, and of two saves at one version
+   * exactly one commits; an unknown property is `HOME_PROPERTY_NOT_FOUND`. Under that lock, before
+   * any write (FIX-HOME-003 D11): a stored `ARCHIVED` property refuses every save
+   * (`HOME_PROPERTY_ARCHIVED`), and the status move must be a Property transition
+   * (`HOME_PROPERTY_TRANSITION_INVALID`; `DRAFT -> ACTIVE` needs an address,
+   * `HOME_PROPERTY_ADDRESS_REQUIRED`). The stored children are then read and only the difference
+   * is written: the address upserted, new systems and equipment, dispute rows, stored fact
+   * statuses, then new provenance rows, facts and identifiers. Removing or changing anything else
+   * stored, a new system or equipment item without its origin `category` fact, or an identifier
+   * that does not match its fact, is a `TypeError`; a fact status move outside the D4 table, a
+   * supersession without its successor or a dispute without its record, a new fact whose source
+   * may not assert its status, a confirmation by a non-`user` actor, or a successor of a fact that
+   * is not stored, of another subject or attribute, or weaker than a confirmed predecessor, is the
+   * FIX-HOME-003 code; each before any child write. Returns the stored aggregate, re-read in the
+   * same transaction.
    */
   saveProperty(tx: Transaction, next: PropertyState): Promise<PropertyAggregate>;
   /**

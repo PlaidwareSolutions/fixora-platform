@@ -9,6 +9,7 @@ import {
   isFactSubject,
   isFactValueFor,
   isIdentifierValue,
+  isReasonCode,
 } from './fact.js';
 import { isUuid } from './identifiers.js';
 
@@ -84,6 +85,26 @@ describe('FIX-HOME-001 D6 and D7: fact subject, attribute, value and identifiers
     expect(isIdentifierValue('SN-\u{1F527}-1')).toBe(true);
     for (const bad of ['SN\uD800X', 'SN\uDFFFX', '\uD800', 'SN-1\uDBFF']) {
       expect(isIdentifierValue(bad)).toBe(false);
+    }
+  });
+});
+
+describe('FIX-HOME-003 D6: a dispute reason is a key, never free text', () => {
+  test('null or a snake-case key of at most 64 characters', () => {
+    for (const ok of [null, 'wrong_value', 'not_my_house', `a${'b'.repeat(63)}`]) {
+      expect(isReasonCode(ok), String(ok)).toBe(true);
+    }
+    for (const bad of [
+      '',
+      'Wrong value',
+      'wrong-value',
+      '1st',
+      `a${'b'.repeat(64)}`,
+      'call jane at 7135551234',
+      undefined,
+      1,
+    ]) {
+      expect(isReasonCode(bad), String(bad)).toBe(false);
     }
   });
 });

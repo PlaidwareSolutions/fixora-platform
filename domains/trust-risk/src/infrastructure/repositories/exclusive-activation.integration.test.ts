@@ -35,7 +35,8 @@ import { isExclusiveActivationConflict } from './sql.js';
  * under READ COMMITTED exactly one commits and the other is refused by the locked check; under
  * REPEATABLE READ exactly one commits, the other fails with the retryable serialization failure
  * and its retry is refused by the check. Controls (disjoint windows, another scope, another policy)
- * let both commit. Every test creates its own policies.
+ * let both commit. Every test creates its own policies. Since FIX-RISK-003 (D9) `save` reports the
+ * check's refusal as `POLICY_SCOPE_CONFLICT` with the database error on `cause`.
  */
 
 const STATE_SCOPE = { geography: { country: 'US', state: 'US-TX' } };
@@ -94,8 +95,10 @@ describe('FIX-RISK-001 AC-05: exclusive activation against a real PostgreSQL', (
     const error = await appRejection(
       db().transaction(activate(second, daysFromNow(5), daysFromNow(20))),
     );
-    expect(error.code).toBe('RISK_WRITE_REJECTED');
-    expect(error.details).toBeUndefined();
+    // FIX-RISK-003 D9: save reports the guard as POLICY_SCOPE_CONFLICT, naming no version
+    expect(error.code).toBe('POLICY_SCOPE_CONFLICT');
+    expect(error.status).toBe(409);
+    expect(error.details).toEqual({ rule: 'exclusive-scope' });
     expect(isExclusiveActivationConflict(error)).toBe(true);
     expect(constraintOf(error)).toBe('policy_versions_exclusive_active');
     expect(sqlstateOf(error)).toBe('23P01');
@@ -175,7 +178,7 @@ describe('FIX-RISK-001 AC-05: exclusive activation against a real PostgreSQL', (
     );
     expect(a.ok).toBe(true);
     if (b.ok) throw new Error('the second activation should have been refused');
-    expect(isAppError(b.error) && b.error.code).toBe('RISK_WRITE_REJECTED');
+    expect(isAppError(b.error) && b.error.code).toBe('POLICY_SCOPE_CONFLICT');
     expect(isExclusiveActivationConflict(b.error)).toBe(true);
     expect(await activeCount(definition.id)).toBe(1);
   });

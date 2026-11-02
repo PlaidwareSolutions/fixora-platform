@@ -29,11 +29,14 @@ const RISK_TABLES = [
   'retention_holds',
 ];
 
+/** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
   'guard_exclusive_active',
   'guard_policy_condition_write',
   'guard_policy_definition_update',
+  'guard_policy_version_transition',
   'guard_policy_version_update',
+  'guard_retention_hold_transition',
   'guard_retention_hold_update',
   'reject_append_only_change',
   'reject_delete',
@@ -218,7 +221,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     }
   });
 
-  test('AC-01: the risk schema holds exactly the five tables and the seven trigger functions', async () => {
+  test('AC-01: the risk schema holds exactly the five tables and the nine trigger functions', async () => {
     const tables = await adm().rows<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'risk' AND table_type = 'BASE TABLE'",
     );
@@ -261,14 +264,17 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       'guard_exclusive_active',
       'guard_policy_condition_write',
       'guard_policy_definition_update',
+      'guard_policy_version_transition',
       'guard_policy_version_update',
+      'guard_retention_hold_transition',
       'guard_retention_hold_update',
     ]);
     // every trigger on a risk table runs a risk function, and no trigger elsewhere does
     const triggers = await adm().rows<{ table_schema: string; function_schema: string }>(
       "SELECT tn.nspname AS table_schema, fn.nspname AS function_schema FROM pg_trigger AS t JOIN pg_class AS c ON c.oid = t.tgrelid JOIN pg_namespace AS tn ON tn.oid = c.relnamespace JOIN pg_proc AS p ON p.oid = t.tgfoid JOIN pg_namespace AS fn ON fn.oid = p.pronamespace WHERE NOT t.tgisinternal AND (tn.nspname = 'risk' OR fn.nspname = 'risk')",
     );
-    expect(triggers.length).toBe(16);
+    // 16 of 0010 and the two lifecycle guards of 0013 (FIX-RISK-003 D13)
+    expect(triggers.length).toBe(18);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
@@ -369,6 +375,12 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       overrides,
     );
   };
+  /** A recorded approval by a fresh user (ADR-0010 PE-19). */
+  const approval = (): Values => ({
+    approved_by_actor_type: 'user',
+    approved_by_actor_id: newId(),
+    approved_at: new Date(),
+  });
   /** A scope of its own, so an ACTIVE control never meets another ACTIVE version. */
   const ownScope = (): Values => ({
     scope_country: 'US',
@@ -521,6 +533,8 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     {
       column: 'policy_versions ACTIVE needs a start and an activation time',
       constraint: 'policy_versions_active_check',
+      // the rejected row also lacks an approval; CHECK constraints are tested in name order, so
+      // policy_versions_active_check is still the one reported (FIX-RISK-003 D13)
       rejected: () => version({ ...ownScope(), state: 'ACTIVE', effective_from: new Date() }),
       control: () =>
         version({
@@ -528,7 +542,14 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
           state: 'ACTIVE',
           effective_from: new Date(),
           activated_at: new Date(),
+          ...approval(),
         }),
+    },
+    {
+      column: 'policy_versions APPROVED or ACTIVE carries its approval (FIX-RISK-003 D13)',
+      constraint: 'policy_versions_approval_present_check',
+      rejected: () => version({ state: 'APPROVED' }),
+      control: () => version({ state: 'APPROVED', ...approval() }),
     },
     {
       column: 'policy_conditions.parameter_name (the definePolicy grammar)',

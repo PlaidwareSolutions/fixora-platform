@@ -514,7 +514,37 @@ the closed set pass, so the `0006` closed-set `CHECK`s still name it. It reuses
 `SENT` on, `accepted_at` and `accepted_by_user_id` set exactly when `ACCEPTED`, `revoked_at`
 exactly when `REVOKED`). It uses only SQL valid on PostgreSQL 16 and 18.
 
-`0013_identity-application.sql` (FIX-ID-002, owner `customer-identity`; decision D12) is expand
+`0013_risk-lifecycle-guards.sql` (FIX-RISK-003, owner `trust-risk`) is the database side of the
+Trust & Risk lifecycles; expand only, with no table, column or row.
+`risk.guard_policy_version_transition()` (trigger `policy_versions_guard_edge`, `BEFORE UPDATE OF
+state`) admits a changed state of
+`risk.policy_versions` only along the ADR-0010 PE-12 pairs `DRAFT -> VALIDATED -> APPROVED ->
+ACTIVE -> RETIRED` and the abandonment of a `DRAFT`, `VALIDATED` or `APPROVED` version to
+`RETIRED`; any other change is refused with the constraint name `policy_versions_transition_check`,
+so a `RETIRED` version is never reactivated. The trigger sorts between the `0010` content guard and
+the exclusive-activation guard, so the content refusals are still the ones observed and an illegal
+pair is refused before `activation_guard` is bumped. The named check
+`policy_versions_approval_present_check` keeps an `APPROVED` or `ACTIVE` version from lacking its
+approval (PE-19); no version row exists in any environment (PE-21), so it is validated at once.
+`risk.guard_retention_hold_transition()` (trigger `retention_holds_released_terminal`) refuses any
+state change of a `RELEASED` hold with the constraint name of the same name, so a release record is
+never cleared. Both guards raise SQLSTATE `23514` and are the second refusal: the Trust & Risk
+domain refuses an illegal transition first with its own code. It uses only SQL valid on PostgreSQL
+16 and 18.
+
+`0014_home-fact-lifecycle.sql` (FIX-HOME-003, owner `home-intelligence`) adds the fact status
+`REPORTED`, the initial (source, status) pairs and the user-only confirmation check on
+`home.fact_provenance`, the unique partial index `facts_one_current_key` (one current fact per
+subject and attribute, `NULLS NOT DISTINCT`, replacing `facts_current_subject_attribute_idx`), the
+append-only `home.fact_disputes`, a replaced `home.facts_guard()` (in-place moves only to `DISPUTED`
+with its dispute row or to `SUPERSEDED`, a final `SUPERSEDED`, a successor of the same subject and
+attribute never weaker than a confirmed predecessor), one successor per fact
+(`fact_provenance_supersedes_fact_id_key`), two deferred constraint triggers checked at commit (a
+fact moved to `SUPERSEDED` has its successor; a dispute row's fact has moved to `DISPUTED`) and `home.properties_guard()` (status changes
+`DRAFT -> ACTIVE`, `DRAFT -> ARCHIVED`, `ACTIVE -> ARCHIVED` only), each refusal a named check
+violation; forward only, SQL valid on PostgreSQL 16 and 18.
+
+`0015_identity-application.sql` (FIX-ID-002, owner `customer-identity`; decision D12) is expand
 only. It adds `identity.terms_acceptances.document_type` (which document a terms acceptance is
 for, a key in the `0006` grammar, `terms_acceptances_document_type_check`), whose `DEFAULT
 'terms_of_service'` only fills a row that may already exist and is dropped in the same file, so
