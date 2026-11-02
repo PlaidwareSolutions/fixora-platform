@@ -7,7 +7,14 @@ import {
 } from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { appRejection, connectTestDatabase, constraintOf, newId } from './home.test-support.js';
+import { isSourceType, initialStatuses } from '../../domain/value-objects/provenance.js';
+import {
+  appRejection,
+  connectTestDatabase,
+  constraintOf,
+  newId,
+  sqlstateOf,
+} from './home.test-support.js';
 
 /**
  * AC-01 and AC-08 against a real PostgreSQL (FIX-HOME-001 decisions D1 to D8): the home schema holds
@@ -16,13 +23,18 @@ import { appRejection, connectTestDatabase, constraintOf, newId } from './home.t
  * what it exists to refuse, naming itself on the error's cause, while a control insert with valid
  * values is stored. Rows are inserted directly, each case in its own transaction under fresh ids,
  * so a refusal rolls back only that case. Structure is read through `information_schema` and the
- * catalogue, which PostgreSQL 16 and 18 present alike.
+ * catalogue, which PostgreSQL 16 and 18 present alike. Since FIX-HOME-003 (D3 to D6, D11) it also
+ * covers migration `0014`: `home.fact_disputes`, the initial-status, confirmation-actor and
+ * one-current rules, and the named refusals of `home.facts_guard()` and `home.properties_guard()`.
+ * A fact is created at the status its source asserts, on an attribute of its own unless a case
+ * names one, so the one-current index never joins two cases.
  */
 
 const HOME_TABLES = [
   'equipment',
   'equipment_categories',
   'equipment_identifiers',
+  'fact_disputes',
   'fact_provenance',
   'facts',
   'properties',
@@ -149,12 +161,17 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
     readonly supersedes_fact_id?: string | null;
   }
 
+  /** The status a source asserts by default (FIX-HOME-003 D4); an unknown source gets REPORTED. */
+  const assertedBy = (sourceType: string): string =>
+    (isSourceType(sourceType) ? initialStatuses(sourceType)[0] : undefined) ?? 'REPORTED';
+
   const provenance = (factId: string, propertyId: string, fields: ProvenanceFields = {}) => {
+    const sourceType = fields.source_type ?? 'USER_PROVIDED';
     const value = {
-      source_type: 'USER_PROVIDED',
+      source_type: sourceType,
       source_reference: null,
       confidence: null,
-      status: 'INFERRED',
+      status: assertedBy(sourceType),
       created_by_type: 'user',
       supersedes_fact_id: null,
       ...fields,
@@ -186,14 +203,17 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
     readonly status?: string;
   }
 
+  /** A fresh attribute key, so no two cases meet in `facts_one_current_key`. */
+  const probe = () => `probe_${newId().slice(0, 8)}`;
+
   const fact = (id: string, propertyId: string, fields: FactFields = {}): Statement => {
     const value = {
       subject_type: 'property',
       system_id: null,
       equipment_id: null,
-      attribute: 'year_built',
+      attribute: probe(),
       value: '1998',
-      status: 'INFERRED',
+      status: 'REPORTED',
       ...fields,
     };
     return stmt(
@@ -211,27 +231,112 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
     );
   };
 
+  /** Provenance then fact under `id`; the fact's status is the asserted one unless given. */
+  const factRows = (
+    id: string,
+    fields: FactFields = {},
+    provenanceFields: ProvenanceFields = {},
+    propertyId = a.property,
+  ): Statement[] => {
+    const asserted =
+      provenanceFields.status ?? assertedBy(provenanceFields.source_type ?? 'USER_PROVIDED');
+    return [
+      provenance(id, propertyId, provenanceFields),
+      fact(id, propertyId, { status: asserted, ...fields }),
+    ];
+  };
+
   /** Provenance then fact, under one fresh id, on property `a` unless the fields say otherwise. */
   const factWithProvenance = (
     fields: FactFields = {},
     provenanceFields: ProvenanceFields = {},
     propertyId = a.property,
+  ): Statement[] => factRows(newId(), fields, provenanceFields, propertyId);
+
+  const setStatus = (id: string, status: string): Statement =>
+    stmt('UPDATE home.facts SET status = $2, updated_at = now() WHERE id = $1', id, status);
+
+  const dispute = (
+    factId: string,
+    propertyId = a.property,
+    fields: { by_type?: string; reason_code?: string | null } = {},
+  ): Statement =>
+    stmt(
+      `INSERT INTO home.fact_disputes (fact_id, property_id, disputed_by_type, disputed_by_id,
+         disputed_at, reason_code) VALUES ($1, $2, $3, $4, now() - interval '1 hour', $5)`,
+      factId,
+      propertyId,
+      fields.by_type ?? 'user',
+      userActor,
+      fields.reason_code ?? null,
+    );
+
+  /**
+   * A stored fact superseded in place, then its successor of the same subject and attribute naming
+   * it (FIX-HOME-003 D4, D11); each side's provenance and fact fields overridable.
+   */
+  const supersession = (
+    owner = a,
+    sides: {
+      readonly predecessor?: ProvenanceFields;
+      readonly successor?: ProvenanceFields;
+      readonly successorFact?: FactFields;
+      readonly supersede?: boolean;
+    } = {},
   ): Statement[] => {
-    const id = newId();
-    return [provenance(id, propertyId, provenanceFields), fact(id, propertyId, fields)];
+    const attribute = probe();
+    const first = newId();
+    return [
+      ...factRows(first, { attribute }, sides.predecessor, owner.property),
+      ...(sides.supersede === false ? [] : [setStatus(first, 'SUPERSEDED')]),
+      ...factRows(
+        newId(),
+        { attribute, ...sides.successorFact },
+        { supersedes_fact_id: first, ...sides.successor },
+        owner.property,
+      ),
+    ];
   };
 
-  /** An identifier fact on `owner`'s equipment, then its identifier row (fields overridable). */
+  /** A stored fact on property `a` (a fresh attribute), then `then(id, attribute)`. */
+  const storedThen = (
+    then: (id: string, attribute: string) => readonly Statement[],
+  ): Statement[] => {
+    const id = newId();
+    const attribute = probe();
+    return [...factRows(id, { attribute }), ...then(id, attribute)];
+  };
+
+  /** A successor of `id` on property `a`: same attribute, naming it (FIX-HOME-003 D11). */
+  const successorOf = (
+    id: string,
+    attribute: string,
+    provenanceFields: ProvenanceFields = {},
+  ): Statement[] =>
+    factRows(newId(), { attribute }, { supersedes_fact_id: id, ...provenanceFields });
+
+  /** A dispute row, then the move to DISPUTED it records (FIX-HOME-003 D6). */
+  const disputed = (
+    id: string,
+    fields: { by_type?: string; reason_code?: string | null } = {},
+  ): Statement[] => [dispute(id, a.property, fields), setStatus(id, 'DISPUTED')];
+
+  /**
+   * An identifier fact on a fresh item of `owner`'s system (one current serial per item), then its
+   * identifier row (fields overridable).
+   */
   const identifier = (
     fields: { type?: string; value?: string; equipmentId?: string } = {},
     owner = a,
   ): Statement[] => {
     const id = newId();
+    const item = newId();
     return [
+      equipment(owner.property, owner.system, 'furnace', item),
       provenance(id, owner.property),
       fact(id, owner.property, {
         subject_type: 'equipment',
-        equipment_id: owner.equipment,
+        equipment_id: item,
         attribute: 'identifier.serial',
         value: null,
       }),
@@ -239,7 +344,7 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
         'INSERT INTO home.equipment_identifiers (fact_id, property_id, equipment_id, identifier_type, value) VALUES ($1, $2, $3, $4, $5)',
         id,
         owner.property,
-        fields.equipmentId ?? owner.equipment,
+        fields.equipmentId ?? item,
         fields.type ?? 'serial',
         fields.value ?? 'SN-0001-TEST',
       ),
@@ -269,7 +374,7 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
         system(owner.property, 'heating_cooling', owner.system),
         equipment(owner.property, owner.system, 'furnace', owner.equipment),
         provenance(owner.fact, owner.property),
-        fact(owner.fact, owner.property),
+        fact(owner.fact, owner.property, { attribute: 'year_built' }),
       ]);
     }
   });
@@ -304,7 +409,10 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
        ORDER BY 1`,
     );
     expect(functions.map((row) => row.signature)).toEqual([
+      'home.fact_disputes_status_check()',
       'home.facts_guard()',
+      'home.facts_superseded_successor_check()',
+      'home.properties_guard()',
       'home.reject_append_only_change()',
     ]);
     const triggers = await adm().rows<{ table_name: string; trigger: string; fn: string }>(
@@ -322,6 +430,26 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
       {
         table_name: 'equipment_identifiers',
         trigger: 'equipment_identifiers_reject_update_delete',
+        fn: 'home.reject_append_only_change()',
+      },
+      {
+        table_name: 'fact_disputes',
+        trigger: 'fact_disputes_fact_status_check',
+        fn: 'home.fact_disputes_status_check()',
+      },
+      {
+        table_name: 'fact_disputes',
+        trigger: 'fact_disputes_fact_status_guard',
+        fn: 'home.fact_disputes_status_check()',
+      },
+      {
+        table_name: 'fact_disputes',
+        trigger: 'fact_disputes_reject_truncate',
+        fn: 'home.reject_append_only_change()',
+      },
+      {
+        table_name: 'fact_disputes',
+        trigger: 'fact_disputes_reject_update_delete',
         fn: 'home.reject_append_only_change()',
       },
       {
@@ -345,6 +473,12 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
         trigger: 'facts_reject_truncate',
         fn: 'home.reject_append_only_change()',
       },
+      {
+        table_name: 'facts',
+        trigger: 'facts_superseded_successor_check',
+        fn: 'home.facts_superseded_successor_check()',
+      },
+      { table_name: 'properties', trigger: 'properties_guard', fn: 'home.properties_guard()' },
     ]);
     const indexes = await adm().rows<{ index_name: string; partial: boolean }>(
       `SELECT ic.relname AS index_name, i.indpred IS NOT NULL AS partial
@@ -359,11 +493,44 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
       { index_name: 'equipment_identifiers_equipment_id_idx', partial: false },
       { index_name: 'equipment_property_id_idx', partial: false },
       { index_name: 'fact_provenance_supersedes_fact_id_idx', partial: true },
-      { index_name: 'facts_current_subject_attribute_idx', partial: true },
       { index_name: 'facts_property_id_idx', partial: false },
       { index_name: 'properties_household_id_idx', partial: false },
       { index_name: 'property_systems_property_id_idx', partial: false },
     ]);
+  });
+
+  test('FIX-HOME-003 D5: facts_one_current_key is a unique partial index over the subject and attribute, nulls not distinct', async () => {
+    const rows = await adm().rows<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_catalog.pg_indexes WHERE schemaname = 'home' AND indexname = 'facts_one_current_key'",
+    );
+    expect(rows).toHaveLength(1);
+    const def = rows[0]?.indexdef ?? '';
+    expect(def).toMatch(/^CREATE UNIQUE INDEX facts_one_current_key ON home\.facts USING btree/);
+    expect(def).toContain('(property_id, subject_type, system_id, equipment_id, attribute)');
+    expect(def).toContain('NULLS NOT DISTINCT');
+    expect(def).toMatch(/WHERE \(status <> 'SUPERSEDED'::text\)$/);
+    expect(
+      await adm().rows(
+        "SELECT 1 FROM pg_catalog.pg_indexes WHERE schemaname = 'home' AND indexname = 'facts_current_subject_attribute_idx'",
+      ),
+    ).toEqual([]);
+  });
+
+  test('FIX-HOME-003 D6: a dispute row refuses UPDATE, DELETE and TRUNCATE', async () => {
+    const id = newId();
+    await runAll([...factRows(id), dispute(id), setStatus(id, 'DISPUTED')]);
+    for (const sql of [
+      "UPDATE home.fact_disputes SET reason_code = 'other' WHERE fact_id = $1",
+      'DELETE FROM home.fact_disputes WHERE fact_id = $1',
+    ]) {
+      const error = await appRejection(runAll([stmt(sql, id)]));
+      expect(sqlstateOf(error), sql).toBe('P0001');
+    }
+    const truncate = await appRejection(runAll([stmt('TRUNCATE home.fact_disputes')]));
+    expect(sqlstateOf(truncate)).toBe('P0001');
+    expect(
+      await adm().rows('SELECT reason_code FROM home.fact_disputes WHERE fact_id = $1', [id]),
+    ).toEqual([{ reason_code: null }]);
   });
 
   test('AC-01: no foreign key leaves home, and none from another schema enters it', async () => {
@@ -481,15 +648,18 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
   test('AC-08: facts and provenance hang off the house: no household or user column; the actor id is the only person reference', async () => {
     const rows = await adm().rows<{ table_name: string; column_name: string }>(
       `SELECT table_name, column_name FROM information_schema.columns
-       WHERE table_schema = 'home' AND table_name IN ('facts', 'fact_provenance', 'equipment_identifiers')
-       ORDER BY table_name, column_name`,
+       WHERE table_schema = 'home'
+         AND table_name IN ('facts', 'fact_provenance', 'equipment_identifiers', 'fact_disputes')
+       ORDER BY table_name COLLATE "C", column_name COLLATE "C"`,
     );
     const personal = rows.filter(({ column_name }) =>
       /household|user|owner|member|customer|account/.test(column_name),
     );
     expect(personal).toEqual([]);
-    const actors = rows.filter(({ column_name }) => column_name.startsWith('created_by_'));
+    const actors = rows.filter(({ column_name }) => /^(created|disputed)_by_/.test(column_name));
     expect(actors).toEqual([
+      { table_name: 'fact_disputes', column_name: 'disputed_by_id' },
+      { table_name: 'fact_disputes', column_name: 'disputed_by_type' },
       { table_name: 'fact_provenance', column_name: 'created_by_id' },
       { table_name: 'fact_provenance', column_name: 'created_by_type' },
     ]);
@@ -716,10 +886,47 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
       control: () => factWithProvenance({}, { confidence: '0' }),
     },
     {
-      name: 'fact_provenance.status (the six fact statuses)',
+      name: 'fact_provenance.status (the seven fact statuses)',
       constraint: 'fact_provenance_status_check',
       rejected: () => factWithProvenance({}, { status: 'CONFIRMED' }),
-      control: () => factWithProvenance({}, { status: 'EXPECTED_TEMPLATE' }),
+      control: () =>
+        factWithProvenance({}, { source_type: 'AI_INFERRED', status: 'EXPECTED_TEMPLATE' }),
+    },
+    {
+      name: 'fact_provenance.status (REPORTED, a user statement, FIX-HOME-003 D3)',
+      constraint: 'fact_provenance_initial_status_check',
+      rejected: () => factWithProvenance({}, { status: 'INFERRED' }),
+      control: () => factWithProvenance({}, { status: 'REPORTED' }),
+    },
+    {
+      name: 'fact_provenance initial status (a builder template asserts EXPECTED_TEMPLATE only)',
+      constraint: 'fact_provenance_initial_status_check',
+      rejected: () =>
+        factWithProvenance({}, { source_type: 'BUILDER_TEMPLATE', status: 'INFERRED' }),
+      control: () =>
+        factWithProvenance({}, { source_type: 'BUILDER_TEMPLATE', status: 'EXPECTED_TEMPLATE' }),
+    },
+    {
+      name: 'fact_provenance initial status (never DISPUTED or SUPERSEDED)',
+      constraint: 'fact_provenance_initial_status_check',
+      rejected: () => factWithProvenance({}, { source_type: 'AI_INFERRED', status: 'SUPERSEDED' }),
+      control: () => factWithProvenance({}, { source_type: 'AI_INFERRED', status: 'INFERRED' }),
+    },
+    {
+      name: 'fact_provenance initial status (a review asserts its own status only)',
+      constraint: 'fact_provenance_initial_status_check',
+      rejected: () =>
+        factWithProvenance({}, { source_type: 'HUMAN_REVIEWED', status: 'TECHNICIAN_CONFIRMED' }),
+      control: () =>
+        factWithProvenance({}, { source_type: 'HUMAN_REVIEWED', status: 'HUMAN_REVIEWED' }),
+    },
+    {
+      name: 'fact_provenance confirmed status (only from a user actor, FIX-HOME-003 D4)',
+      constraint: 'fact_provenance_confirmed_actor_check',
+      rejected: () =>
+        factWithProvenance({}, { source_type: 'TECHNICIAN_CONFIRMED', created_by_type: 'system' }),
+      control: () =>
+        factWithProvenance({}, { source_type: 'TECHNICIAN_CONFIRMED', created_by_type: 'user' }),
     },
     {
       name: 'fact_provenance.created_by_type (user or system)',
@@ -748,13 +955,13 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
         const id = newId();
         return [provenance(id, a.property, { supersedes_fact_id: id })];
       },
-      control: () => factWithProvenance({}, { supersedes_fact_id: a.fact }),
+      control: () => supersession(),
     },
     {
       name: 'fact_provenance (supersedes_fact_id, property_id) (a fact of the same property)',
       constraint: 'fact_provenance_supersedes_fact_id_property_id_fkey',
       rejected: () => factWithProvenance({}, { supersedes_fact_id: b.fact }),
-      control: () => factWithProvenance({}, { supersedes_fact_id: b.fact }, b.property),
+      control: () => supersession(b),
     },
     {
       name: 'fact_provenance.property_id (an existing property)',
@@ -791,10 +998,10 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
       control: () => factWithProvenance(),
     },
     {
-      name: 'facts.status (the six fact statuses)',
+      name: 'facts.status (the seven fact statuses)',
       constraint: 'facts_status_check',
       rejected: () => factWithProvenance({ status: 'CURRENT' }),
-      control: () => factWithProvenance({ status: 'DISPUTED' }),
+      control: () => factWithProvenance({ status: 'REPORTED' }),
     },
     {
       // PostgreSQL tests CHECK constraints in name order, and the subject check, which admits only
@@ -928,6 +1135,318 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
           { source_type: 'HUMAN_REVIEWED', status: 'HUMAN_REVIEWED' },
         ),
     },
+    // home.facts_guard() and the one-current index (FIX-HOME-003 D4, D5, D8, D11)
+    {
+      name: 'facts status at insert (the status its provenance asserts)',
+      constraint: 'facts_initial_status_check',
+      rejected: () => factWithProvenance({ status: 'DISPUTED' }),
+      control: () => factWithProvenance({ status: 'REPORTED' }),
+    },
+    {
+      name: 'facts status at insert (a machine source asserting INFERRED starts INFERRED)',
+      constraint: 'facts_initial_status_check',
+      rejected: () =>
+        factWithProvenance({ status: 'EXPECTED_TEMPLATE' }, { source_type: 'AI_INFERRED' }),
+      control: () => factWithProvenance({ status: 'INFERRED' }, { source_type: 'AI_INFERRED' }),
+    },
+    {
+      name: 'facts current (one per subject and attribute)',
+      constraint: 'facts_one_current_key',
+      rejected: () => {
+        const attribute = probe();
+        return [...factWithProvenance({ attribute }), ...factWithProvenance({ attribute })];
+      },
+      control: () => supersession(),
+    },
+    {
+      name: 'facts current (a DISPUTED fact is current)',
+      constraint: 'facts_one_current_key',
+      rejected: () => {
+        const attribute = probe();
+        const id = newId();
+        return [
+          ...factRows(id, { attribute }),
+          dispute(id),
+          setStatus(id, 'DISPUTED'),
+          ...factWithProvenance({ attribute }),
+        ];
+      },
+      control: () => {
+        const attribute = probe();
+        return [
+          ...factWithProvenance({ attribute }),
+          ...factWithProvenance({ attribute: probe() }),
+        ];
+      },
+    },
+    {
+      name: 'facts current (null subject columns compare equal: one per equipment item and attribute)',
+      constraint: 'facts_one_current_key',
+      rejected: () => {
+        const attribute = probe();
+        const subject = { subject_type: 'equipment', equipment_id: a.equipment, attribute };
+        return [...factWithProvenance(subject), ...factWithProvenance(subject)];
+      },
+      control: () => [
+        ...factWithProvenance({
+          subject_type: 'equipment',
+          equipment_id: a.equipment,
+          attribute: probe(),
+        }),
+      ],
+    },
+    {
+      name: 'facts SUPERSEDED (final)',
+      constraint: 'facts_superseded_final_check',
+      rejected: () => storedThen((id) => [setStatus(id, 'SUPERSEDED'), setStatus(id, 'REPORTED')]),
+      control: () =>
+        storedThen((id, attribute) => [setStatus(id, 'SUPERSEDED'), ...successorOf(id, attribute)]),
+    },
+    {
+      name: 'facts SUPERSEDED (not even to DISPUTED)',
+      constraint: 'facts_superseded_final_check',
+      // the dispute row first: a dispute of a fact already SUPERSEDED is fact_disputes_fact_status_check
+      rejected: () =>
+        storedThen((id) => [dispute(id), setStatus(id, 'SUPERSEDED'), setStatus(id, 'DISPUTED')]),
+      control: () => storedThen((id) => [dispute(id), setStatus(id, 'DISPUTED')]),
+    },
+    {
+      name: 'facts status in place (only to DISPUTED or SUPERSEDED: no move up the ladder)',
+      constraint: 'facts_status_transition_check',
+      rejected: () => storedThen((id) => [setStatus(id, 'HUMAN_REVIEWED')]),
+      control: () =>
+        storedThen((id, attribute) => [setStatus(id, 'SUPERSEDED'), ...successorOf(id, attribute)]),
+    },
+    {
+      name: 'facts status in place (a disputed fact does not return)',
+      constraint: 'facts_status_transition_check',
+      rejected: () =>
+        storedThen((id) => [dispute(id), setStatus(id, 'DISPUTED'), setStatus(id, 'REPORTED')]),
+      control: () =>
+        storedThen((id, attribute) => [
+          ...disputed(id),
+          setStatus(id, 'SUPERSEDED'),
+          ...successorOf(id, attribute),
+        ]),
+    },
+    {
+      name: 'facts DISPUTED (needs its dispute record)',
+      constraint: 'facts_dispute_record_check',
+      rejected: () => storedThen((id) => [setStatus(id, 'DISPUTED')]),
+      control: () => storedThen((id) => [dispute(id), setStatus(id, 'DISPUTED')]),
+    },
+    {
+      name: 'facts supersession (the predecessor is already SUPERSEDED)',
+      constraint: 'facts_supersession_check',
+      rejected: () => supersession(a, { supersede: false }),
+      control: () => supersession(),
+    },
+    {
+      name: 'facts supersession (the same attribute)',
+      constraint: 'facts_supersession_check',
+      rejected: () => supersession(a, { successorFact: { attribute: probe() } }),
+      control: () => supersession(),
+    },
+    {
+      name: 'facts supersession (the same subject)',
+      constraint: 'facts_supersession_check',
+      rejected: () =>
+        supersession(a, { successorFact: { subject_type: 'system', system_id: a.system } }),
+      control: () => supersession(),
+    },
+    {
+      name: 'facts supersession (a technician-confirmed fact only by a technician)',
+      constraint: 'facts_supersession_precedence_check',
+      rejected: () =>
+        supersession(a, {
+          predecessor: { source_type: 'TECHNICIAN_CONFIRMED' },
+          successor: { source_type: 'HUMAN_REVIEWED' },
+        }),
+      control: () =>
+        supersession(a, {
+          predecessor: { source_type: 'TECHNICIAN_CONFIRMED' },
+          successor: { source_type: 'TECHNICIAN_CONFIRMED' },
+        }),
+    },
+    {
+      name: 'facts supersession (a reviewed fact never by inference)',
+      constraint: 'facts_supersession_precedence_check',
+      rejected: () =>
+        supersession(a, {
+          predecessor: { source_type: 'HUMAN_REVIEWED' },
+          successor: { source_type: 'AI_INFERRED' },
+        }),
+      control: () =>
+        supersession(a, {
+          predecessor: { source_type: 'HUMAN_REVIEWED' },
+          successor: { source_type: 'TECHNICIAN_CONFIRMED' },
+        }),
+    },
+    // review fixes: a move to SUPERSEDED needs its one successor, checked at commit (D11)
+    {
+      name: 'facts SUPERSEDED (needs a successor naming it by commit)',
+      constraint: 'facts_superseded_successor_check',
+      rejected: () => storedThen((id) => [setStatus(id, 'SUPERSEDED')]),
+      control: () => supersession(),
+    },
+    {
+      name: 'facts SUPERSEDED (a confirmed fact is never replaced by an unlinked inference)',
+      constraint: 'facts_superseded_successor_check',
+      rejected: () => {
+        const attribute = probe();
+        const id = newId();
+        return [
+          ...factRows(id, { attribute }, { source_type: 'TECHNICIAN_CONFIRMED' }),
+          setStatus(id, 'SUPERSEDED'),
+          ...factWithProvenance({ attribute }, { source_type: 'AI_INFERRED' }),
+        ];
+      },
+      control: () =>
+        supersession(a, {
+          predecessor: { source_type: 'TECHNICIAN_CONFIRMED' },
+          successor: { source_type: 'TECHNICIAN_CONFIRMED' },
+        }),
+    },
+    {
+      name: 'fact_provenance.supersedes_fact_id (one successor per fact: no branching lineage)',
+      constraint: 'fact_provenance_supersedes_fact_id_key',
+      rejected: () => {
+        const attribute = probe();
+        const first = newId();
+        const second = newId();
+        return [
+          ...factRows(first, { attribute }),
+          setStatus(first, 'SUPERSEDED'),
+          ...factRows(second, { attribute }, { supersedes_fact_id: first }),
+          setStatus(second, 'SUPERSEDED'),
+          provenance(newId(), a.property, { supersedes_fact_id: first }),
+        ];
+      },
+      control: () => supersession(),
+    },
+    {
+      name: 'fact_disputes (the disputed fact is DISPUTED by commit)',
+      constraint: 'fact_disputes_fact_status_check',
+      rejected: () => storedThen((id) => [dispute(id)]),
+      control: () => storedThen((id) => disputed(id)),
+    },
+    {
+      name: 'fact_disputes (a disputed fact superseded by a second save of the command is kept)',
+      constraint: 'fact_disputes_fact_status_check',
+      rejected: () => storedThen((id) => [dispute(id)]),
+      control: () =>
+        storedThen((id, attribute) => [
+          ...disputed(id),
+          setStatus(id, 'SUPERSEDED'),
+          ...successorOf(id, attribute),
+        ]),
+    },
+    {
+      name: 'fact_disputes (no dispute of a superseded fact)',
+      constraint: 'fact_disputes_fact_status_check',
+      rejected: () =>
+        storedThen((id, attribute) => [
+          setStatus(id, 'SUPERSEDED'),
+          ...successorOf(id, attribute),
+          dispute(id),
+        ]),
+      control: () => storedThen((id) => disputed(id)),
+    },
+    // fact_disputes (FIX-HOME-003 D6)
+    {
+      name: 'fact_disputes.fact_id (one dispute per fact)',
+      constraint: 'fact_disputes_pkey',
+      rejected: () => storedThen((id) => [dispute(id), dispute(id)]),
+      control: () => storedThen((id) => disputed(id)),
+    },
+    {
+      name: 'fact_disputes (fact_id, property_id) (a stored fact of the same property)',
+      constraint: 'fact_disputes_fact_id_property_id_fkey',
+      rejected: () => storedThen((id) => [dispute(id, b.property)]),
+      control: () => storedThen((id) => disputed(id)),
+    },
+    {
+      name: 'fact_disputes (fact_id, property_id) (no dispute of an unknown fact)',
+      constraint: 'fact_disputes_fact_id_property_id_fkey',
+      rejected: () => [dispute(newId())],
+      control: () => storedThen((id) => disputed(id)),
+    },
+    {
+      name: 'fact_disputes.disputed_by_type (user or system)',
+      constraint: 'fact_disputes_disputed_by_type_check',
+      rejected: () => storedThen((id) => [dispute(id, a.property, { by_type: 'anonymous' })]),
+      control: () => storedThen((id) => disputed(id, { by_type: 'system' })),
+    },
+    {
+      name: 'fact_disputes.reason_code (a key, never free text)',
+      constraint: 'fact_disputes_reason_code_check',
+      rejected: () =>
+        storedThen((id) => [dispute(id, a.property, { reason_code: 'Owner says it is wrong' })]),
+      control: () => storedThen((id) => disputed(id, { reason_code: 'wrong_value' })),
+    },
+    {
+      name: 'fact_disputes.reason_code (at most 64 characters)',
+      constraint: 'fact_disputes_reason_code_check',
+      rejected: () =>
+        storedThen((id) => [dispute(id, a.property, { reason_code: `a${long(64)}` })]),
+      control: () => storedThen((id) => disputed(id, { reason_code: `a${long(63)}` })),
+    },
+    // properties lifecycle (FIX-HOME-003 D1, D2, D14)
+    {
+      name: 'properties status (ACTIVE never returns to DRAFT)',
+      constraint: 'properties_status_transition_check',
+      rejected: () => {
+        const id = newId();
+        return [
+          property(id, 'ACTIVE'),
+          stmt("UPDATE home.properties SET status = 'DRAFT' WHERE id = $1", id),
+        ];
+      },
+      control: () => {
+        const id = newId();
+        return [
+          property(id, 'ACTIVE'),
+          stmt("UPDATE home.properties SET status = 'ARCHIVED' WHERE id = $1", id),
+        ];
+      },
+    },
+    {
+      name: 'properties status (ARCHIVED is final)',
+      constraint: 'properties_status_transition_check',
+      rejected: () => {
+        const id = newId();
+        return [
+          property(id, 'ARCHIVED'),
+          stmt("UPDATE home.properties SET status = 'ACTIVE' WHERE id = $1", id),
+        ];
+      },
+      control: () => {
+        const id = newId();
+        return [
+          property(id, 'DRAFT'),
+          stmt("UPDATE home.properties SET status = 'ARCHIVED' WHERE id = $1", id),
+        ];
+      },
+    },
+    {
+      name: 'properties status (the guard checks the status only: an archived property keeps its other columns writable, D14)',
+      constraint: 'properties_status_transition_check',
+      rejected: () => {
+        const id = newId();
+        return [
+          property(id, 'DRAFT'),
+          stmt("UPDATE home.properties SET status = 'ACTIVE' WHERE id = $1", id),
+          stmt("UPDATE home.properties SET status = 'DRAFT' WHERE id = $1", id),
+        ];
+      },
+      control: () => {
+        const id = newId();
+        return [
+          property(id, 'ARCHIVED'),
+          stmt('UPDATE home.properties SET household_id = NULL WHERE id = $1', id),
+        ];
+      },
+    },
     // equipment_identifiers (D7)
     {
       name: 'equipment_identifiers.identifier_type (model or serial)',
@@ -1002,6 +1521,8 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
       'fact_provenance_fact_id_property_id_key',
       'fact_provenance_seq_key',
       'facts_id_property_id_equipment_id_key',
+      // FIX-HOME-003 D6: implied by facts_pkey, exercised by fact_disputes_fact_id_property_id_fkey
+      'facts_id_property_id_key',
       'facts_property_id_fkey',
       'facts_subject_type_check',
       'property_systems_id_property_id_key',

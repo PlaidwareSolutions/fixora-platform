@@ -2,6 +2,7 @@ import {
   type QueryRow,
   type Transaction,
   MAX_VERSION,
+  VERSION_CONFLICT,
   jsonParam,
   versionedUpdate,
 } from '@fixora/platform-database';
@@ -16,6 +17,8 @@ import type {
   EquipmentIdentifierInput,
   EquipmentInput,
   Fact,
+  FactDispute,
+  FactDisputeInput,
   FactInput,
   FactScope,
   NewProperty,
@@ -30,7 +33,16 @@ import type {
   ProvenanceInput,
 } from '../../domain/aggregates/property.js';
 import { isPropertyStatus } from '../../domain/aggregates/property.js';
-import { HOME_PROPERTY_NOT_FOUND } from '../../domain/errors/home-errors.js';
+import {
+  HOME_FACT_CONFIRMATION_ACTOR_INVALID,
+  HOME_FACT_NOT_FOUND,
+  HOME_FACT_SOURCE_INVALID,
+  HOME_FACT_TRANSITION_INVALID,
+  HOME_PROPERTY_ADDRESS_REQUIRED,
+  HOME_PROPERTY_ARCHIVED,
+  HOME_PROPERTY_NOT_FOUND,
+  HOME_PROPERTY_TRANSITION_INVALID,
+} from '../../domain/errors/home-errors.js';
 import { type AddressValue, toAddressValue } from '../../domain/value-objects/address.js';
 import {
   type ProvenanceActor,
@@ -51,22 +63,34 @@ import {
   isFactValueFor,
   isIdentifierType,
   isIdentifierValue,
+  isReasonCode,
 } from '../../domain/value-objects/fact.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
 import {
+  INITIAL_PROPERTY_STATUS,
+  propertyTransition,
+} from '../../domain/value-objects/property-lifecycle.js';
+import {
+  CONFIRMING_SOURCES,
   type FactStatus,
+  type FactStatusChange,
   type SourceType,
   factCategory,
+  factStatusChange,
   isConfidence,
+  isConfirmationActorType,
   isFactStatus,
+  isInitialStatus,
   isSourceReference,
   isSourceType,
+  supersedesWithPrecedence,
 } from '../../domain/value-objects/provenance.js';
 import { assertTransaction, assertUuid, translateWriteFailure, write } from './sql.js';
 
 /**
  * The Property repository (FIX-HOME-001 decisions D9 to D11) over the `home` tables of migration
- * `0008`. See `PropertyRepository`. Server-set columns (`recorded_at`, `created_at`, `updated_at`,
+ * `0008`, with the dispute records and lifecycle guards of `0014` (FIX-HOME-003 D6 and D11). See
+ * `PropertyRepository`. Server-set columns (`recorded_at`, `created_at`, `updated_at`,
  * `status_changed_at`, `seq`) are written by PostgreSQL and never compared on save.
  */
 
@@ -128,6 +152,21 @@ export interface FactRow extends QueryRow {
   readonly supersedes_fact_id: string | null;
 }
 
+interface LockedPropertyRow extends QueryRow {
+  readonly status: PropertyStatus;
+  readonly version: number;
+}
+
+interface DisputeRow extends QueryRow {
+  readonly fact_id: string;
+  readonly property_id: string;
+  readonly disputed_by_type: ProvenanceActorType;
+  readonly disputed_by_id: string;
+  readonly disputed_at: Date;
+  readonly reason_code: string | null;
+  readonly recorded_at: Date;
+}
+
 interface IdentifierRow extends QueryRow {
   readonly fact_id: string;
   readonly property_id: string;
@@ -163,6 +202,14 @@ export const SELECT_CURRENT_FACTS_SQL = `SELECT ${FACT_COLUMNS} ${FACTS_FROM} AN
 export const SELECT_IDENTIFIERS_SQL = `SELECT i.fact_id, i.property_id, i.equipment_id, i.identifier_type, i.value, i.created_at
   FROM home.equipment_identifiers i JOIN home.fact_provenance p ON p.fact_id = i.fact_id
   WHERE i.property_id = $1 ORDER BY p.seq`;
+export const SELECT_DISPUTES_SQL = `SELECT d.fact_id, d.property_id, d.disputed_by_type,
+  d.disputed_by_id, d.disputed_at, d.reason_code, d.recorded_at
+  FROM home.fact_disputes d JOIN home.fact_provenance p ON p.fact_id = d.fact_id
+  WHERE d.property_id = $1 ORDER BY p.seq`;
+// The first statement of a save (FIX-HOME-003 D11): the stored status and version, under the row
+// lock, so the lifecycle rules see the stored status before the version update writes the next one.
+export const LOCK_PROPERTY_SQL =
+  'SELECT status, version FROM home.properties WHERE id = $1 FOR UPDATE';
 // In SET, `status` is the stored value, so status_changed_at moves only when the status changes.
 export const UPDATE_PROPERTY_SQL = `UPDATE home.properties SET status = $2,
   status_changed_at = CASE WHEN status = $2 THEN status_changed_at ELSE now() END,
@@ -185,6 +232,8 @@ export const INSERT_FACT_SQL = `INSERT INTO home.facts (id, property_id, subject
   equipment_id, attribute, value, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`;
 export const INSERT_IDENTIFIER_SQL = `INSERT INTO home.equipment_identifiers (fact_id, property_id,
   equipment_id, identifier_type, value) VALUES ($1, $2, $3, $4, $5)`;
+export const INSERT_DISPUTE_SQL = `INSERT INTO home.fact_disputes (fact_id, property_id,
+  disputed_by_type, disputed_by_id, disputed_at, reason_code) VALUES ($1, $2, $3, $4, $5, $6)`;
 export const UPDATE_FACT_STATUS_SQL =
   'UPDATE home.facts SET status = $3, updated_at = now() WHERE id = $1 AND property_id = $2';
 
@@ -244,6 +293,17 @@ function toIdentifier(row: IdentifierRow): EquipmentIdentifier {
     identifierType: row.identifier_type,
     value: row.value,
     createdAt: row.created_at,
+  });
+}
+
+function toDispute(row: DisputeRow): FactDispute {
+  return Object.freeze({
+    factId: row.fact_id,
+    propertyId: row.property_id,
+    disputedBy: Object.freeze({ type: row.disputed_by_type, id: row.disputed_by_id }),
+    disputedAt: row.disputed_at,
+    reasonCode: row.reason_code,
+    recordedAt: row.recorded_at,
   });
 }
 
@@ -464,6 +524,35 @@ function checkFact(
   });
 }
 
+function checkDispute(
+  value: unknown,
+  operation: string,
+  field: string,
+  registry: SystemActorRegistry,
+): FactDisputeInput {
+  const v = assertRecord(value, operation, field);
+  const factId = assertUuid(v.factId, operation, `${field}.factId`);
+  const violation = provenanceActorViolation(v.disputedBy, registry);
+  if (violation !== undefined) {
+    throw new TypeError(`${operation}: ${field}.disputedBy is refused (${violation})`);
+  }
+  const actor = v.disputedBy as ProvenanceActor;
+  if (!isValidDate(v.disputedAt)) {
+    throw new TypeError(`${operation}: ${field}.disputedAt must be a valid Date`);
+  }
+  if (!isReasonCode(v.reasonCode)) {
+    throw new TypeError(
+      `${operation}: ${field}.reasonCode must be null or a snake-case key of at most 64 characters`,
+    );
+  }
+  return Object.freeze({
+    factId,
+    disputedBy: Object.freeze({ type: actor.type, id: actor.id }),
+    disputedAt: v.disputedAt,
+    reasonCode: v.reasonCode,
+  });
+}
+
 interface CheckedState {
   readonly id: string;
   readonly version: number;
@@ -474,6 +563,8 @@ interface CheckedState {
   readonly equipment: readonly EquipmentInput[];
   readonly identifiers: readonly EquipmentIdentifierInput[];
   readonly facts: readonly FactInput[];
+  /** `undefined` when the caller omitted it: the stored disputes and no new one. */
+  readonly disputes: readonly FactDisputeInput[] | undefined;
 }
 
 function checkState(
@@ -536,6 +627,19 @@ function checkState(
     operation,
     'next.facts',
   );
+  const disputes =
+    v.disputes === undefined
+      ? undefined
+      : assertArray(v.disputes, operation, 'next.disputes').map((item, index) =>
+          checkDispute(item, operation, `next.disputes[${String(index)}]`, registry),
+        );
+  if (disputes !== undefined) {
+    assertUnique(
+      disputes.map((item) => item.factId),
+      operation,
+      'next.disputes',
+    );
+  }
   return {
     id,
     version,
@@ -546,6 +650,7 @@ function checkState(
     equipment,
     identifiers,
     facts,
+    disputes,
   };
 }
 
@@ -587,22 +692,13 @@ function changedFactField(stored: Fact, next: FactInput): string | undefined {
   return undefined;
 }
 
-/** New facts ordered so a fact another new fact supersedes is inserted first (the self-reference). */
-function insertionOrder(facts: readonly FactInput[], operation: string): readonly FactInput[] {
-  const pending = new Map(facts.map((fact) => [fact.id, fact]));
-  const ordered: FactInput[] = [];
-  while (pending.size > 0) {
-    const ready = [...pending.values()].filter(
-      (fact) =>
-        fact.provenance.supersedesFactId === null || !pending.has(fact.provenance.supersedesFactId),
-    );
-    if (ready.length === 0) throw new TypeError(`${operation}: new facts supersede in a cycle`);
-    for (const fact of ready) {
-      ordered.push(fact);
-      pending.delete(fact.id);
-    }
-  }
-  return ordered;
+function sameDispute(stored: FactDispute, next: FactDisputeInput): boolean {
+  return (
+    stored.disputedBy.type === next.disputedBy.type &&
+    stored.disputedBy.id === next.disputedBy.id &&
+    stored.disputedAt.getTime() === next.disputedAt.getTime() &&
+    stored.reasonCode === next.reasonCode
+  );
 }
 
 interface ChildChanges {
@@ -611,7 +707,76 @@ interface ChildChanges {
   readonly equipment: readonly EquipmentInput[];
   readonly facts: readonly FactInput[];
   readonly identifiers: readonly EquipmentIdentifierInput[];
+  readonly disputes: readonly FactDisputeInput[];
   readonly statuses: readonly { readonly id: string; readonly status: FactStatus }[];
+}
+
+/** A lifecycle refusal of a save: `HOME_FACT_TRANSITION_INVALID` naming the stored status. */
+function factTransitionInvalid(currentStatus: FactStatus): AppError {
+  return new AppError(HOME_FACT_TRANSITION_INVALID, {
+    details: { current_status: currentStatus, operation: 'saveProperty' },
+  });
+}
+
+/**
+ * The FIX-HOME-003 rules over the difference (D4, D5, D6, D8, D11), after every structural check:
+ * each stored fact's status change is in the D4 table; a move to `DISPUTED` comes with its new
+ * dispute and a new dispute only with that move; a move to `SUPERSEDED` comes with its successor;
+ * each new fact starts at a status its source may assert, a confirming source only from a `user`;
+ * and a successor names a stored fact of the same subject and attribute that this save supersedes,
+ * never weaker than a confirmed predecessor. A refusal is the domain code, before any child write.
+ */
+function checkLifecycle(
+  stored: PropertyAggregate,
+  facts: readonly FactInput[],
+  statuses: readonly { readonly id: string; readonly status: FactStatus }[],
+  disputes: readonly FactDisputeInput[],
+): void {
+  const storedFacts = new Map(stored.facts.map((fact) => [fact.id, fact]));
+  const changes = new Map<string, FactStatusChange>();
+  for (const change of statuses) {
+    const from = storedFacts.get(change.id)?.status ?? change.status;
+    const kind = factStatusChange(from, change.status);
+    if (kind === undefined) throw factTransitionInvalid(from);
+    changes.set(change.id, kind);
+  }
+  const disputed = new Set(disputes.map((dispute) => dispute.factId));
+  for (const dispute of disputes) {
+    const fact = storedFacts.get(dispute.factId);
+    if (fact === undefined) throw new AppError(HOME_FACT_NOT_FOUND);
+    if (changes.get(fact.id) !== 'dispute') throw factTransitionInvalid(fact.status);
+  }
+  const superseded = new Set(
+    facts.flatMap((fact) =>
+      fact.provenance.supersedesFactId === null ? [] : [fact.provenance.supersedesFactId],
+    ),
+  );
+  for (const [id, kind] of changes) {
+    const from = storedFacts.get(id)?.status;
+    if (from === undefined) continue;
+    if (kind === 'dispute' && !disputed.has(id)) throw factTransitionInvalid(from);
+    if (kind === 'supersede' && !superseded.has(id)) throw factTransitionInvalid(from);
+  }
+  for (const fact of facts) {
+    const p = fact.provenance;
+    if (CONFIRMING_SOURCES.includes(p.sourceType) && !isConfirmationActorType(p.createdBy.type)) {
+      throw new AppError(HOME_FACT_CONFIRMATION_ACTOR_INVALID);
+    }
+    if (!isInitialStatus(p.sourceType, p.status) || fact.status !== p.status) {
+      throw new AppError(HOME_FACT_SOURCE_INVALID);
+    }
+    if (p.supersedesFactId === null) continue;
+    const predecessor = storedFacts.get(p.supersedesFactId);
+    if (predecessor === undefined) throw new AppError(HOME_FACT_NOT_FOUND);
+    if (
+      changes.get(predecessor.id) !== 'supersede' ||
+      !sameSubject(predecessor.subject, fact.subject) ||
+      predecessor.attribute !== fact.attribute ||
+      !supersedesWithPrecedence(predecessor.provenance.status, p.status)
+    ) {
+      throw factTransitionInvalid(predecessor.status);
+    }
+  }
 }
 
 /**
@@ -694,6 +859,19 @@ function diff(stored: PropertyAggregate, next: CheckedState, operation: string):
   const storedIdentifierIds = new Set(stored.identifiers.map((item) => item.factId));
   const identifiers = next.identifiers.filter((item) => !storedIdentifierIds.has(item.factId));
 
+  let disputes: readonly FactDisputeInput[] = [];
+  if (next.disputes !== undefined) {
+    const nextDisputes = new Map(next.disputes.map((item) => [item.factId, item]));
+    for (const dispute of stored.disputes) {
+      const candidate = nextDisputes.get(dispute.factId);
+      if (candidate === undefined || !sameDispute(dispute, candidate)) {
+        throw new TypeError(`${operation}: next.disputes removes or changes a stored dispute`);
+      }
+    }
+    const storedDisputeIds = new Set(stored.disputes.map((item) => item.factId));
+    disputes = next.disputes.filter((item) => !storedDisputeIds.has(item.factId));
+  }
+
   // origin facts (D6): each new system and item arrives with a new category fact naming its key
   const hasOrigin = (matches: (subject: FactSubject) => boolean, categoryKey: string): boolean =>
     facts.some(
@@ -742,14 +920,8 @@ function diff(stored: PropertyAggregate, next: CheckedState, operation: string):
     }
   }
 
-  return {
-    address,
-    systems,
-    equipment,
-    facts: insertionOrder(facts, operation),
-    identifiers,
-    statuses,
-  };
+  checkLifecycle(stored, facts, statuses, disputes);
+  return { address, systems, equipment, facts, identifiers, disputes, statuses };
 }
 
 // reads -----------------------------------------------------------------------------------------
@@ -765,6 +937,7 @@ async function readAggregate(
   const equipment = await tx.query<EquipmentRow>(SELECT_EQUIPMENT_SQL, [propertyId]);
   const identifiers = await tx.query<IdentifierRow>(SELECT_IDENTIFIERS_SQL, [propertyId]);
   const facts = await tx.query<FactRow>(SELECT_FACTS_SQL, [propertyId]);
+  const disputes = await tx.query<DisputeRow>(SELECT_DISPUTES_SQL, [propertyId]);
   return Object.freeze({
     property: toProperty(property),
     address: address === undefined ? null : toAddress(address),
@@ -772,6 +945,7 @@ async function readAggregate(
     equipment: Object.freeze(equipment.rows.map(toEquipment)),
     identifiers: Object.freeze(identifiers.rows.map(toIdentifier)),
     facts: Object.freeze(facts.rows.map(toFact)),
+    disputes: Object.freeze(disputes.rows.map(toDispute)),
   });
 }
 
@@ -795,6 +969,12 @@ async function writeAddress(tx: Transaction, propertyId: string, address: Addres
   ]);
 }
 
+/**
+ * The difference, in the order the `0014` guards need (FIX-HOME-003 D11): the address, systems and
+ * equipment; then dispute rows, before the status moves they justify; then stored fact statuses, so
+ * a superseded fact has left the one-current index before its successor is inserted; then each new
+ * provenance row and its fact; then identifiers.
+ */
 async function writeChanges(
   tx: Transaction,
   propertyId: string,
@@ -806,6 +986,19 @@ async function writeChanges(
   }
   for (const item of changes.equipment) {
     await write(tx, INSERT_EQUIPMENT_SQL, [item.id, propertyId, item.systemId, item.categoryKey]);
+  }
+  for (const dispute of changes.disputes) {
+    await write(tx, INSERT_DISPUTE_SQL, [
+      dispute.factId,
+      propertyId,
+      dispute.disputedBy.type,
+      dispute.disputedBy.id,
+      dispute.disputedAt,
+      dispute.reasonCode,
+    ]);
+  }
+  for (const change of changes.statuses) {
+    await write(tx, UPDATE_FACT_STATUS_SQL, [change.id, propertyId, change.status]);
   }
   for (const fact of changes.facts) {
     const p = fact.provenance;
@@ -842,8 +1035,28 @@ async function writeChanges(
       identifier.value,
     ]);
   }
-  for (const change of changes.statuses) {
-    await write(tx, UPDATE_FACT_STATUS_SQL, [change.id, propertyId, change.status]);
+}
+
+/**
+ * The Property lifecycle of a save (FIX-HOME-003 D11), under the row lock and before any write: a
+ * stale version is `VERSION_CONFLICT` as `versionedUpdate` reports it; a stored `ARCHIVED` property
+ * refuses every save; the status move is a `propertyTransition`, and activation needs an address.
+ */
+async function checkPropertyTransition(tx: Transaction, state: CheckedState): Promise<void> {
+  const locked = (await tx.query<LockedPropertyRow>(LOCK_PROPERTY_SQL, [state.id])).rows[0];
+  if (locked === undefined) throw new AppError(HOME_PROPERTY_NOT_FOUND);
+  if (locked.version !== state.version) {
+    throw new AppError(VERSION_CONFLICT, { details: { current_version: locked.version } });
+  }
+  const transition = propertyTransition(locked.status, state.status);
+  if (!transition.ok) {
+    if (transition.refusal === 'archived') throw new AppError(HOME_PROPERTY_ARCHIVED);
+    throw new AppError(HOME_PROPERTY_TRANSITION_INVALID, {
+      details: { current_status: locked.status, target_status: state.status },
+    });
+  }
+  if (transition.kind === 'activate' && state.address === null) {
+    throw new AppError(HOME_PROPERTY_ADDRESS_REQUIRED);
   }
 }
 
@@ -868,15 +1081,21 @@ export function createPropertyRepository(
       const v = assertRecord(input, operation, 'input');
       const id = v.id === undefined ? null : assertUuid(v.id, operation, 'input.id');
       const householdId = assertUuid(v.householdId, operation, 'input.householdId');
-      if (!isPropertyStatus(v.status)) {
-        throw new TypeError(`${operation}: input.status must be DRAFT, ACTIVE or ARCHIVED`);
+      if (v.status !== undefined && !isPropertyStatus(v.status)) {
+        throw new TypeError(`${operation}: input.status must be omitted or DRAFT`);
       }
       const address =
         v.address === undefined || v.address === null ? null : toAddressValue(v.address, operation);
+      // FIX-HOME-003 D1: every property starts DRAFT; activation is its own transition
+      if (v.status !== undefined && v.status !== INITIAL_PROPERTY_STATUS) {
+        throw new AppError(HOME_PROPERTY_TRANSITION_INVALID, {
+          details: { target_status: v.status },
+        });
+      }
       const inserted = await write<{ id: string }>(tx, INSERT_PROPERTY_SQL, [
         id,
         householdId,
-        v.status,
+        INITIAL_PROPERTY_STATUS,
       ]);
       const propertyId = inserted.rows[0]?.id;
       if (propertyId === undefined) throw new Error(`${operation}: the insert returned no id`);
@@ -898,6 +1117,7 @@ export function createPropertyRepository(
       const operation = 'saveProperty';
       assertTransaction(tx, operation);
       const state = checkState(next, operation, registry);
+      await checkPropertyTransition(tx, state);
       let outcome;
       try {
         outcome = await versionedUpdate(tx, {
@@ -913,7 +1133,7 @@ export function createPropertyRepository(
           `${operation}: the update has no condition besides the version, yet did not apply`,
         );
       }
-      // the version update holds the row lock: the children read here are the committed ones
+      // the row lock is held: the children read here are the committed ones
       const stored = await mustRead(tx, state.id);
       await writeChanges(tx, state.id, diff(stored, state, operation));
       return mustRead(tx, state.id);

@@ -93,3 +93,20 @@ export function isFactSubject(
       return false;
   }
 }
+
+/** The longest dispute reason key stored (FIX-HOME-003 D6). */
+export const MAX_REASON_CODE_LENGTH = 64;
+
+/**
+ * A dispute reason is a lower-case snake-case key of FIX-HOME-002's vocabulary, never free text
+ * (FIX-HOME-003 D6), so no note about a person can enter a record that is never deleted;
+ * `fact_disputes_reason_code_check`.
+ */
+export const REASON_CODE = /^[a-z][a-z0-9_]*$/;
+
+export function isReasonCode(value: unknown): value is string | null {
+  return (
+    value === null ||
+    (typeof value === 'string' && value.length <= MAX_REASON_CODE_LENGTH && REASON_CODE.test(value))
+  );
+}

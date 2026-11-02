@@ -20,8 +20,10 @@ import { propertyRepository as repository } from './property-repository.js';
 
 /**
  * AC-06 against a real PostgreSQL (FIX-HOME-001 decision D1): a fact supersedes only a fact of the
- * same property, refused by the composite self-reference of `home.fact_provenance` otherwise; a
- * valid supersession stores, and the superseded fact and its provenance stay readable as history.
+ * same property, refused by the repository (`HOME_FACT_NOT_FOUND`, FIX-HOME-003 D11) and by the
+ * composite self-reference of `home.fact_provenance` otherwise; a valid supersession stores, and the
+ * superseded fact and its provenance stay readable as history. Since FIX-HOME-003 a successor
+ * supersedes only a stored fact, so a chain is built over two saves.
  */
 
 describe('FIX-HOME-001 AC-06: supersession stays inside one property', () => {
@@ -38,9 +40,7 @@ describe('FIX-HOME-001 AC-06: supersession stays inside one property', () => {
     return aggregate;
   };
   const populated = async (): Promise<PropertyAggregate> => {
-    const created = await inTx((tx) =>
-      repository.createProperty(tx, { householdId: newId(), status: 'ACTIVE' }),
-    );
+    const created = await inTx((tx) => repository.createProperty(tx, { householdId: newId() }));
     return inTx((tx) => repository.saveProperty(tx, populatedState(created).next));
   };
   const roof = (aggregate: PropertyAggregate): Fact => {
@@ -81,8 +81,8 @@ describe('FIX-HOME-001 AC-06: supersession stays inside one property', () => {
     const error = await appRejection(
       inTx((tx) => repository.saveProperty(tx, { ...a, facts: [...a.facts, crossing] })),
     );
-    expect(error.code).toBe('HOME_WRITE_REJECTED');
-    expect(constraintOf(error)).toBe('fact_provenance_supersedes_fact_id_property_id_fkey');
+    // FIX-HOME-003 D11: the repository refuses it first; the foreign key is the next test's
+    expect(error.code).toBe('HOME_FACT_NOT_FOUND');
     expect(await load(a.property.id)).toEqual(a);
     expect(await load(b.property.id)).toEqual(b);
   });
@@ -96,7 +96,7 @@ describe('FIX-HOME-001 AC-06: supersession stays inside one property', () => {
           tx.query(
             `INSERT INTO home.fact_provenance (fact_id, property_id, source_type, observed_at,
                recorded_at, status, created_by_type, created_by_id, supersedes_fact_id)
-             VALUES ($1, $2, 'USER_PROVIDED', now(), now(), 'INFERRED', 'user', $3, $4)`,
+             VALUES ($1, $2, 'USER_PROVIDED', now(), now(), 'REPORTED', 'user', $3, $4)`,
             [newId(), a.property.id, newId(), target],
           ),
         ),
@@ -145,7 +145,7 @@ describe('FIX-HOME-001 AC-06: supersession stays inside one property', () => {
     expect(all).toHaveLength(current.length + 1);
   });
 
-  test('a chain of new facts superseding one another stores in any input order', async () => {
+  test('a chain of supersessions stores over two saves; a new fact superseding another new fact is HOME_FACT_NOT_FOUND', async () => {
     const a = await populated();
     const old = roof(a);
     const first = factInput({
@@ -160,13 +160,38 @@ describe('FIX-HOME-001 AC-06: supersession stays inside one property', () => {
       value: 'metal',
       provenance: { supersedesFactId: first.id },
     });
-    const saved = await inTx((tx) =>
-      repository.saveProperty(tx, { ...a, facts: [...a.facts, second, first] }),
+    const supersede = (aggregate: PropertyAggregate, targetId: string) =>
+      aggregate.facts.map((fact) =>
+        fact.id === targetId ? { ...fact, status: 'SUPERSEDED' as const } : fact,
+      );
+    // FIX-HOME-003 D11: a successor supersedes a stored fact, never one new in the same save
+    const refused = await appRejection(
+      inTx((tx) =>
+        repository.saveProperty(tx, { ...a, facts: [...supersede(a, old.id), second, first] }),
+      ),
     );
-    const ids = saved.facts.map((fact) => fact.id);
+    expect(refused.code).toBe('HOME_FACT_NOT_FOUND');
+    expect(await load(a.property.id)).toEqual(a);
+
+    const once = await inTx((tx) =>
+      repository.saveProperty(tx, { ...a, facts: [...supersede(a, old.id), first] }),
+    );
+    const twice = await inTx((tx) =>
+      repository.saveProperty(tx, { ...once, facts: [...supersede(once, first.id), second] }),
+    );
+    const ids = twice.facts.map((fact) => fact.id);
     expect(ids.indexOf(first.id)).toBeLessThan(ids.indexOf(second.id));
-    expect(saved.facts.find((fact) => fact.id === second.id)?.provenance.supersedesFactId).toBe(
+    expect(twice.facts.find((fact) => fact.id === second.id)?.provenance.supersedesFactId).toBe(
       first.id,
     );
+    expect(
+      twice.facts
+        .filter((fact) => fact.attribute === 'roof_material')
+        .map((fact) => [fact.id, fact.status]),
+    ).toEqual([
+      [old.id, 'SUPERSEDED'],
+      [first.id, 'SUPERSEDED'],
+      [second.id, 'REPORTED'],
+    ]);
   });
 });
