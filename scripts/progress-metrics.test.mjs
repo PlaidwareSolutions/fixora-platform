@@ -11,20 +11,25 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 import {
+  CATALOG_PATH,
   LIFECYCLE,
-  SEQUENCE_PATH,
   checkReport,
   classify,
   compute,
   dashboardStatus,
+  dependencyMet,
   implementationCommits,
   mergedWithoutClosure,
+  parseAdrStatus,
   parseCatalog,
   parseReportClaims,
   parseRequirementStatus,
   parseRollbacks,
   parseSequence,
   rolledBackCommits,
+  selectCurrentWave,
+  selectNext,
+  sequencePath,
 } from './progress-metrics.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -92,6 +97,92 @@ describe('progress metrics parsers', () => {
       { sequence: 1, id: 'FIX-REPO-001', title: 'Init', deps: [] },
       { sequence: 3, id: 'FIX-REPO-002', title: 'Apps', deps: ['FIX-REPO-001', 'FIX-REPO-003'] },
     ]);
+  });
+
+  test('parseSequence reads the Wave 1 table, ADR dependencies included', () => {
+    // The Wave 1 sequence (PR #146) has the same four columns as Wave 0 and adds ADR-NNNN
+    // dependencies; the Parallel Lanes table below it is not a sequence row.
+    const rows = parseSequence(
+      [
+        '| Seq | Requirement | Title | Dependencies |',
+        '|---:|---|---|---|',
+        '| 01 | `FIX-ID-001` | Customer & Identity: schema | FIX-PLAT-004, FIX-API-001, ADR-0012 |',
+        '| 02 | `FIX-DATA-007` | Retention registry | FIX-DATA-002, FIX-ID-001, ADR-0012 |',
+        '',
+        '| Lane | Requirements, in order | Owner |',
+        '|---|---|---|',
+        '| P - Platform | FIX-DATA-007 | data |',
+      ].join('\n'),
+    );
+    assert.deepEqual(rows, [
+      {
+        sequence: 1,
+        id: 'FIX-ID-001',
+        title: 'Customer & Identity: schema',
+        deps: ['FIX-PLAT-004', 'FIX-API-001', 'ADR-0012'],
+      },
+      {
+        sequence: 2,
+        id: 'FIX-DATA-007',
+        title: 'Retention registry',
+        deps: ['FIX-DATA-002', 'FIX-ID-001', 'ADR-0012'],
+      },
+    ]);
+    assert.equal(sequencePath(1), 'docs/execution/wave-1/execution-sequence.md');
+  });
+
+  test('parseAdrStatus reads the leading status word, case-insensitively', () => {
+    assert.equal(parseAdrStatus('# ADR-0010\n\n**Status:** Accepted\n'), 'accepted');
+    assert.equal(parseAdrStatus('**Status:** Proposed (founder review, PR #147)'), 'proposed');
+    assert.equal(parseAdrStatus('**Status:** ACCEPTED'), 'accepted');
+    assert.equal(parseAdrStatus('no status'), null);
+  });
+});
+
+describe('next-requirement selection', () => {
+  const done = new Set(['FIX-A-001']);
+  const accepted = new Set(['ADR-0011']);
+  const notStarted = () => LIFECYCLE.NOT_STARTED;
+
+  test('a FIX dependency is met when DONE, an ADR only when accepted, anything else never', () => {
+    assert.equal(dependencyMet('FIX-A-001', done, accepted), true);
+    assert.equal(dependencyMet('FIX-A-002', done, accepted), false);
+    assert.equal(dependencyMet('ADR-0011', done, accepted), true);
+    assert.equal(dependencyMet('ADR-0010', done, accepted), false, 'a Proposed ADR is unmet');
+    assert.equal(dependencyMet('Identity provider founder round', done, accepted), false);
+  });
+
+  test('next is the first eligible row in sequence order; none when no row is eligible', () => {
+    const rows = [
+      { sequence: 2, id: 'FIX-B-002', title: '', deps: ['FIX-A-001', 'ADR-0011'] },
+      { sequence: 1, id: 'FIX-B-001', title: '', deps: ['FIX-A-001', 'ADR-0010'] },
+      { sequence: 3, id: 'FIX-B-003', title: '', deps: [] },
+    ];
+    assert.equal(selectNext(rows, notStarted, done, accepted), 'FIX-B-002');
+    assert.equal(selectNext(rows, notStarted, done, new Set(['ADR-0010'])), 'FIX-B-001');
+    // A row already in progress is never next (the Wave 0 rule is unchanged).
+    const lifecycle = (id) => (id === 'FIX-B-002' ? LIFECYCLE.IN_PROGRESS : LIFECYCLE.NOT_STARTED);
+    assert.equal(selectNext(rows, lifecycle, done, accepted), 'FIX-B-003');
+    assert.equal(selectNext(rows.slice(0, 2), notStarted, new Set(), accepted), null);
+    assert.equal(selectNext([], notStarted, done, accepted), null);
+  });
+
+  test('the current wave is the lowest sequenced wave with a requirement not DONE', () => {
+    const catalog = [
+      { id: 'FIX-A-001', wave: 0 },
+      { id: 'FIX-B-001', wave: 1 },
+      { id: 'FIX-C-001', wave: 2 },
+    ];
+    const wave0 = { wave: 0, rows: [{ sequence: 1, id: 'FIX-A-001', deps: [] }] };
+    const wave1 = { wave: 1, rows: [{ sequence: 1, id: 'FIX-B-001', deps: [] }] };
+    // Wave 0 complete, no Wave 1 sequence: no current wave.
+    assert.equal(selectCurrentWave([wave0], catalog, done), null);
+    // Wave 0 complete, Wave 1 sequenced: Wave 1, whatever order the sequences are listed in.
+    assert.equal(selectCurrentWave([wave1, wave0], catalog, done), 1);
+    // Wave 0 not complete: Wave 0 stays current even when Wave 1 is sequenced.
+    assert.equal(selectCurrentWave([wave0, wave1], catalog, new Set()), 0);
+    // A wave with catalog rows but no sequence is never current.
+    assert.equal(selectCurrentWave([wave0], catalog, new Set(['FIX-A-001'])), null);
   });
 });
 
@@ -225,18 +316,242 @@ describe('merged-commit detection uses git ancestry', () => {
   });
 });
 
+describe('compute reads the plan from the working tree and the evidence from main', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'fixora-pm-plan-'));
+  after(() => rmSync(tmp, { recursive: true, force: true }));
+  const put = (file, text) => {
+    mkdirSync(dirname(join(tmp, file)), { recursive: true });
+    writeFileSync(join(tmp, file), text);
+  };
+  const commitAll = (message) => {
+    gitIn(tmp, 'add', '-A');
+    gitIn(tmp, 'commit', '-q', '-m', message);
+  };
+  const catalogRow = (id, wave) => `- id: ${id}\n  title: ${id} title\n  wave: ${wave}\n`;
+  const requirement = (id, status) => `# ${id}\n\n**Status:** ${status}\n**Wave:** x\n`;
+  const sequence = (rows) =>
+    [
+      '| Seq | Requirement | Title | Dependencies |',
+      '|---:|---|---|---|',
+      ...rows.map(([seq, id, deps]) => `| ${seq} | \`${id}\` | ${id} title | ${deps} |`),
+      '',
+    ].join('\n');
+  const adr = (status) => `# ADR-0010 Policy engine\n\n**Status:** ${status}\n`;
+
+  test('Wave 0 complete and no Wave 1 folder: no current wave, next is none', () => {
+    gitIn(tmp, 'init', '-q', '-b', 'main');
+    put(
+      'docs/06-build/master-requirements-catalog.yaml',
+      `requirements:\n${catalogRow('FIX-A-001', 0)}${catalogRow('FIX-B-001', 1)}`,
+    );
+    put('docs/requirements/wave-0/FIX-A-001.md', requirement('FIX-A-001', 'DONE'));
+    put('docs/execution/wave-0/execution-sequence.md', sequence([['01', 'FIX-A-001', '-']]));
+    commitAll('FIX-A-001 implement the platform');
+    const metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(metrics.discrepancies, []);
+    assert.deepEqual(metrics.done, ['FIX-A-001']);
+    assert.equal(metrics.catalogTotal, 2);
+    assert.equal(metrics.currentWave, null);
+    assert.equal(metrics.next, null);
+  });
+
+  test('a catalog row added in the tree with its requirement file is counted, not NOT_IN_CATALOG', () => {
+    // The tree (an uncommitted pull request) adds FIX-B-002 to the catalog with its file and the
+    // Wave 1 sequence; main has neither.
+    put(
+      'docs/06-build/master-requirements-catalog.yaml',
+      `requirements:\n${catalogRow('FIX-A-001', 0)}${catalogRow('FIX-B-001', 1)}${catalogRow('FIX-B-002', 1)}`,
+    );
+    put('docs/requirements/wave-1/FIX-B-001.md', requirement('FIX-B-001', 'READY'));
+    put('docs/requirements/wave-1/FIX-B-002.md', requirement('FIX-B-002', 'READY'));
+    put(
+      'docs/execution/wave-1/execution-sequence.md',
+      sequence([
+        ['01', 'FIX-B-001', 'FIX-A-001, ADR-0010'],
+        ['02', 'FIX-B-002', 'FIX-B-001'],
+      ]),
+    );
+    const metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(metrics.discrepancies, []);
+    assert.equal(metrics.catalogTotal, 3);
+    assert.equal(metrics.waves[1].total, 2);
+    assert.equal(metrics.waves[1].notStarted, 2);
+    assert.equal(metrics.currentWave, 1, 'Wave 0 is complete and Wave 1 is sequenced');
+    assert.equal(metrics.next, null, 'ADR-0010 does not exist on main');
+  });
+
+  test('an ADR dependency is met only when the ADR is Accepted on main', () => {
+    put('docs/adr/ADR-0010-policy-engine.md', adr('Proposed'));
+    commitAll('Wave 1 plan and ADR-0010 proposed');
+    assert.equal(compute(tmp, { rollbacks: [] }).next, null, 'Proposed is not met');
+    // Accepted in the tree only (an unmerged acceptance) is not evidence.
+    put('docs/adr/ADR-0010-policy-engine.md', adr('Accepted'));
+    assert.equal(compute(tmp, { rollbacks: [] }).next, null, 'acceptance not on main');
+    commitAll('ADR-0010 accepted');
+    const metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(metrics.acceptedAdrs, ['ADR-0010']);
+    assert.equal(metrics.next, 'FIX-B-001');
+    // Two files with one number are ambiguous: not accepted.
+    put('docs/adr/ADR-0010-duplicate.md', adr('Accepted'));
+    commitAll('duplicate ADR number');
+    assert.equal(compute(tmp, { rollbacks: [] }).next, null);
+    gitIn(tmp, 'rm', '-q', 'docs/adr/ADR-0010-duplicate.md');
+    commitAll('remove duplicate');
+  });
+
+  test('Wave 0 stays current while it has a requirement not DONE', () => {
+    put('docs/requirements/wave-0/FIX-A-001.md', requirement('FIX-A-001', 'IN_PROGRESS'));
+    commitAll('FIX-A-001 reopened');
+    const metrics = compute(tmp, { rollbacks: [] });
+    assert.equal(metrics.currentWave, 0);
+    assert.equal(metrics.next, null, 'FIX-A-001 is in progress, so it is not next');
+    put('docs/requirements/wave-0/FIX-A-001.md', requirement('FIX-A-001', 'DONE'));
+    commitAll('FIX-A-001 closed again');
+    assert.equal(compute(tmp, { rollbacks: [] }).currentWave, 1);
+  });
+
+  test('evidence stays on main: tree DONE is awaiting merge, a moved file keeps its evidence, a deleted DONE file is flagged', () => {
+    put('docs/requirements/wave-1/FIX-B-001.md', requirement('FIX-B-001', 'DONE'));
+    let metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(metrics.awaitingMerge, ['FIX-B-001']);
+    assert.ok(!metrics.done.includes('FIX-B-001'));
+    put('docs/requirements/wave-1/FIX-B-001.md', requirement('FIX-B-001', 'READY'));
+
+    // Moving FIX-A-001 to another wave folder in the tree keeps its DONE evidence from main.
+    gitIn(
+      tmp,
+      'mv',
+      'docs/requirements/wave-0/FIX-A-001.md',
+      'docs/requirements/wave-1/FIX-A-001.md',
+    );
+    metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(metrics.done, ['FIX-A-001']);
+    assert.deepEqual(metrics.discrepancies, []);
+
+    // Deleting it from the tree cannot make merged evidence disappear silently.
+    rmSync(join(tmp, 'docs/requirements/wave-1/FIX-A-001.md'));
+    metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(
+      metrics.discrepancies.map((item) => `${item.code} ${item.id}`),
+      ['DONE_REQUIREMENT_FILE_MISSING FIX-A-001'],
+    );
+
+    // Two files for one ID in the tree are a discrepancy, not a double count.
+    put('docs/requirements/wave-0/FIX-A-001.md', requirement('FIX-A-001', 'DONE'));
+    put('docs/requirements/wave-1/FIX-A-001.md', requirement('FIX-A-001', 'DONE'));
+    metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(
+      metrics.discrepancies.map((item) => item.code),
+      ['DUPLICATE_REQUIREMENT_FILE'],
+    );
+  });
+});
+
+describe('a requirement file deleted in the tree is still checked against main', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'fixora-pm-deleted-'));
+  after(() => rmSync(tmp, { recursive: true, force: true }));
+  const put = (file, text) => {
+    mkdirSync(dirname(join(tmp, file)), { recursive: true });
+    writeFileSync(join(tmp, file), text);
+  };
+  const commitAll = (message) => {
+    gitIn(tmp, 'add', '-A');
+    gitIn(tmp, 'commit', '-q', '-m', message);
+  };
+  const catalogRow = (id) => `- id: ${id}\n  title: ${id} title\n  wave: 0\n`;
+  const requirement = (id, status) => `# ${id}\n\n**Status:** ${status}\n`;
+  const ids = ['FIX-A-001', 'FIX-A-002', 'FIX-A-003', 'FIX-A-004'];
+  const catalog = (list) =>
+    put(
+      'docs/06-build/master-requirements-catalog.yaml',
+      `requirements:\n${list.map(catalogRow).join('')}`,
+    );
+  const codes = (metrics) => metrics.discrepancies.map((item) => `${item.code} ${item.id}`).sort();
+
+  test('merged-but-unclosed, BLOCKED and IN_PROGRESS on main survive a deletion; READY is a clean removal', () => {
+    gitIn(tmp, 'init', '-q', '-b', 'main');
+    catalog(ids);
+    put('docs/requirements/wave-0/FIX-A-001.md', requirement('FIX-A-001', 'READY'));
+    put('docs/requirements/wave-0/FIX-A-002.md', requirement('FIX-A-002', 'READY'));
+    put('docs/requirements/wave-0/FIX-A-003.md', requirement('FIX-A-003', 'BLOCKED'));
+    put('docs/requirements/wave-0/FIX-A-004.md', requirement('FIX-A-004', 'IN_PROGRESS'));
+    put(
+      'docs/execution/wave-0/execution-sequence.md',
+      [
+        '| Seq | Requirement | Title | Dependencies |',
+        '|---:|---|---|---|',
+        ...ids.map((id, index) => `| 0${index + 1} | \`${id}\` | ${id} title | - |`),
+        '',
+      ].join('\n'),
+    );
+    commitAll('plan');
+    put('impl.txt', 'x');
+    commitAll('FIX-A-002 impl');
+    const baseline = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(codes(baseline), ['MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-A-002']);
+    assert.deepEqual(baseline.blocked, ['FIX-A-003']);
+    assert.deepEqual(baseline.inProgress, ['FIX-A-004']);
+    assert.equal(baseline.next, 'FIX-A-001');
+
+    // The tree deletes every requirement file and keeps the catalog rows.
+    for (const id of ids) rmSync(join(tmp, `docs/requirements/wave-0/${id}.md`));
+    let metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(codes(metrics), [
+      'MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-A-002',
+      'REQUIREMENT_FILE_MISSING FIX-A-002',
+      'REQUIREMENT_FILE_MISSING FIX-A-003',
+      'REQUIREMENT_FILE_MISSING FIX-A-004',
+    ]);
+    assert.deepEqual(metrics.blocked, ['FIX-A-003']);
+    assert.deepEqual(metrics.inProgress, ['FIX-A-004']);
+    assert.equal(metrics.next, 'FIX-A-001', 'FIX-A-002 has merged code and is never next');
+
+    // Removing the catalog rows as well changes nothing about the evidence.
+    catalog([]);
+    metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(codes(metrics), [
+      'MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-A-002',
+      'REQUIREMENT_FILE_MISSING FIX-A-002',
+      'REQUIREMENT_FILE_MISSING FIX-A-003',
+      'REQUIREMENT_FILE_MISSING FIX-A-004',
+    ]);
+    assert.deepEqual(metrics.blocked, ['FIX-A-003']);
+
+    // Only a requirement READY on main with no implementation commit may be removed silently.
+    catalog(['FIX-A-002', 'FIX-A-003', 'FIX-A-004']);
+    for (const id of ids.slice(1))
+      put(
+        `docs/requirements/wave-0/${id}.md`,
+        requirement(
+          id,
+          id === 'FIX-A-002' ? 'READY' : id === 'FIX-A-003' ? 'BLOCKED' : 'IN_PROGRESS',
+        ),
+      );
+    metrics = compute(tmp, { rollbacks: [] });
+    assert.deepEqual(codes(metrics), ['MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-A-002']);
+    assert.equal(metrics.catalogTotal, 3);
+  });
+});
+
 describe('real repository evidence', () => {
   const metrics = compute(repoRoot);
 
-  test('catalog totals: 208 requirements, Wave 0 has 41', () => {
-    assert.equal(metrics.catalogTotal, 208);
-    assert.equal(metrics.waves[0].total, 41);
+  test('catalog totals agree with the catalog in the tree; Wave 0 has 41', () => {
+    // Asserted against the parsed catalog, not literals, so this holds before and after a pull
+    // request that changes the catalog (PR #146 adds FIX-HOME-006 and FIX-DATA-007).
+    const catalog = parseCatalog(readFileSync(join(repoRoot, CATALOG_PATH), 'utf8'));
+    const expected = {};
+    for (const entry of catalog) expected[entry.wave] = (expected[entry.wave] ?? 0) + 1;
+    assert.ok(catalog.length > 0);
+    assert.equal(metrics.catalogTotal, catalog.length);
+    assert.equal(metrics.waves[0].total, 41, 'Wave 0 is complete and fixed at 41');
     assert.deepEqual(
       Object.fromEntries(
         Object.entries(metrics.waves).map(([wave, bucket]) => [wave, bucket.total]),
       ),
-      { 0: 41, 1: 23, 2: 6, 3: 22, 4: 11, 5: 21, 6: 8, 7: 14, 8: 32, 9: 15, 10: 6, 11: 9 },
+      expected,
     );
+    assert.equal(new Set(catalog.map((entry) => entry.id)).size, catalog.length, 'unique IDs');
   });
 
   test('DONE is exactly: DONE status on main plus a reachable implementation commit', () => {
@@ -296,13 +611,23 @@ describe('real repository evidence', () => {
     // State-independent (FIX-REPO-002): the earlier snapshot assertion of a specific ID broke as
     // soon as a requirement legitimately became IN_PROGRESS. "Next" is the first sequence row
     // that is NOT STARTED and whose dependencies are all merged DONE.
+    // Since Wave 1 the sequence is the current wave's, and an ADR dependency counts only when
+    // that ADR is accepted on main.
     const byId = new Map(metrics.requirements.map((requirement) => [requirement.id, requirement]));
     const lifecycleOf = (id) => byId.get(id)?.lifecycle ?? LIFECYCLE.NOT_STARTED;
-    const sequence = parseSequence(readFileSync(join(repoRoot, SEQUENCE_PATH), 'utf8'));
+    if (metrics.currentWave === null) {
+      assert.equal(metrics.next, null);
+      return;
+    }
+    const sequence = parseSequence(
+      readFileSync(join(repoRoot, sequencePath(metrics.currentWave)), 'utf8'),
+    );
     const candidates = sequence.filter(
       (row) =>
         lifecycleOf(row.id) === LIFECYCLE.NOT_STARTED &&
-        row.deps.every((dep) => metrics.done.includes(dep)),
+        row.deps.every((dep) =>
+          dep.startsWith('ADR-') ? metrics.acceptedAdrs.includes(dep) : metrics.done.includes(dep),
+        ),
     );
     // None at all is a real state: every unstarted row can wait on one in progress (FIX-DEP-001).
     if (candidates.length === 0) {

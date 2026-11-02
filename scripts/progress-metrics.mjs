@@ -26,6 +26,23 @@
  * but are no longer evidence. A declaration whose trees do not match, or whose revert is not on
  * main, is reported as ROLLBACK_INVALID and excludes nothing.
  *
+ * One source for the plan, one for the evidence. The catalog, the list of requirement files, their
+ * working statuses and the execution sequences are read from the working tree, which is the pull
+ * request's own tree: a pull request that adds a catalog row together with its requirement file
+ * is counted consistently. Everything that proves progress (the main SHA, each requirement's
+ * status on main, commit reachability, rollbacks and accepted ADRs) is read from the main ref. A
+ * requirement on main never disappears from the evidence by deleting its file in the tree: every
+ * requirement file on main is still checked against main (merged commits, BLOCKED, IN_PROGRESS),
+ * and a deleted file is itself a discrepancy unless main holds it READY with no implementation
+ * commit (DONE_REQUIREMENT_FILE_MISSING when DONE on main, REQUIREMENT_FILE_MISSING otherwise).
+ *
+ * Next requirement: the current wave is the lowest wave that has an execution sequence
+ * (docs/execution/wave-N/execution-sequence.md) and a requirement that is not DONE. `next` is the
+ * first row of that sequence, in sequence order, that is NOT STARTED and whose dependencies are all
+ * met: a FIX-* dependency when it is DONE, an ADR-NNNN dependency only when docs/adr/ADR-NNNN-*.md
+ * exists on main with `**Status:** Accepted`. Anything else is unmet. With no such row, or no
+ * current wave, `next` is none.
+ *
  * Exit codes: 0 ok, 1 check failures or evidence discrepancies, 2 usage or git error.
  */
 import { execFileSync } from 'node:child_process';
@@ -36,7 +53,8 @@ import { parseArgs } from 'node:util';
 
 export const CATALOG_PATH = 'docs/06-build/master-requirements-catalog.yaml';
 export const REQUIREMENTS_DIR = 'docs/requirements';
-export const SEQUENCE_PATH = 'docs/execution/wave-0/execution-sequence.md';
+export const EXECUTION_DIR = 'docs/execution';
+export const ADR_DIR = 'docs/adr';
 export const REPORT_PATH = 'docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md';
 
 /** Lifecycle of a requirement as seen from the repository. */
@@ -109,7 +127,14 @@ export function parseRequirementStatus(text) {
   return match ? match[1] : null;
 }
 
-/** Parses the Wave 0 execution-sequence table into ordered rows with dependencies. */
+/** The execution sequence of a wave. */
+export const sequencePath = (wave) => `${EXECUTION_DIR}/wave-${wave}/execution-sequence.md`;
+
+/**
+ * Parses an execution-sequence table (`| Seq | Requirement | Title | Dependencies |`, the same four
+ * columns in every wave) into ordered rows with dependencies. Dependencies are requirement IDs and
+ * `ADR-NNNN` identifiers; `-` means none.
+ */
 export function parseSequence(text) {
   const rows = [];
   for (const line of text.split('\n')) {
@@ -128,6 +153,54 @@ export function parseSequence(text) {
     rows.push({ sequence: Number(match[1]), id: match[2], title: match[3], deps });
   }
   return rows;
+}
+
+/** The ADR status token (`**Status:** Accepted`, `**Status:** Proposed (...)`), lower-cased. */
+export function parseAdrStatus(text) {
+  const match = /^\*\*Status:\*\*\s*([A-Za-z]+)/m.exec(text);
+  return match ? match[1].toLowerCase() : null;
+}
+
+/**
+ * Whether one sequence dependency is met: a requirement when it is DONE, an ADR only when it is
+ * accepted. Any other token is unmet, so an unrecognised dependency never makes a row eligible.
+ */
+export function dependencyMet(dep, doneIds, acceptedAdrs) {
+  if (/^FIX-[A-Z]+-\d+$/.test(dep)) return doneIds.has(dep);
+  if (/^ADR-\d{4}$/.test(dep)) return acceptedAdrs.has(dep);
+  return false;
+}
+
+/**
+ * The current wave: the lowest wave with an execution sequence that still has a requirement not
+ * DONE, counting both the catalog's rows for that wave and the sequence's rows. Null when every
+ * sequenced wave is complete.
+ */
+export function selectCurrentWave(sequences, catalog, doneIds) {
+  for (const { wave, rows } of [...sequences].sort((a, b) => a.wave - b.wave)) {
+    const ids = [
+      ...catalog.filter((entry) => entry.wave === wave).map((entry) => entry.id),
+      ...rows.map((row) => row.id),
+    ];
+    if (ids.some((id) => !doneIds.has(id))) return wave;
+  }
+  return null;
+}
+
+/**
+ * The next requirement: the first row, in sequence order, that is NOT STARTED and whose
+ * dependencies are all met. Null when no row is eligible.
+ */
+export function selectNext(rows, lifecycleOf, doneIds, acceptedAdrs) {
+  return (
+    [...rows]
+      .sort((a, b) => a.sequence - b.sequence)
+      .find(
+        (row) =>
+          lifecycleOf(row.id) === LIFECYCLE.NOT_STARTED &&
+          row.deps.every((dep) => dependencyMet(dep, doneIds, acceptedAdrs)),
+      )?.id ?? null
+  );
 }
 
 /** Resolves the authoritative main ref: the requested ref, else origin/main, else main. */
@@ -256,19 +329,72 @@ function readAt(root, ref, path) {
 
 const idOf = (path) => /(FIX-[A-Z]+-\d+)\.md$/.exec(path)[1];
 
+/** Waves with an execution sequence in the working tree, in ascending order. */
+function listSequenceWaves(root) {
+  const dir = join(root, EXECUTION_DIR);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .map((entry) => (entry.isDirectory() ? /^wave-(\d+)$/.exec(entry.name) : null))
+    .filter((match) => match && existsSync(join(root, sequencePath(Number(match[1])))))
+    .map((match) => Number(match[1]))
+    .sort((a, b) => a - b);
+}
+
+/**
+ * ADRs accepted on `ref`: `docs/adr/ADR-NNNN-*.md` whose single status is Accepted. Two files with
+ * the same number are ambiguous and count as not accepted.
+ */
+export function acceptedAdrs(root, ref) {
+  const listing = tryGit(root, ['ls-tree', '--name-only', ref, `${ADR_DIR}/`]) ?? '';
+  const files = new Map();
+  for (const path of listing.split('\n')) {
+    const match = new RegExp(`^${ADR_DIR}/(ADR-\\d{4})-[^/]+\\.md$`).exec(path);
+    if (match) files.set(match[1], [...(files.get(match[1]) ?? []), path]);
+  }
+  const accepted = new Set();
+  for (const [id, paths] of files) {
+    if (paths.length !== 1) continue;
+    const text = readAt(root, ref, paths[0]);
+    if (text && parseAdrStatus(text) === 'accepted') accepted.add(id);
+  }
+  return accepted;
+}
+
 /** Computes the full metrics view for the repository at `root`. */
 export function compute(root, options = {}) {
   const main = resolveMainRef(root, options.main);
-  const catalogText = readAt(root, main.ref, CATALOG_PATH);
-  if (!catalogText) throw new Error(`${CATALOG_PATH} not found at ${main.ref}`);
+  // The plan (catalog, requirement files, sequences) comes from the working tree; the evidence
+  // (status on main, reachability, rollbacks, accepted ADRs) from the main ref.
+  const catalogText = readAt(root, null, CATALOG_PATH);
+  if (!catalogText) throw new Error(`${CATALOG_PATH} not found in the working tree`);
   const catalog = parseCatalog(catalogText);
   const catalogById = new Map(catalog.map((entry) => [entry.id, entry]));
 
-  const mainFiles = listRequirementFiles(root, main.ref);
-  const worktreeFiles = listRequirementFiles(root, null);
-  const paths = [...new Set([...mainFiles, ...worktreeFiles])].sort();
+  // A requirement is matched on main by its ID, so moving its file to another wave folder keeps
+  // its evidence.
+  const mainPathById = new Map(listRequirementFiles(root, main.ref).map((p) => [idOf(p), p]));
+  const paths = listRequirementFiles(root, null);
   const discrepancies = [];
   const requirements = [];
+  const treeIds = new Set();
+  for (const path of paths) {
+    const id = idOf(path);
+    if (treeIds.has(id))
+      discrepancies.push({
+        code: 'DUPLICATE_REQUIREMENT_FILE',
+        id,
+        message: `${path} duplicates another requirement file for ${id}`,
+      });
+    treeIds.add(id);
+  }
+  // Every requirement on main stays in the evidence even when the tree deleted its file: the IDs
+  // checked are the union of main's and the tree's, a main-only ID read from main's path.
+  const checked = [
+    ...paths.map((path) => ({ id: idOf(path), path, inTree: true })),
+    ...[...mainPathById]
+      .filter(([id]) => !treeIds.has(id))
+      .map(([id, path]) => ({ id, path, inTree: false })),
+  ];
 
   // Governed rollbacks come from the report being checked (the working tree copy, else main's).
   const reportPath = options.report ?? REPORT_PATH;
@@ -283,17 +409,34 @@ export function compute(root, options = {}) {
     });
   }
 
-  for (const path of paths) {
-    const id = idOf(path);
-    const mainText = readAt(root, main.ref, path);
-    const worktreeText = readAt(root, null, path);
+  const seen = new Set();
+  for (const { id, path, inTree } of checked) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const mainPath = mainPathById.get(id);
+    const mainText = mainPath ? readAt(root, main.ref, mainPath) : null;
+    const worktreeText = inTree ? readAt(root, null, path) : null;
     const mainStatus = mainText ? parseRequirementStatus(mainText) : null;
     const worktreeStatus = worktreeText ? parseRequirementStatus(worktreeText) : null;
     const mergedCommits = implementationCommits(root, main.ref, id, rolledBack.excluded);
     const lifecycle = classify({ mainStatus, worktreeStatus, mergedCommits });
     const entry = catalogById.get(id);
-    if (!entry)
+    if (!entry && inTree)
       discrepancies.push({ code: 'NOT_IN_CATALOG', id, message: `${path} has no catalog entry` });
+    // A file deleted in the tree may only drop a requirement that main holds as READY with no
+    // implementation commit; anything with progress on main is a discrepancy.
+    if (!inTree && mainStatus === 'DONE')
+      discrepancies.push({
+        code: 'DONE_REQUIREMENT_FILE_MISSING',
+        id,
+        message: `${path} is DONE on ${main.ref} but has no requirement file in the working tree`,
+      });
+    else if (!inTree && (mainStatus !== 'READY' || mergedCommits.length > 0))
+      discrepancies.push({
+        code: 'REQUIREMENT_FILE_MISSING',
+        id,
+        message: `${path} is ${mainStatus ?? 'unparsed'} on ${main.ref}${mergedCommits.length ? ' with a reachable implementation commit' : ''} but has no requirement file in the working tree`,
+      });
     if (mainStatus === 'DONE' && mergedCommits.length === 0) {
       discrepancies.push({
         code: 'DONE_WITHOUT_REACHABLE_COMMIT',
@@ -353,17 +496,22 @@ export function compute(root, options = {}) {
     ? [...done].sort((a, b) => position(a) - position(b))[0].id
     : null;
 
-  // Next: first sequence row that is not started and whose dependencies are all DONE.
-  const sequenceText =
-    readAt(root, main.ref, SEQUENCE_PATH) ?? readAt(root, null, SEQUENCE_PATH) ?? '';
-  const sequence = parseSequence(sequenceText);
+  // Next: in the current wave's sequence, the first row that is not started and whose
+  // dependencies are all met (requirements DONE, ADRs accepted on main).
   const doneIds = new Set(done.map((requirement) => requirement.id));
-  const next =
-    sequence.find(
-      (row) =>
-        (byId.get(row.id)?.lifecycle ?? LIFECYCLE.NOT_STARTED) === LIFECYCLE.NOT_STARTED &&
-        row.deps.every((dep) => doneIds.has(dep)),
-    )?.id ?? null;
+  const sequences = listSequenceWaves(root).map((wave) => ({
+    wave,
+    rows: parseSequence(readAt(root, null, sequencePath(wave)) ?? ''),
+  }));
+  const currentWave = selectCurrentWave(sequences, catalog, doneIds);
+  const currentRows = sequences.find((sequence) => sequence.wave === currentWave)?.rows ?? [];
+  const adrs = acceptedAdrs(root, main.ref);
+  const next = selectNext(
+    currentRows,
+    (id) => byId.get(id)?.lifecycle ?? LIFECYCLE.NOT_STARTED,
+    doneIds,
+    adrs,
+  );
 
   return {
     generatedAt: new Date().toISOString(),
@@ -382,7 +530,9 @@ export function compute(root, options = {}) {
     inProgress: inProgress.map((requirement) => requirement.id),
     blocked: blocked.map((requirement) => requirement.id),
     lastCompleted,
+    currentWave,
     next,
+    acceptedAdrs: [...adrs].sort(),
     rollbacks,
     rolledBackCommits: [...rolledBack.excluded],
     requirements,
@@ -512,7 +662,7 @@ function summary(metrics) {
   lines.push(`in progress: ${metrics.inProgress.join(', ') || 'none'}`);
   lines.push(`blocked: ${metrics.blocked.join(', ') || 'none'}`);
   lines.push(
-    `last completed: ${metrics.lastCompleted ?? 'none'} | next: ${metrics.next ?? 'none'}`,
+    `current wave: ${metrics.currentWave ?? 'none'} | last completed: ${metrics.lastCompleted ?? 'none'} | next: ${metrics.next ?? 'none'}`,
   );
   lines.push(
     `rollbacks: ${
