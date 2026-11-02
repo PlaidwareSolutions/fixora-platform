@@ -196,7 +196,7 @@ None.
 - [x] AC-08: At most one current fact per subject and attribute, including when two writes race (integration test).
 - [x] AC-09: A later equipment identification supersedes the earlier one and keeps it as history.
 - [x] AC-10: Two concurrent transitions on one property: exactly one commits; the other fails with `VERSION_CONFLICT` and writes nothing.
-- [ ] AC-11: Every specification amendment the plan adopts is applied to the specification and the manifest, and `pnpm workspace:validate` passes. *Left unticked: under the founder's answer to OD-ID-001-02, the amendment (`ActivateProperty`, `DRAFT -> ARCHIVED`, `REPORTED` and the fact lineage) goes on its own documentation pull request labelled `needs-owner` (#166) as open decisions OD-HOME-003-01 and OD-HOME-003-02; the text is drafted in the implementation record section 2.3. `pnpm workspace:validate` passes inside `pnpm lint`. This box is ticked when that pull request merges.*
+- [x] AC-11: Every specification amendment the plan adopts is applied to the specification and the manifest, and `pnpm workspace:validate` passes. *Met on 2026-11-02: the Home Intelligence specification amendment (`ActivateProperty` with its section 7 row and manifest line, `DRAFT -> ARCHIVED`, `REPORTED` and the fact lineage; OD-HOME-003-01 and OD-HOME-003-02) merged through pull request #166, approved and merged by the founder (merge commit `b2d6fbf`), recorded by the post-merge reconciliation.*
 - [x] AC-12: Error details never contain a fact value or serial number (test).
 
 ## Unit Tests
@@ -259,10 +259,10 @@ Engineering decisions for the plan:
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body. *Left unticked: AC-01 to AC-10 and AC-12 pass and are mapped in the pull request body and the implementation record section 2.6; AC-11 waits for the `needs-owner` amendment pull request #166.*
+- [x] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body. *Met on 2026-11-02: AC-01 to AC-10 and AC-12 are mapped in the pull request body and the implementation record section 2.6; AC-11 met through pull request #166 (merge commit `b2d6fbf`).*
 - [x] Any migration is tested on an empty database and on the schema at `main`.
 - [x] Applicable lint, format, typecheck, architecture, unit, integration, migration and build checks pass at the final commit.
-- [ ] Specification, manifest, README and implementation record are current. *Left unticked: the domain README, `platform/database/README.md` and the implementation record are current; the specification and the manifest's `ActivateProperty` line wait for OD-HOME-003-01 and OD-HOME-003-02 (AC-11).*
+- [x] Specification, manifest, README and implementation record are current. *Completed on 2026-11-02: the specification and the manifest's `ActivateProperty` line merged through pull request #166 (OD-HOME-003-01 and OD-HOME-003-02, merge commit `b2d6fbf`; see AC-11).*
 - [x] Failure behaviour is explicit and tested.
 - [x] No hidden architecture, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
 - [ ] Independent review recorded at tier HIGH (CONFIDENTIAL property data; possible migration); progress report row updated on the branch; reconciliation follows the merge. *Left unticked: the HIGH-tier review is recorded (implementation record section 2.4: 7 findings confirmed, 6 fixed on the branch, the seventh, the migration number, resolved by renumbering to `0013` when `main` was merged, and to `0014` after FIX-RISK-003 took `0013`). The progress report keeps `main`'s text on this branch; its row is updated only by the post-merge reconciliation, which follows the merge.*
