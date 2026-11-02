@@ -996,7 +996,7 @@ Every canonical event should conform to:
   "aggregate_id": "uuid",
   "occurred_at": "ISO-8601",
   "recorded_at": "ISO-8601",
-  "actor_type": "technician",
+  "actor_type": "user",
   "actor_id": "uuid",
   "market_id": "uuid|null",
   "correlation_id": "uuid",
