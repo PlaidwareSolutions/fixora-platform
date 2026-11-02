@@ -2,11 +2,11 @@ import { migrationSql } from '@fixora/platform-database/testing';
 import { describe, expect, test } from 'vitest';
 
 /**
- * Static checks of migration 0010 (FIX-DATA-007 D5, D6, D7, D13); the real-database behaviour is in
+ * Static checks of migration 0011 (FIX-DATA-007 D5, D6, D7, D13); the real-database behaviour is in
  * the owner packages' retention suites and the migration-gate suite.
  */
-describe('migration 0010_platform-retention.sql', () => {
-  const sql = migrationSql('0010_platform-retention.sql');
+describe('migration 0011_platform-retention.sql', () => {
+  const sql = migrationSql('0011_platform-retention.sql');
   const statements = sql
     .replace(/--[^\n]*/g, '')
     .replace(/'(?:[^']|'')*'/g, (literal) =>
@@ -20,7 +20,7 @@ describe('migration 0010_platform-retention.sql', () => {
 
   test('declares the platform owner and touches the tables in the order running code locks them', () => {
     expect(
-      sql.startsWith('-- 0010_platform-retention.sql (FIX-DATA-007)\n-- owner: platform\n'),
+      sql.startsWith('-- 0011_platform-retention.sql (FIX-DATA-007)\n-- owner: platform\n'),
     ).toBe(true);
     const idempotency = order('ON platform.idempotency_records');
     const outbox = order('ON platform.outbox_events');

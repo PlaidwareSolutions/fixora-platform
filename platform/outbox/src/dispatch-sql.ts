@@ -38,7 +38,7 @@ export const READ_OPEN_JOB_FAILURES_SQL =
  * FIX-DATA-007 expiry statements (decision D4), internal. `$1` is the cutoff, `$2` the batch limit.
  * Delivered rows only: an unpublished or parked row has a null `published_at` and is never deleted
  * ("do not delete failed events to clear a queue"). Resolved failure records only: an open record
- * never expires. Each scan is served by a partial index of migration `0010`
+ * never expires. Each scan is served by a partial index of migration `0011`
  * (`outbox_events_published_idx`, `job_failures_resolved_idx`), and rows another transaction holds
  * are skipped, never waited on.
  */

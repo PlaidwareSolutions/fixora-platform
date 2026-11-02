@@ -330,5 +330,5 @@ Delegated to Phase 1 (engineering, recorded in the plan's decision list): packag
 - [x] Observability added: run records, metrics, logs, failure records.
 - [x] Failure and Ops behaviour implemented and tested.
 - [x] Docs updated: package READMEs, `apps/worker/README.md`, `platform/README.md`, `docs/implementation/FIX-DATA-007-plan.md` with decisions and evidence.
-- [ ] Progress report updated on the branch and republished after merge; smoke check passed on Development and Staging after merge. Not yet proven: the report row is updated on the branch (IMPLEMENTED / AWAITING MERGE), but the republish and the smoke check (ledger `0010` on Development and Staging) can only happen after the merge, in the reconciliation.
+- [ ] Progress report updated on the branch and republished after merge; smoke check passed on Development and Staging after merge. Not yet proven: the report row is updated on the branch (IMPLEMENTED / AWAITING MERGE), but the republish and the smoke check (ledger `0011` on Development and Staging) can only happen after the merge, in the reconciliation.
 - [x] No hidden architecture, founder, legal or commercial decision was introduced.

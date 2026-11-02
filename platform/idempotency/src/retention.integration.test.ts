@@ -22,7 +22,7 @@ import { EXPIRE_HTTP_LEGACY_SQL, EXPIRE_HTTP_STAMPED_SQL, READ_HTTP_RECORD_SQL }
 /**
  * Real PostgreSQL proof of the HTTP idempotency retention class (FIX-DATA-007 AC-04, AC-05) against
  * the dedicated test database named by `DATABASE_URL`, under the shared marker guard; fails closed
- * without it. Applies `0003`, `0004`, `0005` and `0010` (migration `0010` indexes all three tables).
+ * without it. Applies `0003`, `0004`, `0005` and `0011` (migration `0011` indexes all three tables).
  * Rows are written at controlled ages relative to the database clock.
  */
 function testDatabaseUrl(): string {
@@ -61,7 +61,7 @@ describe('FIX-DATA-007 HTTP idempotency retention against a real PostgreSQL', ()
   const keys = async () =>
     (
       await ta().rows<{ k: string }>(
-        "SELECT operation || '|' || idempotency_key AS k FROM platform.idempotency_records ORDER BY 1",
+        "SELECT operation || '|' || idempotency_key AS k FROM platform.idempotency_records ORDER BY (operation || '|' || idempotency_key) COLLATE \"C\"",
       )
     ).map((row) => row.k);
   /** One job batch: the cutoff read once in the batch transaction, then the operation. */
@@ -95,7 +95,7 @@ describe('FIX-DATA-007 HTTP idempotency retention against a real PostgreSQL', ()
         migrationSql('0003_outbox-events.sql'),
         migrationSql('0004_idempotency-records.sql'),
         migrationSql('0005_outbox-dispatch.sql'),
-        migrationSql('0010_platform-retention.sql'),
+        migrationSql('0011_platform-retention.sql'),
       ],
       tables: [
         'platform.scheduled_jobs',
@@ -166,7 +166,7 @@ describe('FIX-DATA-007 HTTP idempotency retention against a real PostgreSQL', ()
       });
     }
     const rows = await ta().rows<{ key: string; seconds: number }>(
-      'SELECT idempotency_key AS key, extract(epoch FROM expires_at - created_at)::int AS seconds FROM platform.idempotency_records ORDER BY 1',
+      'SELECT idempotency_key AS key, extract(epoch FROM expires_at - created_at)::int AS seconds FROM platform.idempotency_records ORDER BY idempotency_key COLLATE "C"',
     );
     expect(rows).toEqual([
       { key: `${actorScope(who)}:key-00000501`, seconds: THIRTY_DAYS_SECONDS },

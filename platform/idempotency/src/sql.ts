@@ -75,7 +75,7 @@ export const RELEASE_WEBHOOK_RECEIPT_SQL =
  * or counted here whatever its `expires_at` (those classes are deferred), and each scan is served by
  * a partial index: stamped records by `idempotency_records_expires_idx` (`expires_at`), records
  * written before FIX-DATA-007 by `idempotency_records_http_unexpired_idx` (`created_at`, migration
- * `0010`). Rows another transaction holds are skipped, never waited on. `$1` is the reference time
+ * `0011`). Rows another transaction holds are skipped, never waited on. `$1` is the reference time
  * or the cutoff, `$2` the batch limit.
  */
 export const EXPIRE_HTTP_STAMPED_SQL =

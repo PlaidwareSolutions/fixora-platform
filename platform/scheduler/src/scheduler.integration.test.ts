@@ -23,7 +23,7 @@ import { type Scheduler, createScheduler } from './scheduler.js';
  * Real PostgreSQL proof of the scheduler's lease and run record (FIX-DATA-007 AC-11, AC-14) on the
  * dedicated test database named by `DATABASE_URL`, under the shared marker guard; fails closed
  * without it. The bundled migration set is applied through the runner, so `platform.scheduled_jobs`
- * is exactly what migration 0010 creates. Two database handles stand for two worker instances.
+ * is exactly what migration 0011 creates. Two database handles stand for two worker instances.
  */
 function testDatabaseUrl(): string {
   const raw = process.env.DATABASE_URL;

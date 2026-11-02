@@ -32,7 +32,7 @@ A run is given `context.signal` (aborts when the scheduler stops), `context.corr
 
 ## Run state and the lease (decision D7)
 
-`platform.scheduled_jobs` (migration `0010_platform-retention.sql`, owner `platform`) holds one row per job: `job_name` (kebab-case CHECK), `lease_token` and `lease_expires_at` (null together), `last_started_at`, `last_finished_at`, `last_succeeded_at`, `last_outcome` (`running`, `succeeded`, `partial`, `failed`, `interrupted`), `last_summary` (jsonb) and `last_correlation_id`.
+`platform.scheduled_jobs` (migration `0011_platform-retention.sql`, owner `platform`) holds one row per job: `job_name` (kebab-case CHECK), `lease_token` and `lease_expires_at` (null together), `last_started_at`, `last_finished_at`, `last_succeeded_at`, `last_outcome` (`running`, `succeeded`, `partial`, `failed`, `interrupted`), `last_summary` (jsonb) and `last_correlation_id`.
 
 - **Acquire** (`acquireJobLease`): insert the row if absent (`ON CONFLICT DO NOTHING`), then one conditional `UPDATE` that sets a fresh token, `lease_expires_at = now() + 2 x runBoundMs`, `last_started_at`, `last_outcome = 'running'` and the correlation, only `WHERE lease_expires_at IS NULL OR lease_expires_at <= now()`. One row back means acquired. Two instances racing for the row serialise on it, and the second re-checks the condition after the first commits, so exactly one runs.
 - **Finish** (`finishJobRun`): one `UPDATE ... WHERE lease_token = $token` that records the outcome, summary and `last_finished_at`, moves `last_succeeded_at` only on `succeeded`, and clears the lease. A run whose lease expired and was taken by another instance writes nothing (`recorded: false`).

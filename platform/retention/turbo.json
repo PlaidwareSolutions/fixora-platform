@@ -6,7 +6,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "../../docs/01-business/founder-decisions/FD-14-retention-consent.md",
-        "../database/migrations/0010_platform-retention.sql"
+        "../database/migrations/0011_platform-retention.sql"
       ]
     },
     "test:contract": {

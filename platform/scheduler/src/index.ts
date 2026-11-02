@@ -4,7 +4,7 @@
  * The minimal scheduler of the worker deployables (decisions D7, D8): `createScheduler` runs each
  * `ScheduledJob` at start and again `intervalMs` after its previous run ended, never overlapping in
  * one process and on one instance at a time through a row lease on `platform.scheduled_jobs`
- * (migration `0010`) that lasts twice the job's run bound. Each run gets a fresh correlation, and its
+ * (migration `0011`) that lasts twice the job's run bound. Each run gets a fresh correlation, and its
  * start, end, outcome, summary and correlation are recorded in the job's run-state row. The
  * scheduler declares `scheduler.ticks.skipped`, `scheduler.run.duration` and
  * `scheduler.last_success.age`. Server-only; no cron framework, queue or Redis, and nothing here

@@ -110,7 +110,7 @@ alert lives here.
 `actor_id` (envelope v1), four indexes (unpublished rows by recorded time, aggregate, type and
 time, correlation), and a trigger that rejects any change to an event column. `id` has no database
 default: only a fully validated event can be inserted. No foreign key: aggregates live in domain
-schemas. Migration `0010_platform-retention.sql` (FIX-DATA-007) adds the partial index
+schemas. Migration `0011_platform-retention.sql` (FIX-DATA-007) adds the partial index
 `outbox_events_published_idx (published_at) WHERE published_at IS NOT NULL` for the retention expiry,
 and `platform.job_failures.resolved_at` (backfilled to the migration time for rows already resolved)
 with the partial index `job_failures_resolved_idx (resolved_at) WHERE status = 'resolved'`.
