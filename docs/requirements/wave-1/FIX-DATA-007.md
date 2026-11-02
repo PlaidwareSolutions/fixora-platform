@@ -8,7 +8,7 @@
 **Participating domains:** none in Wave 1. Diagnosis & AI registers raw diagnosis media in Wave 2 (FD-14 statement 5); later domains register their own data classes the same way.  
 **Client applications:** none  
 **Dependencies:** FIX-DATA-002, FIX-DATA-003, FIX-API-003, FIX-EVT-003, FIX-ID-001, ADR-0012 Role vocabulary  
-**Required reading:** FD-14 Data Retention, Deletion and Media Consent (`docs/01-business/founder-decisions/FD-14-retention-consent.md`), Data Architecture Specification (sections 9, 12, 13, 25), Initial Deployment Specification (sections 60, 62, 63), Deployment Manifest (section 18), ADR-0012 Role vocabulary (proposed, PR #147: the system-actor registry), `apps/worker/README.md`, `platform/idempotency/README.md`, the FIX-API-003, FIX-EVT-003, FIX-EVT-004 and FIX-DATA-006 implementation records
+**Required reading:** FD-14 Data Retention, Deletion and Media Consent (`docs/01-business/founder-decisions/FD-14-retention-consent.md`), Data Architecture Specification (sections 9, 12, 13, 25), Initial Deployment Specification (sections 60, 62, 63), Deployment Manifest (section 18), ADR-0012 Role vocabulary (the system-actor registry; accepted on 2026-11-02), `apps/worker/README.md`, `platform/idempotency/README.md`, the FIX-API-003, FIX-EVT-003, FIX-EVT-004 and FIX-DATA-006 implementation records
 
 ## Business Objective
 

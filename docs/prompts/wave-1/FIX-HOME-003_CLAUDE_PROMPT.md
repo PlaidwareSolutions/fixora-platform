@@ -20,7 +20,7 @@ Start only when every dependency is DONE on `main` and the entry gates of `docs/
 6. Data Architecture Specification, section 8
 7. FIX-HOME-001 requirement and implementation record
 - Authoritative requirement: `docs/requirements/wave-1/FIX-HOME-003.md`
-- Relevant ADRs: ADR-0012 Role vocabulary (actor types), once Accepted
+- Relevant ADRs: ADR-0012 Role vocabulary (actor types), accepted on 2026-11-02
 
 ## Objective
 

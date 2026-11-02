@@ -364,3 +364,12 @@ The domain foundation is complete when:
 - **Section 9, Published canonical events.** `USER_REINSTATED` v1 is published after the transition, through the outbox, like `USER_SUSPENDED`.
 - **Not added.** Removing a household member is not part of this amendment: the founder deferred it on 2026-11-02 to the wave that ships household invitations.
 - **Requirements.** FIX-ID-003 implements the transition, FIX-ID-002 the command and route, FIX-ID-004 the event, and FIX-ID-005 its authorization (`platform_admin` only).
+
+# Amendment 2026-11-02: `HouseholdInvitation` and `RoleAssignment`
+
+**Approved by the founder on 2026-11-02** under open decision OD-ID-001-02 (FIX-ID-001 plan, decision D5, PR #152), consistent with ADR-0012. This amendment adds to section 3; the text above is unchanged and reads together with it.
+
+- **Section 3, Owned entities.** Two authoritative domain entities are added, both in schema `identity`:
+  - `HouseholdInvitation`: an invitation to join a household with a household role (ADR-0012 R13, R20). It is part of the Household aggregate, because the invitation state machine (section 5) and the invitation commands (section 7) operate on a household.
+  - `RoleAssignment`: a `Role` assigned to a user with its scope (ADR-0012 R8), created by `AssignRole` and ended by `RevokeRole` (section 7). It is part of the Role catalog aggregate with `Role`, `Permission` and `RolePermission`; a unique index, not an aggregate version, prevents a duplicate active assignment.
+- **Requirements.** FIX-ID-001 creates the tables, FIX-ID-002 the commands and FIX-ID-003 the invitation state machine and assignment invariants.

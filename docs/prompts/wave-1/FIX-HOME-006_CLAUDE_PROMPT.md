@@ -23,7 +23,7 @@ Start only when every dependency is DONE on `main` and the entry gates of `docs/
 9. Revised Roadmap sections 4.7 and C2; Initial Deployment Specification section 44 (geospatial ports)
 10. FIX-HOME-001, FIX-HOME-002 and FIX-ID-002 records
 - Authoritative requirement: `docs/requirements/wave-1/FIX-HOME-006.md`
-- Relevant ADRs: ADR-0011 Cross-domain call pattern (the consent read and the geography query) and ADR-0012 Role vocabulary (`platform_admin`; R9: a `market` assignment grants nothing in Wave 1), once Accepted; ADR-0010 PE-1 and PE-3 (country and state codes, the geography path)
+- Relevant ADRs: ADR-0011 Cross-domain call pattern (the consent read and the geography query) and ADR-0012 Role vocabulary (`platform_admin`; R9: a `market` assignment grants nothing in Wave 1), both accepted on 2026-11-02; ADR-0010 PE-1 and PE-3 (country and state codes, the geography path)
 
 ## Objective
 

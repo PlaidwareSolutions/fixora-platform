@@ -8,7 +8,7 @@
 **Participating domains:** Customer & Identity (the composed `Authorizer`, the consent read, and the `CONSENT_WITHDRAWN` and account-deletion events), Trust & Risk (the hold query; no policy evaluation, because no Wave 1 Home Intelligence command is policy-governed)  
 **Client applications:** none directly; it completes the server-side authorization that FIX-HO-002, FIX-HO-003 and FIX-VS-001 run against  
 **Dependencies:** FIX-HOME-002, FIX-HOME-004, FIX-HOME-006, FIX-ID-004, FIX-ID-005, FIX-RISK-002, ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
-**Required reading:** Home Intelligence Domain Specification sections 6, 14, 15, 17, 18 and 22, Architecture Constitution sections 10, 13, 20, 21, 23 and 29, API & Contract Specification section 30, ADR-0010, ADR-0011 and ADR-0012 (proposed, PR #147), `platform/auth/README.md`, `platform/audit/src/index.ts`, `platform/policy/README.md`, FIX-HOME-002, FIX-HOME-004 and FIX-HOME-006 records, FIX-RISK-002 record, FIX-ID-004 and FIX-ID-005 records
+**Required reading:** Home Intelligence Domain Specification sections 6, 14, 15, 17, 18 and 22, Architecture Constitution sections 10, 13, 20, 21, 23 and 29, API & Contract Specification section 30, ADR-0010, ADR-0011 and ADR-0012 (accepted on 2026-11-02), `platform/auth/README.md`, `platform/audit/src/index.ts`, `platform/policy/README.md`, FIX-HOME-002, FIX-HOME-004 and FIX-HOME-006 records, FIX-RISK-002 record, FIX-ID-004 and FIX-ID-005 records
 
 ## Business Objective
 

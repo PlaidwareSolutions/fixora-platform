@@ -16,7 +16,7 @@ Each question section has the same five parts:
 2. **What Fixora does today.** The safe default the system applies until counsel answers. Each default either keeps everything or deletes nothing, and refuses any action that depends on the answer.
 3. **Options recorded.** The options the founder and engineering have written down, with their trade-offs as the documents state them.
 4. **What it blocks, and by when.** All eight questions must be answered before beta. None of them stops the current build.
-5. **Sources.** The document paths, relative to the Fixora repository. Documents under `docs/adr/` are proposed architecture decisions awaiting the founder's acceptance (pull request #147).
+5. **Sources.** The document paths, relative to the Fixora repository. Documents under `docs/adr/` are architecture decisions that the founder accepted on 2026-11-02.
 
 "Statement n" refers to a numbered statement of founder decision FD-14 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`). The section "State-law areas" at the end lists law that may apply, as questions only.
 
