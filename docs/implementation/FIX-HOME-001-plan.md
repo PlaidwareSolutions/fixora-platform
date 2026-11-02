@@ -179,6 +179,8 @@ The independent review ran at tier HIGH (personal data, migrations) on the imple
 
 **Before and after.** Before the fixes the home unit tests had 5 failed and 38 passed, and the schema and provenance integration files 4 failed and 80 passed; after both, 47 of 47 unit and 111 of 111 integration tests pass.
 
+**Found in CI (HOME1-3).** The first CI run of `9c374a0` failed one seeds test: `ORDER BY key` on the category tables sorts by the server's collation. CI's `postgres:16` image uses glibc `en_US.utf8`, which ignores `_` at the first level, so `tankless_water_heater` sorted before `tank_water_heater`. macOS locales sort bytewise, so no local run could show it. Both seeds queries now say `ORDER BY key COLLATE "C"`, the bytewise order the JavaScript comparison uses. No product query sorts text: the repository orders by `seq` and timestamps.
+
 ### 2.4 Tests and battery, at the final commit
 
 All counts below are from the final run on 2026-11-02, after the review fixes, on the commit that completes this record. The branch already contained `origin/main` (`c600a70`); a fresh fetch found nothing new.

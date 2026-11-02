@@ -54,7 +54,7 @@ describe('FIX-HOME-001 seeds (read-only): the category keys of 0009', () => {
 
   test('D4: the system categories are exactly the seven keys, equal to the domain constant', async () => {
     const rows = await select<{ key: string }>(
-      'SELECT key FROM home.system_categories ORDER BY key',
+      'SELECT key FROM home.system_categories ORDER BY key COLLATE "C"',
     );
     expect(rows.map((row) => row.key)).toEqual([...SYSTEM_CATEGORIES].sort());
     expect(rows).toHaveLength(7);
@@ -62,7 +62,7 @@ describe('FIX-HOME-001 seeds (read-only): the category keys of 0009', () => {
 
   test('D4: the equipment categories are exactly the 24 keys, each under its system, equal to the domain constant', async () => {
     const rows = await select<{ key: string; system_category_key: string }>(
-      'SELECT key, system_category_key FROM home.equipment_categories ORDER BY key',
+      'SELECT key, system_category_key FROM home.equipment_categories ORDER BY key COLLATE "C"',
     );
     expect(rows).toEqual(
       EQUIPMENT_CATEGORIES.map((item) => ({
