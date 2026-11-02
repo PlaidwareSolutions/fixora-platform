@@ -121,6 +121,21 @@ Those of FIX-ID-003, invoked by the commands above. No handler sets a status fie
 
 - **Actor:** as in the command table.
 - **Permission:** one `definePermission` per operation, keys of the form `<resource>.<action>` (ADR-0012 R16), owned by `customer-identity`. Handlers check permissions, never role names. The plan adds to this section a table of each key, its resource type (R17) and the roles or household roles meant to hold it (R11): `homeowner` for self-service; the household roles `owner` and `member` for household operations as OD-ID-005-01 decides them (only owners invite, revoke a property's access or close the household's grants; members view; FIX-ID-005 seeds the matrix); `platform_admin` for privileged commands, `ReinstateUser` included.
+- **Permission table (ADR-0012 R11; plan decision D2, added by the implementation record of 2026-11-02).** Each key is declared with `definePermission` in the command or query module of its operation and has one `identity.permissions` row (the FIX-ID-002 migration `identity-application`, numbered after the last migration on `main` when it merges) with this resource type (R17) and R18 mark. FIX-ID-005 links the holders below; no `RolePermission` row is written by this requirement.
+
+  | Key | Resource type | Intended holders (FIX-ID-005 seeds the links) | R18 mark |
+  | --- | --- | --- | --- |
+  | `account.register`, `account.read` | none | any authenticated principal, mapped or not | no |
+  | `permission.list`, `property-access.list`, `consent.read`, `consent.grant`, `terms.accept`, `communication-preference.read`, `communication-preference.update`, `household.create` | none | `homeowner` | no |
+  | `consent.withdraw`, `account.close` | none | `homeowner` | yes |
+  | `household.read`, `household-member.list` | `household` | household roles `owner`, `member` | no |
+  | `household.invite` | `household` | household role `owner` | no |
+  | `household-invitation.accept` | none | `homeowner` | no |
+  | `property-access.revoke` | `household` (the household that holds the grant; reading R-2 of the plan) | household role `owner`; `platform_admin` | no |
+  | `property-access.grant` | `property` | `platform_admin` | no |
+  | `user.suspend`, `user.reinstate`, `user.close` | `user` | `platform_admin` | no (`user.close`, the privileged closure, is unmarked: reading R-3 of the plan) |
+  | `role.assign`, `role.revoke` | none | `platform_admin` | no |
+
 - **Recovery mark (ADR-0012 R18):** the permissions of `CloseAccount` and `WithdrawConsent` carry the R18 mark on their `identity.Permission` rows, set by this requirement's migration, because FIX-ID-003 invariant 5 keeps closure and consent withdrawal open to a `SUSPENDED` account. No other permission is marked. The FIX-ID-005 `Authorizer` reads the mark.
 - **Resource relationship:** `{ type: 'user', id }` for self-service operations, `{ type: 'household', id }` for household operations, `{ type: 'property', id }` for property access, and the scope id for role operations.
 - **Negative cases:** anonymous gets 401; an authenticated principal without the permission gets 403 with no row written; an unmapped principal on any non-registration route is refused.

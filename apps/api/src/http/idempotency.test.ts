@@ -1,4 +1,3 @@
-import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { createFakeAuthenticationProvider } from '@fixora/platform-auth/testing';
 import type {
   Database,
@@ -11,6 +10,11 @@ import { type MemorySink, createLogger, createMemorySink } from '@fixora/platfor
 import type { JsonValue } from '@fixora/shared-types';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import {
+  TEST_ROUTE_ACCESS,
+  TEST_ROUTE_AUTHORIZER,
+  createStubActorResolver,
+} from '../test-support/access.js';
 import { createRouter, defineRoute } from './router.js';
 import { type ApiServer, createApiServer } from './server.js';
 
@@ -96,6 +100,7 @@ async function start(
       path: '/api/v1/things',
       operationId: 'createThing',
       auth: 'authenticated',
+      access: TEST_ROUTE_ACCESS,
       body: 'json',
       idempotency: 'required',
       handle: async (request) => {
@@ -111,7 +116,8 @@ async function start(
     provider: createFakeAuthenticationProvider({
       credentials: { 'token-1': { subject: 'user-1' }, 'token-2': { subject: 'user-2' } },
     }),
-    authorizer: DENY_ALL_AUTHORIZER,
+    authorizer: TEST_ROUTE_AUTHORIZER,
+    actorResolver: createStubActorResolver(),
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
     database: store.database,
   });
@@ -227,6 +233,7 @@ describe('idempotent routes', () => {
         path: '/api/v1/x',
         operationId: 'x',
         auth: 'authenticated',
+        access: TEST_ROUTE_ACCESS,
         idempotency: 'required',
         handle: () => Promise.resolve({ status: 204 }),
       }),
@@ -236,7 +243,8 @@ describe('idempotent routes', () => {
         router,
         logger: createLogger({ identity, sink: createMemorySink() }),
         provider: createFakeAuthenticationProvider({ credentials: {} }),
-        authorizer: DENY_ALL_AUTHORIZER,
+        authorizer: TEST_ROUTE_AUTHORIZER,
+        actorResolver: createStubActorResolver(),
         settings: { bodyLimitBytes: 1024, requestTimeoutMs: 1000 },
       }),
     ).toThrow(/needs deps.database/);

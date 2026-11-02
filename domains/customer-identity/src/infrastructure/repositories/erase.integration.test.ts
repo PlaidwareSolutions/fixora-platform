@@ -104,7 +104,11 @@ describe('FIX-ID-001 erasePersonalData against a real PostgreSQL', () => {
         householdId: null,
         status: 'GRANTED',
       });
-      await consentLedgerRepository.appendTermsAcceptance(tx, { userId, termsVersion: 'terms-1' });
+      await consentLedgerRepository.appendTermsAcceptance(tx, {
+        userId,
+        documentType: 'terms_of_service',
+        termsVersion: 'terms-1',
+      });
       await householdRepository.createHousehold(tx, { id: householdId });
       await householdRepository.addMember(tx, { householdId, userId, householdRole: 'owner' });
       const homeowner = await roleCatalogRepository.findRoleByKey(tx, 'homeowner');

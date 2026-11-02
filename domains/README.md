@@ -36,10 +36,17 @@ codes are in parentheses; `scripts/README.md` lists them.
   from the table above (`REPO_DOMAIN_UNAPPROVED`, `REPO_DOMAIN_MISSING`, `REPO_DOMAIN_NAME`,
   `REPO_DOMAIN_MANIFEST_IDENTITY`).
 - **Closed public boundary.** The exports map exposes exactly `.` (compiled
-  `src/contracts/public.ts`) and `./events` (compiled `src/contracts/events.ts`). The `domain/`,
-  `application/` and `infrastructure/` layers are internal: an import of them from another package
-  fails module resolution, typecheck, the shared lint rule (`REPO_DOMAIN_EXPORTS`) and the
-  architecture suite (`ARCH_DOMAIN_INTERNAL_IMPORT`).
+  `src/contracts/public.ts`) and `./events` (compiled `src/contracts/events.ts`), and optionally
+  `./application` (compiled `src/contracts/application.ts`; FIX-ID-002 decision D5, owner-visible
+  as OD-ID-002-04). `.` is the cross-domain facade, which never takes or joins a caller's
+  `Transaction` (ADR-0011 T2, `ARCH_FACADE_TRANSACTION`) and exports no role key
+  (`ARCH_FACADE_ROLE_KEY`). `./application` is the composition-root entry: its commands run in the
+  request transaction the API pipeline opens, so only a deployable's `src/` under `apps/` imports it
+  (`ARCH_DOMAIN_APPLICATION_IMPORT`), and no module there reaches two domains' application entries
+  through its imports, except the composition modules `src/main.ts`, `src/bootstrap.ts` and
+  `src/routes/index.ts` and test code (`ARCH_ROUTE_SINGLE_APPLICATION`). The `domain/`, `application/` and `infrastructure/` layers are
+  internal: an import of them from another package fails module resolution, typecheck, the shared
+  lint rule (`REPO_DOMAIN_EXPORTS`) and the architecture suite (`ARCH_DOMAIN_INTERNAL_IMPORT`).
 - **Layer layout under `src/`** (Repository & Workspace Specification section 5). A file inside a
   layer sits in one of that layer's leaf directories; leaves are created by the first requirement
   that needs them (`REPO_DOMAIN_LAYOUT`):
@@ -135,6 +142,10 @@ architecture decision outside FIX-REPO-005; no ADR was created by that requireme
 the wiring model meets the Constitution's ADR criteria it must be handled through that process by
 the owning work. Forward note (Wave 1 plan, PR #146): ADR-0011 (proposed on PR #147) settles the
 wiring, and FIX-ID-005 builds the Customer & Identity implementation of the `platform/auth` `Authorizer` port.
+Since FIX-ID-002 the suite enforces ADR-0011 S2: no file under a domain's `src/` imports another
+`@fixora/domain-*` package through any entry point, `.` and `./events` included
+(`ARCH_DOMAIN_CROSS_IMPORT`); a domain reaches another through a port under
+`src/application/ports/` that a composition-root adapter implements with the provider's facade.
 
 The suite also rejects a third-party module anywhere under a domain's `src/`
 (`ARCH_DOMAIN_EXTERNAL_IMPORT`; the governed allowlist in `tests/architecture/src/lib/allowlist.ts`

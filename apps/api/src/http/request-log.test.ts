@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { API_METHOD_NOT_ALLOWED, API_REQUEST_TIMEOUT, API_ROUTE_NOT_FOUND } from './errors.js';
 import { type RequestLogInput, logRequest, requestLogFields } from './request-log.js';
+import { TEST_ROUTE_ACCESS } from '../test-support/access.js';
 import { defineRoute } from './router.js';
 
 const route = defineRoute({
@@ -13,9 +14,11 @@ const route = defineRoute({
   path: '/api/v1/things/:id',
   operationId: 'getThing',
   auth: 'authenticated',
+  access: TEST_ROUTE_ACCESS,
   handle: () => Promise.resolve({ status: 204 }),
 });
 const identity = { provider: 'fake', subject: 'user-1' };
+const ACTOR_ID = '0f3c2a6e-6d2b-4c1e-9a7f-1b2c3d4e5f60';
 const input: RequestLogInput = {
   method: 'GET',
   route,
@@ -24,13 +27,14 @@ const input: RequestLogInput = {
   status: 200,
   durationMs: 12,
   principal: authenticatedPrincipal(identity),
+  actor: { kind: 'user', id: ACTOR_ID, status: 'ACTIVE' },
   client: { client_app: 'homeowner-web', client_version: '1.2.3' },
   error: undefined,
   clientDisconnected: false,
 };
 
 describe('requestLogFields', () => {
-  test('a matched request logs the operation, the route pattern, the verified identity and the client fields, never a path', () => {
+  test('a matched request logs the operation, the route pattern, the provider label, the internal actor and the client fields, never a path or the subject (FIX-ID-002 D4)', () => {
     expect(requestLogFields(input)).toEqual({
       method: 'GET',
       status: 200,
@@ -41,9 +45,20 @@ describe('requestLogFields', () => {
       route: '/api/v1/things/:id',
       auth: 'authenticated',
       auth_provider: 'fake',
-      auth_subject: 'user-1',
+      actor_id: ACTOR_ID,
     });
     expect(requestLogFields(input).path).toBeUndefined();
+    expect(JSON.stringify(requestLogFields(input))).not.toContain('user-1');
+  });
+
+  test('an unregistered principal logs actor: unregistered; a request that failed before the actor step logs no actor', () => {
+    const unregistered = requestLogFields({ ...input, actor: { kind: 'unregistered' } });
+    expect(unregistered.actor).toBe('unregistered');
+    expect(unregistered.actor_id).toBeUndefined();
+    const before = requestLogFields({ ...input, actor: undefined, status: 401 });
+    expect(before.actor).toBeUndefined();
+    expect(before.actor_id).toBeUndefined();
+    expect(before.auth_subject).toBeUndefined();
   });
 
   test('a wrong-method request logs the pattern of the route its path matched; an unmatched request logs only the path shape', () => {

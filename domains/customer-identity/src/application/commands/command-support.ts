@@ -1,0 +1,330 @@
+import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
+import { MAX_VERSION, type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  actorViolation,
+  systemActorId,
+} from '@fixora/platform-events';
+import {
+  type Counter,
+  type LogFields,
+  type Logger,
+  type Telemetry,
+  defineCounter,
+} from '@fixora/platform-observability';
+import { type JsonObject, isRecord } from '@fixora/shared-types';
+
+import {
+  IDENTITY_HOUSEHOLD_VERSION_CONFLICT,
+  IDENTITY_REASON_REQUIRED,
+  IDENTITY_REQUEST_INVALID,
+  IDENTITY_USER_VERSION_CONFLICT,
+} from '../../domain/errors/identity-errors.js';
+import { isReason } from '../../domain/state-machines/account.js';
+import { isUuid } from '../../domain/value-objects/identifiers.js';
+import type { IdentityStore } from './store.js';
+
+/**
+ * What every Customer & Identity command shares (FIX-ID-002 decisions D6, D10 and D14): the
+ * closed-body validation, the refusal and version-conflict mapping, the audit write in the
+ * caller's transaction, the system-actor check, and the outcome counter and domain log line. A
+ * command never opens, commits or rolls back a transaction, never authorises (the route's `access`
+ * declaration did, ADR-0011 S5) and never appends to the outbox: every Customer & Identity event
+ * type is `pending` until FIX-ID-004, which appends from the `event` facts each command returns.
+ */
+
+export const DOMAIN = 'customer-identity';
+
+/** The outcome counter (D14): business counts by operation, result, error code and consent type. */
+export const IDENTITY_COMMANDS_COUNTER = defineCounter({
+  name: 'identity.commands',
+  unit: '1',
+  description:
+    'Customer & Identity command outcomes (FIX-ID-002 D14): registrations, households, consents by type, closures and every refusal by error code.',
+  labels: ['operation', 'result', 'error_code', 'consent_type'],
+});
+
+/** The acting User, resolved by the pipeline from the verified identity (D4). */
+export interface UserActor {
+  readonly type: 'user';
+  readonly userId: string;
+}
+
+/** A registered system actor (ADR-0012 R4), by its registry `actor_id`. */
+export interface SystemActor {
+  readonly type: 'system';
+  readonly id: string;
+}
+
+/** The operations a system actor may invoke, each with the registry keys it names (D10). */
+export type SystemOperation = 'VerifyUser' | 'GrantPropertyAccess';
+
+/**
+ * Test-only (D10): a registry and per-operation keys that replace the production ones, in the
+ * manner of FIX-DATA-007's `createHttpIdempotencyRetention({ registry })`. Production compositions
+ * pass neither, and the operation's own key list over `SYSTEM_ACTORS` applies.
+ */
+export interface SystemActorsOverride {
+  readonly registry: SystemActorRegistry;
+  readonly keys: Readonly<Partial<Record<SystemOperation, readonly string[]>>>;
+}
+
+export type CommandOutcome = 'created' | 'changed' | 'unchanged';
+
+/**
+ * The facts FIX-ID-004 builds an event from (requirement, Events Published): the specification
+ * section 9 event the change stands for, or `null` where section 9 names none (`ReinstateUser`),
+ * and ids and states only.
+ */
+export interface IdentityEventFacts {
+  readonly eventType: string | null;
+  readonly aggregateType: string;
+  readonly aggregateId: string;
+  readonly facts: JsonObject;
+}
+
+/** What a command returns: the purpose-built DTO and the event-ready facts (`null` when unchanged). */
+export interface CommandResult<D> {
+  readonly outcome: CommandOutcome;
+  readonly aggregateId: string;
+  readonly data: D;
+  readonly event: IdentityEventFacts | null;
+}
+
+export interface CommandRuntimeOptions {
+  readonly store: IdentityStore;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  readonly systemActors?: SystemActorsOverride;
+}
+
+export interface CommandRuntime {
+  readonly store: IdentityStore;
+  readonly logger: Logger;
+  readonly counter: Counter;
+  readonly systemActors: SystemActorsOverride | undefined;
+}
+
+export function createCommandRuntime(options: CommandRuntimeOptions): CommandRuntime {
+  if (!isRecord(options)) throw new TypeError('createCommandRuntime: options must be an object');
+  const { store, logger, telemetry, systemActors } = options;
+  if (!isRecord(store)) throw new TypeError('createCommandRuntime: store must be an IdentityStore');
+  if (!isRecord(logger) || typeof logger.child !== 'function') {
+    throw new TypeError('createCommandRuntime: logger must be a Logger');
+  }
+  if (!isRecord(telemetry) || typeof telemetry.counter !== 'function') {
+    throw new TypeError('createCommandRuntime: telemetry must be a Telemetry');
+  }
+  if (
+    systemActors !== undefined &&
+    (!isRecord(systemActors) ||
+      !isRecord(systemActors.registry) ||
+      !Array.isArray(systemActors.registry.entries) ||
+      !isRecord(systemActors.keys))
+  ) {
+    throw new TypeError('createCommandRuntime: systemActors must be { registry, keys }');
+  }
+  return Object.freeze({
+    store,
+    logger: logger.child({ domain: DOMAIN }),
+    counter: telemetry.counter(IDENTITY_COMMANDS_COUNTER),
+    systemActors,
+  });
+}
+
+/** `IDENTITY_REQUEST_INVALID` naming the fields at fault, never their values. */
+export function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(IDENTITY_REQUEST_INVALID, {
+    details: { fields: [...new Set(fields)].sort() },
+  });
+}
+
+/**
+ * A closed request body (requirement, API Contracts: unknown fields are refused): an absent body is
+ * empty; anything but a plain JSON object, or one with a field outside `allowed`, is refused. A
+ * refusal for an unknown field names `body`, never the key the client sent: a key is client data
+ * (it may hold an address or a token, and be kilobytes long), and the refusal's details reach the
+ * request log line (review finding on FIX-ID-002). The operation's contract lists its fields.
+ */
+export function readBody(
+  body: unknown,
+  allowed: readonly string[],
+): Readonly<Record<string, unknown>> {
+  if (body === undefined) return Object.freeze({});
+  if (!isRecord(body) || Array.isArray(body)) throw requestInvalid(['body']);
+  if (Object.keys(body).some((field) => !allowed.includes(field))) throw requestInvalid(['body']);
+  return body;
+}
+
+/** The body's `expected_version` (FIX-API-004): the pipeline has validated it; read once more here. */
+export function readExpectedVersion(body: Readonly<Record<string, unknown>>): number {
+  const value = body.expected_version;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_VERSION) {
+    throw requestInvalid(['expected_version']);
+  }
+  return value;
+}
+
+/** A required reason (requirement, Audit Requirements): not blank, at most 500 characters. */
+export function readReason(body: Readonly<Record<string, unknown>>): string {
+  const reason = body.reason;
+  if (!isReason(reason)) throw new AppError(IDENTITY_REASON_REQUIRED);
+  return reason;
+}
+
+/** A path id: a lowercase uuid, or `IDENTITY_REQUEST_INVALID` naming the parameter. */
+export function readPathId(value: unknown, field: string): string {
+  if (!isUuid(value)) throw requestInvalid([field]);
+  return value;
+}
+
+/** The acting User the route passes; anything else is a programming error of the composition. */
+export function assertUserActor(value: unknown, operation: string): UserActor {
+  if (isRecord(value) && value.type === 'user' && isUuid(value.userId)) {
+    return Object.freeze({ type: 'user', userId: value.userId });
+  }
+  throw new TypeError(`${operation}: actor must be { type: 'user', userId } with a uuid`);
+}
+
+/**
+ * D10 (ADR-0012, "System-actor registry": the operation names the system actors that may invoke
+ * it): the actor must be `system` with the `actor_id` of one of `keys` in the registry. A `user`,
+ * the anonymous actor, an unregistered id and a registered actor the operation does not name are
+ * refused with a `TypeError` naming the rule, never the value, before any statement.
+ */
+export function assertSystemActor(
+  runtime: CommandRuntime,
+  operation: SystemOperation,
+  productionKeys: readonly string[],
+  value: unknown,
+): SystemActor {
+  const registry = runtime.systemActors?.registry ?? SYSTEM_ACTORS;
+  const keys = runtime.systemActors?.keys[operation] ?? productionKeys;
+  const candidate = isRecord(value) ? value : {};
+  const id = candidate.id;
+  if (
+    candidate.type !== 'system' ||
+    typeof id !== 'string' ||
+    actorViolation(candidate.type, id, registry) !== undefined ||
+    !keys.some(
+      (key) =>
+        registry.entries.some((entry) => entry.key === key) &&
+        systemActorId(key, registry).toLowerCase() === id.toLowerCase(),
+    )
+  ) {
+    throw new TypeError(
+      `${operation}: actor must be a registered system actor this operation names (ADR-0012; FIX-ID-002 D10)`,
+    );
+  }
+  return Object.freeze({ type: 'system', id: id.toLowerCase() });
+}
+
+/** Records the one audit row of a change in the caller's transaction, with the test registry if any. */
+export async function audit(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: AuditEventInput,
+): Promise<void> {
+  const registry = runtime.systemActors?.registry;
+  await recordAuditEvent(tx, input, registry === undefined ? {} : { registry });
+}
+
+/**
+ * D6: the FIX-ID-001 version conflicts become FIX-API-004's `VERSION_CONFLICT` (AC-05). A user
+ * conflict keeps its `details.current_version`. A household conflict arises only inside a closure,
+ * which no client versions by household: it carries the user's version the client sent, which is
+ * the current one once the closure has rolled back, so a retry with it converges.
+ */
+export function mapCommandError(error: unknown, expectedVersion?: number): unknown {
+  if (!isAppError(error)) return error;
+  if (error.code === IDENTITY_USER_VERSION_CONFLICT.code) {
+    const current = error.details?.current_version;
+    if (typeof current === 'number') {
+      return new AppError(VERSION_CONFLICT, {
+        details: { current_version: current },
+        cause: error,
+      });
+    }
+  }
+  if (error.code === IDENTITY_HOUSEHOLD_VERSION_CONFLICT.code && expectedVersion !== undefined) {
+    return new AppError(VERSION_CONFLICT, {
+      details: { current_version: expectedVersion },
+      cause: error,
+    });
+  }
+  return error;
+}
+
+export interface ObservedCommand {
+  readonly operation: string;
+  readonly aggregateType: string;
+  /** The aggregate id when known before the command runs (a path id); for the log of a refusal. */
+  readonly aggregateId?: string;
+  readonly consentType?: string;
+  /** The user version a versioned command sent, for the household-conflict mapping (D6). */
+  readonly expectedVersion?: () => number | undefined;
+}
+
+function observeOutcome(
+  runtime: CommandRuntime,
+  command: ObservedCommand,
+  result: string,
+  aggregateId: string | undefined,
+  errorCode: string | undefined,
+): void {
+  const labels: Record<string, string> = { operation: command.operation, result };
+  if (errorCode !== undefined) labels.error_code = errorCode;
+  if (command.consentType !== undefined) labels.consent_type = command.consentType;
+  try {
+    runtime.counter.add(1, labels);
+  } catch {
+    // telemetry never fails the command it observes
+  }
+  const fields: LogFields = {
+    operation: command.operation,
+    aggregate_type: command.aggregateType,
+    ...(aggregateId === undefined ? {} : { aggregate_id: aggregateId }),
+    result,
+    ...(errorCode === undefined ? {} : { error_code: errorCode }),
+  };
+  if (result === 'failed') runtime.logger.warn('identity command', fields);
+  else runtime.logger.info('identity command', fields);
+}
+
+/**
+ * Runs one command body and records its outcome: one domain log line (`domain`, `operation`,
+ * `aggregate_type`, `aggregate_id`, `result`, `error_code`; specification section 19) and one
+ * `identity.commands` count. A thrown error is mapped (D6) and rethrown; a refusal (status below
+ * 500) is `refused`, anything else `failed`. The line is written before the caller's transaction
+ * ends; the request log line records whether it committed.
+ */
+export async function observe<D>(
+  runtime: CommandRuntime,
+  command: ObservedCommand,
+  run: () => Promise<CommandResult<D>>,
+): Promise<CommandResult<D>> {
+  let result: CommandResult<D>;
+  try {
+    result = await run();
+  } catch (error) {
+    const mapped = mapCommandError(error, command.expectedVersion?.());
+    const refused = isAppError(mapped) && mapped.status < 500;
+    observeOutcome(
+      runtime,
+      command,
+      refused ? 'refused' : 'failed',
+      command.aggregateId,
+      isAppError(mapped) ? mapped.code : undefined,
+    );
+    throw mapped;
+  }
+  observeOutcome(runtime, command, result.outcome, result.aggregateId, undefined);
+  return Object.freeze(result);
+}
+
+/** A timestamp in a DTO: ISO 8601 UTC. */
+export function iso(value: Date): string {
+  return value.toISOString();
+}

@@ -24,6 +24,7 @@ describe('analyseDocument', () => {
         idempotent: false,
         versioned: false,
         stream: false,
+        errorCodes: [],
       },
     ]);
     expect(analyseComponentResponses(fixtureDocument())).toEqual([]);
@@ -624,6 +625,38 @@ describe('analyseDocument, stream operations (FIX-API-006)', () => {
     expect(analysis.operations.find((o) => o.operationId === 'watchWorkOrder')?.stream).toBe(true);
     expect(analysis.operations.find((o) => o.operationId === 'getApiRoot')?.stream).toBe(false);
     expect(codes(doc).filter((c) => c.includes('events'))).toEqual([]);
+  });
+
+  test('x-fixora-error-codes publishes an operation error catalog: distinct codes in the grammar, summarised in code-point order (FIX-ID-002 D13)', () => {
+    const doc = fixtureDocument();
+    const op = paths(doc)['/api/v1']?.get as Doc;
+    op['x-fixora-error-codes'] = [
+      'TEST_THING_NOT_FOUND',
+      'AUTH_REQUIRED',
+      'API_ACTOR_NOT_REGISTERED',
+    ];
+    const analysis = analyseDocument(doc);
+    expect(analysis.findings).toEqual([]);
+    expect(analysis.operations[0]?.errorCodes).toEqual([
+      'API_ACTOR_NOT_REGISTERED',
+      'AUTH_REQUIRED',
+      'TEST_THING_NOT_FOUND',
+    ]);
+    for (const bad of [
+      [],
+      'AUTH_REQUIRED',
+      ['auth_required'],
+      ['AUTH__REQUIRED'],
+      ['_AUTH'],
+      ['AUTH_REQUIRED', 'AUTH_REQUIRED'],
+      [1],
+    ]) {
+      op['x-fixora-error-codes'] = bad;
+      expect(codes(doc), JSON.stringify(bad)).toEqual([
+        'OAS_SHAPE /paths/~1api~1v1/get/x-fixora-error-codes',
+      ]);
+      expect(analyseDocument(doc).operations[0]?.errorCodes).toEqual([]);
+    }
   });
 
   test('anything else is refused, and event-stream content outside a stream operation stays refused', () => {

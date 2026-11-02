@@ -1,4 +1,5 @@
 import { definePermission } from '@fixora/platform-auth';
+import { defineError } from '@fixora/platform-errors';
 import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import { createTestWebhookVerifier } from '@fixora/platform-webhooks/testing';
 import { describe, expect, test } from 'vitest';
@@ -22,6 +23,12 @@ const base: RouteInput = {
 };
 const route = (path: string, operationId: string, method: RouteInput['method'] = 'GET') =>
   defineRoute({ method, path, operationId, auth: 'anonymous', handle: ok });
+const thingUpdate = definePermission({
+  key: 'test.thing.update',
+  owner: 'FIX-ID-002',
+  description: 'Update a test thing',
+});
+const access = { permission: thingUpdate };
 
 describe('defineRoute', () => {
   test('declares a frozen route with body "none" by default', () => {
@@ -32,6 +39,7 @@ describe('defineRoute', () => {
       idempotency: 'none',
       concurrency: 'none',
       probe: false,
+      errors: [],
     });
     expect(Object.isFrozen(declared)).toBe(true);
     expect(defineRoute({ ...base, body: 'json' }).body).toBe('json');
@@ -86,9 +94,10 @@ describe('defineRoute', () => {
       method: 'POST' as const,
       auth: 'authenticated' as const,
       idempotency: 'required' as const,
+      access,
     };
     expect(defineRoute(idempotent).idempotency).toBe('required');
-    expect(() => defineRoute({ ...idempotent, auth: 'anonymous' })).toThrow(
+    expect(() => defineRoute({ ...base, method: 'POST', idempotency: 'required' })).toThrow(
       /authenticated POST, PUT, PATCH or DELETE/,
     );
     expect(() => defineRoute({ ...idempotent, method: 'GET' })).toThrow(
@@ -120,6 +129,7 @@ describe('defineRoute', () => {
       method: 'POST' as const,
       auth: 'authenticated' as const,
       rateLimit: { bucket: 'things-write' },
+      access,
     };
     const declared = defineRoute(limited);
     expect(declared.rateLimit).toEqual({ bucket: 'things-write' });
@@ -128,7 +138,9 @@ describe('defineRoute', () => {
     expect(createRouter([declared]).routes[0]?.rateLimit).toEqual({ bucket: 'things-write' });
 
     const onlyAuthenticated = /only on an authenticated route that is neither a stream nor a probe/;
-    expect(() => defineRoute({ ...limited, auth: 'anonymous' })).toThrow(onlyAuthenticated);
+    expect(() =>
+      defineRoute({ ...base, method: 'POST', rateLimit: { bucket: 'things-write' } }),
+    ).toThrow(onlyAuthenticated);
     expect(() =>
       defineRoute({
         method: 'POST',
@@ -182,6 +194,102 @@ describe('defineRoute', () => {
     expect(() =>
       createRouter([{ ...defineRoute(base), rateLimit: { bucket: 'things-write' } }]),
     ).toThrow(TypeError);
+  });
+
+  test('an authenticated route without access is refused, which closes Z-8 (ADR-0011 S5, AC-15)', () => {
+    const authenticated = { ...base, method: 'POST' as const, auth: 'authenticated' as const };
+    expect(() => defineRoute(authenticated)).toThrow(/declares access \{ permission/);
+    for (const bad of [
+      {},
+      { permission: 'test.thing.update' },
+      { permission: { key: 'test.thing.update', owner: 'x', description: 'forged' } },
+      { permission: thingUpdate, resource: 'thing' },
+      { permission: thingUpdate, allowUnregistered: 'yes' },
+    ]) {
+      expect(() => defineRoute({ ...authenticated, access: bad as never })).toThrow(TypeError);
+    }
+    const resource = () => ({ type: 'thing', id: 'a' });
+    const declared = defineRoute({
+      ...authenticated,
+      access: { permission: thingUpdate, resource },
+    });
+    expect(declared.access).toEqual({
+      permission: thingUpdate,
+      resource,
+      allowUnregistered: false,
+    });
+    expect(Object.isFrozen(declared.access)).toBe(true);
+    expect(
+      defineRoute({
+        ...authenticated,
+        access: { permission: thingUpdate, allowUnregistered: true },
+      }).access?.allowUnregistered,
+    ).toBe(true);
+    // a forged definition without access, or with access it may not have, is refused by the router
+    expect(() =>
+      createRouter([{ ...defineRoute({ ...authenticated, access }), access: undefined }]),
+    ).toThrow(TypeError);
+    expect(() =>
+      createRouter([
+        {
+          ...defineRoute(base),
+          access: { permission: thingUpdate, resource: undefined, allowUnregistered: false },
+        },
+      ]),
+    ).toThrow(TypeError);
+  });
+
+  test('access is refused on an anonymous, a webhook and a stream route', () => {
+    expect(() => defineRoute({ ...base, access })).toThrow(/access is declared only/);
+    expect(() =>
+      defineRoute({
+        method: 'POST',
+        path: '/webhooks/payments/acme',
+        operationId: 'receiveAcmePaymentsWebhook',
+        auth: 'signature',
+        body: 'raw',
+        webhook: {
+          namespace: 'payments',
+          provider: 'acme',
+          verifier: createTestWebhookVerifier({ secret: 'x' }),
+        },
+        handle: ok,
+        access,
+      }),
+    ).toThrow(/access is declared only/);
+    expect(() =>
+      defineRoute({
+        method: 'GET',
+        path: '/api/v1/things/:id/events',
+        operationId: 'watchThing',
+        auth: 'authenticated',
+        stream: {
+          permission: thingUpdate,
+          resource: (request) => ({ type: 'thing', id: request.params.id ?? '' }),
+          notifier: createLocalStatusNotifier(),
+        },
+        access,
+      }),
+    ).toThrow(/access is declared only/);
+  });
+
+  test('errors lists defineError definitions with unique codes (FIX-ID-002 D13)', () => {
+    const notFound = defineError({
+      code: 'TEST_THING_NOT_FOUND',
+      category: 'NOT_FOUND',
+      status: 404,
+      retryable: false,
+      message: 'No such thing.',
+      owner: 'FIX-ID-002',
+    });
+    const declared = defineRoute({ ...base, errors: [notFound] });
+    expect(declared.errors).toEqual([notFound]);
+    expect(Object.isFrozen(declared.errors)).toBe(true);
+    expect(() => defineRoute({ ...base, errors: [notFound, notFound] })).toThrow(/code twice/);
+    expect(() => defineRoute({ ...base, errors: ['TEST_THING_NOT_FOUND'] as never })).toThrow(
+      /defineError definitions/,
+    );
+    expect(() => defineRoute({ ...base, errors: notFound as never })).toThrow(TypeError);
   });
 });
 

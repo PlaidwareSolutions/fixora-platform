@@ -1,10 +1,12 @@
 import {
+  type AuthorizationResource,
   type Authorizer,
   type PermissionDefinition,
   type Principal,
   isPermissionDefinition,
 } from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
+import { type ErrorDefinition, isErrorCode } from '@fixora/platform-errors';
 import type { RequestContext } from '@fixora/platform-observability';
 import type { StatusNotifier, StreamResource } from '@fixora/platform-realtime';
 import {
@@ -17,6 +19,7 @@ import {
 } from '@fixora/platform-webhooks';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
+import type { ResolvedActor } from './actor.js';
 import type { HeaderGetter } from './headers.js';
 
 /** The methods a route may declare (API & Contract Specification section 7). */
@@ -63,6 +66,37 @@ export interface RouteStream {
   readonly notifier: StatusNotifier;
 }
 
+/**
+ * What an `authenticated` route requires (ADR-0011 S5; FIX-ID-002 decision D3, which closes
+ * FIX-PLAT-005 finding Z-8): the declared permission, and the resource it is checked on. The
+ * pipeline authorises after the body and the expected version are read and before any transaction
+ * opens or the handler runs, so a denied request runs nothing and a replay is authorised again.
+ * `resource` receives the request with its resolved actor and may be async (it may read a query
+ * facade, ADR-0011 R1); it returns the resource, or `undefined` when the permission targets none. A
+ * resource function that throws fails the request with what it threw: an unknown resource answers
+ * its owner's 404 code, an outage its retryable code. `allowUnregistered` lets a principal that no
+ * internal user maps yet through to the authoriser (registration and `GET /me` only); without it
+ * such a principal is refused with `API_ACTOR_NOT_REGISTERED` before anything is read.
+ */
+export interface RouteAccess {
+  readonly permission: PermissionDefinition;
+  readonly resource?: (
+    request: ApiRequest,
+  ) => AuthorizationResource | undefined | Promise<AuthorizationResource | undefined>;
+  readonly allowUnregistered?: boolean;
+}
+
+/** The access declaration as composed: `allowUnregistered` resolved to a boolean. */
+export interface RouteAccessDefinition {
+  readonly permission: PermissionDefinition;
+  readonly resource:
+    | ((
+        request: ApiRequest,
+      ) => AuthorizationResource | undefined | Promise<AuthorizationResource | undefined>)
+    | undefined;
+  readonly allowUnregistered: boolean;
+}
+
 /** A webhook route as composed: its marker source (`<namespace>.<provider>`) resolved once. */
 export interface RouteWebhookDefinition extends RouteWebhook {
   readonly source: string;
@@ -73,6 +107,10 @@ export interface RouteWebhookDefinition extends RouteWebhook {
  * (FIX-API-003). `required` is allowed only on an authenticated POST, PUT, PATCH or DELETE route; its
  * handler runs inside one transaction the pipeline opens and receives it as `request.transaction`,
  * through which every effect must go, so the idempotency record and the effects commit together.
+ * The transaction writes the tables of one domain schema at most, plus the `platform` audit,
+ * outbox and idempotency rows (ADR-0011 T1). The one sanctioned effect outside it is a synchronous
+ * provider command under ADR-0011 S3, which commits in its own transaction before the handler
+ * writes any domain row.
  */
 export type RouteIdempotency = 'none' | 'required';
 
@@ -121,8 +159,16 @@ export interface ApiRequest {
   /** Anonymous or authenticated; on an `authenticated` route always the latter. */
   readonly principal: Principal;
   /**
-   * The one authoriser the bootstrap composed. A handler that mutates awaits `authorize` with it
-   * before anything changes; no rule enforces that yet (FIX-PLAT-005 finding Z-8, recorded open).
+   * On an `authenticated` route: the internal actor the verified identity maps to (FIX-ID-002 D4).
+   * Always a `user` unless the route's access declaration allows an unregistered principal. Its id
+   * is also `actor_id` of the ambient context, so every log line of the request carries it.
+   */
+  readonly actor?: ResolvedActor;
+  /**
+   * The one authoriser the bootstrap composed. The pipeline has already authorised the route's
+   * `access` declaration before the handler runs (ADR-0011 S5). A handler uses this only to
+   * authorise a further resource it discovers; from inside `request.transaction` that call falls
+   * under ADR-0011 P1. Domain code never holds the authoriser.
    */
   readonly authorizer: Authorizer;
   /** The parsed JSON body on a `json` route; `undefined` otherwise. The handler validates its shape. */
@@ -132,6 +178,8 @@ export interface ApiRequest {
   /**
    * On an idempotent route only: the transaction the idempotency record lives in. Every effect of
    * the handler goes through it; an effect outside the database is not covered (FIX-API-003 D2).
+   * It writes one domain schema at most (ADR-0011 T1); the one sanctioned effect outside it is a
+   * synchronous provider command under ADR-0011 S3, committed before any domain row is written.
    */
   readonly transaction?: Transaction;
   /** On a route with `concurrency: 'expected-version'` only: the body's validated `expected_version`. */
@@ -176,6 +224,17 @@ export interface RouteInput {
    * authenticated route that is neither a stream nor a probe.
    */
   readonly rateLimit?: RouteRateLimit;
+  /**
+   * Required on every `authenticated` route that is not a stream (ADR-0011 S5); refused on an
+   * `anonymous` or `signature` route and on a stream, which declares its permission in `stream`.
+   */
+  readonly access?: RouteAccess;
+  /**
+   * The domain error definitions the handler or the resource function may raise, for the published
+   * error catalog (`x-fixora-error-codes`, FIX-ID-002 D13); the codes the pipeline itself can answer
+   * are not listed here. Unique codes.
+   */
+  readonly errors?: readonly ErrorDefinition[];
   /** Required on every route except a stream route. */
   readonly handle?: RouteHandler;
 }
@@ -196,6 +255,10 @@ export interface RouteDefinition {
   readonly probe: boolean;
   /** The bucket a rate-limited route counts against; absent otherwise. */
   readonly rateLimit: RouteRateLimit | undefined;
+  /** Present exactly on an `authenticated` route that is not a stream. */
+  readonly access: RouteAccessDefinition | undefined;
+  /** The domain errors the route declares it may raise; empty when none. */
+  readonly errors: readonly ErrorDefinition[];
   /** On a stream route a function that is never called: the pipeline runs the stream itself. */
   readonly handle: RouteHandler;
 }
@@ -273,6 +336,8 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     stream,
     probe,
     rateLimit,
+    access,
+    errors,
     handle,
   } = candidate;
   if (!isHttpMethod(method)) {
@@ -346,6 +411,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     probe === true,
     rateLimit,
   );
+  const accessRoute = defineAccess(auth, streamRoute !== undefined, access);
   const route: RouteDefinition = {
     method,
     path,
@@ -358,10 +424,73 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     stream: streamRoute,
     probe: probe === true,
     rateLimit: rateLimitRoute,
+    access: accessRoute,
+    errors: defineErrors(errors),
     handle: input.handle ?? STREAM_HANDLE,
   };
   return Object.freeze(route);
 }
+
+/**
+ * The access rules of `defineRoute` (ADR-0011 S5; FIX-ID-002 D3): every `authenticated` route that
+ * is not a stream declares `access` with a `definePermission` permission, so no such route can skip
+ * authorisation (closes FIX-PLAT-005 finding Z-8); an anonymous or webhook route has no principal
+ * to authorise and a stream authorises through `stream.permission`, so neither may declare it.
+ */
+function defineAccess(
+  auth: RouteAuth,
+  isStream: boolean,
+  access: unknown,
+): RouteAccessDefinition | undefined {
+  if (auth !== 'authenticated' || isStream) {
+    if (access !== undefined) {
+      throw new TypeError(
+        'defineRoute: access is declared only on an authenticated route that is not a stream; a stream declares stream.permission',
+      );
+    }
+    return undefined;
+  }
+  if (!isRecord(access) || !isPermissionDefinition(access.permission)) {
+    throw new TypeError(
+      'defineRoute: an authenticated route declares access { permission, resource?, allowUnregistered? } with a definePermission permission (ADR-0011 S5)',
+    );
+  }
+  if (access.resource !== undefined && typeof access.resource !== 'function') {
+    throw new TypeError('defineRoute: access.resource must be a function when given');
+  }
+  if (access.allowUnregistered !== undefined && typeof access.allowUnregistered !== 'boolean') {
+    throw new TypeError('defineRoute: access.allowUnregistered must be a boolean when given');
+  }
+  return Object.freeze({
+    permission: access.permission,
+    resource: access.resource as RouteAccessDefinition['resource'],
+    allowUnregistered: access.allowUnregistered === true,
+  });
+}
+
+function isErrorDefinition(value: unknown): value is ErrorDefinition {
+  return (
+    isRecord(value) &&
+    isErrorCode(value.code) &&
+    typeof value.status === 'number' &&
+    typeof value.category === 'string'
+  );
+}
+
+/** The declared domain errors (FIX-ID-002 D13): `defineError` definitions with unique codes. */
+function defineErrors(errors: unknown): readonly ErrorDefinition[] {
+  if (errors === undefined) return EMPTY_ERRORS;
+  if (!Array.isArray(errors) || !errors.every(isErrorDefinition)) {
+    throw new TypeError('defineRoute: errors must be a list of defineError definitions when given');
+  }
+  const codes = errors.map((definition) => definition.code);
+  if (new Set(codes).size !== codes.length) {
+    throw new TypeError('defineRoute: errors must not declare a code twice');
+  }
+  return Object.freeze([...errors]);
+}
+
+const EMPTY_ERRORS: readonly ErrorDefinition[] = Object.freeze([]);
 
 /**
  * The rate-limit rules of `defineRoute` (FIX-SEC-002, decision D12): a bucket only on an
@@ -624,6 +753,15 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         !value.probe)) &&
     (value.idempotency === 'none' || value.idempotency === 'required') &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
+    // the access rules of defineRoute, again (ADR-0011 S5)
+    (value.access === undefined) ===
+      (value.auth !== 'authenticated' || value.stream !== undefined) &&
+    (value.access === undefined ||
+      (isRecord(value.access) &&
+        isPermissionDefinition(value.access.permission) &&
+        (value.access.resource === undefined || typeof value.access.resource === 'function') &&
+        typeof value.access.allowUnregistered === 'boolean')) &&
+    Array.isArray(value.errors) &&
     typeof value.handle === 'function'
   );
 }

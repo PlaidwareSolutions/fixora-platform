@@ -32,9 +32,9 @@ owns:
     - EmergencyContact
     - AuthIdentityReference
 operations:
-  # Section 7. ReinstateUser (amendment of 2026-11-02, OD-ID-003-02) joins this list when the
-  # section 7 table carries it: this list is held equal to that table
-  # (scripts/validate-workspace.domains.test.mjs), and the table change is the specification PR's.
+  # Section 7, and the commands a dated amendment adds to it: ReinstateUser (amendment of
+  # 2026-11-02, OD-ID-003-02). This list is held equal to the table followed by the amended
+  # commands (scripts/validate-workspace.domains.test.mjs, FIX-ID-002 D17).
   commands:
     - RegisterUser
     - VerifyUser
@@ -51,6 +51,7 @@ operations:
     - CloseAccount
     - AssignRole
     - RevokeRole
+    - ReinstateUser
   # Section 8
   queries:
     - GetCurrentUserContext

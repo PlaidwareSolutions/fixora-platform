@@ -189,4 +189,91 @@ No finding reveals a reserved decision that blocks all implementation. Finding 1
 
 ## 2. Phase 2 implementation record
 
-To be written after implementation and review.
+Implemented on `req/FIX-ID-002-identity-commands` (draft pull request #164) in the three sequential parts of section 1.8. Each part was staged and checked before the next began. The review pass (section 2.3) follows the implementation and is recorded there.
+
+### 2.1 Files
+
+- **Part 1, platform and pipeline foundation.**
+  - `apps/api`: `http/actor.ts` (the `ActorResolver` port, `readResolvedActor`); `http/router.ts` (`RouteInput.access` and `errors`, `ApiRequest.actor`, the ADR-0011 doc comments); `http/pipeline.ts` (authenticate, rate limit, actor, key, body, expected version, resource, `authorize`, then the transaction and handler); `http/errors.ts` (`API_ACTOR_NOT_REGISTERED`); `http/request-log.ts` (`actor_id`, no `auth_subject`); `test-support/access.ts`; the adapted unit and integration suites; `tsconfig.build.json`.
+  - `platform/database`: `src/testing.ts` (`recordTransactionWrites`, `assertSingleDomainWrites`, `T1_PLATFORM_TABLES`) with unit and integration tests; migration `0013_identity-application.sql`.
+  - `platform/api-contract`: the `x-fixora-error-codes` key and `OperationSummary.errorCodes`; `contracts/generated/api/operations.json`.
+  - `scripts/validate-workspace.mjs` (the optional `./application` entry, the manifest amendment reader) and its tests; `domains/README.md`; `domains/customer-identity/manifest.yaml` (`ReinstateUser`).
+  - `tests/architecture`: `ARCH_DOMAIN_CROSS_IMPORT`, `ARCH_FACADE_TRANSACTION`, `ARCH_FACADE_ROLE_KEY`, `ARCH_DOMAIN_APPLICATION_IMPORT`, `ARCH_ROUTE_SINGLE_APPLICATION` with fixtures; README.
+- **Part 2, domain application layer** (`domains/customer-identity`).
+  - `src/application/commands/` (`permission.ts`, `command-support.ts`, `store.ts`, one module per command group) and `src/application/queries/`; `src/contracts/application.ts` (`createCustomerIdentityApplication`, `IDENTITY_PERMISSIONS`) and the rewritten facade `src/contracts/public.ts`; `infrastructure/repositories/application-repository.ts`; `runCreateHousehold`; the terms document type through the runner and repository; four new error codes.
+  - `platform/audit`: the test-only `{ registry }` argument of `recordAuditEvent`.
+  - Unit suites (`command-support`, `commands`, `queries`) and integration suites (`registration`, `account`, `consents`, `access`, `migration-0013`).
+- **Part 3, routes, contract and proof.**
+  - `apps/api/src/routes/identity.ts` (the 23 routes of section 1.2.1, each with `access` and `errors`); `routes/index.ts` (`apiRoutes(identity, health, domains)`, `ApiDomains`); `composition/customer-identity.ts` (the application and the `ActorResolver` over the facade; no `systemActors`); `bootstrap.ts` (composes both, keeps `UNSELECTED_PROVIDER` and `DENY_ALL_AUTHORIZER`); `http/route-errors.ts` (the pipeline's codes per declaration); `package.json` (dependency on `@fixora/domain-customer-identity`; `pnpm-lock.yaml`).
+  - `contracts/api/openapi.yaml`: 23 operations with `bearerAuth`, the `Idempotency-Key` header on every mutation, 27 `*Request`/`*Response` schemas, every error status and `x-fixora-error-codes`; `contracts/generated/api/*` regenerated.
+  - `platform/api-contract/src/response-schema.ts` (`assertResponseMatchesSchema`, `ResponseSchemaMismatch`, exported from `./testing`) and its unit suite.
+  - Tests: `routes/identity.test.ts` (AC-01), `http/route-errors.test.ts`, `composition/customer-identity.test.ts`, the extended `api.contract.test.ts` (D13), `edge-coverage.test.ts` and `bootstrap.integration.test.ts` adapted; test support `test-support/domains.ts`, `test-support/identity-api.ts`, `test-support/reading-authorizer.ts`; the integration suites `identity-registration`, `identity-account`, `identity-access` and `identity-failures`.
+  - Docs: `apps/api/README.md`, `contracts/api/README.md`, `platform/api-contract/README.md`, `platform/database/README.md`, `domains/customer-identity/README.md`, and the R11 permission table in the Authorization section of `docs/requirements/wave-1/FIX-ID-002.md` (D18).
+
+### 2.2 Deviations from section 1, each inside the delegated boundary
+
+1. **The T1 helper reads the statistics view twice** (Part 1). Since PostgreSQL 15, `pg_stat_xact_user_tables` also holds unreported counts of earlier transactions on the connection, so the wrapper keeps the difference between a reading at the start and one before the commit. The first real-database run caught it.
+2. **The terms document type reached the FIX-ID-003 runner and FIX-ID-001 repository in Part 1**, not Part 2, because dropping the column default in `0013` would otherwise break the existing terms writes. The FIX-ID-001 seeds test now checks that the 23 permission rows come from `0013`.
+3. **`ARCH_DOMAIN_APPLICATION_IMPORT` also refuses web clients**, because ADR-0011 names only the backend bootstraps as the composition root.
+4. **The `platform/idempotency/src/http.ts:147` doc comment** that ADR-0011 also names is unchanged; it describes the key scope, which this requirement does not change.
+5. **The composition lives in its own module** (`apps/api/src/composition/customer-identity.ts`), not in `bootstrap.ts`, so the bootstrap never imports a domain's application entry directly and stays clear of `ARCH_ROUTE_SINGLE_APPLICATION` when a second domain composes. Its options are built from `{ database, logger, telemetry }` only; a unit test proves that a smuggled `systemActors` is dropped and that `VerifyUser` refuses every system actor, a registered one included.
+6. **Bodies.** Registration, household creation, invitation acceptance and property-access revocation take no body (`body: 'none'`; the contract declares no request body), so a client sends nothing. The other mutations require a JSON body; the consent routes accept `{}`.
+7. **Pipeline codes are derived, not hand-listed.** `pipelineErrors(route)` gives the codes the pipeline can answer for a route's declarations (authentication, the actor step's four `Database.transaction` codes (since RV-2) and `API_ACTOR_NOT_REGISTERED`, authorisation, the JSON body, idempotency and the request transaction, the expected version, the deadline and the unexpected failure). Path-level answers (unknown route, method, CORS preflight) belong to no operation and are not listed. The contract test also refuses an error status that no published code answers.
+8. **`x-fixora-error-codes` is required of every authorised route.** The three anonymous operations of FIX-API-001 and FIX-OBS-001 still publish none; the test allows that only for a route without `access`.
+9. **AC-05's household conflict on the close routes** (two owners closing concurrently) is proven at the domain level only (Part 2 `account` suite), not through HTTP: the race is not deterministic over the API.
+10. **Member fixtures by SQL.** The AC-19 and reading R-2 suites add household members with a direct insert, because no route adds one while the invitation routes are refused (D9). The AC-09 suite seeds `RolePermission` links and the first `platform_admin` assignment the same way (test-only; FIX-ID-005 owns the matrix).
+11. **The response-schema checker accepts a few keywords beyond the D13 list** (`const`, `pattern`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`), each implemented and tested, because the existing document already uses `const` and `pattern`. Any other keyword or format is refused.
+
+### 2.3 Review
+
+HIGH-tier review of the complete change (correctness and data, security and privacy, architecture and contracts), a verifier per finding: seven findings confirmed, none refuted. Each fix has a regression test that failed before the fix and passes after it.
+
+| # | Finding (severity) | Fix | Regression test |
+|---|---|---|---|
+| RV-1 | Migration number `0013` is taken on `main` (`0013_risk-lifecycle-guards.sql`, `0014_home-fact-lifecycle.sql`; low) | Every reference except the file name and the `platform/database` README entry no longer names the number (code comments, the requirement's permission table, the domain README, the suite renamed `identity-application-migration.integration.test.ts`). **The rename to `0015` is not in the staged tree:** the validator and the runner require contiguous versions (`MIGRATION_VERSION_GAP`), so `0015` validates only once `origin/main` is merged into the branch, which needs a merge commit. At that merge: `git mv` the file to `0015_identity-application.sql` and update `platform/database/README.md` (FIX-ID-001 D3). | `validateMigrationSet` over `origin/main`'s migrations plus this file: as `0013` `MIGRATION_VERSION_DUPLICATE`, as `0015` OK (15 migrations); the branch alone with `0015`: `MIGRATION_VERSION_GAP` (scratch overlays, not a repository test). |
+| RV-2 | Authenticated read routes did not publish `DATABASE_STATEMENT_FAILED`, `DATABASE_SERIALIZATION_FAILURE` and `DATABASE_COMMIT_UNKNOWN`, which the actor step's and the query's read transactions can answer (low) | `pipelineErrors` adds all four `Database.transaction` codes for every `authenticated` route; the seven GET operations' `x-fixora-error-codes` updated, artefacts regenerated. | `route-errors.test.ts`: an authenticated read lists the four codes. |
+| RV-3 | An unknown body key was echoed in `details.fields` and so reached the request log (low) | `readBody` refuses a body with an undefined field as `fields: ["body"]`, never the key; the `IDENTITY_REQUEST_INVALID` description says so. | `command-support.test.ts` (an address-like key, a token-like key and a 5,000-character key are absent); `identity-registration.integration.test.ts` (the response and the request log line). |
+| RV-4 | The revoke route's resource lookup answered 404 for an unknown grant before authorisation, so a caller without the permission could tell whether a grant exists (low) | `findPropertyAccessGrantHolder` returns `undefined` for an unknown grant: the route names no resource, the authoriser decides (R17 denies an omitted resource), and an unauthorised caller gets 403 either way (requirement, Failure Flows). `IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND` remains for an authorised caller whose grant is gone when the command runs. This narrows D3's "an unknown resource answers its domain's 404" for this route. | `identity-access.integration.test.ts` D3: unknown and another household's grant both 403 `AUTH_FORBIDDEN`, two authoriser decisions, nothing written; the domain `access` suite: the lookup of an unknown grant is `undefined`. |
+| RV-5 | A grant to a user directly could be created but never revoked: `property-access.revoke` is bound to `household`, and R17 refuses it on a `user` resource for every caller (medium) | `GrantPropertyAccess` (privileged and system paths) accepts a household grantee only; a user grantee is `IDENTITY_REQUEST_INVALID` naming `grantee_type`. The requirement's command table already says "grants the household access", and ADR-0012 R14 puts user grants (tenants, guests, with their own permission set) in a later wave; the request field stays so that wave widens it additively. The contract enum is `[household]`. No permission was added. | `identity-access.integration.test.ts` R14 (400, nothing written); the domain `access` suite R14 (both paths refused, no write). |
+| RV-6 | `ARCH_ROUTE_SINGLE_APPLICATION` saw only direct imports: the documented `ApiDomains` extension would fail it, and a route module taking `ApiDomains` would pass (medium) | The rule follows each module's imports transitively inside the deployable (type-only included) and exempts only the composition modules `src/main.ts`, `src/bootstrap.ts`, `src/routes/index.ts` and test code. READMEs and the `ApiDomains` comment say so. OD-ID-002-04's guarantee now holds for every import path; a module that re-declares another domain's types without importing them is outside an import scan. | `domain-application-import.test.ts`: the two-domain composition passes; a route module importing `ApiDomains` and a helper importing two composition modules fail. |
+| RV-7 | `GET /me/consents` and `GET /me/property-access` can answer `IDENTITY_STATE_INVALID` but did not declare it (low) | Both routes declare it; catalogs regenerated. | `routes/identity.test.ts`: every read route that maps stored rows declares `IDENTITY_STATE_INVALID`. |
+
+### 2.4 Tests and battery, at the staged state of Part 3
+
+- **Root battery.** `pnpm lint`, `format:check`, `typecheck`, `build`, `bundles:check` and `events:validate` exit 0. `test:architecture`: 20 passed. `test:contract`: 19 passed (api 3, api-contract 1, events 11, retention 4). `contracts:validate`: OK, 26 operations, artefacts current, baseline compared. `db:validate`: OK, 13 migrations (`0001..0013`). `check-planning-docs`: OK, 52 files.
+- **`pnpm test`.** Vitest 1,933 passed; the workspace node runner 1,251 of 1,251.
+- **Integration, PostgreSQL 16** (`fixora_test_id002`, `REDIS_URL` database 3, `--concurrency=1`): 629 passed, 36 of 36 tasks; `apps/api` 42 (30 new in the four identity suites), `domain-customer-identity` 208, `platform-database` 53.
+- **Recovery rehearsal** (`pnpm test:integration:recovery`): 9 of 9.
+- **Integration, PostgreSQL 18.6** (a throwaway cluster on port 55467, `--force`): 629 passed, 36 of 36 tasks. The cluster was stopped and its data directory removed.
+
+### 2.5 Acceptance criteria to proof
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `apps/api/src/routes/identity.test.ts`: the composed table equals section 1.2.1 (method, path, operation, permission, idempotency, expected version, unregistered access), each route's resource; `api.contract.test.ts`: routes equal operations |
+| AC-02 | `apps/api/src/identity-registration.integration.test.ts` (rows and tables of the one transaction, no role assignment, replay, new key 200 with no identity or audit row, concurrent race); domain `registration` suite |
+| AC-03 | `identity-registration` AC-03 test: every record after the actor step carries `actor_id`, no `auth_subject`, no subject in any log record or audit column |
+| AC-04 | `identity-registration` AC-04 tests: anonymous and expired 401, unmapped `API_ACTOR_NOT_REGISTERED` on writes and reads, unpermitted 403, row counts of `identity`, audit and idempotency unchanged |
+| AC-05 | `apps/api/src/identity-account.integration.test.ts` AC-05 test (suspend, reinstate, both closes; `details.current_version`; user unchanged); the household-conflict mapping in the domain `account` suite (deviation 9) |
+| AC-06 | `identity-account` AC-06 test: each of the five types granted and withdrawn alone, `GET /me/consents` and the facade after each change, a repeat grant adds no record |
+| AC-07 | `identity-account` AC-07 test: profile, references, consents, terms and audit rows kept; seven protected mutations refused afterwards, repeats included; reads stay open |
+| AC-08 | `identity-account` AC-08 tests: the suspended and pending limits, repeats included; the `CreateHousehold` and `CloseAccount` race (four rounds) |
+| AC-09 | `apps/api/src/identity-access.integration.test.ts` under the reading authoriser: unknown role key, a scope the role lacks, organization scope; an assignment that grants on the next request and a revocation that denies on the next request |
+| AC-10 | every committed command in the API suites asserts `assertSingleDomainWrites(…, { domain: 'identity' })` on the recorded HTTP transaction; the domain suites per command; `platform/database` helper tests |
+| AC-11 | `tests/architecture` (`ARCH_FACADE_TRANSACTION`, `ARCH_FACADE_ROLE_KEY`, `ARCH_ROUTE_SINGLE_APPLICATION`) with fixtures; the repository passes |
+| AC-12 | `pnpm contracts:validate`, `pnpm test:contract` (the D13 catalog test); `assertResponseMatchesSchema` on every response of the API suites and its unit suite |
+| AC-13 | `identity-access` AC-13 test: invite and two concurrent acceptances refused with `IDENTITY_INVITATIONS_UNAVAILABLE`, no row written. Open today: OD-ID-002-01 and OD-ID-003-01 |
+| AC-14 | domain unit suite (registration calls no policy); the manifest test (no `ports` key) |
+| AC-15 | `apps/api/src/http/router.test.ts` and `access.test.ts`; `identity-registration` (denied 403, nothing written, one authoriser decision) |
+| AC-16 | domain `migration-0013` suite |
+| AC-17 | `tests/architecture` `ARCH_DOMAIN_CROSS_IMPORT` fixtures; the repository passes |
+| AC-18 | `identity-account` AC-18 test: reason required, 403 without the permission, `ACTIVE` with one audit row, repeat, pending and closed refused with `IDENTITY_TRANSITION_NOT_ALLOWED` |
+| AC-19 | `identity-account` AC-19 test: the last owner's closure promotes the earliest member in the same transaction (DTO, rows, audit summary); with two owners nobody is promoted |
+| Failure tests | `apps/api/src/identity-failures.integration.test.ts`: authoriser unavailable 503; provider unavailable 503; actor lookup unavailable 503, never `registered: false`; request transaction unavailable 503; a failure after the audit write leaves no change, audit or idempotency row and the key then applies once; a replay in flight 409 `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
+
+### 2.6 Lifecycle, open decisions and follow-ups
+
+- **Open and owner-visible, not decided here:** OD-ID-002-03 (how a user comes to hold `homeowner`) and OD-ID-002-04 (the `./application` entry as a shared contract; Part 3 composes on its default). Readings R-1 to R-3 are recorded in section 1.4 and in the PR.
+- **Untouched:** OD-ID-002-01, OD-ID-003-01 (the invitation routes fail closed), OD-ID-002-02 (`VerifyUser` has no route), OD-ID-003-03 (the R20 promotion keeps the runner's literal reading) and IDN3-F1.
+- **Follow-ups:** IDN2-F1 (invitation secret hash and household role columns) and IDN2-F2 (the communication topic vocabulary) as in section 1.4. FIX-ID-005 supplies the `Authorizer`, seeds the matrix and reads the R18 mark. FIX-ID-004 appends events from the command results.
+- **Deployment.** No new variable. `0013` runs in each environment's pre-deploy migration; the deployed API keeps refusing every credential (unselected provider) and denying every route (deny-all authoriser), and now mounts 26 routes. After merge `node scripts/railway/smoke.mjs` for Development and Staging, posted on the merged PR. `main` now holds `0013` and `0014` (FIX-RISK-003, FIX-HOME-003), so this file becomes `0015_identity-application.sql` when `main` is merged in (RV-1; FIX-ID-001 D3).

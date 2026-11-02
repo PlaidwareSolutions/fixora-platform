@@ -80,6 +80,8 @@ export interface TermsAcceptance {
   readonly id: string;
   readonly seq: string;
   readonly userId: string;
+  /** Which document was accepted, a snake_case key (migration `identity-application`, FIX-ID-002 D12). */
+  readonly documentType: string;
   readonly termsVersion: string;
   readonly acceptedAt: Date;
   readonly recordedAt: Date;
@@ -119,6 +121,11 @@ export interface NewConsentRecord extends ConsentKey {
 
 export interface NewTermsAcceptance {
   readonly userId: string;
+  /**
+   * Which document is accepted, a snake_case key; there is no closed list, because the documents
+   * are OD-ID-001-01's (FIX-ID-002 D11, D12).
+   */
+  readonly documentType: string;
   /** An identifier only, never terms text (OD-ID-001-01). */
   readonly termsVersion: string;
   /** An earlier business time; never later than the recording time. Defaults to now. */
