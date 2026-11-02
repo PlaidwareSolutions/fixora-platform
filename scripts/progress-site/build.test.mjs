@@ -55,6 +55,18 @@ function runBuild(args) {
   return spawnSync(process.execPath, [buildPath, ...args], { encoding: 'utf8' });
 }
 
+/**
+ * The wave the status view describes, chosen as render.mjs chooses it: a completed wave whose
+ * successor has no ledger yet, otherwise the first wave with work left. The real report moves
+ * from wave to wave, so its tests derive the wave instead of naming one.
+ */
+function statusWave(model) {
+  const { completed, progress } = model.visuals;
+  const wave = completed ? completed.wave : (progress.current ?? 0);
+  const entry = progress.waves.find((candidate) => candidate.wave === wave);
+  return { wave, scope: entry.scope, done: entry.done, total: model.claims.waveTotals[wave] };
+}
+
 /** Comments and trailing commas are valid in wrangler.jsonc but not in JSON.parse. */
 const stripJsonc = (text) => text.replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1');
 
@@ -101,9 +113,10 @@ describe('the page carries the report content and navigation', () => {
     const lastUpdated = model.identity.find((row) => row.label === 'Last updated').text;
     assert.ok(html.includes(`<dt>Last updated</dt><dd>${lastUpdated}</dd>`));
     assert.ok(html.includes(`<code>${model.claims.mainSha.slice(0, 7)}</code>`));
+    const shown = statusWave(model);
     assert.ok(
       html.includes(
-        `<span class="hero-number">${model.claims.wave0Done}</span> <span class="hero-of">of ${model.claims.waveTotals[0]} merged</span>`,
+        `<span class="hero-number">${shown.done}</span> <span class="hero-of">of ${shown.total} merged</span>`,
       ),
     );
     assert.ok(
@@ -211,33 +224,60 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.indexOf('<main id="main"') < html.indexOf(`id="${STATUS_ID}"`));
     assert.ok(html.indexOf(`id="${STATUS_ID}"`) < html.indexOf(`id="${LIVE_ID}"`));
     assert.ok(status.includes(`<h2 id="${STATUS_ID}-heading">Status</h2>`));
-    // Wave 0 is complete and Wave 1 has no ledger yet: the status view describes the completed
-    // wave and its gate, and names the next step without claiming the next wave starts by itself.
-    const { completed, gate } = model.visuals;
-    assert.equal(completed?.wave, 0);
-    assert.equal(model.claims.wave0Done, model.claims.waveTotals[0]);
-    assert.equal(model.claims.next, null);
-    // between waves the report states the next step in words (claims `next_step`)
-    assert.ok(model.claims.nextStep && !/[<>&]/.test(model.claims.nextStep));
-    assert.ok(
-      status.includes(
-        `<strong>Wave 0, Platform Foundation:</strong> complete, ${model.claims.wave0Done} of ${model.claims.waveTotals[0]} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: ${model.claims.nextStep}. Nothing is blocked.`,
-      ),
-    );
-    assert.ok(!status.includes('<strong>Wave 1'));
-    assert.ok(status.includes('<p class="tile-hint">Complete: every requirement merged</p>'));
-    assert.ok(
-      status.includes(
-        '<p class="tile-hint">All criteria met. Wave 1 code waits for its approved plan. <a href="#wave-0-exit-gate">Gate</a>.</p>',
-      ),
-    );
+    const { board, completed, gate } = model.visuals;
+    const shown = statusWave(model);
+    assert.equal(gate.wave, board.wave);
+    assert.equal(shown.wave, board.wave, 'the status view describes the wave the ledger covers');
+    if (completed) {
+      // A completed wave whose successor has no ledger yet: the status view describes it and its
+      // gate, and names the next step without claiming the next wave starts by itself.
+      assert.equal(shown.done, shown.total);
+      assert.equal(model.claims.next, null);
+      // between waves the report states the next step in words (claims `next_step`)
+      assert.ok(model.claims.nextStep && !/[<>&]/.test(model.claims.nextStep));
+      assert.ok(
+        status.includes(
+          `<strong>Wave ${shown.wave}, ${shown.scope}:</strong> complete, ${shown.done} of ${shown.total} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: ${model.claims.nextStep}. Nothing is blocked.`,
+        ),
+      );
+      assert.ok(!status.includes(`<strong>Wave ${shown.wave + 1}`));
+      assert.ok(status.includes('<p class="tile-hint">Complete: every requirement merged</p>'));
+      assert.ok(
+        status.includes(
+          `<p class="tile-hint">All criteria met. Wave ${shown.wave + 1} code waits for its approved plan. <a href="#wave-${shown.wave}-exit-gate">Gate</a>.</p>`,
+        ),
+      );
+    } else {
+      // A wave under way: its own count, its gate and the next requirement the claims name, with
+      // any whole-wave criteria the report lists after the gate table counted apart.
+      assert.ok(shown.done < shown.total);
+      const next = model.claims.next ? `Next: <code class="req">${model.claims.next}</code>. ` : '';
+      const waveEnd = gate.waveEnd ? gate.waveEnd.checks.length : 0;
+      const plus = waveEnd
+        ? ` (plus ${waveEnd} criteria checked at the wave’s final reconciliation)`
+        : '';
+      const another = waveEnd
+        ? ` Another ${waveEnd} criteria are checked at the wave’s final reconciliation.`
+        : '';
+      assert.ok(
+        status.includes(
+          `<strong>Wave ${shown.wave}, ${shown.scope}:</strong> ${shown.done} of ${shown.total} requirements merged, ${gate.met} of ${gate.total} exit criteria met${plus}. ${next}Nothing is blocked.`,
+        ),
+      );
+      assert.ok(!status.includes('complete,'));
+      assert.ok(
+        status.includes(
+          `<p class="tile-hint">Criteria met; all must be met before Wave ${shown.wave + 1} begins.${another} <a href="#wave-${shown.wave}-exit-gate">Gate</a>.</p>`,
+        ),
+      );
+    }
     assert.ok(!/starts when/.test(status));
     const statusSlot = locateLiveSlot(html, STATUS_LIVE_ID);
     assert.equal(statusSlot.evidenceSha, model.claims.mainSha);
     assert.ok(html.slice(statusSlot.start, statusSlot.end).includes(STATUS_PLACEHOLDER_NOTE));
     assert.ok(statusSlot.end <= html.indexOf(`id="${LIVE_ID}"`));
     for (const label of [
-      'Wave 0 progress',
+      `Wave ${shown.wave} progress`,
       'Exit gate',
       'Whole plan',
       'Hosting spend',
@@ -360,12 +400,15 @@ describe('the page carries the report content and navigation', () => {
     assert.equal(html.match(/<li class="board-item/g).length, board.items.length);
     assert.ok(html.includes('<svg class="timeline" viewBox="0 0 400 72" role="img"'));
     assert.ok(html.includes(`<p class="tile-value">${timeline.final} of ${timeline.total}</p>`));
+    // a wave with no merge yet has one date, the report's
+    const dates =
+      timeline.start === timeline.end ? timeline.end : `${timeline.start} to ${timeline.end}`;
     assert.ok(
       html.includes(
-        `<figcaption class="tile-hint">Wave ${timeline.wave} merges, ${timeline.start} to ${timeline.end}</figcaption>`,
+        `<figcaption class="tile-hint">Wave ${timeline.wave} merges, ${dates}</figcaption>`,
       ),
     );
-    assert.equal(html.match(/<rect class="timeline-hit"/g).length, timeline.steps.length);
+    assert.equal((html.match(/<rect class="timeline-hit"/g) ?? []).length, timeline.steps.length);
     if (model.claims.next && board.items.some((item) => item.id === model.claims.next)) {
       assert.equal(html.match(/<li class="board-item[^"]*" aria-current="step"/g).length, 1);
     }
@@ -374,7 +417,7 @@ describe('the page carries the report content and navigation', () => {
       html.match(/<li class="delivery-item/g).length,
       Object.keys(model.claims.waveTotals).length,
     );
-    assert.ok(html.includes('<figure class="gate-figure" id="wave-0-exit-gate"'));
+    assert.ok(html.includes(`<figure class="gate-figure" id="wave-${board.wave}-exit-gate"`));
     assert.ok(html.includes('<figure class="runway-figure" id="decision-runway"'));
     const commit = `<a href="${REPOSITORY_URL}/commit/${model.claims.mainSha}" rel="noopener">`;
     assert.ok(html.includes(`${commit}<code>${model.claims.mainSha}</code></a>`));
@@ -543,6 +586,121 @@ describe('the status view follows the wave the ledger covers', () => {
       ),
     );
     assert.ok(!/starts when/.test(status));
+  });
+
+  test('once the next wave is planned, its ledger takes over and the completed one moves aside', () => {
+    // Wave 0 complete; Wave 1 has its sequence on `main` and nothing merged yet. Section 6 now
+    // carries the Wave 1 ledger, and Wave 0's ledger, with its dated merge evidence, sits in the
+    // completed-work appendix, where the site renders it as ordinary report content.
+    const wave1 = [
+      'FIX-ID-001',
+      'FIX-ID-002',
+      'FIX-ID-003',
+      'FIX-ID-004',
+      'FIX-ID-005',
+      'FIX-ID-006',
+    ];
+    const fixture = writeReportFixture({
+      claims: {
+        ...FIXTURE_CLAIMS,
+        wave_0_done: '4',
+        total_done: '4',
+        done: 'FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004',
+        next: 'FIX-ID-001',
+        last_completed: 'FIX-REPO-004',
+      },
+      sections: {
+        roadmap: FIXTURE_SECTIONS.roadmap.replace(
+          '| 4 | IN PROGRESS, 2 / 4 DONE |',
+          '| 4 | DONE, 4 / 4 DONE |',
+        ),
+        waveDetail: [
+          '## 6. Current Wave Detail: Wave 1, Identity',
+          '',
+          '| Seq | Requirement | Title | Status | Evidence |',
+          '|---:|---|---|---|---|',
+          ...wave1.map(
+            (id, index) =>
+              `| 0${index + 1} | ${id} | Identity step ${index + 1} | NOT STARTED | ${index === 0 ? 'eligible now' : 'waits for FIX-ID-001'} |`,
+          ),
+          '',
+          '| Exit criterion | Requirements |',
+          '|---|---|',
+          '| Identity schema and invariants | FIX-ID-001, FIX-ID-002, FIX-ID-003 |',
+          '| Identity events and authorization | FIX-ID-004, FIX-ID-005, FIX-ID-006 |',
+          '',
+          "**Checked at the wave's final reconciliation.** These check the whole wave:",
+          '',
+          '- All 6 requirements DONE on `main`.',
+          '- The smoke check passes at the last merge.',
+        ].join('\n'),
+        completed: [
+          '## Appendix A. Completed Work in Detail',
+          '',
+          '### Wave 0, Platform Foundation: ledger and exit gate',
+          '',
+          FIXTURE_SECTIONS.waveDetail
+            .split('\n')
+            .slice(2)
+            .join('\n')
+            .replace(
+              '| NOT STARTED | next in sequence |',
+              '| DONE | merged via pull request #3 on 2026-09-28 |',
+            )
+            .replace(
+              '| NOT STARTED | none yet |',
+              '| DONE | merged via pull request #4 on 2026-09-28 |',
+            ),
+        ].join('\n'),
+      },
+    });
+    const result = generate({ root: fixture.root });
+    assert.deepEqual(result.findings, []);
+    const html = result.files['index.html'];
+    const status = statusOf(html);
+    assert.ok(
+      status.includes(
+        '<strong>Wave 1, Identity:</strong> 0 of 6 requirements merged, 0 of 2 exit criteria met (plus 2 criteria checked at the wave’s final reconciliation). Next: <code class="req">FIX-ID-001</code>. Nothing is blocked.',
+      ),
+    );
+    assert.ok(!status.includes('complete,'));
+    assert.ok(status.includes('<p class="tile-label">Wave 1 progress</p>'));
+    assert.ok(
+      status.includes(
+        '<p class="tile-value"><span class="hero-number">0</span> <span class="hero-of">of 6 merged</span></p>',
+      ),
+    );
+    assert.ok(status.includes('<p class="tile-hint">0 in progress, 6 not started, 0 blocked</p>'));
+    assert.ok(
+      status.includes(
+        '<p class="tile-hint">Criteria met; all must be met before Wave 2 begins. Another 2 criteria are checked at the wave’s final reconciliation. <a href="#wave-1-exit-gate">Gate</a>.</p>',
+      ),
+    );
+    assert.ok(
+      html.includes(
+        [
+          '</ol>',
+          '<p class="gate-wave-end-lead">Checked at the wave\'s final reconciliation. These check the whole wave:</p>',
+          '<ul class="gate-wave-end">',
+          '<li>All 6 requirements DONE on main.</li>',
+          '<li>The smoke check passes at the last merge.</li>',
+          '</ul>',
+        ].join('\n'),
+      ),
+    );
+    // no Wave 1 merge yet: the timeline is flat at zero, dated by the report alone
+    assert.ok(
+      html.includes('<figcaption class="tile-hint">Wave 1 merges, 2026-09-28</figcaption>'),
+    );
+    assert.equal(html.match(/<rect class="timeline-hit"/g), null);
+    assert.ok(html.includes('<figure class="board-figure" id="wave-1-board"'));
+    assert.ok(html.includes(`${REPOSITORY_URL}/blob/main/docs/requirements/wave-1/FIX-ID-001.md`));
+    // the completed wave's ledger stays readable in the appendix, merge evidence included
+    assert.ok(
+      html.includes(
+        `<td>merged via <a href="${REPOSITORY_URL}/pull/4" rel="noopener">pull request #4</a> on 2026-09-28</td>`,
+      ),
+    );
   });
 
   const completedFixture = (nextStep) =>
