@@ -1,6 +1,6 @@
 # FIX-HOME-001 - Home Intelligence: schema, aggregate and repository foundation
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 04 of 21  
 **Priority:** P0  
@@ -192,17 +192,17 @@ None. No database-backed flag store exists in Wave 1 (founder decision, 2026-11-
 
 ## Acceptance Criteria
 
-- [ ] AC-01: `pnpm db:migrate` applies the Home Intelligence migrations on an empty database and on the schema at `main`; `pnpm db:validate` passes; every new object is in `home` and no foreign key leaves `home`.
-- [ ] AC-02: A Property with an address, a system, an equipment item with a model and a serial identifier, and facts of several source types saves and loads unchanged against real PostgreSQL (integration test in the FIX-ID-001 pattern).
-- [ ] AC-03: A fact without `source_type`, `observed_at`, `recorded_at`, `status` or `created_by` is refused by the database, and so is a `source_type` outside the nine Constitution section 8 values (one integration test per case).
-- [ ] AC-04: Fixture facts of the four Phase C categories (user-provided, inferred, template-derived, confirmed) each come back under exactly one category from the repository query, following the mapping recorded in the plan.
-- [ ] AC-05: A recorded provenance row cannot be updated: the repository exposes no update for it, and a direct `UPDATE` fails at the database (integration test).
-- [ ] AC-06: A fact whose `supersedes_reference` names a fact of another property is refused, and the superseded fact stays readable after a valid supersession is stored.
-- [ ] AC-07: Saving a Property at a stale version writes nothing and fails with `VERSION_CONFLICT`; of two concurrent saves at the same version, exactly one commits (integration test).
-- [ ] AC-08: A schema test shows that no `home` column holds a person's name, e-mail, phone or provider subject, and that facts reference the property, a system or equipment, never a user or household.
-- [ ] AC-09: `pnpm test:architecture` passes. The repositories are not exported from `src/contracts/public.ts`, and no `@fixora/domain-*` package is imported.
-- [ ] AC-10: When the database is unavailable during a save, the caller gets a stable error and nothing is committed. Failure logs carry no address line, serial number or fact value (memory log sink test).
-- [ ] AC-11: `domains/home-intelligence/README.md` records the tables, the category mapping and the deferred entities with their owners. The completion report lists files, tests, open decisions and the progress report line.
+- [x] AC-01: `pnpm db:migrate` applies the Home Intelligence migrations on an empty database and on the schema at `main`; `pnpm db:validate` passes; every new object is in `home` and no foreign key leaves `home`.
+- [x] AC-02: A Property with an address, a system, an equipment item with a model and a serial identifier, and facts of several source types saves and loads unchanged against real PostgreSQL (integration test in the FIX-ID-001 pattern).
+- [x] AC-03: A fact without `source_type`, `observed_at`, `recorded_at`, `status` or `created_by` is refused by the database, and so is a `source_type` outside the nine Constitution section 8 values (one integration test per case).
+- [x] AC-04: Fixture facts of the four Phase C categories (user-provided, inferred, template-derived, confirmed) each come back under exactly one category from the repository query, following the mapping recorded in the plan.
+- [x] AC-05: A recorded provenance row cannot be updated: the repository exposes no update for it, and a direct `UPDATE` fails at the database (integration test).
+- [x] AC-06: A fact whose `supersedes_reference` names a fact of another property is refused, and the superseded fact stays readable after a valid supersession is stored.
+- [x] AC-07: Saving a Property at a stale version writes nothing and fails with `VERSION_CONFLICT`; of two concurrent saves at the same version, exactly one commits (integration test).
+- [x] AC-08: A schema test shows that no `home` column holds a person's name, e-mail, phone or provider subject, and that facts reference the property, a system or equipment, never a user or household.
+- [x] AC-09: `pnpm test:architecture` passes. The repositories are not exported from `src/contracts/public.ts`, and no `@fixora/domain-*` package is imported.
+- [x] AC-10: When the database is unavailable during a save, the caller gets a stable error and nothing is committed. Failure logs carry no address line, serial number or fact value (memory log sink test).
+- [x] AC-11: `domains/home-intelligence/README.md` records the tables, the category mapping and the deferred entities with their owners. The completion report lists files, tests, open decisions and the progress report line.
 
 ## Unit Tests
 
@@ -271,10 +271,10 @@ Engineering decisions for the plan, inside the delegated boundary (operating mod
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
-- [ ] Migrations tested on an empty database and on the schema at `main`.
-- [ ] Applicable lint, format, typecheck, architecture, unit, integration, migration and build checks pass at the final commit (operating model section 4).
-- [ ] Manifest, README and implementation record are current.
-- [ ] Security, observability and failure behaviour are explicit.
-- [ ] No hidden architecture, vendor, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
-- [ ] Independent review recorded at tier HIGH (personal data, migrations); progress report row updated on the branch; reconciliation follows the merge (operating model section 7).
+- [x] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
+- [x] Migrations tested on an empty database and on the schema at `main`.
+- [x] Applicable lint, format, typecheck, architecture, unit, integration, migration and build checks pass at the final commit (operating model section 4).
+- [x] Manifest, README and implementation record are current.
+- [x] Security, observability and failure behaviour are explicit.
+- [x] No hidden architecture, vendor, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
+- [x] Independent review recorded at tier HIGH (personal data, migrations); progress report row updated on the branch; reconciliation follows the merge (operating model section 7).
