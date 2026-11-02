@@ -1,6 +1,6 @@
 # ADR-0012: Role vocabulary
 
-**Status:** Proposed (2026-11-02; awaiting the founder's acceptance on PR #147)
+**Status:** Accepted (2026-11-02, by the founder; proposed and merged through PR #147, merge commit `fac8cf7`)
 
 ## Context
 

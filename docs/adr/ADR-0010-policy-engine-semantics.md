@@ -1,6 +1,6 @@
 # ADR-0010: Policy engine semantics
 
-**Status:** Proposed (2026-11-02; awaiting the founder's acceptance on PR #147)
+**Status:** Accepted (2026-11-02, by the founder; proposed and merged through PR #147, merge commit `fac8cf7`)
 
 This is the "ADR-010 Policy engine" that the Revised Roadmap plans (`docs/02-architecture/revised-roadmap.md:566`) and that FIX-PLAT-006 recorded as missing (finding P-14, `docs/implementation/FIX-PLAT-006-plan.md:173`). It defines mechanism only and decides no policy value or threshold. Rules are cited as PE-n and open decisions as OD-0010-n, so they do not collide with the R, S and T rules of ADR-0011 and ADR-0012. PE-1 to PE-24 keep the numbers of this ADR's earlier R-1 to R-24 draft.
 
