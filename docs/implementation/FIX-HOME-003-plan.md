@@ -122,4 +122,121 @@ Two fresh-context critiques (feasibility, governance) returned 17 findings; each
 
 ## 2. Phase 2 implementation record
 
-To be written after implementation: files, deviations from section 1 (D12's rewritten FIX-HOME-001 assertions, AC-11 via the separate pull request), the amendment text for OD-HOME-003-01 and -02 (D13), review, the battery at the final commit, acceptance criteria to proof, lifecycle and follow-ups.
+Implemented on `req/FIX-HOME-003-property-invariants` (draft pull request #163) in three sequential parts: 1 the schema, value objects and repository guards; 2 the eleven domain operations and their suites; 3 the documentation, the PostgreSQL 18 run, the full battery and this record. The plan commits are `175b91f` and `9461649`; the implementation commit is `b2ece82` (parts 1 and 2), and the documentation, requirement and progress lines with this record are the commit that completes it. The branch starts from `main` `54ccee5` and has not merged `main` since (section 2.6).
+
+### 2.1 Files
+
+- **Migration** (`platform/database`): `migrations/0012_home-fact-lifecycle.sql` (`-- owner: home-intelligence`, forward only): `REPORTED` in `facts_status_check` and `fact_provenance_status_check`; `fact_provenance_initial_status_check` and `fact_provenance_confirmed_actor_check`; `facts_id_property_id_key`; the unique partial index `facts_one_current_key`, replacing `facts_current_subject_attribute_idx`; the append-only `home.fact_disputes` (CONFIDENTIAL, `fact_disputes_disputed_by_type_check`, `fact_disputes_reason_code_check`, `fact_disputes_fact_id_property_id_fkey`, two triggers on `home.reject_append_only_change()`); `home.facts_guard()` replaced, keeping `facts_assertion_immutable_check` and `facts_confirmed_source_check` and adding `facts_initial_status_check`, `facts_superseded_final_check`, `facts_status_transition_check`, `facts_dispute_record_check`, `facts_supersession_check` and `facts_supersession_precedence_check`; `home.properties_guard()` (`properties_status_transition_check`). Also `src/testing.ts` (additive: `home.fact_disputes`, `home.properties_guard()`), the D12 case in `src/migrations-gate.integration.test.ts` (finds the file by its `home-fact-lifecycle` slug) and one paragraph in `README.md`.
+- **Domain package** (`domains/home-intelligence/src`).
+  - `domain/state-machines/`: `operation-support.ts` (`HOME_OPERATIONS`, `OPERATION_SYSTEM_ACTORS` with every list empty, `checkActor`, the archived check, the `TransitionRecord` type, `nextState`, the category rules), `property-operations.ts` (`createProperty`, `updatePropertyAddress`, `activateProperty`, `archiveProperty`, `addPropertySystem`, `addEquipment`), `fact-operations.ts` (`recordFact`, `disputeFact`, `supersedeFact`, `confirmFact`, `identifyEquipment`).
+  - `domain/value-objects/`: new `property-lifecycle.ts` (`propertyTransition`, `INITIAL_PROPERTY_STATUS`); `provenance.ts` (`REPORTED`, `initialStatuses`, `isInitialStatus`, `factStatusChange`, `confirmationRank`, `supersedesWithPrecedence`, `isConfirmationActorType`, `isCurrentStatus`); `fact.ts` (`isReasonCode`).
+  - `domain/errors/home-errors.ts`: the 11 D10 codes, `HOME_ERROR_DETAIL_KEYS`, `HOME_LIFECYCLE_ERRORS` (13 codes in `HOME_ERRORS`).
+  - `domain/aggregates/property.ts`: `FactDispute`, `aggregate.disputes`, `FactDisputeInput`, optional `PropertyState.disputes`; `NewProperty.status` optional and `'DRAFT'` only.
+  - `infrastructure/repositories/property-repository.ts`: `createProperty` refuses any status but `DRAFT`; `saveProperty` runs `LOCK_PROPERTY_SQL` first, then the version, archived, transition and address checks, then `versionedUpdate`, then `checkLifecycle` (D4, D6, D8); write order disputes, statuses, new facts and identifiers; disputes loaded with the aggregate; `insertionOrder` removed.
+  - New unit suites: `state-machines/property-lifecycle.test.ts` (46), `fact-lifecycle.test.ts` (138), `error-redaction.test.ts` (32), `value-objects/property-lifecycle.test.ts` (2), with the test-only `state-machines/operations.test-support.ts` (excluded from the build). Updated: `home-errors.test.ts`, `provenance.test.ts`, `fact.test.ts`, `property-repository.test.ts`.
+  - New integration suites: `transitions.integration.test.ts` (15) and `one-current.integration.test.ts` (5). Updated FIX-HOME-001 suites (section 2.2 item 7) and `home.test-support.ts` (default status from the source; `disputeInput`, `disputedState`).
+  - `README.md` (`domains/home-intelligence`): the two lifecycles, the operations and check orders, the error codes, `fact_disputes`, `REPORTED`, the D14 scope and the system-actor lists.
+- **Shared docs, additive:** one paragraph at the end of `tests/README.md`.
+- **Unchanged, confirmed:** `docs/04-domains/02-home-intelligence.md`, `domains/home-intelligence/manifest.yaml` and `src/contracts/public.ts` / `events.ts` (`git diff` against the branch start is empty for all three); no other domain, no `pnpm-lock.yaml` change.
+- **Lifecycle files:** this record, the requirement file (section 2.6) and this requirement's own progress row and `awaiting_merge` entry.
+
+### 2.2 Deviations from section 1, each inside the delegated boundary
+
+1. **AC-11 is met by a separate pull request, not this one** (D13, decision rule). No specification text and no `ActivateProperty` manifest line are in #163; the amendment text is section 2.3, for the lead's documentation pull request labelled `needs-owner`. `pnpm workspace:validate` passes inside `pnpm lint` with the operations in `src/domain/state-machines/`.
+2. **One guard defers to the existing checks, so each refusal names one constraint.** `fact_provenance_initial_status_check` evaluates to NULL for an unknown source or status, and `facts_guard` skips its new rules for an unknown status, so `fact_provenance_status_check`, `fact_provenance_source_type_check` and `facts_status_check` stay the constraint a test sees for those inputs.
+3. **The repository does not check "one current fact per subject" itself.** D11 does not list it; `facts_one_current_key` refuses it at the repository level (`HOME_WRITE_REJECTED` with the index on its cause), and the domain refuses it first (`HOME_FACT_CURRENT_EXISTS`).
+4. **`recordFact` with a confirming source.** As D4 and AC-05 say: a `user` may record a confirmed fact with no current predecessor; a non-`user` gets `HOME_FACT_CONFIRMATION_ACTOR_INVALID`. `HOME_FACT_SOURCE_INVALID` is raised when the status is not one the source may assert, and when a confirming source reaches `supersedeFact` or a repeat `identifyEquipment`.
+5. **Check order with a confirming source.** In `recordFact`, `supersedeFact` and `identifyEquipment`, the confirmation-actor rule runs right after the archived check, as the first part of the actor step; otherwise AC-05's `recordFact` case would always be refused earlier by the empty per-operation system-actor list (`HOME_ACTOR_INVALID`). `confirmFact` keeps D7's order (actor type before the archived check).
+6. **`createProperty` returns the repository's `NewProperty`** (with `versionRead: null` on the record), not a `PropertyState`: no version exists before creation.
+7. **Rewritten FIX-HOME-001 assertions** (D12 foresaw the kind):
+   - `failure.integration`: the forced refusal after the version update is now `facts_one_current_key` (a cross-property supersession is now refused earlier by the repository, `HOME_FACT_NOT_FOUND`).
+   - `provenance.integration` AC-03: the database refusal is `facts_one_current_key`, plus a `HOME_FACT_SOURCE_INVALID` case; its `TRUNCATE` list includes `home.fact_disputes`.
+   - `supersession.integration`: a cross-property supersession through the repository is `HOME_FACT_NOT_FOUND` (the foreign-key case by direct SQL is kept); "a chain of new facts stores in any input order" became a chain over two saves plus a refusal.
+   - `category.integration`: 14 legal initial pairs; refused pairs are `HOME_FACT_SOURCE_INVALID` through the repository and `fact_provenance_confirmed_source_check` by direct SQL; raising a status to confirmed is `HOME_FACT_TRANSITION_INVALID` through the repository and `facts_confirmed_source_check` by direct SQL.
+   - `property-repository.integration`: creating `ACTIVE` is refused; the `statusChangedAt` case adds an address before activating; the contention barrier waits on `LOCK_PROPERTY_SQL`.
+   - `schema.integration`: a fresh attribute per case and a fresh item per identifier, since one current fact per subject and attribute now holds.
+8. **Narrower rules the plan does not spell out:** `recordFact` and `supersedeFact` on an `identifier.*` attribute are a `TypeError` pointing to `identifyEquipment`; a malformed category key in a category fact is a `TypeError`; category corrections are checked only for system and equipment subjects; "the system's category" is the value of its current `category` fact, else its `category_key`.
+
+### 2.3 Amendment text for OD-HOME-003-01 and OD-HOME-003-02 (for the `needs-owner` documentation pull request)
+
+Drafted by this lane as D13 requires, describing the code as built. It is not applied here; the lead opens the documentation pull request, and the owner approves, changes or rejects it. The wording follows the amendment sections already in `docs/04-domains` and reads "Proposed" until the owner approves it.
+
+> **Amendment 2026-11-02: Property activation and the fact lifecycle (proposed)**
+>
+> **Proposed under open decisions OD-HOME-003-01 and OD-HOME-003-02** (FIX-HOME-003 plan, decisions D1 to D8, pull request #163). This amendment adds to sections 5 and 7; the text above is unchanged and reads together with it.
+>
+> - **Section 5, Property state machine (OD-HOME-003-01).** A property is created `DRAFT`. `DRAFT -> ACTIVE` requires a stored address and happens only through `ActivateProperty`. `DRAFT -> ARCHIVED` is added beside `ACTIVE -> ARCHIVED`, so an abandoned onboarding can be closed without deleting anything. `ARCHIVED` is terminal and refuses every mutation, except the removal of a deleted account's household reference that FD-14 statement 2 requires.
+> - **Section 7, Command contract (OD-HOME-003-01).** `ActivateProperty` (Mutation): idempotent when externally retryable; validates actor, policy and current state. The manifest's `operations.commands` gains it when this amendment is approved.
+> - **Section 5, Fact state machine (OD-HOME-003-02).** A seventh fact status, `REPORTED`, is the status of every `USER_PROVIDED` fact when recorded; it reads neither as confirmed nor as inferred or template-derived. A fact starts at the status its source may assert (`USER_PROVIDED`: `REPORTED`; `BUILDER_TEMPLATE`: `EXPECTED_TEMPLATE`; document, manufacturer, partner, AI and system sources: `INFERRED` or `EXPECTED_TEMPLATE`; `HUMAN_REVIEWED` and `TECHNICIAN_CONFIRMED`: the same-named status). The ladder `EXPECTED/TEMPLATE -> INFERRED -> HUMAN_REVIEWED -> TECHNICIAN_CONFIRMED` is a lineage of facts: each step is a new fact with its own provenance that supersedes the previous one, never an in-place change of status. In place, a fact moves only to `DISPUTED` (with a record of who disputed it and when) or to `SUPERSEDED` (with a successor); `SUPERSEDED` is final, and a `DISPUTED` fact is still current.
+> - **Section 6, invariant 2, clarified (OD-HOME-003-02).** A fact with a confirming source (`HUMAN_REVIEWED`, `TECHNICIAN_CONFIRMED`) is always recorded by a `user` actor, never by a `system` or `anonymous` actor, whether it confirms an earlier fact or is a first reading.
+> - **Question for the specification owner, not part of the text (FIX-HOME-001 OI-1).** Constitution section 8 names a "historical" fact (a replaced item) distinct from a corrected one; section 5 has no status for it, and a replaced unit's new serial currently reads as a correction.
+> - **Requirements.** FIX-HOME-003 implements the transitions and their guards, FIX-HOME-002 the commands, FIX-HOME-004 the events (activation as `PROPERTY_UPDATED`).
+
+OD-HOME-003-03 (truth precedence) needs no text now: the safe default (D8) stands until the specification owner refines it.
+
+### 2.4 Review
+
+Not yet run. The independent review at tier HIGH (CONFIDENTIAL property data, serial numbers, a migration) runs on `b2ece82` after this record, as for FIX-HOME-001; its findings, fixes and before-and-after counts are added here, and the battery is rerun at the final commit.
+
+### 2.5 Tests and battery
+
+All counts are from the run on 2026-11-02 on the full tree of `b2ece82` plus this commit's documentation (staged), PostgreSQL 16 for the lane database (`fixora_test_home003`).
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` | 74 of 74 tasks; workspace rules (`workspace:validate`) and the secret scan OK |
+| `pnpm format:check` | clean |
+| `pnpm typecheck` | 72 of 72 tasks |
+| `pnpm test:architecture` | 22 of 22 tasks, 15 tests |
+| `pnpm test` | 52 of 52 tasks; Vitest 1,941 passed (281 in `domain-home-intelligence`, 12 files); node runner 1,249 passed, 0 failed, 0 skipped |
+| `pnpm build` | 51 of 51 tasks |
+| `pnpm bundles:check` | OK, 5 web clients, 45 files |
+| `pnpm contracts:validate` | OK, 3 operations, contract 1.0.0 |
+| `pnpm test:contract` | 18 tests (events 11, retention 4, api 2, api-contract 1) |
+| `pnpm events:validate` | OK, 161 event types |
+| `pnpm db:validate` | OK, "12 migrations (0001..0012)" |
+| `check-planning-docs` | OK, 51 files |
+| `pnpm test:integration --concurrency=1 --force`, PostgreSQL 16 | 35 of 35 tasks, 503 tests, 0 failed; `domain-home-intelligence` 163, `platform-database` 51 (the migration gate suite 7) |
+| `pnpm test:integration:recovery` | 9 of 9 |
+| The same integration run on PostgreSQL 18.6 | 35 of 35 tasks, 503 tests, 0 failed, `domain-home-intelligence` 163; a throwaway Homebrew cluster (TCP only, port 55466), stopped and deleted afterwards |
+| `node scripts/progress-metrics.mjs --check` | only the expected branch mismatches: `awaiting_merge`, `next`, `last_completed` and the header's `main` SHA differ from `main`, which has moved on (section 2.6) |
+| `pnpm progress-site:build` | OK, 18 sections |
+
+The turbo-cached tasks replay results recorded on the same inputs during parts 1 and 2; both integration runs were forced. Home Intelligence per file: unit `fact-lifecycle` 138, `property-lifecycle` 46, `error-redaction` 32, `property-repository` 16, `provenance` 15, `address` 8, `fact` 8, `actor` 5, `home-errors` 4, `sql` 4, `categories` 3, `value-objects/property-lifecycle` 2; integration `schema` 98, `provenance` 17, `transitions` 15, `property-repository` 11, `one-current` 5, `category` 5, `supersession` 4, `failure` 4, `seeds` 4.
+
+Earlier runs: at the end of part 1, unit 65 and integration 483 (home 143) on PostgreSQL 16 and 18.6; at the end of part 2, unit 281 and integration 503 on both.
+
+### 2.6 Acceptance criteria to proof
+
+Test files are under `domains/home-intelligence/src/`, except where the row says otherwise.
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `domain/state-machines/property-lifecycle.test.ts` "AC-01": all 9 `(from, to)` pairs through `activateProperty`/`archiveProperty`, the refusals with their codes and the aggregate unchanged; creation `DRAFT` only. `infrastructure/repositories/transitions.integration.test.ts`: create, address, activate and archive persisted; `DRAFT -> ARCHIVED`; `ACTIVE -> DRAFT` refused by the repository (`HOME_PROPERTY_TRANSITION_INVALID`) and by `properties_status_transition_check` |
+| AC-02 | `fact-lifecycle.test.ts`: the 7 x 7 in-place table, creation over 9 sources x 7 statuses, `SUPERSEDED` final for every operation, precedence; `transitions.integration.test.ts`: every fact operation persisted, illegal moves refused by the repository and by `facts_guard` (`facts_status_transition_check`, `facts_superseded_final_check`, `facts_dispute_record_check`, `facts_supersession_precedence_check`) |
+| AC-03 | `property-lifecycle.test.ts` "AC-03" (no address `HOME_PROPERTY_ADDRESS_REQUIRED`; with one, `ACTIVE`); `transitions.integration.test.ts`: address then activation in one transaction, and a hand-built activation without an address refused, nothing written |
+| AC-04 | `property-lifecycle.test.ts` "AC-04": one test per operation (10, all but `createProperty`), aggregate unchanged; `transitions.integration.test.ts`: a stored `ARCHIVED` property refuses every save and every operation, nothing written |
+| AC-05 | `fact-lifecycle.test.ts` "AC-05": no route from `AI_INFERRED` to a confirmed status but `confirmFact` by a `user`; `anonymous`, a registered and an unregistered `system` actor refused (`HOME_FACT_CONFIRMATION_ACTOR_INVALID`), on an archived property too; `property-lifecycle.test.ts` "D15": a registered system actor not on an operation's list is `HOME_ACTOR_INVALID`; `transitions.integration.test.ts`: an in-place confirmed status refused by the repository and `facts_guard`, a confirming source from a system actor refused by the repository and `fact_provenance_confirmed_actor_check` |
+| AC-06 | `transitions.integration.test.ts` "AC-06": after `confirmFact` (value kept and corrected) and `supersedeFact`, `listFacts({ scope: 'all' })` returns the earlier fact `SUPERSEDED` with its provenance unchanged and the successor's `supersedesFactId` naming it |
+| AC-07 | `fact-lifecycle.test.ts` "AC-07": `USER_PROVIDED` starts `REPORTED`, its category stays `USER_PROVIDED` in `REPORTED`, `DISPUTED` and `SUPERSEDED`, and no operation gives it another status, and the creation table refuses `USER_PROVIDED` with each of the other six statuses; `infrastructure/repositories/schema.integration.test.ts`: `fact_provenance_initial_status_check` refuses a `USER_PROVIDED` fact asserted `INFERRED` (control `REPORTED`); `category.integration.test.ts`: `listFacts` returns the `USER_PROVIDED` fixture (`REPORTED`) under `USER_PROVIDED` |
+| AC-08 | `one-current.integration.test.ts`: the domain refuses a second current fact (first `REPORTED` or `DISPUTED`); a hand-built second fact through `saveProperty` and a direct insert are refused by `facts_one_current_key`; two saves at one version: one commits, the other `VERSION_CONFLICT`; two direct transactions inserting at once: one commits, the other fails on the index. `schema.integration.test.ts` asserts the index in `pg_indexes` (unique, partial) |
+| AC-09 | `fact-lifecycle.test.ts` "AC-09"; `transitions.integration.test.ts` "AC-09": a second serial supersedes the first, whose identifier row stays; the model is independent; a `user` technician's first serial reading stored `TECHNICIAN_CONFIRMED` |
+| AC-10 | `transitions.integration.test.ts` "AC-10", in both orders: `activateProperty` and `archiveProperty` saved at one version behind a barrier, exactly one commits, the other `VERSION_CONFLICT`, the store holds the winner |
+| AC-11 | Deviation 1: the amendment text is section 2.3, for the separate `needs-owner` pull request; `pnpm workspace:validate` passes inside `pnpm lint`. Open until that pull request merges |
+| AC-12 | `domain/state-machines/error-redaction.test.ts`: 31 refusals with unique marker values raise all 11 FIX-HOME-003 codes, and no message, detail or cause holds a marker; malformed input holding a marker is a `TypeError` naming the field, not the value; no transition record holds a marker. `domain/errors/home-errors.test.ts`: detail keys only `current_status`, `target_status`, `operation` |
+
+Migration on an empty database and on the schema at `main`: `platform/database/src/migrations-gate.integration.test.ts` (the bundled set on an empty database, and "FIX-HOME-003 D12": every file below `0012` applied, a FIX-HOME-001 aggregate inserted by raw SQL, then the rest: nothing pending, no drift, the rows intact).
+
+### 2.7 Lifecycle, open decisions and follow-ups
+
+- **Requirement file:** status `IN_PROGRESS`, with AC-01 to AC-10 and AC-12 ticked on the evidence above and four Definition of Done boxes (migration, checks, failure behaviour, no hidden decision). AC-11 and the boxes for the acceptance-criteria mapping in the pull request body, the specification being current, and the HIGH-tier review stay open until those happen; the requirement file reads `DONE` only after the review, as for FIX-HOME-001.
+- **Progress report:** on this branch only the FIX-HOME-003 ledger row changes, to IN PROGRESS with "IMPLEMENTED / AWAITING MERGE", and `awaiting_merge` gains `FIX-HOME-003`. DONE is set only by the section 24 reconciliation after the merge.
+- **The branch is behind `main`.** Since `54ccee5`, `main` merged the FIX-HOME-001 reconciliation (#161) and FIX-ID-003 (#159), which adds `0012_identity-invariants.sql`. Before this merges: (1) `0012_home-fact-lifecycle.sql` is renumbered `0013` (FIX-ID-001 D3; the gate case finds it by slug, so it needs no change), and `db:validate` then expects 13 migrations; (2) the progress report conflicts in this requirement's row and `awaiting_merge` resolve to `main`'s text with only this requirement's claim added; (3) the drop lists in `platform/database/src/testing.ts` take both lanes' additive lines. The full battery reruns after that merge.
+- **Post-merge:** `0012`/`0013` reaches Development and Staging through each environment's pre-deploy migration; `node scripts/railway/smoke.mjs` must report the new ledger version in both, posted on #163 and recorded in the reconciliation. A violating row would stop the pre-deploy (no Wave 1 command has written a fact yet), which fails safe.
+- **Open decisions,** none decided here: OD-HOME-003-01 and OD-HOME-003-02 (the section 2.3 text, on a `needs-owner` documentation pull request; if `REPORTED` is rejected, a forward migration narrows the checks before FIX-HOME-002 writes facts), OD-HOME-003-03 (precedence; safe default in force), FD-03, FD-13, FD-14 F-4; FIX-HOME-001 OI-1 (historical facts, raised with OD-HOME-003-02), OI-2 (a redaction path for fact values, under FD-14 F-1, for counsel; `fact_disputes` adds no free text) and OI-3.
+- **Hand-offs.**
+  - **FIX-HOME-002:** compose commands by saving between steps in one transaction (no step disputes or supersedes a fact an earlier unsaved step created); decide whether `UpdatePropertyAddress` on a `DRAFT` property also activates it; map the D10 codes to HTTP (409, 404, 422); own the dispute reason-code vocabulary and the attribute vocabulary; keep `confirmFact` unexposed in Wave 1; show `REPORTED` facts as user-provided.
+  - **FIX-HOME-004:** build events from the transition record. It carries no system or equipment id: an event about a new system or item reads the new id from the returned state (or the input), not from the record.
+  - **FIX-HOME-005 and FIX-HOME-006:** the FD-14 statement 2 household-reference removal on any property, archived or not, by the path their requirements name (D14); it bypasses the archived rule by design and must not go through `saveProperty`, which refuses archived properties.
+  - **Any requirement that adds a system-actor caller** appends its key to that operation's `OPERATION_SYSTEM_ACTORS` list, with a test (D15).
+- **Other follow-ups.** `home.test-support.ts` still copies helpers from `identity.test-support.ts` (FIX-HOME-001 follow-up, unchanged).

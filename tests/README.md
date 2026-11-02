@@ -26,3 +26,6 @@ cached, because its inputs are every source file in the workspace, not the packa
 
 `pnpm test:integration` also runs the FIX-HOME-001 Home Intelligence schema and repository suites in
 `domains/home-intelligence` (the same domain repository test pattern and guarded test database).
+
+FIX-HOME-003 adds the `transitions` and `one-current` suites there (persisted Property and fact
+transitions, both guard layers, one current fact per subject and attribute, concurrent saves).

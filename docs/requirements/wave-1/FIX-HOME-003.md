@@ -1,6 +1,6 @@
 # FIX-HOME-003 - Home Intelligence: state-machine and invariant enforcement
 
-**Status:** READY  
+**Status:** IN_PROGRESS  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 07 of 21  
 **Priority:** P0  
@@ -186,18 +186,18 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: An exhaustive transition-table test covers every pair of Property statuses: each allowed transition succeeds through its named operation, and each other pair fails with a stable code and leaves the aggregate unchanged.
-- [ ] AC-02: The same exhaustive test covers the fact statuses, including `DISPUTED` and `SUPERSEDED`.
-- [ ] AC-03: `DRAFT -> ACTIVE` fails without a complete address and succeeds with one.
-- [ ] AC-04: Every mutation of an `ARCHIVED` property fails with `HOME_PROPERTY_ARCHIVED` (test per operation).
-- [ ] AC-05: An `AI_INFERRED` fact cannot reach `HUMAN_REVIEWED` or `TECHNICIAN_CONFIRMED` except through the confirm operation. A confirmation by a `system` or `anonymous` actor fails (tests).
-- [ ] AC-06: After confirmation or supersession, the earlier fact and its provenance remain readable, marked `SUPERSEDED`, and the new fact's `supersedes_reference` points to it (integration test).
-- [ ] AC-07: A `USER_PROVIDED` fact never reads as confirmed, inferred or template-derived under the category mapping of FIX-HOME-001 (test).
-- [ ] AC-08: At most one current fact per subject and attribute, including when two writes race (integration test).
-- [ ] AC-09: A later equipment identification supersedes the earlier one and keeps it as history.
-- [ ] AC-10: Two concurrent transitions on one property: exactly one commits; the other fails with `VERSION_CONFLICT` and writes nothing.
+- [x] AC-01: An exhaustive transition-table test covers every pair of Property statuses: each allowed transition succeeds through its named operation, and each other pair fails with a stable code and leaves the aggregate unchanged.
+- [x] AC-02: The same exhaustive test covers the fact statuses, including `DISPUTED` and `SUPERSEDED`.
+- [x] AC-03: `DRAFT -> ACTIVE` fails without a complete address and succeeds with one.
+- [x] AC-04: Every mutation of an `ARCHIVED` property fails with `HOME_PROPERTY_ARCHIVED` (test per operation).
+- [x] AC-05: An `AI_INFERRED` fact cannot reach `HUMAN_REVIEWED` or `TECHNICIAN_CONFIRMED` except through the confirm operation. A confirmation by a `system` or `anonymous` actor fails (tests).
+- [x] AC-06: After confirmation or supersession, the earlier fact and its provenance remain readable, marked `SUPERSEDED`, and the new fact's `supersedes_reference` points to it (integration test).
+- [x] AC-07: A `USER_PROVIDED` fact never reads as confirmed, inferred or template-derived under the category mapping of FIX-HOME-001 (test).
+- [x] AC-08: At most one current fact per subject and attribute, including when two writes race (integration test).
+- [x] AC-09: A later equipment identification supersedes the earlier one and keeps it as history.
+- [x] AC-10: Two concurrent transitions on one property: exactly one commits; the other fails with `VERSION_CONFLICT` and writes nothing.
 - [ ] AC-11: Every specification amendment the plan adopts is applied to the specification and the manifest, and `pnpm workspace:validate` passes.
-- [ ] AC-12: Error details never contain a fact value or serial number (test).
+- [x] AC-12: Error details never contain a fact value or serial number (test).
 
 ## Unit Tests
 
@@ -260,9 +260,9 @@ Engineering decisions for the plan:
 ## Definition of Done
 
 - [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
-- [ ] Any migration is tested on an empty database and on the schema at `main`.
-- [ ] Applicable lint, format, typecheck, architecture, unit, integration, migration and build checks pass at the final commit.
+- [x] Any migration is tested on an empty database and on the schema at `main`.
+- [x] Applicable lint, format, typecheck, architecture, unit, integration, migration and build checks pass at the final commit.
 - [ ] Specification, manifest, README and implementation record are current.
-- [ ] Failure behaviour is explicit and tested.
-- [ ] No hidden architecture, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
+- [x] Failure behaviour is explicit and tested.
+- [x] No hidden architecture, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
 - [ ] Independent review recorded at tier HIGH (CONFIDENTIAL property data; possible migration); progress report row updated on the branch; reconciliation follows the merge.

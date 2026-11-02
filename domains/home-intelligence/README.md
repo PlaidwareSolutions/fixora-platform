@@ -10,11 +10,13 @@ Home Intelligence domain module. Owning PostgreSQL schema: `home`. Specification
 FIX-REPO-004 created the skeleton. **FIX-HOME-001** added the persistent foundation: the `home`
 tables (migrations `0008` and `0009` in `platform/database/migrations/`, owner
 `home-intelligence`), the Property aggregate with its value types and repository interface, the
-domain-private `PropertyRepository` and its domain errors, tested against a real PostgreSQL. Both
-contract entry points stay empty: commands, queries and routes are FIX-HOME-002's, transition rules
-and invariants FIX-HOME-003's, events FIX-HOME-004's, authorization and the account-deletion
-consumer FIX-HOME-005's, geography FIX-HOME-006's. Record:
-`docs/implementation/FIX-HOME-001-plan.md`.
+domain-private `PropertyRepository` and its domain errors, tested against a real PostgreSQL.
+**FIX-HOME-003** added the lifecycles: the Property and fact transitions as eleven named, pure
+domain operations in `src/domain/state-machines/`, the same rules applied again by `saveProperty`
+and, for statuses and supersession, by the database (migration `0012`). Both contract entry points
+stay empty: commands, queries and routes are FIX-HOME-002's, events FIX-HOME-004's, authorization
+and the account-deletion consumer FIX-HOME-005's, geography FIX-HOME-006's. Records:
+`docs/implementation/FIX-HOME-001-plan.md`, `docs/implementation/FIX-HOME-003-plan.md`.
 
 ## Property aggregate
 
@@ -25,6 +27,7 @@ in `src/infrastructure/repositories/property-repository.ts`.
 | Table (`home.`)                             | Holds                                                                                               | Class        |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------ |
 | `properties`                                | the root: household reference (no foreign key), `DRAFT`/`ACTIVE`/`ARCHIVED`, `version`              | CONFIDENTIAL |
+| `fact_disputes`                             | who disputed a stored fact and when, with an optional reason key; one row per fact; append-only     | CONFIDENTIAL |
 | `property_addresses`                        | the current address only, replaced in place (D3)                                                    | CONFIDENTIAL |
 | `property_systems`, `equipment`             | systems and their items, each created with an origin `category` fact (D6)                           | CONFIDENTIAL |
 | `fact_provenance`                           | the immutable Data Architecture section 8 record of each fact; `UPDATE`/`DELETE`/`TRUNCATE` refused | CONFIDENTIAL |
@@ -33,10 +36,13 @@ in `src/infrastructure/repositories/property-repository.ts`.
 | `system_categories`, `equipment_categories` | category keys seeded by `0009` (D4), mirrored by `SYSTEM_CATEGORIES` and `EQUIPMENT_CATEGORIES`     | INTERNAL     |
 
 - **Methods** (D9). `createProperty`, `loadProperty`, `saveProperty`, `listFacts(tx, id, { scope:
-'current' | 'all' })`. `saveProperty` runs the `versionedUpdate` first, so a stale save writes
-  nothing (`VERSION_CONFLICT` of `@fixora/platform-database`) and two saves at one version commit
-  once; under that row lock it writes only the difference (address upsert, new systems, items,
-  provenance rows, facts and identifiers, changed fact statuses). Any other change to a stored
+'current' | 'all' })`. `createProperty` stores `DRAFT` only. `saveProperty` first locks the stored
+  row (`SELECT ... FOR UPDATE`) and checks the version (`VERSION_CONFLICT` of
+  `@fixora/platform-database`, so a stale save writes nothing and two saves at one version commit
+  once), the archived status, the property transition and the address, then runs the
+  `versionedUpdate`; under that row lock it checks the fact rules of FIX-HOME-003 and writes only
+  the difference, in this order: address upsert, new systems and items, dispute rows, changed fact
+  statuses, then new provenance rows, facts and identifiers. Any other change to a stored
   child, a new system or item without its origin fact, or an identifier that does not match its
   fact is a `TypeError` before any child write. There is no update path for provenance, an
   identifier or a fact value: a correction is a new fact whose provenance supersedes the old one,
@@ -66,7 +72,96 @@ never changes; `listFacts` returns it with every fact. Evaluated in order:
 Storage refuses a `HUMAN_REVIEWED` or `TECHNICIAN_CONFIRMED` status from a machine or third-party
 source, in provenance (`fact_provenance_confirmed_source_check`) and in a fact's current status
 (`home.facts_guard()`). `DISPUTED` and `SUPERSEDED` are read from the current status beside the
-category. "Historical" has no status of its own yet (open item OI-1).
+category. "Historical" has no status of its own yet (open item OI-1). A `USER_PROVIDED` fact is
+always asserted `REPORTED` (FIX-HOME-003 D3), a status that reads neither as confirmed nor as
+inferred or template; its category stays `USER_PROVIDED` in every status it can reach.
+
+## Lifecycles (FIX-HOME-003)
+
+Every state change is one of eleven pure, synchronous operations in `src/domain/state-machines/`:
+`createProperty`, `updatePropertyAddress`, `activateProperty`, `archiveProperty`,
+`addPropertySystem`, `addEquipment` (`property-operations.ts`) and `recordFact`, `disputeFact`,
+`supersedeFact`, `confirmFact`, `identifyEquipment` (`fact-operations.ts`). Each takes a loaded,
+frozen `PropertyAggregate` (`createProperty` its input only), an ADR-0012 actor and `options?: {
+registry }`, and returns `{ state, transition }`: the next `PropertyState` for `saveProperty`, and a
+transition record (operation, property id, version read, old and new property status, fact ids with
+old and new statuses, source type, actor; never a value) for FIX-HOME-004's events. Times and ids are
+inputs; no clock is read. A refusal throws and leaves the input unchanged. Operations do not chain on
+unsaved state: a two-step command saves between steps and continues from the aggregate
+`saveProperty` returns.
+
+**Property** (`value-objects/property-lifecycle.ts`, `propertyTransition`):
+
+| From \ to  | `DRAFT`                            | `ACTIVE`                             | `ARCHIVED`                         |
+| ---------- | ---------------------------------- | ------------------------------------ | ---------------------------------- |
+| creation   | `createProperty` (the only start)  | `HOME_PROPERTY_TRANSITION_INVALID`   | `HOME_PROPERTY_TRANSITION_INVALID` |
+| `DRAFT`    | unchanged (an ordinary save)       | `activateProperty`, needs an address | `archiveProperty`                  |
+| `ACTIVE`   | `HOME_PROPERTY_TRANSITION_INVALID` | unchanged (an ordinary save)         | `archiveProperty`                  |
+| `ARCHIVED` | `HOME_PROPERTY_ARCHIVED`           | `HOME_PROPERTY_ARCHIVED`             | `HOME_PROPERTY_ARCHIVED`           |
+
+`ARCHIVED` is terminal: every operation and every `saveProperty` of a stored archived property is
+refused with `HOME_PROPERTY_ARCHIVED`. One exception is named and not built here: FD-14 statement 2
+requires a deleted account's household reference to be removable from any property, archived or
+not, through the path FIX-HOME-005 and FIX-HOME-006 own (D14). The database guards the status column
+only (`properties_status_transition_check`); the archived refusal of other changes is the
+repository's, so a later `home` write path applies it itself or is that exception.
+`activateProperty` and the `DRAFT -> ARCHIVED` edge are not yet in the specification (open decision
+OD-HOME-003-01).
+
+**Facts** (`value-objects/provenance.ts`, `initialStatuses`, `factStatusChange`). A fact starts at
+the status its source may assert:
+
+| Source                                                                                     | Initial status                     |
+| ------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `USER_PROVIDED`                                                                            | `REPORTED`                         |
+| `BUILDER_TEMPLATE`                                                                         | `EXPECTED_TEMPLATE`                |
+| `DOCUMENT_EXTRACTED`, `MANUFACTURER_DATA`, `PARTNER_DATA`, `AI_INFERRED`, `SYSTEM_DERIVED` | `INFERRED` or `EXPECTED_TEMPLATE`  |
+| `HUMAN_REVIEWED`, `TECHNICIAN_CONFIRMED`                                                   | the same-named status, `user` only |
+
+In place, a stored fact moves only to `DISPUTED` (from any live status, through `disputeFact`, with
+its `fact_disputes` row) or to `SUPERSEDED` (from any status but `SUPERSEDED`, always with a
+successor in the same save); `SUPERSEDED` is final and every other move is
+`HOME_FACT_TRANSITION_INVALID`. The ladder `EXPECTED_TEMPLATE -> INFERRED -> HUMAN_REVIEWED ->
+TECHNICIAN_CONFIRMED` is a lineage of facts linked by `supersedes_fact_id`, each with its own
+provenance, never a rewrite. Rules:
+
+- **One current fact** per subject and attribute; current means not `SUPERSEDED`, so a `DISPUTED`
+  fact is current (D5). `recordFact` refuses a second one (`HOME_FACT_CURRENT_EXISTS`), a correction
+  supersedes, and the unique partial index `facts_one_current_key` refuses any write that bypasses
+  the domain.
+- **Confirmation** (`confirmFact`) creates a successor with a `HUMAN_REVIEWED` or
+  `TECHNICIAN_CONFIRMED` source, the target's value or a corrected one, and supersedes the target;
+  only a `user` actor confirms (`HOME_FACT_CONFIRMATION_ACTOR_INVALID` for `anonymous` and every
+  `system` actor, checked first). A `user` may also record a confirmed fact with no current
+  predecessor (`recordFact`, a first `identifyEquipment`). No confidence is read (FD-03).
+- **Precedence** (safe default of OD-HOME-003-03): a fact asserted as confirmed is superseded only
+  through `confirmFact`, by a successor of higher rank, or equal rank with a corrected value
+  (`EXPECTED_TEMPLATE`, `INFERRED`, `REPORTED` < `HUMAN_REVIEWED` < `TECHNICIAN_CONFIRMED`).
+  `supersedeFact` and a repeat `identifyEquipment` take a non-confirming source only
+  (`HOME_FACT_SOURCE_INVALID`).
+- **Identification** (`identifyEquipment`) records an `identifier.model` or `identifier.serial` fact
+  with its identifier row; a later one supersedes the earlier, whose row stays readable.
+- **Categories.** `category_key` on a system or item stays the category as first recorded; the
+  current `category` fact is the one a reader shows. An item's category must belong to its system's
+  category, except `other` (`HOME_EQUIPMENT_CATEGORY_MISMATCH`).
+- `REPORTED`, the lineage reading and the user-only confirming source are not yet in the
+  specification (open decision OD-HOME-003-02).
+
+**Check order.** Every operation but `createProperty` and `confirmFact`: the archived status, then
+the actor (a confirming source first needs a `user`, then `actorViolation` with the given registry,
+then the operation's system-actor list), then its own rules. `confirmFact`: the actor type, the
+archived status, the actor's shape, then the target and the rank. `createProperty`: the actor only.
+
+**System actors** (ADR-0012). `OPERATION_SYSTEM_ACTORS` names the registry keys each operation
+accepts; every list is empty in Wave 1, so a registered `system` actor is refused with
+`HOME_ACTOR_INVALID`. A requirement that adds a system-actor caller adds its key, with a test.
+
+**Second layer.** `saveProperty` applies the same tables to the state it is given (a hand-built
+state bypasses nothing), and `0012` adds named database refusals: `fact_provenance_initial_status_check`,
+`fact_provenance_confirmed_actor_check`, `facts_one_current_key`, and in `home.facts_guard()`
+`facts_initial_status_check`, `facts_superseded_final_check`, `facts_status_transition_check`,
+`facts_dispute_record_check`, `facts_supersession_check` and `facts_supersession_precedence_check`.
+A database refusal reaches the caller as `HOME_WRITE_REJECTED` with the constraint on its cause.
 
 ### Deferred entities
 
@@ -81,20 +176,29 @@ category. "Historical" has no status of its own yet (open item OI-1).
 
 ## Errors
 
-`src/domain/errors/home-errors.ts`, owner FIX-HOME-001, fixed messages and no `details`:
+`src/domain/errors/home-errors.ts`, fixed messages. Owner FIX-HOME-001, no `details`:
 `HOME_PROPERTY_NOT_FOUND` (404) and `HOME_WRITE_REJECTED` (500, the platform constraint or
-statement error on `cause`). `DATABASE_UNAVAILABLE`, `DATABASE_COMMIT_UNKNOWN`,
+statement error on `cause`). Owner FIX-HOME-003 (`HOME_LIFECYCLE_ERRORS`): `HOME_PROPERTY_TRANSITION_INVALID`,
+`HOME_PROPERTY_ARCHIVED`, `HOME_PROPERTY_ADDRESS_REQUIRED`, `HOME_FACT_TRANSITION_INVALID`,
+`HOME_FACT_CURRENT_EXISTS` (409); `HOME_FACT_NOT_FOUND`, `HOME_SUBJECT_NOT_FOUND` (404);
+`HOME_FACT_SOURCE_INVALID`, `HOME_FACT_CONFIRMATION_ACTOR_INVALID`,
+`HOME_EQUIPMENT_CATEGORY_MISMATCH`, `HOME_ACTOR_INVALID` (422). Their `details` hold only
+`current_status`, `target_status` and `operation` (`HOME_ERROR_DETAIL_KEYS`), each a closed-set
+value. A malformed input is a `TypeError` naming the field, never its value. `DATABASE_UNAVAILABLE`, `DATABASE_COMMIT_UNKNOWN`,
 `DATABASE_SERIALIZATION_FAILURE` and `VERSION_CONFLICT` pass through unchanged. The repository logs
 nothing; no address line, serial number or fact value reaches an error or a log line.
 
 ## Tests
 
-`pnpm test` runs the hermetic unit suites (value types, the D5 mapping over all 54 pairs, address
-formats, actor checks, error translation, row mapping, and a fake-transaction save that loses its
-connection at every statement). `pnpm test:integration` runs the real-PostgreSQL suites in
+`pnpm test` runs the hermetic unit suites (value types, the D5 mapping over every source and
+status pair, address formats, actor checks, error translation, row mapping, a fake-transaction save
+that loses its connection at every statement, and in `src/domain/state-machines/` the property and
+fact transition tables, every operation's refusals and the redaction of error details). `pnpm test:integration` runs the real-PostgreSQL suites in
 `src/infrastructure/repositories/` with `DATABASE_URL` set: `schema`, `seeds`,
 `property-repository` (AC-02, AC-07), `provenance` (AC-03, AC-05), `supersession` (AC-06),
-`category` (AC-04) and `failure` (AC-10), sharing `home.test-support.ts`.
+`category` (AC-04) and `failure` (AC-10), sharing `home.test-support.ts`, and the FIX-HOME-003
+suites `transitions` (persisted transitions, both guard layers, concurrent transitions) and
+`one-current` (one current fact per subject and attribute, also under concurrency).
 
 ## Boundary
 
