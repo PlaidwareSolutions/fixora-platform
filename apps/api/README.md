@@ -275,6 +275,48 @@ as well, two API listeners on separate Redis connections stand in for two replic
 one caller together (FIX-SEC-002). CI runs them with the other integration suites one task at a
 time.
 
+### Wave 1 readiness proof
+
+`src/readiness.integration.test.ts` is the Wave 1 readiness proof of
+`docs/execution/wave-0/execution-sequence.md`: one synthetic foundation path, request to consumer,
+on the production platform pieces and without a homeowner business feature. Only the business-shaped
+parts are fixtures: a test route (`POST /api/v1/readiness-probes`, authenticated, idempotency
+`required`), a test permission, an event contract built in memory with `createFixtureEventContracts`
+(nothing is added to `contracts/events`), a test consumer and its effect table.
+
+1. The request goes through the real pipeline (`createApiServer`) with a known `X-Correlation-Id`,
+   the FIX-PLAT-004 test provider and the FIX-PLAT-005 test authoriser.
+2. In the request's platform transaction the handler authorises, records an audit event
+   (`recordAuditEvent`) and appends the fixture event (`createOutbox`), with the request as the
+   event's causation.
+3. The real outbox dispatcher runs one tick through the real BullMQ publisher onto `core-jobs`.
+4. The test consumer takes the `event.dispatch` job with the test-only harness of
+   `@fixora/platform-queues/testing` (BullMQ stays behind that package; no production consumer
+   runner exists yet) and processes it with `consumeOnce` under `continueCorrelation`.
+
+It asserts one correlation id in the response header and envelope, the API request log line, the
+API metrics and request span (memory exporter), the `platform.audit_events` row (with the
+`request_id`), the `platform.outbox_events` row (causation = the request id), the BullMQ job
+envelope, the consumer's log lines and spans (causation = the event id), and the consumer's effect
+row. The processed marker has no correlation column by design (Data Architecture section 13); it is
+tied to the path by its key, the event id. Negative paths: an anonymous request is 401 and an
+authenticated caller without the permission is 403, and neither writes an audit, outbox or
+idempotency row; a failure thrown after both the audit and the outbox writes is a 500 and leaves
+neither row nor an idempotency record, so the two writes share the request's transaction; a retried request is replayed without a second audit or outbox row; a job whose
+acknowledgement is lost is delivered again by BullMQ and processed once (one marker, one effect).
+Everything in Redis lives under a run-specific prefix (`fixora:development:queue:wave1-<run>`),
+is obliterated afterwards, and the suite proves no key of its run is left. The dispatcher's own
+per-tick metrics belong to the worker bootstrap and carry no per-event correlation, so they are not
+part of this proof.
+
+```sh
+DATABASE_URL=postgres://... REDIS_URL=redis://... \
+  pnpm --filter @fixora/api exec vitest run --config vitest.integration.config.ts src/readiness.integration.test.ts
+```
+
+It also runs in `pnpm --filter @fixora/api test:integration` and in CI's
+`pnpm test:integration --concurrency=1`.
+
 ## Boundaries
 
 - This application is a deployable, not a library: `exports` is closed and no workspace package

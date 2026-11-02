@@ -230,9 +230,8 @@ function renderStatus(model) {
 
   let next = '';
   if (claims.next) next = `Next: ${chip(claims.next)}. `;
-  else if (nextWave !== null) {
-    next = `Next: the Wave ${nextWave} readiness proof, and the Wave ${nextWave} requirements and execution sequence (founder approval). `;
-  }
+  else if (claims.nextStep) next = `Next: ${escapeHtml(claims.nextStep)}. `;
+  else if (nextWave !== null) next = `Next: the Wave ${nextWave} plan (founder approval). `;
   const summary = [
     `<strong>Wave ${wave}${current ? `, ${escapeHtml(current.scope)}` : ''}:</strong> `,
     completed ? 'complete, ' : '',
@@ -251,7 +250,7 @@ function renderStatus(model) {
     gateHint =
       nextWave === null
         ? `All criteria met. ${gateLink}.`
-        : `All criteria met. Before Wave ${nextWave} code: its readiness proof, and its requirements and execution sequence approved by the founder. ${gateLink}.`;
+        : `All criteria met. Wave ${nextWave} code waits for its approved plan. ${gateLink}.`;
   } else if (gate) {
     gateHint = `Criteria met; all must be met before Wave ${gate.wave + 1} begins. ${gateLink}.`;
   }

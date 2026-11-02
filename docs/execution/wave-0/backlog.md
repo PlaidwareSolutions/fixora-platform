@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `db9c544bad6e93a802a5e6bfe405278cb67321b0`, 2026-11-01. Progress: 41 / 41 DONE, 0 IN PROGRESS. Wave 0 is complete.
+**As of `main`:** `5070b339b6b4da25d1e2cde79f8c4a7fcbb4c09a`, 2026-11-02. Progress: 41 / 41 DONE, 0 IN PROGRESS. Wave 0 is complete.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -80,6 +80,6 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | OpenAI Phase 1 review workflow | present, manual dispatch | optional audit for ADRs and material changes (decision 5) |
 | Local review worker | stopped and disabled 2026-10-31; scripts retired by PR #67 | none |
 | Progress website | derived from the report on `main`; rebuilt by Cloudflare Workers Builds on merge | republish by merging each reconciliation PR (operating model section 7) |
-| Wave 1 readiness proof (execution sequence, "Wave 1 Readiness Proof") | 2026-11-01: not run; not one of the 41 requirements, no requirement file or owner | run the synthetic foundation path and record the evidence |
-| Wave 1 detailed requirements, prompts and execution sequence | 2026-11-01: not written | write from the Master Requirements Catalog; the sequence PR merges only with the owner's approval |
+| Wave 1 readiness proof (execution sequence, "Wave 1 Readiness Proof") | 2026-11-02: run; PR #145 (merged as `5070b33`) added `apps/api/src/readiness.integration.test.ts`, which CI runs on every PR | none |
+| Wave 1 detailed requirements, prompts and execution sequence | 2026-11-02: the owner decided the Wave 1 scope (21 requirements); being written in PR #146, with ADR-0010 to ADR-0012 in PR #147 | the owner approves PR #146 and accepts each ADR in PR #147 |
 | Governance PR: a failed Staging smoke check stops new work (OD-DEP-007-07) | 2026-11-01: approved by the owner and merged as PR #142 (merge commit `90192a9`); in force in operating model sections 2 and 7 | none |
