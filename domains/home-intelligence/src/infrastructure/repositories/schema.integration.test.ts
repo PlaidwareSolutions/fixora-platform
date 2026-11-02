@@ -24,7 +24,7 @@ import {
  * values is stored. Rows are inserted directly, each case in its own transaction under fresh ids,
  * so a refusal rolls back only that case. Structure is read through `information_schema` and the
  * catalogue, which PostgreSQL 16 and 18 present alike. Since FIX-HOME-003 (D3 to D6, D11) it also
- * covers migration `0013`: `home.fact_disputes`, the initial-status, confirmation-actor and
+ * covers migration `0014`: `home.fact_disputes`, the initial-status, confirmation-actor and
  * one-current rules, and the named refusals of `home.facts_guard()` and `home.properties_guard()`.
  * A fact is created at the status its source asserts, on an attribute of its own unless a case
  * names one, so the one-current index never joins two cases.

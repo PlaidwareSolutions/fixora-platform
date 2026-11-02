@@ -89,7 +89,7 @@ import { assertTransaction, assertUuid, translateWriteFailure, write } from './s
 
 /**
  * The Property repository (FIX-HOME-001 decisions D9 to D11) over the `home` tables of migration
- * `0008`, with the dispute records and lifecycle guards of `0013` (FIX-HOME-003 D6 and D11). See
+ * `0008`, with the dispute records and lifecycle guards of `0014` (FIX-HOME-003 D6 and D11). See
  * `PropertyRepository`. Server-set columns (`recorded_at`, `created_at`, `updated_at`,
  * `status_changed_at`, `seq`) are written by PostgreSQL and never compared on save.
  */
@@ -970,7 +970,7 @@ async function writeAddress(tx: Transaction, propertyId: string, address: Addres
 }
 
 /**
- * The difference, in the order the `0013` guards need (FIX-HOME-003 D11): the address, systems and
+ * The difference, in the order the `0014` guards need (FIX-HOME-003 D11): the address, systems and
  * equipment; then dispute rows, before the status moves they justify; then stored fact statuses, so
  * a superseded fact has left the one-current index before its successor is inserted; then each new
  * provenance row and its fact; then identifiers.

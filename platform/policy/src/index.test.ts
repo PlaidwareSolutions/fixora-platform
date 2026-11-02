@@ -33,6 +33,7 @@ describe('the package contract', () => {
       'isPolicyDecisionRecord',
       'isPolicyDefinition',
       'isUnresolved',
+      'readVersion',
       'unresolved',
     ]);
   });

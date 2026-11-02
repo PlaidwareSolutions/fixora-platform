@@ -26,7 +26,7 @@ import type {
   PolicyVersionChanges,
   PolicyVersionRepository,
 } from '../../domain/aggregates/policy-version-repository.js';
-import { RISK_WRITE_REJECTED } from '../../domain/errors/risk-errors.js';
+import { POLICY_SCOPE_CONFLICT, RISK_WRITE_REJECTED } from '../../domain/errors/risk-errors.js';
 import { isPolicyName } from '../../domain/value-objects/identifiers.js';
 import { PolicyScope } from '../../domain/value-objects/policy-scope.js';
 import {
@@ -36,6 +36,7 @@ import {
   assertOptionalDate,
   assertTransaction,
   assertUuid,
+  isExclusiveActivationConflict,
   onlyRow,
   rejectedWrite,
   storedActor,
@@ -134,6 +135,9 @@ export const SELECT_VERSION_SQL = `${SELECT_VERSIONS} WHERE v.id = $1`;
 export const SELECT_VERSION_BY_LABEL_SQL = `${SELECT_VERSIONS} WHERE d.name = $1 AND v.version_number = $2`;
 export const SELECT_VERSIONS_BY_POLICY_AND_STATE_SQL = `${SELECT_VERSIONS} WHERE v.policy_definition_id = $1 AND v.state = ANY($2::text[]) ORDER BY v.version_number`;
 export const SELECT_VERSION_VERSION_SQL = 'SELECT version FROM risk.policy_versions WHERE id = $1';
+/** FIX-RISK-003 D9: the statement shape the architecture rule `ARCH_POLICY_BACKDOOR_WRITE` spares. */
+export const SERIALISE_LIFECYCLE_SQL =
+  'UPDATE risk.policy_definitions SET activation_guard = activation_guard + 1 WHERE id = $1';
 export const SELECT_CONDITIONS_SQL =
   'SELECT policy_version_id, parameter_name, value FROM risk.policy_conditions WHERE policy_version_id = ANY($1::uuid[]) ORDER BY policy_version_id, parameter_name';
 
@@ -267,6 +271,18 @@ async function updateVersionRow(
   throw new Error(
     `${operation}: the update has no condition besides the version, yet did not apply`,
   );
+}
+
+/**
+ * FIX-RISK-003 D9: the exclusive-activation refusal becomes `POLICY_SCOPE_CONFLICT`, the database
+ * error kept on `cause` so its constraint name stays readable; the refusal names no version, so
+ * `details.versions` is absent. Anything else is returned unchanged.
+ */
+function scopeConflictOf(error: unknown): unknown {
+  if (!isExclusiveActivationConflict(error)) return error;
+  const cause =
+    error instanceof AppError && error.code === RISK_WRITE_REJECTED.code ? error.cause : error;
+  return new AppError(POLICY_SCOPE_CONFLICT, { details: { rule: 'exclusive-scope' }, cause });
 }
 
 function conditionsParam(conditions: PolicyConditions) {
@@ -422,24 +438,32 @@ export function createPolicyVersionRepository(
           assertDate(changes.approval.approvedAt, operation, 'approvedAt'),
         ];
       }
-      await updateVersionRow(
-        tx,
-        SAVE_VERSION_SQL,
-        [
-          id,
-          version,
-          changes.state,
-          window.effectiveFrom,
-          window.effectiveTo,
-          ...approval,
-          assertDate(changes.stateChangedAt, operation, 'stateChangedAt'),
-          assertOptionalDate(changes.activatedAt, operation, 'activatedAt'),
-          assertOptionalDate(changes.retiredAt, operation, 'retiredAt'),
-        ],
+      const params = [
         id,
-        operation,
-      );
+        version,
+        changes.state,
+        window.effectiveFrom,
+        window.effectiveTo,
+        ...approval,
+        assertDate(changes.stateChangedAt, operation, 'stateChangedAt'),
+        assertOptionalDate(changes.activatedAt, operation, 'activatedAt'),
+        assertOptionalDate(changes.retiredAt, operation, 'retiredAt'),
+      ];
+      try {
+        await updateVersionRow(tx, SAVE_VERSION_SQL, params, id, operation);
+      } catch (error) {
+        throw scopeConflictOf(error);
+      }
       return reload(tx, id, operation);
+    },
+
+    async serialiseLifecycle(tx: Transaction, policyDefinitionId: string): Promise<void> {
+      const operation = 'serialiseLifecycle';
+      assertTransaction(tx, operation);
+      const definitionId = assertUuid(policyDefinitionId, operation, 'policyDefinitionId');
+      const result = await write(tx, SERIALISE_LIFECYCLE_SQL, [definitionId]);
+      // no definition row: nothing to serialise on, and no version can name it
+      if (result.rowCount !== 1) throw new AppError(RISK_WRITE_REJECTED);
     },
   });
 }

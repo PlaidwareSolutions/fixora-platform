@@ -41,6 +41,8 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0014_home-fact-lifecycle.sql (FIX-HOME-003)
+  'home.fact_disputes',
   // 0011_platform-retention.sql (FIX-DATA-007)
   'platform.scheduled_jobs',
   // 0010_risk-policy-foundation.sql (FIX-RISK-001)
@@ -49,8 +51,6 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'risk.policy_conditions',
   'risk.policy_versions',
   'risk.policy_definitions',
-  // 0013_home-fact-lifecycle.sql (FIX-HOME-003)
-  'home.fact_disputes',
   // 0008_home-foundation.sql (FIX-HOME-001)
   'home.equipment_identifiers',
   'home.facts',
@@ -87,6 +87,11 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  'home.fact_disputes_status_check()',
+  'home.facts_superseded_successor_check()',
+  'home.properties_guard()',
+  'risk.guard_retention_hold_transition()',
+  'risk.guard_policy_version_transition()',
   'risk.guard_exclusive_active()',
   'risk.guard_retention_hold_update()',
   'risk.reject_append_only_change()',
@@ -102,9 +107,6 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'identity.lifecycle_end_guard()',
   'identity.household_invitations_status_guard()',
   'identity.users_status_guard()',
-  'home.fact_disputes_status_check()',
-  'home.facts_superseded_successor_check()',
-  'home.properties_guard()',
   'home.facts_guard()',
   'home.reject_append_only_change()',
   'identity.reject_append_only_change()',

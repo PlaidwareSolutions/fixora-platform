@@ -13,7 +13,7 @@ tables (migrations `0008` and `0009` in `platform/database/migrations/`, owner
 domain-private `PropertyRepository` and its domain errors, tested against a real PostgreSQL.
 **FIX-HOME-003** added the lifecycles: the Property and fact transitions as eleven named, pure
 domain operations in `src/domain/state-machines/`, the same rules applied again by `saveProperty`
-and, for statuses and supersession, by the database (migration `0013`). Both contract entry points
+and, for statuses and supersession, by the database (migration `0014`). Both contract entry points
 stay empty: commands, queries and routes are FIX-HOME-002's, events FIX-HOME-004's, authorization
 and the account-deletion consumer FIX-HOME-005's, geography FIX-HOME-006's. Records:
 `docs/implementation/FIX-HOME-001-plan.md`, `docs/implementation/FIX-HOME-003-plan.md`.
@@ -158,7 +158,7 @@ accepts; every list is empty in Wave 1, so a registered `system` actor is refuse
 `HOME_ACTOR_INVALID`. A requirement that adds a system-actor caller adds its key, with a test.
 
 **Second layer.** `saveProperty` applies the same tables to the state it is given (a hand-built
-state bypasses nothing), and `0013` adds named database refusals: `fact_provenance_initial_status_check`,
+state bypasses nothing), and `0014` adds named database refusals: `fact_provenance_initial_status_check`,
 `fact_provenance_confirmed_actor_check`, `facts_one_current_key`, and in `home.facts_guard()`
 `facts_initial_status_check`, `facts_superseded_final_check`, `facts_status_transition_check`,
 `facts_dispute_record_check`, `facts_supersession_check` and `facts_supersession_precedence_check`;
