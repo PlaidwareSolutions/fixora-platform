@@ -37,7 +37,7 @@ import {
  * row mapping, the method surface (AC-05: no provenance update), input checks that fail before any
  * statement, and the AC-10 pass-through of a connection-class failure at every statement of a save
  * after the version update. Since FIX-HOME-003 (D11): the lifecycle refusals before any write and
- * the write order the `0012` guards need. The fake transaction answers by statement; the
+ * the write order the `0013` guards need. The fake transaction answers by statement; the
  * real-database paths are the integration suites'.
  */
 

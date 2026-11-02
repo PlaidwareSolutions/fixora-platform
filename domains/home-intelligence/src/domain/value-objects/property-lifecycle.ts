@@ -5,7 +5,7 @@ import type { PropertyStatus } from '../aggregates/property.js';
  * section 5): `DRAFT -> ACTIVE -> ARCHIVED`, and `DRAFT -> ARCHIVED` for an abandoned onboarding
  * (D2; the specification text is open decision OD-HOME-003-01). A property is always created
  * `DRAFT`. The domain operations and `saveProperty` apply this one table; `home.properties_guard()`
- * of `0012` mirrors its status moves.
+ * of `0013` mirrors its status moves.
  */
 
 /** The status every property is created with (D1). */

@@ -1,4 +1,4 @@
--- 0012_home-fact-lifecycle.sql (FIX-HOME-003)
+-- 0013_home-fact-lifecycle.sql (FIX-HOME-003)
 -- owner: home-intelligence
 --
 -- The database half of the Property and fact lifecycles of Home Intelligence (FIX-HOME-003

@@ -9,7 +9,7 @@ import type { FactCategory, FactStatus, SourceType } from '../value-objects/prov
  * The Property aggregate (FIX-HOME-001 decision D9; Home Intelligence specification sections 3 and
  * 4): the property root with its version, its current address, its systems, their equipment, the
  * equipment identifiers and the facts with their provenance, in the `home` tables of migration
- * `0008`, and the dispute records of `0012`. One aggregate, one repository. Objects are frozen. The
+ * `0008`, and the dispute records of `0013`. One aggregate, one repository. Objects are frozen. The
  * Property and fact lifecycles are FIX-HOME-003's (`value-objects/property-lifecycle.ts`,
  * `value-objects/provenance.ts`): no repository method sets a status by name, and `saveProperty`
  * refuses any status change those tables refuse.

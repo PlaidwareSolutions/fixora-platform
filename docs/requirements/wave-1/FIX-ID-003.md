@@ -1,6 +1,6 @@
 # FIX-ID-003 - Customer & Identity: state-machine and invariant enforcement
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 05 of 21  
 **Priority:** P0  
@@ -205,20 +205,20 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Every allowed transition in the table above has one domain function and a passing unit test. Every pair of states not in the table is refused with the stable transition code (generated table test).
-- [ ] AC-02: `CLOSED` is terminal: every operation on a closed account is refused.
-- [ ] AC-03: Each of the five consents of FD-14 statement 1 as amended on 2026-11-02, the waitlist consent included, is granted and withdrawn independently. Withdrawing one leaves the others unchanged, and accepting terms grants none of them.
-- [ ] AC-04: A re-grant after withdrawal appends a new record, and the earlier records are unchanged (integration test reading the history).
-- [ ] AC-05: Enabling a marketing channel without effective marketing consent is refused. Withdrawing marketing consent disables every marketing channel in the same transaction (invariant 4).
-- [ ] AC-06: A `SUSPENDED` account is refused every protected mutation except `CloseAccount` and consent withdrawal, and a `CLOSED` account is refused every operation (invariant 5).
-- [ ] AC-07: `CloseAccount` removes no `AuthIdentityReference`, profile or audit row (integration test); only the FIX-ID-004 deletion path calls the FIX-ID-001 erase operation.
-- [ ] AC-08: An invitation cannot be accepted twice, cannot be accepted after `EXPIRED` or `REVOKED`, and cannot be accepted by a User who is already an active member.
-- [ ] AC-09: An `organization`-scoped role assignment is refused. A `market`-scoped assignment without a scope id is refused.
-- [ ] AC-10: Two concurrent transitions of one Account at the same version: exactly one commits (integration test).
-- [ ] AC-11: Two concurrent identical consent grants produce one effective record (integration test).
-- [ ] AC-12: The household-role invariants hold as ADR-0012 R20 records them: a second owner is accepted; the guard refuses removing or demoting the last owner; the last owner's `CloseAccount` succeeds, ends their memberships and promotes the remaining member with the earliest membership start (lowest membership id on a tie), in one transaction (integration test with two and with three members); with no other member, closure succeeds and leaves the household without members.
-- [ ] AC-13: `ReinstateUser` moves `SUSPENDED` to `ACTIVE`, requires a reason, and is refused from every other state (generated table test).
-- [ ] AC-14: Promotion is deterministic: the same household state always promotes the same member (property test over membership start times and ids).
+- [x] AC-01: Every allowed transition in the table above has one domain function and a passing unit test. Every pair of states not in the table is refused with the stable transition code (generated table test).
+- [x] AC-02: `CLOSED` is terminal: every operation on a closed account is refused.
+- [x] AC-03: Each of the five consents of FD-14 statement 1 as amended on 2026-11-02, the waitlist consent included, is granted and withdrawn independently. Withdrawing one leaves the others unchanged, and accepting terms grants none of them.
+- [x] AC-04: A re-grant after withdrawal appends a new record, and the earlier records are unchanged (integration test reading the history).
+- [x] AC-05: Enabling a marketing channel without effective marketing consent is refused. Withdrawing marketing consent disables every marketing channel in the same transaction (invariant 4).
+- [x] AC-06: A `SUSPENDED` account is refused every protected mutation except `CloseAccount` and consent withdrawal, and a `CLOSED` account is refused every operation (invariant 5).
+- [x] AC-07: `CloseAccount` removes no `AuthIdentityReference`, profile or audit row (integration test); only the FIX-ID-004 deletion path calls the FIX-ID-001 erase operation.
+- [x] AC-08: An invitation cannot be accepted twice, cannot be accepted after `EXPIRED` or `REVOKED`, and cannot be accepted by a User who is already an active member.
+- [x] AC-09: An `organization`-scoped role assignment is refused. A `market`-scoped assignment without a scope id is refused.
+- [x] AC-10: Two concurrent transitions of one Account at the same version: exactly one commits (integration test).
+- [x] AC-11: Two concurrent identical consent grants produce one effective record (integration test).
+- [x] AC-12: The household-role invariants hold as ADR-0012 R20 records them: a second owner is accepted; the guard refuses removing or demoting the last owner; the last owner's `CloseAccount` succeeds, ends their memberships and promotes the remaining member with the earliest membership start (lowest membership id on a tie), in one transaction (integration test with two and with three members); with no other member, closure succeeds and leaves the household without members.
+- [x] AC-13: `ReinstateUser` moves `SUSPENDED` to `ACTIVE`, requires a reason, and is refused from every other state (generated table test).
+- [x] AC-14: Promotion is deterministic: the same household state always promotes the same member (property test over membership start times and ids).
 
 ## Unit Tests
 
@@ -265,10 +265,10 @@ None.
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied (domain functions are pure; no import outside the domain and `platform` abstractions).
-- [ ] Migrations tested (`pnpm db:validate`; constraint integration tests).
-- [ ] Contracts updated (error definitions; no event or OpenAPI change here).
-- [ ] Tests pass (all root commands of operating model section 4 at the PR head).
-- [ ] Observability added (refusals carry stable codes for the request log).
-- [ ] Failure/Ops behavior implemented (failure tests above).
-- [ ] Docs updated (domain README: state machines, invariants and the readings recorded in the plan).
+- [x] Architecture rules satisfied (domain functions are pure; no import outside the domain and `platform` abstractions).
+- [x] Migrations tested (`pnpm db:validate`; constraint integration tests).
+- [x] Contracts updated (error definitions; no event or OpenAPI change here).
+- [x] Tests pass (all root commands of operating model section 4 at the PR head).
+- [x] Observability added (refusals carry stable codes for the request log).
+- [x] Failure/Ops behavior implemented (failure tests above).
+- [x] Docs updated (domain README: state machines, invariants and the readings recorded in the plan).

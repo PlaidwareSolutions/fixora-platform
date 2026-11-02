@@ -93,6 +93,14 @@ export interface MembershipOutcome {
 
 export type EndMembershipOutcome = 'ended' | 'already-ended' | 'not-found';
 
+/** An active membership with its start in microseconds since the epoch (FIX-ID-003 D4). */
+export interface PromotionCandidate {
+  readonly id: string;
+  readonly userId: string;
+  readonly householdRole: HouseholdRole;
+  readonly startedAtMicros: bigint;
+}
+
 export interface NewHouseholdInvitation {
   readonly householdId: string;
   readonly invitedByUserId: string;
@@ -134,4 +142,21 @@ export interface HouseholdRepository {
     tx: Transaction,
     state: HouseholdInvitationState,
   ): Promise<HouseholdInvitation | undefined>;
+  /**
+   * FIX-ID-003 D1 and D8: the R20 promotion, the only household role transition (`member ->
+   * owner`); `not-promotable` when the membership is absent, ended or already an owner. There is no
+   * demotion, and the `0012` backstop refuses one by any path, as it refuses the promotion of a
+   * `CLOSED` account.
+   */
+  promoteMemberToOwner(tx: Transaction, memberId: string): Promise<'promoted' | 'not-promotable'>;
+  /** The ids of the households where the user has an active membership, ascending (uuid order). */
+  listActiveHouseholdsOfUser(tx: Transaction, userId: string): Promise<readonly string[]>;
+  /**
+   * The household's active memberships in R20 promotion order (`started_at`, then id), each with
+   * its start as integer microseconds, never a millisecond `Date` (D4).
+   */
+  listPromotionCandidates(
+    tx: Transaction,
+    householdId: string,
+  ): Promise<readonly PromotionCandidate[]>;
 }

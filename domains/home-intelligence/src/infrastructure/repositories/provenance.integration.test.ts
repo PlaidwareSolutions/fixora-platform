@@ -129,7 +129,7 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
     }
   });
 
-  test('the domain value sets equal the CHECK constraints of 0008 and 0012', async () => {
+  test('the domain value sets equal the CHECK constraints of 0008 and 0013', async () => {
     expect(await checkValues('fact_provenance_source_type_check')).toEqual([...SOURCE_TYPES]);
     expect(await checkValues('fact_provenance_status_check')).toEqual([...FACT_STATUSES]);
     expect(await checkValues('facts_status_check')).toEqual([...FACT_STATUSES]);

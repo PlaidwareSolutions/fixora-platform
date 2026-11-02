@@ -3,8 +3,18 @@ import { describeError } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
 import {
+  IDENTITY_ACCOUNT_RESTRICTED,
   IDENTITY_ALREADY_MAPPED,
+  IDENTITY_ALREADY_MEMBER,
   IDENTITY_ERRORS,
+  IDENTITY_HOUSEHOLD_OWNER_REQUIRED,
+  IDENTITY_INVITATION_NOT_EXPIRED,
+  IDENTITY_INVITATION_NOT_VALID,
+  IDENTITY_MARKETING_CONSENT_REQUIRED,
+  IDENTITY_REASON_REQUIRED,
+  IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
+  IDENTITY_STATE_INVALID,
+  IDENTITY_TRANSITION_NOT_ALLOWED,
   IDENTITY_HOUSEHOLD_NOT_FOUND,
   IDENTITY_HOUSEHOLD_VERSION_CONFLICT,
   IDENTITY_USER_ERASED,
@@ -14,7 +24,7 @@ import {
 } from './identity-errors.js';
 
 describe('FIX-ID-001 identity errors', () => {
-  test('the seven definitions compose into one catalog, owned by FIX-ID-001', () => {
+  test('the seventeen definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003', () => {
     const catalog = createErrorCatalog(IDENTITY_ERRORS);
     expect(IDENTITY_ERRORS.map((definition) => definition.code)).toEqual([
       'IDENTITY_ALREADY_MAPPED',
@@ -24,12 +34,61 @@ describe('FIX-ID-001 identity errors', () => {
       'IDENTITY_USER_VERSION_CONFLICT',
       'IDENTITY_HOUSEHOLD_VERSION_CONFLICT',
       'IDENTITY_WRITE_REJECTED',
+      'IDENTITY_TRANSITION_NOT_ALLOWED',
+      'IDENTITY_ACCOUNT_RESTRICTED',
+      'IDENTITY_HOUSEHOLD_OWNER_REQUIRED',
+      'IDENTITY_ALREADY_MEMBER',
+      'IDENTITY_INVITATION_NOT_VALID',
+      'IDENTITY_INVITATION_NOT_EXPIRED',
+      'IDENTITY_MARKETING_CONSENT_REQUIRED',
+      'IDENTITY_ROLE_SCOPE_NOT_ALLOWED',
+      'IDENTITY_REASON_REQUIRED',
+      'IDENTITY_STATE_INVALID',
     ]);
-    for (const definition of IDENTITY_ERRORS) {
+    IDENTITY_ERRORS.forEach((definition, index) => {
       expect(catalog.get(definition.code)).toBe(definition);
-      expect(definition.owner).toBe('FIX-ID-001');
+      expect(definition.owner).toBe(index < 7 ? 'FIX-ID-001' : 'FIX-ID-003');
       expect(definition.retryable).toBe(false);
+    });
+  });
+
+  test('FIX-ID-003 D5: a refused transition is 409, a broken invariant 422, an unknown state 500', () => {
+    const expected = [
+      [IDENTITY_TRANSITION_NOT_ALLOWED, 'CONFLICT', 409],
+      [IDENTITY_ACCOUNT_RESTRICTED, 'CONFLICT', 422],
+      [IDENTITY_HOUSEHOLD_OWNER_REQUIRED, 'CONFLICT', 422],
+      [IDENTITY_ALREADY_MEMBER, 'CONFLICT', 422],
+      [IDENTITY_INVITATION_NOT_VALID, 'CONFLICT', 422],
+      [IDENTITY_INVITATION_NOT_EXPIRED, 'CONFLICT', 409],
+      [IDENTITY_MARKETING_CONSENT_REQUIRED, 'CONFLICT', 422],
+      [IDENTITY_ROLE_SCOPE_NOT_ALLOWED, 'VALIDATION', 422],
+      [IDENTITY_REASON_REQUIRED, 'VALIDATION', 422],
+      [IDENTITY_STATE_INVALID, 'INTERNAL', 500],
+    ] as const;
+    for (const [definition, category, status] of expected) {
+      expect([definition.code, definition.category, definition.status]).toEqual([
+        definition.code,
+        category,
+        status,
+      ]);
+      // fixed text naming no account, provider, subject or id
+      expect(definition.message).not.toMatch(/[0-9a-f]{8}-|provider|subject|@/i);
     }
+  });
+
+  test('FIX-ID-003: a refusal serialises with state names and ids only', () => {
+    const error = new AppError(IDENTITY_TRANSITION_NOT_ALLOWED, {
+      details: { machine: 'account', operation: 'SuspendUser', current_state: 'CLOSED' },
+    });
+    expect(JSON.parse(JSON.stringify(error))).toEqual({
+      code: 'IDENTITY_TRANSITION_NOT_ALLOWED',
+      message: IDENTITY_TRANSITION_NOT_ALLOWED.message,
+      retryable: false,
+      details: { machine: 'account', operation: 'SuspendUser', current_state: 'CLOSED' },
+    });
+    expect(JSON.parse(JSON.stringify(new AppError(IDENTITY_STATE_INVALID)))).not.toHaveProperty(
+      'details',
+    );
   });
 
   test('categories and statuses: conflicts 409, absences 404, a rejected write 500', () => {

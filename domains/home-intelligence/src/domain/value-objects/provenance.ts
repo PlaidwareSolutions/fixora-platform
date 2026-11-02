@@ -2,7 +2,7 @@
  * The provenance value types of a fact (FIX-HOME-001 decisions D1, D5 and D11; Data Architecture
  * section 8; Architecture Constitution section 8) and the fact lifecycle tables of FIX-HOME-003
  * (decisions D3, D4 and D8). Each closed set here equals a named `CHECK` of migrations `0008` and
- * `0012`, held equal by the provenance integration suite; `home.facts_guard()` mirrors the tables.
+ * `0013`, held equal by the provenance integration suite; `home.facts_guard()` mirrors the tables.
  * No code here interprets `confidence` against a threshold (FD-03).
  */
 
@@ -29,7 +29,7 @@ export function isSourceType(value: unknown): value is SourceType {
  * Home Intelligence specification section 5, with `EXPECTED/TEMPLATE` spelled without the slash
  * (FIX-HOME-001 D5), and `REPORTED`, the status of a homeowner's statement (FIX-HOME-003 D3; the
  * specification text is open decision OD-HOME-003-02); `facts_status_check` and
- * `fact_provenance_status_check` of `0012`, in this order.
+ * `fact_provenance_status_check` of `0013`, in this order.
  */
 export const FACT_STATUSES = Object.freeze([
   'EXPECTED_TEMPLATE',
@@ -128,7 +128,7 @@ const INITIAL_STATUSES: Readonly<Record<SourceType, readonly FactStatus[]>> = Ob
  * `EXPECTED_TEMPLATE`; a document, a manufacturer, a partner, an AI or the platform `INFERRED` or
  * `EXPECTED_TEMPLATE`; a review or a technician its own confirmed status, and then only from a
  * `user` actor (`isConfirmationActorType`). `DISPUTED` and `SUPERSEDED` are never asserted.
- * `fact_provenance_initial_status_check` of `0012`.
+ * `fact_provenance_initial_status_check` of `0013`.
  */
 export function initialStatuses(sourceType: SourceType): readonly FactStatus[] {
   return INITIAL_STATUSES[sourceType];

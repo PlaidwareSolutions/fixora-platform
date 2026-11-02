@@ -10,6 +10,7 @@ import type {
   PropertyAccessRepository,
   RevokeOutcome,
 } from '../../domain/aggregates/property-access.js';
+import { stateInvalid } from '../../domain/state-machines/transition.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
 import { assertTransaction, assertUuid, write } from './sql.js';
 
@@ -18,7 +19,7 @@ import { assertTransaction, assertUuid, write } from './sql.js';
  * `identity.property_access_grants`. See `PropertyAccessRepository`.
  */
 
-interface GrantRow extends QueryRow {
+export interface GrantRow extends QueryRow {
   readonly id: string;
   readonly property_id: string;
   readonly grantee_type: GranteeType;
@@ -44,15 +45,18 @@ export const REVOKE_GRANT_SQL =
 export const SELECT_GRANT_SQL = `SELECT ${GRANT_COLUMNS} FROM identity.property_access_grants WHERE id = $1`;
 export const SELECT_ACTIVE_GRANTS_SQL = `SELECT ${GRANT_COLUMNS} FROM identity.property_access_grants WHERE property_id = $1 AND revoked_at IS NULL ORDER BY granted_at, id`;
 
-function toGrant(row: GrantRow): PropertyAccessGrant {
-  // property_access_grants_grantee_check: the column of the grantee type is the one filled
+/**
+ * D10: an unknown grantee type, or a row whose filled column is not its type's
+ * (`property_access_grants_grantee_check`), fails closed with `IDENTITY_STATE_INVALID`.
+ */
+export function toGrant(row: GrantRow): PropertyAccessGrant {
   let grantee: Grantee;
   if (row.grantee_type === 'household' && row.household_id !== null) {
     grantee = { type: 'household', householdId: row.household_id };
   } else if (row.grantee_type === 'user' && row.user_id !== null) {
     grantee = { type: 'user', userId: row.user_id };
   } else {
-    throw new Error('toGrant: the row breaks property_access_grants_grantee_check');
+    return stateInvalid();
   }
   return Object.freeze({
     id: row.id,
