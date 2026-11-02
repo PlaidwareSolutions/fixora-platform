@@ -49,6 +49,7 @@ The domain MUST:
 | `FraudSignal` | `risk` | Authoritative domain entity |
 | `ManualOverride` | `risk` | Authoritative domain entity |
 | `ComplianceDecision` | `risk` | Authoritative domain entity |
+| `RetentionHold` | `risk` | Authoritative domain entity (amendment below) |
 
 The Data Architecture Specification defines exact columns, keys, indexes and cross-domain reference conventions.
 
@@ -352,3 +353,11 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment: `RetentionHold`
+
+**Approved by the founder by merging this amendment's pull request**, under open decision OD-RISK-001-01 (FIX-RISK-001 plan, decision D9, pull request #156). It applies FD-14 statement 5 and follow-up F-6 ("a legal or claim hold overrides the deletion") and ADR-0011 ("Account deletion": every domain holding a person's data asks whether a hold applies before deleting). This amendment adds one row to section 3; the rest of the text above is unchanged and reads together with it.
+
+- **Section 3, Owned entities.** `RetentionHold`, schema `risk`, an authoritative domain entity: a legal or claim hold placed on another domain's aggregate, named by a plain subject reference (type and identifier, no cross-schema foreign key). It is `ACTIVE` until released, records who placed and who released it with a short reason, and has no expiry or default duration. While an `ACTIVE` hold names a subject, retention expiry and deletion of that subject's data stop.
+- **Not decided here.** When a hold must be placed, who may place or release one, and any automatic hold stay open under FD-14 F-6 and the counsel brief (question 4). Until then holds are placed and released manually.
+- **Requirements.** FIX-RISK-001 creates the table and repository, FIX-RISK-002 the commands and the hold query that other domains call (ADR-0011), FIX-RISK-003 the state rules and FIX-RISK-005 the operations route.
