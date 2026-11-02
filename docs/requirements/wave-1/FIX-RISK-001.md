@@ -253,7 +253,7 @@ None. No deployable path changes beyond the migration, which the migration gate 
 ## Definition of Done
 
 - [x] Architecture rules satisfied (`pnpm test:architecture` 15 / 15, including the new `ARCH_POLICY_BACKDOOR_WRITE`; no cross-schema foreign key).
-- [x] Migrations tested (`pnpm db:validate`, 8 migrations; integration suites on PostgreSQL 16 and 18.6; `0008` applied on top of `main`'s `0001..0007`).
+- [x] Migrations tested (`pnpm db:validate`, 10 migrations; integration suites on PostgreSQL 16 and 18.6; `0010` applied on top of `main`'s `0001..0009`).
 - [x] Contracts updated (none required: no route, event, command or permission; `contracts:validate`, `test:contract` and `events:validate` pass unchanged).
 - [x] Tests pass (every root command of operating model section 4, the integration suites and the recovery rehearsal at the PR head; counts in the implementation record section 2.4).
 - [x] Observability added (repositories log nothing of their own; no subject, hold reason or SQL in a log line, proven by test).
