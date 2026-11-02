@@ -15,8 +15,10 @@ const put = (dir, file, content) => {
 };
 const id = 'FIX-PLAT-008';
 const plan = 'docs/implementation/' + id + '-plan.md';
-const requirement = 'docs/requirements/wave-0/' + id + '.md';
-function fixture(fn) {
+// The requirement's wave folder is a fixture option (Wave 1 and later); its prerequisite stays in
+// wave-0, as the Wave 1 requirements' Wave 0 prerequisites do.
+function fixture(fn, { wave = 0 } = {}) {
+  const requirement = 'docs/requirements/wave-' + wave + '/' + id + '.md';
   const temp = mkdtempSync(join(tmpdir(), 'fixora-review-'));
   try {
     const origin = join(temp, 'origin');
@@ -32,7 +34,7 @@ function fixture(fn) {
     );
     put(
       origin,
-      'docs/execution/wave-0/execution-sequence.md',
+      'docs/execution/wave-' + wave + '/execution-sequence.md',
       '| Seq | Requirement | Title | Dependencies |\n| 18 | ' +
         String.fromCharCode(96) +
         id +
@@ -85,6 +87,32 @@ test('pins Git blob and merge base, and verifies declared prerequisites on main'
     assert.match(e.plan.sha256, /^[a-f0-9]{64}$/);
     assert.equal(e.plan.bytes, '# Proposed plan\n'.length);
     assert.deepEqual(e.adr_paths_on_trusted_main, []);
+  }));
+test('finds a requirement in any wave folder and reads that wave sequence', () =>
+  fixture(
+    (s) => {
+      const e = evidence(s);
+      assert.equal(e.requirement.path, 'docs/requirements/wave-1/' + id + '.md');
+      assert.equal(e.requirement.status_at_trusted_main, 'READY');
+      assert.deepEqual(e.execution_sequence_dependencies, ['FIX-REPO-003']);
+      assert.equal(e.dependencies_agree, true);
+      assert.equal(e.prerequisite_statuses[0].status_at_trusted_main, 'DONE');
+      assert.equal(e.prerequisites_done_at_trusted_main, true);
+    },
+    { wave: 1 },
+  ));
+test('keeps the wave-0 paths for a Wave 0 requirement', () =>
+  fixture((s) => {
+    assert.equal(evidence(s).requirement.path, 'docs/requirements/wave-0/' + id + '.md');
+  }));
+test('refuses an ambiguous requirement found in two wave folders', () =>
+  fixture((s) => {
+    put(s.origin, 'docs/requirements/wave-1/' + id + '.md', '**Status:** READY\n');
+    git(s.origin, 'add', '.');
+    git(s.origin, 'commit', '-qm', 'duplicate');
+    s.main = git(s.origin, 'rev-parse', 'HEAD');
+    git(s.source, 'fetch', '-q', s.origin);
+    assert.throws(() => evidence(s), /Expected one requirement file for FIX-PLAT-008/);
   }));
 test('flags unexpected source changes', () =>
   fixture((s) => {

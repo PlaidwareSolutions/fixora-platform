@@ -40,6 +40,24 @@ function sequenceDependencies(text, id) {
   return [...new Set(columns[4].match(/FIX-[A-Z]+-\d{3}/g) || [])].sort();
 }
 
+// Requirement files live in docs/requirements/wave-N/<ID>.md; the wave folder holding the file
+// names the execution sequence (docs/execution/wave-N/execution-sequence.md).
+const REQUIREMENT_PATH = /^docs\/requirements\/wave-(\d+)\/(FIX-[A-Z]+-\d{3})\.md$/;
+function requirementFiles(directory, sha) {
+  const files = new Map();
+  for (const path of git(directory, 'ls-tree', '-r', '--name-only', sha, '--', 'docs/requirements/')
+    .split('\n')
+    .filter(Boolean)) {
+    const match = REQUIREMENT_PATH.exec(path);
+    if (match) files.set(match[2], [...(files.get(match[2]) || []), path]);
+  }
+  return (id) => {
+    const paths = files.get(id) || [];
+    if (paths.length !== 1) throw new Error('Expected one requirement file for ' + id);
+    return paths[0];
+  };
+}
+
 export function collectEvidence({
   trustedRoot,
   planSourceRoot,
@@ -78,15 +96,21 @@ export function collectEvidence({
     .filter(Boolean);
   if (files.length > 200) throw new Error('Too many changed paths for advisory review');
 
-  const requirementFile = 'docs/requirements/wave-0/' + requirementId + '.md';
+  const requirementPath = requirementFiles(trusted, trustedMainSha);
+  const requirementFile = requirementPath(requirementId);
+  const wave = REQUIREMENT_PATH.exec(requirementFile)[1];
   const requirementText = readAt(trusted, trustedMainSha, requirementFile).toString('utf8');
   const declared = dependencies(requirementText, requirementFile);
   const sequence = sequenceDependencies(
-    readAt(trusted, trustedMainSha, 'docs/execution/wave-0/execution-sequence.md').toString('utf8'),
+    readAt(
+      trusted,
+      trustedMainSha,
+      'docs/execution/wave-' + wave + '/execution-sequence.md',
+    ).toString('utf8'),
     requirementId,
   );
   const prerequisiteStatuses = declared.map((id) => {
-    const file = 'docs/requirements/wave-0/' + id + '.md';
+    const file = requirementPath(id);
     return {
       id,
       status_at_trusted_main: status(readAt(trusted, trustedMainSha, file).toString('utf8'), file),

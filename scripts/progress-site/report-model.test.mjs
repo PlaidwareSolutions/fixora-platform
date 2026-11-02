@@ -113,6 +113,7 @@ describe('the fixture mirrors the real structure', () => {
       blocked: [],
       next: 'FIX-REPO-002',
       lastCompleted: 'FIX-REPO-003',
+      nextStep: null,
     });
     assert.deepEqual(
       result.model.sections.map((section) => [section.kind, section.label, section.id]).slice(0, 2),

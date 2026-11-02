@@ -333,6 +333,9 @@ importers:
       '@fixora/platform-api-contract':
         specifier: workspace:*
         version: link:../../platform/api-contract
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events

@@ -14,7 +14,7 @@ requires and the event publisher the outbox dispatcher uses. No worker consumes 
 | Item         | Value                                                                                                                                                                                                                                                                                                                  |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Directory    | `platform/queues` (Repository & Workspace Specification section 2; Initial Deployment Specification section 4)                                                                                                                                                                                                         |
-| Entry points | `@fixora/platform-queues` (namespace, purposes, port, cache, lock, configuration, adapter, errors) and `@fixora/platform-queues/testing` (an in-memory store with a controllable clock, test-only)                                                                                                                     |
+| Entry points | `@fixora/platform-queues` (namespace, purposes, port, cache, lock, configuration, adapter, errors) and `@fixora/platform-queues/testing` (an in-memory store with a controllable clock, and a BullMQ queue harness under a run-specific prefix, both test-only)                                                        |
 | Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code                                                                                                                                                                                                        |
 | Dependencies | `@fixora/platform-config` (the section and `SecretValue`), `@fixora/platform-errors`, `@fixora/platform-observability` (the connection-error log), `@fixora/shared-types`, `@fixora/event-types` (the envelope type); `ioredis` 5.11.1 and `bullmq` 6.3.16 (catalog, exact), each imported by its adapter modules only |
 | Authority    | Architecture Constitution sections 7, 10, 14, 20, 22 and 23; Data Architecture Specification sections 19, 20 and 21; Initial Deployment Specification sections 15, 16 and 29; Deployment Manifest sections 2 and 7; the FIX-DATA-005 implementation record                                                             |
@@ -132,6 +132,15 @@ proof: round trips, TTL expiry, compare-and-delete, lock contention and lease ex
 counter increments answering 1 to 200 exactly once under one expiry, a counter's window restart and
 the repair of a counter without an expiry (FIX-SEC-002), an unreachable server. The suite writes only keys under its own run-specific entity and deletes exactly those; CI
 provides a `redis:7` service.
+
+`createTestQueueHarness({ connection, environment, logger, run })` on the testing entry lets a suite
+outside this package see what the real publisher put on a queue without importing BullMQ: its
+`createQueue` is handed to `createBullmqEventPublisher` so every queue lives under
+`fixora:{environment}:queue:{run}`; `takeNext(queue)` takes one waiting job by hand through BullMQ's
+manual-processing mode (no processor, no loop) and the job is then `complete`d or `release`d
+unacknowledged, which BullMQ delivers again; `close()` obliterates the four approved queues under
+the run prefix and `remainingKeys()` proves nothing is left. It is a test instrument for the Wave 1
+readiness proof (`apps/api/src/readiness.integration.test.ts`), not a consumer runner.
 
 ## The queue topology (FIX-EVT-003)
 

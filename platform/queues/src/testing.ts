@@ -124,3 +124,10 @@ export function createMemoryRedisStore(options: MemoryRedisStoreOptions = {}): M
   };
   return Object.freeze(store);
 }
+
+export { createTestQueueHarness } from './test-queue-harness.js';
+export type {
+  TestQueueHarness,
+  TestQueueHarnessOptions,
+  TestQueueJob,
+} from './test-queue-harness.js';

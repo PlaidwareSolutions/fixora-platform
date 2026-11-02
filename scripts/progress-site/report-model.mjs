@@ -207,6 +207,15 @@ function parseClaims(text, fail) {
   const blocked = idList('blocked');
   const next = idOrNone('next');
   const lastCompleted = idOrNone('last_completed');
+  // Optional: the next step in words while no requirement is next (between waves, for example).
+  let nextStep = null;
+  if (raw.next_step !== undefined && raw.next_step !== '' && raw.next_step !== 'none') {
+    if (raw.next_step.length > 200 || /[<>`*_[\]]/.test(raw.next_step)) {
+      invalid('next_step', 'must be plain text of at most 200 characters');
+    } else {
+      nextStep = raw.next_step.replace(/\.$/, '');
+    }
+  }
 
   if (ok) {
     if (done.length !== totalDone) {
@@ -232,6 +241,7 @@ function parseClaims(text, fail) {
     blocked,
     next,
     lastCompleted,
+    nextStep,
   };
 }
 
