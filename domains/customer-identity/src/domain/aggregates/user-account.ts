@@ -95,6 +95,14 @@ export interface IdentityLinkOutcome {
 
 export type EraseOutcome = 'erased' | 'already-erased' | 'not-found';
 
+/** A user row locked by a FIX-ID-003 transition runner (D8): what its guards read. */
+export interface LockedUser {
+  readonly id: string;
+  readonly status: UserStatus;
+  readonly erased: boolean;
+  readonly version: number;
+}
+
 /**
  * The User account repository. Every method runs in the caller's `Transaction` and holds no
  * `Database`; nothing is logged. Programming errors (a malformed id, status, key or identity) are
@@ -143,4 +151,24 @@ export interface UserAccountRepository {
    * `CloseAccount` never does (ADR-0011).
    */
   erasePersonalData(tx: Transaction, userId: string): Promise<EraseOutcome>;
+  /**
+   * FIX-ID-003 D8: locks the given user rows `FOR NO KEY UPDATE` in ascending id order and returns
+   * them in that order. Taken by a runner that changes a user's status and by the consent and
+   * preference runners. An absent user is `IDENTITY_USER_NOT_FOUND`; an unknown status
+   * `IDENTITY_STATE_INVALID`.
+   */
+  lockUsersForChange(tx: Transaction, userIds: readonly string[]): Promise<readonly LockedUser[]>;
+  /**
+   * FIX-ID-003 D8: the same, `FOR SHARE`: the acceptance, assignment, grant and revocation runners
+   * read a status that a concurrent status change cannot alter until they commit.
+   */
+  lockUsersForShare(tx: Transaction, userIds: readonly string[]): Promise<readonly LockedUser[]>;
+  /**
+   * Invariant 4 (FIX-ID-003 D7): disables every enabled marketing preference of the user and
+   * returns those it disabled, by channel and topic. The caller holds the user-row lock.
+   */
+  disableMarketingPreferences(
+    tx: Transaction,
+    userId: string,
+  ): Promise<readonly CommunicationPreference[]>;
 }

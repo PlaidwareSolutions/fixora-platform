@@ -13,6 +13,7 @@ import {
   connectTestDatabase,
   constraintOf,
   contend,
+  createActiveAccount,
   insideOlderTransaction,
   newId,
 } from './identity.test-support.js';
@@ -20,7 +21,6 @@ import {
   INSERT_ASSIGNMENT_SQL,
   roleCatalogRepository as repository,
 } from './role-catalog-repository.js';
-import { userAccountRepository } from './user-account-repository.js';
 
 /**
  * The Role catalog repository against a real PostgreSQL (FIX-ID-001 AC-06 round-trips, D11;
@@ -43,7 +43,7 @@ describe('FIX-ID-001 RoleCatalogRepository against a real PostgreSQL', () => {
   };
   const inTx = <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(fn);
   const createUser = async (): Promise<string> =>
-    (await inTx((tx) => userAccountRepository.createAccount(tx, { status: 'ACTIVE' }))).user.id;
+    (await inTx((tx) => createActiveAccount(tx))).user.id;
   const seededRole = async (key: string): Promise<Role> => {
     const role = await inTx((tx) => repository.findRoleByKey(tx, key));
     if (role === undefined) throw new Error(`the seeded role ${key} is missing`);

@@ -13,6 +13,10 @@ import { type AppError, isAppError } from '@fixora/platform-errors';
 import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-observability';
 import { createDeferred } from '@fixora/test-utils';
 
+import type { UserAccount } from '../../domain/aggregates/user-account.js';
+import { householdRepository } from './household-repository.js';
+import { userAccountRepository } from './user-account-repository.js';
+
 /**
  * Shared support of the Customer & Identity repository suites (FIX-ID-001 decision D14, the
  * repository test pattern of finding T9). Test-only: excluded from the build by
@@ -51,6 +55,26 @@ export function connectTestDatabase(sink: LogSink = createMemorySink()): Databas
 /** A fresh lowercase uuid for a row a test creates. */
 export function newId(): string {
   return randomUUID();
+}
+
+/**
+ * An `ACTIVE` account the way the FIX-ID-003 backstop allows one to come about: created as
+ * `PENDING_VERIFICATION`, then saved as `ACTIVE` (`users_status_transition_check` refuses an
+ * account inserted in any other status). Returns the account as loaded afterwards, at version 2.
+ */
+export async function createActiveAccount(
+  tx: Transaction,
+  input: { readonly id?: string } = {},
+): Promise<UserAccount> {
+  const created = await userAccountRepository.createAccount(tx, {
+    ...input,
+    status: 'PENDING_VERIFICATION',
+  });
+  await userAccountRepository.saveAccount(tx, { ...created.user, status: 'ACTIVE' });
+  const loaded = await userAccountRepository.loadAccount(tx, created.user.id);
+  if (loaded === undefined)
+    throw new Error('createActiveAccount: the new account was not readable');
+  return loaded;
 }
 
 export async function rejection(promise: Promise<unknown>): Promise<unknown> {
@@ -161,4 +185,49 @@ export async function insideOlderTransaction<C, R>(
     const created = await create();
     return { olderNow, created, result: await act(tx, created) };
   });
+}
+
+/** FIX-ID-003: the `system` actor, and a user actor, of the transition runners. */
+export const SYSTEM_ACTOR = Object.freeze({ type: 'system' as const });
+
+export function userActor(userId: string): { readonly type: 'user'; readonly userId: string } {
+  return Object.freeze({ type: 'user' as const, userId });
+}
+
+/** One day after `now`: an invitation validity for tests only, never a product value (OD-ID-002-01). */
+export function inOneDay(now: Date = new Date()): Date {
+  return new Date(now.getTime() + 86_400_000);
+}
+
+/** A household whose single active member is `ownerId` as `owner`. Returns the household id. */
+export async function householdOwnedBy(tx: Transaction, ownerId: string): Promise<string> {
+  const household = await householdRepository.createHousehold(tx);
+  await householdRepository.addMember(tx, {
+    householdId: household.id,
+    userId: ownerId,
+    householdRole: 'owner',
+  });
+  return household.id;
+}
+
+/**
+ * An invitation of the household moved to `SENT` the way the backstop allows (created, then sent),
+ * valid for one day. Bumps the household version as a runner would not: the test writes directly.
+ */
+export async function sentInvitation(
+  tx: Transaction,
+  householdId: string,
+  inviterId: string,
+): Promise<string> {
+  const invitation = await householdRepository.addInvitation(tx, {
+    householdId,
+    invitedByUserId: inviterId,
+    expiresAt: inOneDay(),
+  });
+  await householdRepository.saveInvitation(tx, {
+    ...invitation,
+    status: 'SENT',
+    sentAt: new Date(),
+  });
+  return invitation.id;
 }

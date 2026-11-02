@@ -8,16 +8,22 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { householdRepository } from './household-repository.js';
-import { appRejection, connectTestDatabase, constraintOf, newId } from './identity.test-support.js';
+import {
+  appRejection,
+  connectTestDatabase,
+  constraintOf,
+  createActiveAccount,
+  newId,
+} from './identity.test-support.js';
 import { roleCatalogRepository } from './role-catalog-repository.js';
-import { write } from './sql.js';
-import { userAccountRepository } from './user-account-repository.js';
+import { identityErrorForConstraint, write } from './sql.js';
 
 /**
  * AC-02 against a real PostgreSQL (FIX-ID-001 decisions D5 and D6): the identity schema holds the
  * Wave 1 tables with the columns ADR-0012 assigns here, and each status column and each closed
  * column refuses a value outside its set. A refused insert runs through the repositories' `write`,
- * so it surfaces as `IDENTITY_WRITE_REJECTED` with that column's own constraint on its cause; a
+ * so it surfaces as `IDENTITY_WRITE_REJECTED` (or, for `role_assignments_scope_id_check`, the
+ * FIX-ID-003 D10 code) with that column's own constraint on its cause; a
  * control insert with a valid value succeeds. Structure is read through `information_schema`, which
  * PostgreSQL 16 and 18 present alike (D15).
  */
@@ -87,9 +93,7 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
     await admin.tearDown();
     await admin.setUp();
     await database.transaction(async (tx) => {
-      fixture.userId = (
-        await userAccountRepository.createAccount(tx, { status: 'ACTIVE' })
-      ).user.id;
+      fixture.userId = (await createActiveAccount(tx)).user.id;
       fixture.householdId = (await householdRepository.createHousehold(tx)).id;
       const homeowner = await roleCatalogRepository.findRoleByKey(tx, 'homeowner');
       if (homeowner === undefined) throw new Error('the seeded homeowner role is missing');
@@ -187,7 +191,7 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
   });
   // a fresh user per assignment, so the one-active-assignment index never refuses a control insert
   const insertAssignment = (scopeType: string, scopeId: string | null): Statement => ({
-    sql: "WITH fresh AS (INSERT INTO identity.users (status) VALUES ('ACTIVE') RETURNING id) INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT fresh.id, $1, $2, $3 FROM fresh",
+    sql: "WITH fresh AS (INSERT INTO identity.users (status) VALUES ('PENDING_VERIFICATION') RETURNING id) INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT fresh.id, $1, $2, $3 FROM fresh",
     params: [fixture.platformRoleId, scopeType, scopeId],
   });
   const insertMember = (householdRole: string): Statement => ({
@@ -206,7 +210,8 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
       column: 'household_invitations.status',
       constraint: 'household_invitations_status_check',
       rejected: () => insertInvitation('PENDING'),
-      control: () => insertInvitation('SENT'),
+      // an invitation is inserted as CREATED (household_invitations_status_transition_check)
+      control: () => insertInvitation('CREATED'),
     },
     {
       column: 'consents.status',
@@ -285,7 +290,7 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
       const error = await appRejection(
         db().transaction((tx) => write(tx, refused.sql, refused.params)),
       );
-      expect(error.code).toBe('IDENTITY_WRITE_REJECTED');
+      expect(error.code).toBe(identityErrorForConstraint(constraint).code);
       expect(error.details).toBeUndefined();
       expect(constraintOf(error)).toBe(constraint);
       const valid = control();

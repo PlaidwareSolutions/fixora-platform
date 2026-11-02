@@ -20,12 +20,14 @@ import type {
   MembershipOutcome,
   NewHouseholdInvitation,
   NewHouseholdMember,
+  PromotionCandidate,
 } from '../../domain/aggregates/household.js';
 import { isHouseholdRole, isInvitationStatus } from '../../domain/aggregates/household.js';
 import {
   IDENTITY_HOUSEHOLD_NOT_FOUND,
   IDENTITY_HOUSEHOLD_VERSION_CONFLICT,
 } from '../../domain/errors/identity-errors.js';
+import { stateInvalid } from '../../domain/state-machines/transition.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
 import { assertTransaction, assertUuid, onlyRow, translateWriteFailure, write } from './sql.js';
 
@@ -41,7 +43,7 @@ interface HouseholdRow extends QueryRow {
   readonly updated_at: Date;
 }
 
-interface MemberRow extends QueryRow {
+export interface MemberRow extends QueryRow {
   readonly id: string;
   readonly household_id: string;
   readonly user_id: string;
@@ -52,7 +54,7 @@ interface MemberRow extends QueryRow {
   readonly updated_at: Date;
 }
 
-interface InvitationRow extends QueryRow {
+export interface InvitationRow extends QueryRow {
   readonly id: string;
   readonly household_id: string;
   readonly invited_by_user_id: string;
@@ -91,6 +93,21 @@ export const SELECT_MEMBER_SQL = 'SELECT id FROM identity.household_members WHER
 export const INSERT_INVITATION_SQL = `INSERT INTO identity.household_invitations (household_id, invited_by_user_id, status, expires_at) VALUES ($1, $2, 'CREATED', $3) RETURNING ${INVITATION_COLUMNS}`;
 export const UPDATE_INVITATION_SQL = `UPDATE identity.household_invitations SET status = $2, expires_at = $3, sent_at = $4, accepted_at = $5, accepted_by_user_id = $6, revoked_at = $7, updated_at = now() WHERE id = $1 RETURNING ${INVITATION_COLUMNS}`;
 
+export const PROMOTE_MEMBER_SQL =
+  "UPDATE identity.household_members SET household_role = 'owner', updated_at = now() WHERE id = $1 AND ended_at IS NULL AND household_role = 'member' RETURNING id";
+export const SELECT_ACTIVE_HOUSEHOLDS_OF_USER_SQL =
+  'SELECT DISTINCT household_id FROM identity.household_members WHERE user_id = $1 AND ended_at IS NULL ORDER BY household_id';
+// started_at as exact integer microseconds since the epoch: extract returns numeric (PostgreSQL 14+)
+export const SELECT_PROMOTION_CANDIDATES_SQL =
+  'SELECT id, user_id, household_role, (extract(epoch FROM started_at) * 1000000)::bigint::text AS started_at_micros FROM identity.household_members WHERE household_id = $1 AND ended_at IS NULL ORDER BY started_at, id';
+
+interface CandidateRow extends QueryRow {
+  readonly id: string;
+  readonly user_id: string;
+  readonly household_role: string;
+  readonly started_at_micros: string;
+}
+
 function toHousehold(row: HouseholdRow): Household {
   return Object.freeze({
     id: row.id,
@@ -100,12 +117,13 @@ function toHousehold(row: HouseholdRow): Household {
   });
 }
 
-function toMember(row: MemberRow): HouseholdMember {
+/** D10: an unknown loaded household role fails closed with `IDENTITY_STATE_INVALID`. */
+export function toMember(row: MemberRow): HouseholdMember {
   return Object.freeze({
     id: row.id,
     householdId: row.household_id,
     userId: row.user_id,
-    householdRole: row.household_role,
+    householdRole: isHouseholdRole(row.household_role) ? row.household_role : stateInvalid(),
     startedAt: row.started_at,
     endedAt: row.ended_at,
     createdAt: row.created_at,
@@ -113,12 +131,13 @@ function toMember(row: MemberRow): HouseholdMember {
   });
 }
 
-function toInvitation(row: InvitationRow): HouseholdInvitation {
+/** D10: an unknown loaded invitation status fails closed with `IDENTITY_STATE_INVALID`. */
+export function toInvitation(row: InvitationRow): HouseholdInvitation {
   return Object.freeze({
     id: row.id,
     householdId: row.household_id,
     invitedByUserId: row.invited_by_user_id,
-    status: row.status,
+    status: isInvitationStatus(row.status) ? row.status : stateInvalid(),
     expiresAt: row.expires_at,
     sentAt: row.sent_at,
     acceptedAt: row.accepted_at,
@@ -293,5 +312,46 @@ export const householdRepository: HouseholdRepository = Object.freeze({
     ]);
     const row = result.rows[0];
     return row === undefined ? undefined : toInvitation(row);
+  },
+
+  async promoteMemberToOwner(
+    tx: Transaction,
+    memberId: string,
+  ): Promise<'promoted' | 'not-promotable'> {
+    const operation = 'promoteMemberToOwner';
+    assertTransaction(tx, operation);
+    assertUuid(memberId, operation, 'memberId');
+    const result = await write(tx, PROMOTE_MEMBER_SQL, [memberId]);
+    return result.rowCount === 1 ? 'promoted' : 'not-promotable';
+  },
+
+  async listActiveHouseholdsOfUser(tx: Transaction, userId: string): Promise<readonly string[]> {
+    const operation = 'listActiveHouseholdsOfUser';
+    assertTransaction(tx, operation);
+    assertUuid(userId, operation, 'userId');
+    const result = await tx.query<{ household_id: string }>(SELECT_ACTIVE_HOUSEHOLDS_OF_USER_SQL, [
+      userId,
+    ]);
+    return Object.freeze(result.rows.map((row) => row.household_id));
+  },
+
+  async listPromotionCandidates(
+    tx: Transaction,
+    householdId: string,
+  ): Promise<readonly PromotionCandidate[]> {
+    const operation = 'listPromotionCandidates';
+    assertTransaction(tx, operation);
+    assertUuid(householdId, operation, 'householdId');
+    const result = await tx.query<CandidateRow>(SELECT_PROMOTION_CANDIDATES_SQL, [householdId]);
+    return Object.freeze(
+      result.rows.map((row) =>
+        Object.freeze({
+          id: row.id,
+          userId: row.user_id,
+          householdRole: isHouseholdRole(row.household_role) ? row.household_role : stateInvalid(),
+          startedAtMicros: BigInt(row.started_at_micros),
+        }),
+      ),
+    );
   },
 });

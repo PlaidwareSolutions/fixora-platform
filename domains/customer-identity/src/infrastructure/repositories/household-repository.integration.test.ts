@@ -18,6 +18,7 @@ import {
   connectTestDatabase,
   constraintOf,
   contend,
+  createActiveAccount,
   insideOlderTransaction,
   newId,
 } from './identity.test-support.js';
@@ -42,7 +43,14 @@ describe('FIX-ID-001 HouseholdRepository against a real PostgreSQL', () => {
   };
   const inTx = <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(fn);
   const createUser = async (): Promise<string> =>
-    (await inTx((tx) => userAccountRepository.createAccount(tx, { status: 'ACTIVE' }))).user.id;
+    (await inTx((tx) => createActiveAccount(tx))).user.id;
+  /** FIX-ID-003: a membership ends only once its account is CLOSED (household_members_transition_check). */
+  const createClosedUser = async (): Promise<string> =>
+    inTx(async (tx) => {
+      const account = await createActiveAccount(tx);
+      await userAccountRepository.saveAccount(tx, { ...account.user, status: 'CLOSED' });
+      return account.user.id;
+    });
   const createHousehold = async () => inTx((tx) => repository.createHousehold(tx));
   const activeMemberships = async (householdId: string, userId: string): Promise<number> =>
     (
@@ -110,9 +118,10 @@ describe('FIX-ID-001 HouseholdRepository against a real PostgreSQL', () => {
 
   test('endMembership closes an active membership once; the user can then be added again', async () => {
     const household = await createHousehold();
-    const userId = await createUser();
+    const userId = await createClosedUser();
+    // the household's only member is its owner (household_members_owner_check, FIX-ID-003)
     const first = await inTx((tx) =>
-      repository.addMember(tx, { householdId: household.id, userId, householdRole: 'member' }),
+      repository.addMember(tx, { householdId: household.id, userId, householdRole: 'owner' }),
     );
     expect(await inTx((tx) => repository.endMembership(tx, first.id))).toBe('ended');
     expect(await inTx((tx) => repository.endMembership(tx, first.id))).toBe('already-ended');
@@ -127,12 +136,12 @@ describe('FIX-ID-001 HouseholdRepository against a real PostgreSQL', () => {
 
   test('endMembership ends a membership committed after its own transaction began, at no earlier than its start', async () => {
     const household = await createHousehold();
-    const userId = await createUser();
+    const userId = await createClosedUser();
     const { olderNow, created, result } = await insideOlderTransaction(
       db(),
       () =>
         inTx((tx) =>
-          repository.addMember(tx, { householdId: household.id, userId, householdRole: 'member' }),
+          repository.addMember(tx, { householdId: household.id, userId, householdRole: 'owner' }),
         ),
       (tx, added) => repository.endMembership(tx, added.id),
     );
@@ -146,20 +155,52 @@ describe('FIX-ID-001 HouseholdRepository against a real PostgreSQL', () => {
     expect(row?.ended_at).toEqual(row?.started_at);
   });
 
+  test('promoteMemberToOwner promotes an active member only; an owner row and an unknown id are not promoted', async () => {
+    const household = await createHousehold();
+    const [owner, member] = [await createUser(), await createUser()];
+    const ownerRow = await inTx((tx) =>
+      repository.addMember(tx, {
+        householdId: household.id,
+        userId: owner,
+        householdRole: 'owner',
+      }),
+    );
+    const memberRow = await inTx((tx) =>
+      repository.addMember(tx, {
+        householdId: household.id,
+        userId: member,
+        householdRole: 'member',
+      }),
+    );
+    expect(await inTx((tx) => repository.promoteMemberToOwner(tx, ownerRow.id))).toBe(
+      'not-promotable',
+    );
+    expect(await inTx((tx) => repository.promoteMemberToOwner(tx, newId()))).toBe('not-promotable');
+    expect(await inTx((tx) => repository.promoteMemberToOwner(tx, memberRow.id))).toBe('promoted');
+    const roles = await adm().rows<{ user_id: string; household_role: string }>(
+      'SELECT user_id, household_role FROM identity.household_members WHERE household_id = $1 AND ended_at IS NULL',
+      [household.id],
+    );
+    expect(Object.fromEntries(roles.map((row) => [row.user_id, row.household_role]))).toEqual({
+      [owner]: 'owner',
+      [member]: 'owner',
+    });
+  });
+
   test('D11: a duplicate active membership is the outcome already-active, not an error', async () => {
     const household = await createHousehold();
     const userId = await createUser();
-    const input = { householdId: household.id, userId, householdRole: 'member' } as const;
+    const input = { householdId: household.id, userId, householdRole: 'owner' } as const;
     const first = await inTx((tx) => repository.addMember(tx, input));
     expect(
-      await inTx((tx) => repository.addMember(tx, { ...input, householdRole: 'owner' })),
+      await inTx((tx) => repository.addMember(tx, { ...input, householdRole: 'member' })),
     ).toEqual({ outcome: 'already-active', id: first.id });
   });
 
   test('D11: two concurrent addMember calls for one user and household both commit; one active membership exists', async () => {
     const household = await createHousehold();
     const userId = await createUser();
-    const input = { householdId: household.id, userId, householdRole: 'member' } as const;
+    const input = { householdId: household.id, userId, householdRole: 'owner' } as const;
     const [first, second] = await contend(
       db(),
       (tx) => repository.addMember(tx, input),

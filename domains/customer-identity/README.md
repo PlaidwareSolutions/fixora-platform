@@ -14,7 +14,9 @@ domain-private repositories and their domain errors, tested against a real Postg
 contract entry points stay empty: commands, queries, routes and the facade are FIX-ID-002's,
 transition rules and invariants FIX-ID-003's, events FIX-ID-004's and the `Authorizer`
 FIX-ID-005's. `apps/api` keeps composing `DENY_ALL_AUTHORIZER`. Record:
-`docs/implementation/FIX-ID-001-plan.md`.
+`docs/implementation/FIX-ID-001-plan.md`. **FIX-ID-003** added the state machines, the invariant
+guards, the transition runners and the database backstop (migration `0012`); see "State machines
+and invariants" below and `docs/implementation/FIX-ID-003-plan.md`.
 
 ## Aggregates
 
@@ -58,6 +60,94 @@ aggregate in `src/infrastructure/repositories/` (FIX-ID-001 D5):
 - **Expected duplicates are outcomes** (D11): `addMember`, `grantAccess` and `assignRole` return
   `already-active` with the existing id, and two concurrent calls both commit with one active row.
 
+## State machines and invariants
+
+FIX-ID-003 (decisions D1 to D11). Every transition is one pure function in
+`src/domain/state-machines/` (no I/O, no clock, no logging; `now` is an input): it returns
+`{ outcome: 'changed', state, audit: { before, after } }` or `{ outcome: 'refused', error,
+alreadyInState }`. Every pair outside the table is refused with `IDENTITY_TRANSITION_NOT_ALLOWED`
+(`details`: `machine`, `operation`, `current_state`), a same-state request included;
+`alreadyInState` marks a repeat, which writes nothing. Audit summaries hold state names and ids only.
+
+| Machine                                           | Allowed transitions (operation)                                                                                                                                                                                         |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account (`account.ts`)                            | `PENDING_VERIFICATION -> ACTIVE` (`VerifyUser`); `ACTIVE -> SUSPENDED` (`SuspendUser`); `SUSPENDED -> ACTIVE` (`ReinstateUser`, reason required); each non-closed state `-> CLOSED` (`CloseAccount`); `CLOSED` terminal |
+| Household invitation (`invitation.ts`)            | `CREATED -> SENT` (`MarkInvitationSent`); `SENT -> ACCEPTED`; `SENT -> EXPIRED`; `CREATED, SENT -> REVOKED`                                                                                                             |
+| Consent per key (`consent.ts`)                    | `NOT_GRANTED, WITHDRAWN -> GRANTED` (`GrantConsent`, always a new record); `GRANTED -> WITHDRAWN` (`WithdrawConsent`)                                                                                                   |
+| Grants, assignments, memberships (`lifecycle.ts`) | `none -> active -> ended`; a membership ends only inside `CloseAccount`                                                                                                                                                 |
+| Household role (`household-invariants.ts`)        | `member -> owner` only, as the R20 promotion; no demotion, no member removal (OD-ID-003-02)                                                                                                                             |
+
+**Readings** (recorded in the requirement): `CLOSED` is reachable from every non-closed state and is
+terminal; `SUSPENDED -> ACTIVE` is `ReinstateUser` only (amendment of 2026-11-02); a grant after a
+withdrawal appends a new `GRANTED` record and no record is rewritten; revoking a `CREATED`
+invitation is allowed and expiry applies to `SENT` only. Acceptance without `expires_at`
+(OD-ID-002-01 open) is `IDENTITY_INVITATION_NOT_VALID` and expiry without it
+`IDENTITY_INVITATION_NOT_EXPIRED`: both fail closed. No Wave 1 caller marks an invitation `SENT`
+while OD-ID-003-01 is open.
+
+**Guards.** The actor rule `accountMayAct` applies to the acting user only (a `system` actor has no
+status). It is the ADR-0012 R18 list of recovery and privacy flows FIX-ID-003 approves: `ACTIVE`
+performs everything; `SUSPENDED` only `CloseAccount` and `WithdrawConsent` (invariant 5);
+`PENDING_VERIFICATION` only `AcceptTerms`, `GrantConsent`, `WithdrawConsent` and `CloseAccount`
+(FIX-ID-002's fail-closed default until OD-ID-002-02); `CLOSED` nothing (FD-14 F-1 goes to counsel).
+These exceptions cover the restricted account's own account only (`ownAccount`): a suspended
+account never closes another account or withdraws another user's consent.
+The subject rule `subjectAccountAllows` refuses only granting operations (`AssignRole`,
+`GrantPropertyAccess`, a membership, a promotion, `GrantConsent`, `AcceptTerms`,
+`EnableCommunicationPreference`) on a `CLOSED` subject, whoever acts, `system` included;
+revocations, the end of a membership, a consent withdrawal and disabling a channel pass against any
+subject, because they only narrow access. `assertOwnerRemains` and `assertNotActiveMember`
+(R20, AC-08), `assertMarketingAllowed` (invariant 4) and `assertAssignableScope` (R8: no
+`organization` scope, a `market` scope needs a uuid, `platform` takes none) complete the set.
+Refusals are `IDENTITY_ACCOUNT_RESTRICTED`, `IDENTITY_HOUSEHOLD_OWNER_REQUIRED`,
+`IDENTITY_ALREADY_MEMBER`, `IDENTITY_MARKETING_CONSENT_REQUIRED` and
+`IDENTITY_ROLE_SCOPE_NOT_ALLOWED`.
+
+**R20 closure** (`close-account.ts`). `CloseAccount` ends every active membership of the user; in
+each household where the user is the last active owner and another active member remains, the
+member with the earliest `started_at` (ties by lowest membership id) is promoted to `owner` in the
+same transaction, whatever that member's account status (literal reading; OD-ID-003-03 raised to
+the owner), except `CLOSED`: a `CLOSED` member with an active membership (reachable only by a direct
+save) refuses the closure under the `PromoteMember` subject rule, and the backstop refuses such a
+promotion too. Start times are compared as integer microseconds read in SQL, never as a millisecond
+`Date`. With no other member the household is left without members, and an outstanding invitation
+can no longer be accepted into it. Closure erases nothing: identity references, profile and audit
+rows stay (ADR-0011, "Account closure").
+
+**Marketing** (D7, a reading FIX-ID-002 must confirm with its channel and topic vocabulary): a
+preference with topic `marketing` is a marketing channel on any channel. Enabling one needs the
+account marketing consent (`marketing`, scope `homeowner_account`, no household) `GRANTED`; a
+`WITHDRAWN` marketing record at any scope disables every marketing preference of the user in the
+same transaction. `MARKETING_TOPICS` and `identity.is_marketing_topic` hold the same list and are
+widened together.
+
+**Runners** (`src/infrastructure/repositories/*-transitions.ts`, D8) take the caller's
+`Transaction`, lock the user rows whose status they read (ascending id, then households by id),
+load, run the pure function and its guards, and persist; they add no audit, outbox, idempotency or
+authorisation (FIX-ID-002 wraps them). Account runners take the caller's `expectedVersion` and lock
+the user `FOR NO KEY UPDATE` (AC-10). Consent and preference runners take that lock first, so two
+identical grants serialise and the second is `alreadyInState` (AC-11; `consents` is append-only,
+so no partial unique index can serve). Acceptance, assignment, grant and revocation runners lock
+`FOR SHARE`. Household runners save the household at the version read before any other write.
+Inputs FIX-ID-002 must honour: the acceptance takes the stored invitation's household role, never a
+client value; the actor of every command; the marketing vocabulary above.
+
+**Database backstop** (`0012_identity-invariants.sql`): status triggers on `users` and
+`household_invitations`, `household_invitations_timestamps_check`, lifecycle guards on memberships,
+grants and assignments (no reopening, no `DELETE`, no `TRUNCATE`), `household_members_transition_check`
+(a membership ends only once its account is `CLOSED`; the household role moves only `member ->
+owner`, never for a `CLOSED` account), `household_members_owner_check` (under the household-row
+lock), the marketing consent guard and the withdrawal trigger (both under the user-row lock; the
+trigger never refuses a withdrawal), an update ban on
+`auth_identity_references` (invariant 1) and `role_assignments_scope_type_organization_check`.
+`sql.ts` maps each constraint name, and `role_assignments_scope_id_check`, to its domain code;
+every other violation stays `IDENTITY_WRITE_REJECTED`. Not built: the requirement's "one pending or
+sent invitation per invitee and household" index, because `household_invitations` has no invitee
+column yet (D9, follow-up IDN3-F1 with the wave that ships invitations).
+
+Row mappers fail closed: an unknown status, household role, grantee type, scope type or consent
+value loaded from the database is `IDENTITY_STATE_INVALID` (500, no details), never a valid state.
+
 ## Errors
 
 `src/domain/errors/identity-errors.ts` (`IDENTITY_ERRORS`): `IDENTITY_ALREADY_MAPPED`,
@@ -68,18 +158,24 @@ unexpectedly, with the FIX-DATA-003 error and its constraint name on `cause`. No
 code of a rejected write leaves the domain; availability and serialization failures keep their
 FIX-DATA-003 codes, because they concern the whole unit of work. FIX-ID-002 lists the codes in the
 API contract. Programming errors (a malformed id, key, status or identity) are `TypeError`s before
-any statement, and no message repeats a value.
+any statement, and no message repeats a value. FIX-ID-003 adds `IDENTITY_TRANSITION_NOT_ALLOWED`
+(409), `IDENTITY_ACCOUNT_RESTRICTED`, `IDENTITY_HOUSEHOLD_OWNER_REQUIRED`, `IDENTITY_ALREADY_MEMBER`,
+`IDENTITY_INVITATION_NOT_VALID`, `IDENTITY_MARKETING_CONSENT_REQUIRED` (422),
+`IDENTITY_INVITATION_NOT_EXPIRED` (409), `IDENTITY_ROLE_SCOPE_NOT_ALLOWED`,
+`IDENTITY_REASON_REQUIRED` (422, validation) and `IDENTITY_STATE_INVALID` (500), owner `FIX-ID-003`.
 
 ## Tests
 
 ```bash
-pnpm --filter @fixora/domain-customer-identity test              # unit: vocabularies, consent rule, errors
+pnpm --filter @fixora/domain-customer-identity test              # unit: vocabularies, consent rule, errors, state machines, guards
 DATABASE_URL=postgres://... pnpm --filter @fixora/domain-customer-identity test:integration
 ```
 
 The integration suites follow the repository test pattern of `domains/README.md` ("Repository
 tests"): `schema` (AC-02), `seeds` (read-only; AC-05, AC-06), one suite per repository, and
-`erase` (AC-11). Races run behind the barrier of `identity.test-support.ts`.
+`erase` (AC-11); FIX-ID-003 adds `invariants-schema` (the backstop by direct SQL) and one suite per
+runner module (`account-`, `consent-`, `household-` and `access-transitions`). Races run behind the
+barrier of `identity.test-support.ts`.
 
 ## Boundary
 

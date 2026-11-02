@@ -6,10 +6,14 @@ import {
   type QueryRow,
   type Transaction,
 } from '@fixora/platform-database';
-import { AppError, isAppError } from '@fixora/platform-errors';
+import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import {
+  IDENTITY_HOUSEHOLD_OWNER_REQUIRED,
+  IDENTITY_MARKETING_CONSENT_REQUIRED,
+  IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
+  IDENTITY_TRANSITION_NOT_ALLOWED,
   IDENTITY_USER_ERASED,
   IDENTITY_USER_NOT_FOUND,
   IDENTITY_WRITE_REJECTED,
@@ -42,15 +46,55 @@ export function assertUuid(value: unknown, operation: string, field: string): st
 }
 
 /**
- * The error a failed write surfaces as. A constraint violation or a refused statement becomes
- * `IDENTITY_WRITE_REJECTED` with the FIX-DATA-003 error as its `cause`, so its constraint name stays
- * available to server-side diagnosis and no raw `DATABASE_*` code of a rejected write leaves the
- * domain (D11). Availability and serialization failures keep their own codes: they concern the whole
- * unit of work, not this write. Anything else, a domain error included, is returned unchanged.
+ * The FIX-ID-003 backstop constraints of migration `0012`, and the `0006` scope check, with the
+ * domain code each one means (decision D10). The names are stable: a test holds every `0012` name
+ * here. Every other violation stays `IDENTITY_WRITE_REJECTED`.
+ */
+export const IDENTITY_CONSTRAINT_ERRORS: ReadonlyMap<string, ErrorDefinition> = new Map([
+  ['users_status_transition_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['household_invitations_status_transition_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['household_invitations_timestamps_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['household_members_lifecycle_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['property_access_grants_lifecycle_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['role_assignments_lifecycle_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['household_members_transition_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['household_members_owner_check', IDENTITY_HOUSEHOLD_OWNER_REQUIRED],
+  ['communication_preferences_marketing_consent_check', IDENTITY_MARKETING_CONSENT_REQUIRED],
+  ['role_assignments_scope_type_organization_check', IDENTITY_ROLE_SCOPE_NOT_ALLOWED],
+  ['role_assignments_scope_id_check', IDENTITY_ROLE_SCOPE_NOT_ALLOWED],
+]);
+
+/** The constraint PostgreSQL named, from the FIX-DATA-003 error's cause chain. */
+export function violatedConstraint(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
+    const constraint: unknown = (current as { constraint?: unknown }).constraint;
+    if (typeof constraint === 'string') return constraint;
+    current = current.cause;
+  }
+  return undefined;
+}
+
+/** The domain code a failed write surfaces as: the D10 map's, or `IDENTITY_WRITE_REJECTED`. */
+export function identityErrorForConstraint(constraint: string | undefined): ErrorDefinition {
+  return (
+    (constraint === undefined ? undefined : IDENTITY_CONSTRAINT_ERRORS.get(constraint)) ??
+    IDENTITY_WRITE_REJECTED
+  );
+}
+
+/**
+ * The error a failed write surfaces as. A constraint violation or a refused statement becomes the
+ * domain code of its constraint (FIX-ID-003 D10) or `IDENTITY_WRITE_REJECTED`, with the FIX-DATA-003
+ * error as its `cause` and no details (the aborted transaction cannot read the current state), so
+ * the constraint name stays available to server-side diagnosis and no raw `DATABASE_*` code of a
+ * rejected write leaves the domain (FIX-ID-001 D11). Availability and serialization failures keep
+ * their own codes: they concern the whole unit of work, not this write. Anything else, a domain
+ * error included, is returned unchanged.
  */
 export function translateWriteFailure(error: unknown): unknown {
   if (isAppError(error) && REJECTED_WRITE_CODES.has(error.code)) {
-    return new AppError(IDENTITY_WRITE_REJECTED, { cause: error });
+    return new AppError(identityErrorForConstraint(violatedConstraint(error)), { cause: error });
   }
   return error;
 }
