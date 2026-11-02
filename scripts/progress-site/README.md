@@ -77,9 +77,10 @@ decisions with the first ones needed and, last, the static **hosting spend** til
 one cell per roadmap wave. The summary, the progress tile and the exit gate tile follow the wave
 the Current Wave Detail ledger covers: while it has work left they show the first wave with work
 left; once every one of its requirements is merged and the next wave has no ledger yet, they keep
-describing the completed wave ("complete", its gate all met) and name what comes before the next
-wave's code, its readiness proof and its requirements and execution sequence for the founder's
-approval, without claiming the next wave starts by itself. Under that row sits the **Now** tile,
+describing the completed wave ("complete", its gate all met) and name the next step: the report's
+optional `next_step` claim, plain text of at most 200 characters (the build fails closed otherwise),
+or, without it, the next wave's plan for the founder's approval; they never claim the next wave
+starts by itself. Under that row sits the **Now** tile,
 full width, only while an open pull request carries a status block (see "The Now tile" below);
 and links to the details (layout by owner request of 2026-11-01). The build writes two more
 placeholders, each with the same evidence-commit attribute: one for the live tiles

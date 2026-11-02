@@ -217,16 +217,18 @@ describe('the page carries the report content and navigation', () => {
     assert.equal(completed?.wave, 0);
     assert.equal(model.claims.wave0Done, model.claims.waveTotals[0]);
     assert.equal(model.claims.next, null);
+    // between waves the report states the next step in words (claims `next_step`)
+    assert.ok(model.claims.nextStep && !/[<>&]/.test(model.claims.nextStep));
     assert.ok(
       status.includes(
-        `<strong>Wave 0, Platform Foundation:</strong> complete, ${model.claims.wave0Done} of ${model.claims.waveTotals[0]} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: the Wave 1 readiness proof, and the Wave 1 requirements and execution sequence (founder approval). Nothing is blocked.`,
+        `<strong>Wave 0, Platform Foundation:</strong> complete, ${model.claims.wave0Done} of ${model.claims.waveTotals[0]} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: ${model.claims.nextStep}. Nothing is blocked.`,
       ),
     );
     assert.ok(!status.includes('<strong>Wave 1'));
     assert.ok(status.includes('<p class="tile-hint">Complete: every requirement merged</p>'));
     assert.ok(
       status.includes(
-        '<p class="tile-hint">All criteria met. Before Wave 1 code: its readiness proof, and its requirements and execution sequence approved by the founder. <a href="#wave-0-exit-gate">Gate</a>.</p>',
+        '<p class="tile-hint">All criteria met. Wave 1 code waits for its approved plan. <a href="#wave-0-exit-gate">Gate</a>.</p>',
       ),
     );
     assert.ok(!/starts when/.test(status));
@@ -524,7 +526,7 @@ describe('the status view follows the wave the ledger covers', () => {
     const status = statusOf(result.files['index.html']);
     assert.ok(
       status.includes(
-        '<strong>Wave 0, Platform Foundation:</strong> complete, 4 of 4 requirements merged, 2 of 2 exit criteria met. Next: the Wave 1 readiness proof, and the Wave 1 requirements and execution sequence (founder approval). Nothing is blocked.',
+        '<strong>Wave 0, Platform Foundation:</strong> complete, 4 of 4 requirements merged, 2 of 2 exit criteria met. Next: the Wave 1 plan (founder approval). Nothing is blocked.',
       ),
     );
     assert.ok(!status.includes('<strong>Wave 1'));
@@ -537,10 +539,63 @@ describe('the status view follows the wave the ledger covers', () => {
     assert.ok(status.includes('<p class="tile-hint">Complete: every requirement merged</p>'));
     assert.ok(
       status.includes(
-        '<p class="tile-hint">All criteria met. Before Wave 1 code: its readiness proof, and its requirements and execution sequence approved by the founder. <a href="#wave-0-exit-gate">Gate</a>.</p>',
+        '<p class="tile-hint">All criteria met. Wave 1 code waits for its approved plan. <a href="#wave-0-exit-gate">Gate</a>.</p>',
       ),
     );
     assert.ok(!/starts when/.test(status));
+  });
+
+  const completedFixture = (nextStep) =>
+    writeReportFixture({
+      claims: {
+        ...FIXTURE_CLAIMS,
+        wave_0_done: '4',
+        total_done: '4',
+        done: 'FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004',
+        next: 'none',
+        last_completed: 'FIX-REPO-004',
+        next_step: nextStep,
+      },
+      sections: {
+        roadmap: FIXTURE_SECTIONS.roadmap.replace(
+          '| 4 | IN PROGRESS, 2 / 4 DONE |',
+          '| 4 | DONE, 4 / 4 DONE |',
+        ),
+        waveDetail: FIXTURE_SECTIONS.waveDetail
+          .replace(
+            '| NOT STARTED | next in sequence |',
+            '| DONE | merged via pull request #3 on 2026-09-28 |',
+          )
+          .replace(
+            '| NOT STARTED | none yet |',
+            '| DONE | merged via pull request #4 on 2026-09-28 |',
+          ),
+      },
+    });
+
+  test('between waves the summary names the next step the report states in words', () => {
+    const fixture = completedFixture('the Wave 1 plan (pull request #9), founder approval.');
+    const result = generate({ root: fixture.root });
+    assert.deepEqual(result.findings, []);
+    const status = statusOf(result.files['index.html']);
+    assert.ok(
+      status.includes(
+        'exit criteria met. Next: the Wave 1 plan (pull request #9), founder approval. Nothing is blocked.',
+      ),
+    );
+    assert.ok(!status.includes('Next: the Wave 1 plan (founder approval)'));
+  });
+
+  test('a next step that is not plain text fails the build closed', () => {
+    const fixture = completedFixture('the <b>Wave 1</b> plan');
+    const result = generate({ root: fixture.root });
+    assert.ok(
+      result.findings.some(
+        (finding) =>
+          finding.code === 'SITE_CLAIMS_VALUE_INVALID' && finding.message.includes('next_step'),
+      ),
+      JSON.stringify(result.findings),
+    );
   });
 });
 
