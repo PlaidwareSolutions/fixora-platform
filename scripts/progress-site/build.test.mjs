@@ -14,6 +14,8 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 import {
+  FIXTURE_CLAIMS,
+  FIXTURE_SECTIONS,
   FIXTURE_SHA,
   makeReport,
   writeReportFixture,
@@ -209,11 +211,25 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.indexOf('<main id="main"') < html.indexOf(`id="${STATUS_ID}"`));
     assert.ok(html.indexOf(`id="${STATUS_ID}"`) < html.indexOf(`id="${LIVE_ID}"`));
     assert.ok(status.includes(`<h2 id="${STATUS_ID}-heading">Status</h2>`));
+    // Wave 0 is complete and Wave 1 has no ledger yet: the status view describes the completed
+    // wave and its gate, and names the next step without claiming the next wave starts by itself.
+    const { completed, gate } = model.visuals;
+    assert.equal(completed?.wave, 0);
+    assert.equal(model.claims.wave0Done, model.claims.waveTotals[0]);
+    assert.equal(model.claims.next, null);
     assert.ok(
       status.includes(
-        `<strong>Wave 0, Platform Foundation:</strong> ${model.claims.wave0Done} of ${model.claims.waveTotals[0]} requirements merged`,
+        `<strong>Wave 0, Platform Foundation:</strong> complete, ${model.claims.wave0Done} of ${model.claims.waveTotals[0]} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: the Wave 1 readiness proof, and the Wave 1 requirements and execution sequence (founder approval). Nothing is blocked.`,
       ),
     );
+    assert.ok(!status.includes('<strong>Wave 1'));
+    assert.ok(status.includes('<p class="tile-hint">Complete: every requirement merged</p>'));
+    assert.ok(
+      status.includes(
+        '<p class="tile-hint">All criteria met. Before Wave 1 code: its readiness proof, and its requirements and execution sequence approved by the founder. <a href="#wave-0-exit-gate">Gate</a>.</p>',
+      ),
+    );
+    assert.ok(!/starts when/.test(status));
     const statusSlot = locateLiveSlot(html, STATUS_LIVE_ID);
     assert.equal(statusSlot.evidenceSha, model.claims.mainSha);
     assert.ok(html.slice(statusSlot.start, statusSlot.end).includes(STATUS_PLACEHOLDER_NOTE));
@@ -289,7 +305,7 @@ describe('the page carries the report content and navigation', () => {
       (match) => match[1],
     );
     assert.deepEqual(labels.slice(0, 3), [
-      `Wave ${model.visuals.progress.current} progress`,
+      `Wave ${model.visuals.completed?.wave ?? model.visuals.progress.current} progress`,
       'Exit gate',
       'Whole plan',
     ]);
@@ -443,6 +459,88 @@ describe('presentation rules, proven on a fixture', () => {
     assert.ok(html.includes('<code>x &gt; y</code>'));
     assert.ok(html.includes('<strong>Blockers.</strong> None.'));
     assert.ok(html.includes('<li><strong>Open vendor selections.</strong>'));
+  });
+});
+
+describe('the status view follows the wave the ledger covers', () => {
+  const statusOf = (html) =>
+    html.slice(html.indexOf(`id="${STATUS_ID}"`), html.indexOf('<div class="layout">'));
+
+  test('a wave still in progress shows its own count, gate and next requirement', () => {
+    const fixture = writeReportFixture();
+    const result = generate({ root: fixture.root });
+    assert.deepEqual(result.findings, []);
+    const status = statusOf(result.files['index.html']);
+    assert.ok(
+      status.includes(
+        '<strong>Wave 0, Platform Foundation:</strong> 2 of 4 requirements merged, 1 of 2 exit criteria met. Next: <code class="req">FIX-REPO-002</code>. Nothing is blocked.',
+      ),
+    );
+    assert.ok(!status.includes('complete,'));
+    assert.ok(status.includes('<p class="tile-label">Wave 0 progress</p>'));
+    assert.ok(
+      status.includes(
+        '<p class="tile-value"><span class="hero-number">2</span> <span class="hero-of">of 4 merged</span></p>',
+      ),
+    );
+    assert.ok(status.includes('<p class="tile-hint">0 in progress, 2 not started, 0 blocked</p>'));
+    assert.ok(
+      status.includes(
+        '<p class="tile-hint">Criteria met; all must be met before Wave 1 begins. <a href="#wave-0-exit-gate">Gate</a>.</p>',
+      ),
+    );
+    assert.ok(!/starts when/.test(status));
+  });
+
+  test('a completed wave whose successor has no ledger yet stays the subject', () => {
+    const done = 'FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004';
+    const fixture = writeReportFixture({
+      claims: {
+        ...FIXTURE_CLAIMS,
+        wave_0_done: '4',
+        total_done: '4',
+        done,
+        next: 'none',
+        last_completed: 'FIX-REPO-004',
+      },
+      sections: {
+        roadmap: FIXTURE_SECTIONS.roadmap.replace(
+          '| 4 | IN PROGRESS, 2 / 4 DONE |',
+          '| 4 | DONE, 4 / 4 DONE |',
+        ),
+        waveDetail: FIXTURE_SECTIONS.waveDetail
+          .replace(
+            '| NOT STARTED | next in sequence |',
+            '| DONE | merged via pull request #3 on 2026-09-28 |',
+          )
+          .replace(
+            '| NOT STARTED | none yet |',
+            '| DONE | merged via pull request #4 on 2026-09-28 |',
+          ),
+      },
+    });
+    const result = generate({ root: fixture.root });
+    assert.deepEqual(result.findings, []);
+    const status = statusOf(result.files['index.html']);
+    assert.ok(
+      status.includes(
+        '<strong>Wave 0, Platform Foundation:</strong> complete, 4 of 4 requirements merged, 2 of 2 exit criteria met. Next: the Wave 1 readiness proof, and the Wave 1 requirements and execution sequence (founder approval). Nothing is blocked.',
+      ),
+    );
+    assert.ok(!status.includes('<strong>Wave 1'));
+    assert.ok(status.includes('<p class="tile-label">Wave 0 progress</p>'));
+    assert.ok(
+      status.includes(
+        '<p class="tile-value"><span class="hero-number">4</span> <span class="hero-of">of 4 merged</span></p>',
+      ),
+    );
+    assert.ok(status.includes('<p class="tile-hint">Complete: every requirement merged</p>'));
+    assert.ok(
+      status.includes(
+        '<p class="tile-hint">All criteria met. Before Wave 1 code: its readiness proof, and its requirements and execution sequence approved by the founder. <a href="#wave-0-exit-gate">Gate</a>.</p>',
+      ),
+    );
+    assert.ok(!/starts when/.test(status));
   });
 });
 

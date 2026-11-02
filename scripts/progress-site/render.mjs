@@ -218,21 +218,46 @@ function renderStatus(model) {
   const progress = visuals?.progress ?? null;
   const gate = visuals?.gate ?? null;
   const counts = visuals?.board?.counts ?? null;
-  const wave = progress?.current ?? 0;
+  // A completed wave whose successor has no ledger yet stays the subject of the status view: its
+  // exit gate is the one the report maps, and the next wave has nothing merged to show.
+  const completed = visuals?.completed ?? null;
+  const wave = completed ? completed.wave : (progress?.current ?? 0);
   const current = progress?.waves.find((entry) => entry.wave === wave) ?? null;
   const waveTotal = claims.waveTotals[wave] ?? 0;
   const waveDone = wave === 0 ? claims.wave0Done : (current?.done ?? 0);
   const implementing = [...claims.inProgress, ...claims.awaitingMerge];
+  const nextWave = completed?.next ?? null;
 
+  let next = '';
+  if (claims.next) next = `Next: ${chip(claims.next)}. `;
+  else if (nextWave !== null) {
+    next = `Next: the Wave ${nextWave} readiness proof, and the Wave ${nextWave} requirements and execution sequence (founder approval). `;
+  }
   const summary = [
-    `<strong>Wave ${wave}${current ? `, ${escapeHtml(current.scope)}` : ''}:</strong> ${waveDone} of ${waveTotal} requirements merged`,
+    `<strong>Wave ${wave}${current ? `, ${escapeHtml(current.scope)}` : ''}:</strong> `,
+    completed ? 'complete, ' : '',
+    `${waveDone} of ${waveTotal} requirements merged`,
     gate ? `, ${gate.met} of ${gate.total} exit criteria met` : '',
     '. ',
-    claims.next ? `Next: ${chip(claims.next)}. ` : '',
+    next,
     claims.blocked.length
       ? `${plural(claims.blocked.length, 'requirement')} blocked.`
       : 'Nothing is blocked.',
   ].join('');
+
+  const gateLink = gate ? `<a href="#wave-${gate.wave}-exit-gate">Gate</a>` : '';
+  let gateHint = '';
+  if (gate && completed && gate.met === gate.total) {
+    gateHint =
+      nextWave === null
+        ? `All criteria met. ${gateLink}.`
+        : `All criteria met. Before Wave ${nextWave} code: its readiness proof, and its requirements and execution sequence approved by the founder. ${gateLink}.`;
+  } else if (gate) {
+    gateHint = `Criteria met; all must be met before Wave ${gate.wave + 1} begins. ${gateLink}.`;
+  }
+  const countsHint = counts
+    ? `${counts['IN PROGRESS']} in progress, ${counts['NOT STARTED']} not started, ${counts.BLOCKED} blocked`
+    : null;
 
   const tiles = [
     tile({
@@ -240,16 +265,14 @@ function renderStatus(model) {
       label: `Wave ${wave} progress`,
       value: `<span class="hero-number">${waveDone}</span> <span class="hero-of">of ${waveTotal} merged</span>`,
       bar: meter(waveDone, waveTotal, 'bar-hero'),
-      hint: counts
-        ? `${counts['IN PROGRESS']} in progress, ${counts['NOT STARTED']} not started, ${counts.BLOCKED} blocked`
-        : null,
+      hint: completed ? 'Complete: every requirement merged' : countsHint,
     }),
     gate
       ? tile({
           label: 'Exit gate',
           value: `${gate.met} of ${gate.total}`,
           bar: meter(gate.met, gate.total),
-          hint: `Criteria met; Wave ${gate.wave + 1} starts when all are. <a href="#wave-${gate.wave}-exit-gate">Gate</a>.`,
+          hint: gateHint,
         })
       : null,
     tile({
