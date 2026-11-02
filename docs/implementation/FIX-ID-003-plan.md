@@ -126,79 +126,114 @@ None of the findings reveals a reserved decision that blocks implementation. The
 
 ## 2. Phase 2 implementation record
 
-Verified 2026-11-02 on the branch head after `5b531d6` (merge of `origin/main`), with everything staged.
+Implemented on `req/FIX-ID-003-identity-invariants` (draft pull request #159, open from the start of work) in the three parts of section 1.8, then the HIGH-tier review with a verifier per finding, and a fix pass. The plan commits are `14c0f15` and `766d154`. The implementation, with the review fixes, is `cc8107c`. The branch then merged `origin/main` at `548e662` (`27aa8b3`), and this record was finished on that head.
 
-### 2.1 What was built
+### 2.1 Files
 
-- **Migration** `0012_identity-invariants.sql` (D6), owner `customer-identity`, and the eight new trigger functions in `BUNDLED_MIGRATION_FUNCTIONS` (the signature pattern now accepts argument types, for `identity.is_marketing_topic(text)`).
-- **Pure domain.** D5 errors (ten codes, owner `FIX-ID-003`); `src/domain/state-machines/` (`transition.ts`, `account.ts` with the actor and subject rules, `invitation.ts`, `consent.ts`, `lifecycle.ts`, `close-account.ts`); `src/domain/aggregates/household-invariants.ts` (owner guard, member guard, promotion order, the household-role machine), `user-account-invariants.ts` (D7) and `role-catalog-invariants.ts` (R8).
-- **Persistence.** `sql.ts` holds the D10 map `IDENTITY_CONSTRAINT_ERRORS` (the ten `0012` names and `role_assignments_scope_id_check`), `violatedConstraint` and `identityErrorForConstraint`; the driver error stays on `cause`, no details are added. Row mappers are exported and fail closed with `IDENTITY_STATE_INVALID`. New repository methods (D8): `lockUsersForChange`, `lockUsersForShare`, `disableMarketingPreferences`, `promoteMemberToOwner` (was `setMemberHouseholdRole`; review fix R5), `listActiveHouseholdsOfUser`, `listPromotionCandidates`.
-- **Runners** (`src/infrastructure/repositories/`): `account-transitions.ts` (`runVerifyUser`, `runSuspendUser`, `runReinstateUser`, `runCloseAccount`), `consent-transitions.ts` (`runGrantConsent`, `runWithdrawConsent`, `runAcceptTerms`, `runSetCommunicationPreference`), `household-transitions.ts` (`runMarkInvitationSent`, `runAcceptHouseholdInvitation`, `runExpireHouseholdInvitation`, `runRevokeHouseholdInvitation`), `access-transitions.ts` (`runAssignRole`, `runRevokeRole`, `runGrantPropertyAccess`, `runRevokePropertyAccess`), sharing `transition-support.ts`. None writes audit, outbox or idempotency rows or authorises.
-- **Tests.** Unit: the generated tables of every machine, the guards, the R20 plan, a 1,000-case seeded promotion property test, the error definitions, the D10 map (read from the migration file) and the mappers. Integration: `invariants-schema` (backstop by direct SQL) and one suite per runner module; the FIX-ID-001 suites adapted (accounts created through `PENDING_VERIFICATION -> ACTIVE`; `schema` and `invariants-schema` expect the mapped code).
-- **Docs.** Domain README section "State machines and invariants" (D11); `platform/database/README.md` (`0012`).
+- **Database backstop** (`platform/database`).
+  - Migration `migrations/0012_identity-invariants.sql`, owner `customer-identity`, expand-only, no new table or column. Status-transition triggers on `users` and `household_invitations`; the lifecycle end guard on memberships, property access grants and role assignments (`UPDATE` after the end, `DELETE` and, through three statement triggers, `TRUNCATE` refused); the owner check after `INSERT` or `UPDATE` of a membership, which locks the household row; the membership transition guard (no demotion, no role change on an ended row, no promotion of a `CLOSED` account, a membership ends only once its account is `CLOSED`); the marketing consent guard and the marketing withdrawal trigger, both locking the user row; the guard that keeps a sign-in identity mapping on its user; named `CHECK`s. `identity.is_marketing_topic(text)` holds the D7 reading in one place.
+  - `src/testing.ts`: the new trigger functions added to `BUNDLED_MIGRATION_FUNCTIONS`, and its signature pattern now accepts argument types; `testing.test.ts` and `migrations/baseline.test.ts` follow; `README.md` documents `0012`.
+- **Pure domain** (`domains/customer-identity/src/domain`).
+  - `errors/identity-errors.ts`: ten new codes with owner `FIX-ID-003` (D5): `IDENTITY_TRANSITION_NOT_ALLOWED`, `IDENTITY_ACCOUNT_RESTRICTED`, `IDENTITY_HOUSEHOLD_OWNER_REQUIRED`, `IDENTITY_ALREADY_MEMBER`, `IDENTITY_INVITATION_NOT_VALID`, `IDENTITY_INVITATION_NOT_EXPIRED`, `IDENTITY_MARKETING_CONSENT_REQUIRED`, `IDENTITY_ROLE_SCOPE_NOT_ALLOWED`, `IDENTITY_REASON_REQUIRED` and `IDENTITY_STATE_INVALID`.
+  - `state-machines/`: `transition.ts` (the `changed` or `refused` result, with `alreadyInState`), `account.ts` (the account machine, the actor rule `accountMayAct(status, operation, ownAccount)` and the subject rule), `invitation.ts`, `consent.ts`, `lifecycle.ts` (grants, assignments, memberships) and `close-account.ts` (the R20 plan).
+  - `aggregates/`: `household-invariants.ts` (owner guard, member guard, promotion order, the household-role machine), `user-account-invariants.ts` (invariant 4) and `role-catalog-invariants.ts` (R8), with small additions to `user-account.ts` and `household.ts`.
+- **Persistence** (`domains/customer-identity/src/infrastructure/repositories`).
+  - `sql.ts`: the D10 map `IDENTITY_CONSTRAINT_ERRORS` (the `0012` constraint names and `role_assignments_scope_id_check`), `violatedConstraint` and `identityErrorForConstraint`. The driver error stays on `cause`; no details are added; every other violation stays `IDENTITY_WRITE_REJECTED`. The row mappers are exported and fail closed with `IDENTITY_STATE_INVALID`.
+  - Repository methods: `lockUsersForChange`, `lockUsersForShare`, `disableMarketingPreferences`, `promoteMemberToOwner`, `listActiveHouseholdsOfUser`, `listPromotionCandidates`; the existing repositories translate a fired backstop to its domain code.
+  - Runners: `account-transitions.ts` (`runVerifyUser`, `runSuspendUser`, `runReinstateUser`, `runCloseAccount`), `consent-transitions.ts` (`runGrantConsent`, `runWithdrawConsent`, `runAcceptTerms`, `runSetCommunicationPreference`), `household-transitions.ts` (`runMarkInvitationSent`, `runAcceptHouseholdInvitation`, `runExpireHouseholdInvitation`, `runRevokeHouseholdInvitation`), `access-transitions.ts` (`runAssignRole`, `runRevokeRole`, `runGrantPropertyAccess`, `runRevokePropertyAccess`), sharing `transition-support.ts`. None writes audit, outbox or idempotency rows, and none authorises.
+  - `consent-ledger-repository.ts`: the ordering defect of deviation 3.
+- **Tests.** Unit suites beside each new module (the generated transition tables, the guards, the R20 plan, a 1,000-case seeded promotion property test, the error definitions) and `sql.test.ts` (every constraint name in the migration file is in the map; the mappers fail closed). Integration: `invariants-schema` (each backstop by direct SQL, with a valid control) and one suite per runner module, each `assertDedicated`, `tearDown`, then `setUp` with the shared drop lists. The FIX-ID-001 suites are adapted (accounts created through `PENDING_VERIFICATION -> ACTIVE` by a new `identity.test-support.ts` helper; `schema` and `invariants-schema` expect the mapped code) and keep their original assertions.
+- **Docs.** `domains/customer-identity/README.md` section "State machines and invariants" (D11). `manifest.yaml` is unchanged (D11).
 
-### 2.2 Acceptance criteria evidence
+### 2.2 Deviations from section 1, each inside the delegated boundary
 
-| AC | Evidence |
-| --- | --- |
-| AC-01 | `account.test.ts`, `invitation.test.ts`, `consent.test.ts`, `lifecycle.test.ts`, `household-invariants.test.ts` (generated tables); `invariants-schema` every status pair by direct SQL |
-| AC-02 | `account.test.ts` (CLOSED row, subject rule); `account-transitions` (runners refused, direct `saveAccount` translated from `users_status_transition_check`, closed user's assignment revoked); `access-transitions` (assign and grant to a CLOSED user refused, revocations pass) |
-| AC-03 | `consent.test.ts`; `consent-transitions` (five types incl. `waitlist`; `runAcceptTerms` writes no consent) |
-| AC-04 | `consent-transitions`: grant, withdraw, grant gives three records, the first two unchanged; a repeat is `alreadyInState` |
-| AC-05 | `user-account-invariants.test.ts`; `consent-transitions` (enable refused, mapped backstop code, withdrawal disables three channels inside the same transaction) |
-| AC-06 | `accountMayAct` table; `account-transitions` (suspended user closes and withdraws, refused grant and preference; admin reinstates and revokes) |
-| AC-07 | `account-transitions`: identity reference, profile and audit row unchanged; recorded statements hold no `DELETE` |
-| AC-08 | `invitation.test.ts`, `household-invariants.test.ts`; `household-transitions` (second acceptance, EXPIRED, REVOKED, CREATED, member, ownerless, suspended acceptor; concurrent acceptances at one version; acceptance racing `CloseAccount` in both orders) |
-| AC-09 | `role-catalog-invariants.test.ts`; `access-transitions` (runner refuses before any statement; repository call and direct SQL translated) |
-| AC-10 | `account-transitions`: suspend and close at version 2 on two connections, the loser `IDENTITY_USER_VERSION_CONFLICT` with `current_version` 3, nothing written |
-| AC-11 | `consent-transitions`: two identical grants on two connections, one record, the other `alreadyInState` |
-| AC-12 | `household-transitions`: second owner by acceptance; closure with two and three members; suspended member promoted; lone owner; direct-SQL owner check |
-| AC-13 | `account.test.ts` (reason rules, generated table); `account-transitions` (blank reason refused, reinstated) |
-| AC-14 | 1,000-case property test; integration sub-millisecond tie with the later member holding the lower id |
+1. **D9, the invitee index, is not built.** `household_invitations` has no invitee column, and choosing how an invitee is identified is a personal-data choice tied to OD-ID-003-01. Follow-up IDN3-F1 (section 1.4) asks the reconciliation step to enter it in `backlog.md`. The other two partial unique indexes of Data Changes and the append-only triggers already exist from `0006`.
+2. **AC-11 relies on a lock, not an index.** Two concurrent identical grants serialise on the user-row lock (`FOR NO KEY UPDATE`), because the append-only `consents` table has no column a partial unique index could use without a new column. The same lock closes the race between a marketing withdrawal and a preference change.
+3. **A defect in FIX-ID-001 code, found and fixed.** `SELECT_LATEST_CONSENT_SQL`, `SELECT_CONSENTS_SQL` and `SELECT_TERMS_SQL` ordered by `seq`, which PostgreSQL binds to the `seq::text` output column, so seq 10 sorted before seq 9 and effective consent could read a stale record. Each now orders by the table column (`consents.seq`, `terms_acceptances.seq`). A regression test moves the identity sequence to just below a power of ten; it fails on the old SQL and passes on the new.
+4. **Account runners require `expectedVersion`** and check it after the user-row lock. Without it, a transition that waited on the lock would re-read the new version and also commit, which breaks AC-10.
+5. **An unknown invitation id** is refused as `IDENTITY_TRANSITION_NOT_ALLOWED` with `current_state` `none`, like an absent grant or assignment; no new code.
+6. **Smaller choices.** `runAcceptTerms` locks the user row `FOR SHARE` (it reads a status and changes none). The preference runner's `before` summary carries `enabled: null`, because it does not read the prior value.
+7. **Parts 2 and 3 were built together**, because part 2 left no files in the worktree.
+8. **The progress report is not changed on this branch.** Part 1 set this requirement's rows to IN PROGRESS, but the reconciliation after FIX-HOME-001 (#161) rewrote the same rows on `main`, describing #159 as begun and not counted. The merge of `origin/main` keeps `main`'s report unchanged, so the file is identical to `main` and the post-merge reconciliation alone moves the rows.
+9. **Review fixes R1 to R6** (section 2.3) amend D3, D6 and D8: the actor rule takes the own-account flag, the subject rule covers consent, terms and preferences, the backstop has ten trigger constraints, `setMemberHouseholdRole` became `promoteMemberToOwner`, and `runCloseAccount` saves the account `CLOSED` before it ends memberships and applies the `PromoteMember` subject rule.
 
-Failure tests: unknown status, role, grantee type, scope type and consent values through the mappers (`sql.test.ts`); a fired backstop rolls the whole closure back (`household-transitions`, `invariants-schema`).
+### 2.3 Review
 
-### 2.3 Verification (exact counts)
-
-| Command | Result |
-| --- | --- |
-| `pnpm lint`, `pnpm format:check`, `pnpm typecheck` | pass (74, prettier, 72 tasks) |
-| `pnpm test:architecture` | pass, 15 tests |
-| `pnpm test` | pass, 52 tasks; 1,819 tests in 222 files; `@fixora/domain-customer-identity` 133 tests in 14 files |
-| `pnpm build`, `pnpm bundles:check` | pass (51 tasks; 45 browser files clean) |
-| `pnpm contracts:validate`, `pnpm events:validate`, `pnpm db:validate` | pass |
-| `pnpm test:contract` | pass, 18 tests in 5 files |
-| `node scripts/engineering-control/check-planning-docs.mjs` | pass (51 files) |
-| `pnpm secrets:scan` (index staged) | pass (1,433 indexed files) |
-| `pnpm test:integration --concurrency=1`, PostgreSQL 16.14, `fixora_test_id003` | pass, 35 tasks; 554 tests in 52 files; identity 166 tests in 13 files |
-| `pnpm test:integration:recovery` | pass, 9 tests |
-| Same integration run on a throwaway PostgreSQL 18.6 cluster (port 55464, removed after) | pass, 554 tests in 52 files; identity 166 tests in 13 files |
-
-`node scripts/progress-metrics.mjs --check` was not part of this run; on a requirement branch it reports the expected branch-local mismatch.
-
-### 2.4 Deviations and findings
-
-1. **D9, the invitee index** is not built: `household_invitations` has no invitee column. Follow-up IDN3-F1 (section 1.4) for the reconciliation step.
-2. **AC-11 mechanism**: concurrent identical grants serialise on the user-row lock (`FOR NO KEY UPDATE`), not on a partial unique index as the requirement's Concurrency section says, because the append-only `consents` table has no column such an index could use without a new column.
-3. **Defect found and fixed in FIX-ID-001 code**: `SELECT_LATEST_CONSENT_SQL`, `SELECT_CONSENTS_SQL` and `SELECT_TERMS_SQL` ordered by `seq`, which PostgreSQL binds to the `seq::text` output alias, so seq 10 sorted before seq 9 and effective consent could read a stale record. Each now orders by the table column (`consents.seq`, `terms_acceptances.seq`); a regression test moves the identity sequence to just below a power of ten and fails without the fix.
-4. Account runners take the caller's required `expectedVersion` and check it after the user-row lock (D8 "rely on the user version"), so a locked-then-reread race still ends in a version conflict.
-5. An invitation id absent from the household is refused as `IDENTITY_TRANSITION_NOT_ALLOWED` with `current_state` `none`, like an absent grant or assignment; no new code.
-6. `runAcceptTerms` locks the user row `FOR SHARE` (it reads the actor status and writes no status); the preference runner's audit `before` carries `enabled: null` (the prior value is not read).
-7. The pure-domain part (section 1.8, part 2) was built together with part 3, because the earlier part left no files.
-
-### 2.5 Review fixes (2026-11-02)
-
-The code review confirmed ten findings, in six groups. Each fix has a regression test that failed on the staged code before the fix and passes after it. Before the fixes, the 13 new integration tests failed (13 of 13) and 4 unit tests in `account.test.ts` failed. After the fixes, the identity integration suites pass 179 of 179 in 13 files and the identity unit tests pass 139 of 139 in 14 files. The full `pnpm test:integration --concurrency=1` passes on PostgreSQL 16.14 (`fixora_test_id003`) and on a throwaway PostgreSQL 18.6 cluster (port 55464, removed after): 35 tasks, 567 tests in 52 files each. `pnpm test:integration:recovery` passes 9 tests. The root battery (lint, format, typecheck, architecture 15 tests, unit tests 52 tasks, build, bundles, contracts, contract tests, events, database validation, planning docs) passes.
+The HIGH-tier review ran independent review lenses over the diff, with an adversarial verifier per finding. Ten findings were reported and all ten were confirmed; none was refuted. Several described the same defect, so they were fixed in six groups. Each fix has a regression test that failed on the code before the fix and passes after it: before the fixes, the 13 new integration tests failed (13 of 13) and 4 unit tests in `account.test.ts` failed.
 
 | Fix | Findings | Change | Regression tests |
 | --- | --- | --- | --- |
-| R1 | Invariant 4 backstop not safe under concurrency (three findings) | `marketing_consent_guard` and `marketing_withdrawal_disable` lock the user row `FOR NO KEY UPDATE` before they read consents or update preferences. A non-runner enable and a non-runner withdrawal now serialise with each other and with the runners, and the later one reads the earlier one's committed rows. Two non-runner writers that each hold the `FOR SHARE` personal-data lock can deadlock on the upgrade; PostgreSQL aborts one with `40P01`, a retryable unit-of-work failure, and nothing inconsistent commits. | `consent-transitions`: an outside withdrawal racing the runner's enable leaves the channel disabled; an outside enable racing a pending withdrawal is refused |
-| R2 | Owner backstop bypassed by concurrency and by `DELETE` (two findings) | `household_owner_check` locks each checked household row `FOR NO KEY UPDATE` first. `lifecycle_end_guard` refuses `DELETE` (row trigger) and `TRUNCATE` (new statement triggers `<table>_lifecycle_reject_truncate`) on memberships, grants and assignments, under `<table>_lifecycle_check`. | `invariants-schema`: two owners leaving concurrently, the second refused; `DELETE` and `TRUNCATE` refused on the three tables |
-| R3 | Consent, terms and preference runners never checked a `CLOSED` subject (two findings) | The subject rule gains `GrantConsent`, `AcceptTerms` and `EnableCommunicationPreference` (granting, refused for a `CLOSED` subject) and `WithdrawConsent` and `DisableCommunicationPreference` (narrowing, always pass, FD-14 statement 1). The four runners apply it for every actor, `system` included. Reading of AC-02 and AC-06: recording a grant or terms acceptance, or enabling a channel, for a closed account is an operation on it. | `consent-transitions`: a `CLOSED` subject refused grant, terms and enable by the system and by another user; withdrawal and disable pass; `account.test.ts` subject table |
-| R4 | Invariant 5 exceptions granted by operation alone | `accountMayAct(status, operation, ownAccount)`: the `SUSPENDED` and `PENDING_VERIFICATION` exceptions apply only to the acting user's own account; `actorRefusal` takes the subject user. A suspended administrator can no longer close another account or withdraw another user's consent. | `account.test.ts` (own-account flag over every status and operation); `account-transitions`: suspended and pending actors refused `CloseAccount` and `WithdrawConsent` on another account |
-| R5 | `setMemberHouseholdRole` allowed demotion; `endMembership` open outside `CloseAccount` | The repository method is now `promoteMemberToOwner` (`member -> owner` on an active row only). New `household_members_transition_guard` (`household_members_transition_check`, mapped to `IDENTITY_TRANSITION_NOT_ALLOWED`): no demotion, no role change on an ended row, no promotion of a `CLOSED` account, and a membership ends only once its account is `CLOSED` (D1; member removal waits for OD-ID-003-02). `runCloseAccount` saves the account `CLOSED` before it ends memberships. | `invariants-schema`: demotion, ending an open account's membership, promoting a `CLOSED` account and changing an ended row refused; `household-repository`: `promoteMemberToOwner` |
-| R6 | `runCloseAccount` never applied the `PromoteMember` subject rule | The runner locks each member it promotes `FOR SHARE` and applies the rule; a `CLOSED` member (reachable only by a direct save) refuses the closure, and nothing is written. Not OD-ID-003-03: that question covers `SUSPENDED` and `PENDING_VERIFICATION` members, who are still promoted. | `account-transitions`: closure with a `CLOSED` member refused, nothing written |
+| R1 | Invariant 4 backstop not safe under concurrency (three findings) | `marketing_consent_guard` and `marketing_withdrawal_disable` lock the user row `FOR NO KEY UPDATE` before they read consents or update preferences. A non-runner enable and a non-runner withdrawal now serialise with each other and with the runners. Two non-runner writers that each already hold the `FOR SHARE` lock on one user can deadlock on the upgrade; PostgreSQL aborts one with `40P01`, a retryable unit-of-work failure, and nothing inconsistent commits. | `consent-transitions`: an outside withdrawal racing the runner's enable leaves the channel disabled; an outside enable racing a pending withdrawal is refused |
+| R2 | Owner backstop bypassed by concurrency and by `DELETE` (two findings) | `household_owner_check` locks each checked household row `FOR NO KEY UPDATE` first. `lifecycle_end_guard` refuses `DELETE` (row trigger) and `TRUNCATE` (statement triggers `<table>_lifecycle_reject_truncate`) on memberships, grants and assignments, under `<table>_lifecycle_check`. | `invariants-schema`: two owners leaving concurrently, the second refused; `DELETE` and `TRUNCATE` refused on the three tables |
+| R3 | Consent, terms and preference runners never checked a `CLOSED` subject (two findings) | The subject rule gains `GrantConsent`, `AcceptTerms` and `EnableCommunicationPreference` (refused for a `CLOSED` subject) and `WithdrawConsent` and `DisableCommunicationPreference` (always pass, FD-14 statement 1). The four runners apply it for every actor, `system` included. | `consent-transitions`: a `CLOSED` subject refused a grant, a terms acceptance and an enabled channel by the system and by another user; withdrawal and disable pass; `account.test.ts` subject table |
+| R4 | Invariant 5 exceptions granted by operation alone | `accountMayAct(status, operation, ownAccount)`: the `SUSPENDED` and `PENDING_VERIFICATION` exceptions apply only to the acting user's own account; `actorRefusal` takes the subject user. | `account.test.ts` (own-account flag over every status and operation); `account-transitions`: suspended and pending actors refused `CloseAccount` and `WithdrawConsent` on another account |
+| R5 | `setMemberHouseholdRole` allowed demotion; `endMembership` was open outside `CloseAccount` | The repository method is now `promoteMemberToOwner` (`member -> owner` on an active row only). New `household_members_transition_guard` (`household_members_transition_check`, mapped to `IDENTITY_TRANSITION_NOT_ALLOWED`). `runCloseAccount` saves the account `CLOSED` before it ends memberships. Member removal waits for OD-ID-003-02. | `invariants-schema`: demotion, ending an open account's membership, promoting a `CLOSED` account and changing an ended row refused; `household-repository`: `promoteMemberToOwner` |
+| R6 | `runCloseAccount` never applied the `PromoteMember` subject rule | The runner locks each member it promotes `FOR SHARE` and applies the rule; a `CLOSED` member (reachable only by a direct save) refuses the closure, and nothing is written. This does not settle OD-ID-003-03, which covers `SUSPENDED` and `PENDING_VERIFICATION` members; they are still promoted. | `account-transitions`: closure with a `CLOSED` member refused, nothing written |
 
-Existing tests adapted to R5: the FIX-ID-001 `endMembership` tests and the direct-SQL owner tests end memberships of `CLOSED` accounts, and a demotion is now refused by `household_members_transition_check`.
+Existing tests adapted to R5: the FIX-ID-001 `endMembership` tests and the direct-SQL owner tests (`invariants-schema`, `household-transitions`) end memberships of `CLOSED` accounts, and two `invariants-schema` tests now expect a demotion to be refused by `household_members_transition_check`. `identity.household_members_transition_guard()` joins the shared drop list.
 
-No reserved decision was taken. Open items stay as section 1.4 lists them (OD-ID-003-01, OD-ID-002-01, OD-ID-002-02, OD-ID-003-03, IDN3-F1, OD-0011-2, FD-14 F-1).
+### 2.4 Tests and battery, at the branch head
+
+Run on `27aa8b3` (the implementation `cc8107c` merged with `origin/main` `548e662`) on 2026-11-02.
+
+| Command | Result |
+| --- | --- |
+| `pnpm lint` | pass, 74 tasks |
+| `pnpm format:check` | pass |
+| `pnpm typecheck` | pass, 72 tasks |
+| `pnpm test:architecture` | pass, 15 tests |
+| `pnpm test` | pass, 52 tasks; Vitest 1,825 tests in 222 files; the node runner 1,249 tests, 1,249 passed; `@fixora/domain-customer-identity` 139 tests in 14 files |
+| `pnpm build` | pass, 51 tasks |
+| `pnpm bundles:check` | pass, 45 browser files of 5 web clients clean |
+| `pnpm contracts:validate` | pass, 3 operations, contract version 1.0.0 |
+| `pnpm test:contract` | pass, 25 tasks; 18 tests in 5 files |
+| `pnpm events:validate` | pass, 161 catalogued event types |
+| `pnpm db:validate` | pass, 12 migrations (0001..0012) |
+| `node scripts/engineering-control/check-planning-docs.mjs` | pass, 51 files |
+| `pnpm secrets:scan` | pass, 1,433 indexed files |
+| `pnpm test:integration --concurrency=1`, PostgreSQL 16.14, `fixora_test_id003` | pass, 35 tasks; 567 tests in 52 files; `@fixora/domain-customer-identity` 179 tests in 13 files |
+| `pnpm test:integration:recovery` | pass, 9 tests, 9 passed |
+| The same integration run on a throwaway PostgreSQL 18.6 cluster (port 55464, stopped and removed after) | pass, 35 tasks; 567 tests in 52 files; `@fixora/domain-customer-identity` 179 tests in 13 files |
+
+`node scripts/progress-metrics.mjs --check` is not part of this record: on a requirement branch it reports the expected branch-local mismatches only.
+
+### 2.5 Acceptance criteria to proof
+
+Integration suites are under `domains/customer-identity/src/infrastructure/repositories/` and unit suites under `src/domain/`.
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `state-machines/account.test.ts`, `invitation.test.ts`, `consent.test.ts`, `lifecycle.test.ts` and `aggregates/household-invariants.test.ts`: a table generated over every (state, operation) pair per machine, each allowed pair `changed`, every other pair `IDENTITY_TRANSITION_NOT_ALLOWED` with `details.current_state`; `invariants-schema`: every status pair by direct SQL |
+| AC-02 | `account.test.ts` (the `CLOSED` row, actor and subject rules); `account-transitions` ("every account runner on a CLOSED account is refused and writes nothing"; a direct `saveAccount` translated from `users_status_transition_check`); `access-transitions` (assignments and grants to a `CLOSED` user refused, revocations pass); `consent-transitions` (grant, terms and enable refused for a `CLOSED` subject by any actor) |
+| AC-03 | `consent.test.ts`; `consent-transitions`: the five types, `waitlist` included, granted and withdrawn alone; `runAcceptTerms` writes no consent |
+| AC-04 | `consent-transitions`: grant, withdraw, grant appends three records and the first two read unchanged; a repeat is `alreadyInState` |
+| AC-05 | `user-account-invariants.test.ts`; `consent-transitions` (enable refused; withdrawal disables every marketing channel in the same transaction; both concurrent orders with a writer outside the runner); `invariants-schema` (the backstop by direct SQL) |
+| AC-06 | `account.test.ts` (`accountMayAct` over every status, operation and own-account flag); `account-transitions` (a suspended user closes the account and withdraws consent, and is refused other mutations; suspended and pending actors refused on another account) |
+| AC-07 | `account-transitions`: closure keeps the identity reference, the profile and the audit rows, and the recorded statements hold no `DELETE` |
+| AC-08 | `invitation.test.ts`, `household-invariants.test.ts`; `household-transitions` (a second acceptance, acceptance after `EXPIRED` or `REVOKED` or of a `CREATED` invitation, by an active member, into an ownerless household and by a restricted account refused; two concurrent acceptances, one commits; an acceptance racing the acceptor's `CloseAccount` in either order) |
+| AC-09 | `role-catalog-invariants.test.ts`; `access-transitions` (organization and market-without-id refused by the runner before any statement); `invariants-schema` (direct SQL translated) |
+| AC-10 | `account-transitions`: two connections transition one account at the same version, exactly one commits, the loser `IDENTITY_USER_VERSION_CONFLICT` and nothing written; a stale expected version conflicts before any write |
+| AC-11 | `consent-transitions`: two concurrent identical grants give one record; the other is `alreadyInState` (mechanism: deviation 2) |
+| AC-12 | `household-invariants.test.ts`; `household-transitions` (acceptance as owner gives a second owner; last-owner closure with two and with three members promotes the earliest member and ends the closer's memberships in one transaction; the lone owner closes and leaves the household without members; the backstop refuses ending the last owner); `invariants-schema` (demotion refused, even with another owner; two owners leaving concurrently) |
+| AC-13 | `account.test.ts` (reason rules, `ReinstateUser` only from `SUSPENDED` in the generated table); `account-transitions` (blank reason refused; reinstated) |
+| AC-14 | `household-invariants.test.ts`: a 1,000-case seeded property test against a reference sort by start microseconds and id; `household-transitions`: two members started within one millisecond, the earlier promoted although it has the higher id |
+
+Failure tests: unknown status, role, grantee type, scope type and consent values through the mappers give `IDENTITY_STATE_INVALID` (`sql.test.ts`); a fired backstop rolls the whole unit of work back with no partial row (`household-transitions`, `invariants-schema`); the error definitions (code, category, status, retryability) in `identity-errors.test.ts`.
+
+### 2.6 Lifecycle, open decisions and follow-ups
+
+- **Requirement record DONE, with its boxes ticked.** The progress report changes only in the section 24 reconciliation after the merge (deviation 8); this branch never marks itself DONE there.
+- **Post-merge.** `0012` reaches Development and Staging through each environment's pre-deploy migration, with the workers waiting on the migration gate. The smoke check (`node scripts/railway/smoke.mjs`) must report ledger `0012` equal to build `0012` in both environments at the merge commit; its outputs are posted on #159 and recorded in the reconciliation. A failure stops new work. If a parallel lane takes `0012` first, the lead renumbers this unapplied file at merge (FIX-ID-001 D3) and the smoke check must show the new number.
+- **Open decisions** (none blocks this requirement; no reserved decision was taken):
+  - OD-ID-003-01 (founder): what marks an invitation `SENT`. `runMarkInvitationSent` exists and is tested; nothing calls it.
+  - OD-ID-002-01 (founder): invitation validity. Acceptance and expiry are refused without `expires_at` (fail closed).
+  - OD-ID-002-02 (founder): what a `PENDING_VERIFICATION` account may do. The actor rule keeps FIX-ID-002's fail-closed list.
+  - OD-ID-003-03 (raised to the owner as an R20 clarification): whether the promotion skips a `SUSPENDED` or `PENDING_VERIFICATION` member. The literal reading is implemented and tested; no Wave 1 household can have a second member.
+  - OD-0011-2 (founder): when deletion follows closure. Closure erases nothing (AC-07).
+  - FD-14 F-1 (founder with counsel): counsel review, including consent withdrawal by a `CLOSED` account, which keeps no exception here.
+- **Follow-ups.**
+  - IDN3-F1: the reconciliation step enters the invitee index in `docs/execution/wave-1/backlog.md`, due with the invitee column in the wave that ships invitations.
+  - FIX-ID-002 confirms the D7 marketing vocabulary when it declares channels and topics, supplies the invitation household role to `runAcceptHouseholdInvitation`, maps the ten codes to HTTP and adds them to the published error catalog, and wraps the runners with audit, idempotency and authorisation.
+  - FIX-ID-004 publishes the events from the runners' results, including the R20 promotion.
+  - `ReinstateUser` enters `manifest.yaml` with FIX-ID-002 (FIX-ID-001 deviation 6).
+  - Two non-runner writers holding the shared lock on one user can deadlock on marketing writes (R1); the abort is retryable and leaves nothing inconsistent.
