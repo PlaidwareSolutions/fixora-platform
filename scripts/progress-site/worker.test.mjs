@@ -98,7 +98,9 @@ describe('the Worker composes the page', () => {
     assert.ok(!body.includes(STATUS_PLACEHOLDER_NOTE));
     assert.ok(body.includes('class="tile status-tile status-live-waiting"'));
     assert.ok(
-      body.includes('<p class="status-value"><span class="badge badge-pass">moving</span></p>'),
+      body.includes(
+        '<p class="status-value"><span class="badge badge-pass">moving</span> <span class="badge',
+      ),
     );
     assert.equal(locateLiveSlot(body, STATUS_LIVE_ID).evidenceSha, FIXTURE_SHA);
     assert.equal(outsideSlot(body), outsideSlot(page));
@@ -293,7 +295,7 @@ describe('the Now tile in the composed page', () => {
         nowSlotOf(body),
         /The status block on <a [^>]*>#77<\/a> cannot be read: <code>LIVE_NOW_/,
       );
-      for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
+      for (const key of ['waiting', 'momentum-ci', 'freshness']) {
         assert.ok(body.includes(`status-live-${key}`), key);
       }
       assert.ok(body.includes('aria-labelledby="live-feed-heading"'));
@@ -303,69 +305,78 @@ describe('the Now tile in the composed page', () => {
   });
 });
 
-describe('the hosting spend tile in the live row', () => {
+describe('the delivery timeline in the live row', () => {
   const spendBuilt = generate({ root: writeReportFixture({ spend: FIXTURE_SPEND }).root });
   assert.deepEqual(spendBuilt.findings, []);
   const spendFiles = spendBuilt.files;
   const spendPage = spendFiles['index.html'];
+  const TIMELINE_OPEN = '<figure class="tile timeline-figure" id="delivery-timeline"';
   const SPEND_OPEN = '<div class="tile">\n<p class="tile-label">Hosting spend</p>';
   const ROW_OPEN = '<div class="status-live-row">';
-  const spendTile = spendPage.slice(
-    spendPage.indexOf(SPEND_OPEN),
-    spendPage.indexOf('</div>', spendPage.indexOf(SPEND_OPEN)) + '</div>'.length,
+  const timelineTile = spendPage.slice(
+    spendPage.indexOf(TIMELINE_OPEN),
+    spendPage.indexOf('</figure>', spendPage.indexOf(TIMELINE_OPEN)) + '</figure>'.length,
   );
 
-  /** Asserts the spend tile sits once, last in the live row, right after the live-status slot. */
-  function assertSpendLast(body) {
+  /**
+   * Asserts the timeline sits once, last in the live row, right after the live-status slot, and
+   * the spend tile once in the status tiles row; returns the slot.
+   */
+  function assertTimelineLast(body) {
+    assert.equal(body.split(TIMELINE_OPEN).length, 2, 'the timeline appears once');
     assert.equal(body.split(SPEND_OPEN).length, 2, 'the spend tile appears once');
     const status = locateLiveSlot(body, STATUS_LIVE_ID);
     assert.ok(status, 'the live-status slot is present once');
     assert.ok(body.lastIndexOf(ROW_OPEN, status.start) !== -1, 'the slot sits in the live row');
     assert.equal(body.split(ROW_OPEN).length, 2, 'one live row');
-    assert.ok(!body.slice(status.start, status.end).includes('Hosting spend'), 'outside the slot');
     assert.ok(
-      body.slice(status.end).startsWith(`\n${spendTile}\n</div>\n<div class="status-tiles">`),
+      !body.slice(status.start, status.end).includes('Delivery timeline'),
+      'outside the slot',
+    );
+    assert.ok(
+      body.slice(status.end).startsWith(`\n${timelineTile}\n</div>\n<div class="status-tiles">`),
       'last in the live row, before the status tiles row',
     );
+    assert.ok(body.indexOf(SPEND_OPEN) > body.indexOf('<div class="status-tiles">'));
     return body.slice(status.start, status.end);
   }
 
-  test('the static page: the placeholder note, then the spend tile', () => {
-    assert.ok(spendTile.startsWith(SPEND_OPEN) && spendTile.endsWith('</div>'));
-    const slotHtml = assertSpendLast(spendPage);
+  test('the static page: the placeholder note, then the timeline', () => {
+    assert.ok(timelineTile.startsWith(TIMELINE_OPEN) && timelineTile.endsWith('</figure>'));
+    const slotHtml = assertTimelineLast(spendPage);
     assert.ok(slotHtml.includes(STATUS_PLACEHOLDER_NOTE));
   });
 
-  test('the Worker fills the four live tiles and keeps the static spend tile after them', async () => {
+  test('the Worker fills the three live tiles and keeps the static timeline after them', async () => {
     const { handler, env, request } = setup({ html: spendPage });
     const body = await (await handler(request(), env)).text();
-    const slotHtml = assertSpendLast(body);
+    const slotHtml = assertTimelineLast(body);
     let last = -1;
-    for (const key of ['waiting', 'momentum', 'ci', 'freshness']) {
+    for (const key of ['waiting', 'momentum-ci', 'freshness']) {
       const at = slotHtml.indexOf(`class="tile status-tile status-live-${key}"`);
       assert.ok(at > last, key);
       last = at;
     }
-    assert.ok(body.indexOf(SPEND_OPEN) > body.indexOf('status-live-freshness'));
+    assert.ok(body.indexOf(TIMELINE_OPEN) > body.indexOf('status-live-freshness'));
     assert.ok(!body.includes(STATUS_PLACEHOLDER_NOTE));
     assert.equal(outsideSlot(body), outsideSlot(spendPage));
     assert.deepEqual(guardOutput({ ...spendFiles, 'index.html': body }), []);
   });
 
-  test('without live data the slot says so and the spend tile stays', async () => {
+  test('without live data the slot says so and the timeline stays', async () => {
     for (const [options, expected] of [
       [{ token: null }, '<p class="live-unavailable">Live status is unavailable'],
       [{ fail: { '*': 'network' } }, 'Unavailable right now: <code>LIVE_GITHUB_NETWORK</code>'],
     ]) {
       const { handler, env, request } = setup({ ...options, html: spendPage });
       const body = await (await handler(request(), env)).text();
-      const slotHtml = assertSpendLast(body);
+      const slotHtml = assertTimelineLast(body);
       assert.ok(slotHtml.includes(expected), expected);
       assert.equal(outsideSlot(body), outsideSlot(spendPage));
     }
   });
 
-  test('a Worker that fails outright serves the untouched page, spend tile included', async () => {
+  test('a Worker that fails outright serves the untouched page, timeline included', async () => {
     const { handler, env, request } = setup({ html: spendPage });
     Object.defineProperty(env, 'GITHUB_TOKEN', {
       get() {
@@ -374,7 +385,7 @@ describe('the hosting spend tile in the live row', () => {
     });
     const body = await (await handler(request(), env)).text();
     assert.equal(body, spendPage);
-    assertSpendLast(body);
+    assertTimelineLast(body);
   });
 });
 

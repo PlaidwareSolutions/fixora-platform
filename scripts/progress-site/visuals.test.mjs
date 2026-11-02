@@ -171,15 +171,18 @@ describe('renderDeliveryTimeline', () => {
       ),
     );
     assert.ok(!longHtml.includes('<h3'));
-    assert.ok(!/grid-column|span|style=/.test(longHtml), 'one grid cell, no spanning');
+    assert.ok(
+      !/grid-column|style=/.test(longHtml),
+      'the stylesheet, not the markup, sets the span',
+    );
     assert.ok(!longHtml.includes('<text'), 'no SVG text: labels are HTML and never scale');
   });
 
-  test('is a compact step sparkline whose geometry comes from the timeline only', () => {
+  test('is a wide step sparkline whose geometry comes from the timeline only', () => {
     assertSafe(longHtml);
     assert.ok(
       longHtml.includes(
-        '<svg class="timeline" viewBox="0 0 160 56" role="img" aria-labelledby="delivery-timeline-title delivery-timeline-desc">',
+        '<svg class="timeline" viewBox="0 0 400 72" role="img" aria-labelledby="delivery-timeline-title delivery-timeline-desc">',
       ),
     );
     assert.ok(
@@ -195,16 +198,18 @@ describe('renderDeliveryTimeline', () => {
     const path = /<path class="timeline-line" d="([^"]+)"/.exec(longHtml)[1];
     assert.equal(path.match(/V/g).length, long.steps.length);
     assert.equal(path.match(/H/g).length, long.steps.length);
-    // Plot: 153 x 49 inside a 160 x 56 view box with padding 5/5/2/2; baseline at y=54.
-    assert.equal(path, 'M2 54 V51.6 H6.5 V48 H11 V43.2 H51.5 V42 H155 V28.9 H155');
+    // Plot: 393 x 65 inside a 400 x 72 view box with padding 5/5/2/2; baseline at y=70.
+    assert.equal(path, 'M2 70 V66.8 H13.6 V62.1 H25.1 V55.7 H129.1 V54.1 H395 V36.7 H395');
     assert.ok(/^[MVH0-9 .-]+$/.test(path));
-    assert.ok(longHtml.includes(`<path class="timeline-area" d="${path} V54 Z"></path>`));
+    assert.ok(longHtml.includes(`<path class="timeline-area" d="${path} V70 Z"></path>`));
     assert.ok(
-      longHtml.includes('<circle class="timeline-point" cx="155" cy="28.9" r="3"></circle>'),
+      longHtml.includes('<circle class="timeline-point" cx="395" cy="36.7" r="3"></circle>'),
     );
-    assert.ok(longHtml.includes('<line class="timeline-axis" x1="2" x2="155" y1="54" y2="54">'));
+    assert.ok(longHtml.includes('<line class="timeline-axis" x1="2" x2="395" y1="70" y2="70">'));
     assert.equal(longHtml.match(/<line class="timeline-axis"/g).length, 1);
-    assert.ok(longHtml.includes('<rect class="timeline-hit" x="2" y="5" width="4.5" height="49">'));
+    assert.ok(
+      longHtml.includes('<rect class="timeline-hit" x="2" y="5" width="11.6" height="65">'),
+    );
     assert.equal(longHtml.match(/<rect class="timeline-hit"/g).length, long.steps.length);
     assert.ok(
       longHtml.includes(
@@ -222,10 +227,10 @@ describe('renderDeliveryTimeline', () => {
     assertSafe(fixtureHtml);
     assert.ok(fixtureHtml.includes('<p class="tile-value">2 of 4</p>'));
     assert.ok(fixtureHtml.includes('>Wave 0 merges, 2026-09-27 to 2026-09-28</figcaption>'));
-    assert.ok(fixtureHtml.includes('<circle class="timeline-point" cx="155" cy="29.5" r="3">'));
+    assert.ok(fixtureHtml.includes('<circle class="timeline-point" cx="395" cy="37.5" r="3">'));
     assert.ok(fixtureHtml.includes('Step chart rising from 0 to 2 of 4 across 2 merge dates'));
     const path = /<path class="timeline-line" d="([^"]+)"/.exec(fixtureHtml)[1];
-    assert.equal(path, 'M2 54 V41.8 H155 V29.5 H155');
+    assert.equal(path, 'M2 70 V53.8 H395 V37.5 H395');
   });
 
   test('an empty wave still renders a flat baseline', () => {
@@ -244,7 +249,7 @@ describe('renderDeliveryTimeline', () => {
     assert.ok(html.includes('<p class="tile-value">0 of 23</p>'));
     assert.ok(html.includes('across 0 merge dates'));
     assert.ok(!html.includes('<rect class="timeline-hit"'));
-    assert.ok(html.includes('<path class="timeline-line" d="M2 54 H2"></path>'));
+    assert.ok(html.includes('<path class="timeline-line" d="M2 70 H2"></path>'));
     assert.ok(html.includes('>Wave 1 merges, 2026-11-01</figcaption>'), 'one date, not "x to x"');
     assert.ok(html.includes('requirements merged, 2026-11-01</title>'));
   });

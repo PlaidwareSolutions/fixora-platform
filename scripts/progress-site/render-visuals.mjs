@@ -22,7 +22,7 @@ export const STATUS_CLASSES = Object.freeze({
 
 export const TIMELINE_ID = 'delivery-timeline';
 /** The sparkline's view box; the SVG scales to the tile's width and keeps this aspect ratio. */
-const VIEW = Object.freeze({ width: 160, height: 56 });
+const VIEW = Object.freeze({ width: 400, height: 72 });
 /** Room for the end point (radius 3) and the stroke, so nothing is clipped at the edges. */
 const PAD = Object.freeze({ top: 5, right: 5, bottom: 2, left: 2 });
 
@@ -109,13 +109,13 @@ export function renderSequenceBoard(board, claims) {
   ].join('\n');
 }
 
-/** One decimal place: enough for a sparkline drawn into a 160-unit view box. */
+/** One decimal place: enough for a sparkline drawn into a 400-unit view box. */
 const coord = (value) => Math.round(value * 10) / 10;
 
 /**
- * Cumulative merges over time as a compact step sparkline, rendered as the fourth tile of the
- * status view's tiles row and sized like its neighbours: the count as the tile value, the chart,
- * and the first and last dates as the hint. Text stays in HTML, so it never scales with the view
+ * Cumulative merges over time as a step sparkline, rendered at the end of the status view's live
+ * row and two cells wide so the trend reads clearly: the count as the tile value, the chart, and
+ * the first and last dates as the hint. Text stays in HTML, so it never scales with the view
  * box; every number comes from the derived timeline.
  */
 export function renderDeliveryTimeline(timeline) {

@@ -3,8 +3,8 @@
  *
  * Turns the report model into one static, script-free HTML document: a compact masthead; the
  * status view (a one-line summary, the live row with the live-status placeholder the deployed Worker
- * fills in and the hosting spend tile after it, the headline figures with the delivery timeline as
- * the fourth tile, one cell per wave, and the
+ * fills in and the two-cell delivery timeline after it, the headline figures with the founder
+ * decisions and hosting spend tiles last, one cell per wave, and the
  * hidden "Now" placeholder the Worker fills in); then, beside the section navigation, the live-activity
  * placeholder, the progress charts, every level-2 section of the report in document order, and
  * the report identity at the bottom. All substantive text comes from the report; the only site-authored text is
@@ -207,10 +207,11 @@ function renderWaveStrip(progress) {
 
 /**
  * The status view at the top of the page: a one-line summary; the live row, holding the live
- * status slot the Worker fills in and, last, the static hosting spend tile; the headline figures
- * from the claims block and the derived visuals (the delivery timeline is the fourth tile); one
- * cell per wave, and under it the "Now" slot the Worker fills in. Apart from the timeline and the
- * hosting spend, everything here also appears, in full, further down the page.
+ * status slot the Worker fills in and, last, the static delivery timeline two cells wide; the
+ * headline figures from the claims block and the derived visuals, ending with the founder
+ * decisions and the static hosting spend tile; one cell per wave, and under it the "Now" slot the
+ * Worker fills in. Apart from the timeline and the hosting spend, everything here also appears,
+ * in full, further down the page.
  */
 function renderStatus(model) {
   const { claims, visuals, spend } = model;
@@ -230,7 +231,7 @@ function renderStatus(model) {
   let next = '';
   if (claims.next) next = `Next: ${chip(claims.next)}. `;
   else if (nextWave !== null) {
-    next = `Next: Wave ${nextWave} requirements and execution sequence (founder approval). `;
+    next = `Next: the Wave ${nextWave} readiness proof, and the Wave ${nextWave} requirements and execution sequence (founder approval). `;
   }
   const summary = [
     `<strong>Wave ${wave}${current ? `, ${escapeHtml(current.scope)}` : ''}:</strong> `,
@@ -250,7 +251,7 @@ function renderStatus(model) {
     gateHint =
       nextWave === null
         ? `All criteria met. ${gateLink}.`
-        : `All criteria met. Wave ${nextWave} still needs its requirements and execution sequence, approved by the founder. ${gateLink}.`;
+        : `All criteria met. Before Wave ${nextWave} code: its readiness proof, and its requirements and execution sequence approved by the founder. ${gateLink}.`;
   } else if (gate) {
     gateHint = `Criteria met; all must be met before Wave ${gate.wave + 1} begins. ${gateLink}.`;
   }
@@ -282,9 +283,6 @@ function renderStatus(model) {
         ? `Requirements merged across all ${progress.waves.length} waves`
         : 'Requirements merged across the catalog',
     }),
-    // The delivery timeline is the fourth tile, sized like its neighbours (owner request of
-    // 2026-11-01); it appears nowhere else.
-    visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : null,
     tile({
       label: 'Next up',
       value: claims.next ? chip(claims.next) : 'None',
@@ -305,6 +303,8 @@ function renderStatus(model) {
         })
       : null,
     decisionsTile(visuals?.runway ?? null),
+    // The hosting spend sits beside the founder decisions (owner request of 2026-11-01).
+    spendTile(spend),
   ].filter(Boolean);
 
   const firstSection = model.sections[0];
@@ -313,12 +313,13 @@ function renderStatus(model) {
     '<div class="status-inner">',
     `<h2 id="${STATUS_ID}-heading">Status</h2>`,
     `<p class="status-summary">${summary}</p>`,
-    // The live row: the Worker replaces only the slot; the hosting spend tile is static (from the
-    // report) and sits after the slot in the same grid, so it shows with or without the Worker
-    // (owner request of 2026-11-01).
+    // The live row: the Worker replaces only the slot; the delivery timeline is static (derived
+    // from the report), sits after the slot in the same grid and spans two cells so its trend
+    // reads clearly, and shows with or without the Worker (owner request of 2026-11-01). It
+    // appears nowhere else.
     '<div class="status-live-row">',
     renderLiveStatusSlot(claims.mainSha),
-    ...[spendTile(spend)].filter(Boolean),
+    ...[visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : null].filter(Boolean),
     '</div>',
     '<div class="status-tiles">',
     ...tiles,

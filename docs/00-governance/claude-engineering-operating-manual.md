@@ -401,7 +401,24 @@ begins**, on a branch created from the updated `main`:
 6. record the authoritative `main` commit SHA and the date in the report header;
 7. confirm with `node scripts/progress-metrics.mjs --check`.
 
-This is an explicit governance step, not automation; no CI or bot performs it.
+Amended 2026-11-01 (batched and tool-assisted reconciliation; takes effect when the owner approves
+and merges the pull request that adds this paragraph). When several requirements merge close
+together, one reconciliation may cover every requirement merged to `main` since the last
+reconciliation. It is still opened immediately after those merges and before implementation of
+the next requirement begins, and it never waits for a pull request that has not yet merged. Step 3
+applies to each requirement it covers, each with its own dated merge evidence and Appendix E entry;
+steps 4 to 7 are done once, with Last Completed set to the newest merged requirement, and step 5
+adds one change-log entry naming every requirement covered and moves the oldest kept entry once.
+The mechanical parts (the claims block, the report identity rows, counts
+and metrics, the ledger rows with their dated merge evidence, the backlog rows, the change-log
+rotation and the hosting-spend figures) are produced by a repository tool that the engineering
+lead runs and checks with `node scripts/progress-metrics.mjs --check` and
+`pnpm progress-site:build`; until that tool is merged through a tooling PR, they are produced by
+hand. The narrative parts (the section 1 snapshot prose, the Appendix E entries and the change-log prose)
+are written and reviewed as before.
+
+This is an explicit governance step, not automation; no CI or bot performs it. The engineering lead
+runs the reconciliation and any tool it uses.
 
 ## Layout
 

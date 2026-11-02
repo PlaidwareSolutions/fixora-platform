@@ -941,13 +941,19 @@ td {
 }
 
 /*
- * The delivery timeline is the fourth tile of the status view's tiles row, one grid cell like its
- * neighbours: a step sparkline whose text (count, dates) is HTML, so nothing scales with the view
+ * The delivery timeline ends the status view's live row, two grid cells wide (one on a phone): a
+ * step sparkline whose text (count, dates) is HTML, so nothing scales with the view
  * box. The SVG keeps its aspect ratio at the tile's width and cannot overflow it. One series, so
  * no legend: the accent carries the line, text stays ink.
  */
 .timeline-figure {
   margin: 0;
+}
+
+@media (min-width: 640px) {
+  .status-live-row > .timeline-figure {
+    grid-column: span 2;
+  }
 }
 
 .timeline {
@@ -1280,11 +1286,12 @@ td a,
 }
 
 /*
- * The live row: the four live tiles the Worker fills in, then the static hosting spend tile, as
- * one grid of same-size cells (owner request of 2026-11-01). The Worker replaces only the slot
- * section, so the slot and its tile wrapper use `display: contents` and their tiles become cells
- * of this grid beside the spend tile. auto-fill keeps a lone spend tile one cell wide when the
- * slot holds only a note (no Worker, or live data unavailable). Notes span the row: the
+ * The live row: the three live tiles the Worker fills in (waiting on you, momentum and CI on main,
+ * report), then the static delivery timeline two cells wide, as one grid (owner requests of
+ * 2026-11-01). The Worker replaces only the slot section, so the slot and its tile wrapper use
+ * `display: contents` and their tiles become cells of this grid beside the timeline. auto-fill
+ * keeps the timeline at its width when the slot holds only a note (no Worker, or live data
+ * unavailable). Notes span the row: the
  * placeholder and unavailable notes come first, in source order; the live note follows the row.
  */
 .status-live-row {
