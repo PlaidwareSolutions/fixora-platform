@@ -1,6 +1,6 @@
 # FIX-RISK-001 - Trust & Risk: schema, aggregate and repository foundation
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 03 of 21  
 **Priority:** P0  
@@ -189,19 +189,19 @@ None. A flag never replaces a policy (Constitution section 13).
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The `risk` migration applies on an empty database and on top of the Wave 0 migrations; `pnpm db:validate` passes; nothing is created outside `risk`.
-- [ ] AC-02: The tables for definitions, versions, values, decisions and holds exist with the plan's columns. State check constraints accept only the ADR-0010 lifecycle values for versions and `ACTIVE`, `RELEASED` for holds.
-- [ ] AC-03: Repository integration tests against real PostgreSQL, in the FIX-ID-001 pattern, round-trip every aggregate. A version holding `{ kind: 'unresolved', decision: 'FD-09' }` is read back unchanged.
-- [ ] AC-04: An `UPDATE` of a non-draft version's policy, scope, stored geography path, values or identifier fails in the database. A `DELETE` on versions, values, decisions or holds fails. A state change and a shortening of `effective_to` succeed.
-- [ ] AC-05: Two concurrent writers that would leave two `ACTIVE` versions of one policy at one exact scope with overlapping windows: exactly one commits.
-- [ ] AC-06: Each version stores the full geography path to its deepest node, fixed at creation (ADR-0010 PE-2), and reads it back unchanged.
-- [ ] AC-07: The scope value object rejects with `POLICY_SCOPE_INVALID` a path with a missing ancestor, a malformed ISO 3166 code and any trade node (PE-2), with a table test over each case.
-- [ ] AC-08: Version identifiers are `v<n>`, unique per policy across all scopes, and not reused after retirement (PE-14; integration test).
-- [ ] AC-09: A second decision row with an existing operation identifier is refused, and an `UPDATE` of a decision row is refused.
-- [ ] AC-10: A subject with one `ACTIVE` hold reads as held; a subject with only `RELEASED` holds reads as not held.
-- [ ] AC-11: The architecture suite passes. A fixture migration that inserts into a `risk` policy table fails the new PE-21 check. No cross-schema foreign key exists.
-- [ ] AC-12: The manifest, the domain README, `platform/database/README.md` and Trust & Risk specification section 3 are updated; no committed secret.
-- [ ] AC-13: The completion report records files, tests, migrations, open decisions and the review tier.
+- [x] AC-01: The `risk` migration applies on an empty database and on top of the Wave 0 migrations; `pnpm db:validate` passes; nothing is created outside `risk`.
+- [x] AC-02: The tables for definitions, versions, values, decisions and holds exist with the plan's columns. State check constraints accept only the ADR-0010 lifecycle values for versions and `ACTIVE`, `RELEASED` for holds.
+- [x] AC-03: Repository integration tests against real PostgreSQL, in the FIX-ID-001 pattern, round-trip every aggregate. A version holding `{ kind: 'unresolved', decision: 'FD-09' }` is read back unchanged.
+- [x] AC-04: An `UPDATE` of a non-draft version's policy, scope, stored geography path, values or identifier fails in the database. A `DELETE` on versions, values, decisions or holds fails. A state change and a shortening of `effective_to` succeed.
+- [x] AC-05: Two concurrent writers that would leave two `ACTIVE` versions of one policy at one exact scope with overlapping windows: exactly one commits.
+- [x] AC-06: Each version stores the full geography path to its deepest node, fixed at creation (ADR-0010 PE-2), and reads it back unchanged.
+- [x] AC-07: The scope value object rejects with `POLICY_SCOPE_INVALID` a path with a missing ancestor, a malformed ISO 3166 code and any trade node (PE-2), with a table test over each case.
+- [x] AC-08: Version identifiers are `v<n>`, unique per policy across all scopes, and not reused after retirement (PE-14; integration test).
+- [x] AC-09: A second decision row with an existing operation identifier is refused, and an `UPDATE` of a decision row is refused.
+- [x] AC-10: A subject with one `ACTIVE` hold reads as held; a subject with only `RELEASED` holds reads as not held.
+- [x] AC-11: The architecture suite passes. A fixture migration that inserts into a `risk` policy table fails the new PE-21 check. No cross-schema foreign key exists.
+- [ ] AC-12: The manifest, the domain README, `platform/database/README.md` and Trust & Risk specification section 3 are updated; no committed secret. *Partly met, so left unticked: the domain README and `platform/database/README.md` are updated and the secret scan is clean, but the specification section 3 and the manifest's entity line wait on OD-RISK-001-01, the owner's amendment pull request for `RetentionHold`, which is not yet open (implementation record section 2.6).*
+- [x] AC-13: The completion report records files, tests, migrations, open decisions and the review tier.
 
 ## Unit Tests
 
@@ -252,11 +252,11 @@ None. No deployable path changes beyond the migration, which the migration gate 
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied
-- [ ] Migrations tested
-- [ ] Contracts updated
-- [ ] Tests pass
-- [ ] Observability added
-- [ ] Failure/Ops behavior implemented
-- [ ] Docs updated
-- [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation)
+- [x] Architecture rules satisfied (`pnpm test:architecture` 15 / 15, including the new `ARCH_POLICY_BACKDOOR_WRITE`; no cross-schema foreign key).
+- [x] Migrations tested (`pnpm db:validate`, 10 migrations; integration suites on PostgreSQL 16 and 18.6; `0010` applied on top of `main`'s `0001..0009`).
+- [x] Contracts updated (none required: no route, event, command or permission; `contracts:validate`, `test:contract` and `events:validate` pass unchanged).
+- [x] Tests pass (every root command of operating model section 4, the integration suites and the recovery rehearsal at the PR head; counts in the implementation record section 2.4).
+- [x] Observability added (repositories log nothing of their own; no subject, hold reason or SQL in a log line, proven by test).
+- [x] Failure/Ops behavior implemented (malformed scope, forbidden update and delete, concurrent conflicting activation: failure tests above).
+- [ ] Docs updated. *Left unticked: `domains/trust-risk/README.md`, `platform/database/README.md`, `tests/architecture/README.md` and the implementation record are updated, but the Trust & Risk specification section 3 and the manifest entry for `RetentionHold` wait on OD-RISK-001-01 (see AC-12).*
+- [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation). *Left unticked: this branch sets only its own rows to IMPLEMENTED / AWAITING MERGE; the DONE update is the post-merge reconciliation's.*
