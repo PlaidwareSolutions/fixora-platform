@@ -2,7 +2,7 @@
 
 **Derived view, not authority.** The requirement files in `docs/requirements/wave-0/` (status, owner, dependencies) and `execution-sequence.md` (order) remain authoritative. This table joins them with planning, implementation and evidence state so a session can see what is actionable without opening 41 files. When they disagree, the sources win and this file is corrected.
 
-**As of `main`:** `38fa1a1fe7783f99e2214d0782c0e3088799e286`, 2026-11-01. Progress: 39 / 41 DONE, 0 IN PROGRESS.
+**As of `main`:** `948eec96d184b46f9f0faa849432a874a6be0b34`, 2026-11-01. Progress: 41 / 41 DONE, 0 IN PROGRESS. Wave 0 is complete.
 **Maintained by:** the reconciliation step after each merge (Operating Manual section 24), alongside the progress report.
 
 Readiness vocabulary: `done` (status DONE on `main` with a reachable implementation commit), `ELIGIBLE` (every dependency DONE), `blocked by <IDs>` (at least one dependency not DONE). Regenerate the readiness column with:
@@ -21,8 +21,7 @@ for(const l of fs.readFileSync("docs/execution/wave-0/execution-sequence.md","ut
 
 | Seq | ID | Title | Recommended order | Blocking decision |
 | --- | --- | --- | --- | --- |
-| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | next (sequence) | none recorded |
-| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | after FIX-DEP-007 (sequence); Phase 1 plan in review on PR #133 | none recorded |
+| - | none | No Wave 0 requirement remains: all 41 are DONE. Wave 1 has no detailed requirement files or execution sequence yet, so nothing is eligible | - | the Wave 1 execution sequence is a sequence change and needs the owner's approval (operating model section 2 step 8) |
 
 Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claude-code-handover-assessment.md`.
 
@@ -69,8 +68,8 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | 37 | FIX-DEP-004 | Configure Cloudflare DNS/TLS/WAF routing | deployment/edge | DONE | FIX-DEP-001, FIX-SEC-002 | done | plan and completion record on `main` | merged | PR #120, 2026-11-01 (implementation commits `d929294`, `a794c3d`, `bf536a0`); four addresses live over HTTPS through Cloudflare on the temporary domain, verify pass on both sides; 114 Cloudflare and Railway rule tests added, the review stack recorded; CI gate green | WAF content and origin lock-down deferred by the founder (OD-SEC-002-02, -03, -07) | none |
 | 38 | FIX-DEP-005 | Configure environment-isolated private R2 | deployment/storage | DONE | FIX-DEP-001, FIX-DATA-004 | done | plan and completion record on `main` | merged | PR #125, 2026-11-01 (implementation commits `0149c08`, `d8b76d1`, `a74eb9e`); two private buckets live, prove 13, 10 and 6 isolation checks; 103 tooling tests and one storage fix, the review stack recorded; CI gate green | OD-DEP-005-05 (runtime keys to Railway when first needed) open, not blocking | none |
 | 39 | FIX-DEP-002 | Create Railway Staging project and ten resources | deployment | DONE | FIX-DEP-001, FIX-DEP-005 | done | plan and completion record on `main` | merged | PR #130, 2026-11-01 (implementation commits `5dfbaeb`, `32ba931`, `63370e4`), merged by the founder; Staging live and verified (4 addresses, own data stores, storage proof 13 of 13); Staging deploys from main (PR #131); CI gate green | Staging accepted for synthetic data only (OD-DEP-002-01, -02) | none |
-| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | cd | READY | FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | ELIGIBLE | none | not started | none | none | next |
-| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | recovery | READY | FIX-DEP-002, FIX-DATA-002 | ELIGIBLE | in review on branch (PR #133), not on `main` | not started | none | none | after FIX-DEP-007 |
+| 40 | FIX-DEP-007 | CD staging promotion and smoke checks | cd | DONE | FIX-DEP-002, FIX-DEP-004, FIX-DEP-006, FIX-OBS-001 | done | plan and completion record on `main` | merged | PR #137, 2026-11-01 (implementation commit `89c0393`, CI run 41361819785 green): the worker migration gate and the read-only smoke check; closed to DONE via PR #139, 2026-11-01 (closure commit `3493941`): smoke check 46 of 46 on Staging and Development at `f816a2f`; 62 smoke-tool tests and 6 migration-gate integration tests, the review stack recorded; CI gate green | OD-DEP-007-01 to -08 answered by the owner (recommended on all): M8 to FIX-DEP-008, client order a recorded deviation, upload check to FIX-HO-005, no GitHub automation; the OD-07 governance PR opened as PR #142, awaiting the founder's approval | none |
+| 41 | FIX-DATA-006 | Backup/restore runbook and restore drill framework | recovery | DONE | FIX-DEP-002, FIX-DATA-002 | done | plan and completion record on `main` | merged | PR #133, 2026-11-01 (implementation commits `cf09750`, `8a7604d`, `242fb5a`): runbooks and the restore drill, passed live on Staging and Development (ledger 0001 to 0005, 5 tables and 5 rows identical, scratch dropped); 94 drill unit tests and the 9-test CI rehearsal (docker `postgres:16` tools when the runner's major differs), the review stack recorded; CI gate green | OD-DATA-006-01 to -07 answered by the owner (recommended on all): no Development or Staging backups, RPO, RTO and retention with production, deleted test files accepted as lost, FD-14 follow-up on backups before beta; finding DATA6-1 owner unassigned | none |
 
 ## Work outside the numbered sequence
 
@@ -81,3 +80,6 @@ Decision numbers refer to section 9 of `docs/execution/handover/2026-10-31-claud
 | OpenAI Phase 1 review workflow | present, manual dispatch | optional audit for ADRs and material changes (decision 5) |
 | Local review worker | stopped and disabled 2026-10-31; scripts retired by PR #67 | none |
 | Progress website | derived from the report on `main`; rebuilt by Cloudflare Workers Builds on merge | republish by merging each reconciliation PR (operating model section 7) |
+| Wave 1 readiness proof (execution sequence, "Wave 1 Readiness Proof") | 2026-11-01: not run; not one of the 41 requirements, no requirement file or owner | run the synthetic foundation path and record the evidence |
+| Wave 1 detailed requirements, prompts and execution sequence | 2026-11-01: not written | write from the Master Requirements Catalog; the sequence PR merges only with the owner's approval |
+| Governance PR: a failed Staging smoke check stops new work (OD-DEP-007-07) | 2026-11-01: opened as PR #142 with the `needs-owner` label, awaiting the founder's approval | the owner approves or declines PR #142 |

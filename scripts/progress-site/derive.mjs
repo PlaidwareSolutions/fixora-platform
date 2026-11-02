@@ -287,7 +287,22 @@ export function deriveVisuals(model, fail) {
   const progress = deriveWaveProgress(model, fail);
   const runway = deriveDecisionRunway(model, progress, fail);
   const gate = deriveExitGate(model, board, fail);
-  return { board, timeline, progress, runway, gate };
+  const completed = deriveCompletedWave(progress, board);
+  return { board, timeline, progress, runway, gate, completed };
+}
+
+/**
+ * The wave the report's ledger covers (the Current Wave Detail heading), when every one of its
+ * requirements is merged and the first wave with work left is a later one, which therefore has
+ * no ledger in the report yet. The status view then describes the completed wave instead of
+ * pairing the next wave's empty count with the completed wave's exit gate. Null otherwise.
+ */
+export function deriveCompletedWave(progress, board) {
+  if (!progress || !board) return null;
+  const entry = progress.waves.find((candidate) => candidate.wave === board.wave);
+  if (!entry || entry.total === 0 || entry.remaining > 0) return null;
+  if (progress.current !== null && progress.current <= entry.wave) return null;
+  return { ...entry, next: progress.current };
 }
 
 const FRACTION = /\b(\d+)\s*\/\s*(\d+)\b/;

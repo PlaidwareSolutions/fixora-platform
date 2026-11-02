@@ -73,7 +73,12 @@ grid of same-size tiles (owner request of 2026-11-01); the headline figures from
 and the derived visuals (Wave 0 progress, exit gate, whole plan, fourth the **delivery timeline**,
 a tile the same size as its neighbours, next up with the last merge and any work in progress, a
 Blocked tile only when something is blocked, and founder decisions with the first ones needed);
-one cell per roadmap wave; under that row the **Now** tile,
+one cell per roadmap wave. The summary, the progress tile and the exit gate tile follow the wave
+the Current Wave Detail ledger covers: while it has work left they show the first wave with work
+left; once every one of its requirements is merged and the next wave has no ledger yet, they keep
+describing the completed wave ("complete", its gate all met) and name the next step, that wave's
+requirements and execution sequence for the founder's approval, without claiming the next wave
+starts by itself. Under the wave row sits the **Now** tile,
 full width, only while an open pull request carries a status block (see "The Now tile" below);
 and links to the details (layout by owner request of 2026-11-01). The build writes two more
 placeholders, each with the same evidence-commit attribute: one for the live tiles
