@@ -1,3 +1,11 @@
 # Architecture Decision Records
 
 Approved/proposed Fixora ADRs belong here. Material architecture changes must not be made silently.
+
+| ADR | Title | Status |
+|---|---|---|
+| [ADR-0010](ADR-0010-policy-engine-semantics.md) | Policy engine semantics | Accepted 2026-11-02 |
+| [ADR-0011](ADR-0011-cross-domain-call-pattern.md) | Cross-domain call pattern | Accepted 2026-11-02 |
+| [ADR-0012](ADR-0012-role-vocabulary.md) | Role vocabulary | Accepted 2026-11-02 |
+
+Numbering follows the Revised Roadmap's planned list (`docs/02-architecture/revised-roadmap.md`, section on ADRs): ADR-0001 to ADR-0009 stay reserved for its other planned records, and new records continue from ADR-0013. Each record carries exactly one `**Status:**` line (Proposed, Accepted, Rejected or Superseded), which the planning-document check and the progress tooling read; a Wave 1 requirement that depends on an ADR becomes eligible only once that ADR is Accepted on `main`.
