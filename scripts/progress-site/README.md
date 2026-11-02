@@ -2,7 +2,7 @@
 
 Private, read-only co-founder progress website, generated from the authoritative Markdown report.
 Repository tooling only: it is **not** one of the eight Fixora product deployables, it lives outside
-`apps/`, and it is not one of the 208 numbered requirements.
+`apps/`, and it is not one of the 219 numbered requirements.
 
 ```text
 docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md   (authoritative, on main)

@@ -354,3 +354,13 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment 2026-11-02: `ReinstateUser`
+
+**Approved by the founder on 2026-11-02** under open decision OD-ID-003-02 (founder decision round of 2026-11-02, recorded in PR #146). This amendment adds to sections 5, 7 and 9; the text above is unchanged and reads together with it.
+
+- **Section 5, Account state machine.** A transition `SUSPENDED -> ACTIVE` is added. `CLOSED` stays terminal, and no other state reaches `ACTIVE` through it.
+- **Section 7, Command contract.** `ReinstateUser` (Mutation) performs that transition. It may be invoked only by a user holding `platform_admin` (ADR-0012), requires a reason, is idempotent when externally retryable, and writes an audit record in the same transaction (sections 15 and 18: suspension changes are audited).
+- **Section 9, Published canonical events.** `USER_REINSTATED` v1 is published after the transition, through the outbox, like `USER_SUSPENDED`.
+- **Not added.** Removing a household member is not part of this amendment: the founder deferred it on 2026-11-02 to the wave that ships household invitations.
+- **Requirements.** FIX-ID-003 implements the transition, FIX-ID-002 the command and route, FIX-ID-004 the event, and FIX-ID-005 its authorization (`platform_admin` only).

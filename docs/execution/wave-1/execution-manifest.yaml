@@ -1,0 +1,236 @@
+wave: 1
+requirements:
+- sequence: 1
+  id: FIX-ID-001
+  title: 'Customer & Identity: schema, aggregate and repository foundation'
+  dependencies:
+  - FIX-PLAT-004
+  - FIX-PLAT-005
+  - FIX-SEC-003
+  - FIX-DATA-002
+  - FIX-DATA-003
+  - FIX-API-001
+  - ADR-0012
+  requirement: docs/requirements/wave-1/FIX-ID-001.md
+  prompt: docs/prompts/wave-1/FIX-ID-001_CLAUDE_PROMPT.md
+- sequence: 2
+  id: FIX-DATA-007
+  title: Retention registry and scheduled expiry job
+  dependencies:
+  - FIX-DATA-002
+  - FIX-DATA-003
+  - FIX-API-003
+  - FIX-EVT-003
+  - FIX-ID-001
+  - ADR-0012
+  requirement: docs/requirements/wave-1/FIX-DATA-007.md
+  prompt: docs/prompts/wave-1/FIX-DATA-007_CLAUDE_PROMPT.md
+- sequence: 3
+  id: FIX-RISK-001
+  title: 'Trust & Risk: schema, aggregate and repository foundation'
+  dependencies:
+  - FIX-PLAT-006
+  - FIX-SEC-003
+  - FIX-DATA-002
+  - FIX-DATA-003
+  - FIX-ID-001
+  - ADR-0010
+  requirement: docs/requirements/wave-1/FIX-RISK-001.md
+  prompt: docs/prompts/wave-1/FIX-RISK-001_CLAUDE_PROMPT.md
+- sequence: 4
+  id: FIX-HOME-001
+  title: 'Home Intelligence: schema, aggregate and repository foundation'
+  dependencies:
+  - FIX-SEC-003
+  - FIX-DATA-002
+  - FIX-DATA-003
+  - FIX-ID-001
+  requirement: docs/requirements/wave-1/FIX-HOME-001.md
+  prompt: docs/prompts/wave-1/FIX-HOME-001_CLAUDE_PROMPT.md
+- sequence: 5
+  id: FIX-ID-003
+  title: 'Customer & Identity: state-machine and invariant enforcement'
+  dependencies:
+  - FIX-ID-001
+  requirement: docs/requirements/wave-1/FIX-ID-003.md
+  prompt: docs/prompts/wave-1/FIX-ID-003_CLAUDE_PROMPT.md
+- sequence: 6
+  id: FIX-RISK-003
+  title: 'Trust & Risk: state-machine and invariant enforcement'
+  dependencies:
+  - FIX-RISK-001
+  - ADR-0010
+  requirement: docs/requirements/wave-1/FIX-RISK-003.md
+  prompt: docs/prompts/wave-1/FIX-RISK-003_CLAUDE_PROMPT.md
+- sequence: 7
+  id: FIX-HOME-003
+  title: 'Home Intelligence: state-machine and invariant enforcement'
+  dependencies:
+  - FIX-HOME-001
+  requirement: docs/requirements/wave-1/FIX-HOME-003.md
+  prompt: docs/prompts/wave-1/FIX-HOME-003_CLAUDE_PROMPT.md
+- sequence: 8
+  id: FIX-ID-002
+  title: 'Customer & Identity: command/query application layer'
+  dependencies:
+  - FIX-ID-001
+  - FIX-ID-003
+  - FIX-API-003
+  - FIX-API-004
+  - ADR-0011
+  - ADR-0012
+  requirement: docs/requirements/wave-1/FIX-ID-002.md
+  prompt: docs/prompts/wave-1/FIX-ID-002_CLAUDE_PROMPT.md
+- sequence: 9
+  id: FIX-RISK-002
+  title: 'Trust & Risk: command/query application layer'
+  dependencies:
+  - FIX-RISK-001
+  - FIX-RISK-003
+  - FIX-API-003
+  - FIX-API-004
+  - ADR-0010
+  - ADR-0011
+  requirement: docs/requirements/wave-1/FIX-RISK-002.md
+  prompt: docs/prompts/wave-1/FIX-RISK-002_CLAUDE_PROMPT.md
+- sequence: 10
+  id: FIX-HOME-002
+  title: 'Home Intelligence: command/query application layer'
+  dependencies:
+  - FIX-HOME-001
+  - FIX-HOME-003
+  - FIX-ID-002
+  - FIX-API-003
+  - FIX-API-004
+  - ADR-0011
+  requirement: docs/requirements/wave-1/FIX-HOME-002.md
+  prompt: docs/prompts/wave-1/FIX-HOME-002_CLAUDE_PROMPT.md
+- sequence: 11
+  id: FIX-HOME-006
+  title: 'Home Intelligence: geography, market model and out-of-area waitlist'
+  dependencies:
+  - FIX-HOME-001
+  - FIX-HOME-002
+  - FIX-ID-002
+  - ADR-0011
+  requirement: docs/requirements/wave-1/FIX-HOME-006.md
+  prompt: docs/prompts/wave-1/FIX-HOME-006_CLAUDE_PROMPT.md
+- sequence: 12
+  id: FIX-HOME-004
+  title: 'Home Intelligence: canonical events and consumers'
+  dependencies:
+  - FIX-HOME-002
+  - FIX-HOME-006
+  - FIX-EVT-001
+  - FIX-EVT-002
+  requirement: docs/requirements/wave-1/FIX-HOME-004.md
+  prompt: docs/prompts/wave-1/FIX-HOME-004_CLAUDE_PROMPT.md
+- sequence: 13
+  id: FIX-ID-004
+  title: 'Customer & Identity: canonical events and consumers'
+  dependencies:
+  - FIX-ID-002
+  - FIX-HOME-004
+  - FIX-RISK-002
+  - FIX-DATA-007
+  - FIX-EVT-001
+  - FIX-EVT-002
+  - FIX-EVT-004
+  requirement: docs/requirements/wave-1/FIX-ID-004.md
+  prompt: docs/prompts/wave-1/FIX-ID-004_CLAUDE_PROMPT.md
+- sequence: 14
+  id: FIX-RISK-004
+  title: 'Trust & Risk: canonical events and consumers'
+  dependencies:
+  - FIX-RISK-002
+  - FIX-DATA-007
+  - FIX-EVT-001
+  - FIX-EVT-002
+  - ADR-0012
+  requirement: docs/requirements/wave-1/FIX-RISK-004.md
+  prompt: docs/prompts/wave-1/FIX-RISK-004_CLAUDE_PROMPT.md
+- sequence: 15
+  id: FIX-ID-005
+  title: 'Customer & Identity: authorization, policy, audit and failure tests'
+  dependencies:
+  - FIX-ID-002
+  - FIX-ID-004
+  - FIX-RISK-002
+  - ADR-0010
+  - ADR-0011
+  - ADR-0012
+  requirement: docs/requirements/wave-1/FIX-ID-005.md
+  prompt: docs/prompts/wave-1/FIX-ID-005_CLAUDE_PROMPT.md
+- sequence: 16
+  id: FIX-HOME-005
+  title: 'Home Intelligence: authorization, policy, audit and failure tests'
+  dependencies:
+  - FIX-HOME-002
+  - FIX-HOME-004
+  - FIX-HOME-006
+  - FIX-ID-004
+  - FIX-ID-005
+  - FIX-RISK-002
+  - ADR-0010
+  - ADR-0011
+  - ADR-0012
+  requirement: docs/requirements/wave-1/FIX-HOME-005.md
+  prompt: docs/prompts/wave-1/FIX-HOME-005_CLAUDE_PROMPT.md
+- sequence: 17
+  id: FIX-RISK-005
+  title: 'Trust & Risk: authorization, policy, audit and failure tests'
+  dependencies:
+  - FIX-RISK-002
+  - FIX-RISK-003
+  - FIX-RISK-004
+  - FIX-HOME-006
+  - FIX-ID-005
+  - ADR-0010
+  - ADR-0011
+  - ADR-0012
+  requirement: docs/requirements/wave-1/FIX-RISK-005.md
+  prompt: docs/prompts/wave-1/FIX-RISK-005_CLAUDE_PROMPT.md
+- sequence: 18
+  id: FIX-HO-001
+  title: Authentication and household entry
+  dependencies:
+  - FIX-ID-002
+  - FIX-ID-005
+  - FIX-API-002
+  - FIX-SEC-001
+  - FIX-SEC-002
+  requirement: docs/requirements/wave-1/FIX-HO-001.md
+  prompt: docs/prompts/wave-1/FIX-HO-001_CLAUDE_PROMPT.md
+- sequence: 19
+  id: FIX-HO-002
+  title: Property onboarding
+  dependencies:
+  - FIX-HO-001
+  - FIX-HOME-002
+  - FIX-HOME-005
+  - FIX-HOME-006
+  requirement: docs/requirements/wave-1/FIX-HO-002.md
+  prompt: docs/prompts/wave-1/FIX-HO-002_CLAUDE_PROMPT.md
+- sequence: 20
+  id: FIX-HO-003
+  title: Property dashboard / Digital Twin
+  dependencies:
+  - FIX-HO-001
+  - FIX-HOME-002
+  - FIX-HOME-005
+  requirement: docs/requirements/wave-1/FIX-HO-003.md
+  prompt: docs/prompts/wave-1/FIX-HO-003_CLAUDE_PROMPT.md
+- sequence: 21
+  id: FIX-VS-001
+  title: Account + Property end-to-end
+  dependencies:
+  - FIX-ID-001
+  - FIX-HOME-001
+  - FIX-ID-004
+  - FIX-HOME-004
+  - FIX-HOME-006
+  - FIX-HO-002
+  - FIX-HO-003
+  - ADR-0011
+  requirement: docs/requirements/wave-1/FIX-VS-001.md
+  prompt: docs/prompts/wave-1/FIX-VS-001_CLAUDE_PROMPT.md

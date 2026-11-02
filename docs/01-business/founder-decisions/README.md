@@ -5,7 +5,7 @@ This folder records the founder decisions of the Founder Decision Register (`doc
 | ID | Decision | Decided | Record | Counsel review |
 |---|---|---|---|---|
 | FD-01 | Launch corridor and initial communities | 2026-11-01 | [FD-01-launch-corridor.md](FD-01-launch-corridor.md) | Not required; sales tax obligations to an advisor |
-| FD-14 | Data retention, deletion and media consent | 2026-11-01 | [FD-14-retention-consent.md](FD-14-retention-consent.md) | Recommended before beta; checklist in the record |
+| FD-14 | Data retention, deletion and media consent | 2026-11-01; amended 2026-11-02 (a fifth consent, for the waitlist) | [FD-14-retention-consent.md](FD-14-retention-consent.md) | Recommended before beta; checklist in the record |
 
 ## Record format
 

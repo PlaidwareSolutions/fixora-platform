@@ -124,7 +124,8 @@ every package.json dependency as an edge, and fails on any cycle (`ARCH_DOMAIN_C
 validator's package-level ban above stays in force. Inter-domain wiring remains an unresolved
 architecture decision outside FIX-REPO-005; no ADR was created by that requirement, and if resolving
 the wiring model meets the Constitution's ADR criteria it must be handled through that process by
-the owning work.
+the owning work. Forward note (Wave 1 plan, PR #146): ADR-0011 (proposed on PR #147) settles the
+wiring, and FIX-ID-005 builds the Customer & Identity implementation of the `platform/auth` `Authorizer` port.
 
 The suite also rejects a third-party module anywhere under a domain's `src/`
 (`ARCH_DOMAIN_EXTERNAL_IMPORT`; the governed allowlist in `tests/architecture/src/lib/allowlist.ts`

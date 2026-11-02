@@ -16,8 +16,8 @@ This report is a **derived management view**. It never decides architecture, req
 
 <!-- progress-metrics
 main_sha: 5070b339b6b4da25d1e2cde79f8c4a7fcbb4c09a
-catalog_total: 208
-wave_totals: 0=41,1=23,2=6,3=22,4=11,5=21,6=8,7=14,8=32,9=15,10=6,11=9
+catalog_total: 219
+wave_totals: 0=41,1=21,2=12,3=25,4=11,5=22,6=11,7=14,8=32,9=15,10=6,11=9
 wave_0_done: 41
 total_done: 41
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DATA-006,FIX-DEP-001,FIX-DEP-002,FIX-DEP-004,FIX-DEP-005,FIX-DEP-006,FIX-DEP-007,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003
@@ -97,12 +97,12 @@ Statuses use four values only. **DONE** means merged into `main`. **IN PROGRESS*
 |---|---|---|---|---|
 | Architecture & Planning | DONE, baseline | governance and specifications on `main` | none; governance continues through implementation and Architecture Decision Records | first ADR when a material decision arises |
 | Wave 0: Platform Foundation | DONE | 41 / 41 DONE | monorepo, shared tooling, the eight application workspaces, the thirteen domain skeletons, the architecture boundary tests, typed configuration, the stable error taxonomy, structured logging with correlation context, the PostgreSQL system of record with its fourteen approved logical schemas, the source-controlled migration framework with its validation, the database transaction foundation, the secret and environment conventions with their automated leakage guardrails, the server-side authentication-provider abstraction with its normalised authentication context the deny-by-default server-side authorisation primitives, the append-oriented audit foundation, the policy evaluation foundation and the feature flag foundation for controlled rollout, the provider adapter conventions, the canonical event contracts, the transactional outbox, the consumer idempotency foundation, the Redis coordination foundation, the outbox dispatcher that gives the worker its first running process and the API server that gives the backend its first running HTTP process with versioned routing, request identifiers, authentication on every request and the standard error body, the OpenAPI contract pipeline that keeps the published description of the API and the running server equal, the idempotency protection that makes a retried request act once, the optimistic concurrency standard that refuses a stale update instead of overwriting newer work, the inbound webhook framework that verifies a provider's callback and applies it once, the live status-stream foundation that tells an app a record changed without ever becoming the truth, private file storage with short-lived signed links, the health and readiness endpoints, vendor-neutral metrics, tracing and error reporting, the workflow health metrics that show a growing backlog or work waiting for a person, and the edge protection baseline with the API's cross-origin rules, rate limiting and the human-check port, the Railway Development environment with its ten services under a monitored $50 monthly budget, its public addresses over HTTPS through Cloudflare on a temporary domain, private file storage per environment on Cloudflare R2, the Staging environment with its own services, data stores and addresses, the continuous-integration pipeline on a protected `main` branch, where a failing check blocks a merge, the release order to the test environments with the worker migration gate and the read-only smoke check, and the backup and restore runbooks with a restore drill practised on Staging and Development; all 41 merged, nothing in progress | Wave 0 exit gate: all 13 criteria met (section 6); next, the Wave 1 requirements and execution sequence, the sequence approved by the founder, and the Wave 1 readiness proof |
-| Wave 1: Identity, Property, Policy | NOT STARTED | 0 / 23 | none | the founder decided the scope on 2026-11-02; the plan (pull request #146: execution sequence, catalog changes, requirement files and prompts; 21 requirements once merged) and ADR-0010 to ADR-0012 (pull request #147) await the founder; the readiness proof ran (pull request #145) |
-| Wave 2: Diagnosis | NOT STARTED | 0 / 6 | none | after Wave 1 |
-| Wave 3: Supply and Technician Onboarding | NOT STARTED | 0 / 22 | none | after Wave 2 |
+| Wave 1: Identity, Property, Policy | NOT STARTED | 0 / 21 | none | the founder decided the scope on 2026-11-02; the plan (execution sequence, 21 requirement files and prompts) is in pull request #146 for the founder's approval; ADR-0010 to ADR-0012 (pull request #147) await the founder's acceptance; the readiness proof ran (pull request #145) |
+| Wave 2: Diagnosis | NOT STARTED | 0 / 12 | none | after Wave 1; includes the four diagnosis screens FIX-HO-004 to FIX-HO-007, moved from Wave 1 on 2026-11-02, and two rows added on 2026-11-02: FIX-ID-006 (homeowner privacy controls and data export, before the invited beta) and FIX-RISK-006 (risk findings) |
+| Wave 3: Supply and Technician Onboarding | NOT STARTED | 0 / 25 | none | after Wave 2; includes the Trust & Risk rows FIX-RISK-010, FIX-RISK-012 and FIX-RISK-013 added on 2026-11-02 |
 | Wave 4: Booking, Matching, Dispatch | NOT STARTED | 0 / 11 | none | after Wave 3 |
-| Wave 5: Service Execution and Scope Change | NOT STARTED | 0 / 21 | none | after Wave 4 |
-| Wave 6: Commerce | NOT STARTED | 0 / 8 | none | after Wave 5; needs founder payment decisions |
+| Wave 5: Service Execution and Scope Change | NOT STARTED | 0 / 22 | none | after Wave 4; includes the Trust & Risk row FIX-RISK-007 added on 2026-11-02 |
+| Wave 6: Commerce | NOT STARTED | 0 / 11 | none | after Wave 5; needs founder payment decisions; includes the Trust & Risk rows FIX-RISK-008, FIX-RISK-009 and FIX-RISK-011 added on 2026-11-02 |
 | Wave 7: Completion, Digital Twin Learning, Engagement | NOT STARTED | 0 / 14 | none | after Wave 6 |
 | Wave 8: Operations Hardening | NOT STARTED | 0 / 32 | none | after Wave 7 |
 | Wave 9: Growth and Intelligence | NOT STARTED | 0 / 15 | none | after Wave 8 |
@@ -130,19 +130,19 @@ The five most recent merges, the work in progress and the next three requirement
 | Wave | Scope | Requirements | Status | What the business gets |
 |---|---|---|---|---|
 | 0 | Platform Foundation | 41 | DONE, 41 / 41 DONE | The engineering base: repository, standards, eight applications, thirteen domain skeletons, configuration, errors, logging, database, security, authentication and authorisation, audit, policy, feature flags, events and outbox, API foundations, health checks, observability, continuous integration, development and staging environments, backup drills |
-| 1 | Identity + Property + Policy | 23 | NOT STARTED, 0 / 23 | Accounts, households, consent, the first version of the Property Digital Twin, geography and market model, and the policy engine that keeps founder thresholds configurable |
-| 2 | Diagnosis | 6 | NOT STARTED, 0 / 6 | Guided video intake, AI-assisted preliminary scope and safety classification with human review |
-| 3 | Supply / Technician Onboarding | 22 | NOT STARTED, 0 / 22 | Contractor and technician onboarding, credentials, insurance, skills, availability and eligibility |
+| 1 | Identity + Property + Policy | 21 | NOT STARTED, 0 / 21 | Accounts, households, consent, the first version of the Property Digital Twin, geography and market model, and the policy engine that keeps founder thresholds configurable |
+| 2 | Diagnosis | 12 | NOT STARTED, 0 / 12 | Guided video intake, AI-assisted preliminary scope and safety classification with human review |
+| 3 | Supply / Technician Onboarding | 25 | NOT STARTED, 0 / 25 | Contractor and technician onboarding, credentials, insurance, skills, availability and eligibility |
 | 4 | Booking / Matching / Dispatch | 11 | NOT STARTED, 0 / 11 | Service requests, matching, offers, assignment and scheduling |
-| 5 | Service Execution / Scope Change | 21 | NOT STARTED, 0 / 21 | Work orders, on-site scope confirmation, customer-approved scope changes, evidence and completion |
-| 6 | Commerce | 8 | NOT STARTED, 0 / 8 | Payment authorisation and capture, refunds, payouts and reconciliation; requires the open founder payment decisions |
+| 5 | Service Execution / Scope Change | 22 | NOT STARTED, 0 / 22 | Work orders, on-site scope confirmation, customer-approved scope changes, evidence and completion |
+| 6 | Commerce | 11 | NOT STARTED, 0 / 11 | Payment authorisation and capture, refunds, payouts and reconciliation; requires the open founder payment decisions |
 | 7 | Completion / Digital Twin Learning / Engagement | 14 | NOT STARTED, 0 / 14 | Confirmed outcomes updating the home record, notifications, reviews and referrals |
 | 8 | Operations Hardening | 32 | NOT STARTED, 0 / 32 | Exception queues, claims, quality management, manual fallback and the operations console at depth |
 | 9 | Growth + Intelligence | 15 | NOT STARTED, 0 / 15 | Lifecycle campaigns, demand orchestration, analytics and experimentation |
 | 10 | Ecosystem | 6 | NOT STARTED, 0 / 6 | Partner integrations, external identifiers, catalogues |
 | 11 | Production Hardening / Controlled Paid Pilot | 9 | NOT STARTED, 0 / 9 | The production environment, security and performance hardening, paid-pilot readiness checklist |
 
-Requirement counts come from the Master Requirements Catalog, which holds 208 items. Detailed requirement files exist today only for Wave 0; later waves receive detailed requirements before they begin, in line with catalog governance. Waves normally run in order, and a later wave may start early only when its dependencies are satisfied and the architecture is stable.
+Requirement counts come from the Master Requirements Catalog, which holds 219 items. Detailed requirement files exist today only for Wave 0; later waves receive detailed requirements before they begin, in line with catalog governance. Waves normally run in order, and a later wave may start early only when its dependencies are satisfied and the architecture is stable.
 
 ## 6. Current Wave Detail: Wave 0, Platform Foundation
 
@@ -305,14 +305,14 @@ All figures are reproduced by `node scripts/progress-metrics.mjs` against `main`
 
 | Metric | Value | Source |
 |---|---|---|
-| Catalog requirements, total | 208 | Master Requirements Catalog |
+| Catalog requirements, total | 219 | Master Requirements Catalog |
 | Requirements DONE (merged) | 41 | requirement status on `main` plus reachable implementation commit |
-| Requirements IN PROGRESS | 0 | none; Wave 0 is complete and no Wave 1 requirement file exists yet |
-| Requirements NOT STARTED | 167 | remainder |
+| Requirements IN PROGRESS | 0 | none; Wave 0 is complete and the Wave 1 requirement files are proposed on PR #146, not on `main` |
+| Requirements NOT STARTED | 178 | remainder |
 | Requirements BLOCKED | 0 | no blocked status recorded |
 | Wave 0 progress | 41 / 41 DONE, 0 IN PROGRESS, 0 NOT STARTED | Wave 0 requirement files on `main` |
 | Wave 0 sequence position | 41 of 41 steps complete (positions 01 to 41); no step remains, and Wave 1 has no execution sequence yet | Wave 0 execution sequence |
-| Detailed requirement files written | 41 of 208, all Wave 0; Wave 1's 23 not written yet | docs/requirements |
+| Detailed requirement files written | 41 of 219, all Wave 0; Wave 1's 21 not yet on `main` | docs/requirements |
 | Architecture Decision Records | 0 | docs/adr; FIX-REPO-005, FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-002, FIX-DATA-001, FIX-DATA-002, FIX-DATA-003, FIX-SEC-001, FIX-PLAT-004, FIX-PLAT-005, FIX-SEC-003, FIX-PLAT-006, FIX-PLAT-007, FIX-PLAT-008, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004, FIX-DATA-005, FIX-EVT-003, FIX-API-001 to FIX-API-006, FIX-DATA-004, FIX-OBS-001, FIX-OBS-002, FIX-OBS-003, FIX-SEC-002, FIX-DEP-001, FIX-DEP-004, FIX-DEP-005, FIX-DEP-002, FIX-DEP-006, FIX-DEP-007 and FIX-DATA-006 created none (FIX-API-001 recorded the framework decision open for the founder instead of making it; FIX-API-002 recorded its one tooling library for the founder); for FIX-PLAT-008 the founder recorded decision D0 that the shared conventions need none |
 | Railway environments provisioned | 2 of 3 | Development (FIX-DEP-001) and Staging (FIX-DEP-002), both merged 2026-11-01: ten services each in US East, private networking only, under one shared monitored $50 monthly budget (see the hosting spend in section 1); Staging holds synthetic data only; since FIX-DEP-007 every merge reaches both with the migration gate and is smoke-checked (46 of 46 on each at `f816a2f`), and since FIX-DATA-006 a restore drill passed on each; no automatic backups by the founder's decision; FIX-DEP-003 in Wave 11 |
 | Deployable applications buildable | 8 of 8, all eight deployed to Railway Development since FIX-DEP-001; 3 of the 3 backend processes run (`fixora-worker` since FIX-EVT-003, `fixora-api` since FIX-API-001, `fixora-ai-worker` as a start-up placeholder since FIX-DEP-001) | FIX-REPO-002 implementation record: each of the eight builds independently; the FIX-EVT-003, FIX-API-001 and FIX-DEP-001 records for the running processes |
@@ -349,7 +349,7 @@ Only the 10 most recent entries are kept here. Earlier entries, back to 2026-09-
 
 ## Appendix A. Product Vision
 
-Fixora is being built as a home-maintenance decision and fulfilment platform: a homeowner records a short guided video, receives a preliminary scope and estimate range, and is routed to a vetted local professional who confirms the work. The engineering plan is organised as 208 numbered requirements across twelve waves, from platform foundation (Wave 0) to a controlled paid pilot (Wave 11). Implementation formally started on 2026-09-27 after the architecture and governance documents were approved.
+Fixora is being built as a home-maintenance decision and fulfilment platform: a homeowner records a short guided video, receives a preliminary scope and estimate range, and is routed to a vetted local professional who confirms the work. The engineering plan is organised as 219 numbered requirements across twelve waves, from platform foundation (Wave 0) to a controlled paid pilot (Wave 11). Implementation formally started on 2026-09-27 after the architecture and governance documents were approved.
 
 **What Fixora is.** A platform that helps a homeowner understand a maintenance problem and reach the right professional in minutes rather than days, and that makes each home smarter over time. At maturity the architecture documents describe a "Home Intelligence and Services Operating Platform" connecting homeowners, their homes, AI decision support, a local marketplace of technicians and contractors, service execution, payments and an ecosystem of parts, manufacturers, builders and partners.
 
@@ -543,7 +543,7 @@ One entry per merged requirement, written when it merges, oldest first. The shor
 
 | Gap | Effect | Owner of the fix |
 |---|---|---|
-| Master Requirements Catalog status column reads PLANNED for all 208 entries, including seventeen merged requirements | Catalog cannot be used for progress; this report derives status from requirement files and git | Requirements governance; decide whether the column is maintained |
+| Master Requirements Catalog status column reads PLANNED for all 219 entries, including seventeen merged requirements | Catalog cannot be used for progress; this report derives status from requirement files and git | Requirements governance; decide whether the column is maintained |
 | `@fixora/validation` has no owning requirement in the catalog or Wave 0 sequence | Skeleton exists; substantive implementation deferred. `@fixora/platform-config` (FIX-PLAT-001) validates configuration only, `@fixora/platform-errors` (FIX-PLAT-003) validates error definitions only, `@fixora/platform-observability` (FIX-PLAT-002) validates log contexts and bindings only and `@fixora/platform-database` (FIX-DATA-001, FIX-DATA-002, FIX-DATA-003) validates the database connection setting, schema names, migration sets and query parameters only, and FIX-SEC-001 added repository tooling and no package; none fills this gap | Requirements process |
 | `docs/execution/wave-0/START_HERE.md` and the Wave 0 execution manifest reference requirement and prompt files in a path form that does not exist under those names | Minor onboarding confusion; the execution-sequence table the progress tooling reads is unaffected. Restated by FIX-PLAT-002 as finding V6, not repaired | Documentation maintenance |
 | Some architecture documents still describe three web clients; the 2026-09-27 amendment sets five deployables | Readers must apply the amendment | Architecture documentation |
