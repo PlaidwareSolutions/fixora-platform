@@ -27,8 +27,8 @@ export type {
   PolicyEvaluation,
   PolicyOutcome,
 } from './definition.js';
-export { isUnresolved, unresolved } from './version.js';
-export type { ParameterValue, PolicyVersion, UnresolvedValue } from './version.js';
+export { isUnresolved, readVersion, unresolved } from './version.js';
+export type { ParameterValue, PolicyVersion, UnresolvedValue, VersionReading } from './version.js';
 export type { PolicyScope, PolicySource } from './source.js';
 export { MAX_POLICY_SNAPSHOT_BYTES } from './json.js';
 export { assertPolicyAllows, evaluatePolicy, isPolicyDecisionRecord } from './evaluate.js';

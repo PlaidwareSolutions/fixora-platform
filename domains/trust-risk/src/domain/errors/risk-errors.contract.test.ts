@@ -1,0 +1,52 @@
+/**
+ * The Trust & Risk error contract (FIX-RISK-003 D3 and D16): the literal code, category, HTTP status
+ * and retryability of every code the domain defines, FIX-RISK-001's included. A route of FIX-RISK-005
+ * maps these codes, so a change here is a contract change and must be deliberate. Runs under
+ * `pnpm test` and `pnpm test:contract`.
+ */
+import { describe, expect, test } from 'vitest';
+
+import { RISK_ERRORS } from './risk-errors.js';
+
+/** code, category, status, retryable, owner */
+const CONTRACT: readonly (readonly [string, string, number, boolean, string])[] = [
+  ['POLICY_SCOPE_INVALID', 'VALIDATION', 400, false, 'FIX-RISK-001'],
+  ['RISK_WRITE_REJECTED', 'INTERNAL', 500, false, 'FIX-RISK-001'],
+  ['POLICY_VERSION_TRANSITION_INVALID', 'CONFLICT', 409, false, 'FIX-RISK-003'],
+  ['POLICY_VERSION_IMMUTABLE', 'CONFLICT', 409, false, 'FIX-RISK-003'],
+  ['POLICY_VERSION_VALUES_INVALID', 'VALIDATION', 422, false, 'FIX-RISK-003'],
+  ['POLICY_APPROVAL_SEPARATION_REQUIRED', 'CONFLICT', 409, false, 'FIX-RISK-003'],
+  ['POLICY_EFFECTIVE_WINDOW_INVALID', 'VALIDATION', 422, false, 'FIX-RISK-003'],
+  ['POLICY_SCOPE_CONFLICT', 'CONFLICT', 409, false, 'FIX-RISK-003'],
+  ['RISK_TRANSITION_REASON_REQUIRED', 'VALIDATION', 400, false, 'FIX-RISK-003'],
+  ['RISK_ACTOR_NOT_PERMITTED', 'AUTH', 403, false, 'FIX-RISK-003'],
+  ['POLICY_NOT_DECLARED', 'NOT_FOUND', 404, false, 'FIX-RISK-003'],
+  ['POLICY_DEFINITION_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-003'],
+  ['POLICY_VERSION_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-003'],
+  ['POLICY_DECISION_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-003'],
+  ['RETENTION_HOLD_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-003'],
+  ['RETENTION_HOLD_TRANSITION_INVALID', 'CONFLICT', 409, false, 'FIX-RISK-003'],
+];
+
+describe('the Trust & Risk error contract', () => {
+  test('every code has exactly the category, status, retryability and owner of the contract table', () => {
+    expect(
+      RISK_ERRORS.map((definition) => [
+        definition.code,
+        definition.category,
+        definition.status,
+        definition.retryable,
+        definition.owner,
+      ]),
+    ).toEqual(CONTRACT);
+  });
+
+  test('no message or details description invites a value, a reason text or a caller-supplied name', () => {
+    for (const definition of RISK_ERRORS) {
+      expect(definition.message).not.toMatch(/\{|\}|%s|\$\{/);
+      // a description that names details says the input is never echoed, or names closed sets only
+      const description = definition.description ?? '';
+      expect(description).not.toMatch(/details\.(value|reason_text|subject|context|name)\b/);
+    }
+  });
+});

@@ -31,10 +31,14 @@ export interface PolicyVersionChanges extends ExpectedPolicyVersion {
 }
 
 /**
- * The Policy version repository (FIX-RISK-001, decisions D4 to D7 and D11), with the conventions of
- * `PolicyDefinitionRepository`. A stale expected version is the platform `VERSION_CONFLICT`. The
- * exclusive-activation guard (PE-7(a), D7) surfaces as `RISK_WRITE_REJECTED`, recognisable with the
- * infrastructure's `isExclusiveActivationConflict`; FIX-RISK-003 maps it to `POLICY_SCOPE_CONFLICT`.
+ * The Policy version repository (FIX-RISK-001, decisions D4 to D7 and D11; FIX-RISK-003 D9), with
+ * the conventions of `PolicyDefinitionRepository`. A stale expected version is the platform
+ * `VERSION_CONFLICT`. The exclusive-activation guard (PE-7(a), D7) surfaces as
+ * `POLICY_SCOPE_CONFLICT` (`details.rule` `exclusive-scope`, the database error on `cause`),
+ * recognisable with the infrastructure's `isExclusiveActivationConflict`. A state change outside
+ * the ADR-0010 PE-12 pairs, an `APPROVED` or `ACTIVE` version without an approval, and any other
+ * `risk` guard refusal are `RISK_WRITE_REJECTED` with the cause; the lifecycle refuses them first
+ * with its own codes.
  */
 export interface PolicyVersionRepository {
   /**
@@ -68,4 +72,12 @@ export interface PolicyVersionRepository {
   ): Promise<readonly PolicyVersionAggregate[]>;
   /** Writes `changes` through `versionedUpdate` and returns the saved version. */
   save(tx: Transaction, changes: PolicyVersionChanges): Promise<PolicyVersionAggregate>;
+  /**
+   * Serialises every activation and retirement of one policy (FIX-RISK-003 D9): increments the
+   * definition's `activation_guard`, the row the exclusive-activation guard also bumps. Under READ
+   * COMMITTED a concurrent lifecycle change of the policy waits for this transaction; under
+   * REPEATABLE READ or SERIALIZABLE it fails with the retryable `DATABASE_SERIALIZATION_FAILURE`.
+   * An unknown definition is `RISK_WRITE_REJECTED`.
+   */
+  serialiseLifecycle(tx: Transaction, policyDefinitionId: string): Promise<void>;
 }

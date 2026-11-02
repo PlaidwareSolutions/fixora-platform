@@ -514,6 +514,24 @@ the closed set pass, so the `0006` closed-set `CHECK`s still name it. It reuses
 `SENT` on, `accepted_at` and `accepted_by_user_id` set exactly when `ACCEPTED`, `revoked_at`
 exactly when `REVOKED`). It uses only SQL valid on PostgreSQL 16 and 18.
 
+`0013_risk-lifecycle-guards.sql` (FIX-RISK-003, owner `trust-risk`) is the database side of the
+Trust & Risk lifecycles; expand only, with no table, column or row.
+`risk.guard_policy_version_transition()` (trigger `policy_versions_guard_edge`, `BEFORE UPDATE OF
+state`) admits a changed state of
+`risk.policy_versions` only along the ADR-0010 PE-12 pairs `DRAFT -> VALIDATED -> APPROVED ->
+ACTIVE -> RETIRED` and the abandonment of a `DRAFT`, `VALIDATED` or `APPROVED` version to
+`RETIRED`; any other change is refused with the constraint name `policy_versions_transition_check`,
+so a `RETIRED` version is never reactivated. The trigger sorts between the `0010` content guard and
+the exclusive-activation guard, so the content refusals are still the ones observed and an illegal
+pair is refused before `activation_guard` is bumped. The named check
+`policy_versions_approval_present_check` keeps an `APPROVED` or `ACTIVE` version from lacking its
+approval (PE-19); no version row exists in any environment (PE-21), so it is validated at once.
+`risk.guard_retention_hold_transition()` (trigger `retention_holds_released_terminal`) refuses any
+state change of a `RELEASED` hold with the constraint name of the same name, so a release record is
+never cleared. Both guards raise SQLSTATE `23514` and are the second refusal: the Trust & Risk
+domain refuses an illegal transition first with its own code. It uses only SQL valid on PostgreSQL
+16 and 18.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
