@@ -102,4 +102,111 @@ One fresh-context critique (16 findings, 14 distinct: the AC-06 rollback test an
 
 ## 2. Phase 2 implementation record
 
-Not started. This section records the files, deviations, review, tests with counts and acceptance proof when the implementation is verified.
+Implemented on `req/FIX-RISK-003-policy-invariants` (draft pull request #162) in three sequential parts: A the database guard, the codes and the repository changes; B the pure state machines and invariants; C the lifecycle persistence, observability, the lifecycle integration suites and the records. The branch was not merged with `main` during the work; `main` has since taken `0012_identity-invariants.sql` (FIX-ID-003, PR #159), so this branch's `0012` is renumbered at merge (section 2.6).
+
+### 2.1 Files
+
+- **Part A, database guard, codes and repository changes.**
+  - `platform/database/migrations/0012_risk-lifecycle-guards.sql` (`-- owner: trust-risk`, expand-only): `risk.guard_policy_version_transition()` with trigger `policy_versions_guard_edge` (D2 pairs only, else 23514 `policy_versions_transition_check`; fires after `policy_versions_guard_content` and before `policy_versions_guard_exclusive_active`), `policy_versions_approval_present_check`, and `risk.guard_retention_hold_transition()` with trigger `retention_holds_released_terminal`. `platform/database/src/testing.ts`: the two functions added to `BUNDLED_MIGRATION_FUNCTIONS`. `platform/database/README.md`: the `0012` paragraph.
+  - `domains/trust-risk/src/domain/errors/risk-errors.ts`: the fourteen D3 codes (owner `FIX-RISK-003`) after the two FIX-RISK-001 codes; `risk-errors.test.ts` rewritten; `risk-errors.contract.test.ts`, `vitest.contract.config.ts` and the `test:contract` script added.
+  - `policy-version-repository.ts` (interface and implementation): `serialiseLifecycle` (`SERIALISE_LIFECYCLE_SQL`, exactly the activation-guard bump); `save` maps the exclusive-activation refusal to `POLICY_SCOPE_CONFLICT` (`details { rule: 'exclusive-scope' }`, cause kept). `sql.ts`: `isExclusiveActivationConflict` accepts `POLICY_SCOPE_CONFLICT`.
+  - Suites: `exclusive-activation` and `schema` updated; `lifecycle-guards.integration.test.ts` new (37 tests).
+- **Part B, pure state machines** (`domains/trust-risk/src/domain/state-machines/`): `policy-version-state-machine.ts` (the PE-12 table, 9 legal transitions), `transition-reason.ts`, `policy-values.ts`, `separation-of-duties.ts`, `effective-window.ts`, `scope-conflict.ts`, `policy-version-transitions.ts`, `retention-hold-state-machine.ts`, `actor-permissions.ts`, nine unit test files and `lifecycle-fixtures.test-support.ts`. `platform/policy`: `readVersion` and `VersionReading` exported from the root, `index.test.ts`, README "Validating a stored version". `domains/trust-risk/package.json`: `@fixora/platform-config` to a runtime dependency.
+- **Part C, lifecycle persistence and observability.**
+  - `state-machines/policy-version-lifecycle.ts`: `createPolicyVersionLifecycle({ definitions, versions, logger, telemetry, systemActors?, retireSystemActors? })` with `createDraft`, `rollback`, `editDraft`, `validate`, `approve`, `activate`, `retire` and `abandon`, and the `PolicyVersionLifecycle` interface. `state-machines/retention-hold-lifecycle.ts`: `createRetentionHoldLifecycle({ holds, logger, telemetry, systemActors? })` with `place` and `release`, and the `RetentionHoldLifecycle` interface. Both import only domain interfaces as types (H-6).
+  - `state-machines/lifecycle-metrics.ts`: `POLICY_TRANSITION_REFUSED` (`defineCounter`, `trust_risk.policy_transition.refused`, labels `operation` and `error_code`), `TRUST_RISK_INSTRUMENTS`, `REFUSAL_MESSAGE` and `refusalRecorder`; `lifecycle-metrics.test.ts` (9 tests).
+  - `domains/trust-risk/package.json`: `@fixora/platform-observability` moved from dev to runtime dependency; `pnpm-lock.yaml` changed only in the trust-risk importer (with Part B's move, +6/-6 lines; `pnpm install --frozen-lockfile` reports it up to date).
+  - Integration (`src/infrastructure/repositories/`): `lifecycle.test-support.ts` (the lifecycles over the real repositories with `TEST_REGISTRY`, a memory log sink and an in-file memory exporter), `policy-version-lifecycle.integration.test.ts` (40), `retention-hold-lifecycle.integration.test.ts` (7), `lifecycle-concurrency.integration.test.ts` (9).
+  - `domains/trust-risk/README.md`: the "Lifecycles (FIX-RISK-003)" section (operations, codes, the H-2 drop rule, observability), the suites, and the manifest sentence (D17).
+- **Records.** This file and the progress report's own FIX-RISK-003 row (IMPLEMENTED / AWAITING MERGE) with its claims block entry. `manifest.yaml` is unchanged (D17: no entity, command, query, job or event, and the manifest has no state-machine field). `docs/04-domains/` is not edited (OD-RISK-003-01).
+
+### 2.2 Deviations from section 1, each inside the delegated boundary
+
+Part A:
+
+1. **Fourteen codes.** All D3 codes are defined, including `RISK_ACTOR_NOT_PERMITTED`, `POLICY_DEFINITION_NOT_FOUND` and `POLICY_DECISION_NOT_FOUND`, which Parts B and C, H-3 and FIX-RISK-002 need.
+2. **Progress report claims block.** Besides the row, the claims block lists FIX-RISK-003 (first `in_progress`, now `awaiting_merge`); with the row alone the progress-site report check fails (`SITE_BOARD_CLAIMS_MISMATCH`). FIX-RISK-001 did the same.
+3. **README in Part A.** `domains/trust-risk/README.md` statements made false by Part A (error file, `save`, suites) were corrected then; Part C wrote the lifecycle section.
+4. **Drop-list order.** The two functions go at the top of `BUNDLED_MIGRATION_FUNCTIONS`, matching its newest-first order; still a two-line addition.
+5. **No fixture changes.** The FIX-RISK-001 fixtures already walk the legal order and no test reopened a hold; only the schema suite's raw `ACTIVE` control row and two exclusive-activation assertions changed.
+
+Part B:
+
+6. **`actor-permissions.ts`** is a new file: D11 had no place in D1's list. `permittedActor` validates with `actorReference`, admits a `user` everywhere and a `system` actor only for retire when listed; every pure transition calls it first.
+7. **`DeclaredPolicy { name, parameters }`** types `validateValues` and `guardCreate`, because `PolicyDefinition<P>` does not assign to the plain type; `validateValues` still requires `isPolicyDefinition`.
+8. **`predecessor-starts-later` only when the windows overlap.** A bounded new window ending at or before a later open-ended version's start is accepted (no PE-7(a) overlap). A reading for the reviewer.
+9. **A second open-ended predecessor to close is `exclusive-scope`.** The database makes it impossible; the domain fails closed.
+10. **Fixed check order:** actor, PE-12 pair, reason, the operation's guards; except `releaseHold` (state before reason, so a second release is `RETENTION_HOLD_TRANSITION_INVALID` even without a reason) and `editDraft` (`POLICY_VERSION_IMMUTABLE`, D4).
+11. **Optional `effectiveTo` (D7):** `undefined` keeps the stored end, `null` makes the window open-ended.
+12. **Unit test support without `vitest`.** `ARCH_DOMAIN_EXTERNAL_IMPORT` refuses the runner in a support file, so its `appError` helper rethrows anything that is not an `AppError`.
+
+Part C:
+
+13. **Factories rather than free functions.** D14 names functions `(deps, tx, input)`; they are built once by `createPolicyVersionLifecycle(deps)` and `createRetentionHoldLifecycle(deps)` (which check the deps and return frozen objects whose methods take `(tx, input)`), in `src/domain/state-machines/` as D1 and D14 place them, not in `src/infrastructure/repositories/` (the PE-12 import-check collision the critique found). The `PolicyVersionLifecycle` and `RetentionHoldLifecycle` interfaces sit beside the implementations rather than in `src/domain/aggregates/`, since they name `TransitionRecord` from `state-machines/` and the aggregates layer imports nothing from it.
+14. **Return value.** Each method returns `{ version, record }` (holds `{ hold, record }`), not the record alone: the caller needs the saved optimistic-concurrency version for its response without a second read.
+15. **`rollback` is a lifecycle method** (D4, AC-02 integration); D14's list omitted it. Its record is a `create` record of the new draft.
+16. **Expected version checked before serialisation too.** `activate` and `retire` compare the loaded version with the expected one before `serialiseLifecycle` as well as after the reload (D9), so a stale request writes nothing at all, not even the activation-guard bump (asserted).
+17. **Inputs.** `createDraft` also takes `at` (the record's time) and an optional window; `validate` takes the code `definition` directly, the pure function's input.
+18. **What counts as a refusal (D15).** Any non-retryable `AppError`: the D3 codes, the platform `VERSION_CONFLICT`, and the repository-mapped `RISK_WRITE_REJECTED` and `POLICY_SCOPE_CONFLICT`. Retryable errors (serialization, availability) and `TypeError`s are neither logged nor counted. `policy_name` is logged only once it is a declared or stored name, so a `POLICY_NOT_DECLARED` line carries none; holds use the same counter with `operation` `place` or `release`. The log and the counter are each wrapped so a failing sink never masks the refusal.
+19. **AC-06 fault.** The second connection re-saves the target with its fields unchanged (bumping its version) rather than changing its window; the effect, a real stale `versionedUpdate` after the predecessor write, is the same.
+20. **Test support.** `lifecycle.test-support.ts` builds its own memory exporter, since a support file may not import `@fixora/platform-observability/testing`; the unit test `lifecycle-metrics.test.ts` (not in the plan) covers the recorder and the constructors' checks.
+
+### 2.3 Review
+
+The tier HIGH review of the whole branch confirmed two findings, both fixed on 2026-11-02, each with regression tests that failed before the fix and pass after it.
+
+| # | Finding (severity) | Fix | Regression tests |
+| --- | --- | --- | --- |
+| R-1 | `releaseHold` accepted a release time earlier than the placement; because the placement time is the caller's clock, the 0010 check `retention_holds_released_at_check` refused it as `RISK_WRITE_REJECTED` (500), not a domain outcome (low) | `releaseHold` records a release whose `at` precedes `placedAt` at the placement instant, in the change and the record alike (deviation 21) | `retention-hold-state-machine.test.ts` "a release stamped before the placement (clock skew) is recorded at the placement instant"; `retention-hold-lifecycle` "a release stamped before the placement (clock skew) succeeds at the placement instant" (before the fix: `RISK_WRITE_REJECTED`) |
+| R-2 | PE-19 compared the approver with the stored creator only, while any `user` could edit a draft and a rollback of a never-approved version made the person rolling back its creator, so the author of the values could approve them alone (medium) | Only the creator edits a draft, and only the creator rolls back a never-approved version; anyone else is `RISK_ACTOR_NOT_PERMITTED` with `details { operation, actorType: 'user' }` (deviation 22) | `policy-version-transitions.test.ts` "an edit of a DRAFT by anyone but its creator ..." and "rollback of a never-approved DRAFT / VALIDATED / RETIRED version by anyone but its creator ..."; `policy-version-lifecycle` "an edit of a DRAFT by anyone but its creator ... the row is unchanged" and "rollback of a never-approved version by anyone but its creator ...; its creator may" |
+
+Part D (review fixes):
+
+21. **Release before placement is clamped, not refused (R-1).** Clock skew between instances is not the caller's fault and a refusal would not succeed on retry, so the release is stamped at `placedAt`, the earliest instant the 0010 check allows (the reading its comment gives: a release stamped with the placement instant satisfies the check). No code is added.
+22. **The creator is the only author (R-2).** No editor column is added (the requirement adds no table or column); restricting edit and never-approved rollback to the creator makes the stored `createdBy` the only author, so the existing PE-19 check covers the requirement's goal ("approved by its own author"). An approved source may still be rolled back by any `user`, since its values passed separation of duties once. Another user who wants different values creates a new draft. If the owner prefers shared drafting, the alternative is a stored last editor joined to the PE-19 check (a schema change); recorded, not decided here.
+
+After the fixes, on the staged tree (2026-11-02): `@fixora/domain-trust-risk` unit 389 / 389 in 19 files and integration 227 / 227 in 10 files (`fixora_test_risk003`, PostgreSQL 16.14); `pnpm test:integration --concurrency=1 --force` 35 / 35 tasks, 547 tests, none failed; `pnpm test:integration:recovery` 9 / 9; root battery green (`lint`, `format:check`, `typecheck`, `test:architecture`, `pnpm test` 52 / 52 tasks with Vitest 1,960 passed and the node runner 1,249 / 1,249, `build`, `bundles:check`, `contracts:validate`, `test:contract`, `events:validate`, `db:validate`, planning-docs check). No SQL changed, so the PostgreSQL 18 run of section 2.4 was not repeated.
+
+### 2.4 Tests and battery, at the implementation commit
+
+All run and passed on 2026-11-02 on the staged tree of Parts A to C.
+
+| Check | Result |
+| --- | --- |
+| `@fixora/domain-trust-risk` unit | 384 / 384 in 19 files: Part A's 140 (9 files, the contract file included), Part B's 235 (`policy-version-transitions` 46, `policy-version-state-machine` 40, `separation-of-duties` 34, `scope-conflict` 29, `actor-permissions` 21, `retention-hold-state-machine` 18, `transition-reason` 18, `policy-values` 15, `effective-window` 14), Part C's `lifecycle-metrics` 9 |
+| `@fixora/domain-trust-risk` integration, `fixora_test_risk003` (PostgreSQL 16.14) | 224 / 224 in 10 files: `policy-version-repository` 48, `policy-version-lifecycle` 40, `lifecycle-guards` 37, `schema` 34, `retention-hold-repository` 18, `policy-decision-repository` 12, `exclusive-activation` 11, `lifecycle-concurrency` 9, `policy-definition-repository` 8, `retention-hold-lifecycle` 7. The three lifecycle suites also passed three consecutive runs (56 / 56 each) |
+| `pnpm test:integration --concurrency=1 --force`, `fixora_test_risk003`, Redis db 1 | 35 / 35 tasks, none cached; 544 Vitest tests, none failed (trust-risk 224, home-intelligence 111, customer-identity 62, platform-database 50, platform-idempotency 27, platform-outbox 16, api 12, platform-retention 11, platform-queues 9, platform-audit 8, platform-scheduler 6, worker 3, ai-worker 3, platform-security 2) |
+| `pnpm test:integration:recovery` | 9 / 9 |
+| PostgreSQL 18.6, throwaway cluster on port 55465 (D15 of FIX-ID-001) | `test:integration --concurrency=1 --force` 35 / 35 tasks, 544 tests (trust-risk 224); cluster stopped, data directory removed |
+| Root battery | `pnpm lint` 74 / 74 tasks (workspace 34 rules, secret scan clean); `format:check` clean; `typecheck` 72 / 72; `test:architecture` 22 / 22 tasks, 15 tests; `pnpm test` 52 / 52 tasks, Vitest 1,955 passed over 31 outputs and the node runner 1,249 / 1,249; `build` 51 / 51; `bundles:check` OK (45 files); `contracts:validate` OK; `test:contract` 26 / 26 tasks, 20 tests; `events:validate` OK (161 event types); `db:validate` OK, 12 migrations (`0001..0012`); planning-docs check OK (51 files); `progress-site:build` OK |
+
+`progress-metrics --check` reports only the expected branch mismatches (`PROGRESS_REPORT_STALE`, `total_done`, `done`, `awaiting_merge`, `next`, `last_completed`): `main` has moved on since the branch point.
+
+### 2.5 Acceptance criteria to proof
+
+Integration files are under `domains/trust-risk/src/infrastructure/repositories/`, unit files under `domains/trust-risk/src/domain/state-machines/`.
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `policy-version-state-machine.test.ts` (the 9 legal pairs and the 27 illegal pairs of 5 states by 7 operations); `policy-version-lifecycle`: 14 illegal operations through the lifecycle, each `POLICY_VERSION_TRANSITION_INVALID` with `{ from, operation }` and the row (state, window, values, version, `updated_at`) unchanged, `RETIRED -> ACTIVE` refused for any window; `lifecycle-guards`: every state pair through raw `save`, the approval check |
+| AC-02 | `policy-version-transitions.test.ts`; `policy-version-lifecycle`: a `DRAFT` edit changes values and bumps the version, an edit of `VALIDATED`, `APPROVED`, `ACTIVE`, `RETIRED` is `POLICY_VERSION_IMMUTABLE` with the row unchanged, raw `replaceDraftConditions` refused by `policy_conditions_immutable`, rollback of an `ACTIVE` version creates `v<n+1>` with the same scope and values and the source unchanged |
+| AC-03 | `policy-values.test.ts`; `policy-version-lifecycle`: wrong kind refused with `parameters: ['limit']` and the value absent from the log, a governed placeholder validated and listed |
+| AC-04 | `separation-of-duties.test.ts` (24-row table); `policy-version-lifecycle`: self-approval refused in Staging and for a non-sole holder, a Development sole holder succeeds with `selfApproval: true` |
+| AC-05 | `effective-window.test.ts`; `policy-version-lifecycle`: `back-dated` and `end-not-after-start` with the version still `APPROVED` |
+| AC-06 | `policy-version-lifecycle`: the predecessor closed at the new start, both commit, `closedPredecessor` in the record; the fault after the predecessor write (`VERSION_CONFLICT` on the target, the wrapper asserting the predecessor save ran) leaves the predecessor's window, version and `updated_at` as they were; a later-starting open-ended predecessor (`predecessor-starts-later`) and a bounded overlapping one (`exclusive-scope`) with nothing written; an adjacent window accepted |
+| AC-07 | `scope-conflict.test.ts` (PE-7(a) and (b) table, trade cases included); integration through the lifecycle for the exact-scope cases and a comparable parent geography. PE-7(b) has no integration test while trade scopes cannot be stored (OD-RISK-003-02, H-7) |
+| AC-08 | `retention-hold-state-machine.test.ts`; `retention-hold-lifecycle`: place and release with their records, a reason required for both (no statement sent on a refused placement), a system actor refused, a second release `RETENTION_HOLD_TRANSITION_INVALID` with the release record intact, stale and unknown holds, no expiry field or operation; `lifecycle-guards`: a raw reopen refused |
+| AC-09 | `lifecycle-concurrency`: overlapping bounded windows at READ COMMITTED (one commits, the other `POLICY_SCOPE_CONFLICT` naming both versions) and REPEATABLE READ (the retryable `DATABASE_SERIALIZATION_FAILURE`, neither logged nor counted, its retry `POLICY_SCOPE_CONFLICT`); a later-starting open-ended first activation; two open-ended activations serialised into predecessor and successor with no instant holding two `ACTIVE` versions; two activations of one version (`VERSION_CONFLICT`, no write by the loser); a stale expected version (nothing written, the activation guard unchanged); `save` bypassing the domain (`POLICY_SCOPE_CONFLICT` without `versions`); retire and activate in both orders |
+| AC-10 | In part: `manifest.yaml` unchanged with its reason (D17), the READMEs, the battery above, this record. Not met: the Trust & Risk specification section 5 amendment (OD-RISK-003-01) |
+
+Observability (D15) is proven by the integration suites (one `warn` line with the allowed fields only and one counter recording per refusal, no reason, value, subject, system actor id or undeclared name in any line) and by `lifecycle-metrics.test.ts`.
+
+### 2.6 Lifecycle, open decisions and follow-ups
+
+- **Migration renumbering at merge.** `main` now holds `0012_identity-invariants.sql` (FIX-ID-003, PR #159), so this branch's unapplied `0012_risk-lifecycle-guards.sql` becomes `0013` at merge (FIX-ID-001 D3); its drop-list lines are additive. After merge it runs in the API pre-deploy migration on Development and Staging, and `node scripts/railway/smoke.mjs` must report the ledger equal to the build in both, posted on #162.
+- **OD-RISK-003-01, open for the owner.** The section 5 amendment of `docs/04-domains/08-trust-risk.md` (abandonment transitions; the `RetentionHold` state machine, terminal, no expiry). Specification text is reserved; this branch does not draft it. Until it merges AC-10 is only partly met.
+- **OD-RISK-003-02, open for the owner.** The ADR-0010 Verification line for a PE-7(b) integration test waits for trade scopes (D8); PE-7(b) is enforced and unit-proven now.
+- **H-1, still open.** ISO 3166 list membership of a well-formed Country or State code is checked by no Wave 1 requirement; PE-15 asks for the scope form only, so none was added here. For the Wave 1 reconciliation to place.
+- **H-5, for FIX-RISK-002 with FIX-RISK-004.** The `RetirePolicyVersion` command passes the PE-16 job's system actor in `retireSystemActors` once FIX-RISK-004 registers it, and requires `EFFECTIVE_WINDOW_CLOSED` as that actor's reason. Until then every system actor is refused (proven: a registered system actor may retire only when listed).
+- **H-6 and H-7** stand as in section 1.4: the lifecycle modules import only domain interfaces, so FIX-RISK-002's PE-12 import check needs no exemption; the trade-scope ADR amendment carries the PE-7(b) integration test.
+- **Still open, untouched:** OD-0010-2, the FD-14 F-6 criteria, every policy value.

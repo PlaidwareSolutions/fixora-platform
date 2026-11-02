@@ -10,7 +10,7 @@ import { AppError, isAppError } from '@fixora/platform-errors';
 import { type SystemActorRegistry, SYSTEM_ACTORS, actorViolation } from '@fixora/platform-events';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
-import { RISK_WRITE_REJECTED } from '../../domain/errors/risk-errors.js';
+import { POLICY_SCOPE_CONFLICT, RISK_WRITE_REJECTED } from '../../domain/errors/risk-errors.js';
 import {
   type ActorReference,
   isRiskActorType,
@@ -167,18 +167,26 @@ export function constraintNameOf(error: unknown): string | undefined {
   return undefined;
 }
 
+/** The codes an exclusive-activation refusal can carry on its way out of the repository. */
+const EXCLUSIVE_ACTIVATION_CODES: ReadonlySet<string> = new Set([
+  POLICY_SCOPE_CONFLICT.code,
+  RISK_WRITE_REJECTED.code,
+  DATABASE_CONSTRAINT_VIOLATION.code,
+]);
+
 /**
- * True when `error` is the refusal of the exclusive-activation guard (PE-7(a), D7): a
- * `RISK_WRITE_REJECTED` (or the untranslated `DATABASE_CONSTRAINT_VIOLATION`) whose cause names
- * `policy_versions_exclusive_active`. FIX-RISK-003 maps it to its `POLICY_SCOPE_CONFLICT`. A
- * concurrent activation under REPEATABLE READ or SERIALIZABLE surfaces first as the retryable
- * `DATABASE_SERIALIZATION_FAILURE` instead, and its retry as this refusal.
+ * True when `error` is the refusal of the exclusive-activation guard (PE-7(a), D7): the
+ * `POLICY_SCOPE_CONFLICT` that `PolicyVersionRepository.save` raises for it (FIX-RISK-003 D9), or
+ * a `RISK_WRITE_REJECTED` or the untranslated `DATABASE_CONSTRAINT_VIOLATION`, whose cause chain
+ * names `policy_versions_exclusive_active`. A `POLICY_SCOPE_CONFLICT` raised by the domain check
+ * names no constraint and is not this refusal. A concurrent activation under REPEATABLE READ or
+ * SERIALIZABLE surfaces first as the retryable `DATABASE_SERIALIZATION_FAILURE` instead, and its
+ * retry as this refusal.
  */
 export function isExclusiveActivationConflict(error: unknown): boolean {
   return (
     isAppError(error) &&
-    (error.code === RISK_WRITE_REJECTED.code ||
-      error.code === DATABASE_CONSTRAINT_VIOLATION.code) &&
+    EXCLUSIVE_ACTIVATION_CODES.has(error.code) &&
     constraintNameOf(error) === EXCLUSIVE_ACTIVATION_CONSTRAINT
   );
 }

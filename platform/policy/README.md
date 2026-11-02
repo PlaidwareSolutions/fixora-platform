@@ -56,6 +56,17 @@ placeholder fails closed with `POLICY_UNRESOLVED`; there is no default value any
 becomes an `allow` or a `deny` with an invented number. A source adapter that reads stored version
 data may represent a placeholder as the plain object `{ kind: 'unresolved', decision: 'FD-09' }`.
 
+## Validating a stored version
+
+`readVersion(value, definition)` reads version data against its definition without evaluating it
+and never throws. It returns `resolved` with the frozen values, `unresolved` with the decision
+references of every placeholder in declaration order, or `invalid` with one reason text when the
+data is not exactly a version of this policy with every declared parameter of the declared kind and
+nothing else. Evaluation uses it on what the source returns; Trust & Risk uses it to validate a
+stored version before approval (ADR-0010 PE-15, FIX-RISK-003), so a version is checked by the same
+rule evaluation applies. A version holding a placeholder is not invalid: it may be validated and
+activated, and evaluation then fails closed.
+
 ## The source port
 
 `PolicySource { name; activeVersion(policy, scope, at) }` returns the one active, effective

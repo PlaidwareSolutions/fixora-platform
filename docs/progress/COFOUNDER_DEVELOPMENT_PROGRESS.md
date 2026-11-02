@@ -22,7 +22,7 @@ wave_0_done: 41
 total_done: 42
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DATA-006,FIX-DEP-001,FIX-DEP-002,FIX-DEP-004,FIX-DEP-005,FIX-DEP-006,FIX-DEP-007,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003,FIX-ID-001
 in_progress: none
-awaiting_merge: FIX-HOME-001,FIX-RISK-001,FIX-DATA-007
+awaiting_merge: FIX-HOME-001,FIX-RISK-001,FIX-DATA-007,FIX-RISK-003
 blocked: none
 next: FIX-DATA-007
 last_completed: FIX-ID-001
@@ -170,7 +170,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 03 | FIX-RISK-001 | Trust & Risk: schema, aggregate and repository foundation | IN PROGRESS | IMPLEMENTED / AWAITING MERGE on branch `req/FIX-RISK-001-trust-risk-foundation`, pull request #156; not merged and not counted; OD-RISK-001-01 open for the owner (specification amendment for the retention hold, pull request not yet open) |
 | 04 | FIX-HOME-001 | Home Intelligence: schema, aggregate and repository foundation | IN PROGRESS | IMPLEMENTED / AWAITING MERGE on branch `req/FIX-HOME-001-home-foundation`, pull request #157; not merged and not counted |
 | 05 | FIX-ID-003 | Customer & Identity: state-machine and invariant enforcement | NOT STARTED | requirement file on `main` (READY); every dependency met, eligible now; starts when one of the three requirements in implementation merges |
-| 06 | FIX-RISK-003 | Trust & Risk: state-machine and invariant enforcement | NOT STARTED | requirement file on `main` (READY); waits for FIX-RISK-001 |
+| 06 | FIX-RISK-003 | Trust & Risk: state-machine and invariant enforcement | IN PROGRESS | IMPLEMENTED / AWAITING MERGE on branch `req/FIX-RISK-003-policy-invariants`, pull request #162: migration 0012 (lifecycle guards), the policy version and retention hold state machines and their lifecycles, verified on PostgreSQL 16 and 18; not merged and not counted; open for the owner: OD-RISK-003-01 (specification section 5 amendment) and OD-RISK-003-02 (the ADR-0010 PE-7(b) integration test waits for trade scopes) |
 | 07 | FIX-HOME-003 | Home Intelligence: state-machine and invariant enforcement | NOT STARTED | requirement file on `main` (READY); waits for FIX-HOME-001 |
 | 08 | FIX-ID-002 | Customer & Identity: command/query application layer | NOT STARTED | requirement file on `main` (READY); waits for FIX-ID-001, FIX-ID-003 |
 | 09 | FIX-RISK-002 | Trust & Risk: command/query application layer | NOT STARTED | requirement file on `main` (READY); waits for FIX-RISK-001, FIX-RISK-003 |

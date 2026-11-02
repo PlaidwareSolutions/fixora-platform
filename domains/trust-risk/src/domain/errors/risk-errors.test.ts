@@ -2,19 +2,47 @@ import { AppError, createErrorCatalog } from '@fixora/platform-errors';
 import { describeError } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
-import { POLICY_SCOPE_INVALID, RISK_ERRORS, RISK_WRITE_REJECTED } from './risk-errors.js';
+import {
+  POLICY_SCOPE_CONFLICT,
+  POLICY_SCOPE_INVALID,
+  POLICY_VERSION_TRANSITION_INVALID,
+  POLICY_VERSION_VALUES_INVALID,
+  RISK_ERRORS,
+  RISK_WRITE_REJECTED,
+} from './risk-errors.js';
 
-describe('FIX-RISK-001 trust and risk errors (D11)', () => {
-  test('the two definitions compose into one catalog, owned by FIX-RISK-001', () => {
+const FOUNDATION_CODES = ['POLICY_SCOPE_INVALID', 'RISK_WRITE_REJECTED'];
+
+const LIFECYCLE_CODES = [
+  'POLICY_VERSION_TRANSITION_INVALID',
+  'POLICY_VERSION_IMMUTABLE',
+  'POLICY_VERSION_VALUES_INVALID',
+  'POLICY_APPROVAL_SEPARATION_REQUIRED',
+  'POLICY_EFFECTIVE_WINDOW_INVALID',
+  'POLICY_SCOPE_CONFLICT',
+  'RISK_TRANSITION_REASON_REQUIRED',
+  'RISK_ACTOR_NOT_PERMITTED',
+  'POLICY_NOT_DECLARED',
+  'POLICY_DEFINITION_NOT_FOUND',
+  'POLICY_VERSION_NOT_FOUND',
+  'POLICY_DECISION_NOT_FOUND',
+  'RETENTION_HOLD_NOT_FOUND',
+  'RETENTION_HOLD_TRANSITION_INVALID',
+];
+
+describe('trust and risk errors (FIX-RISK-001 D11, FIX-RISK-003 D3)', () => {
+  test('every definition composes into one catalog; each keeps the owner of the requirement that defined it', () => {
     const catalog = createErrorCatalog(RISK_ERRORS);
     expect(RISK_ERRORS.map((definition) => definition.code)).toEqual([
-      'POLICY_SCOPE_INVALID',
-      'RISK_WRITE_REJECTED',
+      ...FOUNDATION_CODES,
+      ...LIFECYCLE_CODES,
     ]);
     expect(Object.isFrozen(RISK_ERRORS)).toBe(true);
     for (const definition of RISK_ERRORS) {
       expect(catalog.get(definition.code)).toBe(definition);
-      expect(definition.owner).toBe('FIX-RISK-001');
+      expect(definition.owner).toBe(
+        FOUNDATION_CODES.includes(definition.code) ? 'FIX-RISK-001' : 'FIX-RISK-003',
+      );
       expect(definition.retryable).toBe(false);
     }
   });
@@ -27,7 +55,7 @@ describe('FIX-RISK-001 trust and risk errors (D11)', () => {
     expect([RISK_WRITE_REJECTED.category, RISK_WRITE_REJECTED.status]).toEqual(['INTERNAL', 500]);
   });
 
-  test('the codes FIX-RISK-003 owns are not defined here (H-3)', () => {
+  test('the codes FIX-RISK-001 handed to FIX-RISK-003 are now defined (H-3)', () => {
     const codes: readonly string[] = RISK_ERRORS.map((definition) => definition.code);
     for (const code of [
       'POLICY_SCOPE_CONFLICT',
@@ -36,7 +64,7 @@ describe('FIX-RISK-001 trust and risk errors (D11)', () => {
       'POLICY_DECISION_NOT_FOUND',
       'RETENTION_HOLD_NOT_FOUND',
     ]) {
-      expect(codes).not.toContain(code);
+      expect(codes).toContain(code);
     }
   });
 
@@ -63,7 +91,40 @@ describe('FIX-RISK-001 trust and risk errors (D11)', () => {
       details: { reason: 'missing-ancestor' },
     });
     for (const definition of RISK_ERRORS) {
-      expect(definition.message).not.toMatch(/[0-9a-f]{8}-|US-|reason:|context/i);
+      expect(definition.message).not.toMatch(/[0-9a-f]{8}-|US-|reason:|context|v\d/i);
     }
+  });
+
+  test('POLICY_SCOPE_CONFLICT raised from a database refusal keeps the cause off the body and has no versions', () => {
+    const cause = Object.assign(new Error('exclusion violation'), {
+      constraint: 'policy_versions_exclusive_active',
+    });
+    const error = new AppError(POLICY_SCOPE_CONFLICT, {
+      details: { rule: 'exclusive-scope' },
+      cause,
+    });
+    expect(JSON.parse(JSON.stringify(error))).toEqual({
+      code: 'POLICY_SCOPE_CONFLICT',
+      message: POLICY_SCOPE_CONFLICT.message,
+      retryable: false,
+      details: { rule: 'exclusive-scope' },
+    });
+    expect(error.cause).toBe(cause);
+    expect(error.status).toBe(409);
+  });
+
+  test('transition and value refusals carry closed-set details only', () => {
+    const transition = new AppError(POLICY_VERSION_TRANSITION_INVALID, {
+      details: { from: 'RETIRED', operation: 'activate' },
+    });
+    expect(JSON.parse(JSON.stringify(transition))).toMatchObject({
+      code: 'POLICY_VERSION_TRANSITION_INVALID',
+      details: { from: 'RETIRED', operation: 'activate' },
+    });
+    const values = new AppError(POLICY_VERSION_VALUES_INVALID, {
+      details: { reason: 'extra-parameter', extraCount: 1 },
+    });
+    expect(values.status).toBe(422);
+    expect(JSON.stringify(values)).not.toMatch(/unknownParameter/);
   });
 });
