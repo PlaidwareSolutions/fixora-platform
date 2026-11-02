@@ -1,0 +1,39 @@
+{
+  "name": "@fixora/platform-scheduler",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The minimal job scheduler of the Fixora worker deployables (FIX-DATA-007): the ScheduledJob contract, a run-state record and a PostgreSQL row lease per job on platform.scheduled_jobs, and a loop that runs each job at start and again an interval after the previous run ended, never overlapping, with a fresh correlation per run, a recorded outcome and the scheduler metrics. Server-only. No cron framework, no queue, no Redis; it knows nothing about what a job does.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

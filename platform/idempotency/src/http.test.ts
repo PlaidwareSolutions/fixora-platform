@@ -339,3 +339,92 @@ describe('runIdempotent, a completed record is answered without the lock', () =>
     ).toBe('IDEMPOTENCY_KEY_REUSED');
   });
 });
+
+describe('runIdempotent, the 30-day window (FIX-DATA-007 D5)', () => {
+  const other = requestFingerprint({
+    method: 'POST',
+    operationId: 'createThing',
+    params: {},
+    query: [],
+    body: { name: 'b' },
+  });
+  const expire = (store: ReturnType<typeof fakeStore>) => {
+    for (const row of store.rows.values()) Object.assign(row, { expired: true });
+  };
+
+  test('AC-06: an expired completed record with another fingerprint runs as a first request and is replaced', async () => {
+    const store = fakeStore();
+    await runIdempotent(store.tx(), input, () => Promise.resolve({ status: 201 }));
+    expire(store);
+    store.statements.length = 0;
+    let runs = 0;
+    const outcome = await runIdempotent(store.tx(), { ...input, fingerprint: other }, () => {
+      runs += 1;
+      return Promise.resolve({ status: 201, data: { second: true } });
+    });
+    expect(outcome).toEqual({
+      outcome: 'applied',
+      result: { status: 201, data: { second: true } },
+    });
+    expect(runs).toBe(1);
+    // read, lock, read under the lock, release the expired record, claim, complete
+    expect(store.statements).toEqual(['SELECT', 'SELECT', 'SELECT', 'DELETE', 'INSERT', 'UPDATE']);
+    expect([...store.rows.values()]).toEqual([
+      expect.objectContaining({ request_hash: other, status: 'completed' }),
+    ]);
+    expect([...store.rows.values()][0]).not.toHaveProperty('expired');
+  });
+
+  test('AC-06: an expired record with the same fingerprint runs again rather than replaying', async () => {
+    const store = fakeStore();
+    let runs = 0;
+    const handle = () => {
+      runs += 1;
+      return Promise.resolve({ status: 201 });
+    };
+    await runIdempotent(store.tx(), input, handle);
+    expire(store);
+    expect(await runIdempotent(store.tx(), input, handle)).toEqual({
+      outcome: 'applied',
+      result: { status: 201 },
+    });
+    expect(runs).toBe(2);
+    // within the window the next call replays again
+    expect(await runIdempotent(store.tx(), input, handle)).toMatchObject({ outcome: 'replayed' });
+    expect(runs).toBe(2);
+  });
+
+  test('an expired record is never replayed on the unlocked path: a concurrent holder of the key means in progress', async () => {
+    const store = fakeStore();
+    await runIdempotent(store.tx(), input, () => Promise.resolve({ status: 201 }));
+    expire(store);
+    store.locks.add(`http:createThing\n${actorScope(actor)}:key-00000001`);
+    expect(
+      await code(runIdempotent(store.tx(), input, () => Promise.resolve({ status: 201 }))),
+    ).toBe('IDEMPOTENCY_REQUEST_IN_PROGRESS');
+  });
+
+  test('the read and the claim bind the registry window (0 years, 30 days); no window is in the SQL', async () => {
+    const calls: { sql: string; params: readonly QueryParam[] }[] = [];
+    const tx: Transaction = {
+      query<Row extends QueryRow = QueryRow>(sql: string, params: readonly QueryParam[] = []) {
+        calls.push({ sql, params });
+        const rows = sql.includes('pg_try_advisory_xact_lock') ? [{ locked: true }] : [];
+        return Promise.resolve({ rows, rowCount: 1 } as unknown as QueryResult<Row>);
+      },
+    };
+    await runIdempotent(tx, input, () => Promise.resolve({ status: 201 }));
+    const read = calls.filter((call) => call.sql.startsWith('SELECT request_hash'));
+    const claim = calls.find((call) => call.sql.startsWith('INSERT'));
+    expect(read).toHaveLength(2);
+    for (const call of read) expect(call.params.slice(2)).toEqual([0, 30]);
+    expect(claim?.params.slice(4)).toEqual([0, 30]);
+    for (const call of calls) expect(call.sql).not.toMatch(/interval '|30 days|720/);
+    expect(read[0]?.sql).toContain(
+      "COALESCE(expires_at, (created_at AT TIME ZONE 'UTC' + make_interval(years => $3::int, days => $4::int)) AT TIME ZONE 'UTC') <= now() AS expired",
+    );
+    expect(claim?.sql).toContain(
+      "(now() AT TIME ZONE 'UTC' + make_interval(years => $5::int, days => $6::int)) AT TIME ZONE 'UTC'",
+    );
+  });
+});

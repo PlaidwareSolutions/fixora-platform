@@ -52,3 +52,10 @@ export type { JobFailureInput, JobFailureRecord } from './failures.js';
 export { createOutbox } from './outbox.js';
 export type { Outbox, OutboxEventInput, OutboxOptions } from './outbox.js';
 export { OUTBOX_TABLE } from './sql.js';
+/*
+ * Retention (FIX-DATA-007): delivered rows expire 30 days after delivery and resolved failure
+ * records one year after resolution (FD-14 statement 8); the worker's expiry job calls these as the
+ * system actor retention-expiry. Unpublished and parked rows and open failure records never expire.
+ */
+export { DELIVERED_OUTBOX_RETENTION, RESOLVED_JOB_FAILURE_RETENTION } from './retention.js';
+export type { ExpiryActor, ExpiryInput, ExpiryOperation, ExpiryWindowInput } from './retention.js';

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../docs/01-business/founder-decisions/FD-14-retention-consent.md",
+        "../database/migrations/0011_platform-retention.sql"
+      ]
+    },
+    "test:contract": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../docs/01-business/founder-decisions/FD-14-retention-consent.md"
+      ]
+    }
+  }
+}

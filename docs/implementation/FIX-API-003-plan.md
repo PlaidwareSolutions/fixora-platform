@@ -4,6 +4,8 @@
 **Branch and PR:** `req/FIX-API-003-idempotency`, from `main` `d447c26` (after the FIX-API-002 reconciliation, pull request #86).
 **Decision rule:** the owner removed the per-requirement plan approval on 2026-10-31 (operating model section 2 step 3, pull request #74). The recommended option of every decision in section 1.2 that lies inside the delegated boundary is adopted by the engineering lead and implementation follows at once on this branch; the retention window (D6) is a reserved matter, decided by the owner on 2026-10-31: unlimited for now. The owner may object or redirect on this pull request at any time.
 
+**Superseded in part (note dated 2026-11-02, FIX-DATA-007):** D6's "unlimited for now" is superseded by founder decision FD-14 statement 8 (decided 2026-11-01): stored HTTP idempotency keys are kept 30 days. Since FIX-DATA-007 (`docs/implementation/FIX-DATA-007-plan.md`, decisions D3 and D5) the claim stamps `expires_at` 30 days after `created_at`, a record past its window is treated as absent (the request runs as a first request), and the retention expiry job of `fixora-worker` deletes expired `http:` records, older records with a null `expires_at` included. The FIX-API-003 AC-01 integration test was deliberately changed to expect `expires_at` 30 days after `created_at` instead of null. The rest of this record stands as written; its D6 text is kept as the decision of its date.
+
 ## 1. Phase 1 plan (2026-10-31)
 
 ### 1.1 Understanding

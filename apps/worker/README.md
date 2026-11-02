@@ -1,21 +1,24 @@
 # @fixora/worker
 
-| Item            | Value                                                                                                                            |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Directory       | `apps/worker`                                                                                                                    |
-| Railway service | `fixora-worker` (Deployment Manifest section 13)                                                                                 |
-| Kind            | Node.js process, compiled with `tsc` to `dist/`; `pnpm --filter @fixora/worker start` runs `dist/main.js`                        |
-| Purpose         | general asynchronous work: outbox dispatch (since FIX-EVT-003), later notifications, reconciliation, scheduled jobs, projections |
+| Item            | Value                                                                                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory       | `apps/worker`                                                                                                                                                           |
+| Railway service | `fixora-worker` (Deployment Manifest section 13)                                                                                                                        |
+| Kind            | Node.js process, compiled with `tsc` to `dist/`; `pnpm --filter @fixora/worker start` runs `dist/main.js`                                                               |
+| Purpose         | general asynchronous work: outbox dispatch (since FIX-EVT-003), scheduled jobs (since FIX-DATA-007: retention expiry), later notifications, reconciliation, projections |
 
 Created by **FIX-REPO-002** as a buildable process skeleton; given its first real work by
-**FIX-EVT-003**: the outbox dispatcher.
+**FIX-EVT-003**: the outbox dispatcher. **FIX-DATA-007** adds the scheduler and its first job, the
+retention expiry.
 
 ## What runs here
 
 `src/main.ts` starts `startWorker` (`src/bootstrap.ts`) and stops it on `SIGTERM` or `SIGINT`. The
 bootstrap loads and validates the configuration through `@fixora/platform-config` (the `runtime`,
-`database`, `redis` and `outbox` sections; a missing or malformed variable refuses to start with the
-standard findings on standard error, never a value), creates the root logger from the runtime identity
+`database`, `redis`, `outbox`, `worker_health` and `retention_expiry` sections; a missing or malformed
+variable refuses to start with the standard findings on standard error, never a value), checks the
+retention registry against this worker's bindings (below; an invalid registry or binding refuses to
+start the same way, codes and class ids only), creates the root logger from the runtime identity
 with a standard-output sink, the database handle (asserting the fourteen-schema baseline and creating
 no structure; migrations run before this process as a separate step), the queue connection BullMQ
 requires and the event publisher, then runs the outbox dispatcher of `@fixora/platform-outbox` every
@@ -24,8 +27,43 @@ and the database. Each tick claims due outbox rows, publishes them as BullMQ `ev
 their queue, marks them published or records the failure with back-off, and parks a row that exhausts
 its attempts into `platform.job_failures`; see the outbox and queues package READMEs.
 
-Variables: `.env.example` names them (runtime, `DATABASE_URL`, `REDIS_URL` and the six
-`OUTBOX_DISPATCH_*` settings, all required, none defaulted). Real values live in Railway service
+### Scheduled work: retention expiry (FIX-DATA-007)
+
+Beside the dispatcher the bootstrap runs the minimal scheduler of `@fixora/platform-scheduler`
+(Deployment Manifest section 18: scheduled jobs run in this worker; no cron framework, scheduler
+service, queue or trigger endpoint) with one job, `retention-expiry` of
+`@fixora/platform-retention`. It runs once as soon as the worker has started, then again
+`RETENTION_EXPIRY_INTERVAL_MS` after the previous run ended. Each run takes the row lease of
+`platform.scheduled_jobs` (twice `RETENTION_EXPIRY_RUN_BOUND_MS`), so only one replica runs it at a
+time and another replica's tick is skipped and counted. For each active class of the retention
+registry, in order, it deletes expired rows in batches of at most `RETENTION_EXPIRY_BATCH_SIZE`, one
+transaction per batch with one audit record (`retention.expire`, actor `system` / `retention-expiry`,
+counts only), within one budget of `RETENTION_EXPIRY_MAX_BATCHES_PER_RUN` batches shared fairly by
+the classes, and stops between batches at the run bound or on the stop signal. A class that fails
+rolls its batch back, opens a `platform.job_failures` record (`retention-expiry` / class id) and the
+run continues; the next success resolves it. Start-up logs the active and the deferred classes; each
+run logs one line and records its outcome, per-class counts and correlation in its run-state row.
+
+`src/retention.ts` binds each active class to its owner's operation (`RETENTION_BINDINGS`):
+`http-idempotency-key` to `HTTP_IDEMPOTENCY_RETENTION` of `@fixora/platform-idempotency`,
+`delivered-outbox-event` and `resolved-job-failure` to `DELIVERED_OUTBOX_RETENTION` and
+`RESOLVED_JOB_FAILURE_RETENTION` of `@fixora/platform-outbox`. The deferred classes
+(`consumer-dedupe-marker`, `webhook-receipt-marker`) are bound to nothing and never run. A new class is
+one registry entry and one binding here; the job and the scheduler do not change. The worker runs
+`activeRetentionBindings(RETENTION_CLASSES, RETENTION_BINDINGS)`, which leaves out a binding whose
+class the registry marks deferred, so stopping a class's expiry (the requirement's Ops Fallback) is
+the reviewed registry change alone; a binding for an id the registry does not hold is still refused
+at start-up.
+
+The dispatcher and the scheduler run side by side and the bootstrap waits for both: a failure of one
+is logged, marks the private liveness probe stopped and does not stop the other. On `SIGTERM` the
+dispatcher ends its tick, a retention run in progress finishes its current batch, records
+`interrupted` and releases its lease, and only then are the handles closed. The windows (FD-14
+statement 8) live only in the registry; no variable can disable a class or change a window.
+
+Variables: `.env.example` names them (runtime, `DATABASE_URL`, `REDIS_URL`, the six
+`OUTBOX_DISPATCH_*` settings and the four `RETENTION_EXPIRY_*` settings, all required, none
+defaulted; the two optional `WORKER_HEALTH_*` settings). Real values live in Railway service
 configuration per environment and in an untracked `.env` locally.
 
 Telemetry (FIX-OBS-002): every dispatch tick records `outbox.dispatch.published`,
@@ -40,6 +78,9 @@ connection reconnects. A failed read still records the other, is logged once whe
 and once on recovery, and never stops dispatch; shutdown waits, at most that bound, for running reads
 before closing anything. With several worker replicas each reports the same shared levels under
 the same identity, so a backend reads them as one series.
+Scheduled work (FIX-DATA-007) records `scheduler.ticks.skipped`, `scheduler.run.duration` and
+`scheduler.last_success.age` per job, and `retention.rows.expired`, `retention.class.failures` and
+`retention.overdue.oldest_age` per data class.
 The table of metrics and the convention later domains follow are in the observability package README.
 
 ## What is deliberately not here
@@ -55,18 +96,26 @@ The table of metrics and the convention later domains follow are in the observab
   every interface, as private networking needs; nothing publishes its port. On Railway Development,
   FIX-DEP-001 (decision D9) checks `/health/ready` on this listener at deploy time, with `PORT` and
   `WORKER_HEALTH_PORT` both 8080 (`deploy/railway/development.json`); there is still no public domain.
-- Scheduled work (Deployment Manifest section 18) and the Operations case for a material failure
-  (Initial Deployment Specification section 19), which arrive with their owners.
+- Scheduled jobs other than the retention expiry (Deployment Manifest section 18; reconciliation,
+  campaigns and the rest of Initial Deployment Specification section 62), which arrive with their
+  owners and reuse the scheduler, and the Operations case for a material failure (Initial Deployment
+  Specification section 19).
+- Expiry of consumer and webhook markers, raw media, R2 objects or audit records: those classes are
+  deferred or not registered (see the retention package README).
 - Anything of the AI worker: since FIX-DEP-001 it has a placeholder start-up of its own; its AI and media processing still has no owner.
 
 ## Tests
 
-`pnpm --filter @fixora/worker test` proves the bootstrap refuses an incomplete configuration before
-opening anything. `DATABASE_URL=... REDIS_URL=... pnpm --filter @fixora/worker test:integration` is
-the smoke test: the real bootstrap against the dedicated test database (migrations 0003 and 0005
+`pnpm --filter @fixora/worker test` proves the bootstrap refuses an incomplete configuration, a
+retention setting out of bounds or a run bound not shorter than the interval, and an invalid retention
+registry, binding or batch budget, each before opening anything, and (`bindings.test.ts`) that each
+binding is the export the registry names in its owner package.
+`DATABASE_URL=... REDIS_URL=... pnpm --filter @fixora/worker test:integration` is the smoke test: the real bootstrap against the dedicated test database (the bundled migration set
 applied through the shared test administration) and a real Redis, two ticks over an empty outbox with
-the workflow health sampled without failure, a clean stop on the signal, and no secret in any log
-record. CI runs it with the other integration
+the workflow health sampled without failure, one retention run completed and recorded beside the
+dispatcher, a clean stop on the signal, and no secret in any log record; and a stop that arrives
+during a gated retention batch, which finishes the batch, records `interrupted` and clears the lease
+before the worker closes. CI runs it with the other integration
 suites one task at a time.
 
 ## Boundaries

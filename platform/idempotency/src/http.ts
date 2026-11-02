@@ -10,6 +10,7 @@ import {
   IDEMPOTENCY_KEY_REUSED,
   IDEMPOTENCY_REQUEST_IN_PROGRESS,
 } from './http-errors.js';
+import { HTTP_RECORD_WINDOW } from './retention.js';
 import {
   CLAIM_HTTP_RECORD_SQL,
   COMPLETE_HTTP_RECORD_SQL,
@@ -158,6 +159,14 @@ function readSnapshot(text: unknown): IdempotentResult {
  * A `handle` that throws has its claim released and leaves the transaction to roll back, so only
  * committed successes are ever replayed (section 8); a committed record that is not completed is
  * stale (nothing holds its lock) and is released, so a key can never be stuck in progress. Programming errors are `TypeError`s before any statement.
+ *
+ * A record is honoured for 30 days from its first use (FD-14 statement 8; FIX-DATA-007 D5): the
+ * claim stamps `expires_at` from the retention registry window, and a record past it (or, written
+ * before FIX-DATA-007, past its creation plus the window) is treated as absent whether or not the
+ * expiry job has deleted it yet. It is never replayed and never conflicts: under the lock it is
+ * released and the request runs as a first request, replacing it in the same transaction. While the
+ * class is deferred in the registry (the Ops Fallback), no record expires here and a claim stamps a
+ * null `expires_at`.
  */
 export async function runIdempotent(
   tx: Transaction,
@@ -184,19 +193,31 @@ export async function runIdempotent(
 
   const operation = httpOperation(input.operationId);
   const scopedKey = `${actorScope(input.actor)}:${input.key}`;
-  const read = async () =>
+  const expiryApplies = HTTP_RECORD_WINDOW !== null;
+  const readRow = async () =>
     (
       await tx.query<{
         request_hash: string | null;
         status: string;
         response_snapshot_or_hash: string | null;
-      }>(READ_HTTP_RECORD_SQL, [operation, scopedKey])
+        expired: boolean;
+      }>(READ_HTTP_RECORD_SQL, [
+        operation,
+        scopedKey,
+        HTTP_RECORD_WINDOW?.years ?? null,
+        HTTP_RECORD_WINDOW?.days ?? null,
+      ])
     ).rows[0];
+  // A deferred class (HTTP_RECORD_WINDOW null) expires nothing at request time either.
+  const read = async () => {
+    const row = await readRow();
+    return row === undefined ? undefined : { ...row, expired: expiryApplies && row.expired };
+  };
 
   // A committed, completed record never changes, so it is answered without the lock: parallel
   // retries of a finished request all get the committed result (section 8), never in-progress.
   const committed = await read();
-  if (committed?.status === 'completed') {
+  if (committed?.status === 'completed' && !committed.expired) {
     if (committed.request_hash !== input.fingerprint) throw new AppError(IDEMPOTENCY_KEY_REUSED);
     return Object.freeze({
       outcome: 'replayed',
@@ -211,7 +232,11 @@ export async function runIdempotent(
 
   // Under the lock, read again: a request that held it may have committed in between.
   const record = await read();
-  if (record !== undefined) {
+  if (record?.expired === true) {
+    // Past the window: the key is new again (FD-14 statement 8). Nothing holds its lock, so the
+    // expired record is released and replaced below in this transaction.
+    await tx.query(RELEASE_HTTP_RECORD_SQL, [operation, scopedKey]);
+  } else if (record !== undefined) {
     if (record.request_hash !== input.fingerprint) throw new AppError(IDEMPOTENCY_KEY_REUSED);
     if (record.status === 'completed') {
       return Object.freeze({
@@ -230,6 +255,8 @@ export async function runIdempotent(
     scopedKey,
     `${input.actor.provider}:${input.actor.subject}`,
     input.fingerprint,
+    HTTP_RECORD_WINDOW?.years ?? null,
+    HTTP_RECORD_WINDOW?.days ?? null,
   ]);
   let result: IdempotentResult;
   try {

@@ -8,9 +8,16 @@ import {
 } from '@fixora/platform-database/testing';
 import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
+import {
+  type ActiveRetentionClass,
+  RETENTION_CLASSES,
+  RETENTION_EXPIRY_JOB_NAME,
+  type RetentionOperation,
+} from '@fixora/platform-retention';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { startWorker } from './bootstrap.js';
+import { RETENTION_BINDINGS } from './retention.js';
 
 /**
  * The worker smoke test (FIX-EVT-003, decision D7): the real bootstrap against the PostgreSQL named by
@@ -18,7 +25,11 @@ import { startWorker } from './bootstrap.js';
  * migration set applied through the package runner since FIX-DEP-007 D4, so the ledger is current) and
  * the Redis named by `REDIS_URL`; the dispatcher ticks over an empty outbox, the abort signal stops it,
  * and everything closes. Without the ledger the migration gate holds the start until the stop signal,
- * which ends it with DATABASE_MIGRATION_PENDING. Fails closed without either variable.
+ * which ends it with DATABASE_MIGRATION_PENDING. Since FIX-DATA-007 (AC-15) the scheduler runs the
+ * retention expiry job beside the dispatcher: one run completes over the real classes, both loops
+ * stop on the signal, and a stop that arrives during a batch (a test class whose operation waits on
+ * a gate, bound through the `retention` option) lets that batch finish, records `interrupted` and
+ * clears the lease before anything closes. Fails closed without either variable.
  */
 function required(name: 'DATABASE_URL' | 'REDIS_URL'): string {
   const raw = process.env[name];
@@ -55,7 +66,74 @@ const SOURCE = (): Record<string, string> => ({
   OUTBOX_DISPATCH_BACKOFF_BASE_MS: '100',
   OUTBOX_DISPATCH_BACKOFF_MAX_MS: '1000',
   OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS: '2000',
+  RETENTION_EXPIRY_INTERVAL_MS: '3600000',
+  RETENTION_EXPIRY_BATCH_SIZE: '500',
+  RETENTION_EXPIRY_MAX_BATCHES_PER_RUN: '100',
+  RETENTION_EXPIRY_RUN_BOUND_MS: '600000',
 });
+
+interface RunStateRow {
+  readonly last_outcome: string | null;
+  readonly lease_token: string | null;
+  readonly lease_expires_at: Date | null;
+  readonly last_started_at: Date | null;
+  readonly last_finished_at: Date | null;
+  readonly last_succeeded_at: Date | null;
+  readonly last_summary: unknown;
+  readonly last_correlation_id: string | null;
+  readonly [column: string]: unknown;
+}
+
+const RUN_STATE_SQL = `SELECT last_outcome, lease_token, lease_expires_at, last_started_at,
+  last_finished_at, last_succeeded_at, last_summary, last_correlation_id
+  FROM platform.scheduled_jobs WHERE job_name = $1`;
+
+/** A test-only class run first, whose operation holds its batch until the gate opens. */
+const GATED_CLASS: ActiveRetentionClass = Object.freeze({
+  id: 'gated-probe',
+  owner: 'apps/worker tests',
+  table: 'none (the operation deletes nothing)',
+  classification: 'INTERNAL',
+  description: 'A test-only class whose batch waits on a gate, so the stop arrives during it.',
+  status: 'active',
+  window: Object.freeze({ days: 30 }),
+  source: 'test',
+  sourceText: 'test only',
+  operation: 'GATED_PROBE_RETENTION',
+});
+
+function gatedOperation(): {
+  readonly operation: RetentionOperation;
+  readonly entered: Promise<void>;
+  open(): void;
+  calls(): number;
+} {
+  let calls = 0;
+  let enter: () => void = () => undefined;
+  let open: () => void = () => undefined;
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    entered,
+    open: () => {
+      open();
+    },
+    calls: () => calls,
+    operation: {
+      async expire() {
+        calls += 1;
+        enter();
+        await gate;
+        return { deleted: 0 };
+      },
+      oldestOverdue: () => Promise.resolve(null),
+    },
+  };
+}
 
 describe('fixora-worker bootstrap against real services', () => {
   const sink = createMemorySink();
@@ -94,18 +172,33 @@ describe('fixora-worker bootstrap against real services', () => {
     }
   });
 
-  test('starts, ticks over the empty outbox, stops on the signal and closes everything', async () => {
+  test('AC-15: starts, ticks over the empty outbox while one retention run completes, stops both on the signal and closes everything', async () => {
+    if (admin === undefined) throw new Error('the suite did not start');
+    await admin.rows('DELETE FROM platform.scheduled_jobs');
     const controller = new AbortController();
     const ticks: unknown[] = [];
     const exporter = createMemoryExporter();
+    let retentionRuns = 0;
+    const stopWhenBothRan = (): void => {
+      if (ticks.length >= 2 && retentionRuns >= 1) controller.abort();
+    };
+    const observed: LogSink = {
+      write(record) {
+        sink.write(record);
+        if (record.message === 'scheduled job finished') {
+          retentionRuns += 1;
+          stopWhenBothRan();
+        }
+      },
+    };
     const run = startWorker({
       source: SOURCE(),
       signal: controller.signal,
-      sink,
+      sink: observed,
       telemetryExporter: exporter,
       onTick: (result) => {
         ticks.push(result);
-        if (ticks.length >= 2) controller.abort();
+        stopWhenBothRan();
       },
     });
     await run;
@@ -125,11 +218,117 @@ describe('fixora-worker bootstrap against real services', () => {
       'outbox.backlog.parked',
       'outbox.backlog.pending',
       'queue.jobs',
+      'retention.overdue.oldest_age',
+      'scheduler.last_success.age',
     ]);
     expect(messages).toContain('database migrations current');
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
+    expect(messages).toContain('fixora-worker scheduler running');
+    // D11: start-up lists the active and the deferred classes, ids only
+    expect(sink.records.find((r) => r.message === 'retention expiry job ready')).toMatchObject({
+      active_classes: ['http-idempotency-key', 'delivered-outbox-event', 'resolved-job-failure'],
+      deferred_classes: ['consumer-dedupe-marker', 'webhook-receipt-marker'],
+    });
+    const finished = sink.records.find((r) => r.message === 'scheduled job finished');
+    expect(finished).toMatchObject({ job: RETENTION_EXPIRY_JOB_NAME, outcome: 'succeeded' });
     expect(messages.at(-1)).toBe('fixora-worker stopped');
+    expect(messages.indexOf('scheduled job finished')).toBeLessThan(
+      messages.indexOf('fixora-worker stopped'),
+    );
+    const [state] = await admin.rows<RunStateRow>(RUN_STATE_SQL, [RETENTION_EXPIRY_JOB_NAME]);
+    expect(state).toMatchObject({
+      last_outcome: 'succeeded',
+      lease_token: null,
+      lease_expires_at: null,
+    });
+    expect(state?.last_succeeded_at).toBeInstanceOf(Date);
+    expect(state?.last_finished_at).toBeInstanceOf(Date);
+    expect(state?.last_summary).toEqual({
+      batches: 3,
+      deleted: 0,
+      classes: ['http-idempotency-key', 'delivered-outbox-event', 'resolved-job-failure'].map(
+        (data_class) => ({
+          data_class,
+          outcome: 'completed',
+          batches: 1,
+          deleted: 0,
+          limited: false,
+        }),
+      ),
+    });
     expect(JSON.stringify(sink.records)).not.toContain(required('REDIS_URL'));
+  });
+
+  test('AC-15: a stop during a gated retention batch lets the batch finish, records interrupted and clears the lease before the worker closes', async () => {
+    if (admin === undefined) throw new Error('the suite did not start');
+    await admin.rows('DELETE FROM platform.scheduled_jobs');
+    const controller = new AbortController();
+    const memory = createMemorySink();
+    const gated = gatedOperation();
+    let ticks = 0;
+    const run = startWorker({
+      source: SOURCE(),
+      signal: controller.signal,
+      sink: memory,
+      onTick: () => {
+        ticks += 1;
+      },
+      retention: {
+        registry: [GATED_CLASS, ...RETENTION_CLASSES],
+        bindings: { [GATED_CLASS.id]: gated.operation, ...RETENTION_BINDINGS },
+      },
+    });
+    await gated.entered;
+    // the batch is in progress: its lease is held and the run is recorded as running
+    const [during] = await admin.rows<RunStateRow>(RUN_STATE_SQL, [RETENTION_EXPIRY_JOB_NAME]);
+    expect(during?.last_outcome).toBe('running');
+    expect(during?.lease_token).not.toBeNull();
+    controller.abort();
+    // the dispatcher has stopped; the worker must still wait for the batch before closing
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(memory.records.map((r) => r.message)).not.toContain('fixora-worker stopped');
+    gated.open();
+    await run;
+    expect(gated.calls()).toBe(1);
+    expect(ticks).toBeGreaterThanOrEqual(1);
+    const [state] = await admin.rows<RunStateRow>(RUN_STATE_SQL, [RETENTION_EXPIRY_JOB_NAME]);
+    expect(state).toMatchObject({
+      last_outcome: 'interrupted',
+      lease_token: null,
+      lease_expires_at: null,
+      last_correlation_id: during?.last_correlation_id,
+    });
+    expect(state?.last_summary).toEqual({
+      batches: 1,
+      deleted: 0,
+      classes: [
+        {
+          data_class: GATED_CLASS.id,
+          outcome: 'completed',
+          batches: 1,
+          deleted: 0,
+          limited: false,
+        },
+        ...['http-idempotency-key', 'delivered-outbox-event', 'resolved-job-failure'].map(
+          (data_class) => ({
+            data_class,
+            outcome: 'not_run',
+            batches: 0,
+            deleted: 0,
+            limited: false,
+          }),
+        ),
+      ],
+    });
+    const messages = memory.records.map((r) => r.message);
+    expect(memory.records.find((r) => r.message === 'scheduled job finished')).toMatchObject({
+      job: RETENTION_EXPIRY_JOB_NAME,
+      outcome: 'interrupted',
+    });
+    expect(messages.indexOf('scheduled job finished')).toBeLessThan(
+      messages.indexOf('fixora-worker stopped'),
+    );
+    expect(messages.at(-1)).toBe('fixora-worker stopped');
   });
 
   test('violation (FIX-DEP-007 D4): with no ledger the gate holds the start, and the stop signal ends it with DATABASE_MIGRATION_PENDING', async () => {

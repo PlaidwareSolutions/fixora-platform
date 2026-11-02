@@ -70,6 +70,23 @@ describe('the system-actor registry (ADR-0012)', () => {
     ]);
   });
 
+  test('FIX-DATA-007 appended retention-expiry, a job, in version 2; anonymous is unchanged', () => {
+    expect(real.version).toBeGreaterThanOrEqual(2);
+    expect(real.entries.map((entry) => entry.key).slice(0, 2)).toEqual([
+      'anonymous',
+      'retention-expiry',
+    ]);
+    expect(real.entries[1]).toEqual(
+      expect.objectContaining({
+        key: 'retention-expiry',
+        actor_id: 'c4be69ce-95d0-43c4-a059-98de6da62645',
+        kind: 'job',
+        owner: 'FIX-DATA-007',
+        since: 2,
+      }),
+    );
+  });
+
   test('the SYSTEM_ACTORS mirror equals the file', () => {
     expect(JSON.parse(JSON.stringify(SYSTEM_ACTORS))).toEqual(registry);
   });
@@ -124,11 +141,15 @@ describe('the system-actor registry (ADR-0012)', () => {
   });
 
   test('refuses a removed entry between versions (removedEntries)', () => {
-    const appended = { version: 2, entries: [anonymous, { ...JOB, since: 2 }] };
+    const next = real.version + 1;
+    const appended = { version: next, entries: [...real.entries, { ...JOB, since: next }] };
     expect(registryFindings(appended)).toEqual([]);
     expect(removedEntries(real, appended as SystemActorRegistry)).toEqual([]);
     expect(
-      removedEntries(appended as SystemActorRegistry, { version: 3, entries: [anonymous] }),
-    ).toEqual([{ ...JOB, since: 2 }]);
+      removedEntries(appended as SystemActorRegistry, {
+        version: next + 1,
+        entries: real.entries,
+      }),
+    ).toEqual([{ ...JOB, since: next }]);
   });
 });
