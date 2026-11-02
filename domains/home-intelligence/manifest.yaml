@@ -50,6 +50,7 @@ operations:
     - DisputePropertyFact
     - ConfirmPropertyFact
     - SupersedePropertyFact
+    - ActivateProperty
     - ArchiveProperty
   # Section 8
   queries:

@@ -361,3 +361,13 @@ The domain foundation is complete when:
 - **Section 3, Owned entities.** `RetentionHold`, schema `risk`, an authoritative domain entity: a legal or claim hold placed on another domain's aggregate, named by a plain subject reference (type and identifier, no cross-schema foreign key). It is `ACTIVE` until released, records who placed and who released it with a short reason, and has no expiry or default duration. While an `ACTIVE` hold names a subject, retention expiry and deletion of that subject's data stop.
 - **Not decided here.** When a hold must be placed, who may place or release one, and any automatic hold stay open under FD-14 F-6 and the counsel brief (question 4). Until then holds are placed and released manually.
 - **Requirements.** FIX-RISK-001 creates the table and repository, FIX-RISK-002 the commands and the hold query that other domains call (ADR-0011), FIX-RISK-003 the state rules and FIX-RISK-005 the operations route.
+
+# Amendment: policy version abandonment and the retention hold lifecycle
+
+**Approved by the founder by merging this amendment's pull request**, under open decision OD-RISK-003-01 (FIX-RISK-003 plan, decision D17, pull request #162). It writes into section 5 what accepted ADR-0010 (PE-12) and the `RetentionHold` amendment above already establish. It adds to section 5; the rest of the text above is unchanged and reads together with it.
+
+- **Section 5, PolicyVersion (ADR-0010 PE-12).** Beside `DRAFT -> VALIDATED -> APPROVED -> ACTIVE -> RETIRED`, a version that has never been `ACTIVE` may be abandoned: `DRAFT`, `VALIDATED` or `APPROVED -> RETIRED`. `RETIRED` is terminal. A version's content is fixed once it leaves `DRAFT` (PE-13); a rollback creates a new version with an earlier version's values.
+- **Section 5, RetentionHold (FD-14 F-6).** `ACTIVE -> RELEASED`. `RELEASED` is terminal, and the release record (who released the hold, when and why) never changes. A hold has no expiry and no default duration.
+- **Not decided here.** When a hold must be placed and who may place or release one (FD-14 F-6, counsel brief question 4); every policy value.
+- **Requirements.** FIX-RISK-003 implements the transitions and their guards; FIX-RISK-002 the commands and FIX-RISK-005 the operations route.
+
