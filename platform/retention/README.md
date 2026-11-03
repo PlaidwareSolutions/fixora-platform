@@ -18,7 +18,7 @@ Server-only. Nothing here deletes a row: each class's expiry statement lives in 
 
 Every active class cites `FD-14 statement 8` and quotes the words that set its window (`sourceText`); the contract suite checks the quote against the decision record. A deferred class carries its `reason` and `blockedBy`, has no window and no operation, and is never run. Unpublished and parked outbox rows, open failure records, audit records (FD-14 F-3) and policy records (OD-0010-2) are not registered and never expire here.
 
-A class id is lower-case kebab-case of at most 64 characters. It is also the audit resource type of the job's records, the metric label `data_class` and the `job_id` of the job's failure record.
+A class id is lower-case kebab-case of at most 64 characters. It is also the audit resource type of the job's records, the metric label `data_class` and the `job_id` of the job's failure record. Since FIX-HOME-004 (D9) every registered event of `contracts/events/registry.json` names a class id as its `retention_class`; `src/event-registry.test.ts` holds the two registries together (an unknown class, or a class renamed here, fails there).
 
 **Changing a window** needs a founder decision and a reviewed change to `src/registry.ts` that cites it. No window is a code constant elsewhere, no window lives in SQL, and none comes from configuration. **Adding a class** (for example raw diagnosis media, FD-14 statement 5, Wave 2) is a registry entry plus the owner's operation and the deployable's binding; the job does not change.
 

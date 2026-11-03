@@ -58,7 +58,8 @@ import {
   createDatabaseTestAdmin,
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
-import type { SystemActorRegistry } from '@fixora/platform-events';
+import { type SystemActorRegistry, loadEventContracts } from '@fixora/platform-events';
+import { createOutbox } from '@fixora/platform-outbox';
 import {
   type MemorySink,
   NOOP_TELEMETRY,
@@ -401,10 +402,13 @@ export async function startIdentityApi(
       consentFailure = error;
     },
   };
-  // FIX-HOME-002: the home routes too, with the composed list over the identity facade
+  // FIX-HOME-002: the home routes too, with the composed list over the identity facade;
+  // FIX-HOME-004 D6: over a real outbox on the repository's event contracts, as the bootstrap does
   const metrics: TelemetryRecord[] = [];
+  const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
   const home = createHomeIntelligenceApplication({
     database: faults,
+    outbox,
     logger,
     telemetry: createTelemetry({
       identity: IDENTITY,

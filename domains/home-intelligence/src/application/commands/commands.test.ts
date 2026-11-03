@@ -1,6 +1,8 @@
 import { INSERT_AUDIT_EVENT_SQL } from '@fixora/platform-audit';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
+import type { EventEnvelope } from '@fixora/event-types';
+import type { Outbox, OutboxEventInput } from '@fixora/platform-outbox';
 import {
   NOOP_TELEMETRY,
   createLogger,
@@ -59,12 +61,30 @@ interface Harness {
   readonly events: string[];
   readonly saved: PropertyState[];
   readonly audits: unknown[][];
+  /** FIX-HOME-004: every outbox input the commands appended, in order. */
+  readonly appended: OutboxEventInput[];
+}
+
+/**
+ * FIX-HOME-004 D11: a recording fake outbox. A real one cannot run here: the harness correlation is
+ * not a uuid and the fake transaction accepts only the audit statement; the integration suites run
+ * the real outbox over the loaded contracts.
+ */
+function recordingOutbox(events: string[], appended: OutboxEventInput[]): Outbox {
+  return {
+    append(_tx: Transaction, input: OutboxEventInput): Promise<EventEnvelope> {
+      events.push('append');
+      appended.push(input);
+      return Promise.resolve(input as unknown as EventEnvelope);
+    },
+  };
 }
 
 function harness(aggregate: PropertyAggregate | undefined, ids: string[] = []): Harness {
   const events: string[] = [];
   const saved: PropertyState[] = [];
   const audits: unknown[][] = [];
+  const appended: OutboxEventInput[] = [];
   const repository: PropertyRepository = {
     createProperty: (_tx, input) => {
       events.push('create');
@@ -124,6 +144,7 @@ function harness(aggregate: PropertyAggregate | undefined, ids: string[] = []): 
   } as unknown as GeographyRepository;
   const runtime = createCommandRuntime({
     repository,
+    outbox: recordingOutbox(events, appended),
     geography,
     logger: createLogger({
       identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -143,7 +164,7 @@ function harness(aggregate: PropertyAggregate | undefined, ids: string[] = []): 
       throw new Error(`unexpected statement: ${sql}`);
     },
   } as unknown as Transaction;
-  return { runtime, tx, events, saved, audits };
+  return { runtime, tx, events, saved, audits, appended };
 }
 
 const inRequest = <T>(work: () => Promise<T>): Promise<T> =>
@@ -377,7 +398,8 @@ describe('FIX-HOME-002 handler order (specification section 7)', () => {
         body: { expected_version: 3, value: 'slate' },
       }),
     );
-    expect(h.events).toEqual(['load', 'save', 'audit']);
+    // FIX-HOME-004 D5: the event is the last write, after the audit row
+    expect(h.events).toEqual(['load', 'save', 'audit', 'append']);
     const expected = supersedeFact(
       aggregate,
       {
@@ -492,7 +514,8 @@ describe('FIX-HOME-002 handler order (specification section 7)', () => {
     const result = await inRequest(() =>
       createProperty(h.runtime, h.tx, { actor, body: { household_id: household } }),
     );
-    expect(h.events).toEqual(['create', 'market', 'audit']);
+    // FIX-HOME-004 D5: PROPERTY_CREATED is the last write, after the audit row
+    expect(h.events).toEqual(['create', 'market', 'audit', 'append']);
     expect(result.data).toMatchObject({
       property_id: propertyId,
       household_id: household,
@@ -632,6 +655,7 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
     expect(names.filter((name) => /repositor/i.test(name))).toEqual([]);
     const application = createHomeIntelligenceApplication({
       database: { transaction: () => Promise.reject(new Error('none')) } as never,
+      outbox: { append: () => Promise.reject(new Error('none')) },
       logger: createLogger({
         identity: { service_name: 'x', service_version: 'x', environment: 'development' },
         sink: createMemorySink(),
@@ -673,10 +697,22 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
     expect(() =>
       createHomeIntelligenceApplication({
         database: {} as never,
+        outbox: { append: () => Promise.reject(new Error('none')) },
         logger: {} as never,
         telemetry: NOOP_TELEMETRY,
       }),
     ).toThrow(TypeError);
+    // FIX-HOME-004 D5: no outbox, no application (a composition can never drop events silently)
+    expect(() =>
+      createHomeIntelligenceApplication({
+        database: { transaction: () => Promise.reject(new Error('none')) } as never,
+        logger: createLogger({
+          identity: { service_name: 'x', service_version: 'x', environment: 'development' },
+          sink: createMemorySink(),
+        }),
+        telemetry: NOOP_TELEMETRY,
+      } as never),
+    ).toThrow(/outbox must be an Outbox/);
     expect(new AppError(applicationEntry.HOME_ERRORS[0]).code).toBe('HOME_PROPERTY_NOT_FOUND');
   });
 });

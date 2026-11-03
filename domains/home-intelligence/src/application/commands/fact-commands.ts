@@ -24,6 +24,7 @@ import {
   runOnProperty,
 } from './command-support.js';
 import { userAssertion } from './equipment-commands.js';
+import { propertyFactDisputedEvent, propertyFactSupersededEvent } from './home-events.js';
 import { declareHomePermission } from './permission.js';
 
 /**
@@ -67,6 +68,8 @@ export function disputePropertyFact(
     summary: (transition) => ({
       facts: transition.facts.map((fact) => ({ fact_id: fact.factId, status: fact.to })),
     }),
+    event: (saved, transition, geography) =>
+      propertyFactDisputedEvent({ saved, transition, geography }),
     respond: (saved) => {
       const factId = readId(input.factId, 'fact_id');
       return Object.freeze({
@@ -143,6 +146,8 @@ export function supersedePropertyFact(
     summary: (transition) => ({
       facts: transition.facts.map((fact) => ({ fact_id: fact.factId, status: fact.to })),
     }),
+    event: (saved, transition, geography) =>
+      propertyFactSupersededEvent({ saved, transition, geography }),
     respond: (saved) =>
       Object.freeze({
         property_id: saved.property.id,
