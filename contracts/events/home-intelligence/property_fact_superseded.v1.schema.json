@@ -72,19 +72,38 @@
       ]
     },
     "subject": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["type", "id"],
-      "properties": {
-        "type": {
-          "type": "string",
-          "enum": ["property", "system", "equipment"]
+      "description": "What the fact is about: the property root with a null id, or a system or equipment item with its id. Each type is tied to its id form (FIX-HOME-004 review R1).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["property"]
+            },
+            "id": {
+              "type": "null"
+            }
+          }
         },
-        "id": {
-          "type": ["string", "null"],
-          "format": "uuid"
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["system", "equipment"]
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
         }
-      }
+      ]
     },
     "attribute": {
       "type": "string",

@@ -9,6 +9,7 @@ import { createRecordingTransaction } from '@fixora/platform-outbox/testing';
 import { describe, expect, test } from 'vitest';
 
 import { HOME_INTELLIGENCE_EVENTS } from '../../contracts/events.js';
+import { ATTRIBUTE, MAX_ATTRIBUTE_LENGTH } from '../../domain/value-objects/fact.js';
 import type { PropertyAggregate } from '../../domain/aggregates/property.js';
 import {
   disputeFact,
@@ -223,6 +224,40 @@ describe('the registered contracts (AC-01, AC-09)', () => {
       }
     }
   });
+
+  test('a fact subject ties its type to its id: the property with null, a system or equipment item with a uuid (review R1)', () => {
+    const factEvents = registered.filter((entry) =>
+      ['PROPERTY_FACT_DISPUTED', 'PROPERTY_FACT_SUPERSEDED'].includes(entry.constant),
+    );
+    expect(factEvents).toHaveLength(2);
+    const id = randomUUID();
+    const accepted = [
+      { type: 'property', id: null },
+      { type: 'system', id },
+      { type: 'equipment', id },
+    ];
+    const refused = [
+      { type: 'property', id },
+      { type: 'system', id: null },
+      { type: 'equipment', id: null },
+      { type: 'system', id: 'not-a-uuid' },
+      { type: 'property', id: null, extra: 1 },
+      { type: 'room', id },
+    ];
+    for (const entry of factEvents) {
+      const [example] = readJson(entry.examples ?? '') as Record<string, unknown>[];
+      if (example === undefined) throw new Error(`${entry.constant} has no example`);
+      const payload = example.payload as Record<string, unknown>;
+      for (const subject of accepted) {
+        const event = { ...example, payload: { ...payload, subject } };
+        expect(validateEvent(contracts, event).ok, JSON.stringify(subject)).toBe(true);
+      }
+      for (const subject of refused) {
+        const event = { ...example, payload: { ...payload, subject } };
+        expect(validateEvent(contracts, event).ok, JSON.stringify(subject)).toBe(false);
+      }
+    }
+  });
 });
 
 describe('the producer (AC-05)', () => {
@@ -297,13 +332,20 @@ interface SchemaNode {
   additionalProperties?: boolean;
   properties?: Record<string, SchemaNode>;
   items?: SchemaNode;
+  oneOf?: SchemaNode[];
+  anyOf?: SchemaNode[];
+  allOf?: SchemaNode[];
 }
 
+/** Visits every node, the branches of `oneOf`, `anyOf` and `allOf` included (review R1). */
 function walk(node: SchemaNode, path: string, visit: (node: SchemaNode, path: string) => void) {
   visit(node, path);
   for (const [name, child] of Object.entries(node.properties ?? {}))
     walk(child, `${path}/${name}`, visit);
   if (node.items !== undefined) walk(node.items, `${path}/items`, visit);
+  for (const keyword of ['oneOf', 'anyOf', 'allOf'] as const) {
+    node[keyword]?.forEach((branch, index) => walk(branch, `${path}/${keyword}/${index}`, visit));
+  }
 }
 
 describe('redaction (AC-06; rule 3)', () => {
@@ -327,6 +369,21 @@ describe('redaction (AC-06; rule 3)', () => {
         }
       });
     }
+  });
+
+  test('the attribute pattern is the domain attribute rule, so every stored fact can be disputed or superseded (review R3)', () => {
+    expect(ATTRIBUTE.source).toBe(ATTRIBUTE_PATTERN);
+    let seen = 0;
+    for (const entry of registered) {
+      const schema = readJson(entry.payload_schema ?? '') as SchemaNode;
+      walk(schema, entry.constant, (node) => {
+        if (node.pattern === undefined) return;
+        seen += 1;
+        expect(node.pattern).toBe(ATTRIBUTE.source);
+        expect(node.maxLength).toBe(MAX_ATTRIBUTE_LENGTH);
+      });
+    }
+    expect(seen).toBe(2);
   });
 
   test('no example string holds whitespace, an at sign or more than 64 characters', () => {

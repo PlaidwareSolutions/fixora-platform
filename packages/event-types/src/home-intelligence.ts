@@ -33,10 +33,9 @@ export type FactSourceTypeV1 =
   | 'SYSTEM_DERIVED';
 
 /** What a fact describes: the property itself (`id` null), one of its systems or one equipment item. */
-export interface FactSubjectV1 {
-  readonly type: 'property' | 'system' | 'equipment';
-  readonly id: string | null;
-}
+export type FactSubjectV1 =
+  | { readonly type: 'property'; readonly id: null }
+  | { readonly type: 'system' | 'equipment'; readonly id: string };
 
 /** Every Home Intelligence event names its property and the aggregate version it left behind. */
 interface PropertyEventPayloadV1 {
