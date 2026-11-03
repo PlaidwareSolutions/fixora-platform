@@ -1,0 +1,272 @@
+import { type OperationId, OPERATIONS } from './generated/operations.js';
+import type { OperationTypes } from './generated/types.js';
+import type { ApiFailure } from './failure.js';
+import { type IdGenerator, isUuid, randomId } from './ids.js';
+
+/**
+ * `createApiClient` (FIX-HO-001 D2, frozen for FIX-HO-002 and FIX-HO-003): one typed `call` over
+ * the generated operation table. Paths, methods, bodies and response types all come from
+ * `contracts/api/openapi.yaml` through the generator; nothing here names an endpoint.
+ *
+ * Every request carries a fresh `x-request-id`, the action's `x-correlation-id`, the three
+ * `x-fixora-client*` headers, the credential when the session has one and the `Idempotency-Key` an
+ * idempotent operation requires. The package never logs, and no header value leaves this module
+ * except on the request itself.
+ */
+
+/** The client identity the API logs (`x-fixora-client`, `-client-version`, `-build-id`). */
+export interface ClientIdentity {
+  readonly app: string;
+  readonly version: string;
+  readonly buildId: string;
+}
+
+/**
+ * The session's credential for the next request, or `undefined` when signed out. The transport
+ * seam of ADR-0013 (Proposed): today the value travels as `Authorization: Bearer`.
+ */
+export type CredentialSource = () => Promise<string | undefined> | string | undefined;
+
+export interface ApiClientOptions {
+  /** The API origin, `https://...` (or `http://` loopback in development), no trailing path. */
+  readonly baseUrl: string;
+  readonly client: ClientIdentity;
+  readonly credential: CredentialSource;
+  readonly fetch?: typeof globalThis.fetch;
+  readonly generateId?: IdGenerator;
+  /** The client-side deadline of one request; 15 seconds by default. */
+  readonly timeoutMs?: number;
+}
+
+type Types<Id extends OperationId> = OperationTypes[Id];
+
+type ParamsField<P> = [P] extends [undefined]
+  ? { readonly params?: undefined }
+  : { readonly params: P };
+type QueryField<Q> = [Q] extends [undefined]
+  ? { readonly query?: undefined }
+  : { readonly query: Q };
+type BodyField<B> = [B] extends [undefined] ? { readonly body?: undefined } : { readonly body: B };
+type KeyField<Id extends OperationId> = (typeof OPERATIONS)[Id]['idempotent'] extends true
+  ? { readonly idempotencyKey: string }
+  : { readonly idempotencyKey?: undefined };
+
+/** What one call takes: path parameters and body as the contract types them, and the action's ids. */
+export type CallInput<Id extends OperationId> = ParamsField<Types<Id>['params']> &
+  QueryField<Types<Id>['query']> &
+  BodyField<Types<Id>['body']> &
+  KeyField<Id> & {
+    /** The action's correlation id; a fresh one when omitted. */
+    readonly correlationId?: string;
+    readonly signal?: AbortSignal;
+  };
+
+export interface ApiSuccess<Data> {
+  readonly ok: true;
+  readonly status: number;
+  readonly data: Data;
+  /** `idempotency-replayed: true`: a stored result of an earlier attempt with the same key. */
+  readonly replayed: boolean;
+  readonly requestId?: string;
+  readonly correlationId: string;
+}
+
+export interface ApiError {
+  readonly ok: false;
+  readonly failure: ApiFailure;
+}
+
+export type ApiResult<Data> = ApiSuccess<Data> | ApiError;
+
+export interface ApiClient {
+  call<Id extends OperationId>(
+    operation: Id,
+    input: CallInput<Id>,
+  ): Promise<ApiResult<Types<Id>['data']>>;
+}
+
+const DEFAULT_TIMEOUT_MS = 15_000;
+const TOKEN = /^[A-Za-z0-9._~+/=-]+$/;
+const SAFE_HEADER = /^[A-Za-z0-9._:+/-]{1,128}$/;
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function expandPath(template: string, names: readonly string[], params: unknown): string {
+  let path = template;
+  for (const name of names) {
+    const value = isRecordValue(params) ? params[name] : undefined;
+    if (typeof value !== 'string' || value === '') {
+      throw new TypeError(`api-client: path parameter ${name} must be a non-empty string`);
+    }
+    path = path.replace(`{${name}}`, encodeURIComponent(value));
+  }
+  return path;
+}
+
+function queryString(names: readonly string[], query: unknown): string {
+  if (names.length === 0 || !isRecordValue(query)) return '';
+  const search = new URLSearchParams();
+  for (const name of names) {
+    const value = query[name];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+      throw new TypeError(`api-client: query parameter ${name} must be a scalar`);
+    }
+    search.set(name, String(value));
+  }
+  const text = search.toString();
+  return text === '' ? '' : `?${text}`;
+}
+
+function retryAfterMs(header: string | null): number | undefined {
+  if (header === null) return undefined;
+  const seconds = Number(header);
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : undefined;
+}
+
+function checkOptions(options: ApiClientOptions): URL {
+  let base: URL;
+  try {
+    base = new URL(options.baseUrl);
+  } catch {
+    throw new TypeError('api-client: baseUrl must be an absolute URL');
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+  if (base.protocol !== 'https:' && !(base.protocol === 'http:' && loopback)) {
+    throw new TypeError('api-client: baseUrl must be https (http only on loopback)');
+  }
+  for (const value of [options.client.app, options.client.version, options.client.buildId]) {
+    if (!SAFE_HEADER.test(value)) {
+      throw new TypeError('api-client: client identity values must be short header-safe tokens');
+    }
+  }
+  return base;
+}
+
+export function createApiClient(options: ApiClientOptions): ApiClient {
+  const base = checkOptions(options);
+  const origin = base.origin;
+  const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const generateId = options.generateId ?? randomId;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  async function call<Id extends OperationId>(
+    operation: Id,
+    input: CallInput<Id>,
+  ): Promise<ApiResult<Types<Id>['data']>> {
+    const descriptor = OPERATIONS[operation];
+    const correlationId = input.correlationId ?? generateId();
+    if (!isUuid(correlationId)) throw new TypeError('api-client: correlationId must be a uuid');
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      'x-request-id': generateId(),
+      'x-correlation-id': correlationId,
+      'x-fixora-client': options.client.app,
+      'x-fixora-client-version': options.client.version,
+      'x-fixora-build-id': options.client.buildId,
+    };
+    if (descriptor.idempotent) {
+      if (!isUuid(input.idempotencyKey)) {
+        throw new TypeError(`api-client: ${operation} requires an idempotencyKey (a uuid)`);
+      }
+      headers['idempotency-key'] = input.idempotencyKey;
+    }
+    if (descriptor.security.length > 0) {
+      const credential = await options.credential();
+      if (credential !== undefined) {
+        if (!TOKEN.test(credential))
+          throw new TypeError('api-client: the credential is not a bearer token');
+        headers.authorization = `Bearer ${credential}`;
+      }
+    }
+    let body: string | undefined;
+    if (input.body !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(input.body);
+    }
+    const url = `${origin}${expandPath(descriptor.path, descriptor.pathParams, input.params)}${queryString(descriptor.queryParams, input.query)}`;
+    const controller = new AbortController();
+    const deadline = { passed: false };
+    const timer = setTimeout(() => {
+      deadline.passed = true;
+      controller.abort();
+    }, timeoutMs);
+    const onAbort = (): void => {
+      controller.abort();
+    };
+    input.signal?.addEventListener('abort', onAbort, { once: true });
+    let response: Response;
+    try {
+      response = await doFetch(url, {
+        method: descriptor.method,
+        headers,
+        ...(body === undefined ? {} : { body }),
+        signal: controller.signal,
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+      });
+    } catch {
+      const kind = deadline.passed
+        ? 'timeout'
+        : input.signal?.aborted === true
+          ? 'aborted'
+          : 'network';
+      return { ok: false, failure: { kind, correlationId } };
+    } finally {
+      clearTimeout(timer);
+      input.signal?.removeEventListener('abort', onAbort);
+    }
+    const requestId = response.headers.get('x-request-id') ?? undefined;
+    let parsed: unknown;
+    try {
+      const text = await response.text();
+      parsed = text === '' ? undefined : JSON.parse(text);
+    } catch {
+      return { ok: false, failure: { kind: 'malformed', status: response.status, correlationId } };
+    }
+    const success = (descriptor.successStatuses as readonly number[]).includes(response.status);
+    // widened: every operation of today's contract is enveloped, the table may later hold one that is not
+    const envelope = (descriptor as { readonly envelope: boolean }).envelope;
+    if (success) {
+      if (envelope && !(isRecordValue(parsed) && 'data' in parsed)) {
+        return {
+          ok: false,
+          failure: { kind: 'malformed', status: response.status, correlationId },
+        };
+      }
+      const data = (envelope && isRecordValue(parsed) ? parsed.data : parsed) as Types<Id>['data'];
+      return {
+        ok: true,
+        status: response.status,
+        data,
+        replayed: response.headers.get('idempotency-replayed') === 'true',
+        ...(requestId === undefined ? {} : { requestId }),
+        correlationId,
+      };
+    }
+    const error = isRecordValue(parsed) && isRecordValue(parsed.error) ? parsed.error : undefined;
+    if (error === undefined || typeof error.code !== 'string') {
+      return { ok: false, failure: { kind: 'malformed', status: response.status, correlationId } };
+    }
+    const wait = retryAfterMs(response.headers.get('retry-after'));
+    return {
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: response.status,
+        code: error.code,
+        message: typeof error.message === 'string' ? error.message : '',
+        retryable: error.retryable === true,
+        details: isRecordValue(error.details) ? error.details : {},
+        ...(wait === undefined ? {} : { retryAfterMs: wait }),
+        ...(requestId === undefined ? {} : { requestId }),
+        correlationId,
+      },
+    };
+  }
+
+  return Object.freeze({ call });
+}

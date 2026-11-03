@@ -68,6 +68,7 @@ const CANONICAL_PACKAGES = [
   'platform/storage',
   'platform/webhooks',
   'tests/architecture',
+  'tests/e2e',
 ];
 
 const codes = (result) => result.findings.map((finding) => finding.code);
@@ -85,7 +86,7 @@ describe('FIX-REPO-003 workspace package contract', () => {
     for (const root of fixtures) rmSync(root, { recursive: true, force: true });
   });
 
-  test('the repository passes and contains exactly the eight deployables, thirteen domains, eleven shared packages and the architecture test suite', () => {
+  test('the repository passes and contains exactly the eight deployables, thirteen domains, eleven shared packages, the architecture test suite and the browser end-to-end suite (FIX-HO-001)', () => {
     const result = validateWorkspace(repoRoot);
     assert.deepEqual(result.findings, []);
     assert.deepEqual(result.packages, CANONICAL_PACKAGES);

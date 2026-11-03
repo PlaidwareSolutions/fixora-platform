@@ -2,12 +2,16 @@
   "name": "@fixora/auth-client",
   "version": "0.0.0",
   "private": true,
-  "description": "Client-side session handling built on the platform authentication abstraction.",
+  "description": "Client-side sign-in port, session controller and deep-link store of the Fixora web clients (FIX-HO-001), with one adapter per entry (fixture for development and tests). Browser-safe and vendor-free at its root.",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./fixture": {
+      "types": "./dist/fixture.d.ts",
+      "default": "./dist/fixture.js"
     }
   },
   "files": [
@@ -16,12 +20,15 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

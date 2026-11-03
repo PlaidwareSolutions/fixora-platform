@@ -145,9 +145,9 @@ Two fresh-context critiques ran on the first draft of this plan (tier HIGH, one 
 
 The first implementation commit fixes, and later commits of this branch only add to:
 
-- `@fixora/api-client`: `createApiClient`, `ApiClient.call`, `ApiResult`, `ApiFailure`, `classifyFailure`, `ClientState`, `createCorrelation`, `createIntent`, `runCommand`, and the generated `operations` table and `types` (regenerated only from the contract).
-- `@fixora/auth-client`: `SignInProvider`, `SignInMethod`, `SessionState`, `createSessionController`, `SessionController`, `createDestinationStore`; entries `./fixture` and `./stytch`.
-- `tests/e2e`: `startHarness()` / `stopHarness()`, `mintPrincipal(profile)`, the control client, the Playwright `test` fixture with `signInAs(profile)`, the profiles `homeowner`, `homeowner-unverified`, `no-permissions`.
+- `@fixora/api-client`: `createApiClient` (`call(operationId, { params, query, body, idempotencyKey, correlationId, signal })`), `ApiClient`, `ApiResult`, `ApiFailure`, `classifyFailure`, `ClientState` (adds `not_registered`, `key_reused`, `unavailable`, `timeout` and `aborted` to the D2 list: `IDEMPOTENCY_KEY_REUSED` is its own state rather than `conflict`, so it is never retried as one), `isRetryable`, `createCorrelation`, `createIntent`, `runCommand`, and the generated `OPERATIONS` table and types (regenerated only from the contract; query parameters supported since FIX-HOME-006 added one).
+- `@fixora/auth-client`: `SignInProvider`, `SignInRequest`, `SignInOutcome`, `SessionStatus`, `createSessionController` (with `onSignOut`), `SessionController`, `createDestinationStore`; entry `./fixture` now, the provider adapter's entry in part 3.
+- `tests/e2e` (`src/harness/index.ts`): `E2E_PORTS`, `API_ORIGIN`, `CONTROL_ORIGIN`, `WEB_ORIGIN`, `webServers()` (Playwright's `webServer` starts and stops both servers, replacing the `startHarness()`/`stopHarness()` pair of the draft), `HOMEOWNER_ENV`, `mintPrincipal(profile)`, `expirePrincipal`, `failProvider`, `restoreProvider`, the Playwright `test` with `signInAs(profile)` and `checkAccessibility()`, the profiles `homeowner`, `homeowner-unverified`, `no-permissions`.
 
 ## 2. Phase 2 implementation record
 

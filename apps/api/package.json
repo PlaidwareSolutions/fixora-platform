@@ -7,6 +7,7 @@
   "exports": {},
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "build:e2e": "tsc -p tsconfig.e2e.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "start": "node dist/main.js",
