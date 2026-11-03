@@ -6,7 +6,8 @@ import { CONTROL_ORIGIN } from './ports.js';
  */
 
 /** The fixture profiles (`apps/api/src/test-support/e2e-authorizer.ts`); FIX-HO-002/003 may append. */
-export type E2eProfile = 'homeowner' | 'homeowner-unverified' | 'no-permissions';
+export type E2eProfile =
+  'homeowner' | 'homeowner-unverified' | 'no-permissions' | 'registration-denied';
 
 export interface TestPrincipal {
   /** The fixture bearer token, `fixture-<uuid>`. */
@@ -34,6 +35,13 @@ export async function mintPrincipal(profile: E2eProfile): Promise<TestPrincipal>
 /** The provider answers this principal's credential as expired from now on. */
 export async function expirePrincipal(principal: TestPrincipal): Promise<void> {
   await post(`/principals/${principal.token}/expire`);
+}
+
+/** A new token for the same person (same subject and profile): signing in again after expiry. */
+export async function renewPrincipal(principal: TestPrincipal): Promise<TestPrincipal> {
+  const response = await post(`/principals/${principal.token}/renew`);
+  const body = (await response.json()) as { token: string; subject: string };
+  return { token: body.token, subject: body.subject, profile: principal.profile };
 }
 
 /** Every credential check fails as the provider being unavailable until `restoreProvider`. */

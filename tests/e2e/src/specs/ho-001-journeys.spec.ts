@@ -7,6 +7,7 @@ import {
   expirePrincipal,
   failProvider,
   mintPrincipal,
+  renewPrincipal,
   restoreProvider,
   test,
 } from '../harness/index.js';
@@ -89,7 +90,8 @@ test('AC-04: a returning person goes straight home, and a deep link survives sig
   await second.close();
 });
 
-test('AC-07: anonymous, unauthorised and foreign access show no protected data', async ({
+test('AC-07: anonymous, unauthorised and foreign access show no protected data; a foreign household reads as missing', async ({
+  browser,
   page,
   signInAs,
 }) => {
@@ -106,18 +108,26 @@ test('AC-07: anonymous, unauthorised and foreign access show no protected data',
   await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
   await expect(page.getByTestId('household-role')).toHaveCount(0);
 
+  // another person's real household (review finding G), created in its own tab
+  const other = await browser.newPage();
+  await signInThroughScreen(other, (await mintPrincipal('homeowner')).token);
+  const foreignId = await onboard(other);
+  await other.close();
+
   await page.evaluate((key) => {
     sessionStorage.removeItem(key);
   }, FIXTURE_SESSION_KEY);
-  const registered = await mintPrincipal('homeowner');
-  await signInThroughScreen(page, registered.token);
+  await signInThroughScreen(page, (await mintPrincipal('homeowner')).token);
   await onboard(page);
-  await page.goto(`/households/${crypto.randomUUID()}`);
-  await expect(page.locator('[data-state="forbidden"], [data-state="not_found"]')).toBeVisible();
-  await expect(page.getByTestId('member-count')).toHaveCount(0);
+  for (const householdId of [foreignId, crypto.randomUUID()]) {
+    await page.goto(`/households/${householdId}`);
+    await expect(page.locator('[data-state="not_found"]')).toBeVisible(); // identical for both
+    await expect(page.locator('[data-state="forbidden"]')).toHaveCount(0);
+    await expect(page.getByTestId('member-count')).toHaveCount(0);
+  }
 });
 
-test('AC-08: an expired credential mid-flow keeps the screen; a provider outage is its own state', async ({
+test('AC-08: an expired credential mid-flow is renewed in place, the screen stays mounted; a provider outage is its own state', async ({
   page,
 }) => {
   const principal = await mintPrincipal('homeowner');
@@ -125,23 +135,30 @@ test('AC-08: an expired credential mid-flow keeps the screen; a provider outage 
   await expect(page).toHaveURL(/\/onboarding\/terms$/);
   await page.getByRole('button', { name: 'Accept and continue' }).click();
   await expect(page).toHaveURL(/\/onboarding\/household$/);
+  const mounted = await page.locator('[data-mount-id]').getAttribute('data-mount-id');
   await expirePrincipal(principal);
   await page.getByRole('button', { name: 'Create my household' }).click();
-  await expect(page.locator('[data-state="session_expired"]').first()).toBeVisible();
+  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  await expect(panel).toBeVisible();
   await expect(page).toHaveURL(/\/onboarding\/household$/);
 
-  // "Sign in again" keeps the app loaded (no reload), so the session controller knows it expired
-  const fresh = await mintPrincipal('homeowner');
-  await page.getByRole('link', { name: 'Sign in again' }).first().click();
-  await page.getByLabel('Test sign-in token (development only)').fill(fresh.token);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  // the same person signs in again in place (review finding A): no navigation, no remount
+  const renewed = await renewPrincipal(principal);
+  await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
+  await panel.getByRole('button', { name: 'Sign in' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL(/\/onboarding\/household$/);
+  expect(await page.locator('[data-mount-id]').getAttribute('data-mount-id')).toBe(mounted);
+  await page.getByRole('button', { name: 'Create my household' }).click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId('household-role')).toHaveText('owner');
+
   await failProvider();
   await page.goto('/home');
   await expect(page.locator('[data-state="provider_unavailable"]')).toBeVisible();
   await restoreProvider();
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await expect(page.getByTestId('household-role')).toHaveText('owner');
 });
 
 test('AC-12: sign-out ends the session, clears the tab, and back navigation shows nothing protected', async ({
@@ -154,8 +171,41 @@ test('AC-12: sign-out ends the session, clears the tab, and back navigation show
   await expect(page).toHaveURL(/\/$/);
   expect(await page.evaluate((key) => sessionStorage.getItem(key), FIXTURE_SESSION_KEY)).toBeNull();
   await page.goBack();
-  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page).toHaveURL(/\/$/); // back to the entry screen, nothing remembered
   await expect(page.getByTestId('household-role')).toHaveCount(0);
+});
+
+test('review finding C: signing out from a deep page leaves no deep link; the next sign-in on the tab lands home', async ({
+  page,
+}) => {
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  const householdId = await onboard(page);
+  await page.goto(`/households/${householdId}`);
+  await expect(page.getByTestId('member-count')).toHaveText('1');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(await page.evaluate(() => sessionStorage.getItem('fixora.destination'))).toBeNull();
+  await signInThroughScreen(page, principal.token);
+  await expect(page).toHaveURL(/\/home$/);
+});
+
+test('review finding I: a refused registration is attempted once and shows its state with a manual retry', async ({
+  page,
+}) => {
+  const registrations: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url() === `${API_ORIGIN}/api/v1/registrations`)
+      registrations.push(request.url());
+  });
+  const principal = await mintPrincipal('registration-denied');
+  await signInThroughScreen(page, principal.token);
+  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  await page.waitForTimeout(1_500); // a loop would have registered again by now
+  expect(registrations).toHaveLength(1);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  expect(registrations).toHaveLength(2);
 });
 
 test('AC-14: every page carries the nonce CSP and the security headers', async ({ request }) => {

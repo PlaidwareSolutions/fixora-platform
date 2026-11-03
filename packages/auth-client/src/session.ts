@@ -18,6 +18,11 @@ export type SessionStatus =
 
 export interface SessionState {
   readonly status: SessionStatus;
+  /**
+   * `true` on the `signed_out` state a person's own sign-out produced: a guard must not remember the
+   * page they signed out from as a deep link for the next person on the tab.
+   */
+  readonly signedOutByUser?: boolean;
 }
 
 export type SessionListener = (state: SessionState) => void;
@@ -48,9 +53,9 @@ export function createSessionController(options: SessionControllerOptions): Sess
   const listeners = new Set<SessionListener>();
   const cleanups = new Set<() => void>();
 
-  function set(status: SessionStatus): SessionState {
-    if (state.status !== status) {
-      state = Object.freeze({ status });
+  function set(status: SessionStatus, signedOutByUser = false): SessionState {
+    if (state.status !== status || state.signedOutByUser !== (signedOutByUser || undefined)) {
+      state = Object.freeze(signedOutByUser ? { status, signedOutByUser: true } : { status });
       for (const listener of [...listeners]) listener(state);
     }
     return state;
@@ -81,7 +86,8 @@ export function createSessionController(options: SessionControllerOptions): Sess
     },
     async signIn(request: SignInRequest) {
       const before = state.status;
-      set('signing_in');
+      // re-authenticating an expired session keeps the status, so the protected screen stays mounted
+      if (before !== 'session_expired') set('signing_in');
       let outcome: SignInOutcome;
       try {
         outcome = await provider.signIn(request);
@@ -117,7 +123,7 @@ export function createSessionController(options: SessionControllerOptions): Sess
           // a failing cleanup never keeps the person signed in
         }
       }
-      set('signed_out');
+      set('signed_out', true);
     },
     onSignOut(cleanup: () => void) {
       cleanups.add(cleanup);

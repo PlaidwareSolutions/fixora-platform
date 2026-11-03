@@ -38,6 +38,18 @@ export function useLoad<T>(
   useEffect(() => {
     loader.current = load;
   });
+  // a load refused because the session had expired runs again once the person signed in in place
+  const expiredLoad = useRef(false);
+  useEffect(
+    () =>
+      session.subscribe((next) => {
+        if (next.status === 'signed_in' && expiredLoad.current) {
+          expiredLoad.current = false;
+          setAttempt((value) => value + 1);
+        }
+      }),
+    [session],
+  );
   useEffect(() => {
     let live = true;
     const { correlationId } = createCorrelation();
@@ -48,7 +60,10 @@ export function useLoad<T>(
         return;
       }
       const state = classifyFailure(answer.failure);
-      if (state === 'session_expired') session.markExpired();
+      if (state === 'session_expired') {
+        expiredLoad.current = true;
+        session.markExpired();
+      }
       reporter.report({
         kind: 'error',
         name: 'load_failed',

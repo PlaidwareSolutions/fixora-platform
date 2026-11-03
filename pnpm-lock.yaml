@@ -348,6 +348,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared-types
     devDependencies:
+      '@fixora/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config

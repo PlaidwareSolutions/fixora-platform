@@ -32,6 +32,7 @@
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
+    "@fixora/api-client": "workspace:*",
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
     "@fixora/platform-audit": "workspace:*",

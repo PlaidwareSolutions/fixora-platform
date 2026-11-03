@@ -1,7 +1,13 @@
 export { API_ORIGIN, CONTROL_ORIGIN, E2E_PORTS, WEB_ORIGIN } from './ports.js';
 export { HOMEOWNER_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
-export { expirePrincipal, failProvider, mintPrincipal, restoreProvider } from './control.js';
+export {
+  expirePrincipal,
+  failProvider,
+  mintPrincipal,
+  renewPrincipal,
+  restoreProvider,
+} from './control.js';
 export type { E2eProfile, TestPrincipal } from './control.js';
 export { FIXTURE_SESSION_KEY, expect, test } from './fixtures.js';
 export type { HomeownerFixtures } from './fixtures.js';

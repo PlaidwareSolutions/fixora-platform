@@ -4,6 +4,7 @@ import { type ApiClient, createApiClient } from '@fixora/api-client';
 import {
   type DestinationStore,
   type SessionController,
+  type SessionState,
   type SessionStatus,
   type SignInProvider,
   createDestinationStore,
@@ -90,3 +91,15 @@ export function useSessionStatus(): SessionStatus {
     () => 'restoring',
   );
 }
+
+/** The whole session state (status and how a sign-out came about). */
+export function useSessionState(): SessionState {
+  const { session } = useServices();
+  return useSyncExternalStore(
+    (listener) => session.subscribe(listener),
+    () => session.getState(),
+    () => RESTORING,
+  );
+}
+
+const RESTORING: SessionState = Object.freeze({ status: 'restoring' });

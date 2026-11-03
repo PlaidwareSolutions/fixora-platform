@@ -12,7 +12,8 @@ import { isTestFile } from './external-import.js';
  * (the module that maps the configured provider to the adapter entry). The server-side adapter
  * package of the same vendor (`platform/auth-stytch`, OD-HO-001-01) and its configuration keys in
  * the Node.js API are governed by `ARCH_APP_EXTERNAL_IMPORT` and the adapter conventions instead.
- * Lexical: the vendor name is matched case-insensitively as a word in the web client's source text.
+ * Lexical: the vendor name is matched case-insensitively anywhere in the web client's source text,
+ * identifiers included.
  */
 export interface GovernedVendorSdk {
   readonly vendor: string;
@@ -59,7 +60,9 @@ export function vendorSdkSingleModuleRule(
         ),
       );
     }
-    const name = new RegExp(`\\b${entry.vendor}\\b`, 'i');
+    // anywhere in a line, inside identifiers too (`createStytchSignInProvider`, `STYTCH_ENV`, a
+    // vendor cookie name): review finding E
+    const name = new RegExp(entry.vendor, 'i');
     for (const file of scan.files) {
       if (!file.pkg.webClient || !file.path.startsWith(`${file.pkg.dir}/src/`)) continue;
       if (entry.allowedModules.includes(file.path) || isTestFile(file.path)) continue;

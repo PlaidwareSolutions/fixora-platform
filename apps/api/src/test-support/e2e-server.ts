@@ -101,6 +101,8 @@ function databaseUrl(): string {
 interface MintingProvider extends AuthenticationProvider {
   mint(profile: E2eProfile): { readonly token: string; readonly subject: string };
   expire(token: string): boolean;
+  /** A new token for the same subject and profile: the same person signing in again. */
+  renew(token: string): { readonly token: string; readonly subject: string } | undefined;
   unavailable(on: boolean): void;
   profileOf(subject: string): E2eProfile | undefined;
 }
@@ -132,6 +134,14 @@ function createMintingProvider(): MintingProvider {
       credentials.set(token, { subject: record.subject, expired: true });
       rebuild();
       return true;
+    },
+    renew(token: string) {
+      const record = credentials.get(token);
+      if (record === undefined) return undefined;
+      const next = `fixture-${randomUUID()}`;
+      credentials.set(next, { subject: record.subject });
+      rebuild();
+      return { token: next, subject: record.subject };
     },
     unavailable(on: boolean) {
       down = on;
@@ -261,6 +271,12 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         const expire = /^\/principals\/([A-Za-z0-9-]+)\/expire$/.exec(url.pathname);
         if (request.method === 'POST' && expire !== null) {
           send(response, provider.expire(expire[1] ?? '') ? 204 : 404, {});
+          return;
+        }
+        const renew = /^\/principals\/([A-Za-z0-9-]+)\/renew$/.exec(url.pathname);
+        if (request.method === 'POST' && renew !== null) {
+          const renewed = provider.renew(renew[1] ?? '');
+          send(response, renewed === undefined ? 404 : 201, renewed ?? {});
           return;
         }
         if (request.method === 'POST' && url.pathname === '/provider/unavailable') {

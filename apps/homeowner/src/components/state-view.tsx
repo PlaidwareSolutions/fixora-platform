@@ -60,6 +60,7 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
 };
 
 const RETRYABLE: ReadonlySet<ViewState> = new Set([
+  'session_expired',
   'provider_unavailable',
   'in_progress',
   'rate_limited',
@@ -74,10 +75,13 @@ export function StateView({
   state,
   reference,
   onRetry,
+  alwaysRetry = false,
 }: {
   readonly state: ViewState;
   readonly reference?: string;
   readonly onRetry?: () => void;
+  /** Offer the retry whatever the state (a manual retry the person chooses, never automatic). */
+  readonly alwaysRetry?: boolean;
 }) {
   const copy = COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
@@ -90,12 +94,7 @@ export function StateView({
     >
       <h2>{copy.title}</h2>
       <p>{copy.body}</p>
-      {state === 'session_expired' ? (
-        <p>
-          <Link href={ROUTES.signIn}>Sign in again</Link>
-        </p>
-      ) : null}
-      {onRetry !== undefined && RETRYABLE.has(state) ? (
+      {onRetry !== undefined && (alwaysRetry || RETRYABLE.has(state)) ? (
         <button type="button" onClick={onRetry}>
           Try again
         </button>

@@ -45,7 +45,7 @@ describe('session controller with the fixture adapter', () => {
       cleaned += 1;
     });
     await controller.signOut();
-    expect(controller.getState().status).toBe('signed_out');
+    expect(controller.getState()).toEqual({ status: 'signed_out', signedOutByUser: true }); // review finding C
     expect(await controller.credential()).toBeUndefined();
     expect(storage.size).toBe(0);
     expect(cleaned).toBe(1);
@@ -101,13 +101,8 @@ describe('session controller with the fixture adapter', () => {
     expect(controller.getState().status).toBe('session_expired');
     await controller.signOut(); // the provider failing never keeps the person signed in
     expect(controller.getState().status).toBe('signed_out');
-    expect(seen).toEqual([
-      'session_expired',
-      'signing_in',
-      'session_expired',
-      'signing_out',
-      'signed_out',
-    ]);
+    // re-authenticating from session_expired never passes through signing_in (review finding A)
+    expect(seen).toEqual(['session_expired', 'signing_out', 'signed_out']);
   });
 });
 

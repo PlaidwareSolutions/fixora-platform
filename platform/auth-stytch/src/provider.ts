@@ -38,6 +38,25 @@ const JWT = /^[^.]+\.[^.]+\.[^.]+$/;
  * the presented session: a provider failure, never "invalid", so a misconfiguration is visible
  * instead of refusing every person as signed out. Unverified against a live project (OD-HO-001-03).
  */
+/**
+ * The vendor's documented refusals of a session credential (its sessions/authenticate error types,
+ * from the public API reference; unverified against a live project until OD-HO-001-03): a session
+ * that does not exist or a token or JWT that is not valid is `invalid`; an expired one `expired`.
+ */
+export const INVALID_ERROR_TYPES: ReadonlySet<string> = new Set([
+  'session_not_found',
+  'invalid_session_token',
+  'invalid_session_jwt',
+  'invalid_token',
+  'jwt_invalid',
+  'unable_to_auth_session',
+]);
+export const EXPIRED_ERROR_TYPES: ReadonlySet<string> = new Set([
+  'session_expired',
+  'jwt_expired',
+  'session_jwt_expired',
+]);
+
 const CONFIGURATION_ERROR_TYPES = new Set(['unauthorized_credentials']);
 
 /** The longest subject a verdict may carry (`@fixora/platform-auth`'s identity bound). */
@@ -183,12 +202,15 @@ export function createStytchAuthenticationProvider(
       return Object.freeze({ kind: 'authenticated', subject: userId });
     }
     if (status >= 400 && status < 500) {
+      // only the vendor's documented credential refusals are a verdict (review finding D): a 408, an
+      // unknown 4xx and an intermediary's answer without a vendor error type are operational failures
       const errorType = readRefusal(text)?.error_type;
       if (typeof errorType === 'string') {
         if (CONFIGURATION_ERROR_TYPES.has(errorType)) throw failure(PROVIDER_REJECTED);
-        if (errorType.toLowerCase().includes('expired')) return EXPIRED;
+        if (EXPIRED_ERROR_TYPES.has(errorType)) return EXPIRED;
+        if (INVALID_ERROR_TYPES.has(errorType)) return INVALID;
       }
-      return INVALID;
+      throw failure(PROVIDER_INVALID_RESPONSE);
     }
     throw failure(PROVIDER_INVALID_RESPONSE);
   }

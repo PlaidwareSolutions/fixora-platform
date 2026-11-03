@@ -220,6 +220,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       input.signal?.removeEventListener('abort', onAbort);
     }
     const requestId = response.headers.get('x-request-id') ?? undefined;
+    // AC-02: the correlation id the API echoed (it keeps a client uuid); the sent one if none came back
+    const echoed = response.headers.get('x-correlation-id');
+    const answeredCorrelation = echoed !== null && isUuid(echoed) ? echoed : correlationId;
     let parsed: unknown;
     try {
       const text = await response.text();
@@ -244,7 +247,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         data,
         replayed: response.headers.get('idempotency-replayed') === 'true',
         ...(requestId === undefined ? {} : { requestId }),
-        correlationId,
+        correlationId: answeredCorrelation,
       };
     }
     const error = isRecordValue(parsed) && isRecordValue(parsed.error) ? parsed.error : undefined;
@@ -263,7 +266,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         details: isRecordValue(error.details) ? error.details : {},
         ...(wait === undefined ? {} : { retryAfterMs: wait }),
         ...(requestId === undefined ? {} : { requestId }),
-        correlationId,
+        correlationId: answeredCorrelation,
       },
     };
   }

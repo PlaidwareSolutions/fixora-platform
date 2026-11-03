@@ -27,8 +27,12 @@ import type {
 /** The SDK surface this adapter uses, and nothing else. */
 interface VendorSession {
   getTokens(): { readonly session_token: string; readonly session_jwt: string } | null;
-  authenticate(options: { session_duration_minutes: number }): Promise<unknown>;
-  revoke(): Promise<unknown>;
+  /** The local session, with the time it started (ISO 8601). */
+  getSync(): { readonly started_at: string } | null;
+  /** Without a duration the provider checks the session and leaves its expiry where it is. */
+  authenticate(options?: { session_duration_minutes: number }): Promise<unknown>;
+  /** `forceClear` drops the local session even when the provider call fails. */
+  revoke(options?: { forceClear?: boolean }): Promise<unknown>;
 }
 
 interface VendorClient {
@@ -91,6 +95,10 @@ export interface StytchSignInOptions {
   readonly sessionMinutes: number;
   /** The passkey relying-party domain: the app's host name. */
   readonly passkeyDomain: string;
+  /** Told when sign-out could not revoke the session at the provider (the local session is cleared anyway). */
+  readonly onRevokeFailed?: () => void;
+  /** Test seam: the clock. */
+  readonly now?: () => number;
   /** Test seam: the loaded SDK. */
   readonly load?: () => Promise<VendorModule>;
 }
@@ -132,7 +140,24 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     );
     return client;
   };
+  // the duration is asked for only when a session is created: restoring never extends it, so a
+  // homeowner session ends 30 days after sign-in however often it is used (decision B of the
+  // FIX-HO-001 review, adopted under the owner's 2026-11-03 rule)
   const minutes = { session_duration_minutes: options.sessionMinutes };
+  const now = options.now ?? Date.now;
+  const maxAgeMs = options.sessionMinutes * 60_000;
+  /** The absolute cap, counted from the session's start: an older session is ended here. */
+  const beyondCap = (sdk: VendorClient): boolean => {
+    const started = Date.parse(sdk.session.getSync()?.started_at ?? '');
+    return Number.isNaN(started) || now() - started > maxAgeMs;
+  };
+  async function end(sdk: VendorClient): Promise<void> {
+    try {
+      await sdk.session.revoke({ forceClear: true });
+    } catch {
+      options.onRevokeFailed?.(); // forceClear has dropped the local session; the provider may still hold it
+    }
+  }
 
   async function signIn(request: SignInRequest): Promise<SignInOutcome> {
     try {
@@ -191,7 +216,11 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
       try {
         const sdk = await vendor();
         if (sdk.session.getTokens() === null) return 'signed_out';
-        await sdk.session.authenticate(minutes);
+        if (beyondCap(sdk)) {
+          await end(sdk);
+          return 'signed_out';
+        }
+        await sdk.session.authenticate();
         return 'signed_in';
       } catch (error) {
         return reasonOf(error) === 'unavailable' ? 'unavailable' : 'signed_out';
@@ -200,15 +229,19 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     signIn,
     async credential() {
       const sdk = await vendor();
+      if (sdk.session.getTokens() === null) return undefined;
+      if (beyondCap(sdk)) {
+        await end(sdk); // a tab left open past the cap is signed out on its next request
+        return undefined;
+      }
       return sdk.session.getTokens()?.session_jwt;
     },
     async signOut() {
       methodId = undefined;
       try {
-        const sdk = await vendor();
-        await sdk.session.revoke();
+        await end(await vendor());
       } catch {
-        // the SDK clears its local session on revoke; a provider outage never keeps the person signed in
+        options.onRevokeFailed?.(); // the SDK did not load: nothing local to clear
       }
     },
   });

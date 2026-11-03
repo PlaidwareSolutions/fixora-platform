@@ -51,6 +51,21 @@ describe('ARCH_VENDOR_SDK_SINGLE_MODULE', () => {
   });
 });
 
+describe('ARCH_VENDOR_SDK_SINGLE_MODULE inside identifiers (review finding E)', () => {
+  test.each([
+    ['a factory name', 'export const make = createAcmeSignInProvider;\n'],
+    ['a hook name', 'export const hook = useAcme;\n'],
+    ['a constant name', "export const ACME_ENV = 'x';\n"],
+    ['a cookie name', "export const c = document.cookie.includes('acme_session_jwt=');\n"],
+    ['a camel-case variable', 'export const acmeClient = 1;\n'],
+  ])('names the vendor in %s on a screen', (_label, source) => {
+    const result = scan({ 'apps/web/src/app/screen.tsx': source });
+    expect(vendorSdkSingleModuleRule(result, GOVERNED).map((v) => v.path)).toEqual([
+      'apps/web/src/app/screen.tsx',
+    ]);
+  });
+});
+
 describe('ARCH_DEPLOYABLE_TESTING_IMPORT', () => {
   test('a deployable module importing a testing entry is rejected; tests and test-support are not', () => {
     const result = scan({
@@ -64,6 +79,22 @@ describe('ARCH_DEPLOYABLE_TESTING_IMPORT', () => {
     });
     expect(deployableTestingImportRule(result).map((v) => [v.code, v.path])).toEqual([
       ['ARCH_DEPLOYABLE_TESTING_IMPORT', 'apps/api/src/bootstrap.ts'],
+    ]);
+  });
+
+  test('a shipped module importing its own src/test-support/ is rejected; tests may (review finding F)', () => {
+    const result = scan({
+      'apps/api/src/test-support/e2e-authorizer.ts': 'export const authorizer = 1;\n',
+      'apps/api/src/bootstrap.ts':
+        "import { authorizer } from './test-support/e2e-authorizer.js';\nexport const b = authorizer;\n",
+      'apps/api/src/http/server.ts':
+        "import { authorizer } from '../test-support/e2e-authorizer.js';\nexport const s = authorizer;\n",
+      'apps/api/src/bootstrap.test.ts':
+        "import { authorizer } from './test-support/e2e-authorizer.js';\nexport const t = authorizer;\n",
+    });
+    expect(deployableTestingImportRule(result).map((v) => v.path)).toEqual([
+      'apps/api/src/bootstrap.ts',
+      'apps/api/src/http/server.ts',
     ]);
   });
 });

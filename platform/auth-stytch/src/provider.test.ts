@@ -125,15 +125,12 @@ describe('createStytchAuthenticationProvider (FIX-HO-001, decision D5)', () => {
   });
 
   test.each([
-    ['401 unauthorised', 401, { error_type: 'invalid_session' }],
-    ['404 session not found', 404, { error_type: 'session_not_found' }],
-    ['400 bad request', 400, { error_type: 'invalid_token_format' }],
-    ['403 without a body type', 403, { status_code: 403 }],
-    ['409 with an unreadable body', 409, 'not json'],
-    ['418 with an array body', 418, []],
-  ])('%s is invalid', async (_label, status, body) => {
-    const answer = typeof body === 'string' ? { status, body } : json(body, status);
-    const { provider } = providerFor(answer);
+    ['401 session not found', 401, 'session_not_found'],
+    ['404 session not found', 404, 'session_not_found'],
+    ['401 invalid session token', 401, 'invalid_session_token'],
+    ['400 invalid session JWT', 400, 'invalid_session_jwt'],
+  ])('%s is invalid', async (_label, status, errorType) => {
+    const { provider } = providerFor(json({ error_type: errorType }, status));
     expect(await provider.verify(new BearerCredential(SESSION_TOKEN))).toEqual({
       kind: 'invalid',
     });
@@ -142,10 +139,23 @@ describe('createStytchAuthenticationProvider (FIX-HO-001, decision D5)', () => {
   test.each([
     ['401', 401, 'session_expired'],
     ['404', 404, 'jwt_expired'],
-    ['400', 400, 'Token_Expired'],
-  ])('a %s whose error type names expiry is expired', async (_label, status, errorType) => {
+  ])('a %s with a documented expiry type is expired', async (_label, status, errorType) => {
     const { provider } = providerFor(json({ error_type: errorType }, status));
     expect(await provider.verify(new BearerCredential(SESSION_JWT))).toEqual({ kind: 'expired' });
+  });
+
+  // review finding D: these read as a bad credential before, signing a valid person out
+  test.each([
+    ['408 request timeout', 408, { status_code: 408 }],
+    ['403 from an intermediary without a vendor type', 403, { status_code: 403 }],
+    ['409 with an unreadable body', 409, 'not json'],
+    ['418 with an array body', 418, []],
+    ['400 with an undocumented type', 400, { error_type: 'invalid_token_format' }],
+    ['400 with an undocumented expiry-like type', 400, { error_type: 'Token_Expired' }],
+  ])('%s is an operational failure, never a verdict', async (_label, status, body) => {
+    const answer = typeof body === 'string' ? { status, body } : json(body, status);
+    const error = await failureOf(answer);
+    expect(error.code).toBe('PROVIDER_INVALID_RESPONSE');
   });
 
   test('a refusal of the project credentials themselves is a failure, never invalid', async () => {

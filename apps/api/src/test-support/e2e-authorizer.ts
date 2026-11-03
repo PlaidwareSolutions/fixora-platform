@@ -6,13 +6,16 @@
  * excluded from the deployable build; the re-proof against the real `Authorizer` is FIX-HO-001's
  * merge condition. FIX-HO-002 and FIX-HO-003 may append profiles (plan D19), never change one.
  */
-import type { CustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
+import {
+  type CustomerIdentityApplication,
+  IDENTITY_ERRORS,
+} from '@fixora/domain-customer-identity/application';
 import type {
   AuthorizationDecision,
   AuthorizationRequest,
   Authorizer,
 } from '@fixora/platform-auth';
-import { isAppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 
 import type { ActorResolver } from '../http/actor.js';
 import { HOUSEHOLD_ROLE_KEYS } from './reading-authorizer.js';
@@ -22,11 +25,28 @@ export const E2E_PROFILES = Object.freeze([
   'homeowner',
   'homeowner-unverified',
   'no-permissions',
+  // may read its context but is refused registration (review finding I: no automatic retry loop)
+  'registration-denied',
 ] as const);
 export type E2eProfile = (typeof E2E_PROFILES)[number];
 
 export function isE2eProfile(value: unknown): value is E2eProfile {
   return typeof value === 'string' && (E2E_PROFILES as readonly string[]).includes(value);
+}
+
+const HOUSEHOLD_NOT_FOUND = IDENTITY_ERRORS.find(
+  (entry) => entry.code === 'IDENTITY_HOUSEHOLD_NOT_FOUND',
+);
+
+/**
+ * A household the caller holds no membership in answers exactly as a missing one (AC-07: another
+ * household's identifier shows the same state as a missing household, so no existence oracle). The
+ * authoriser throws the domain's not-found error, which `authorize` propagates as 404.
+ */
+function concealedHousehold(): AppError {
+  if (HOUSEHOLD_NOT_FOUND === undefined)
+    throw new Error('the domain declares no IDENTITY_HOUSEHOLD_NOT_FOUND');
+  return new AppError(HOUSEHOLD_NOT_FOUND);
 }
 
 const ALLOW: AuthorizationDecision = Object.freeze({ kind: 'allow' });
@@ -89,22 +109,27 @@ export function createE2eAuthorizer(deps: E2eAuthorizerDeps): Authorizer {
         request.principal.identity,
         new AbortController().signal,
       );
-      if (actor.kind !== 'user') return UNREGISTERED_KEYS.has(key) ? ALLOW : DENY;
+      if (actor.kind !== 'user') {
+        if (profile === 'registration-denied' && key === 'account.register') return DENY;
+        return UNREGISTERED_KEYS.has(key) ? ALLOW : DENY;
+      }
       if (SELF_KEYS.has(key) || HOME_PLATFORM_KEYS.has(key)) {
         if (resource === undefined || (resource.type === 'user' && resource.id === actor.id))
           return ALLOW;
         if (resource.type === 'user') return DENY; // never another user's account
       }
       if (resource?.type === 'household') {
+        let role: string | undefined;
         try {
           const { members } = await deps.application.queries.listHouseholdMembers(resource.id);
-          const role = members.find((member) => member.user_id === actor.id)?.household_role;
-          if (role !== undefined && HOUSEHOLD_ROLE_KEYS[role]?.includes(key) === true) return ALLOW;
+          role = members.find((member) => member.user_id === actor.id)?.household_role;
         } catch (error) {
-          if (isAppError(error) && error.code === 'IDENTITY_HOUSEHOLD_NOT_FOUND') return DENY;
+          if (isAppError(error) && error.code === 'IDENTITY_HOUSEHOLD_NOT_FOUND')
+            throw concealedHousehold();
           throw error;
         }
-        return DENY;
+        if (role === undefined) throw concealedHousehold(); // a foreign household reads as missing
+        return HOUSEHOLD_ROLE_KEYS[role]?.includes(key) === true ? ALLOW : DENY;
       }
       if (resource?.type === 'property' && PROPERTY_KEYS.has(key)) {
         const properties = await deps.propertyAccess(actor.id);

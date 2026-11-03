@@ -22,9 +22,10 @@ function Terms() {
   const registering = useRef(false);
   const context = result.phase === 'success' ? result.data : undefined;
 
-  // Step 4 of the primary flow: a principal no user maps registers once (same key on retry)
-  useEffect(() => {
-    if (context === undefined || context.registered || registering.current) return;
+  // Step 4 of the primary flow: a principal no user maps registers once. `runCommand` already
+  // retried the transient failures with the same key; any other failure stops here with its state
+  // and a manual retry, never an automatic loop (review finding I)
+  const register = () => {
     registering.current = true;
     void registration
       .submit((intent) =>
@@ -33,11 +34,18 @@ function Terms() {
           correlationId: intent.correlationId,
         }),
       )
-      .then(() => {
-        registering.current = false;
-        retry();
+      .then((outcome) => {
+        if (outcome.ok) retry();
       });
-  }, [context, api, registration, retry]);
+  };
+  const registerOnce = useRef(register);
+  useEffect(() => {
+    registerOnce.current = register;
+  });
+  useEffect(() => {
+    if (context === undefined || context.registered || registering.current) return;
+    registerOnce.current();
+  }, [context]);
   useEffect(() => {
     if (context?.registered === true && (context.households ?? []).length > 0)
       router.replace(ROUTES.home);
@@ -52,7 +60,8 @@ function Terms() {
       <StateView
         state={registration.outcome.state}
         reference={registration.outcome.failure.correlationId}
-        onRetry={retry}
+        onRetry={register}
+        alwaysRetry
       />
     );
   }
