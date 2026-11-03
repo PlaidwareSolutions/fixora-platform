@@ -179,4 +179,82 @@ No finding reveals a reserved decision that blocks implementation. G1 is the one
 
 ## 2. Phase 2 implementation record
 
-Written at the implementation commit.
+Implemented on `req/FIX-ID-005-identity-authorization` (draft pull request #182). Commits: start `e2fa009`; plan `5f5f00e`; merge of FIX-HOME-006 `75287d0`; OD-ID-005-02 recorded `9a70773`; merge of `main` at `061d8fe` `bec385c`; implementation `85daabe`; merge of `main` at `78a63d6` (#188; the progress report takes `main`'s copy, this branch sets no row) `d011619`; review fixes `dad6cc6`; merge of `main` at `6626ec2` (#187, #189, #190) `df5970b`; this record, the requirement status and the review-proof additions follow. `ls platform/database/migrations` after the last merge ends at `0018`, so this requirement keeps `0019` (FIX-RISK-005, which also plans `0019`, has not merged; whichever merges second renumbers).
+
+### 2.1 Files
+
+- **`domains/customer-identity`:** `src/application/queries/authorizer.ts` (the `Authorizer`, the counters, `isSoleActivePlatformHolder`), `authorizer.test.ts`, `authorizer.integration.test.ts`; `src/infrastructure/repositories/authorization-repository.ts`; `src/contracts/public.ts` (`createCustomerIdentityAuthorizer`, the facade query); `src/application/commands/register-user.ts` (OD-ID-002-03), `command-support.ts` (`additionalEvents`), `permission.ts` (`ownContext`), `queries/current-user.ts` (`ownContext` on `account.read`); `application-repository.ts` (the D10 union); `application.test-support.ts` (the production registry plus the fixture); `audit-coverage.integration.test.ts`; adapted `commands.test.ts`, `queries.test.ts`, `access`, `registration`, `identity-application-migration`, `schema`, `seeds` suites; README.
+- **`platform/database`:** `migrations/0019_identity-authorization-matrix.sql`; `src/testing.ts` (drop list); README.
+- **`platform/auth`:** `src/testing.ts` (`authorizerPortContractCases`), `authorizer.ts` and `authorize.ts` (the `purpose: 'visibility'` hint, review R2), `index.ts`; tests; README.
+- **`platform/events`:** `src/actors.ts`; **contracts:** `contracts/schemas/system-actors.json` (version 4, `customer-identity.registration`), `contracts/api/openapi.yaml` and the generated `openapi.json`, `operations.json`.
+- **`apps/api`:** `composition/customer-identity.ts` (the authoriser) and its test; `bootstrap.ts` (the `DENY_ALL_AUTHORIZER` lines only) and `bootstrap.integration.test.ts`; `routes/identity.ts` (`visibleHousehold`, the grant 404) and its test; `test-support/identity-api.ts` (`useReal()`, `identityMetrics`); `test-support/reading-authorizer.ts` deleted; new suites `authorization-matrix.integration.test.ts`, `identity-authorization.integration.test.ts`; adapted `identity-access`, `identity-registration`, `identity-failures`, `home-permissions` suites and `edge-coverage.test.ts`; README.
+- **`tests/architecture`:** `rules/role-literal-comparison.ts` and its test, `rules/index.ts`, `violation.ts` and its test, README.
+- **Documents:** this record; `docs/requirements/wave-1/FIX-ID-005.md` (status and boxes).
+
+### 2.2 Deviations from section 1, each inside the delegated boundary
+
+| # | Deviation | Why |
+| --- | --- | --- |
+| DV-1 | D7: a household is visible when the caller holds `household.read` **or the route's own key** on it | Without the second probe `platform_admin` (no `household.read`, OD-ID-005-02) would get 404 on `property-access.revoke`, contradicting the matrix |
+| DV-2 | The FIX-ID-002 reading-authoriser stand-in (`apps/api/src/test-support/reading-authorizer.ts`) is deleted; its suite uses the real authoriser | With household keys in the effective-permission list (D10) the stand-in would over-allow; it existed only until this requirement |
+| DV-3 | AC-05 and AC-19 freshness: a membership ends only when its account closes (`0012` guard), so membership revocation is proven through the owner's closure (the member is promoted and gains `household.invite`; a household left with no member gives no access); a role and a grant revocation through the commands and by SQL | The schema forbids ending a membership otherwise |
+| DV-4 | AC-03 organization scope: `role_assignments_scope_type_organization_check` (`0012`) refuses an organization assignment, so no such row can exist to grant anything; the market scope is proven by a throwaway staff role | Schema backstop |
+| DV-5 | The Home property routes are not exercised over HTTP with the real authoriser; the property cells are proven by the direct `decide` suite and the Home 404 rule by the FIX-HOME-002 suites | A Home property route needs a `home.properties` row; the decision is the same call |
+| DV-6 | D16's dated note in the requirement file is not written; reading R-F here carries the deferred outbox proof | The requirement text is not edited beyond its status and boxes |
+| DV-7 | The existing access suite's first administrator is found through the role holding `user.reinstate`; `edge-coverage.test.ts` compares a named constant | The role-literal rule and "actors through grants" |
+| DV-8 | `platform/auth` gains the optional `AuthorizationPurpose` (`'visibility'`) on `authorize`'s input and the request, decision-neutral by a port contract case; the `AuthorizedAction` never carries it | Review R2: the minimum port change that lets the 404-rule probes stay out of the decision metric |
+
+### 2.3 Review
+
+Three independent review lenses of the complete change at tier HIGH, with a verifier per finding: 5 findings, all confirmed, 3 distinct, all low; none on access control itself. Each fix has a check that failed before and passes after (run against the pre-fix sources).
+
+| # | Finding | Fix | Regression check (before, after) |
+| --- | --- | --- | --- |
+| R1 (3 lenses) | The AC-08 suspended consent withdrawal asserted only `status !== 403` | The consent is granted first; the withdrawal must answer 200 `WITHDRAWN` and the effective consent shows it | `identity-authorization.integration.test.ts` AC-08: before, `[409, undefined]`; after, `[200, 'WITHDRAWN']` |
+| R2 | The 404-rule probes ran through the composed authoriser and were counted in `identity.authorization.decisions`, so a successful admin revocation added a `household.read` deny | Probes carry `purpose: 'visibility'`; the authoriser counts them on `identity.authorization.visibility_checks` (an outage still counts `unavailable` in the decisions) | Same suite "review R2": before, three decision records; after, exactly `{ property-access.revoke, allow }`, with the two probes on the visibility counter |
+| R3 | The literal rule missed `['owner','member'].includes(x.role)` and `as`/`satisfies`/`<T>` operands | `unwrap` in `roleMemberName` and `isStringLiteral`; array-literal receivers of string literals | `role-literal-comparison.test.ts` "review R3": before, the positive fixture failed; after, six refusals; the negative fixture passes |
+
+### 2.4 Evidence
+
+Root battery once at the final code (`df5970b` plus the uncommitted record, proof additions and README lines; DATABASE_URL `fixora_test_id005`, REDIS_URL db 4; Turbo `--continue`): lint (77 tasks), format:check, typecheck (75), test:architecture (25), test (55 tasks; `workspace:test` 1264 of 1264; platform-auth 95, customer-identity 185, api 171, architecture-tests 181), build (51), bundles:check, contracts:validate, test:contract (29), events:validate, db:validate, test:integration --concurrency=1 (38 tasks; customer-identity 232, api 120, home-intelligence 207, trust-risk 333), test:integration:recovery (9 of 9), check-planning-docs (61 files): all exit 0. The integration suite again on a throwaway PostgreSQL 18.6 cluster (port 55474): 38 tasks, the same counts, exit 0; the cluster was stopped and its directory removed.
+
+**Query plans (reading R-I).** `EXPLAIN ANALYZE` on PostgreSQL 16 over a scratch database with every migration and 5,000 users, 2,500 households, 5,000 memberships, 5,000 household grants and 5,000 assignments (dropped afterwards):
+
+| Statement | Plan | Execution |
+| --- | --- | --- |
+| principal (`auth_identity_references` by provider, subject) | Index Scan `auth_identity_references_provider_subject_key` | 0.15 ms |
+| permission by key | Seq Scan `permissions` (38 rows, reference data) | 0.05 ms |
+| platform role holds the key | Index Scan `role_assignments_user_id_role_id_scope_id_key`; Seq Scan of `role_permissions` and `roles` (reference data) | 0.11 ms |
+| household role holds the key | Index Scan `household_members_user_id_idx`; Seq Scan `household_role_permissions` (17 rows) | 0.07 ms |
+| household grant holds the key | Index Scan `property_access_grants_property_id_household_id_user_id_key`, Index Scan `household_members_user_id_idx`, Seq Scan `household_role_permissions` | 0.11 ms |
+| sole holder (D9) | Index Scan `role_assignments_role_id_idx`, Hash Join with a Seq Scan of `users` | 0.60 ms |
+
+The sole-holder count scans `users` (it runs only on a policy approval, PE-19); acceptable at Wave 1 size, an index on `users (status)` is a later option. **Decision latency** through `createCustomerIdentityAuthorizer` on the same data (500 timed decisions after 50 warm-up, one local connection): no-resource key p50 1.97 ms, p95 18.75 ms; household key p50 2.27 ms, p95 19.72 ms; property key p50 2.47 ms, p95 19.82 ms. The p95 tail is the local connection round trip, not the statements (each under 0.2 ms); Development measures it again after merge through the duration histogram.
+
+### 2.5 Acceptance criteria to tests
+
+| AC | Status | Test |
+| --- | --- | --- |
+| AC-01 | Met | `bootstrap.integration.test.ts` (`authorizer: 'customer-identity'`); `composition/customer-identity.test.ts` |
+| AC-02 | Partly met until FIX-ID-004 | `identity-authorization.integration.test.ts`: 401 on all 23 routes, 403 on every privileged route with no `identity`, audit, idempotency or outbox row, 404 on unrelated households and grants; the zero-outbox-row assertion becomes meaningful once FIX-ID-004 appends events (R-F) |
+| AC-03 | Met | `authorizer.integration.test.ts` R17 (b), R9 (market role; organization refused by `0012`, DV-4) |
+| AC-04 | Partly met | Household 404 over HTTP; property denial by `decide` (DV-5) |
+| AC-05 | Met | `identity-access` AC-09 (RevokeRole, next request 403); `identity-authorization` AC-16 (RevokePropertyAccess, next decision deny); `authorizer.integration` revocation test |
+| AC-19 | Met | `authorizer.integration` revocation (promotion) and "a household left with no member" |
+| AC-06 | Met | `platform/auth/src/authorize.test.ts` AC-06 |
+| AC-07 | Met | `commands.test.ts` AC-07 (registry without the registration actor fails closed) |
+| AC-08 | Met | `authorizer.integration` D3 tests; `identity-authorization` AC-08 (R1) |
+| AC-09 | Met | `identity-authorization` AC-09; `authorizer.integration` D2 (closed handle) and the port contract outage case |
+| AC-10 | Met | `audit-coverage.integration.test.ts` |
+| AC-11 | Met | `role-literal-comparison.test.ts`; `pnpm test:architecture` |
+| AC-12 | Met | `authorization-matrix.integration.test.ts`; `authorizer.integration` D6 |
+| AC-13 | Met | No Customer & Identity policy is declared (OD-0011-1); `authorization-matrix` AC-13 (manifest has no `ports`, no `EvaluatePolicy`) |
+| AC-14 | Met | `authorization-matrix` (route rows and declared links) |
+| AC-15 | Met | `authorizer.integration` D4 and R-D |
+| AC-16 | Partly met | `identity-authorization` AC-16 and `authorizer.integration` cells; "close the household's grants" has no Wave 1 command (R-G) and member property editing is not over HTTP (DV-5) |
+| AC-17 | Met | `identity-authorization` AC-02/AC-17 and AC-17 |
+| AC-18 | Met | `authorizer.integration` D9 |
+
+### 2.6 Lifecycle, rebase plan and hand-offs
+
+**Merge order:** FIX-HOME-004 (#180), then FIX-ID-004, then this pull request, which stays a draft until FIX-ID-004 merges. **Rebase plan onto FIX-ID-004** (its plan's requests): pass `additionalActor` (`customer-identity.registration`) on the `register-user.ts` line that appends the automatic assignment's `ROLE_ASSIGNED`; renumber the registry entry to `since: 5` and the registry to version 5 (FIX-ID-004 takes version 4 with three actors), in `system-actors.json` and `actors.ts`; keep FIX-ID-004's `outbox` dependency in `composition/customer-identity.ts` beside the authoriser; resolve `command-support.ts`, `register-user.ts`, `contracts/application.ts`, `test-support/identity-api.ts`, `application.test-support.ts`, the domain README and `manifest.yaml`; then the zero-outbox-row assertions after every denial become a real proof (AC-02 met) and the record says so. **After merge:** the smoke check on Development and Staging (`node scripts/railway/smoke.mjs`) must show the migration ledger at the new version (`0019`, or its renumbered number) and the start-up line `authorizer: 'customer-identity'`; the deployed API still refuses every credential (unselected provider). **Hand-offs:** FIX-RISK-005 injects `isSoleActivePlatformHolder`; FIX-HO-001 relies on registration assigning `homeowner`; FIX-HOME-005 runs its matrix against this authoriser; the reconciliation updates findings Z-5, Z-6, Z-8 and Z-11 (the docs box stays open until then); the owner documentation follow-ups of section 1.4 (ADR-0011 "Account registration", FIX-ID-002 AC-02, the specification's entity list) stay recorded.

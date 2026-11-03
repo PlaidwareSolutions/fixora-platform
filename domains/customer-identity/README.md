@@ -225,7 +225,9 @@ household role's links in `identity.household_role_permissions` (R17 (a); a prop
 active household grant). A `market` or `organization` assignment, a grant to a user directly and a
 `customer` role's link to a resource-bound key grant nothing. A failure is thrown as
 `AUTH_AUTHORIZER_UNAVAILABLE` (503). It records `identity.authorization.decisions` (`permission`,
-`result`) and `identity.authorization.duration_ms`. The matrix is migration `0019` and the plan's
+`result`) and `identity.authorization.duration_ms`; a request marked `purpose: 'visibility'` (the
+`apps/api` 404-rule probes) is counted on `identity.authorization.visibility_checks` instead, so a
+probe never shows as a decision (review R2). The matrix is migration `0019` and the plan's
 section 1.2.1; `platform_admin` holds no household key in Wave 1 (OD-ID-005-02).
 `RegisterUser` assigns the `homeowner` role in `platform` scope in the same transaction
 (OD-ID-002-03), audited with the registered system actor `customer-identity.registration`, and

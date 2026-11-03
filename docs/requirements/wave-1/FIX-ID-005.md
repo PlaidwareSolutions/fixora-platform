@@ -1,6 +1,6 @@
 # FIX-ID-005 - Customer & Identity: authorization, policy, audit and failure tests
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 15 of 21  
 **Priority:** P0  
@@ -192,25 +192,25 @@ None. Authorisation is never switched by a flag.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The deployed `apps/api` composition uses the Customer & Identity `Authorizer`. `DENY_ALL_AUTHORIZER` remains the default only where no implementation is composed (bootstrap test).
+- [x] AC-01: The deployed `apps/api` composition uses the Customer & Identity `Authorizer`. `DENY_ALL_AUTHORIZER` remains the default only where no implementation is composed (bootstrap test).
 - [ ] AC-02: For every Customer & Identity route: anonymous gets 401; authenticated without the permission gets 403 and writes no `identity`, audit, outbox or idempotency row; a household or property outside the actor's relationships gets 404 (route-table-driven test).
-- [ ] AC-03: A `market` or `organization` assignment grants nothing in Wave 1, and `platform_admin` is allowed through ADR-0012 R17 (b) (ADR-0012 R9 and Verification).
+- [x] AC-03: A `market` or `organization` assignment grants nothing in Wave 1, and `platform_admin` is allowed through ADR-0012 R17 (b) (ADR-0012 R9 and Verification).
 - [ ] AC-04: A member of household H1 is refused on household H2 and on H2's properties, with 404. No household role holds a payer permission (ADR-0012 R15).
-- [ ] AC-05: After `RevokeRole` or `RevokePropertyAccess` commits, the next request is denied (ADR-0011 R2).
-- [ ] AC-19: After `CloseAccount` commits, the closing user's next request on their former household and on its properties is denied, and a household left with no member gives no access to anyone through its grants (ADR-0012 R20 and Verification; ADR-0011 R2; integration test with the real `Authorizer`).
-- [ ] AC-06: Roles or groups placed in provider claims grant nothing (fake provider with claims; ADR-0012 R1).
-- [ ] AC-07: A system-actor operation refuses an unlisted system actor (ADR-0012 Verification).
-- [ ] AC-08: A `SUSPENDED` actor is denied every protected permission except closure and consent withdrawal. A `CLOSED` or unmapped principal is denied everything except registration and its own context.
-- [ ] AC-09: `Authorizer` data unavailable gives 503 `AUTH_AUTHORIZER_UNAVAILABLE` with nothing written (ADR-0011 S6).
-- [ ] AC-10: The audit-coverage test passes for every mutating operation. No audit row anywhere in the suite contains a provider subject or e-mail address.
-- [ ] AC-11: The architecture rule refuses, outside `domains/customer-identity`, a comparison of a `role`, `roles`, `householdRole` or `household_role` member with a string literal (fixture-proven, ADR-0012 Verification).
-- [ ] AC-12: The seeded matrix contains only approved rows. Every cell that is a business choice is either recorded as decided, with its source, or denies and is listed as an open owner decision.
-- [ ] AC-13: The requirement report states that no Customer & Identity policy is declared (ADR-0010 consequences; OD-0011-1, decided 2026-11-02), and the Customer & Identity manifest declares no `EvaluatePolicy` port.
-- [ ] AC-14: Every permission a route authorizes has an `identity.Permission` row with the same key and resource type, and every `RolePermission` row names a declared key (API composition integration test, ADR-0012 Verification).
-- [ ] AC-15: Household-grant access follows the member's household role; a user grant allows only its own set; a resource-bound permission requested without a resource is denied (ADR-0012 Verification).
+- [x] AC-05: After `RevokeRole` or `RevokePropertyAccess` commits, the next request is denied (ADR-0011 R2).
+- [x] AC-19: After `CloseAccount` commits, the closing user's next request on their former household and on its properties is denied, and a household left with no member gives no access to anyone through its grants (ADR-0012 R20 and Verification; ADR-0011 R2; integration test with the real `Authorizer`).
+- [x] AC-06: Roles or groups placed in provider claims grant nothing (fake provider with claims; ADR-0012 R1).
+- [x] AC-07: A system-actor operation refuses an unlisted system actor (ADR-0012 Verification).
+- [x] AC-08: A `SUSPENDED` actor is denied every protected permission except closure and consent withdrawal. A `CLOSED` or unmapped principal is denied everything except registration and its own context.
+- [x] AC-09: `Authorizer` data unavailable gives 503 `AUTH_AUTHORIZER_UNAVAILABLE` with nothing written (ADR-0011 S6).
+- [x] AC-10: The audit-coverage test passes for every mutating operation. No audit row anywhere in the suite contains a provider subject or e-mail address.
+- [x] AC-11: The architecture rule refuses, outside `domains/customer-identity`, a comparison of a `role`, `roles`, `householdRole` or `household_role` member with a string literal (fixture-proven, ADR-0012 Verification).
+- [x] AC-12: The seeded matrix contains only approved rows. Every cell that is a business choice is either recorded as decided, with its source, or denies and is listed as an open owner decision.
+- [x] AC-13: The requirement report states that no Customer & Identity policy is declared (ADR-0010 consequences; OD-0011-1, decided 2026-11-02), and the Customer & Identity manifest declares no `EvaluatePolicy` port.
+- [x] AC-14: Every permission a route authorizes has an `identity.Permission` row with the same key and resource type, and every `RolePermission` row names a declared key (API composition integration test, ADR-0012 Verification).
+- [x] AC-15: Household-grant access follows the member's household role; a user grant allows only its own set; a resource-bound permission requested without a resource is denied (ADR-0012 Verification).
 - [ ] AC-16: The owner and member cells follow OD-ID-005-01 (ADR-0012 R20): an `owner` is allowed to invite, to revoke a property's access and to close the household's grants, and a `member` is refused each with 403; a `member` is allowed to view the household and to view and edit the details of a property the household holds (route-table-driven test with one owner and one member).
-- [ ] AC-17: `ReinstateUser` is allowed to `platform_admin` only; a `homeowner`, an `owner` or a `member` gets 403 and nothing is written.
-- [ ] AC-18: The sole-holder facade query answers true for the only `ACTIVE` holder of a platform-scope permission, false when a second `ACTIVE` holder exists or the user does not hold it, and ignores `SUSPENDED` and `CLOSED` holders (integration test).
+- [x] AC-17: `ReinstateUser` is allowed to `platform_admin` only; a `homeowner`, an `owner` or a `member` gets 403 and nothing is written.
+- [x] AC-18: The sole-holder facade query answers true for the only `ACTIVE` holder of a platform-scope permission, false when a second `ACTIVE` holder exists or the user does not hold it, and ignores `SUSPENDED` and `CLOSED` holders (integration test).
 
 ## Unit Tests
 
@@ -261,10 +261,10 @@ None here. FIX-VS-001 exercises authorisation end to end. After merge, the `apps
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied (deny by default, no cache, ADR-0012 literal rule, `pnpm test:architecture`).
-- [ ] Migrations tested (matrix seeds; `pnpm db:validate`).
-- [ ] Contracts updated (OpenAPI responses; the `Authorizer` port contract suite).
-- [ ] Tests pass (all root commands of operating model section 4 at the PR head).
-- [ ] Observability added (authorisation outcome metrics and latency; `error_code` on every refusal).
-- [ ] Failure/Ops behavior implemented (fail-closed outage paths, no bypass).
+- [x] Architecture rules satisfied (deny by default, no cache, ADR-0012 literal rule, `pnpm test:architecture`).
+- [x] Migrations tested (matrix seeds; `pnpm db:validate`).
+- [x] Contracts updated (OpenAPI responses; the `Authorizer` port contract suite).
+- [x] Tests pass (all root commands of operating model section 4 at the PR head).
+- [x] Observability added (authorisation outcome metrics and latency; `error_code` on every refusal).
+- [x] Failure/Ops behavior implemented (fail-closed outage paths, no bypass).
 - [ ] Docs updated (`platform/auth/README.md` "Boundaries", `apps/api/README.md` composition, domain README with the matrix, progress report findings Z-5, Z-6, Z-8 and Z-11 updated by the reconciliation).

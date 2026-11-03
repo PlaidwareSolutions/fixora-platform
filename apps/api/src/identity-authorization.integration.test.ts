@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { authenticatedPrincipal, definePermission } from '@fixora/platform-auth';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { identityRoutes } from './routes/identity.js';
@@ -93,16 +94,28 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
       [householdId, member.userId, role.household_role],
     );
   };
-  const grantToHousehold = async (householdId: string): Promise<string> => {
+  const grantToHousehold = async (
+    householdId: string,
+    propertyId = randomUUID(),
+  ): Promise<string> => {
     const granted = await post(
       root().principal,
       '/api/v1/manage/property-access-grants',
       'grantPropertyAccess',
-      { property_id: randomUUID(), grantee_type: 'household', grantee_id: householdId },
+      { property_id: propertyId, grantee_type: 'household', grantee_id: householdId },
     );
     expect(granted.status).toBe(201);
     return granted.data.property_access_grant_id as string;
   };
+  /** The real authoriser's decision for `account` (the provider label of the suites is `fake`). */
+  const decision = async (account: Account, key: string, resource: { type: string; id: string }) =>
+    (
+      await a().authorizer.decide({
+        principal: authenticatedPrincipal({ provider: 'fake', subject: account.principal.subject }),
+        permission: definePermission({ key, owner: 'fix-id-005-test', description: 'Probe.' }),
+        resource,
+      })
+    ).kind;
 
   beforeAll(async () => {
     api = await startIdentityApi();
@@ -266,7 +279,10 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     const member = await activeUser(a());
     const householdId = await householdOf(owner);
     await addMember(householdId, member);
-    const grantId = await grantToHousehold(householdId);
+    const propertyId = randomUUID();
+    const grantId = await grantToHousehold(householdId, propertyId);
+    const property = { type: 'property', id: propertyId };
+    expect(await decision(member, 'property.update', property)).toBe('allow');
 
     const decisions = a().authorizer.decisions;
     const read = await get(member.principal, `/api/v1/households/${householdId}`, 'getHousehold');
@@ -310,6 +326,9 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
       'revokePropertyAccess',
     );
     expect([ownerRevoke.status, ownerRevoke.data.state]).toEqual([200, 'revoked']);
+    // AC-05: the committed RevokePropertyAccess applies to the very next decision
+    expect(await decision(member, 'property.update', property)).toBe('deny');
+    expect(await decision(owner, 'property.read', property)).toBe('deny');
   });
 
   test('review R2, D14: the 404-rule visibility probes are not counted as decisions; a successful admin revocation adds no household.read deny', async () => {

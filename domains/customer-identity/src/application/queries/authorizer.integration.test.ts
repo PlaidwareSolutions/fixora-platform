@@ -489,6 +489,54 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     expect(await decide(holder.identity, 'account.read')).toBe('allow');
   });
 
+  test('AC-19, R20: a household left with no member gives no access to anyone through its grants', async () => {
+    const owner = await userAt(h(), 'ACTIVE');
+    const stranger = await userAt(h(), 'ACTIVE');
+    const householdId = valueOf(
+      await h().run((tx) =>
+        h().app.commands.createHousehold(tx, {
+          actor: { type: 'user', userId: owner.userId },
+          body: {},
+        }),
+      ),
+    ).data.household_id;
+    const propertyId = randomUUID();
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.grantPropertyAccessAsSystem(tx, {
+          actor: TEST_SYSTEM,
+          propertyId,
+          grantee: { type: 'household', householdId },
+        }),
+      ),
+    );
+    expect(await decide(owner.identity, 'property.read', property(propertyId))).toBe('allow');
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.closeOwnAccount(tx, {
+          actor: { type: 'user', userId: owner.userId },
+          body: { expected_version: owner.version },
+        }),
+      ),
+    );
+    expect(
+      await sql(
+        'SELECT id FROM identity.household_members WHERE household_id = $1 AND ended_at IS NULL',
+        [householdId],
+      ),
+    ).toEqual([]);
+    expect(
+      await sql(
+        'SELECT id FROM identity.property_access_grants WHERE property_id = $1 AND revoked_at IS NULL',
+        [propertyId],
+      ),
+    ).toHaveLength(1);
+    for (const identity of [owner.identity, stranger.identity]) {
+      expect(await decide(identity, 'property.read', property(propertyId))).toBe('deny');
+      expect(await decide(identity, 'household.read', household(householdId))).toBe('deny');
+    }
+  });
+
   test('D9: isSoleActivePlatformHolder counts ACTIVE platform holders of the key (AC-18)', async () => {
     const facade = createCustomerIdentityFacade({ database: db() });
     // a fixture key held by a fixture platform staff role, so no other holder counts

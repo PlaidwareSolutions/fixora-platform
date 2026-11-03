@@ -251,6 +251,11 @@ const action = await authorize(
   on a denial, an anonymous principal refused before `decide`, and, when the subject can be made
   unavailable, `AUTH_AUTHORIZER_UNAVAILABLE` (503, retryable) and a fresh decision after the outage.
   The fake authoriser and the Customer & Identity implementation both run them.
+- **`purpose: 'visibility'`** (`AuthorizationPurpose`, `isAuthorizationPurpose`; FIX-ID-005 review
+  R2) is an optional hint on `authorize`'s input and the request: it marks a 404-rule visibility
+  probe. An implementation decides exactly as without it and may only record the probe apart from
+  its real decisions; the `AuthorizedAction` never carries it. A port contract case holds it
+  decision-neutral.
 - **`DENY_ALL_AUTHORIZER`** denies every request: the safe default for a composition with no
   implementation (unit fixtures, a deployable without Customer & Identity), so such a process
   denies rather than allows.
