@@ -1,4 +1,3 @@
-import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { createFakeAuthenticationProvider } from '@fixora/platform-auth/testing';
 import { SecretValue } from '@fixora/platform-config';
 import {
@@ -16,6 +15,11 @@ import { AppError, defineError } from '@fixora/platform-errors';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import {
+  TEST_ROUTE_ACCESS,
+  TEST_ROUTE_AUTHORIZER,
+  createStubActorResolver,
+} from './test-support/access.js';
 import { createRouter, defineRoute } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
 
@@ -81,6 +85,7 @@ describe('FIX-API-004 versioned command against the real database', () => {
           path: '/api/v1/things/:id',
           operationId: 'renameThing',
           auth: 'authenticated',
+          access: TEST_ROUTE_ACCESS,
           body: 'json',
           idempotency: 'required',
           concurrency: 'expected-version',
@@ -107,7 +112,8 @@ describe('FIX-API-004 versioned command against the real database', () => {
       provider: createFakeAuthenticationProvider({
         credentials: { 'token-1': { subject: 'user-1' } },
       }),
-      authorizer: DENY_ALL_AUTHORIZER,
+      authorizer: TEST_ROUTE_AUTHORIZER,
+      actorResolver: createStubActorResolver(),
       settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
     });
     base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;

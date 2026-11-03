@@ -1,0 +1,506 @@
+/**
+ * Test support of the FIX-ID-002 API integration suites (decisions D3, D4, D10, D13 and D15): the
+ * real pipeline (`createApiServer`) over the real PostgreSQL named by `DATABASE_URL` with every
+ * bundled migration, the composed identity routes, the fake authentication provider of
+ * `@fixora/platform-auth/testing` with a pool of tokens, and an authoriser a suite switches per test
+ * (a `createFakeAuthorizer` with the grants the test names, the AC-09 reading authoriser, or one
+ * that is unavailable). Writes are recorded per transaction (`recordTransactionWrites`) so a suite
+ * can assert ADR-0011 T1 on what an HTTP request committed, and a fault hook lets a suite stall or
+ * fail a request's transaction. Every response a suite reads through `call` is checked against the
+ * operation's schema in `contracts/api/openapi.yaml`, and an error's code against the operation's
+ * published `x-fixora-error-codes`. Test-only: excluded from the build.
+ */
+import { randomUUID } from 'node:crypto';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  type CustomerIdentityApplication,
+  type SystemActorsOverride,
+  createCustomerIdentityApplication,
+} from '@fixora/domain-customer-identity/application';
+import { type ApiContract, loadApiContract } from '@fixora/platform-api-contract';
+import { assertResponseMatchesSchema } from '@fixora/platform-api-contract/testing';
+import type {
+  AuthorizationDecision,
+  AuthorizationRequest,
+  Authorizer,
+} from '@fixora/platform-auth';
+import {
+  type FakeAuthenticationProvider,
+  type FakeAuthorizationGrant,
+  createFakeAuthenticationProvider,
+  createFakeAuthorizer,
+} from '@fixora/platform-auth/testing';
+import { SecretValue } from '@fixora/platform-config';
+import {
+  type Database,
+  type QueryParam,
+  type Transaction,
+  createDatabase,
+  databaseSection,
+} from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  type RecordingDatabase,
+  createDatabaseTestAdmin,
+  recordTransactionWrites,
+} from '@fixora/platform-database/testing';
+import type { SystemActorRegistry } from '@fixora/platform-events';
+import {
+  type MemorySink,
+  NOOP_TELEMETRY,
+  createLogger,
+  createMemorySink,
+  runWithContext,
+} from '@fixora/platform-observability';
+
+import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import type { ActorResolver } from '../http/actor.js';
+import { createRouter } from '../http/router.js';
+import { type ApiServer, createApiServer } from '../http/server.js';
+import { apiRoutes } from '../routes/index.js';
+
+const IDENTITY = Object.freeze({
+  service_name: 'fixora-api',
+  service_version: 'test',
+  environment: 'development' as const,
+});
+const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+
+/** The fake provider's label: every identity of these suites is `{ provider: 'fake', subject }`. */
+export const PROVIDER = 'fake';
+
+/** A test system actor registered only in the suites' registry (D10), never in `SYSTEM_ACTORS`. */
+export const TEST_SYSTEM_ACTOR_ID = '8b0f9e1a-8a07-47f8-9e8d-167c19a0a08d';
+const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
+  version: 1,
+  entries: Object.freeze([
+    Object.freeze({
+      key: 'fixture-api-identity-system',
+      actor_id: TEST_SYSTEM_ACTOR_ID,
+      kind: 'job' as const,
+      owner: 'FIX-ID-002',
+      since: 1,
+      description: 'A test-only system actor of the FIX-ID-002 API suites.',
+    }),
+  ]),
+});
+const TEST_SYSTEM_ACTORS: SystemActorsOverride = Object.freeze({
+  registry: TEST_REGISTRY,
+  keys: Object.freeze({
+    VerifyUser: Object.freeze(['fixture-api-identity-system']),
+    GrantPropertyAccess: Object.freeze(['fixture-api-identity-system']),
+  }),
+});
+
+export function testDatabaseUrl(): string {
+  const raw = process.env.DATABASE_URL;
+  if (raw === undefined || raw === '')
+    throw new Error('DATABASE_URL must be set; the FIX-ID-002 API suites fail closed without it');
+  const outcome = databaseSection.fields.DATABASE_URL.spec.parse(raw);
+  if (!outcome.ok) throw new Error(`DATABASE_URL ${outcome.reason}`);
+  return outcome.value;
+}
+
+const DENY: AuthorizationDecision = Object.freeze({ kind: 'deny' });
+
+/** An authoriser whose implementation a test replaces; it denies until one is set. */
+export interface SwitchableAuthorizer extends Authorizer {
+  use(authorizer: Authorizer): void;
+  /** A fresh `createFakeAuthorizer` allowing exactly these grants (and nothing else). */
+  allow(grants: readonly FakeAuthorizationGrant[]): void;
+  /** Every request rejects with `error`: the authoriser-unavailable path. */
+  fail(error: Error): void;
+  readonly decisions: number;
+}
+
+function createSwitchableAuthorizer(): SwitchableAuthorizer {
+  let current: Authorizer | undefined;
+  let failure: Error | undefined;
+  let decisions = 0;
+  return {
+    name: 'switchable-test-authorizer',
+    get decisions() {
+      return decisions;
+    },
+    decide(request: AuthorizationRequest): Promise<AuthorizationDecision> {
+      decisions += 1;
+      if (failure !== undefined) return Promise.reject(failure);
+      return current === undefined ? Promise.resolve(DENY) : current.decide(request);
+    },
+    use(authorizer: Authorizer) {
+      failure = undefined;
+      current = authorizer;
+    },
+    allow(grants: readonly FakeAuthorizationGrant[]) {
+      failure = undefined;
+      current = createFakeAuthorizer({ grants });
+    },
+    fail(error: Error) {
+      failure = error;
+    },
+  };
+}
+
+/** Runs before each statement of a request transaction; may stall or throw. */
+export type StatementHook = (sql: string) => Promise<void> | void;
+
+/**
+ * The database the server and the application use: the recording database, with a switch that
+ * refuses every new transaction (database unavailable), a statement hook, and a hook run after the
+ * request's work and before its commit (a failure after the audit write).
+ */
+export interface FaultableDatabase extends Database {
+  unavailable(error: Error | undefined): void;
+  onStatement(hook: StatementHook | undefined): void;
+  beforeCommit(hook: (() => void) | undefined): void;
+}
+
+function createFaultableDatabase(recording: RecordingDatabase): FaultableDatabase {
+  let refusal: Error | undefined;
+  let statementHook: StatementHook | undefined;
+  let commitHook: (() => void) | undefined;
+  return {
+    ping: () => recording.ping(),
+    provisionSchemas: () => recording.provisionSchemas(),
+    verifySchemas: () => recording.verifySchemas(),
+    assertSchemas: () => recording.assertSchemas(),
+    awaitMigrations: (options) => recording.awaitMigrations(options),
+    close: () => recording.close(),
+    transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
+      if (refusal !== undefined) return Promise.reject(refusal);
+      const hook = statementHook;
+      const commit = commitHook;
+      return recording.transaction(async (tx) => {
+        const wrapped: Transaction =
+          hook === undefined
+            ? tx
+            : {
+                query: async (sql: string, params?: readonly QueryParam[]) => {
+                  await hook(sql);
+                  return tx.query(sql, params);
+                },
+              };
+        const value = await fn(wrapped);
+        commit?.();
+        return value;
+      });
+    },
+    unavailable(error: Error | undefined) {
+      refusal = error;
+    },
+    onStatement(hook: StatementHook | undefined) {
+      statementHook = hook;
+    },
+    beforeCommit(hook: (() => void) | undefined) {
+      commitHook = hook;
+    },
+  };
+}
+
+/** A principal of the fake provider: its bearer token and its verified identity. */
+export interface Principal {
+  readonly token: string;
+  readonly subject: string;
+}
+
+export interface CallInput {
+  readonly operationId: string;
+  readonly method: 'GET' | 'POST' | 'PUT';
+  readonly path: string;
+  readonly principal?: Principal;
+  /** The `Idempotency-Key`; a fresh one when omitted on a mutation, none when `null`. */
+  readonly key?: string | null;
+  readonly body?: unknown;
+}
+
+export interface CallResult {
+  readonly status: number;
+  readonly body: Record<string, unknown>;
+  readonly headers: Headers;
+  readonly data: Record<string, unknown>;
+  readonly code: string | undefined;
+}
+
+export interface IdentityApi {
+  readonly base: string;
+  /** The real handle, for fixtures and counts. */
+  readonly database: Database;
+  readonly admin: DatabaseTestAdmin;
+  readonly recording: RecordingDatabase;
+  readonly faults: FaultableDatabase;
+  readonly application: CustomerIdentityApplication;
+  readonly authorizer: SwitchableAuthorizer;
+  readonly provider: FakeAuthenticationProvider;
+  readonly resolver: ActorResolver & { fail(error: Error | undefined): void };
+  readonly sink: MemorySink;
+  readonly contract: ApiContract;
+  /** An unused principal of the pool. */
+  principal(): Principal;
+  /** A token the provider answers as expired. */
+  readonly expiredToken: string;
+  call(input: CallInput): Promise<CallResult>;
+  close(): Promise<void>;
+}
+
+const POOL = 120;
+
+/** Starts the API over the test database; `assertDedicated`, tear-down and set-up first. */
+export async function startIdentityApi(): Promise<IdentityApi> {
+  const sink = createMemorySink();
+  const logger = createLogger({ identity: IDENTITY, sink, level: 'debug' });
+  const database = createDatabase({
+    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    logger,
+  });
+  const admin = createDatabaseTestAdmin(database, {
+    applyBundledMigrations: true,
+    tables: BUNDLED_MIGRATION_TABLES,
+    functions: BUNDLED_MIGRATION_FUNCTIONS,
+  });
+  await admin.assertDedicated();
+  await admin.tearDown();
+  await admin.setUp();
+  const recording = recordTransactionWrites(database);
+  const faults = createFaultableDatabase(recording);
+  const run = randomUUID().slice(0, 8);
+  const pool: Principal[] = Array.from({ length: POOL }, (_, index) => ({
+    token: `token-${String(index)}-${run}`,
+    subject: `subject-${String(index)}-${run}`,
+  }));
+  const expiredToken = `expired-${run}`;
+  const provider = createFakeAuthenticationProvider({
+    name: PROVIDER,
+    credentials: {
+      ...Object.fromEntries(pool.map((entry) => [entry.token, { subject: entry.subject }])),
+      [expiredToken]: { subject: `expired-${run}`, expired: true },
+    },
+  });
+  const authorizer = createSwitchableAuthorizer();
+  const composition = composeCustomerIdentity({
+    database: faults,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+  });
+  let resolverFailure: Error | undefined;
+  const resolver = {
+    resolve: (...args: Parameters<ActorResolver['resolve']>) =>
+      resolverFailure === undefined
+        ? composition.actorResolver.resolve(...args)
+        : Promise.reject(resolverFailure),
+    fail(error: Error | undefined) {
+      resolverFailure = error;
+    },
+  };
+  // the test system actor may verify users (D10); production composes no override
+  const application = createCustomerIdentityApplication({
+    database: faults,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    systemActors: TEST_SYSTEM_ACTORS,
+  });
+  const server: ApiServer = createApiServer({
+    router: createRouter(apiRoutes(IDENTITY, HEALTH, { customerIdentity: application })),
+    logger,
+    database: faults,
+    provider,
+    authorizer,
+    actorResolver: resolver,
+    settings: { bodyLimitBytes: 16_384, requestTimeoutMs: 10_000 },
+  });
+  const base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+  const contract = loadApiContract({ repositoryRoot, baseline: false });
+  const errorCodes = new Map(
+    contract.operations.map((operation) => [operation.operationId, operation.errorCodes]),
+  );
+  let next = 0;
+
+  async function call(input: CallInput): Promise<CallResult> {
+    const headers: Record<string, string> = {};
+    if (input.principal !== undefined) headers.authorization = `Bearer ${input.principal.token}`;
+    if (input.method !== 'GET' && input.key !== null) {
+      headers['idempotency-key'] = input.key ?? `key-${randomUUID()}`;
+    }
+    if (input.body !== undefined) headers['content-type'] = 'application/json';
+    const response = await fetch(`${base}${input.path}`, {
+      method: input.method,
+      headers,
+      ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }),
+    });
+    const body = (await response.json()) as Record<string, unknown>;
+    // D13: every response matches its declared schema; every error code is published
+    assertResponseMatchesSchema(contract, input.operationId, response.status, body);
+    const error = body.error as { code?: string } | undefined;
+    if (
+      error !== undefined &&
+      !(errorCodes.get(input.operationId) ?? []).includes(error.code ?? '')
+    ) {
+      throw new Error(
+        `${input.operationId} answered ${String(error.code)}, which its x-fixora-error-codes do not publish`,
+      );
+    }
+    return {
+      status: response.status,
+      body,
+      headers: response.headers,
+      data: (body.data ?? {}) as Record<string, unknown>,
+      code: error?.code,
+    };
+  }
+
+  return {
+    base,
+    database,
+    admin,
+    recording,
+    faults,
+    application,
+    authorizer,
+    provider,
+    resolver,
+    sink,
+    contract,
+    expiredToken,
+    principal() {
+      const found = pool[next];
+      if (found === undefined) throw new Error('the principal pool is exhausted');
+      next += 1;
+      return found;
+    },
+    call,
+    async close() {
+      try {
+        await server.close(1000);
+        await admin.tearDown();
+      } finally {
+        await database.close();
+      }
+    },
+  };
+}
+
+/** One grant of the fake authoriser for a principal. */
+export function grant(
+  principal: Principal,
+  permission: string,
+  resource?: { readonly type: string; readonly id: string },
+): FakeAuthorizationGrant {
+  return {
+    provider: PROVIDER,
+    subject: principal.subject,
+    permission,
+    ...(resource === undefined ? {} : { resource }),
+  };
+}
+
+/** The self-service grants of a registered user: each key on `{ type: 'user', id: userId }`. */
+export function selfGrants(
+  principal: Principal,
+  userId: string,
+  keys: readonly string[],
+): FakeAuthorizationGrant[] {
+  return keys.map((key) => grant(principal, key, { type: 'user', id: userId }));
+}
+
+/** Every self-service key of the plan's section 1.2.2 that a `homeowner` would hold. */
+export const SELF_SERVICE_KEYS: readonly string[] = Object.freeze([
+  'account.read',
+  'permission.list',
+  'property-access.list',
+  'consent.read',
+  'consent.grant',
+  'consent.withdraw',
+  'terms.accept',
+  'communication-preference.read',
+  'communication-preference.update',
+  'account.close',
+  'household.create',
+  'household-invitation.accept',
+]);
+
+/** Row counts of the `identity` schema (all tables), the audit table and the idempotency table. */
+export interface RowCounts {
+  readonly identity: number;
+  readonly audit: number;
+  readonly idempotency: number;
+}
+
+export async function rowCounts(admin: DatabaseTestAdmin): Promise<RowCounts> {
+  const tables = await admin.rows<{ name: string }>(
+    "SELECT format('%I.%I', schemaname, relname) AS name FROM pg_stat_user_tables WHERE schemaname = 'identity' ORDER BY relname COLLATE \"C\"",
+  );
+  let identity = 0;
+  for (const table of tables) {
+    // the names come from the catalog, never from input
+    const [row] = await admin.rows<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`);
+    identity += Number(row?.n ?? '0');
+  }
+  const [audit] = await admin.rows<{ n: string }>(
+    'SELECT count(*)::text AS n FROM platform.audit_events',
+  );
+  const [idempotency] = await admin.rows<{ n: string }>(
+    'SELECT count(*)::text AS n FROM platform.idempotency_records',
+  );
+  return {
+    identity,
+    audit: Number(audit?.n ?? '0'),
+    idempotency: Number(idempotency?.n ?? '0'),
+  };
+}
+
+/** Registers a principal through the API (granting `account.register`) and returns its user. */
+export async function register(
+  api: IdentityApi,
+  principal: Principal = api.principal(),
+): Promise<{ readonly principal: Principal; readonly userId: string; readonly version: number }> {
+  api.authorizer.allow([grant(principal, 'account.register')]);
+  const registered = await api.call({
+    operationId: 'registerUser',
+    method: 'POST',
+    path: '/api/v1/registrations',
+    principal,
+  });
+  if (registered.status !== 201) {
+    throw new Error(
+      `registration answered ${String(registered.status)} ${String(registered.code)}`,
+    );
+  }
+  return {
+    principal,
+    userId: registered.data.user_id as string,
+    version: registered.data.version as number,
+  };
+}
+
+/** Verifies a user through the application as the test system actor (`VerifyUser` has no route). */
+export async function verify(api: IdentityApi, userId: string, version: number): Promise<number> {
+  // a system command runs in a job's unit of work: its audit row carries the job's correlation
+  const result = await runWithContext({ correlation_id: `fixture-verify-${randomUUID()}` }, () =>
+    api.faults.transaction((tx) =>
+      api.application.commands.verifyUser(tx, {
+        actor: { type: 'system', id: TEST_SYSTEM_ACTOR_ID },
+        userId,
+        expectedVersion: version,
+      }),
+    ),
+  );
+  return result.data.version;
+}
+
+/** A registered and verified user. */
+export async function activeUser(
+  api: IdentityApi,
+): Promise<{ readonly principal: Principal; readonly userId: string; readonly version: number }> {
+  const registered = await register(api);
+  const version = await verify(api, registered.userId, registered.version);
+  return { ...registered, version };
+}
+
+/** The request log lines (`api request`) the server wrote since the sink was last cleared. */
+export function requestLines(sink: MemorySink): readonly Record<string, unknown>[] {
+  return sink.records.filter((record) => record.message === 'api request');
+}

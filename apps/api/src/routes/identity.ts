@@ -1,0 +1,552 @@
+import type { AuthorizationResource } from '@fixora/platform-auth';
+import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
+import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
+import type { JsonValue } from '@fixora/shared-types';
+
+import {
+  ACCOUNT_CLOSE,
+  ACCOUNT_READ,
+  ACCOUNT_REGISTER,
+  COMMUNICATION_PREFERENCE_READ,
+  COMMUNICATION_PREFERENCE_UPDATE,
+  CONSENT_GRANT,
+  CONSENT_READ,
+  CONSENT_WITHDRAW,
+  type CommandResult,
+  type CustomerIdentityApplication,
+  HOUSEHOLD_CREATE,
+  HOUSEHOLD_INVITATION_ACCEPT,
+  HOUSEHOLD_INVITE,
+  HOUSEHOLD_MEMBER_LIST,
+  HOUSEHOLD_READ,
+  IDENTITY_ERRORS,
+  type IdentityPermission,
+  PERMISSION_LIST,
+  PROPERTY_ACCESS_GRANT,
+  PROPERTY_ACCESS_LIST,
+  PROPERTY_ACCESS_REVOKE,
+  ROLE_ASSIGN,
+  ROLE_REVOKE,
+  TERMS_ACCEPT,
+  USER_CLOSE,
+  USER_REINSTATE,
+  USER_SUSPEND,
+  type UserActor,
+} from '@fixora/domain-customer-identity/application';
+
+import {
+  API_PREFIX,
+  type ApiRequest,
+  type ApiResponse,
+  type RouteAccess,
+  type RouteDefinition,
+  type RouteHandler,
+  type RouteInput,
+  defineRoute,
+} from '../http/router.js';
+
+/**
+ * The Customer & Identity routes (FIX-ID-002 decisions D1 to D4, D9, D11 and D13; the plan's
+ * section 1.2.1 route table). Self-service operations live under `/api/v1/me` and act only on the
+ * resolved actor (no user id in the path); household operations under `/api/v1/households`;
+ * privileged commands on the management surface `/api/v1/manage` (API & Contract Specification
+ * section 18). Every route declares `access` (ADR-0011 S5): the permission and the resource the
+ * pipeline authorises before any transaction opens; the handler never authorises again. Every
+ * mutation is idempotent (FIX-API-003: keys are honoured for 30 days, FIX-DATA-007) and runs its
+ * one command in the request transaction, so one transaction writes the `identity` schema plus the
+ * platform audit and idempotency rows only (ADR-0011 T1). The four account routes are
+ * version-checked (FIX-API-004); the preference route is not (reading R-1). Each route declares the
+ * domain codes its handler can answer (`errors`), which the contract test holds equal to the
+ * operation's `x-fixora-error-codes` together with the pipeline's codes. Commands answer 201 when
+ * they created something and 200 otherwise, so a second registration of a mapped principal answers
+ * 200 with its existing user.
+ */
+
+const IDENTITY_ERROR_BY_CODE = new Map(
+  IDENTITY_ERRORS.map((definition) => [definition.code, definition]),
+);
+
+function identityError(code: string): ErrorDefinition {
+  const definition = IDENTITY_ERROR_BY_CODE.get(code);
+  if (definition === undefined) {
+    throw new TypeError(`identityRoutes: the domain declares no error ${code}`);
+  }
+  return definition;
+}
+
+const REQUEST_INVALID = identityError('IDENTITY_REQUEST_INVALID');
+const ACCOUNT_RESTRICTED = identityError('IDENTITY_ACCOUNT_RESTRICTED');
+const USER_NOT_FOUND = identityError('IDENTITY_USER_NOT_FOUND');
+const USER_ERASED = identityError('IDENTITY_USER_ERASED');
+const STATE_INVALID = identityError('IDENTITY_STATE_INVALID');
+const WRITE_REJECTED = identityError('IDENTITY_WRITE_REJECTED');
+const TRANSITION_NOT_ALLOWED = identityError('IDENTITY_TRANSITION_NOT_ALLOWED');
+const REASON_REQUIRED = identityError('IDENTITY_REASON_REQUIRED');
+const HOUSEHOLD_NOT_FOUND = identityError('IDENTITY_HOUSEHOLD_NOT_FOUND');
+const HOUSEHOLD_OWNER_REQUIRED = identityError('IDENTITY_HOUSEHOLD_OWNER_REQUIRED');
+const ALREADY_MAPPED = identityError('IDENTITY_ALREADY_MAPPED');
+const MARKETING_CONSENT_REQUIRED = identityError('IDENTITY_MARKETING_CONSENT_REQUIRED');
+const INVITATIONS_UNAVAILABLE = identityError('IDENTITY_INVITATIONS_UNAVAILABLE');
+const ROLE_NOT_FOUND = identityError('IDENTITY_ROLE_NOT_FOUND');
+const ROLE_SCOPE_NOT_ALLOWED = identityError('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
+const GRANT_NOT_FOUND = identityError('IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND');
+
+/** What every command of an account can answer: its body, the FIX-ID-003 guards and its writes. */
+const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  REQUEST_INVALID,
+  ACCOUNT_RESTRICTED,
+  USER_NOT_FOUND,
+  USER_ERASED,
+  STATE_INVALID,
+  WRITE_REJECTED,
+]);
+
+/** The account transitions at a client-read version, with a reason where privileged. */
+const ACCOUNT_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  ...COMMAND_ERRORS,
+  TRANSITION_NOT_ALLOWED,
+  VERSION_CONFLICT,
+  HOUSEHOLD_OWNER_REQUIRED,
+]);
+
+/** A lower-case canonical UUID: the grammar of every Customer & Identity id (FIX-ID-001). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** `IDENTITY_REQUEST_INVALID` naming the fields at fault, never their values (D6). */
+function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+}
+
+/** A path id, or `IDENTITY_REQUEST_INVALID` naming its field, before anything is authorised. */
+function pathId(request: ApiRequest, param: string, field: string): string {
+  const value = request.params[param];
+  if (value === undefined || !UUID.test(value)) throw requestInvalid([field]);
+  return value;
+}
+
+/** The acting User; the pipeline refused an unregistered principal on every route that calls this. */
+function actingUser(request: ApiRequest): UserActor {
+  const actor = request.actor;
+  if (actor?.kind !== 'user') {
+    // createRequestListener makes this unreachable on a route without allowUnregistered
+    throw new Error('an identity route was reached without a registered actor');
+  }
+  return Object.freeze({ type: 'user', userId: actor.id });
+}
+
+/** The request transaction of an idempotent route (FIX-API-003). */
+function transactionOf(request: ApiRequest): Transaction {
+  if (request.transaction === undefined) {
+    // defineRoute and the pipeline make this unreachable on an idempotent route
+    throw new Error('an identity command was reached without its request transaction');
+  }
+  return request.transaction;
+}
+
+/** The DTO in the standard envelope: 201 when the command created something, 200 otherwise. */
+function answer<D>(result: CommandResult<D>): ApiResponse {
+  return {
+    status: result.outcome === 'created' ? 201 : 200,
+    data: result.data as unknown as JsonValue,
+  };
+}
+
+function ok(data: unknown): ApiResponse {
+  return { status: 200, data: data as JsonValue };
+}
+
+/** The resource of a self-service route (D2): the acting user, none for an unregistered principal. */
+function self(request: ApiRequest): AuthorizationResource | undefined {
+  return request.actor?.kind === 'user' ? { type: 'user', id: request.actor.id } : undefined;
+}
+
+function pathResource(
+  type: string,
+  param: string,
+  field: string,
+): (request: ApiRequest) => AuthorizationResource {
+  return (request) => ({ type, id: pathId(request, param, field) });
+}
+
+function access(
+  declared: IdentityPermission,
+  resource?: RouteAccess['resource'],
+  allowUnregistered = false,
+): RouteAccess {
+  return Object.freeze({
+    permission: declared.permission,
+    ...(resource === undefined ? {} : { resource }),
+    ...(allowUnregistered ? { allowUnregistered: true } : {}),
+  });
+}
+
+type IdentityRouteInput = Omit<RouteInput, 'auth' | 'path' | 'handle'> & {
+  readonly path: string;
+  readonly handle: RouteHandler;
+};
+
+function route(input: IdentityRouteInput): RouteDefinition {
+  return defineRoute({ ...input, auth: 'authenticated', path: `${API_PREFIX}${input.path}` });
+}
+
+/** The privileged role-assignment scope (D2): a market scope is the resource, platform scope none. */
+function roleScopeResource(request: ApiRequest): AuthorizationResource | undefined {
+  const body = request.body;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined;
+  const scope = (body as Record<string, unknown>).scope;
+  if (typeof scope !== 'object' || scope === null || Array.isArray(scope)) return undefined;
+  const { type, id } = scope as Record<string, unknown>;
+  return type === 'market' && typeof id === 'string' && UUID.test(id)
+    ? { type: 'market', id }
+    : undefined;
+}
+
+/** The privileged grant's property (D2: `property-access.grant` is bound to `property`). */
+function grantedProperty(request: ApiRequest): AuthorizationResource {
+  const body = request.body;
+  const id =
+    typeof body === 'object' && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>).property_id
+      : undefined;
+  if (typeof id !== 'string' || !UUID.test(id)) throw requestInvalid(['property_id']);
+  return { type: 'property', id };
+}
+
+/**
+ * The routes of the plan's section 1.2.1, in its order. `application` is the composition-root
+ * entry the bootstrap composed (D5); its commands run in `request.transaction`, its queries and
+ * resource lookups on their own read transactions.
+ */
+export function identityRoutes(application: CustomerIdentityApplication): RouteDefinition[] {
+  const { commands, queries, resources } = application;
+
+  /**
+   * The revoke route's resource (D2, reading R-2): the household holding the grant. An unknown grant
+   * names none, so the authoriser decides (R17 denies an omitted resource) and an unauthorised caller
+   * cannot tell whether the grant exists (requirement, Failure Flows; review finding).
+   */
+  const grantHolder = (request: ApiRequest): Promise<AuthorizationResource | undefined> =>
+    resources.propertyAccessGrantHolder(pathId(request, 'grantId', 'property_access_grant_id'));
+
+  return [
+    route({
+      method: 'POST',
+      path: '/registrations',
+      operationId: 'registerUser',
+      idempotency: 'required',
+      access: access(ACCOUNT_REGISTER, self, true),
+      errors: [REQUEST_INVALID, ALREADY_MAPPED, USER_ERASED, STATE_INVALID, WRITE_REJECTED],
+      handle: async (request) => {
+        if (request.principal.kind !== 'authenticated') {
+          throw new Error('registration was reached without a verified identity');
+        }
+        return answer(
+          await commands.registerUser(transactionOf(request), {
+            identity: request.principal.identity,
+          }),
+        );
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/me',
+      operationId: 'getCurrentUserContext',
+      access: access(ACCOUNT_READ, self, true),
+      errors: [STATE_INVALID],
+      handle: async (request) => {
+        if (request.principal.kind !== 'authenticated') {
+          throw new Error('GET /me was reached without a verified identity');
+        }
+        return ok(await queries.getCurrentUserContext(request.principal.identity));
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/me/permissions',
+      operationId: 'getPermissions',
+      access: access(PERMISSION_LIST, self),
+      handle: async (request) => ok(await queries.getPermissions(actingUser(request).userId)),
+    }),
+    route({
+      method: 'GET',
+      path: '/me/property-access',
+      operationId: 'getPropertyAccess',
+      access: access(PROPERTY_ACCESS_LIST, self),
+      errors: [STATE_INVALID],
+      handle: async (request) => ok(await queries.getPropertyAccess(actingUser(request).userId)),
+    }),
+    route({
+      method: 'GET',
+      path: '/me/consents',
+      operationId: 'getEffectiveConsent',
+      access: access(CONSENT_READ, self),
+      errors: [STATE_INVALID],
+      handle: async (request) => ok(await queries.getEffectiveConsent(actingUser(request).userId)),
+    }),
+    route({
+      method: 'POST',
+      path: '/me/consents/:consentType/grant',
+      operationId: 'grantConsent',
+      body: 'json',
+      idempotency: 'required',
+      access: access(CONSENT_GRANT, self),
+      errors: [...COMMAND_ERRORS, TRANSITION_NOT_ALLOWED],
+      handle: async (request) =>
+        answer(
+          await commands.grantConsent(transactionOf(request), {
+            actor: actingUser(request),
+            consentType: request.params.consentType ?? '',
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/me/consents/:consentType/withdraw',
+      operationId: 'withdrawConsent',
+      body: 'json',
+      idempotency: 'required',
+      access: access(CONSENT_WITHDRAW, self),
+      errors: [...COMMAND_ERRORS, TRANSITION_NOT_ALLOWED],
+      handle: async (request) =>
+        answer(
+          await commands.withdrawConsent(transactionOf(request), {
+            actor: actingUser(request),
+            consentType: request.params.consentType ?? '',
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/me/terms-acceptances',
+      operationId: 'acceptTerms',
+      body: 'json',
+      idempotency: 'required',
+      access: access(TERMS_ACCEPT, self),
+      errors: COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.acceptTerms(transactionOf(request), {
+            actor: actingUser(request),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/me/communication-preferences',
+      operationId: 'getCommunicationPreferences',
+      access: access(COMMUNICATION_PREFERENCE_READ, self),
+      errors: [USER_NOT_FOUND, STATE_INVALID],
+      handle: async (request) =>
+        ok(await queries.getCommunicationPreferences(actingUser(request).userId)),
+    }),
+    route({
+      method: 'PUT',
+      path: '/me/communication-preferences/:channel/:topic',
+      operationId: 'updateCommunicationPreference',
+      body: 'json',
+      idempotency: 'required',
+      access: access(COMMUNICATION_PREFERENCE_UPDATE, self),
+      errors: [...COMMAND_ERRORS, MARKETING_CONSENT_REQUIRED],
+      handle: async (request) =>
+        answer(
+          await commands.updateCommunicationPreference(transactionOf(request), {
+            actor: actingUser(request),
+            channel: request.params.channel ?? '',
+            topic: request.params.topic ?? '',
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/me/close',
+      operationId: 'closeOwnAccount',
+      body: 'json',
+      idempotency: 'required',
+      concurrency: 'expected-version',
+      access: access(ACCOUNT_CLOSE, self),
+      errors: ACCOUNT_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.closeOwnAccount(transactionOf(request), {
+            actor: actingUser(request),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/households',
+      operationId: 'createHousehold',
+      idempotency: 'required',
+      access: access(HOUSEHOLD_CREATE, self),
+      errors: COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.createHousehold(transactionOf(request), { actor: actingUser(request) }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/households/:householdId',
+      operationId: 'getHousehold',
+      access: access(HOUSEHOLD_READ, pathResource('household', 'householdId', 'household_id')),
+      errors: [REQUEST_INVALID, HOUSEHOLD_NOT_FOUND, STATE_INVALID],
+      handle: async (request) =>
+        ok(await queries.getHousehold(pathId(request, 'householdId', 'household_id'))),
+    }),
+    route({
+      method: 'GET',
+      path: '/households/:householdId/members',
+      operationId: 'listHouseholdMembers',
+      access: access(
+        HOUSEHOLD_MEMBER_LIST,
+        pathResource('household', 'householdId', 'household_id'),
+      ),
+      errors: [REQUEST_INVALID, HOUSEHOLD_NOT_FOUND, STATE_INVALID],
+      handle: async (request) =>
+        ok(await queries.listHouseholdMembers(pathId(request, 'householdId', 'household_id'))),
+    }),
+    route({
+      method: 'POST',
+      path: '/households/:householdId/members/invitations',
+      operationId: 'inviteHouseholdMember',
+      body: 'json',
+      idempotency: 'required',
+      access: access(HOUSEHOLD_INVITE, pathResource('household', 'householdId', 'household_id')),
+      errors: [REQUEST_INVALID, INVITATIONS_UNAVAILABLE],
+      handle: async (request) =>
+        answer(
+          await commands.inviteHouseholdMember(transactionOf(request), {
+            actor: actingUser(request),
+            householdId: pathId(request, 'householdId', 'household_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/household-invitations/:invitationId/accept',
+      operationId: 'acceptHouseholdInvitation',
+      idempotency: 'required',
+      access: access(HOUSEHOLD_INVITATION_ACCEPT, (request) => {
+        pathId(request, 'invitationId', 'household_invitation_id');
+        return self(request);
+      }),
+      errors: [REQUEST_INVALID, INVITATIONS_UNAVAILABLE],
+      handle: async (request) =>
+        answer(
+          await commands.acceptHouseholdInvitation(transactionOf(request), {
+            actor: actingUser(request),
+            invitationId: pathId(request, 'invitationId', 'household_invitation_id'),
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/property-access-grants/:grantId/revoke',
+      operationId: 'revokePropertyAccess',
+      idempotency: 'required',
+      access: access(PROPERTY_ACCESS_REVOKE, grantHolder),
+      errors: [...COMMAND_ERRORS, GRANT_NOT_FOUND, TRANSITION_NOT_ALLOWED],
+      handle: async (request) =>
+        answer(
+          await commands.revokePropertyAccess(transactionOf(request), {
+            actor: actingUser(request),
+            grantId: pathId(request, 'grantId', 'property_access_grant_id'),
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/property-access-grants',
+      operationId: 'grantPropertyAccess',
+      body: 'json',
+      idempotency: 'required',
+      access: access(PROPERTY_ACCESS_GRANT, grantedProperty),
+      errors: [...COMMAND_ERRORS, HOUSEHOLD_NOT_FOUND, TRANSITION_NOT_ALLOWED],
+      handle: async (request) =>
+        answer(
+          await commands.grantPropertyAccess(transactionOf(request), {
+            actor: actingUser(request),
+            body: request.body,
+          }),
+        ),
+    }),
+    ...(
+      [
+        ['suspend', 'suspendUser', USER_SUSPEND, commands.suspendUser],
+        ['reinstate', 'reinstateUser', USER_REINSTATE, commands.reinstateUser],
+        ['close', 'closeUserAccount', USER_CLOSE, commands.closeUserAccount],
+      ] as const
+    ).map(([verb, operationId, permission, command]) =>
+      route({
+        method: 'POST',
+        path: `/manage/users/:userId/${verb}`,
+        operationId,
+        body: 'json',
+        idempotency: 'required',
+        concurrency: 'expected-version',
+        access: access(permission, pathResource('user', 'userId', 'user_id')),
+        errors: [...ACCOUNT_ERRORS, REASON_REQUIRED],
+        handle: async (request: ApiRequest) =>
+          answer(
+            await command(transactionOf(request), {
+              actor: actingUser(request),
+              userId: pathId(request, 'userId', 'user_id'),
+              body: request.body,
+            }),
+          ),
+      }),
+    ),
+    route({
+      method: 'POST',
+      path: '/manage/users/:userId/role-assignments',
+      operationId: 'assignRole',
+      body: 'json',
+      idempotency: 'required',
+      access: access(ROLE_ASSIGN, (request) => {
+        pathId(request, 'userId', 'user_id');
+        return roleScopeResource(request);
+      }),
+      errors: [
+        ...COMMAND_ERRORS,
+        REASON_REQUIRED,
+        ROLE_NOT_FOUND,
+        ROLE_SCOPE_NOT_ALLOWED,
+        TRANSITION_NOT_ALLOWED,
+      ],
+      handle: async (request) =>
+        answer(
+          await commands.assignRole(transactionOf(request), {
+            actor: actingUser(request),
+            userId: pathId(request, 'userId', 'user_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/role-assignments/:assignmentId/revoke',
+      operationId: 'revokeRole',
+      body: 'json',
+      idempotency: 'required',
+      access: access(ROLE_REVOKE, (request) => {
+        pathId(request, 'assignmentId', 'role_assignment_id');
+        return undefined;
+      }),
+      errors: [...COMMAND_ERRORS, REASON_REQUIRED, TRANSITION_NOT_ALLOWED],
+      handle: async (request) =>
+        answer(
+          await commands.revokeRole(transactionOf(request), {
+            actor: actingUser(request),
+            assignmentId: pathId(request, 'assignmentId', 'role_assignment_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+  ];
+}

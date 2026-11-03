@@ -21,7 +21,7 @@ import { type Database, handleInternals } from './database.js';
 import { runMigrations } from './migrations/runner.js';
 import { APPROVED_SCHEMAS, isApprovedSchema } from './schemas.js';
 import type { QueryParam } from './transaction/params.js';
-import type { QueryRow } from './transaction/transaction.js';
+import type { QueryRow, Transaction } from './transaction/transaction.js';
 
 /** The marker every database suite writes as the comment of a schema it created. */
 export const TEST_MARKER =
@@ -41,6 +41,8 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0014_home-fact-lifecycle.sql (FIX-HOME-003)
+  'home.fact_disputes',
   // 0011_platform-retention.sql (FIX-DATA-007)
   'platform.scheduled_jobs',
   // 0010_risk-policy-foundation.sql (FIX-RISK-001)
@@ -85,6 +87,9 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  'home.fact_disputes_status_check()',
+  'home.facts_superseded_successor_check()',
+  'home.properties_guard()',
   'risk.guard_retention_hold_transition()',
   'risk.guard_policy_version_transition()',
   'risk.guard_exclusive_active()',
@@ -306,4 +311,147 @@ export function createDatabaseTestAdmin(
       return [...result.rows];
     },
   };
+}
+
+/**
+ * The `platform` tables a domain transaction may also write (ADR-0011 T1): the audit, outbox and
+ * idempotency rows; processed-event markers live in `platform.idempotency_records` (FIX-EVT-004).
+ */
+export const T1_PLATFORM_TABLES: readonly string[] = Object.freeze([
+  'platform.audit_events',
+  'platform.idempotency_records',
+  'platform.outbox_events',
+]);
+
+/** What one committed transaction wrote: every table with an inserted, updated or deleted tuple. */
+export interface TransactionWrites {
+  /** Schema-qualified table names in code-point order, for example `identity.users`. */
+  readonly tables: readonly string[];
+  /** The distinct schemas of `tables`, in code-point order. */
+  readonly schemas: readonly string[];
+}
+
+/** A `Database` whose transactions record what they wrote (FIX-ID-002 D15). */
+export interface RecordingDatabase extends Database {
+  /** One entry per transaction that reached its end, in completion order. */
+  readonly writes: readonly TransactionWrites[];
+  /** Forgets the recorded transactions. */
+  clearWrites(): void;
+}
+
+/*
+ * The backend's not yet reported tuple counts per table, triggers' writes included. Since
+ * PostgreSQL 15 the view adds the current transaction's counts to those of earlier transactions on
+ * the same connection that the backend has not flushed yet (it flushes only while idle outside a
+ * transaction), so the wrapper reads it at the start and at the end of the transaction and keeps the
+ * difference. Verified on PostgreSQL 16 and 18.
+ */
+const TUPLE_COUNTS_SQL = `
+  SELECT schemaname AS schema, relname AS name,
+    (n_tup_ins + n_tup_upd + n_tup_del)::text AS changed
+  FROM pg_catalog.pg_stat_xact_user_tables`;
+
+async function tupleCounts(tx: Transaction): Promise<Map<string, bigint>> {
+  const result = await tx.query<{ schema: string; name: string; changed: string }>(
+    TUPLE_COUNTS_SQL,
+  );
+  return new Map(result.rows.map((row) => [`${row.schema}.${row.name}`, BigInt(row.changed)]));
+}
+
+function byCodePoint(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+/**
+ * Wraps a database so every `transaction` records the tables it wrote (ADR-0011 Verification, T1).
+ * The wrapper reads `pg_stat_xact_user_tables` on the same transaction before `fn` runs and again
+ * after it resolves, before the commit: every table whose inserted, updated or deleted tuples grew,
+ * rows written by triggers included. A transaction whose `fn` rejects records
+ * nothing (it rolled back). Test-only: a command or consumer integration test runs its unit of work
+ * through the wrapper and asserts `assertSingleDomainWrites` on what it recorded. Every other
+ * method is the wrapped database's.
+ */
+export function recordTransactionWrites(database: Database): RecordingDatabase {
+  const candidate: unknown = database;
+  if (
+    typeof candidate !== 'object' ||
+    candidate === null ||
+    typeof (candidate as { transaction?: unknown }).transaction !== 'function'
+  ) {
+    throw new TypeError('recordTransactionWrites: database must be a Database');
+  }
+  const writes: TransactionWrites[] = [];
+  const recording: RecordingDatabase = {
+    ping: () => database.ping(),
+    provisionSchemas: () => database.provisionSchemas(),
+    verifySchemas: () => database.verifySchemas(),
+    assertSchemas: () => database.assertSchemas(),
+    awaitMigrations: (options) => database.awaitMigrations(options),
+    close: () => database.close(),
+    async transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
+      let written: TransactionWrites | undefined;
+      const value = await database.transaction(async (tx) => {
+        const before = await tupleCounts(tx);
+        const result = await fn(tx);
+        const after = await tupleCounts(tx);
+        const tables = [...after]
+          .filter(([table, changed]) => changed > (before.get(table) ?? 0n))
+          .map(([table]) => table)
+          .sort(byCodePoint);
+        const schemas = [...new Set(tables.map((table) => table.split('.')[0] ?? ''))].sort(
+          byCodePoint,
+        );
+        written = Object.freeze({ tables: Object.freeze(tables), schemas: Object.freeze(schemas) });
+        return result;
+      });
+      if (written !== undefined) writes.push(written);
+      return value;
+    },
+    get writes() {
+      return Object.freeze([...writes]);
+    },
+    clearWrites() {
+      writes.length = 0;
+    },
+  };
+  return recording;
+}
+
+/**
+ * Asserts ADR-0011 T1 on recorded transactions: each wrote the tables of at most one domain schema,
+ * plus only the `platform` audit, outbox and idempotency tables (`T1_PLATFORM_TABLES`). With `domain`
+ * given, the one domain schema written must be that schema. Throws an `Error` naming the schemas and
+ * tables at fault; returns nothing.
+ */
+export function assertSingleDomainWrites(
+  recorded: TransactionWrites | readonly TransactionWrites[],
+  options: { readonly domain?: string } = {},
+): void {
+  const list: readonly TransactionWrites[] = Array.isArray(recorded)
+    ? (recorded as readonly TransactionWrites[])
+    : [recorded as TransactionWrites];
+  if (options.domain !== undefined && !isApprovedSchema(options.domain)) {
+    throw new TypeError('assertSingleDomainWrites: domain must be an approved schema name');
+  }
+  list.forEach((writes, index) => {
+    const label = `transaction ${String(index + 1)}`;
+    const platform = writes.tables.filter((table) => table.startsWith('platform.'));
+    const foreignPlatform = platform.filter((table) => !T1_PLATFORM_TABLES.includes(table));
+    if (foreignPlatform.length > 0) {
+      throw new Error(
+        `ADR-0011 T1: ${label} wrote platform tables outside audit, outbox and idempotency: ${foreignPlatform.join(', ')}`,
+      );
+    }
+    const domains = writes.schemas.filter((schema) => schema !== 'platform');
+    if (domains.length > 1) {
+      throw new Error(
+        `ADR-0011 T1: ${label} wrote ${String(domains.length)} domain schemas (${domains.join(', ')}); a transaction writes one at most`,
+      );
+    }
+    const [only] = domains;
+    if (options.domain !== undefined && only !== undefined && only !== options.domain) {
+      throw new Error(`ADR-0011 T1: ${label} wrote ${only}, not ${options.domain}`);
+    }
+  });
 }

@@ -2,6 +2,7 @@ import type { Principal } from '@fixora/platform-auth';
 import type { AppError } from '@fixora/platform-errors';
 import { type LogFields, type Logger, describeError } from '@fixora/platform-observability';
 
+import type { ResolvedActor } from './actor.js';
 import type { ClientFields } from './client-headers.js';
 import type { PreflightRefusal } from './cors.js';
 import type { RouteDefinition } from './router.js';
@@ -21,6 +22,8 @@ export interface RequestLogInput {
   readonly durationMs: number;
   /** The principal once authentication ran; absent when the request failed before or during it. */
   readonly principal: Principal | undefined;
+  /** The internal actor once the actor step ran (FIX-ID-002 D4); absent before it or when it failed. */
+  readonly actor?: ResolvedActor | undefined;
   readonly client: ClientFields;
   /** The translated failure, when the request failed. */
   readonly error: AppError | undefined;
@@ -56,11 +59,12 @@ export type RateLimitLogOutcome = 'limited' | 'unavailable';
  * and correlation identifiers come from the ambient context the logger merges in, so they are not
  * repeated here. A matched route logs its operation and pattern; a path that matched a route with
  * another method logs that route's pattern; an unmatched request logs only the shape of its path,
- * so no identifier or token a client put in a path ever enters the log. The verified identity is
- * logged as integration metadata (`auth_provider`, `auth_subject`); `actor_id`, the internal
- * identifier, arrives when the Customer & Identity domain maps it. Never a header value beyond the
- * three client fields, never the `Authorization` header, never a body, never an `Origin`. A status
- * of 0 means the client disconnected before anything could be written.
+ * so no identifier or token a client put in a path ever enters the log. An authenticated request
+ * logs its provider label (`auth_provider`) and the internal user it maps to (`actor_id`, FIX-ID-002
+ * D4), or `actor: unregistered` when no user maps it; the provider's subject is never logged (data
+ * minimisation, Architecture Constitution section 20: the internal id replaces it). Never a header
+ * value beyond the three client fields, never the `Authorization` header, never a body, never an
+ * `Origin`. A status of 0 means the client disconnected before anything could be written.
  */
 export function requestLogFields(input: RequestLogInput): LogFields {
   const fields: Record<string, LogFields[string]> = {
@@ -81,8 +85,11 @@ export function requestLogFields(input: RequestLogInput): LogFields {
     fields.auth = input.principal.kind;
     if (input.principal.kind === 'authenticated') {
       fields.auth_provider = input.principal.identity.provider;
-      fields.auth_subject = input.principal.identity.subject;
     }
+  }
+  if (input.actor !== undefined) {
+    if (input.actor.kind === 'user') fields.actor_id = input.actor.id;
+    else fields.actor = 'unregistered';
   }
   if (input.clientDisconnected) fields.client_disconnected = true;
   if (input.idempotency !== undefined) fields.idempotency = input.idempotency; // never the key or the fingerprint

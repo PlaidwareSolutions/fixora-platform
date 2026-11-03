@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,8 +34,12 @@ import {
  * references. Since FIX-HOME-001 (D12) it also proves the schema at `main` upgrades: on empty
  * schemas, every bundled file below the first `home-intelligence` file (found by its owner tag, so a
  * renumbering at merge does not break the case) is applied from a scratch directory, then the full
- * set, and the plan finds nothing pending and no drift. Fails closed without the variable; nothing
- * is skipped.
+ * set, and the plan finds nothing pending and no drift. Since FIX-HOME-003 (D12) it also proves the
+ * fact lifecycle migration upgrades a schema holding data: every file below the
+ * `home-fact-lifecycle` file (found by its slug, so a renumbering at merge does not break the case)
+ * is applied, a FIX-HOME-001 aggregate is written by raw SQL with (source, status) pairs legal on
+ * both schemas, the rest is applied, and the plan finds nothing pending and no drift while every
+ * row reads back unchanged. Fails closed without the variable; nothing is skipped.
  */
 const SCHEMAS = APPROVED_SCHEMAS.map((schema) => schema.name);
 const UNSET =
@@ -208,6 +213,153 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         [SCHEMAS],
       );
       expect(tables.map((row) => row.name).sort()).toEqual([...BUNDLED_MIGRATION_TABLES].sort());
+      await db().awaitMigrations({ waitMs: 0 });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test('FIX-HOME-003 D12: a FIX-HOME-001 aggregate stored before the fact lifecycle migration survives it, with nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    const lifecycle = bundled.files.findIndex((file) =>
+      file.fileName.endsWith('_home-fact-lifecycle.sql'),
+    );
+    expect(lifecycle).toBeGreaterThan(0);
+    const before = bundled.files.slice(0, lifecycle);
+    const scratch = await mkdtemp(join(tmpdir(), 'fixora-migrations-before-lifecycle-'));
+    const bare = createDatabaseTestAdmin(db(), {
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    try {
+      for (const file of before) await copyFile(file.path, join(scratch, file.fileName));
+      await ta().tearDown();
+      await bare.setUp();
+      const run = (mode: 'apply' | 'plan', directory?: string) =>
+        runMigrations({ driver: internals.driver, log: internals.log, mode, directory });
+      const first = await run('apply', scratch);
+      expect(first.applied.map((row) => row.version)).toEqual(before.map((file) => file.version));
+
+      // a property with an address, a system, an item, and facts of three sources whose pairs
+      // both schemas accept (a user statement has no such pair: REPORTED is new in the file)
+      const ids = {
+        property: randomUUID(),
+        system: randomUUID(),
+        equipment: randomUUID(),
+        inferred: randomUUID(),
+        template: randomUUID(),
+        serial: randomUUID(),
+        actor: randomUUID(),
+      };
+      const statements: readonly (readonly [string, readonly (string | null)[]])[] = [
+        [
+          "INSERT INTO home.properties (id, household_id, status) VALUES ($1, $2, 'ACTIVE')",
+          [ids.property, randomUUID()],
+        ],
+        [
+          `INSERT INTO home.property_addresses (property_id, line1, city, region_code, postal_code,
+             country_code) VALUES ($1, '1 Upgrade Way', 'Houston', 'TX', '77036', 'US')`,
+          [ids.property],
+        ],
+        [
+          "INSERT INTO home.property_systems (id, property_id, category_key) VALUES ($1, $2, 'heating_cooling')",
+          [ids.system, ids.property],
+        ],
+        [
+          "INSERT INTO home.equipment (id, property_id, system_id, category_key) VALUES ($1, $2, $3, 'furnace')",
+          [ids.equipment, ids.property, ids.system],
+        ],
+        ...(
+          [
+            [ids.inferred, 'AI_INFERRED', 'INFERRED', 'property', null, null, 'year_built', '1998'],
+            [
+              ids.template,
+              'BUILDER_TEMPLATE',
+              'EXPECTED_TEMPLATE',
+              'system',
+              ids.system,
+              null,
+              'category',
+              '"heating_cooling"',
+            ],
+            [
+              ids.serial,
+              'TECHNICIAN_CONFIRMED',
+              'TECHNICIAN_CONFIRMED',
+              'equipment',
+              null,
+              ids.equipment,
+              'identifier.serial',
+              null,
+            ],
+          ] as const
+        ).flatMap(
+          ([id, source, status, subject, system, equipment, attribute, value]) =>
+            [
+              [
+                `INSERT INTO home.fact_provenance (fact_id, property_id, source_type, observed_at,
+                   recorded_at, status, created_by_type, created_by_id)
+                 VALUES ($1, $2, $3, now() - interval '1 day', now(), $4, 'user', $5)`,
+                [id, ids.property, source, status, ids.actor],
+              ],
+              [
+                `INSERT INTO home.facts (id, property_id, subject_type, system_id, equipment_id,
+                   attribute, value, status) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+                [id, ids.property, subject, system, equipment, attribute, value, status],
+              ],
+            ] as const,
+        ),
+        [
+          `INSERT INTO home.equipment_identifiers (fact_id, property_id, equipment_id,
+             identifier_type, value) VALUES ($1, $2, $3, 'serial', 'SN-UPGRADE-0001')`,
+          [ids.serial, ids.property, ids.equipment],
+        ],
+      ];
+      for (const [sql, params] of statements) await ta().rows(sql, params);
+      const snapshot = async () => {
+        const tables = [
+          'properties',
+          'property_addresses',
+          'property_systems',
+          'equipment',
+          'fact_provenance',
+          'facts',
+          'equipment_identifiers',
+        ];
+        const result: Record<string, unknown> = {};
+        for (const table of tables) {
+          const key = table === 'properties' ? 'id' : 'property_id';
+          result[table] = await ta().rows(
+            `SELECT to_jsonb(t) AS row FROM home.${table} t WHERE ${key} = $1 ORDER BY to_jsonb(t)::text COLLATE "C"`,
+            [ids.property],
+          );
+        }
+        return result;
+      };
+      const stored = await snapshot();
+      expect((stored.facts as unknown[]).length).toBe(3);
+
+      const upgrade = await run('apply');
+      expect(upgrade.applied.map((row) => row.version)).toEqual(
+        bundled.files.slice(lifecycle).map((file) => file.version),
+      );
+      const plan = await run('plan');
+      expect(plan.ledger_version).toBe(newest);
+      expect(plan.pending).toEqual([]);
+      expect(plan.applied).toEqual([]);
+      expect(await snapshot()).toEqual(stored);
+      expect(
+        await ta().rows<{ status: string }>(
+          'SELECT status FROM home.facts WHERE property_id = $1 ORDER BY status COLLATE "C"',
+          [ids.property],
+        ),
+      ).toEqual([
+        { status: 'EXPECTED_TEMPLATE' },
+        { status: 'INFERRED' },
+        { status: 'TECHNICIAN_CONFIRMED' },
+      ]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

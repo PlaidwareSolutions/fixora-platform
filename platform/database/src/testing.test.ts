@@ -9,9 +9,12 @@ import { createFakeDriver } from './test-support/fake-driver.js';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
+  T1_PLATFORM_TABLES,
   TEST_MARKER,
+  assertSingleDomainWrites,
   createDatabaseTestAdmin,
   migrationSql,
+  recordTransactionWrites,
 } from './testing.js';
 import type { QueryParam } from './transaction/params.js';
 import type { QueryResult, QueryRow, Transaction } from './transaction/transaction.js';
@@ -284,5 +287,112 @@ describe('createDatabaseTestAdmin', () => {
     );
     await expect(database.awaitMigrations({ waitMs: 0 })).resolves.toBeUndefined();
     expect(sink.records.map((r) => r.message)).toContain('database migrations current');
+  });
+});
+
+describe('recordTransactionWrites and assertSingleDomainWrites (ADR-0011 T1, FIX-ID-002 D15)', () => {
+  /** A database whose statistics view answers from `counts`, which each statement may change. */
+  function statsDatabase(counts: Map<string, number>) {
+    const statements: string[] = [];
+    let closed = 0;
+    const tx: Transaction = {
+      query<Row extends QueryRow = QueryRow>(sql: string) {
+        statements.push(sql.trim().replace(/\s+/g, ' '));
+        let rows: QueryRow[] = [];
+        if (sql.includes('pg_stat_xact_user_tables')) {
+          rows = [...counts].map(([table, changed]) => {
+            const [schema, name] = table.split('.');
+            return { schema, name, changed: String(changed) };
+          });
+        } else {
+          const table = /^(?:INSERT INTO|UPDATE|DELETE FROM) (\S+)/.exec(sql)?.[1];
+          if (table !== undefined) counts.set(table, (counts.get(table) ?? 0) + 1);
+        }
+        return Promise.resolve({ rows, rowCount: rows.length } as unknown as QueryResult<Row>);
+      },
+    };
+    const database = {
+      transaction: <T>(fn: (t: Transaction) => Promise<T>) => fn(tx),
+      close: () => {
+        closed += 1;
+        return Promise.resolve();
+      },
+    } as unknown as Database;
+    return { database, statements, closed: () => closed };
+  }
+
+  test('records the tables whose counts grew during the transaction, not those an earlier unreported transaction left', async () => {
+    // an earlier transaction on the connection left counts the backend has not reported yet
+    const fake = statsDatabase(new Map([['operations.earlier', 3]]));
+    const recording = recordTransactionWrites(fake.database);
+    const value = await recording.transaction(async (tx) => {
+      await tx.query('UPDATE identity.users SET x = 1');
+      await tx.query('INSERT INTO platform.audit_events VALUES (1)');
+      return 'done';
+    });
+    expect(value).toBe('done');
+    expect(recording.writes).toEqual([
+      { tables: ['identity.users', 'platform.audit_events'], schemas: ['identity', 'platform'] },
+    ]);
+    expect(fake.statements.filter((sql) => sql.includes('pg_stat_xact_user_tables'))).toHaveLength(
+      2,
+    );
+    expect(Object.isFrozen(recording.writes[0])).toBe(true);
+    await recording.close();
+    expect(fake.closed()).toBe(1);
+  });
+
+  test('a transaction whose work rejects records nothing and rejects with the same error', async () => {
+    const recording = recordTransactionWrites(statsDatabase(new Map()).database);
+    const failure = new Error('fixture failure');
+    await expect(
+      recording.transaction(async (tx) => {
+        await tx.query('INSERT INTO identity.users VALUES (1)');
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(recording.writes).toEqual([]);
+    expect(() => recordTransactionWrites({} as never)).toThrow(TypeError);
+  });
+
+  test('one domain schema plus the audit, outbox and idempotency tables passes; two domains, another platform table or the wrong domain fails', () => {
+    const one = {
+      tables: [
+        'identity.users',
+        'platform.audit_events',
+        'platform.idempotency_records',
+        'platform.outbox_events',
+      ],
+      schemas: ['identity', 'platform'],
+    };
+    expect(() => {
+      assertSingleDomainWrites(one, { domain: 'identity' });
+    }).not.toThrow();
+    expect(() => {
+      assertSingleDomainWrites([{ tables: [], schemas: [] }, one]);
+    }).not.toThrow();
+    expect(() => {
+      assertSingleDomainWrites({
+        tables: ['home.properties', 'identity.users'],
+        schemas: ['home', 'identity'],
+      });
+    }).toThrow(/transaction 1 wrote 2 domain schemas \(home, identity\)/);
+    expect(() => {
+      assertSingleDomainWrites({
+        tables: ['identity.users', 'platform.scheduled_jobs'],
+        schemas: ['identity', 'platform'],
+      });
+    }).toThrow(/platform tables outside audit, outbox and idempotency: platform\.scheduled_jobs/);
+    expect(() => {
+      assertSingleDomainWrites(one, { domain: 'home' });
+    }).toThrow(/wrote identity, not home/);
+    expect(() => {
+      assertSingleDomainWrites(one, { domain: 'nowhere' });
+    }).toThrow(TypeError);
+    expect([...T1_PLATFORM_TABLES]).toEqual([
+      'platform.audit_events',
+      'platform.idempotency_records',
+      'platform.outbox_events',
+    ]);
   });
 });

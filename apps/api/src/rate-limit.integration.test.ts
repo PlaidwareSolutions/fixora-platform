@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { createFakeAuthenticationProvider } from '@fixora/platform-auth/testing';
 import { SecretValue } from '@fixora/platform-config';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
@@ -8,6 +7,11 @@ import { type RedisStore, createRedisStore, redisKey, redisSection } from '@fixo
 import { createRateLimiter } from '@fixora/platform-security';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import {
+  TEST_ROUTE_ACCESS,
+  TEST_ROUTE_AUTHORIZER,
+  createStubActorResolver,
+} from './test-support/access.js';
 import { parseCorsOrigins } from './http/cors.js';
 import { createRouter, defineRoute } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
@@ -67,6 +71,7 @@ describe('fixora-api rate limit against a real Redis (two replicas)', () => {
             path: '/api/v1/notes',
             operationId: 'createNote',
             auth: 'authenticated',
+            access: TEST_ROUTE_ACCESS,
             rateLimit: { bucket: BUCKET },
             handle: () => {
               handled += 1;
@@ -78,7 +83,8 @@ describe('fixora-api rate limit against a real Redis (two replicas)', () => {
         provider: createFakeAuthenticationProvider({
           credentials: { 'token-1': { subject: 'user-1' } },
         }),
-        authorizer: DENY_ALL_AUTHORIZER,
+        authorizer: TEST_ROUTE_AUTHORIZER,
+        actorResolver: createStubActorResolver(),
         rateLimiter: createRateLimiter({
           store,
           environment: 'development',

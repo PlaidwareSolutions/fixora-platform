@@ -18,7 +18,11 @@ bootstrap loads and validates the configuration through `@fixora/platform-config
 findings on standard error, never a value), creates the root logger from the runtime identity with
 a standard-output sink at `API_LOG_LEVEL`, the database handle (asserting the fourteen-schema
 baseline and creating no structure; migrations run before this process as a separate step), the
-router and the server, listens on `PORT` until the signal aborts, then stops accepting connections,
+Customer & Identity composition (`src/composition/customer-identity.ts`, FIX-ID-002 D4, D5: the
+domain's application through its `./application` entry, and the pipeline's `ActorResolver` over the
+domain facade's `resolveActor`; never the test-only `systemActors` override, D10), the
+router and the server (still the unselected provider and the deny-all authoriser until the identity
+vendor and FIX-ID-005 arrive), listens on `PORT` until the signal aborts, then stops accepting connections,
 closes each connection as its response finishes, waits at most the request deadline for the rest,
 closes them and the database. A stop signal that arrives during start-up ends the process without
 listening; a start-up failure is logged as one with the stable code of its cause (a driver code such
@@ -71,9 +75,8 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    selected (Architecture Constitution section 33), the bootstrap composes the **unselected
    provider** (`src/http/authentication.ts`): it verifies nothing, so every presented credential is
    refused as `AUTH_PROVIDER_UNAVAILABLE` (503, retryable) and the start-up log says so. The
-   authoriser composed is `DENY_ALL_AUTHORIZER` (FIX-PLAT-005), on the request for a privileged
-   handler to pass to `authorize`; no rule yet enforces that a mutating handler does (FIX-PLAT-005
-   finding Z-8, recorded open).
+   authoriser composed is `DENY_ALL_AUTHORIZER` (FIX-PLAT-005); the pipeline authorises every
+   authenticated route with it (step 11), so FIX-PLAT-005 finding Z-8 is closed (ADR-0011 S5).
 6. **Rate limit (FIX-SEC-002).** A route declared with `rateLimit: { bucket }` (only an
    authenticated route that is neither a stream nor a probe; `createRequestListener` refuses a bucket
    the composed `RateLimiter` of `@fixora/platform-security` has no rule for, or no limiter) counts
@@ -84,14 +87,26 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    is no fail-open switch. Either way the handler never runs. No route binds a bucket and the
    bootstrap composes no limiter and no Redis yet: the first requirement that binds a route supplies
    the rule, its variable and the Redis composition.
-7. **Body.** On a `json` route the body must be `application/json` (UTF-8; no other parameter), is
+7. **Actor (FIX-ID-002 D4).** On every `authenticated` route, streams included, after the rate limit
+   (a limited request reads nothing) and before the idempotency key and the body, the pipeline
+   resolves the internal actor through the `ActorResolver` port (`src/http/actor.ts`): a registered
+   user `{ kind: 'user', id, status }` or `{ kind: 'unregistered' }`. `createRequestListener` refuses
+   a router with an authenticated route and no resolver; the composition root implements it with the
+   Customer & Identity facade, and suites without that domain use the stub of
+   `src/test-support/access.ts`. An unregistered principal is `API_ACTOR_NOT_REGISTERED` (AUTH 403)
+   unless the route's `access.allowUnregistered` lets it through (registration and `GET /me`). A
+   lookup that fails refuses the request with its own code (`DATABASE_UNAVAILABLE`, the deadline) or
+   as an unexpected failure, never as anonymous or unregistered; an answer that is not an actor is a 500. A suspended or closed user resolves with its status; the domain decides what it may do. The
+   id reaches the handler as `request.actor`, the request context as `actor_id`, and the ambient
+   context of everything after this step, so every log line of the handler carries it.
+8. **Body.** On a `json` route the body must be `application/json` (UTF-8; no other parameter), is
    bounded by `API_BODY_LIMIT_BYTES` while it streams (a declared or an actual size over the limit is
    `API_BODY_TOO_LARGE`), and must be a JSON document (`API_BODY_INVALID_JSON`, with the reason).
    The parsed value reaches the handler as `unknown`; validating its shape is the handler's. A
    refused or cut-short body is read out and discarded, as Node does for a body nobody read, so the
    connection stays correctly framed for its next request; a client that leaves mid-body gets no
    answer and is logged as disconnected.
-8. **Idempotency (FIX-API-003).** A route declared with `idempotency: 'required'` (only an authenticated
+9. **Idempotency (FIX-API-003).** A route declared with `idempotency: 'required'` (only an authenticated
    POST, PUT, PATCH or DELETE) needs the `Idempotency-Key` header (`IDEMPOTENCY_KEY_REQUIRED` or
    `IDEMPOTENCY_KEY_INVALID`, 400) and runs its handler inside one transaction the pipeline opens,
    passed as `request.transaction`; every effect goes through it. A retry with the same key and request
@@ -103,17 +118,32 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    is answered in progress until the outcome is known and then replays it; a new key could apply the
    effect twice. The log line carries `idempotency: applied | replayed`, never the key. The protocol
    is `runIdempotent` of `@fixora/platform-idempotency`; the bootstrap hands the pipeline its database.
-9. **Versioned commands (FIX-API-004).** A route declared with `concurrency: 'expected-version'` (a
-   POST, PUT, PATCH or DELETE with a `json` body) requires the body's `expected_version`, an integer from
-   1 to 2147483647 (`EXPECTED_VERSION_REQUIRED` or `EXPECTED_VERSION_INVALID`, 400), and gives it to the
-   handler as `request.expectedVersion`; the handler applies `versionedUpdate` of
-   `@fixora/platform-database`, so a stale command is `VERSION_CONFLICT` (409, `details.current_version`)
-   and overwrites nothing. `expected_version` is checked with the body, before the idempotency key is
-   looked up, so a request missing it is a 400 even under a reused key. On a route that is also
-   idempotent, the update runs in `request.transaction` and a retried command replays its original
-   result instead of conflicting with its own update; on any other versioned route the handler's
-   domain opens its own transaction for the update.
-10. **Provider webhooks (FIX-API-005).** A route under `/webhooks` declares `auth: 'signature'`,
+10. **Versioned commands (FIX-API-004).** A route declared with `concurrency: 'expected-version'` (a
+    POST, PUT, PATCH or DELETE with a `json` body) requires the body's `expected_version`, an integer from
+    1 to 2147483647 (`EXPECTED_VERSION_REQUIRED` or `EXPECTED_VERSION_INVALID`, 400), and gives it to the
+    handler as `request.expectedVersion`; the handler applies `versionedUpdate` of
+    `@fixora/platform-database`, so a stale command is `VERSION_CONFLICT` (409, `details.current_version`)
+    and overwrites nothing. `expected_version` is checked with the body, before the idempotency key is
+    looked up, so a request missing it is a 400 even under a reused key. On a route that is also
+    idempotent, the update runs in `request.transaction` and a retried command replays its original
+    result instead of conflicting with its own update; on any other versioned route the handler's
+    domain opens its own transaction for the update.
+11. **Access (ADR-0011 S5; FIX-ID-002 D3).** Every `authenticated` route that is not a stream
+    declares `access: { permission, resource?, allowUnregistered? }`; `defineRoute` refuses one
+    without it, and refuses it on an `anonymous` or `signature` route and on a stream (which declares
+    `stream.permission`). After the body and the expected version are read, and before any
+    transaction opens or the handler runs, the pipeline calls the route's `resource(request)` (it
+    receives the request with its actor and may be async, reading a query facade; `undefined` means
+    the permission targets no resource) and then `authorize` with the principal, the permission and
+    that resource, both under the request deadline. A denial is `AUTH_FORBIDDEN` (403) and an
+    authoriser that cannot decide `AUTH_AUTHORIZER_UNAVAILABLE` (503, retryable); a resource function
+    that throws answers with what it threw (an owner's 404 code for an unknown resource), and the
+    handler never runs. Because authorisation precedes `runIdempotent`, a replay is authorised again
+    and a refused request writes nothing, not even the idempotency claim. `request.authorizer` stays
+    on the request only for a further resource a handler discovers (ADR-0011 P1 applies inside a
+    transaction). A route may also declare `errors`, the domain error definitions its handler and
+    resource function can raise, for the published error catalog (`x-fixora-error-codes`).
+12. **Provider webhooks (FIX-API-005).** A route under `/webhooks` declares `auth: 'signature'`,
     `body: 'raw'` and `webhook: { namespace, provider, verifier }`, at exactly
     `/webhooks/<namespace>/<provider>` (namespaces `payments`, `identity`, `messaging`,
     `integrations`); `defineRoute` refuses any other route there, so none can skip verification. No
@@ -133,7 +163,7 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
     `202 { event_id, duplicate }`; the handler's own result is not sent. The log line carries
     `webhook: accepted | duplicate | duplicate-differs`, never the signature, a header value or the
     body. No webhook route is mounted until a provider adapter exists.
-11. **Status streams (FIX-API-006).** A route declared with `stream: { permission, resource, notifier }`
+13. **Status streams (FIX-API-006).** A route declared with `stream: { permission, resource, notifier }`
     is an authenticated GET under `/api/v1` ending in `/events`, with no handler; `defineRoute` and
     `createRouter` refuse anything else, and `HEAD` on it is `API_METHOD_NOT_ALLOWED`. Under the request
     deadline the pipeline authenticates, calls `authorize` with the declared permission on the
@@ -152,21 +182,24 @@ no-store` and `X-Accel-Buffering: no`, sends `sync` first (fetch the resource no
     `EventSource` is unsupported until a session mechanism exists. The log line carries `stream:
 client-closed | lifetime | shutdown | failed` and `duration_ms` is the stream's
     lifetime. No stream is mounted until an owning domain's requirement adds one.
-12. **Handler under the deadline.** The handler receives a typed request (method, path, params,
-    query, header getter, context, principal, authoriser, body, abort signal) and returns
+14. **Handler under the deadline.** The handler receives a typed request (method, path, params,
+    query, header getter, context, principal, actor, authoriser, body, abort signal) and returns
     `{ status?, data }` or `{ status: 204 }`. Authentication, reading the body and running the handler
-    share the `API_REQUEST_TIMEOUT_MS` deadline; past it the client receives `API_REQUEST_TIMEOUT`
+    share the `API_REQUEST_TIMEOUT_MS` deadline with the actor, resource and authorisation steps; past
+    it the client receives `API_REQUEST_TIMEOUT`
     (503, retryable) and the handler's late result is discarded.
-13. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
+15. **Envelopes.** Success is `{ data, meta: { request_id, correlation_id } }` (API & Contract
     Specification section 5); any thrown value is translated by `toErrorResponse` of
     `@fixora/platform-errors` into `{ error, meta }` with the taxonomy status (section 6); an
     unexpected throw is `INTERNAL_UNEXPECTED` without its internals. Every response carries
     `Cache-Control: no-store`.
-14. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
+16. **One log line** (`src/http/request-log.ts`): `operation_id`, `method`, `route` (the pattern; a
     wrong-method request logs the pattern of the route its path matched; an unmatched request logs
     only the shape of its path, `/api/v1/*/*`, never the path), `status` (0 when the client had gone),
-    `duration_ms`, `error_code` and the error block on failure, `auth`, `auth_provider` and
-    `auth_subject` for an authenticated request, the three client fields when well-formed,
+    `duration_ms`, `error_code` and the error block on failure, `auth` and `auth_provider` for an
+    authenticated request with `actor_id` (the internal user id) once the actor step resolved one, or
+    `actor: unregistered`; never the provider's subject (data minimisation, Architecture Constitution
+    section 20; FIX-ID-002 D4); the three client fields when well-formed,
     `client_disconnected` when the client left first, `cors` (`preflight-allowed`,
     `preflight-refused:<reason>`, `applied`) and `rate_limit` (`limited`, `unavailable`) when they
     acted (FIX-SEC-002). Never the `Authorization` header, never a body, never an `Origin` value or a
@@ -189,6 +222,33 @@ anonymous and disclose no version, environment, host or driver message; both are
 `probe: true`, so their successful request lines are logged at debug. Every business endpoint belongs to a domain module (API & Contract
 Specification section 33), which mounts its `defineRoute` definitions under its namespace (Initial
 Deployment Specification section 26) when its requirement arrives.
+
+The Customer & Identity routes (`src/routes/identity.ts`, FIX-ID-002 decisions D1 to D4, D9, D11;
+the route table of `docs/implementation/FIX-ID-002-plan.md` section 1.2.1) are 23 authenticated
+routes: registration (`POST /api/v1/registrations`) and the self-service routes under `/api/v1/me`
+(context, permissions, property access, consents and their `grant`/`withdraw`, terms acceptances,
+communication preferences, `close`), which act only on the resolved actor and pass
+`{ type: 'user', id: <own id> }` as the resource; the household routes (`POST /api/v1/households`,
+`GET /api/v1/households/{householdId}` and its `members`, the member invitation) on
+`{ type: 'household', id }`; invitation acceptance; the property access revocation
+(`POST /api/v1/property-access-grants/{grantId}/revoke`), whose resource is the household holding
+the grant, read through the application before authorisation (reading R-2; an unknown grant names
+no resource, so the authoriser decides and an unauthorised caller gets 403 whether or not the grant
+exists); and the privileged commands on the
+management surface `/api/v1/manage` (property access grant on `{ type: 'property', id }`; suspend,
+reinstate and close on `{ type: 'user', id }`; role assignment and revocation). Registration and
+`GET /api/v1/me` are the only routes an unregistered principal reaches (`allowUnregistered`). Every
+mutation is idempotent and runs its one command in the request transaction, so a request commits
+the `identity` schema plus the platform audit and idempotency rows only (ADR-0011 T1); the four
+account routes (`/me/close` and the three `/manage/users/{userId}/...` routes) are version-checked;
+a command answers 201 when it created something and 200 otherwise (a second registration of a
+mapped principal answers 200 with the existing user). A malformed path id is
+`IDENTITY_REQUEST_INVALID` before anything is authorised. The invitation routes are authorised and
+then refused with `IDENTITY_INVITATIONS_UNAVAILABLE` while OD-ID-002-01 and OD-ID-003-01 are open.
+`VerifyUser` and the system property-access grant have no route (registered system actors only).
+Each route declares the domain codes its handler can answer (`errors`); `src/http/route-errors.ts`
+derives the codes the pipeline itself can answer from a route's declarations, and the contract test
+holds their union equal to the operation's published `x-fixora-error-codes`.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
 `API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted;
@@ -220,7 +280,7 @@ are not among them; the body code is authoritative for clients): `API_ROUTE_NOT_
 `API_BODY_INVALID_JSON` (VALIDATION 400) and `API_REQUEST_TIMEOUT` (INTERNAL 503, retryable);
 FIX-API-006's `API_STREAM_CAPACITY` and FIX-OBS-001's `API_NOT_READY` (both INTERNAL 503, retryable);
 FIX-SEC-002's `API_CORS_ORIGIN_NOT_ALLOWED` (POLICY 403) and `API_CORS_PREFLIGHT_REFUSED`
-(VALIDATION 400). A rate-limited route answers `RATE_LIMITED` (429) and `RATE_LIMIT_UNAVAILABLE`
+(VALIDATION 400); FIX-ID-002's `API_ACTOR_NOT_REGISTERED` (AUTH 403, no details). A rate-limited route answers `RATE_LIMITED` (429) and `RATE_LIMIT_UNAVAILABLE`
 (503), which `@fixora/platform-security` owns.
 
 ## What is deliberately not here
@@ -250,8 +310,12 @@ FIX-SEC-002's `API_CORS_ORIGIN_NOT_ALLOWED` (POLICY 403) and `API_CORS_PREFLIGHT
   flow that needs it (the verifier port and adapter are in `@fixora/platform-security`).
 - A preflight `Max-Age`, secure headers such as HSTS and `nosniff` (owner question OD-15), and the
   client origins themselves, which each environment states in `API_CORS_ALLOWED_ORIGINS`.
-- The 13 domain modules and any business endpoint; the mapping of a provider identity to an internal
-  actor (`actor_id` in the log arrives with the Customer & Identity domain).
+- The domain modules other than Customer & Identity and their endpoints, each mounted by its own
+  requirement through its own composition module and route module (no module but `main.ts`,
+  `bootstrap.ts` and `routes/index.ts` reaches two domains' application entries through its
+  imports, `ARCH_ROUTE_SINGLE_APPLICATION`). The real `Authorizer` and the authorisation matrix
+  (FIX-ID-005) and the identity provider adapter (OD-HO-001-04): the deployed API still refuses
+  every credential and denies every route.
 
 ## Tests
 
@@ -271,9 +335,32 @@ OPTIONS outside `/api/v1` unchanged, CORS headers on success, 401, 429, a stream
 unexpected-failure fallback, another origin served without them and still authenticated, `cf-*`
 headers that authenticate nothing, 429 with `Retry-After` before the key and the body, and a store
 that fails or hangs answered `RATE_LIMIT_UNAVAILABLE` with the handler never run.
+For FIX-ID-002: the identity route table equals the plan's section 1.2.1 (AC-01:
+`src/routes/identity.test.ts`, with each route's resource), the pipeline's codes per declaration
+(`src/http/route-errors.test.ts`), and the production composition (no system-actor override, an
+actor lookup that fails closed: `src/composition/customer-identity.test.ts`).
 `pnpm --filter @fixora/api test:contract` (also under `pnpm test`) compares every route of
 `src/routes/index.ts` with the operations of `contracts/api/openapi.yaml`: same method, path and
-operation id, authenticated exactly when the operation names the bearer scheme (FIX-API-002).
+operation id, authenticated exactly when the operation names the bearer scheme (FIX-API-002); since
+FIX-ID-002 (D13) also that each authorised route's operation publishes exactly the codes the route
+can answer (`x-fixora-error-codes`), each of them in one catalog composed with `createErrorCatalog`
+from the platform, API and Customer & Identity definitions, and each answered with a status the
+operation declares.
+The FIX-ID-002 API integration suites (`src/identity-*.integration.test.ts`, over
+`src/test-support/identity-api.ts`) run every identity route through `createApiServer` with the fake
+provider, a fake authoriser per test and the AC-09 reading authoriser
+(`src/test-support/reading-authorizer.ts`), against the dedicated test database with every bundled
+migration: registration, its replay, a new key and the concurrent race (AC-02); `actor_id` on the
+context, log line and audit row with no subject anywhere (AC-03); the edge refusals with row counts
+(AC-04, AC-15); the version conflicts (AC-05); the five consents through the API and the facade
+(AC-06); closure and the closed account's refusals (AC-07); the suspended and pending limits and the
+household-creation race (AC-08); `AssignRole`'s refusals and a revocation effective on the next
+request (AC-09); ADR-0011 T1 on every committed command (AC-10); the invitation refusals and the
+concurrent acceptances (AC-13); reinstatement (AC-18); the R20 promotion (AC-19); the cross-household
+revocation denied (reading R-2); and the failure tests (authoriser, provider, actor lookup and
+database unavailable, a failure after the audit write, a replay while the first request runs).
+Every response they read is checked against its schema with `assertResponseMatchesSchema`
+(`@fixora/platform-api-contract/testing`) and every error code against the operation's catalog.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap
 against the dedicated test database on `PORT=0`, the root route, an unknown route and a credentialed
 request probed over HTTP, a configured browser origin answered cross-origin, a clean stop on the
@@ -293,7 +380,9 @@ parts are fixtures: a test route (`POST /api/v1/readiness-probes`, authenticated
 
 1. The request goes through the real pipeline (`createApiServer`) with a known `X-Correlation-Id`,
    the FIX-PLAT-004 test provider and the FIX-PLAT-005 test authoriser.
-2. In the request's platform transaction the handler authorises, records an audit event
+2. The pipeline resolves the operator's internal user id (the stub actor resolver stands in for the
+   Customer & Identity facade) and authorises the route's `access` before the transaction opens; in
+   the request's platform transaction the handler records an audit event
    (`recordAuditEvent`) and appends the fixture event (`createOutbox`), with the request as the
    event's causation.
 3. The real outbox dispatcher runs one tick through the real BullMQ publisher onto `core-jobs`.
@@ -334,6 +423,7 @@ It also runs in `pnpm --filter @fixora/api test:integration` and in CI's
   SDK: `ARCH_APP_EXTERNAL_IMPORT` (`tests/architecture`, added by FIX-API-001) rejects any
   third-party module in its source, so provider SDKs stay behind platform adapters (Architecture
   Constitution section 14).
-- Authorisation is server-side and deny-by-default; a handler that mutates awaits `authorize` with
-  the principal, its declared permission and the target resource before anything changes.
+- Authorisation is server-side and deny-by-default: every authenticated route declares its
+  `access`, which the pipeline authorises before any transaction or handler (ADR-0011 S5); a handler
+  authorises only a further resource it discovers.
 - Dependencies are declared only for what the process actually imports.

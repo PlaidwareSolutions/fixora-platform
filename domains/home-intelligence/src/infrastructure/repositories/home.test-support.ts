@@ -14,6 +14,7 @@ import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-o
 import { createDeferred } from '@fixora/test-utils';
 
 import type {
+  FactDisputeInput,
   FactInput,
   PropertyAggregate,
   PropertyState,
@@ -21,6 +22,7 @@ import type {
 } from '../../domain/aggregates/property.js';
 import type { AddressValue } from '../../domain/value-objects/address.js';
 import type { ProvenanceActor } from '../../domain/value-objects/actor.js';
+import { initialStatuses } from '../../domain/value-objects/provenance.js';
 
 /**
  * Shared support of the Home Intelligence schema and repository suites (FIX-HOME-001 decision D12,
@@ -204,33 +206,74 @@ export function userActor(): ProvenanceActor {
   return Object.freeze({ type: 'user', id: newId() });
 }
 
-/** A provenance input: a user statement observed a day before, no reference, no confidence. */
+/**
+ * A provenance input: a user statement observed a day before, no reference, no confidence. The
+ * status defaults to the first status the source may assert (FIX-HOME-003 D4): `REPORTED` for a
+ * user statement, `INFERRED` for a machine source, the confirmed status for a confirming one.
+ */
 export function provenanceInput(fields: Partial<ProvenanceInput> = {}): ProvenanceInput {
+  const sourceType = fields.sourceType ?? 'USER_PROVIDED';
   return {
-    sourceType: 'USER_PROVIDED',
+    sourceType,
     sourceReference: null,
     observedAt: new Date(Date.now() - 86_400_000),
     confidence: null,
-    status: 'INFERRED',
+    status: initialStatuses(sourceType)[0] ?? 'REPORTED',
     createdBy: userActor(),
     supersedesFactId: null,
     ...fields,
   };
 }
 
-/** A new fact on `subject` with a fresh id; status and provenance status default to INFERRED. */
+/**
+ * A new fact on `subject` with a fresh id; its provenance as `provenanceInput` builds it, and its
+ * status the provenance status unless given (a new fact starts at its asserted status, D4).
+ */
 export function factInput(
   fields: Partial<Omit<FactInput, 'provenance'>> &
     Pick<FactInput, 'subject' | 'attribute' | 'value'> & {
       readonly provenance?: Partial<ProvenanceInput>;
     },
 ): FactInput {
-  const { provenance, ...rest } = fields;
+  const { provenance: fieldsProvenance, ...rest } = fields;
+  const provenance = provenanceInput(fieldsProvenance);
   return {
     id: newId(),
-    status: 'INFERRED',
+    status: provenance.status,
     ...rest,
-    provenance: provenanceInput(provenance),
+    provenance,
+  };
+}
+
+/** A new dispute of a stored fact by a fresh user, an hour ago, with no reason (FIX-HOME-003 D6). */
+export function disputeInput(
+  factId: string,
+  fields: Partial<Omit<FactDisputeInput, 'factId'>> = {},
+): FactDisputeInput {
+  return {
+    factId,
+    disputedBy: userActor(),
+    disputedAt: new Date(Date.now() - 3_600_000),
+    reasonCode: null,
+    ...fields,
+  };
+}
+
+/**
+ * The next state of `aggregate` with the stored fact `factId` moved to `DISPUTED` and its new
+ * dispute added (FIX-HOME-003 D6).
+ */
+export function disputedState(
+  aggregate: PropertyAggregate,
+  factId: string,
+  fields: Partial<Omit<FactDisputeInput, 'factId'>> = {},
+): PropertyState {
+  return {
+    ...aggregate,
+    facts: aggregate.facts.map((fact) =>
+      fact.id === factId ? { ...fact, status: 'DISPUTED' as const } : fact,
+    ),
+    disputes: [...aggregate.disputes, disputeInput(factId, fields)],
   };
 }
 

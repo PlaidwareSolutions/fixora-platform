@@ -20,13 +20,14 @@ import {
   connectTestDatabase,
   constraintOf,
   contend,
+  disputeInput,
   factInput,
   newId,
   populatedState,
   rejection,
 } from './home.test-support.js';
 import {
-  UPDATE_PROPERTY_SQL,
+  LOCK_PROPERTY_SQL,
   createPropertyRepository,
   propertyRepository as repository,
 } from './property-repository.js';
@@ -35,8 +36,9 @@ import {
  * AC-02 and AC-07 against a real PostgreSQL (FIX-HOME-001 decisions D3, D9 to D11): the Property
  * aggregate saves and loads unchanged; a save writes only the difference and refuses any other
  * change before a child write; a stale save writes nothing and fails with `VERSION_CONFLICT`, and of
- * two concurrent saves at one version exactly one commits. Fresh uuids per test; assertions only
- * over the rows each test created.
+ * two concurrent saves at one version exactly one commits. Since FIX-HOME-003 (D1, D11) a property
+ * is created `DRAFT` only, activation carries an address and a dispute carries its record. Fresh
+ * uuids per test; assertions only over the rows each test created.
  */
 
 const JOB_ACTOR_ID = '5d7c2a10-4b8e-4f1a-9c3d-2e6f8a0b1c4d';
@@ -68,8 +70,7 @@ describe('FIX-HOME-001 AC-02 and AC-07: the Property repository against a real P
     if (aggregate === undefined) throw new Error('property not found');
     return aggregate;
   };
-  const create = (status: 'DRAFT' | 'ACTIVE' = 'DRAFT') =>
-    inTx((tx) => repository.createProperty(tx, { householdId: newId(), status }));
+  const create = () => inTx((tx) => repository.createProperty(tx, { householdId: newId() }));
   /** A property saved once with the AC-02 content, at version 2. */
   const populated = async () => {
     const created = await create();
@@ -97,26 +98,45 @@ describe('FIX-HOME-001 AC-02 and AC-07: the Property repository against a real P
     }
   });
 
-  test('createProperty: version 1, the caller-named status, a server id or the supplied one, with or without an address', async () => {
+  test('createProperty: version 1, DRAFT, a server id or the supplied one, with or without an address', async () => {
     const householdId = newId();
     const created = await inTx((tx) =>
       repository.createProperty(tx, { householdId, status: 'DRAFT' }),
     );
     expect(created.property).toMatchObject({ householdId, status: 'DRAFT', version: 1 });
     expect(created.property.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect([created.address, created.systems, created.facts]).toEqual([null, [], []]);
+    expect([created.address, created.systems, created.facts, created.disputes]).toEqual([
+      null,
+      [],
+      [],
+      [],
+    ]);
     const id = newId();
     const withAddress = await inTx((tx) =>
-      repository.createProperty(tx, {
-        id,
-        householdId,
-        status: 'ACTIVE',
-        address: FIXTURE_ADDRESS,
-      }),
+      repository.createProperty(tx, { id, householdId, address: FIXTURE_ADDRESS }),
     );
-    expect(withAddress.property.id).toBe(id);
+    expect(withAddress.property).toMatchObject({ id, status: 'DRAFT' });
     expect(withAddress.address).toMatchObject(FIXTURE_ADDRESS);
     expect(await load(id)).toEqual(withAddress);
+  });
+
+  test('FIX-HOME-003 D1: createProperty in any status but DRAFT is HOME_PROPERTY_TRANSITION_INVALID, and nothing is written', async () => {
+    for (const status of ['ACTIVE', 'ARCHIVED'] as const) {
+      const id = newId();
+      const error = await appRejection(
+        inTx((tx) =>
+          repository.createProperty(tx, {
+            id,
+            householdId: newId(),
+            status,
+            address: FIXTURE_ADDRESS,
+          } as unknown as Parameters<typeof repository.createProperty>[1]),
+        ),
+      );
+      expect(error.code, status).toBe('HOME_PROPERTY_TRANSITION_INVALID');
+      expect(error.details, status).toEqual({ target_status: status });
+      expect(await inTx((tx) => repository.loadProperty(tx, id)), status).toBeUndefined();
+    }
   });
 
   test('createProperty: a duplicate id is HOME_WRITE_REJECTED, never a second row', async () => {
@@ -195,6 +215,7 @@ describe('FIX-HOME-001 AC-02 and AC-07: the Property repository against a real P
     const target = saved.facts.find((fact) => fact.attribute === 'year_built');
     if (target === undefined) throw new Error('fixture');
     const added = factInput({ subject: { type: 'property' }, attribute: 'stories', value: 2 });
+    const dispute = disputeInput(target.id, { reasonCode: 'wrong_value' });
     const next: PropertyState = {
       ...saved,
       address: { ...FIXTURE_ADDRESS, line2: null, postalCode: '77036' },
@@ -204,6 +225,7 @@ describe('FIX-HOME-001 AC-02 and AC-07: the Property repository against a real P
         ),
         added,
       ],
+      disputes: [dispute],
     };
     const result = await inTx((tx) => repository.saveProperty(tx, next));
     expect(result.property.version).toBe(3);
@@ -212,6 +234,14 @@ describe('FIX-HOME-001 AC-02 and AC-07: the Property repository against a real P
     const disputed = result.facts.find((fact) => fact.id === target.id);
     expect(disputed?.status).toBe('DISPUTED');
     expect(disputed?.provenance).toEqual(target.provenance); // the provenance row is untouched
+    expect(result.disputes).toEqual([
+      {
+        ...dispute,
+        propertyId: saved.property.id,
+        recordedAt: result.disputes[0]?.recordedAt,
+      },
+    ]);
+    expect(result.disputes[0]?.recordedAt).toBeInstanceOf(Date);
     expect(result.facts.map((fact) => fact.id)).toEqual([
       ...saved.facts.map((fact) => fact.id),
       added.id,
@@ -223,8 +253,13 @@ describe('FIX-HOME-001 AC-02 and AC-07: the Property repository against a real P
     const created = await create();
     const same = await inTx((tx) => repository.saveProperty(tx, created));
     expect(same.property.statusChangedAt).toEqual(created.property.statusChangedAt);
+    // FIX-HOME-003 D1: activation carries the address
     const activated = await inTx((tx) =>
-      repository.saveProperty(tx, { ...same, property: { ...same.property, status: 'ACTIVE' } }),
+      repository.saveProperty(tx, {
+        ...same,
+        address: FIXTURE_ADDRESS,
+        property: { ...same.property, status: 'ACTIVE' },
+      }),
     );
     expect(activated.property.status).toBe('ACTIVE');
     expect(activated.property.statusChangedAt.getTime()).toBeGreaterThan(
@@ -388,7 +423,8 @@ describe('FIX-HOME-001 AC-02 and AC-07: the Property repository against a real P
       db(),
       (tx) => repository.saveProperty(tx, { ...created, facts: [a] }),
       (tx) => repository.saveProperty(tx, { ...created, facts: [b] }),
-      (sql) => sql === UPDATE_PROPERTY_SQL,
+      // FIX-HOME-003 D11: the save's first statement takes the row lock the other waits on
+      (sql) => sql === LOCK_PROPERTY_SQL,
     );
     expect(first.ok).toBe(true);
     expect(second.ok).toBe(false);

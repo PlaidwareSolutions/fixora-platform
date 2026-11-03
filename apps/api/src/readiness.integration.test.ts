@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { recordAuditEvent } from '@fixora/platform-audit';
-import { authorize, definePermission } from '@fixora/platform-auth';
+import { definePermission } from '@fixora/platform-auth';
 import {
   createFakeAuthenticationProvider,
   createFakeAuthorizer,
@@ -43,6 +43,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { isUuid } from './http/identifiers.js';
+import { createStubActorResolver } from './test-support/access.js';
 import { createRouter, defineRoute } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
 
@@ -98,11 +99,10 @@ const WORKER_IDENTITY = { ...API_IDENTITY, service_name: 'fixora-worker' } as co
 const OPERATOR = { token: 'readiness-operator-token', subject: randomUUID() };
 /**
  * The operator's internal User id: the audit and event actor of ADR-0012 R3, never the provider
- * subject. Resolving it from the principal is Customer & Identity's (FIX-ID-002); this suite stands
- * in with a fixed mapping.
+ * subject. The pipeline resolves it from the principal through the actor port (FIX-ID-002 D4); this
+ * suite composes the stub resolver with a fixed mapping in place of the Customer & Identity facade.
  */
 const OPERATOR_USER_ID = '4d2c1b1a-0c9e-4a7f-8e2b-00000000a0b1';
-const USER_IDS: ReadonlyMap<string, string> = new Map([[OPERATOR.subject, OPERATOR_USER_ID]]);
 const OUTSIDER = { token: 'readiness-outsider-token', subject: randomUUID() };
 
 /** A test-only permission; no business permission is declared anywhere. */
@@ -230,16 +230,16 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
           auth: 'authenticated',
           body: 'json',
           idempotency: 'required',
+          // authorised by the pipeline before the transaction opens (ADR-0011 S5), so a refusal
+          // writes nothing, not even the idempotency claim
+          access: { permission: RECORD_PROBE },
           handle: async (request) => {
-            const { transaction, principal, authorizer } = request;
+            const { transaction, actor } = request;
             if (transaction === undefined) throw new Error('unreachable: an idempotent route');
-            // authorise before any effect; a refusal rolls the whole transaction back
-            const action = await authorize({ principal, permission: RECORD_PROBE }, { authorizer });
             const probeId = (request.body as { probe_id?: unknown }).probe_id;
             if (!isUuid(probeId)) throw new TypeError('fixture: probe_id must be a uuid');
-            const userId = USER_IDS.get(action.principal.identity.subject);
-            if (userId === undefined)
-              throw new Error('fixture: the subject is not mapped to a User');
+            if (actor?.kind !== 'user') throw new Error('unreachable: a registered actor');
+            const userId = actor.id;
             const audit = await recordAuditEvent(transaction, {
               actor: { type: 'user', id: userId },
               action: 'readiness_probe.record',
@@ -281,6 +281,9 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
       }),
       authorizer: createFakeAuthorizer({
         grants: [{ provider: 'fake', subject: OPERATOR.subject, permission: RECORD_PROBE.key }],
+      }),
+      actorResolver: createStubActorResolver({
+        actors: { [OPERATOR.subject]: { kind: 'user', id: OPERATOR_USER_ID, status: 'ACTIVE' } },
       }),
       settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
       telemetry: createTelemetry({ identity: API_IDENTITY, exporter: apiMetrics }),
@@ -466,7 +469,9 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
       request_id: requestId,
       status: 201,
       idempotency: 'applied',
+      actor_id: OPERATOR_USER_ID,
     });
+    expect(requestLines(correlationId)[0]?.auth_subject).toBeUndefined();
     const apiRecords = apiMetrics.records.filter((r) => r.correlation_id === correlationId);
     expect(apiRecords.map((r) => `${r.kind}:${'name' in r ? r.name : r.operation}`).sort()).toEqual(
       ['metric:http.server.duration', 'metric:http.server.requests', 'span:http.request'],

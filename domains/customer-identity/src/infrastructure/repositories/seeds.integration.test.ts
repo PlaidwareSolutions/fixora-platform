@@ -66,12 +66,20 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     ]);
   });
 
-  test('AC-06: no permission row, no role-permission link and no assignment is seeded (R11, R12)', async () => {
+  test('AC-06: 0007 seeds no permission, no role-permission link and no assignment (R11, R12); the only permission rows are those FIX-ID-002 declares in its identity-application migration', async () => {
     expect(
       await select(
-        'SELECT (SELECT count(*) FROM identity.permissions)::int AS permissions, (SELECT count(*) FROM identity.role_permissions)::int AS links, (SELECT count(*) FROM identity.role_assignments)::int AS assignments',
+        'SELECT (SELECT count(*) FROM identity.role_permissions)::int AS links, (SELECT count(*) FROM identity.role_assignments)::int AS assignments',
       ),
-    ).toEqual([{ permissions: 0, links: 0, assignments: 0 }]);
+    ).toEqual([{ links: 0, assignments: 0 }]);
+    // since FIX-ID-002 (D12) its identity-application migration adds that requirement's permission
+    // rows (R11), none of them linked to a role; identity-application-migration.integration.test.ts
+    // holds the exact set
+    const keys = await select<{ key: string }>(
+      'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
+    );
+    expect(keys).toHaveLength(23);
+    expect(keys.map((row) => row.key)).toContain('account.close');
     for (const role of await read((tx) => roleCatalogRepository.listRoles(tx))) {
       expect(await read((tx) => roleCatalogRepository.listRolePermissions(tx, role.id))).toEqual(
         [],

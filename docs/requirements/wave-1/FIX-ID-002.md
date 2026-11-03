@@ -1,6 +1,6 @@
 # FIX-ID-002 - Customer & Identity: command/query application layer
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 08 of 21  
 **Priority:** P0  
@@ -121,6 +121,21 @@ Those of FIX-ID-003, invoked by the commands above. No handler sets a status fie
 
 - **Actor:** as in the command table.
 - **Permission:** one `definePermission` per operation, keys of the form `<resource>.<action>` (ADR-0012 R16), owned by `customer-identity`. Handlers check permissions, never role names. The plan adds to this section a table of each key, its resource type (R17) and the roles or household roles meant to hold it (R11): `homeowner` for self-service; the household roles `owner` and `member` for household operations as OD-ID-005-01 decides them (only owners invite, revoke a property's access or close the household's grants; members view; FIX-ID-005 seeds the matrix); `platform_admin` for privileged commands, `ReinstateUser` included.
+- **Permission table (ADR-0012 R11; plan decision D2, added by the implementation record of 2026-11-02).** Each key is declared with `definePermission` in the command or query module of its operation and has one `identity.permissions` row (the FIX-ID-002 migration `identity-application`, numbered after the last migration on `main` when it merges) with this resource type (R17) and R18 mark. FIX-ID-005 links the holders below; no `RolePermission` row is written by this requirement.
+
+  | Key | Resource type | Intended holders (FIX-ID-005 seeds the links) | R18 mark |
+  | --- | --- | --- | --- |
+  | `account.register`, `account.read` | none | any authenticated principal, mapped or not | no |
+  | `permission.list`, `property-access.list`, `consent.read`, `consent.grant`, `terms.accept`, `communication-preference.read`, `communication-preference.update`, `household.create` | none | `homeowner` | no |
+  | `consent.withdraw`, `account.close` | none | `homeowner` | yes |
+  | `household.read`, `household-member.list` | `household` | household roles `owner`, `member` | no |
+  | `household.invite` | `household` | household role `owner` | no |
+  | `household-invitation.accept` | none | `homeowner` | no |
+  | `property-access.revoke` | `household` (the household that holds the grant; reading R-2 of the plan) | household role `owner`; `platform_admin` | no |
+  | `property-access.grant` | `property` | `platform_admin` | no |
+  | `user.suspend`, `user.reinstate`, `user.close` | `user` | `platform_admin` | no (`user.close`, the privileged closure, is unmarked: reading R-3 of the plan) |
+  | `role.assign`, `role.revoke` | none | `platform_admin` | no |
+
 - **Recovery mark (ADR-0012 R18):** the permissions of `CloseAccount` and `WithdrawConsent` carry the R18 mark on their `identity.Permission` rows, set by this requirement's migration, because FIX-ID-003 invariant 5 keeps closure and consent withdrawal open to a `SUSPENDED` account. No other permission is marked. The FIX-ID-005 `Authorizer` reads the mark.
 - **Resource relationship:** `{ type: 'user', id }` for self-service operations, `{ type: 'household', id }` for household operations, `{ type: 'property', id }` for property access, and the scope id for role operations.
 - **Negative cases:** anonymous gets 401; an authenticated principal without the permission gets 403 with no row written; an unmapped principal on any non-registration route is refused.
@@ -230,25 +245,25 @@ None. No database-backed feature-flag store exists in Wave 1.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Every command and query in the tables above is reachable only through its declared route and permission. Each mutating route declares `idempotency: 'required'`, and each aggregate update declares `concurrency: 'expected-version'` (route-table test).
-- [ ] AC-02: `RegisterUser` writes `User`, `AuthIdentityReference`, the profile and one audit row in one transaction. A replay returns the same User. A second registration of the same principal with a new key returns the existing User and writes nothing.
-- [ ] AC-03: For an authenticated request the request context and the log line carry the internal `actor_id`. The audit row's actor is `user` and that id. The provider subject appears in no audit row.
-- [ ] AC-04: Anonymous gets 401, an unpermitted principal gets 403, and an unmapped principal on a non-registration route is refused. In each case no `identity`, audit or idempotency row is written (row-count assertions).
-- [ ] AC-05: A stale `expected_version` returns 409 `VERSION_CONFLICT` with `details.current_version`, and the aggregate is unchanged.
-- [ ] AC-06: Each FD-14 statement 1 consent can be granted and withdrawn on its own through the API, and `GET /api/v1/me` or `GetEffectiveConsent` reflects each change at once.
-- [ ] AC-07: `CloseAccount` sets `CLOSED` and deletes nothing: the profile, identity links and audit rows are unchanged (ADR-0011 Verification, "`USER_CLOSED` deletes nothing"). A closed account is then refused every protected mutation.
-- [ ] AC-08: A `SUSPENDED` account is refused every protected mutation except closure and consent withdrawal. A `PENDING_VERIFICATION` account is limited as in Alternative Flows until OD-ID-002-02 is decided.
-- [ ] AC-09: `AssignRole` refuses a role key that is not in the catalog, a missing scope id and an `organization` scope. `RevokeRole` takes effect on the next request (fake authoriser reading current data).
-- [ ] AC-10: Every command integration test asserts that its transaction wrote only `identity` and `platform` rows (ADR-0011 T1 helper).
-- [ ] AC-11: `contracts/public.ts` exports the facade queries, imports no `Transaction` and exports no role key. An architecture check fails on either (ADR-0011 T2, ADR-0012 R10), added here if not already present.
-- [ ] AC-12: The OpenAPI contract lists every route, request, response and error code. `pnpm contracts:validate` and `pnpm test:contract` pass.
-- [ ] AC-13: `InviteHouseholdMember` fails closed with its stable code while OD-ID-002-01 or OD-ID-003-01 is open, and the requirement report states which.
-- [ ] AC-14: `RegisterUser` invokes no screening policy, and the Customer & Identity manifest declares no `ports` (ADR-0011 OD-0011-1, decided 2026-11-02: no screening in Wave 1).
-- [ ] AC-15: An authenticated route declared without `access` fails at `defineRoute`, and a denied request answers 403 without running the handler (ADR-0011 S5 Verification).
-- [ ] AC-16: The `identity.Permission` rows of the `CloseAccount` and `WithdrawConsent` permissions carry the ADR-0012 R18 mark, and no other row does (migration test).
-- [ ] AC-17: `ARCH_DOMAIN_CROSS_IMPORT` fails on a fixture in which one domain's `src` imports another `@fixora/domain-*` package through its `.` or `./events` entry point, and passes on the repository (ADR-0011 S2 Verification).
-- [ ] AC-18: `ReinstateUser` returns a `SUSPENDED` user to `ACTIVE` with a required reason and one audit row; a non-`platform_admin` caller gets 403 (fake authoriser); any other starting state is refused with the FIX-ID-003 code.
-- [ ] AC-19: `CloseAccount` by a household's last owner succeeds, ends their memberships and promotes the earliest remaining member to `owner` in the same transaction; a household with two owners keeps the other owner and promotes nobody (integration tests).
+- [x] AC-01: Every command and query in the tables above is reachable only through its declared route and permission. Each mutating route declares `idempotency: 'required'`, and each aggregate update declares `concurrency: 'expected-version'` (route-table test).
+- [x] AC-02: `RegisterUser` writes `User`, `AuthIdentityReference`, the profile and one audit row in one transaction. A replay returns the same User. A second registration of the same principal with a new key returns the existing User and writes nothing.
+- [x] AC-03: For an authenticated request the request context and the log line carry the internal `actor_id`. The audit row's actor is `user` and that id. The provider subject appears in no audit row.
+- [x] AC-04: Anonymous gets 401, an unpermitted principal gets 403, and an unmapped principal on a non-registration route is refused. In each case no `identity`, audit or idempotency row is written (row-count assertions).
+- [x] AC-05: A stale `expected_version` returns 409 `VERSION_CONFLICT` with `details.current_version`, and the aggregate is unchanged.
+- [x] AC-06: Each FD-14 statement 1 consent can be granted and withdrawn on its own through the API, and `GET /api/v1/me` or `GetEffectiveConsent` reflects each change at once.
+- [x] AC-07: `CloseAccount` sets `CLOSED` and deletes nothing: the profile, identity links and audit rows are unchanged (ADR-0011 Verification, "`USER_CLOSED` deletes nothing"). A closed account is then refused every protected mutation.
+- [x] AC-08: A `SUSPENDED` account is refused every protected mutation except closure and consent withdrawal. A `PENDING_VERIFICATION` account is limited as in Alternative Flows until OD-ID-002-02 is decided.
+- [x] AC-09: `AssignRole` refuses a role key that is not in the catalog, a missing scope id and an `organization` scope. `RevokeRole` takes effect on the next request (fake authoriser reading current data).
+- [x] AC-10: Every command integration test asserts that its transaction wrote only `identity` and `platform` rows (ADR-0011 T1 helper).
+- [x] AC-11: `contracts/public.ts` exports the facade queries, imports no `Transaction` and exports no role key. An architecture check fails on either (ADR-0011 T2, ADR-0012 R10), added here if not already present.
+- [x] AC-12: The OpenAPI contract lists every route, request, response and error code. `pnpm contracts:validate` and `pnpm test:contract` pass.
+- [x] AC-13: `InviteHouseholdMember` fails closed with its stable code while OD-ID-002-01 or OD-ID-003-01 is open, and the requirement report states which.
+- [x] AC-14: `RegisterUser` invokes no screening policy, and the Customer & Identity manifest declares no `ports` (ADR-0011 OD-0011-1, decided 2026-11-02: no screening in Wave 1).
+- [x] AC-15: An authenticated route declared without `access` fails at `defineRoute`, and a denied request answers 403 without running the handler (ADR-0011 S5 Verification).
+- [x] AC-16: The `identity.Permission` rows of the `CloseAccount` and `WithdrawConsent` permissions carry the ADR-0012 R18 mark, and no other row does (migration test).
+- [x] AC-17: `ARCH_DOMAIN_CROSS_IMPORT` fails on a fixture in which one domain's `src` imports another `@fixora/domain-*` package through its `.` or `./events` entry point, and passes on the repository (ADR-0011 S2 Verification).
+- [x] AC-18: `ReinstateUser` returns a `SUSPENDED` user to `ACTIVE` with a required reason and one audit row; a non-`platform_admin` caller gets 403 (fake authoriser); any other starting state is refused with the FIX-ID-003 code.
+- [x] AC-19: `CloseAccount` by a household's last owner succeeds, ends their memberships and promotes the earliest remaining member to `owner` in the same transaction; a household with two owners keeps the other owner and promotes nobody (integration tests).
 
 ## Unit Tests
 
@@ -311,10 +326,10 @@ None in CI beyond the integration suites. The deployed API still denies everythi
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied (ADR-0011 T1, T2, S2, S5; ADR-0012 R3, R10, R16, R18; `pnpm test:architecture`, including the new `ARCH_DOMAIN_CROSS_IMPORT`).
-- [ ] Migrations tested (if any; `pnpm db:validate`).
-- [ ] Contracts updated (OpenAPI, error catalog, facade, domain manifest operations).
-- [ ] Tests pass (all root commands of operating model section 4 at the PR head).
-- [ ] Observability added (`actor_id` in context and log, outcome metrics, no personal data in logs).
-- [ ] Failure/Ops behavior implemented (failure tests; job failure records if the job is built).
-- [ ] Docs updated (domain README, `apps/api/README.md` routes, `contracts/api/README.md`).
+- [x] Architecture rules satisfied (ADR-0011 T1, T2, S2, S5; ADR-0012 R3, R10, R16, R18; `pnpm test:architecture`, including the new `ARCH_DOMAIN_CROSS_IMPORT`).
+- [x] Migrations tested (if any; `pnpm db:validate`).
+- [x] Contracts updated (OpenAPI, error catalog, facade, domain manifest operations).
+- [x] Tests pass (all root commands of operating model section 4 at the PR head).
+- [x] Observability added (`actor_id` in context and log, outcome metrics, no personal data in logs).
+- [x] Failure/Ops behavior implemented (failure tests; job failure records if the job is built).
+- [x] Docs updated (domain README, `apps/api/README.md` routes, `contracts/api/README.md`).

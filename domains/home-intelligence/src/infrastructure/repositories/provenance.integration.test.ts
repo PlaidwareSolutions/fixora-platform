@@ -79,7 +79,7 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
       source_type: 'USER_PROVIDED',
       observed_at: new Date(Date.now() - 3_600_000),
       recorded_at: new Date(),
-      status: 'INFERRED',
+      status: 'REPORTED',
       created_by_type: 'user',
       created_by_id: newId(),
       ...override,
@@ -117,9 +117,7 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
     await admin.assertDedicated();
     await admin.tearDown();
     await admin.setUp();
-    const created = await inTx((tx) =>
-      repository.createProperty(tx, { householdId: newId(), status: 'DRAFT' }),
-    );
+    const created = await inTx((tx) => repository.createProperty(tx, { householdId: newId() }));
     saved = await inTx((tx) => repository.saveProperty(tx, populatedState(created).next));
   });
 
@@ -131,7 +129,7 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
     }
   });
 
-  test('the domain value sets equal the CHECK constraints of 0008', async () => {
+  test('the domain value sets equal the CHECK constraints of 0008 and 0014', async () => {
     expect(await checkValues('fact_provenance_source_type_check')).toEqual([...SOURCE_TYPES]);
     expect(await checkValues('fact_provenance_status_check')).toEqual([...FACT_STATUSES]);
     expect(await checkValues('facts_status_check')).toEqual([...FACT_STATUSES]);
@@ -188,16 +186,17 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
     const error = await appRejection(
       run(
         `INSERT INTO home.facts (id, property_id, subject_type, attribute, value, status)
-         VALUES ($1, $2, 'property', 'year_built', '1990'::jsonb, 'INFERRED')`,
+         VALUES ($1, $2, 'property', 'lot_size_sqft', '7200'::jsonb, 'REPORTED')`,
         [factId, property().property.id],
       ),
     );
     expect(constraintOf(error)).toBe('facts_id_property_id_fkey');
   });
 
-  test('AC-03: through the repository a refused provenance row is HOME_WRITE_REJECTED and nothing is committed', async () => {
+  test('AC-03: through the repository a refused write is HOME_WRITE_REJECTED and nothing is committed', async () => {
     const current = await inTx((tx) => repository.loadProperty(tx, property().property.id));
     if (current === undefined) throw new Error('fixture');
+    // FIX-HOME-003 D11: the repository refuses a machine-confirmed pair before any write ...
     const machineConfirmed = factInput({
       subject: { type: 'property' },
       attribute: 'square_feet',
@@ -206,7 +205,7 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
       provenance: { sourceType: 'AI_INFERRED', status: 'TECHNICIAN_CONFIRMED' },
     });
     const valid = factInput({ subject: { type: 'property' }, attribute: 'stories', value: 2 });
-    const error = await appRejection(
+    const refused = await appRejection(
       inTx((tx) =>
         repository.saveProperty(tx, {
           ...current,
@@ -214,12 +213,28 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
         }),
       ),
     );
+    expect(refused.code).toBe('HOME_FACT_SOURCE_INVALID');
+    // ... so a write only the database refuses is a second current fact (facts_one_current_key)
+    const duplicate = factInput({
+      subject: { type: 'property' },
+      attribute: 'roof_material',
+      value: 'tile',
+    });
+    const error = await appRejection(
+      inTx((tx) =>
+        repository.saveProperty(tx, {
+          ...current,
+          facts: [...current.facts, valid, duplicate],
+        }),
+      ),
+    );
     expect(error.code).toBe('HOME_WRITE_REJECTED');
-    expect(constraintOf(error)).toBe('fact_provenance_confirmed_source_check');
+    expect(constraintOf(error)).toBe('facts_one_current_key');
     expect(await inTx((tx) => repository.loadProperty(tx, property().property.id))).toEqual(
       current,
     );
     expect(await provenanceRow(valid.id)).toEqual([]);
+    expect(await provenanceRow(duplicate.id)).toEqual([]);
   });
 
   test('AC-05: a recorded provenance row refuses UPDATE and DELETE, and is unchanged', async () => {
@@ -246,8 +261,11 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
     const before = await count();
     const alone = await appRejection(run('TRUNCATE home.fact_provenance'));
     expect(alone.code).toBe('DATABASE_STATEMENT_FAILED');
+    // home.fact_disputes (FIX-HOME-003) references facts, so the whole chain is named
     const together = await appRejection(
-      run('TRUNCATE home.fact_provenance, home.facts, home.equipment_identifiers'),
+      run(
+        'TRUNCATE home.fact_provenance, home.facts, home.equipment_identifiers, home.fact_disputes',
+      ),
     );
     expect(together.code).toBe('DATABASE_STATEMENT_FAILED');
     expect(sqlstateOf(together)).toBe('P0001');
@@ -277,9 +295,7 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
     const propertyFact = property().facts.find((fact) => fact.attribute === 'roof_material');
     const systemFact = property().facts.find((fact) => fact.subject.type === 'system');
     if (propertyFact === undefined || systemFact === undefined) throw new Error('fixture');
-    const other = await inTx((tx) =>
-      repository.createProperty(tx, { householdId: newId(), status: 'DRAFT' }),
-    );
+    const other = await inTx((tx) => repository.createProperty(tx, { householdId: newId() }));
     const systemId = systemFact.subject.type === 'system' ? systemFact.subject.systemId : '';
     const cases: readonly [string, string, readonly QueryParam[]][] = [
       ['id', 'id = $2', [newId()]],
@@ -308,10 +324,18 @@ describe('FIX-HOME-001 AC-03 and AC-05: provenance is required and immutable', (
     const fact = property().facts.find((item) => item.attribute === 'has_basement');
     if (fact === undefined) throw new Error('fixture');
     const before = await provenanceRow(fact.id);
-    const result = await run(
-      "UPDATE home.facts SET status = 'DISPUTED', updated_at = now() WHERE id = $1",
-      [fact.id],
-    );
+    // FIX-HOME-003 D6: a move to DISPUTED needs its dispute record, written in the same transaction
+    const result = await inTx(async (tx) => {
+      await tx.query(
+        `INSERT INTO home.fact_disputes (fact_id, property_id, disputed_by_type, disputed_by_id,
+           disputed_at) VALUES ($1, $2, 'user', $3, now())`,
+        [fact.id, property().property.id, newId()],
+      );
+      return tx.query(
+        "UPDATE home.facts SET status = 'DISPUTED', updated_at = now() WHERE id = $1",
+        [fact.id],
+      );
+    });
     expect(result.rowCount).toBe(1);
     const stored = await adm().rows<{ status: string }>(
       'SELECT status FROM home.facts WHERE id = $1',

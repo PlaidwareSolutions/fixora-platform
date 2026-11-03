@@ -16,7 +16,15 @@ transition rules and invariants FIX-ID-003's, events FIX-ID-004's and the `Autho
 FIX-ID-005's. `apps/api` keeps composing `DENY_ALL_AUTHORIZER`. Record:
 `docs/implementation/FIX-ID-001-plan.md`. **FIX-ID-003** added the state machines, the invariant
 guards, the transition runners and the database backstop (migration `0012`); see "State machines
-and invariants" below and `docs/implementation/FIX-ID-003-plan.md`.
+and invariants" below and `docs/implementation/FIX-ID-003-plan.md`. **FIX-ID-002** adds the
+application layer: the commands and queries, the cross-domain facade (`.`), the composition-root
+entry (`./application`), the permission declarations, migration `identity-application` (terms document type and
+the permission rows) and the domain log line and counter; see "Application layer" below and
+`docs/implementation/FIX-ID-002-plan.md`. Its 23 routes live in `apps/api`
+(`apps/api/src/routes/identity.ts`; registration, `/api/v1/me`, `/api/v1/households`, invitation
+acceptance, the property access revocation and the management surface `/api/v1/manage`), composed
+by `apps/api/src/composition/customer-identity.ts` through `./application` and the facade's
+`resolveActor`; the operations, DTOs and error catalogs are in `contracts/api/openapi.yaml`.
 
 ## Aggregates
 
@@ -148,6 +156,77 @@ column yet (D9, follow-up IDN3-F1 with the wave that ships invitations).
 Row mappers fail closed: an unknown status, household role, grantee type, scope type or consent
 value loaded from the database is `IDENTITY_STATE_INVALID` (500, no details), never a valid state.
 
+## Application layer (FIX-ID-002)
+
+`src/application/commands/` and `src/application/queries/`. A command takes the caller's
+`Transaction` and an input built from the route (the resolved actor, path ids and the raw body),
+validates a **closed** body (an unknown field is `IDENTITY_REQUEST_INVALID`, 400, with
+`details.fields` `["body"]`: the key the client sent is never echoed, since the details reach the
+request log), calls one FIX-ID-003 runner (or, for registration, the FIX-ID-001
+repository) in that transaction, throws a refusal as its FIX-ID-003 code, writes **one**
+`recordAuditEvent` row (`identity.<resource>.<verb>`, state and id summaries only, a reason for
+suspend, reinstate, assign, revoke role and the privileged close), and returns
+`{ outcome, aggregateId, data, event }`: a DTO and the facts FIX-ID-004 builds its event from. No
+command appends to the outbox (every event type is `pending` until FIX-ID-004), authorises (the
+route's `access` declaration did, ADR-0011 S5) or opens a transaction. Decisions D6 to D11 of the
+plan record:
+
+| Command                                                     | Runner / write                                                                  | Notes                                                                                                                                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RegisterUser`                                              | advisory lock on `(provider, subject)`, `createAccount`, `addIdentityReference` | `PENDING_VERIFICATION`; idempotent by principal; no household, no role assignment (OD-ID-002-03), no policy (OD-0011-1)                                                                                  |
+| `VerifyUser`                                                | `runVerifyUser`                                                                 | system actor only, from `VERIFY_USER_SYSTEM_ACTOR_KEYS` (empty)                                                                                                                                          |
+| `SuspendUser`, `ReinstateUser`, `CloseAccount` (privileged) | `runSuspendUser`, `runReinstateUser`, `runCloseAccount`                         | `expected_version` and a reason                                                                                                                                                                          |
+| `CloseAccount` (self)                                       | `runCloseAccount`                                                               | `expected_version`; R20 promotion listed in the DTO and audit                                                                                                                                            |
+| `CreateHousehold`                                           | `runCreateHousehold`                                                            | the creator is `owner`; refused for a pending, suspended or closed account                                                                                                                               |
+| `InviteHouseholdMember`, `AcceptHouseholdInvitation`        | none                                                                            | `IDENTITY_INVITATIONS_UNAVAILABLE` before any read or write (OD-ID-002-01, OD-ID-003-01)                                                                                                                 |
+| `GrantConsent`, `WithdrawConsent`                           | `runGrantConsent`, `runWithdrawConsent`                                         | the five FD-14 types, scope `homeowner_account`; a repeat is the only no-op (after the actor and subject rules are re-checked)                                                                           |
+| `AcceptTerms`                                               | `runAcceptTerms`                                                                | `document_type` and `version` identifiers                                                                                                                                                                |
+| `UpdateCommunicationPreference`                             | `runSetCommunicationPreference`                                                 | channel token; topic `marketing` only (D11)                                                                                                                                                              |
+| `AssignRole`, `RevokeRole`                                  | `runAssignRole`, `runRevokeRole`                                                | role by key (`IDENTITY_ROLE_NOT_FOUND`); scope type must be the role's                                                                                                                                   |
+| `GrantPropertyAccess`                                       | `runGrantPropertyAccess`                                                        | privileged user, or a system actor from `GRANT_PROPERTY_ACCESS_SYSTEM_ACTOR_KEYS` (empty); household grantee only, a user grantee is `IDENTITY_REQUEST_INVALID` until the user-grant wave (ADR-0012 R14) |
+| `RevokePropertyAccess`                                      | `runRevokePropertyAccess`                                                       | unknown grant `IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND`                                                                                                                                                 |
+
+Every other `alreadyInState` refusal answers its FIX-ID-003 code. `IDENTITY_USER_VERSION_CONFLICT`
+becomes FIX-API-004's `VERSION_CONFLICT` with `details.current_version`; a household conflict met
+inside a closure becomes `VERSION_CONFLICT` with the user version the client sent. The system-actor
+key lists are empty: the provider-adapter requirement adds its key to `VerifyUser`'s and FIX-ID-004
+its consumer's to `GrantPropertyAccess`'s, each with its registry entry. Tests pass a test-only
+`systemActors: { registry, keys }` to the application factory, and the audit row is then recorded
+with `recordAuditEvent`'s test-only `{ registry }` argument.
+
+Queries read on their own transaction: `GetCurrentUserContext` (`{ registered: false }` for an
+unmapped or erased principal; otherwise status, version, active households with their household
+roles as opaque strings, and the effective permissions), `GetPermissions` (keys reached through
+active `platform`-scope assignments and `RolePermission`, bytewise order; empty until FIX-ID-005
+seeds the matrix), `GetHousehold`, `ListHouseholdMembers` (active members),
+`GetPropertyAccess`, `GetEffectiveConsent` (the five types, `NOT_GRANTED` without a record) and
+`GetCommunicationPreferences`. Nothing caches an access, role or consent answer.
+
+**Permissions** (D2; ADR-0012 R11, R16 to R18) are declared in the module of their operation with
+`declareIdentityPermission`, owner `customer-identity`, and listed in `IDENTITY_PERMISSIONS`; the
+`identity-application-migration` suite holds each equal to its `identity.permissions` row. `account.close` and
+`consent.withdraw` carry the R18 mark, `user.close` does not. The table, with intended holders, is
+in section 1.2.2 of the plan record and in the requirement's Authorization section; FIX-ID-005
+links roles to them. Registration and `account.read` must be allowed to an unmapped principal (an
+input to FIX-ID-005).
+
+**Entry points.** `.` (`src/contracts/public.ts`) is the cross-domain facade:
+`createCustomerIdentityFacade({ database })` with `resolveActor(provider, subject)`,
+`getPropertyAccess(userId)` and `getEffectiveConsent(userId)`, each on its own transaction; it
+imports no `Transaction` and names no role key (`ARCH_FACADE_TRANSACTION`, `ARCH_FACADE_ROLE_KEY`).
+`./application` (`src/contracts/application.ts`) is the composition-root entry, importable only
+from `apps/*/src` (`ARCH_DOMAIN_APPLICATION_IMPORT`):
+`createCustomerIdentityApplication({ database, logger, telemetry })` returns `commands` (each
+`(tx, input)`), `queries` and `resources.propertyAccessGrantHolder` (the revoke route's resource
+lookup: the holding household, `undefined` for an unknown grant so that no 404 precedes
+authorisation), and the entry exports the permissions, DTO types and `IDENTITY_ERRORS`. Owner-visible as
+OD-ID-002-04.
+
+**Observability** (D14): one domain log line per command (`domain`, `operation`,
+`aggregate_type`, `aggregate_id`, `result`, `error_code`) through the logger port, and the counter
+`identity.commands` (labels `operation`, `result`, `error_code`, `consent_type`) through the
+telemetry port; no personal data, no provider subject.
+
 ## Errors
 
 `src/domain/errors/identity-errors.ts` (`IDENTITY_ERRORS`): `IDENTITY_ALREADY_MAPPED`,
@@ -163,6 +242,9 @@ any statement, and no message repeats a value. FIX-ID-003 adds `IDENTITY_TRANSIT
 `IDENTITY_INVITATION_NOT_VALID`, `IDENTITY_MARKETING_CONSENT_REQUIRED` (422),
 `IDENTITY_INVITATION_NOT_EXPIRED` (409), `IDENTITY_ROLE_SCOPE_NOT_ALLOWED`,
 `IDENTITY_REASON_REQUIRED` (422, validation) and `IDENTITY_STATE_INVALID` (500), owner `FIX-ID-003`.
+FIX-ID-002 adds `IDENTITY_REQUEST_INVALID` (VALIDATION 400), `IDENTITY_INVITATIONS_UNAVAILABLE`
+(CONFLICT 422), `IDENTITY_ROLE_NOT_FOUND` (VALIDATION 422) and
+`IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND` (NOT_FOUND 404), owner `FIX-ID-002`.
 
 ## Tests
 
@@ -175,13 +257,22 @@ The integration suites follow the repository test pattern of `domains/README.md`
 tests"): `schema` (AC-02), `seeds` (read-only; AC-05, AC-06), one suite per repository, and
 `erase` (AC-11); FIX-ID-003 adds `invariants-schema` (the backstop by direct SQL) and one suite per
 runner module (`account-`, `consent-`, `household-` and `access-transitions`). Races run behind the
-barrier of `identity.test-support.ts`.
+barrier of `identity.test-support.ts`. FIX-ID-002 adds the application unit suites
+(`command-support`, `commands` over a fake store, `queries` over a fake database) and four
+integration suites through the application (`registration`, `account`, `consents`, `access`),
+each command run through `recordTransactionWrites` with `assertSingleDomainWrites(…, { domain:
+'identity' })` (ADR-0011 T1), plus the AC-16 check in `identity-application-migration`. The same commands
+are proven through HTTP by the `apps/api` suites `identity-registration`, `identity-account`,
+`identity-access` and `identity-failures` (`createApiServer`, the fake provider, a fake authoriser
+and the AC-09 reading authoriser; every response checked against its OpenAPI schema), which assert
+T1 on what each request committed, idempotency rows included.
 
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-customer-identity` resolves to
-  `src/contracts/public.ts` and `@fixora/domain-customer-identity/events` to
-  `src/contracts/events.ts`. The `domain/`, `application/` and `infrastructure/` layers are
+  `src/contracts/public.ts`, `@fixora/domain-customer-identity/events` to
+  `src/contracts/events.ts` and, for composition roots only,
+  `@fixora/domain-customer-identity/application` to `src/contracts/application.ts`. The `domain/`, `application/` and `infrastructure/` layers are
   internal and cannot be imported by another package; no public contract accepts or returns a
   `Transaction` (ADR-0011 T2).
 - No dependency on another domain package is declared. Cross-domain interaction goes through public

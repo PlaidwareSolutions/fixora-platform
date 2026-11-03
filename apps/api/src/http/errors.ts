@@ -134,6 +134,21 @@ export const API_CORS_PREFLIGHT_REFUSED = defineError({
   owner: 'FIX-SEC-002',
 });
 
+/**
+ * The request carries a verified identity that no Fixora user maps yet, on a route that needs a
+ * registered user (FIX-ID-002, decision D4). Refused before the idempotency key or the body is read
+ * and before anything is written; the client registers first (`POST /api/v1/registrations`). No
+ * details: the identity is never echoed.
+ */
+export const API_ACTOR_NOT_REGISTERED = defineError({
+  code: 'API_ACTOR_NOT_REGISTERED',
+  category: 'AUTH',
+  status: 403,
+  retryable: false,
+  message: 'This account is not registered.',
+  owner: 'FIX-ID-002',
+});
+
 /** Every error definition this deployable owns, for a catalog composition. */
 export const API_ERRORS = Object.freeze([
   API_ROUTE_NOT_FOUND,
@@ -146,4 +161,5 @@ export const API_ERRORS = Object.freeze([
   API_NOT_READY,
   API_CORS_ORIGIN_NOT_ALLOWED,
   API_CORS_PREFLIGHT_REFUSED,
+  API_ACTOR_NOT_REGISTERED,
 ] as const);

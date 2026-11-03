@@ -42,6 +42,7 @@ describe('the repository API contract', () => {
         idempotent: false,
         versioned: false,
         stream: false,
+        errorCodes: [],
       },
     );
   });

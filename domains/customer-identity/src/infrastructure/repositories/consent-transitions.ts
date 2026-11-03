@@ -109,6 +109,8 @@ export function runWithdrawConsent(
 export interface AcceptTermsInput {
   readonly actor: IdentityActor;
   readonly userId: string;
+  /** Which document is accepted, a snake_case key (FIX-ID-002 D12). */
+  readonly documentType: string;
   readonly termsVersion: string;
   readonly acceptedAt?: Date;
 }
@@ -129,13 +131,18 @@ export async function runAcceptTerms(
   if (refusedAccount !== undefined) return refusedAccount;
   const acceptance = await consentLedgerRepository.appendTermsAcceptance(tx, {
     userId,
+    documentType: input.documentType,
     termsVersion: input.termsVersion,
     ...(input.acceptedAt === undefined ? {} : { acceptedAt: input.acceptedAt }),
   });
   return changed(
     acceptance,
-    { user_id: userId, terms_version: null },
-    { user_id: userId, terms_version: acceptance.termsVersion },
+    { user_id: userId, document_type: null, terms_version: null },
+    {
+      user_id: userId,
+      document_type: acceptance.documentType,
+      terms_version: acceptance.termsVersion,
+    },
   );
 }
 

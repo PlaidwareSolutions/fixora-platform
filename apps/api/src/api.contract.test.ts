@@ -1,12 +1,25 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { IDENTITY_ERRORS } from '@fixora/domain-customer-identity/application';
 import { CONTRACT_GRAMMAR, PATH_PREFIXES, loadApiContract } from '@fixora/platform-api-contract';
-import { IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
+import { AUTHORIZATION_ERRORS, AUTH_ERRORS } from '@fixora/platform-auth';
+import { CONCURRENCY_ERRORS, DATABASE_ERRORS, TRANSACTION_ERRORS } from '@fixora/platform-database';
+import {
+  type ErrorDefinition,
+  INTERNAL_UNEXPECTED,
+  createErrorCatalog,
+} from '@fixora/platform-errors';
+import { IDEMPOTENCY_ERRORS, IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
+import { SECURITY_ERRORS } from '@fixora/platform-security';
+import { isRecord } from '@fixora/shared-types';
 import { describe, expect, test } from 'vitest';
 
+import { API_ERRORS } from './http/errors.js';
+import { routeErrorCodes } from './http/route-errors.js';
 import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.js';
 import { apiRoutes } from './routes/index.js';
+import { stubApiDomains } from './test-support/domains.js';
 
 /**
  * The gate that keeps the running API and the published contract equal (FIX-API-002, decision D7):
@@ -24,21 +37,48 @@ const identity = {
 } as const;
 
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
+const ROUTES = apiRoutes(identity, HEALTH, stubApiDomains());
+
+/**
+ * The error catalog the API publishes (FIX-ID-002 D13): every definition a route of this process can
+ * answer, composed with `createErrorCatalog` from the platform packages, the API's own and the
+ * Customer & Identity domain's, so a duplicate code across them fails here.
+ */
+const CATALOG = createErrorCatalog([
+  INTERNAL_UNEXPECTED,
+  ...AUTH_ERRORS,
+  ...AUTHORIZATION_ERRORS,
+  ...DATABASE_ERRORS,
+  ...TRANSACTION_ERRORS,
+  ...CONCURRENCY_ERRORS,
+  ...IDEMPOTENCY_ERRORS,
+  ...SECURITY_ERRORS,
+  ...API_ERRORS,
+  ...(IDENTITY_ERRORS as readonly ErrorDefinition[]),
+]);
+
+/** The statuses an operation declares, `$ref` responses included. */
+function declaredStatuses(document: unknown, method: string, path: string): string[] {
+  if (!isRecord(document) || !isRecord(document.paths)) return [];
+  const item = document.paths[path];
+  const operation = isRecord(item) ? item[method.toLowerCase()] : undefined;
+  return isRecord(operation) && isRecord(operation.responses)
+    ? Object.keys(operation.responses)
+    : [];
+}
 
 describe('the API and its OpenAPI contract', () => {
   test('declare the same operations, with the same authentication', () => {
     const contract = loadApiContract({ repositoryRoot, baseline: false });
-    const declared = apiRoutes(identity, HEALTH)
-      .map((route) => ({
-        operationId: route.operationId,
-        method: route.method,
-        path: route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
-        authenticated: route.auth === 'authenticated',
-        idempotent: route.idempotency === 'required',
-        versioned: route.concurrency === 'expected-version',
-        stream: route.stream !== undefined,
-      }))
-      .sort((a, b) => (a.path === b.path ? compare(a.method, b.method) : compare(a.path, b.path)));
+    const declared = ROUTES.map((route) => ({
+      operationId: route.operationId,
+      method: route.method,
+      path: route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
+      authenticated: route.auth === 'authenticated',
+      idempotent: route.idempotency === 'required',
+      versioned: route.concurrency === 'expected-version',
+      stream: route.stream !== undefined,
+    })).sort((a, b) => (a.path === b.path ? compare(a.method, b.method) : compare(a.path, b.path)));
     const published = contract.operations.map((operation) => ({
       operationId: operation.operationId,
       method: operation.method,
@@ -50,12 +90,49 @@ describe('the API and its OpenAPI contract', () => {
     }));
     expect(declared).toEqual(published);
     // a provider webhook is exactly a signature route, and only one lives under /webhooks (FIX-API-005)
-    for (const route of apiRoutes(identity, HEALTH))
+    for (const route of ROUTES)
       expect(route.auth === 'signature', route.operationId).toBe(
         route.path.startsWith('/webhooks/'),
       );
     expect(declared.length).toBeGreaterThan(0);
     expect(new Set(declared.map((route) => route.operationId)).size).toBe(declared.length);
+  });
+
+  test('each operation publishes exactly the codes its route can answer, each in the composed catalog and answered with a declared status (FIX-ID-002 D13)', () => {
+    const contract = loadApiContract({ repositoryRoot, baseline: false });
+    const byId = new Map(
+      contract.operations.map((operation) => [operation.operationId, operation]),
+    );
+    let published = 0;
+    for (const route of ROUTES) {
+      const operation = byId.get(route.operationId);
+      expect(operation, route.operationId).toBeDefined();
+      if (operation === undefined) continue;
+      // every authorised route publishes its catalog; the anonymous probes and root may omit it
+      if (route.access === undefined && operation.errorCodes.length === 0) continue;
+      published += 1;
+      const codes = routeErrorCodes(route);
+      expect(operation.errorCodes, route.operationId).toEqual(codes);
+      const statuses = declaredStatuses(
+        contract.document,
+        route.method,
+        route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
+      );
+      for (const code of codes) {
+        const definition = CATALOG.get(code);
+        expect(definition, `${route.operationId} ${code} is in the catalog`).toBeDefined();
+        expect(statuses, `${route.operationId} declares the status of ${code}`).toContain(
+          String(definition?.status),
+        );
+      }
+      // and no error status is declared that no published code answers
+      const answered = new Set(codes.map((code) => String(CATALOG.get(code)?.status)));
+      for (const status of statuses.filter((value) => Number(value) >= 400)) {
+        expect(answered.has(status), `${route.operationId} ${status} is answered`).toBe(true);
+      }
+    }
+    expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
+    expect(published).toBe(23);
   });
 
   test('the router and the contract pipeline share one grammar for paths and operation ids', () => {

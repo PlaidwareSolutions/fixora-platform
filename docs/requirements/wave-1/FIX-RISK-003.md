@@ -195,7 +195,7 @@ None.
 - [x] AC-07: PE-7 table test over stored paths: same-scope overlap refused; incomparable overlapping scopes refused with `POLICY_SCOPE_CONFLICT` unless a combined-scope version covers the overlap; comparable scopes accepted.
 - [x] AC-08: Hold transitions: place with kind, subject and reason; release with reason; a second release and a release without a reason are refused; no time-based expiry exists.
 - [x] AC-09: Two concurrent activations at one exact scope against real PostgreSQL: exactly one commits; a stale expected version is `VERSION_CONFLICT`.
-- [ ] AC-10: Trust & Risk specification section 5 and the manifest are updated; checks green; completion report written. Not ticked: the manifest needs no change (recorded with its reason), the checks are green and the completion report is written, but the section 5 specification amendment is reserved to the owner and waits for OD-RISK-003-01 (a separate `needs-owner` pull request).
+- [x] AC-10: Trust & Risk specification section 5 and the manifest are updated; checks green; completion report written. *Met on 2026-11-02: the section 5 amendment (abandonment of never-active versions per ADR-0010 PE-12; the hold lifecycle `ACTIVE -> RELEASED`, terminal, no expiry; OD-RISK-003-01) merged through pull request #166, approved and merged by the founder (merge commit `b2d6fbf`), recorded by the post-merge reconciliation; the manifest needs no change (recorded with its reason).*
 
 ## Unit Tests
 

@@ -1,8 +1,21 @@
+import type { CustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
 import type { ServiceIdentity } from '@fixora/platform-observability';
 
 import type { RouteDefinition } from '../http/router.js';
 import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
+import { identityRoutes } from './identity.js';
+
+/**
+ * The domain modules the API composes routes for, each through its composition-root entry
+ * (FIX-ID-002 decision D5): Customer & Identity since FIX-ID-002. A later domain adds its own
+ * member here and its own route module, which receives only its own member: this module, the
+ * bootstrap and `main.ts` are the only modules that may reach several domains' application entries,
+ * and a route module that imports `ApiDomains` reaches them all (`ARCH_ROUTE_SINGLE_APPLICATION`).
+ */
+export interface ApiDomains {
+  readonly customerIdentity: CustomerIdentityApplication;
+}
 
 /**
  * Every route the API composes, in one place: the bootstrap mounts them and the contract test
@@ -13,6 +26,11 @@ import { type HealthRoutesOptions, healthRoutes } from './health.js';
 export function apiRoutes(
   identity: ServiceIdentity,
   health: HealthRoutesOptions,
+  domains: ApiDomains,
 ): RouteDefinition[] {
-  return [apiRootRoute(identity), ...healthRoutes(health)];
+  return [
+    apiRootRoute(identity),
+    ...healthRoutes(health),
+    ...identityRoutes(domains.customerIdentity),
+  ];
 }

@@ -81,7 +81,15 @@ const OPERATION_KEYS: ReadonlySet<string> = new Set([
   'responses',
   'deprecated',
   'x-fixora-stream',
+  'x-fixora-error-codes',
 ]);
+
+/**
+ * The grammar of a stable error code (FIX-PLAT-003, `@fixora/platform-errors`): upper-case letters
+ * and digits in underscore-separated segments, starting with a letter. Repeated here because this
+ * package reads a document and depends on no error definition.
+ */
+const ERROR_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
 
 /** A summary of one operation, the shape `contracts/generated/api/operations.json` carries. */
 export interface OperationSummary {
@@ -96,6 +104,11 @@ export interface OperationSummary {
   readonly versioned: boolean;
   /** Whether the operation is a status stream, `x-fixora-stream: sse` (FIX-API-006). */
   readonly stream: boolean;
+  /**
+   * The error codes the operation publishes, `x-fixora-error-codes` (FIX-ID-002 D13), in code-point
+   * order; empty when the operation declares none.
+   */
+  readonly errorCodes: readonly string[];
 }
 
 export interface DocumentAnalysis {
@@ -310,6 +323,11 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
           'only an authenticated POST, PUT, PATCH or DELETE operation is idempotent (FIX-API-003)',
         );
       }
+      const errorCodes = checkErrorCodes(
+        operation['x-fixora-error-codes'],
+        `${opAt}/x-fixora-error-codes`,
+        finding,
+      );
       const stream = operation['x-fixora-stream'] !== undefined;
       if (stream)
         checkStreamOperation(method, path, security, idempotent, operation, opAt, finding);
@@ -329,6 +347,7 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
             idempotent,
             versioned,
             stream,
+            errorCodes: Object.freeze(errorCodes),
           }),
         );
       }
@@ -663,6 +682,31 @@ function checkRequestBody(body: unknown, at: string, finding: Report): void {
   } else if (!name.endsWith('Request')) {
     finding('OAS_DTO_NAME', found.at, `request schema "${name}" must end with Request`);
   }
+}
+
+/**
+ * The published error catalog of one operation (FIX-ID-002 D13): `x-fixora-error-codes`, when
+ * present, is a non-empty list of distinct codes in the error-code grammar. Which codes an operation
+ * lists, and that each is declared and answered with a declared status, is the deployable's contract
+ * test; this rule checks the shape only. Returns the codes in code-point order, empty when absent or
+ * malformed.
+ */
+function checkErrorCodes(value: unknown, at: string, finding: Report): string[] {
+  if (value === undefined) return [];
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((code) => typeof code === 'string' && ERROR_CODE.test(code)) ||
+    new Set(value).size !== value.length
+  ) {
+    finding(
+      'OAS_SHAPE',
+      at,
+      'x-fixora-error-codes is a non-empty list of distinct error codes (upper-case segments joined by "_", FIX-ID-002)',
+    );
+    return [];
+  }
+  return [...(value as string[])].sort(compare);
 }
 
 /** The media type of a status stream's 200 response (FIX-API-006). */

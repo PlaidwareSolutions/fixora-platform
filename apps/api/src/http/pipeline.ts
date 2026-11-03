@@ -21,7 +21,9 @@ import {
   CORRELATION_HEADERS,
   type Logger,
   NOOP_TELEMETRY,
+  type RequestContext,
   type Telemetry,
+  extendContext,
   runWithContext,
 } from '@fixora/platform-observability';
 import { readStreamResource } from '@fixora/platform-realtime';
@@ -34,6 +36,7 @@ import {
 import { bodyFingerprint, readVerifiedWebhook } from '@fixora/platform-webhooks';
 import type { JsonValue } from '@fixora/shared-types';
 
+import { type ActorResolver, type ResolvedActor, readResolvedActor } from './actor.js';
 import { authenticateRequest } from './authentication.js';
 import { ClientDisconnected, readJsonBody, readRawBody } from './body.js';
 import { readClientHeaders } from './client-headers.js';
@@ -48,6 +51,7 @@ import {
   isPreflight,
 } from './cors.js';
 import {
+  API_ACTOR_NOT_REGISTERED,
   API_CORS_ORIGIN_NOT_ALLOWED,
   API_CORS_PREFLIGHT_REFUSED,
   API_METHOD_NOT_ALLOWED,
@@ -91,8 +95,17 @@ export interface PipelineDependencies {
   readonly logger: Logger;
   /** The one authentication provider the bootstrap composed. */
   readonly provider: AuthenticationProvider;
-  /** The one authoriser the bootstrap composed; handed to every handler. */
+  /**
+   * The one authoriser the bootstrap composed: the pipeline authorises every route's `access`
+   * declaration with it (ADR-0011 S5) and hands it to every handler.
+   */
   readonly authorizer: Authorizer;
+  /**
+   * Resolves the internal actor of every `authenticated` request (FIX-ID-002 D4); required when the
+   * router has an authenticated route. The bootstrap composes it from the Customer & Identity
+   * facade; a suite without that domain uses the stub of `actor.test-support.ts`.
+   */
+  readonly actorResolver?: ActorResolver;
   readonly settings: PipelineSettings;
   /**
    * The database an idempotent route's (FIX-API-003) or a webhook route's (FIX-API-005) transaction is
@@ -266,6 +279,28 @@ function preflightRefusal(reason: PreflightRefusal): AppError {
   return new AppError(API_CORS_PREFLIGHT_REFUSED, { details: { reason } });
 }
 
+/**
+ * The actor step (FIX-ID-002 D4): the resolver's answer under the deadline, read strictly. An
+ * answer that is not an actor is the resolver's programming error and fails the request as an
+ * unexpected failure; it never becomes `unregistered`.
+ */
+async function resolveActor(
+  resolver: ActorResolver,
+  principal: Principal,
+  signal: AbortSignal,
+): Promise<ResolvedActor> {
+  if (principal.kind !== 'authenticated') {
+    // requireAuthenticated makes this unreachable on an authenticated route; fail closed if it ever is not.
+    throw new Error('an authenticated route was reached without an identity');
+  }
+  const actor = readResolvedActor(
+    await underDeadline(resolver.resolve(principal.identity, signal), signal),
+  );
+  if (actor === undefined)
+    throw new Error('the actor resolver returned a value that is not an actor');
+  return actor;
+}
+
 /** The limiter's own refusal to count, as it is; anything else that stopped the count, wrapped (D13). */
 function rateLimitUnavailable(cause: unknown): AppError {
   return cause instanceof AppError && cause.code === RATE_LIMIT_UNAVAILABLE.code
@@ -277,12 +312,23 @@ function rateLimitUnavailable(cause: unknown): AppError {
  * The request pipeline of FIX-API-001 (decision D3), composed once per process and run for every
  * request: identifiers and context, client headers, the cross-origin policy of `/api/v1` (a preflight
  * is answered here; FIX-SEC-002), routing, authentication, the rate limit of a bound route
- * (FIX-SEC-002), body, handler under the deadline, the envelope, one log line. Every failure is
- * translated through `toErrorResponse`; the listener itself never throws and never rejects.
+ * (FIX-SEC-002), the internal actor of an authenticated route (FIX-ID-002 D4), the idempotency key,
+ * the body, the expected version, the route's resource and its authorisation under the deadline
+ * (ADR-0011 S5), then the handler (in the request transaction on an idempotent route), the
+ * envelope, one log line. Every failure is translated through `toErrorResponse`; the listener
+ * itself never throws and never rejects.
  */
 export function createRequestListener(deps: PipelineDependencies): RequestListener {
   const { router, logger, provider, authorizer, settings } = deps;
-  const { database } = deps;
+  const { database, actorResolver } = deps;
+  if (
+    router.routes.some((route) => route.auth === 'authenticated') &&
+    (actorResolver === undefined || typeof actorResolver.resolve !== 'function')
+  ) {
+    throw new TypeError(
+      'createRequestListener: an authenticated route needs deps.actorResolver (FIX-ID-002 D4)',
+    );
+  }
   if (
     database === undefined &&
     router.routes.some((route) => route.idempotency === 'required' || route.auth === 'signature')
@@ -355,7 +401,9 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     let route: RouteDefinition | undefined;
     let pattern: string | undefined;
     let principal: Principal | undefined;
-    let status: number;
+    let actor: ResolvedActor | undefined;
+    // every path below assigns it; 0 only if one ever does not (logged as a disconnect)
+    let status = 0;
     let failure: AppError | undefined;
     let idempotency: 'applied' | 'replayed' | undefined;
     let webhookOutcome: WebhookLogOutcome | undefined;
@@ -387,23 +435,25 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           pattern = match.pattern;
           throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: [...match.allowed] } });
         }
-        route = match.route;
-        if (route.stream !== undefined && method === 'HEAD') {
+        const matched = match.route;
+        route = matched;
+        if (matched.stream !== undefined && method === 'HEAD') {
           // a stream is opened by GET only; a HEAD would authorise and then hold nothing open (D2)
           throw new AppError(API_METHOD_NOT_ALLOWED, { details: { allowed: ['GET'] } });
         }
         // A webhook is authenticated by its signature below: a provider's Authorization header is not a
         // Fixora credential, so no bearer authentication runs and the principal stays anonymous (D3).
-        principal =
-          route.auth === 'signature'
+        const verified =
+          matched.auth === 'signature'
             ? ANONYMOUS
             : await underDeadline(
-                authenticateRequest(header('authorization'), route.auth, provider),
+                authenticateRequest(header('authorization'), matched.auth, provider),
                 controller.signal,
               );
-        const bucket = route.rateLimit?.bucket;
+        principal = verified;
+        const bucket = matched.rateLimit?.bucket;
         if (bucket !== undefined) {
-          if (rateLimiter === undefined || principal.kind !== 'authenticated') {
+          if (rateLimiter === undefined || verified.kind !== 'authenticated') {
             // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
             throw new Error('a rate-limited route was reached without its limiter or identity');
           }
@@ -414,7 +464,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           let decision: RateLimitDecision;
           try {
             decision = await underDeadline(
-              rateLimiter.hit(bucket, principal.identity),
+              rateLimiter.hit(bucket, verified.identity),
               controller.signal,
             );
           } catch (cause) {
@@ -430,161 +480,30 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             throw new AppError(RATE_LIMITED);
           }
         }
-        const key =
-          route.idempotency === 'required'
-            ? requireIdempotencyKey(header(IDEMPOTENCY_KEY_HEADER))
-            : undefined;
-        const body: unknown =
-          route.body === 'json'
-            ? await underDeadline(
-                readJsonBody(request, settings.bodyLimitBytes, controller.signal),
-                controller.signal,
-              )
-            : undefined;
-        const rawBody =
-          route.body === 'raw'
-            ? await underDeadline(
-                readRawBody(request, settings.bodyLimitBytes, controller.signal),
-                controller.signal,
-              )
-            : undefined;
-        const expectedVersion =
-          route.concurrency === 'expected-version'
-            ? readExpectedVersion(
-                typeof body === 'object' && body !== null && !Array.isArray(body)
-                  ? (body as Record<string, unknown>).expected_version
-                  : undefined,
-              )
-            : undefined;
-        const apiRequest: ApiRequest = Object.freeze({
-          method: route.method,
-          path: url?.pathname ?? '/',
-          params: match.params,
-          query: url?.searchParams ?? new URLSearchParams(),
-          header,
-          context,
-          principal,
-          authorizer,
-          body,
-          signal: controller.signal,
-          ...(expectedVersion === undefined ? {} : { expectedVersion }),
-        });
-        if (route.stream !== undefined) {
-          const stream = route.stream;
-          const streamSettings = settings.stream;
-          if (streamSettings === undefined) {
+        // FIX-ID-002 D4: after the rate limit (a limited request reads nothing, FIX-SEC-002) and
+        // before the key and the body. A principal no user maps is refused unless the route lets it
+        // through (registration, GET /me); a lookup that failed refuses the request, never anonymous.
+        let resolved: ResolvedActor | undefined;
+        if (matched.auth === 'authenticated') {
+          if (actorResolver === undefined) {
             // createRequestListener makes this unreachable; fail closed if it ever is not.
-            throw new Error('a stream route was reached without its settings');
+            throw new Error('an authenticated route was reached without its actor resolver');
           }
-          const resource = readStreamResource(stream.resource(apiRequest));
-          if (resource === undefined) throw new AppError(API_ROUTE_NOT_FOUND);
-          // Authorised before any byte, under the deadline; refusals are the standard envelope (D2, D3).
-          await underDeadline(
-            authorize({ principal, permission: stream.permission, resource }, { authorizer }),
-            controller.signal,
-          );
-          // a client that left during authorisation gets no stream, and none opens once shutdown began
-          if (clientGone()) throw new ClientDisconnected();
-          if (streams.closed || streams.size >= streamSettings.maxStreams) {
-            throw new AppError(API_STREAM_CAPACITY);
+          resolved = await resolveActor(actorResolver, verified, controller.signal);
+          actor = resolved;
+          if (resolved.kind === 'unregistered' && matched.access?.allowUnregistered !== true) {
+            throw new AppError(API_ACTOR_NOT_REGISTERED);
           }
-          clearTimeout(deadline); // only an opened stream leaves the request deadline (D3)
-          status = 200;
-          streamOutcome = await runStatusStream({
-            response,
-            context,
-            resource,
-            notifier: stream.notifier,
-            settings: streamSettings,
-            registry: streams,
-            headers: cors.headers,
-          });
-          if (streamOutcome === 'failed') {
-            // nothing more could be written; logged, counted and reported as the unexpected failure it is
-            status = 500;
-            failure = toAppError(new Error('status stream failed'));
-          }
-        } else if (route.auth === 'signature') {
-          const webhook = route.webhook;
-          if (webhook === undefined || rawBody === undefined || database === undefined) {
-            // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
-            throw new Error('a webhook route was reached without its verifier, body or database');
-          }
-          // The fingerprint is taken before the verifier sees the bytes, so nothing it does can change it.
-          const fingerprint = bodyFingerprint(rawBody);
-          // Verified before any statement: a refused delivery records and applies nothing (D5, D7).
-          const event = readVerifiedWebhook(
-            await underDeadline(
-              webhook.verifier.verify(Object.freeze({ rawBody, header }), {
-                correlationId: context.correlation_id,
-                cancellation: controller.signal,
-              }),
-              controller.signal,
-            ),
-          );
-          const handle = route.handle;
-          const receipt = { source: webhook.source, eventId: event.eventId, fingerprint };
-          const outcome = await underDeadline(
-            database.transaction((transaction) =>
-              receiveOnce(transaction, receipt, () =>
-                handle(Object.freeze({ ...apiRequest, webhook: event, transaction })),
-              ),
-            ),
-            controller.signal,
-          );
-          // One acknowledgement for every accepted delivery, first or repeated, so a provider sees the
-          // same answer whatever the timing; the handler's own result is not sent (D8, amended in review).
-          const duplicate = outcome.outcome === 'duplicate';
-          webhookOutcome = !duplicate
-            ? 'accepted'
-            : outcome.sameBody
-              ? 'duplicate'
-              : 'duplicate-differs';
-          status = writeSuccess(
-            response,
-            context,
-            { status: 202, data: { event_id: event.eventId, duplicate } },
-            cors.headers,
-          );
-        } else if (route.idempotency !== 'required') {
-          const result = await underDeadline(route.handle(apiRequest), controller.signal);
-          status = writeSuccess(response, context, result, cors.headers);
-        } else {
-          if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
-            // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
-            throw new Error(
-              'an idempotent route was reached without its key, database or identity',
-            );
-          }
-          const actor = principal.identity;
-          const handle = route.handle;
-          const operationId = route.operationId;
-          const fingerprint = requestFingerprint({
-            method: route.method,
-            operationId: route.operationId,
-            params: match.params,
-            query: [...apiRequest.query.entries()],
-            body,
-          });
-          // The transaction outlives a deadline: a late success still commits and a retry replays it.
-          const outcome = await underDeadline(
-            database.transaction((transaction) =>
-              runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () =>
-                asStored(await handle(Object.freeze({ ...apiRequest, transaction }))),
-              ),
-            ),
-            controller.signal,
-          );
-          idempotency = outcome.outcome;
-          status = writeSuccess(
-            response,
-            context,
-            asResponse(outcome.result),
-            outcome.outcome === 'replayed'
-              ? { ...cors.headers, 'idempotency-replayed': 'true' }
-              : cors.headers,
-          );
         }
+        // the rest of the request, its handler and every log line it writes carry actor_id
+        const requestContext: RequestContext =
+          resolved?.kind === 'user'
+            ? Object.freeze({ ...context, actor_id: resolved.id })
+            : context;
+        const proceed = (): Promise<void> =>
+          runRoute(matched, match.params, verified, resolved, requestContext);
+        if (resolved?.kind === 'user') await extendContext({ actor_id: resolved.id }, proceed);
+        else await proceed();
       }
     } catch (thrown) {
       if (thrown instanceof ClientDisconnected) {
@@ -609,6 +528,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       status,
       durationMs: Math.max(0, Math.round(now() - startedAt)),
       principal,
+      actor,
       client,
       error: failure,
       clientDisconnected: disconnected && streamOutcome === undefined, // a stream's own end is its reason
@@ -637,6 +557,195 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       // a telemetry fault is the telemetry's; the response and its log line are already done
     }
     return status >= 500 ? failure : undefined;
+
+    /**
+     * From the idempotency key to the written response, inside the actor's context. Assigns the
+     * outcome variables of `serve`; a failure rejects to its catch.
+     */
+    async function runRoute(
+      route: RouteDefinition,
+      params: Readonly<Record<string, string>>,
+      principal: Principal,
+      actor: ResolvedActor | undefined,
+      requestContext: RequestContext,
+    ): Promise<void> {
+      const key =
+        route.idempotency === 'required'
+          ? requireIdempotencyKey(header(IDEMPOTENCY_KEY_HEADER))
+          : undefined;
+      const body: unknown =
+        route.body === 'json'
+          ? await underDeadline(
+              readJsonBody(request, settings.bodyLimitBytes, controller.signal),
+              controller.signal,
+            )
+          : undefined;
+      const rawBody =
+        route.body === 'raw'
+          ? await underDeadline(
+              readRawBody(request, settings.bodyLimitBytes, controller.signal),
+              controller.signal,
+            )
+          : undefined;
+      const expectedVersion =
+        route.concurrency === 'expected-version'
+          ? readExpectedVersion(
+              typeof body === 'object' && body !== null && !Array.isArray(body)
+                ? (body as Record<string, unknown>).expected_version
+                : undefined,
+            )
+          : undefined;
+      const apiRequest: ApiRequest = Object.freeze({
+        method: route.method,
+        path: url?.pathname ?? '/',
+        params,
+        query: url?.searchParams ?? new URLSearchParams(),
+        header,
+        context: requestContext,
+        principal,
+        ...(actor === undefined ? {} : { actor }),
+        authorizer,
+        body,
+        signal: controller.signal,
+        ...(expectedVersion === undefined ? {} : { expectedVersion }),
+      });
+      const access = route.access;
+      if (access !== undefined) {
+        // ADR-0011 S5: after the body and before any transaction or handler, under the deadline,
+        // so a denied request runs nothing and a replay is authorised again. The resource function
+        // fails closed with what it threw (its owner's 404, an outage's retryable code).
+        const resource =
+          access.resource === undefined
+            ? undefined
+            : await underDeadline(
+                Promise.resolve().then(() => access.resource?.(apiRequest)),
+                controller.signal,
+              );
+        await underDeadline(
+          authorize(
+            resource === undefined
+              ? { principal, permission: access.permission }
+              : { principal, permission: access.permission, resource },
+            { authorizer },
+          ),
+          controller.signal,
+        );
+      }
+      if (route.stream !== undefined) {
+        const stream = route.stream;
+        const streamSettings = settings.stream;
+        if (streamSettings === undefined) {
+          // createRequestListener makes this unreachable; fail closed if it ever is not.
+          throw new Error('a stream route was reached without its settings');
+        }
+        const resource = readStreamResource(stream.resource(apiRequest));
+        if (resource === undefined) throw new AppError(API_ROUTE_NOT_FOUND);
+        // Authorised before any byte, under the deadline; refusals are the standard envelope (D2, D3).
+        await underDeadline(
+          authorize({ principal, permission: stream.permission, resource }, { authorizer }),
+          controller.signal,
+        );
+        // a client that left during authorisation gets no stream, and none opens once shutdown began
+        if (clientGone()) throw new ClientDisconnected();
+        if (streams.closed || streams.size >= streamSettings.maxStreams) {
+          throw new AppError(API_STREAM_CAPACITY);
+        }
+        clearTimeout(deadline); // only an opened stream leaves the request deadline (D3)
+        status = 200;
+        streamOutcome = await runStatusStream({
+          response,
+          context,
+          resource,
+          notifier: stream.notifier,
+          settings: streamSettings,
+          registry: streams,
+          headers: cors.headers,
+        });
+        if (streamOutcome === 'failed') {
+          // nothing more could be written; logged, counted and reported as the unexpected failure it is
+          status = 500;
+          failure = toAppError(new Error('status stream failed'));
+        }
+      } else if (route.auth === 'signature') {
+        const webhook = route.webhook;
+        if (webhook === undefined || rawBody === undefined || database === undefined) {
+          // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+          throw new Error('a webhook route was reached without its verifier, body or database');
+        }
+        // The fingerprint is taken before the verifier sees the bytes, so nothing it does can change it.
+        const fingerprint = bodyFingerprint(rawBody);
+        // Verified before any statement: a refused delivery records and applies nothing (D5, D7).
+        const event = readVerifiedWebhook(
+          await underDeadline(
+            webhook.verifier.verify(Object.freeze({ rawBody, header }), {
+              correlationId: context.correlation_id,
+              cancellation: controller.signal,
+            }),
+            controller.signal,
+          ),
+        );
+        const handle = route.handle;
+        const receipt = { source: webhook.source, eventId: event.eventId, fingerprint };
+        const outcome = await underDeadline(
+          database.transaction((transaction) =>
+            receiveOnce(transaction, receipt, () =>
+              handle(Object.freeze({ ...apiRequest, webhook: event, transaction })),
+            ),
+          ),
+          controller.signal,
+        );
+        // One acknowledgement for every accepted delivery, first or repeated, so a provider sees the
+        // same answer whatever the timing; the handler's own result is not sent (D8, amended in review).
+        const duplicate = outcome.outcome === 'duplicate';
+        webhookOutcome = !duplicate
+          ? 'accepted'
+          : outcome.sameBody
+            ? 'duplicate'
+            : 'duplicate-differs';
+        status = writeSuccess(
+          response,
+          context,
+          { status: 202, data: { event_id: event.eventId, duplicate } },
+          cors.headers,
+        );
+      } else if (route.idempotency !== 'required') {
+        const result = await underDeadline(route.handle(apiRequest), controller.signal);
+        status = writeSuccess(response, context, result, cors.headers);
+      } else {
+        if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
+          // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
+          throw new Error('an idempotent route was reached without its key, database or identity');
+        }
+        const actor = principal.identity;
+        const handle = route.handle;
+        const operationId = route.operationId;
+        const fingerprint = requestFingerprint({
+          method: route.method,
+          operationId: route.operationId,
+          params,
+          query: [...apiRequest.query.entries()],
+          body,
+        });
+        // The transaction outlives a deadline: a late success still commits and a retry replays it.
+        const outcome = await underDeadline(
+          database.transaction((transaction) =>
+            runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () =>
+              asStored(await handle(Object.freeze({ ...apiRequest, transaction }))),
+            ),
+          ),
+          controller.signal,
+        );
+        idempotency = outcome.outcome;
+        status = writeSuccess(
+          response,
+          context,
+          asResponse(outcome.result),
+          outcome.outcome === 'replayed'
+            ? { ...cors.headers, 'idempotency-replayed': 'true' }
+            : cors.headers,
+        );
+      }
+    }
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {

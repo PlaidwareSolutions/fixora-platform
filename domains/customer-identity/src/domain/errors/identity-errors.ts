@@ -203,6 +203,58 @@ export const IDENTITY_STATE_INVALID = defineError({
   description: 'Raised with no details; never treated as a valid state.',
 });
 
+const APPLICATION_OWNER = 'FIX-ID-002';
+
+/*
+ * The application-layer refusals (FIX-ID-002, decision D13). Messages are fixed text; `details`,
+ * where present, name request fields only, never their values.
+ */
+
+/** A request body or path value outside its closed field set or grammar (unknown fields refused). */
+export const IDENTITY_REQUEST_INVALID = defineError({
+  code: 'IDENTITY_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The request is not valid.',
+  owner: APPLICATION_OWNER,
+  description:
+    'details.fields lists the names of the missing or malformed fields, never their values; a body with a field the operation does not define is reported as "body", never by the key sent.',
+});
+
+/**
+ * Household invitations fail closed while their validity (OD-ID-002-01) and what marks one sent
+ * (OD-ID-003-01) are open (FIX-ID-002 D9; AC-13). Raised before any read or write, with no details.
+ */
+export const IDENTITY_INVITATIONS_UNAVAILABLE = defineError({
+  code: 'IDENTITY_INVITATIONS_UNAVAILABLE',
+  category: 'CONFLICT',
+  status: 422,
+  retryable: false,
+  message: 'Household invitations are not available yet.',
+  owner: APPLICATION_OWNER,
+});
+
+/** `AssignRole` names a role key the catalog does not hold (AC-09). */
+export const IDENTITY_ROLE_NOT_FOUND = defineError({
+  code: 'IDENTITY_ROLE_NOT_FOUND',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The role does not exist.',
+  owner: APPLICATION_OWNER,
+});
+
+/** No property access grant has the given id (the revoke route's resource lookup). */
+export const IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND = defineError({
+  code: 'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The property access grant was not found.',
+  owner: APPLICATION_OWNER,
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,
@@ -222,4 +274,8 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
   IDENTITY_REASON_REQUIRED,
   IDENTITY_STATE_INVALID,
+  IDENTITY_REQUEST_INVALID,
+  IDENTITY_INVITATIONS_UNAVAILABLE,
+  IDENTITY_ROLE_NOT_FOUND,
+  IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND,
 ] as const);

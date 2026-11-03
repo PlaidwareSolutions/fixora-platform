@@ -8,20 +8,26 @@ import {
   type QueryRow,
   type Transaction,
 } from '@fixora/platform-database';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
 import { describeError } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
 import type { FactInput, PropertyState } from '../../domain/aggregates/property.js';
 import {
   type FactRow,
+  INSERT_DISPUTE_SQL,
   INSERT_FACT_SQL,
   INSERT_IDENTIFIER_SQL,
   INSERT_PROVENANCE_SQL,
+  LOCK_PROPERTY_SQL,
+  SELECT_FACTS_SQL,
   SELECT_PROPERTY_SQL,
+  UPDATE_FACT_STATUS_SQL,
   UPDATE_PROPERTY_SQL,
   categorise,
   confidenceParam,
+  createPropertyRepository,
   propertyRepository,
   toFact,
 } from './property-repository.js';
@@ -30,8 +36,9 @@ import {
  * Unit tests of the Property repository without PostgreSQL (FIX-HOME-001 decisions D9 to D11):
  * row mapping, the method surface (AC-05: no provenance update), input checks that fail before any
  * statement, and the AC-10 pass-through of a connection-class failure at every statement of a save
- * after the version update. The fake transaction answers by statement; the real-database paths are
- * the integration suites'.
+ * after the version update. Since FIX-HOME-003 (D11): the lifecycle refusals before any write and
+ * the write order the `0014` guards need. The fake transaction answers by statement; the
+ * real-database paths are the integration suites'.
  */
 
 const ADDRESS_LINE = '4321 Unit Test Boulevard';
@@ -45,13 +52,13 @@ function factInput(
 ) {
   return {
     id: randomUUID(),
-    status: 'INFERRED',
+    status: 'REPORTED',
     provenance: {
       sourceType: 'USER_PROVIDED',
       sourceReference: null,
       observedAt: new Date('2026-10-01T12:00:00.000Z'),
       confidence: null,
-      status: 'INFERRED',
+      status: 'REPORTED',
       createdBy: userActor,
       supersedesFactId: null,
     },
@@ -105,11 +112,17 @@ interface Fake {
 }
 
 /**
- * A transaction that answers the version update with version 2, the property read with a stored
- * DRAFT property and no children, and every write with one row; statement `failAt` (0-based)
- * rejects with `failure` instead.
+ * A transaction that answers the row lock with a stored property at version 1 (`DRAFT` unless
+ * `stored` says otherwise), the version update with version 2, the property read with that property
+ * and the fact read with `stored.facts` (no other children), and every write with one row;
+ * statement `failAt` (0-based) rejects with `failure` instead.
  */
-function fakeTransaction(propertyId: string, failAt = -1, failure?: Error): Fake {
+function fakeTransaction(
+  propertyId: string,
+  failAt = -1,
+  failure?: Error,
+  stored: { readonly status?: string; readonly facts?: readonly FactRow[] } = {},
+): Fake {
   const statements: string[] = [];
   const params: (readonly QueryParam[])[] = [];
   const now = new Date();
@@ -124,13 +137,16 @@ function fakeTransaction(propertyId: string, failAt = -1, failure?: Error): Fake
       if (index === failAt) return Promise.reject(failure ?? new Error('failure'));
       const answer = (rows: readonly QueryRow[], rowCount = rows.length) =>
         Promise.resolve({ rows: rows as readonly Row[], rowCount });
+      if (sql === LOCK_PROPERTY_SQL)
+        return answer([{ status: stored.status ?? 'DRAFT', version: 1 }]);
       if (sql === UPDATE_PROPERTY_SQL) return answer([{ version: 2 }]);
+      if (sql === SELECT_FACTS_SQL) return answer(stored.facts ?? []);
       if (sql === SELECT_PROPERTY_SQL) {
         return answer([
           {
             id: propertyId,
             household_id: randomUUID(),
-            status: 'DRAFT',
+            status: stored.status ?? 'DRAFT',
             status_changed_at: now,
             version: 2,
             created_at: now,
@@ -320,7 +336,8 @@ describe('FIX-HOME-001 AC-05 and D9: the repository surface', () => {
     const propertyId = randomUUID();
     const fake = fakeTransaction(propertyId);
     await propertyRepository.saveProperty(fake.tx, firstSave(propertyId));
-    expect(fake.statements[0]).toBe(UPDATE_PROPERTY_SQL);
+    // FIX-HOME-003 D11: the row lock first, then the version update
+    expect(fake.statements.slice(0, 2)).toEqual([LOCK_PROPERTY_SQL, UPDATE_PROPERTY_SQL]);
     const provenance = fake.statements.indexOf(INSERT_PROVENANCE_SQL);
     const fact = fake.statements.indexOf(INSERT_FACT_SQL);
     const identifier = fake.statements.indexOf(INSERT_IDENTIFIER_SQL);
@@ -354,4 +371,268 @@ describe('FIX-HOME-001 AC-10: a connection lost during a save is never reported 
       }
     },
   );
+});
+
+const JOB_ACTOR_ID = '5d7c2a10-4b8e-4f1a-9c3d-2e6f8a0b1c4d';
+/** The real registry with one test job, so a registered `system` actor reaches the lifecycle rules. */
+const TEST_REGISTRY: SystemActorRegistry = {
+  version: 2,
+  entries: [
+    ...SYSTEM_ACTORS.entries,
+    {
+      key: 'home.test-job',
+      actor_id: JOB_ACTOR_ID,
+      kind: 'job',
+      owner: 'FIX-HOME-003',
+      since: 2,
+      description: 'Test only.',
+    },
+  ],
+};
+
+describe('FIX-HOME-003 D11: the lifecycle guards of a save', () => {
+  const withJob = createPropertyRepository({ systemActors: TEST_REGISTRY });
+  /** A stored fact row of `propertyId` (a user statement, REPORTED unless overridden). */
+  const storedRow = (propertyId: string, fields: Partial<FactRow> = {}): FactRow =>
+    fakeRow({
+      property_id: propertyId,
+      source_type: 'USER_PROVIDED',
+      source_reference: null,
+      confidence: null,
+      status: 'REPORTED',
+      provenance_status: 'REPORTED',
+      ...fields,
+    });
+  /** The next state over `stored` facts, each as stored (a loaded fact is a valid input). */
+  const stateOver = (
+    propertyId: string,
+    stored: readonly FactRow[],
+    fields: Partial<PropertyState> = {},
+  ): PropertyState => ({
+    property: { id: propertyId, version: 1, status: 'DRAFT' },
+    address: null,
+    systems: [],
+    equipment: [],
+    identifiers: [],
+    facts: stored.map(toFact),
+    ...fields,
+  });
+
+  test('a dispute row is written before the status move, and a status move before a new fact', async () => {
+    const propertyId = randomUUID();
+    const [disputed, replaced] = [
+      storedRow(propertyId),
+      storedRow(propertyId, { attribute: 'stories' }),
+    ];
+    const base = stateOver(propertyId, [disputed, replaced]);
+    const successor = factInput({
+      subject: { type: 'property' },
+      attribute: 'stories',
+      value: 3,
+      provenance: {
+        ...factInput({ subject: { type: 'property' }, attribute: 'x', value: 1 }).provenance,
+        supersedesFactId: replaced.id,
+      },
+    });
+    const next: PropertyState = {
+      ...base,
+      facts: [
+        ...base.facts.map((fact) =>
+          fact.id === disputed.id
+            ? { ...fact, status: 'DISPUTED' as const }
+            : { ...fact, status: 'SUPERSEDED' as const },
+        ),
+        successor,
+      ],
+      disputes: [
+        { factId: disputed.id, disputedBy: userActor, disputedAt: new Date(), reasonCode: null },
+      ],
+    };
+    const fake = fakeTransaction(propertyId, -1, undefined, { facts: [disputed, replaced] });
+    await propertyRepository.saveProperty(fake.tx, next);
+    const order = [
+      INSERT_DISPUTE_SQL,
+      UPDATE_FACT_STATUS_SQL,
+      INSERT_PROVENANCE_SQL,
+      INSERT_FACT_SQL,
+    ];
+    const positions = order.map((sql) => fake.statements.indexOf(sql));
+    expect(positions.every((position) => position > 1)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(fake.statements.filter((sql) => sql === UPDATE_FACT_STATUS_SQL)).toHaveLength(2);
+  });
+
+  test.each([
+    [
+      'a stored ARCHIVED property, status unchanged',
+      'ARCHIVED',
+      'ARCHIVED',
+      'HOME_PROPERTY_ARCHIVED',
+    ],
+    ['ARCHIVED -> ACTIVE', 'ARCHIVED', 'ACTIVE', 'HOME_PROPERTY_ARCHIVED'],
+    ['ACTIVE -> DRAFT', 'ACTIVE', 'DRAFT', 'HOME_PROPERTY_TRANSITION_INVALID'],
+    ['DRAFT -> ACTIVE without an address', 'DRAFT', 'ACTIVE', 'HOME_PROPERTY_ADDRESS_REQUIRED'],
+  ] as const)(
+    '%s is refused after the row lock, before any write',
+    async (_name, from, to, code) => {
+      const propertyId = randomUUID();
+      const fake = fakeTransaction(propertyId, -1, undefined, { status: from });
+      const next = stateOver(propertyId, [], {
+        property: { id: propertyId, version: 1, status: to },
+      });
+      const error: unknown = await propertyRepository
+        .saveProperty(fake.tx, next)
+        .catch((e: unknown) => e);
+      expect(isAppError(error) && error.code).toBe(code);
+      expect(fake.statements).toEqual([LOCK_PROPERTY_SQL]);
+    },
+  );
+
+  test('a stale version is VERSION_CONFLICT from the row lock, naming the stored version', async () => {
+    const propertyId = randomUUID();
+    const fake = fakeTransaction(propertyId);
+    const next = stateOver(propertyId, [], {
+      property: { id: propertyId, version: 4, status: 'DRAFT' },
+    });
+    const error: unknown = await propertyRepository
+      .saveProperty(fake.tx, next)
+      .catch((e: unknown) => e);
+    expect(isAppError(error) && [error.code, error.details]).toEqual([
+      'VERSION_CONFLICT',
+      { current_version: 1 },
+    ]);
+    expect(fake.statements).toEqual([LOCK_PROPERTY_SQL]);
+  });
+
+  test('fact lifecycle refusals carry the domain code and write no child row', async () => {
+    const propertyId = randomUUID();
+    const stored = storedRow(propertyId, { attribute: 'roof_material', value: FACT_VALUE });
+    const confirmed = storedRow(propertyId, {
+      attribute: 'fuel_type',
+      source_type: 'TECHNICIAN_CONFIRMED',
+      status: 'TECHNICIAN_CONFIRMED',
+      provenance_status: 'TECHNICIAN_CONFIRMED',
+    });
+    const base = stateOver(propertyId, [stored, confirmed]);
+    const withStatus = (id: string, status: PropertyState['facts'][number]['status']) =>
+      base.facts.map((fact) => (fact.id === id ? { ...fact, status } : fact));
+    const successorOf = (
+      id: string,
+      attribute: string,
+      provenance: Partial<FactInput['provenance']> = {},
+    ) => {
+      const fact = factInput({ subject: { type: 'property' }, attribute, value: 'slate' });
+      return { ...fact, provenance: { ...fact.provenance, supersedesFactId: id, ...provenance } };
+    };
+    const cases: readonly [string, PropertyState, string][] = [
+      [
+        'REPORTED -> INFERRED in place',
+        { ...base, facts: withStatus(stored.id, 'INFERRED') },
+        'HOME_FACT_TRANSITION_INVALID',
+      ],
+      [
+        'DISPUTED without its dispute',
+        { ...base, facts: withStatus(stored.id, 'DISPUTED') },
+        'HOME_FACT_TRANSITION_INVALID',
+      ],
+      [
+        'SUPERSEDED without a successor',
+        { ...base, facts: withStatus(stored.id, 'SUPERSEDED') },
+        'HOME_FACT_TRANSITION_INVALID',
+      ],
+      [
+        'a dispute of a fact not moved to DISPUTED',
+        {
+          ...base,
+          disputes: [
+            { factId: stored.id, disputedBy: userActor, disputedAt: new Date(), reasonCode: null },
+          ],
+        },
+        'HOME_FACT_TRANSITION_INVALID',
+      ],
+      [
+        'a new USER_PROVIDED fact asserted INFERRED',
+        {
+          ...base,
+          facts: [
+            ...base.facts,
+            factInput({
+              subject: { type: 'property' },
+              attribute: 'stories',
+              value: 2,
+              status: 'INFERRED',
+              provenance: {
+                ...factInput({ subject: { type: 'property' }, attribute: 'x', value: 1 })
+                  .provenance,
+                status: 'INFERRED',
+              },
+            }),
+          ],
+        },
+        'HOME_FACT_SOURCE_INVALID',
+      ],
+      [
+        'a confirming source from a system actor',
+        {
+          ...base,
+          facts: [
+            ...base.facts,
+            factInput({
+              subject: { type: 'property' },
+              attribute: 'stories',
+              value: 2,
+              status: 'HUMAN_REVIEWED',
+              provenance: {
+                ...factInput({ subject: { type: 'property' }, attribute: 'x', value: 1 })
+                  .provenance,
+                sourceType: 'HUMAN_REVIEWED',
+                status: 'HUMAN_REVIEWED',
+                createdBy: { type: 'system', id: JOB_ACTOR_ID },
+              },
+            }),
+          ],
+        },
+        'HOME_FACT_CONFIRMATION_ACTOR_INVALID',
+      ],
+      [
+        'a successor of an unknown fact',
+        { ...base, facts: [...base.facts, successorOf(randomUUID(), 'roof_material')] },
+        'HOME_FACT_NOT_FOUND',
+      ],
+      [
+        'a successor of another attribute',
+        {
+          ...base,
+          facts: [...withStatus(stored.id, 'SUPERSEDED'), successorOf(stored.id, 'roof_color')],
+        },
+        'HOME_FACT_TRANSITION_INVALID',
+      ],
+      [
+        'a successor whose predecessor stays current',
+        { ...base, facts: [...base.facts, successorOf(stored.id, 'roof_material')] },
+        'HOME_FACT_TRANSITION_INVALID',
+      ],
+      [
+        'a user statement superseding a technician-confirmed fact',
+        {
+          ...base,
+          facts: [
+            ...withStatus(confirmed.id, 'SUPERSEDED'),
+            successorOf(confirmed.id, 'fuel_type'),
+          ],
+        },
+        'HOME_FACT_TRANSITION_INVALID',
+      ],
+    ];
+    for (const [name, next, code] of cases) {
+      const fake = fakeTransaction(propertyId, -1, undefined, { facts: [stored, confirmed] });
+      const error: unknown = await withJob.saveProperty(fake.tx, next).catch((e: unknown) => e);
+      expect(isAppError(error) && error.code, name).toBe(code);
+      expect(JSON.stringify(error), name).not.toContain(FACT_VALUE);
+      expect(
+        fake.statements.filter((sql) => sql.startsWith('INSERT') || sql === UPDATE_FACT_STATUS_SQL),
+        name,
+      ).toEqual([]);
+    }
+  });
 });

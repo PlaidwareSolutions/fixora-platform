@@ -19,7 +19,7 @@ import {
   isConsentType,
 } from '../../domain/aggregates/consent-ledger.js';
 import { stateInvalid } from '../../domain/state-machines/transition.js';
-import { isUuid, isVersionIdentifier } from '../../domain/value-objects/identifiers.js';
+import { isSnakeKey, isUuid, isVersionIdentifier } from '../../domain/value-objects/identifiers.js';
 import { assertTransaction, assertUuid, onlyRow, write } from './sql.js';
 
 /**
@@ -45,6 +45,7 @@ interface TermsRow extends QueryRow {
   readonly id: string;
   readonly seq: string;
   readonly user_id: string;
+  readonly document_type: string;
   readonly terms_version: string;
   readonly accepted_at: Date;
   readonly recorded_at: Date;
@@ -52,7 +53,8 @@ interface TermsRow extends QueryRow {
 
 const CONSENT_COLUMNS =
   'id, seq::text AS seq, user_id, consent_type, scope, household_id, status, policy_or_terms_version, effective_at, recorded_at';
-const TERMS_COLUMNS = 'id, seq::text AS seq, user_id, terms_version, accepted_at, recorded_at';
+const TERMS_COLUMNS =
+  'id, seq::text AS seq, user_id, document_type, terms_version, accepted_at, recorded_at';
 
 // The select lists return `seq` as text under the name `seq`, and an unqualified ORDER BY name binds
 // to an output column first, so every ORDER BY names the table column (`consents.seq`): ordering by
@@ -61,7 +63,7 @@ const TERMS_COLUMNS = 'id, seq::text AS seq, user_id, terms_version, accepted_at
 export const INSERT_CONSENT_SQL = `INSERT INTO identity.consents (user_id, consent_type, scope, household_id, status, policy_or_terms_version, effective_at) VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now())) RETURNING ${CONSENT_COLUMNS}`;
 export const SELECT_LATEST_CONSENT_SQL = `SELECT ${CONSENT_COLUMNS} FROM identity.consents WHERE user_id = $1 AND consent_type = $2 AND scope = $3 AND household_id IS NOT DISTINCT FROM $4 ORDER BY consents.seq DESC LIMIT 1`;
 export const SELECT_CONSENTS_SQL = `SELECT ${CONSENT_COLUMNS} FROM identity.consents WHERE user_id = $1 ORDER BY consents.seq`;
-export const INSERT_TERMS_SQL = `INSERT INTO identity.terms_acceptances (user_id, terms_version, accepted_at) VALUES ($1, $2, COALESCE($3, now())) RETURNING ${TERMS_COLUMNS}`;
+export const INSERT_TERMS_SQL = `INSERT INTO identity.terms_acceptances (user_id, document_type, terms_version, accepted_at) VALUES ($1, $2, $3, COALESCE($4, now())) RETURNING ${TERMS_COLUMNS}`;
 export const SELECT_TERMS_SQL = `SELECT ${TERMS_COLUMNS} FROM identity.terms_acceptances WHERE user_id = $1 ORDER BY terms_acceptances.seq`;
 
 /** D10: an unknown loaded consent type or status fails closed with `IDENTITY_STATE_INVALID`. */
@@ -85,6 +87,7 @@ function toTerms(row: TermsRow): TermsAcceptance {
     id: row.id,
     seq: row.seq,
     userId: row.user_id,
+    documentType: row.document_type,
     termsVersion: row.terms_version,
     acceptedAt: row.accepted_at,
     recordedAt: row.recorded_at,
@@ -173,6 +176,11 @@ export const consentLedgerRepository: ConsentLedgerRepository = Object.freeze({
     assertTransaction(tx, operation);
     if (!isRecord(input)) throw new TypeError(`${operation}: input must be an object`);
     const userId = assertUuid(input.userId, operation, 'input.userId');
+    if (!isSnakeKey(input.documentType)) {
+      throw new TypeError(
+        `${operation}: input.documentType must be a snake_case key of at most 64 characters`,
+      );
+    }
     if (!isVersionIdentifier(input.termsVersion)) {
       throw new TypeError(
         `${operation}: input.termsVersion must be a version identifier of at most 64 characters`,
@@ -184,6 +192,7 @@ export const consentLedgerRepository: ConsentLedgerRepository = Object.freeze({
     }
     const result = await write<TermsRow>(tx, INSERT_TERMS_SQL, [
       userId,
+      input.documentType,
       input.termsVersion,
       acceptedAt,
     ]);

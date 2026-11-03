@@ -158,6 +158,12 @@ describe('fixora-api bootstrap against the real database', () => {
         error: { code: 'AUTH_PROVIDER_UNAVAILABLE', retryable: true },
       });
 
+      // FIX-ID-002: the identity routes are mounted and, with the unselected provider and the
+      // deny-all authoriser, refuse an anonymous caller before anything is read
+      const me = await fetch(`${base}/api/v1/me`);
+      expect(me.status).toBe(401);
+      expect(await json(me)).toMatchObject({ error: { code: 'AUTH_REQUIRED' } });
+
       // FIX-OBS-001: alive, and ready against the real database and its approved schemas
       expect((await fetch(`${base}/health/live`)).status).toBe(200);
       const readiness = await fetch(`${base}/health/ready`);
@@ -181,7 +187,7 @@ describe('fixora-api bootstrap against the real database', () => {
     expect(
       sink.records.find((record) => record.message === 'fixora-api started: listening'),
     ).toMatchObject({
-      routes: 3,
+      routes: 26, // the root, two health probes and the 23 Customer & Identity routes (FIX-ID-002)
       auth_provider: 'unselected',
       authorizer: 'deny-all',
       log_level: 'info',
@@ -190,7 +196,7 @@ describe('fixora-api bootstrap against the real database', () => {
       declared_policies: 0, // FIX-RISK-002 D7: no code policy is declared in Wave 1
     });
     // the two successful probes are logged at debug, below this logger's info level (D5)
-    expect(messages.filter((message) => message === 'api request')).toHaveLength(5);
+    expect(messages.filter((message) => message === 'api request')).toHaveLength(6);
     expect(messages.at(-1)).toBe('fixora-api stopped');
     const text = JSON.stringify(sink.records);
     expect(text).not.toContain(required('DATABASE_URL'));
