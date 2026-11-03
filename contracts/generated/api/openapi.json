@@ -4219,7 +4219,7 @@
       "post": {
         "operationId": "joinWaitlist",
         "summary": "Join the out-of-area waitlist",
-        "description": "JoinWaitlist (FIX-HOME-006): needs the effective waitlist consent, read from Customer & Identity at decision time; a ZIP an open region covers is refused; a second join for the same ZIP returns the existing entry (200). Keeps the internal user id, the ZIP code and the market only. Permission waitlist.join.",
+        "description": "JoinWaitlist (FIX-HOME-006): needs the effective waitlist consent, read from Customer & Identity at decision time; a ZIP an open region covers is refused; a second join for the same ZIP returns the existing entry (200). Keeps the internal user id, the ZIP code and the market only; the response carries identifiers and never the ZIP code, because an idempotent success body is kept for 30 days (the client knows the ZIP it sent; ListMyWaitlistEntries reads it). Permission waitlist.join.",
         "security": [
           {
             "bearerAuth": []
@@ -4260,7 +4260,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/WaitlistEntryResponse"
+                      "$ref": "#/components/schemas/WaitlistJoinedResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -4283,7 +4283,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/WaitlistEntryResponse"
+                      "$ref": "#/components/schemas/WaitlistJoinedResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -6629,6 +6629,33 @@
           "postal_code": {
             "type": "string",
             "pattern": "^[0-9]{5}$"
+          },
+          "market_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WaitlistJoinedResponse": {
+        "description": "The joined (or already present) waitlist entry: identifiers only, never the ZIP code, because this idempotent success body is kept for 30 days.",
+        "type": "object",
+        "required": [
+          "waitlist_entry_id",
+          "market_id",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "waitlist_entry_id": {
+            "type": "string",
+            "format": "uuid"
           },
           "market_id": {
             "type": [

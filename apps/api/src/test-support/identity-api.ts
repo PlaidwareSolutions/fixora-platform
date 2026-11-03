@@ -62,8 +62,10 @@ import type { SystemActorRegistry } from '@fixora/platform-events';
 import {
   type MemorySink,
   NOOP_TELEMETRY,
+  type TelemetryRecord,
   createLogger,
   createMemorySink,
+  createTelemetry,
   runWithContext,
 } from '@fixora/platform-observability';
 
@@ -279,6 +281,8 @@ export interface IdentityApi {
   readonly provider: FakeAuthenticationProvider;
   readonly resolver: ActorResolver & { fail(error: Error | undefined): void };
   readonly sink: MemorySink;
+  /** Every telemetry record the Home Intelligence application emitted (FIX-HOME-006 R2: gauges). */
+  readonly metrics: readonly TelemetryRecord[];
   readonly contract: ApiContract;
   /** An unused principal of the pool. */
   principal(): Principal;
@@ -398,10 +402,18 @@ export async function startIdentityApi(
     },
   };
   // FIX-HOME-002: the home routes too, with the composed list over the identity facade
+  const metrics: TelemetryRecord[] = [];
   const home = createHomeIntelligenceApplication({
     database: faults,
     logger,
-    telemetry: NOOP_TELEMETRY,
+    telemetry: createTelemetry({
+      identity: IDENTITY,
+      exporter: {
+        export(record) {
+          metrics.push(record);
+        },
+      },
+    }),
     waitlistConsent: consent,
     systemActors: TEST_HOME_SYSTEM_ACTORS,
   });
@@ -473,6 +485,7 @@ export async function startIdentityApi(
     provider,
     resolver,
     sink,
+    metrics,
     contract,
     expiredToken,
     principal() {

@@ -67,7 +67,10 @@ describe('FIX-HOME-006 waitlist through the API', () => {
 
   function permit(): void {
     allow(a(), [
-      { principal: admin, keys: [...WAITLIST_KEYS, 'waitlist.read-demand', 'geography.read'] },
+      {
+        principal: admin,
+        keys: [...WAITLIST_KEYS, 'waitlist.read-demand', 'geography.read', 'geography.manage'],
+      },
       ...users.map((user) => ({ principal: user.principal, keys: WAITLIST_KEYS })),
     ]);
   }
@@ -144,7 +147,13 @@ describe('FIX-HOME-006 waitlist through the API', () => {
     a().recording.clearWrites();
     const joined = await join(principal, ZIP_IN_CLOSED);
     expect(joined.status).toBe(201);
-    expect(joined.data).toMatchObject({ postal_code: ZIP_IN_CLOSED, market_id: MARKET });
+    expect(joined.data).toMatchObject({ market_id: MARKET });
+    // R1: identifiers only; the ZIP is in the row, never in the response or its idempotency snapshot
+    expect(Object.keys(joined.data).sort()).toEqual([
+      'created_at',
+      'market_id',
+      'waitlist_entry_id',
+    ]);
     expect(a().consent.reads).toBe(reads + 1);
     const writes = a().recording.writes.at(-1);
     if (writes === undefined) throw new Error('no writes recorded');
@@ -308,6 +317,94 @@ describe('FIX-HOME-006 waitlist through the API', () => {
     await join(owner.principal, ZIP_IN_NONE);
     const own = await remove({ type: 'user', userId: owner.userId });
     expect(own.data).toEqual({ user_id: owner.userId, deleted: 1 });
+  });
+
+  test('R1: no idempotency record of a join holds the ZIP code, so leaving or withdrawing consent leaves no user-to-ZIP link behind', async () => {
+    const { principal, userId } = await user();
+    await consent(userId, 'grantConsent');
+    const joined = await join(principal, ZIP_IN_CLOSED);
+    expect(joined.status).toBe(201);
+    const records = await a().admin.rows<{ snapshot: string | null; reference: string | null }>(
+      "SELECT response_snapshot_or_hash AS snapshot, result_reference AS reference FROM platform.idempotency_records WHERE operation LIKE '%joinWaitlist'",
+    );
+    expect(records.length).toBeGreaterThan(0);
+    for (const record of records) {
+      expect(`${record.snapshot ?? ''}${record.reference ?? ''}`).not.toContain(ZIP_IN_CLOSED);
+      expect(`${record.snapshot ?? ''}${record.reference ?? ''}`).not.toContain(ZIP_IN_NONE);
+    }
+    // the ZIP is still read from current data, which the deletion path removes
+    expect(await mine(principal)).toMatchObject([{ postal_code: ZIP_IN_CLOSED }]);
+    await leave(principal, joined.data.waitlist_entry_id as string);
+    expect(await mine(principal)).toEqual([]);
+  });
+
+  test('R3: a repeat join after the region opened returns the existing entry; a new join of the now-served ZIP is refused', async () => {
+    const earlier = await user();
+    await consent(earlier.userId, 'grantConsent');
+    const joined = await join(earlier.principal, ZIP_IN_CLOSED);
+    expect(joined.status).toBe(201);
+    await a().admin.rows("UPDATE home.service_regions SET status = 'OPEN' WHERE id = $1", [REGION]);
+    try {
+      const again = await join(earlier.principal, ZIP_IN_CLOSED);
+      expect(again.status).toBe(200);
+      expect(again.data).toEqual(joined.data);
+      const later = await user();
+      await consent(later.userId, 'grantConsent');
+      const refused = await join(later.principal, ZIP_IN_CLOSED);
+      expect(refused.status).toBe(409);
+      expect(refused.code).toBe('HOME_WAITLIST_AREA_SERVED');
+      expect(await entriesOf(later.userId)).toEqual([]);
+    } finally {
+      await a().admin.rows("UPDATE home.service_regions SET status = 'CLOSED' WHERE id = $1", [
+        REGION,
+      ]);
+    }
+  });
+
+  test('R2: the waitlist size gauge is set from committed rows after the commit, and not at all when the transaction rolls back', async () => {
+    const { principal, userId } = await user();
+    await consent(userId, 'grantConsent');
+    const committed = async () =>
+      Number(
+        (
+          await a().admin.rows<{ n: string }>(
+            'SELECT count(*)::text AS n FROM home.waitlist_entries WHERE market_id IS NOT NULL',
+          )
+        )[0]?.n ?? '0',
+      );
+    const gauges = (from: number) =>
+      a()
+        .metrics.slice(from)
+        .filter(
+          (record) =>
+            record.kind === 'metric' &&
+            record.name === 'home.waitlist.size' &&
+            record.labels.market_known === 'yes',
+        )
+        .map((record) => (record.kind === 'metric' ? record.value : -1));
+    const before = await committed();
+    let mark = a().metrics.length;
+    a().faults.beforeCommit(() => {
+      throw new Error('fixture: the request transaction fails at commit');
+    });
+    try {
+      const failed = await join(principal, ZIP_IN_CLOSED);
+      expect(failed.status).toBe(500);
+    } finally {
+      a().faults.beforeCommit(undefined);
+    }
+    expect(await committed()).toBe(before);
+    // the hook runs after the response is written, so the gauge is awaited, never read at once
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(gauges(mark)).toEqual([]); // nothing committed, so nothing observed
+    mark = a().metrics.length;
+    const joined = await join(principal, ZIP_IN_CLOSED);
+    expect(joined.status).toBe(201);
+    expect(await committed()).toBe(before + 1);
+    await expect.poll(() => gauges(mark), { timeout: 3000 }).toEqual([before + 1]);
+    mark = a().metrics.length;
+    await leave(principal, joined.data.waitlist_entry_id as string);
+    await expect.poll(() => gauges(mark), { timeout: 3000 }).toEqual([before]);
   });
 
   test('AC-08: demand is counts by ZIP and market, never a user id', async () => {

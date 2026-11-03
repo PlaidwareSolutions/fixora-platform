@@ -423,7 +423,7 @@ export function homeRoutes(options: HomeRoutesOptions): RouteDefinition[] {
  * decision pool (ADR-0011 P1). Every `POST` is idempotent; the privileged updates are versioned.
  */
 function geographyRoutes(application: HomeIntelligenceApplication): RouteDefinition[] {
-  const { commands, queries } = application;
+  const { commands, queries, observations } = application;
   const regionId = (request: ApiRequest): string =>
     pathId(request, 'serviceRegionId', 'service_region_id');
   const manage = (input: {
@@ -467,13 +467,15 @@ function geographyRoutes(application: HomeIntelligenceApplication): RouteDefinit
       idempotency: 'required',
       access: access(WAITLIST_JOIN),
       errors: [REQUEST_INVALID, CONSENT_REQUIRED, CONSENT_UNAVAILABLE, AREA_SERVED, WRITE_REJECTED],
-      handle: async (request) =>
-        answer(
-          await commands.joinWaitlist(transactionOf(request), {
-            actor: actingUser(request),
-            body: request.body,
-          }),
-        ),
+      handle: async (request) => {
+        const joined = await commands.joinWaitlist(transactionOf(request), {
+          actor: actingUser(request),
+          body: request.body,
+        });
+        // D12, R2: the waitlist size from committed rows, once this transaction has committed
+        if (joined.outcome === 'created') request.afterCommit?.(observations.waitlistSize);
+        return answer(joined);
+      },
     }),
     route({
       method: 'GET',
@@ -490,13 +492,14 @@ function geographyRoutes(application: HomeIntelligenceApplication): RouteDefinit
       idempotency: 'required',
       access: access(WAITLIST_LEAVE),
       errors: [REQUEST_INVALID, ENTRY_NOT_FOUND, WRITE_REJECTED],
-      handle: async (request) =>
-        answer(
-          await commands.leaveWaitlist(transactionOf(request), {
-            actor: actingUser(request),
-            entryId: pathId(request, 'entryId', 'waitlist_entry_id'),
-          }),
-        ),
+      handle: async (request) => {
+        const left = await commands.leaveWaitlist(transactionOf(request), {
+          actor: actingUser(request),
+          entryId: pathId(request, 'entryId', 'waitlist_entry_id'),
+        });
+        request.afterCommit?.(observations.waitlistSize); // D12, R2
+        return answer(left);
+      },
     }),
     route({
       method: 'GET',

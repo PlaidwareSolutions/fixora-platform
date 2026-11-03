@@ -15,6 +15,7 @@ import type {
   WaitlistEntriesRemovedResponse,
   WaitlistEntryLeftResponse,
   WaitlistEntryResponse,
+  WaitlistJoinedResponse,
 } from '../queries/dto.js';
 import {
   type CommandResult,
@@ -55,9 +56,12 @@ export const WAITLIST_LEAVE = declareHomePermission({
 });
 
 /**
- * The waitlist size (D12), set after each join and leave: `market_known` `yes` for entries whose ZIP
- * lies in a known market, `no` for the rest. A metric label never names an identifier (FIX-OBS-002
- * D3), so the size of each market is read from `GetWaitlistDemand`, the business-health query.
+ * The waitlist size (D12; review finding R2): `market_known` `yes` for entries whose ZIP lies in a
+ * known market, `no` for the rest. A metric label never names an identifier (FIX-OBS-002 D3), so
+ * the size of each market is read from `GetWaitlistDemand`, the business-health query. The gauge is
+ * set by `observeWaitlistSize` (`geography-queries.ts`) from a read on its own transaction **after
+ * the request transaction has committed** (the route's `afterCommit` hook), never from inside the
+ * open transaction, where the count would include an uncommitted write and stay wrong on rollback.
  */
 export const HOME_WAITLIST_SIZE_GAUGE = defineGauge({
   name: 'home.waitlist.size',
@@ -74,7 +78,8 @@ export const HOME_WAITLIST_SIZE_GAUGE = defineGauge({
  */
 export const REMOVE_USER_WAITLIST_ENTRIES_KEYS: readonly string[] = Object.freeze([]);
 
-function toEntryResponse(entry: WaitlistEntryRecord): WaitlistEntryResponse {
+/** The list response (a read, no idempotency record): the entry with its ZIP code. */
+export function toWaitlistEntryResponse(entry: WaitlistEntryRecord): WaitlistEntryResponse {
   return Object.freeze({
     waitlist_entry_id: entry.id,
     postal_code: entry.postalCode,
@@ -83,17 +88,18 @@ function toEntryResponse(entry: WaitlistEntryRecord): WaitlistEntryResponse {
   });
 }
 
-export { toEntryResponse as toWaitlistEntryResponse };
-
-async function recordSize(runtime: CommandRuntime, tx: Transaction): Promise<void> {
-  const sizes = await runtime.geography.waitlistSizes(tx);
-  try {
-    const gauge = runtime.telemetry.gauge(HOME_WAITLIST_SIZE_GAUGE);
-    gauge.set(sizes.inMarket, { market_known: 'yes' });
-    gauge.set(sizes.noMarket, { market_known: 'no' });
-  } catch {
-    // telemetry never fails the command it observes
-  }
+/**
+ * The join response (review finding R1): identifiers only. An idempotent route's success body is
+ * kept in `platform.idempotency_records` for 30 days, beyond this domain's deletion path, so the
+ * response never carries the ZIP code; the client knows the ZIP it sent, and
+ * `ListMyWaitlistEntries` reads it from current data.
+ */
+function toJoinedResponse(entry: WaitlistEntryRecord): WaitlistJoinedResponse {
+  return Object.freeze({
+    waitlist_entry_id: entry.id,
+    market_id: entry.marketId,
+    created_at: entry.createdAt.toISOString(),
+  });
 }
 
 /** What `JoinWaitlist` receives from its route. */
@@ -103,16 +109,17 @@ export interface JoinWaitlistCommandInput {
 }
 
 /**
- * `JoinWaitlist` (D10): the ZIP (a ZIP+4 counts as its ZIP), the consent through the port, the
- * coverage (a ZIP in an open region is `HOME_WAITLIST_AREA_SERVED`), then the user's existing entry
- * for the ZIP (returned, `unchanged`, nothing written) or a new one (`created`, one audit row). A
- * racing join for the same ZIP returns the entry that committed first.
+ * `JoinWaitlist` (D10): the ZIP (a ZIP+4 counts as its ZIP), the consent through the port, then the
+ * user's existing entry for the ZIP (returned, `unchanged`, nothing written, whatever the coverage
+ * says today: requirement Alternative Flow "joining twice"; review finding R3), else the coverage
+ * (a ZIP in an open region is `HOME_WAITLIST_AREA_SERVED`) and a new entry (`created`, one audit
+ * row). A racing join for the same ZIP returns the entry that committed first.
  */
 export function joinWaitlist(
   runtime: CommandRuntime,
   tx: Transaction,
   input: JoinWaitlistCommandInput,
-): Promise<CommandResult<WaitlistEntryResponse>> {
+): Promise<CommandResult<WaitlistJoinedResponse>> {
   return observe(
     runtime,
     { operation: 'JoinWaitlist', aggregateType: 'waitlist_entry' },
@@ -135,20 +142,20 @@ export function joinWaitlist(
       if (consent === 'NOT_GRANTED') throw new AppError(HOME_WAITLIST_CONSENT_REQUIRED);
       if (consent !== 'GRANTED') throw new AppError(HOME_WAITLIST_CONSENT_UNAVAILABLE);
 
-      const coverage = await runtime.geography.findCoverage(tx, zip);
-      if (coverage?.region.status === 'OPEN') throw new AppError(HOME_WAITLIST_AREA_SERVED);
-      const marketId = coverage?.market.id ?? null;
-
       const existing = await runtime.geography.findWaitlistEntry(tx, actor.userId, zip);
       if (existing !== undefined) {
         return {
           outcome: 'unchanged',
           aggregateId: existing.id,
-          data: toEntryResponse(existing),
+          data: toJoinedResponse(existing),
           transition: null,
           marketId: existing.marketId,
         };
       }
+      const coverage = await runtime.geography.findCoverage(tx, zip);
+      if (coverage?.region.status === 'OPEN') throw new AppError(HOME_WAITLIST_AREA_SERVED);
+      const marketId = coverage?.market.id ?? null;
+
       const stored = await runtime.geography.insertWaitlistEntry(tx, {
         id: runtime.newId(),
         userId: actor.userId,
@@ -162,12 +169,11 @@ export function joinWaitlist(
           resource: { type: 'waitlist_entry', id: stored.entry.id },
           after: { waitlist_entry_id: stored.entry.id, market_id: stored.entry.marketId },
         });
-        await recordSize(runtime, tx);
       }
       return {
         outcome: stored.created ? 'created' : 'unchanged',
         aggregateId: stored.entry.id,
-        data: toEntryResponse(stored.entry),
+        data: toJoinedResponse(stored.entry),
         transition: null,
         marketId: stored.entry.marketId,
       };
@@ -202,7 +208,6 @@ async function deleteEntries(
       runtime.systemActors?.registry,
     );
   }
-  if (entries.length > 0) await recordSize(runtime, tx);
   return deleted;
 }
 

@@ -223,6 +223,16 @@ export interface WaitlistEntryResponse {
   readonly created_at: string;
 }
 
+/**
+ * The `JoinWaitlist` response: identifiers only, never the ZIP code, because an idempotent route's
+ * success body is kept in `platform.idempotency_records` for 30 days (FIX-HOME-006 review R1).
+ */
+export interface WaitlistJoinedResponse {
+  readonly waitlist_entry_id: string;
+  readonly market_id: string | null;
+  readonly created_at: string;
+}
+
 export interface WaitlistEntryListResponse {
   readonly entries: readonly WaitlistEntryResponse[];
 }

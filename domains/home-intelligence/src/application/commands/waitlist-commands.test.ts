@@ -1,6 +1,12 @@
+import { INSERT_AUDIT_EVENT_SQL } from '@fixora/platform-audit';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
-import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
+import {
+  NOOP_TELEMETRY,
+  createLogger,
+  createMemorySink,
+  runWithContext,
+} from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
 import type {
@@ -20,8 +26,15 @@ import { joinWaitlist, leaveWaitlist, removeUserWaitlistEntries } from './waitli
 const USER = '0b8c0b1e-6c2a-4c55-9a43-5f1f8b0a8a11';
 const MARKET = 'acd061c7-60c3-4619-b6e2-c138cbb34abe';
 const actor = { type: 'user', userId: USER } as const;
+/** Accepts the audit insert only; any other statement is a failure of the fake repository. */
 const tx = {
-  query: () => Promise.reject(new Error('no statement expected outside the fake repository')),
+  query: (sql: string) =>
+    sql === INSERT_AUDIT_EVENT_SQL
+      ? Promise.resolve({
+          rows: [{ audit_id: '9d1a7b8c-2e3f-4a5b-8c6d-7e8f9a0b1c2d' }],
+          rowCount: 1,
+        })
+      : Promise.reject(new Error('no statement expected outside the fake repository')),
 } as unknown as Transaction;
 
 function harness(options: { served?: boolean; existing?: boolean } = {}) {
@@ -118,21 +131,36 @@ describe('JoinWaitlist (FIX-HOME-006 D10)', () => {
     );
   });
 
-  test('a served ZIP is refused; an existing entry is returned unchanged; otherwise one is inserted', async () => {
-    const served = harness({ served: true });
-    served.consent.grant(USER);
-    expect(
-      await codeOf(joinWaitlist(served.runtime, tx, { actor, body: { postal_code: '99901' } })),
-    ).toBe('HOME_WAITLIST_AREA_SERVED');
-    expect(served.calls).toEqual(['coverage']);
-    const existing = harness({ served: false, existing: true });
+  test('the existing entry is looked up first and returned even if the ZIP is served today (R3); a new join of a served ZIP is refused; otherwise one is inserted', async () => {
+    // R3: a repeat join after the region opened returns the entry, never HOME_WAITLIST_AREA_SERVED
+    const existing = harness({ served: true, existing: true });
     existing.consent.grant(USER);
     const again = await joinWaitlist(existing.runtime, tx, {
       actor,
       body: { postal_code: '99901-1234' },
     });
     expect(again.outcome).toBe('unchanged');
-    expect(existing.calls).toEqual(['coverage', 'find']);
+    expect(existing.calls).toEqual(['find']);
+    // R1: identifiers only, never the ZIP
+    expect(Object.keys(again.data).sort()).toEqual([
+      'created_at',
+      'market_id',
+      'waitlist_entry_id',
+    ]);
+    const served = harness({ served: true });
+    served.consent.grant(USER);
+    expect(
+      await codeOf(joinWaitlist(served.runtime, tx, { actor, body: { postal_code: '99901' } })),
+    ).toBe('HOME_WAITLIST_AREA_SERVED');
+    expect(served.calls).toEqual(['find', 'coverage']);
+    const fresh = harness({ served: false });
+    fresh.consent.grant(USER);
+    const created = await runWithContext(
+      { correlation_id: 'unit-correlation', request_id: 'unit-request' },
+      () => joinWaitlist(fresh.runtime, tx, { actor, body: { postal_code: '99901' } }),
+    );
+    expect(created.outcome).toBe('created');
+    expect(fresh.calls).toEqual(['find', 'coverage', 'insert']);
   });
 });
 

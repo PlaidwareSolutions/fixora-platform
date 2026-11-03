@@ -36,6 +36,7 @@ import {
   type JoinWaitlistCommandInput,
   type LeaveWaitlistCommandInput,
   type RemoveUserWaitlistEntriesInput,
+  HOME_WAITLIST_SIZE_GAUGE,
   WAITLIST_JOIN,
   WAITLIST_LEAVE,
   joinWaitlist,
@@ -79,7 +80,7 @@ import type {
   WaitlistEntriesRemovedResponse,
   WaitlistEntryLeftResponse,
   WaitlistEntryListResponse,
-  WaitlistEntryResponse,
+  WaitlistJoinedResponse,
   EquipmentAddedResponse,
   EquipmentDetailResponse,
   EquipmentIdentifiedResponse,
@@ -112,6 +113,7 @@ import {
   getWaitlistDemand,
   listMarkets,
   listMyWaitlistEntries,
+  observeWaitlistSize,
 } from '../application/queries/geography-queries.js';
 import { geographyRepository } from '../infrastructure/repositories/geography-repository.js';
 import { propertyRepository } from '../infrastructure/repositories/property-repository.js';
@@ -232,7 +234,7 @@ export interface HomeIntelligenceCommands {
   readonly disputePropertyFact: Command<FactCommandInput, FactDisputedResponse>;
   readonly supersedePropertyFact: Command<FactCommandInput, FactSupersededResponse>;
   // FIX-HOME-006
-  readonly joinWaitlist: Command<JoinWaitlistCommandInput, WaitlistEntryResponse>;
+  readonly joinWaitlist: Command<JoinWaitlistCommandInput, WaitlistJoinedResponse>;
   readonly leaveWaitlist: Command<LeaveWaitlistCommandInput, WaitlistEntryLeftResponse>;
   readonly removeUserWaitlistEntries: Command<
     RemoveUserWaitlistEntriesInput,
@@ -267,9 +269,20 @@ export interface HomeIntelligenceQueries {
   readonly getWaitlistDemand: () => Promise<WaitlistDemandResponse>;
 }
 
+/** Metrics read from committed data on their own transaction (FIX-HOME-006 D12, R2). */
+export interface HomeIntelligenceObservations {
+  /**
+   * Sets the `home.waitlist.size` gauge from the committed waitlist. The API route calls it in its
+   * `afterCommit` hook after a join or leave; a consumer that removes entries calls it after its own
+   * commit. Never fails.
+   */
+  readonly waitlistSize: () => Promise<void>;
+}
+
 export interface HomeIntelligenceApplication {
   readonly commands: HomeIntelligenceCommands;
   readonly queries: HomeIntelligenceQueries;
+  readonly observations: HomeIntelligenceObservations;
 }
 
 export function createHomeIntelligenceApplication(
@@ -300,6 +313,7 @@ export function createHomeIntelligenceApplication(
     database,
     geography: geographyRepository,
     checks: options.telemetry.counter(HOME_SERVICEABILITY_COUNTER),
+    waitlistSize: options.telemetry.gauge(HOME_WAITLIST_SIZE_GAUGE),
   });
   const commands: HomeIntelligenceCommands = {
     createProperty: (tx, input) => createProperty(runtime, tx, input),
@@ -333,5 +347,12 @@ export function createHomeIntelligenceApplication(
     listMarkets: () => listMarkets(geographyReads),
     getWaitlistDemand: () => getWaitlistDemand(geographyReads),
   };
-  return Object.freeze({ commands: Object.freeze(commands), queries: Object.freeze(queries) });
+  const observations: HomeIntelligenceObservations = {
+    waitlistSize: () => observeWaitlistSize(geographyReads),
+  };
+  return Object.freeze({
+    commands: Object.freeze(commands),
+    queries: Object.freeze(queries),
+    observations: Object.freeze(observations),
+  });
 }

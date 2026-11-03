@@ -1,5 +1,5 @@
 import type { Database } from '@fixora/platform-database';
-import { type Counter, defineCounter } from '@fixora/platform-observability';
+import { type Counter, type Gauge, defineCounter } from '@fixora/platform-observability';
 
 import { readZipCode } from '../../domain/value-objects/geography.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
@@ -64,6 +64,25 @@ export interface GeographyQueryRuntime {
   readonly database: Database;
   readonly geography: GeographyRepository;
   readonly checks: Counter;
+  /** The `home.waitlist.size` gauge (D12, R2). */
+  readonly waitlistSize: Gauge;
+}
+
+/**
+ * Sets the `home.waitlist.size` gauge from the committed rows (D12; review finding R2): a read on its
+ * own transaction, called by the API route's `afterCommit` hook once a join or leave has committed
+ * (and by FIX-HOME-005's consumers after theirs), never from inside the request transaction, where
+ * the count would include an uncommitted write and stay wrong on rollback. A failed read or a
+ * failing gauge never fails the request that triggered it: both are swallowed here.
+ */
+export async function observeWaitlistSize(runtime: GeographyQueryRuntime): Promise<void> {
+  try {
+    const sizes = await runtime.database.transaction((tx) => runtime.geography.waitlistSizes(tx));
+    runtime.waitlistSize.set(sizes.inMarket, { market_known: 'yes' });
+    runtime.waitlistSize.set(sizes.noMarket, { market_known: 'no' });
+  } catch {
+    // telemetry never fails the operation it observes
+  }
 }
 
 /** `CheckServiceability`: the ZIP (or ZIP+4) of the query, `HOME_REQUEST_INVALID` otherwise. */
