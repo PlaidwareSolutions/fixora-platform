@@ -206,11 +206,11 @@ Implemented on `req/FIX-ID-005-identity-authorization` (draft pull request #182)
 
 ### 2.3 Review
 
-Three independent review lenses of the complete change at tier HIGH, with a verifier per finding: 5 findings, all confirmed, 3 distinct, all low; none on access control itself. Each fix has a check that failed before and passes after (run against the pre-fix sources).
+Three independent review lenses of the complete change at tier HIGH, with a verifier per finding: 5 findings, all confirmed, 3 distinct, all low; none on access control itself. R2 and R3 are code fixes, each with a check observed to fail before the fix and pass after it. R1 is a test-strength fix: no product defect was found.
 
 | # | Finding | Fix | Regression check (before, after) |
 | --- | --- | --- | --- |
-| R1 (3 lenses) | The AC-08 suspended consent withdrawal asserted only `status !== 403` | The consent is granted first; the withdrawal must answer 200 `WITHDRAWN` and the effective consent shows it | `identity-authorization.integration.test.ts` AC-08: before, `[409, undefined]`; after, `[200, 'WITHDRAWN']` |
+| R1 (3 lenses) | The AC-08 suspended consent withdrawal asserted only `status !== 403`, too weak to prove the R18 recovery path | Test-strength fix, no code change: the consent is granted first; the withdrawal must answer 200 `WITHDRAWN` and the effective consent shows it | `identity-authorization.integration.test.ts` AC-08: the strengthened test passes on the current code; it was not run against older code, and no product defect was found |
 | R2 | The 404-rule probes ran through the composed authoriser and were counted in `identity.authorization.decisions`, so a successful admin revocation added a `household.read` deny | Probes carry `purpose: 'visibility'`; the authoriser counts them on `identity.authorization.visibility_checks` (an outage still counts `unavailable` in the decisions) | Same suite "review R2": before, three decision records; after, exactly `{ property-access.revoke, allow }`, with the two probes on the visibility counter |
 | R3 | The literal rule missed `['owner','member'].includes(x.role)` and `as`/`satisfies`/`<T>` operands | `unwrap` in `roleMemberName` and `isStringLiteral`; array-literal receivers of string literals | `role-literal-comparison.test.ts` "review R3": before, the positive fixture failed; after, six refusals; the negative fixture passes |
 
@@ -229,7 +229,7 @@ Root battery once at the final code (`df5970b` plus the uncommitted record, proo
 | household grant holds the key | Index Scan `property_access_grants_property_id_household_id_user_id_key`, Index Scan `household_members_user_id_idx`, Seq Scan `household_role_permissions` | 0.11 ms |
 | sole holder (D9) | Index Scan `role_assignments_role_id_idx`, Hash Join with a Seq Scan of `users` | 0.60 ms |
 
-The sole-holder count scans `users` (it runs only on a policy approval, PE-19); acceptable at Wave 1 size, an index on `users (status)` is a later option. **Decision latency** through `createCustomerIdentityAuthorizer` on the same data (500 timed decisions after 50 warm-up, one local connection): no-resource key p50 1.97 ms, p95 18.75 ms; household key p50 2.27 ms, p95 19.72 ms; property key p50 2.47 ms, p95 19.82 ms. The p95 tail is the local connection round trip, not the statements (each under 0.2 ms); Development measures it again after merge through the duration histogram.
+The sole-holder count scans `users` (it runs only on a policy approval, PE-19); acceptable at Wave 1 size, an index on `users (status)` is a later option. **Decision latency** through `createCustomerIdentityAuthorizer` on the same data (500 timed decisions after 50 warm-up, one local connection): no-resource key p50 1.97 ms, p95 18.75 ms; household key p50 2.27 ms, p95 19.72 ms; property key p50 2.47 ms, p95 19.82 ms. The p95 tail is not proven: likely the local connection round trip, since each statement runs in under 0.2 ms; Development measures it again after merge through the duration histogram.
 
 ### 2.5 Acceptance criteria to tests
 
