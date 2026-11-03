@@ -20,8 +20,9 @@
  *   to settle before the first deleting consumer (FIX-ID-004, FIX-HOME-005) composes this query.
  *
  * Besides the facade: `createDeclaredPolicies`, the code-definition intake every composition root
- * passes its declared policies through at startup (PE-17, PE-25), and `samplePolicyHealth`, the
- * business-health gauge sample (D19). The lifecycle commands, the queries and the permissions are
+ * passes its declared policies through at startup (PE-17, PE-25), `samplePolicyHealth`, the
+ * business-health gauge sample (D19), and `createPolicyEffectiveDateJob`, the PE-16 housekeeping
+ * job `fixora-worker` registers with its scheduler (FIX-RISK-004 D8). The lifecycle commands, the queries and the permissions are
  * not exported in Wave 1: FIX-RISK-005 exports them for its routes through a composition-root-only
  * entry (hand-off H-8).
  *
@@ -31,9 +32,15 @@
 import type { Database } from '@fixora/platform-database';
 import type { SystemActorRegistry } from '@fixora/platform-events';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
+import type { ScheduledJob } from '@fixora/platform-scheduler';
 import { isRecord } from '@fixora/shared-types';
 
 import { createEvaluatePolicy } from '../application/commands/evaluate-policy.js';
+import {
+  POLICY_EFFECTIVE_DATE_JOB_NAME,
+  createPolicyEffectiveDateJob as createJob,
+} from '../application/commands/policy-effective-date-activation.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
 import { createPolicyHealthSampler } from '../application/queries/policy-health.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
@@ -177,4 +184,41 @@ export function samplePolicyHealth(deps: PolicyHealthDeps): Promise<void> {
     telemetry: deps.telemetry,
     ...(deps.clock === undefined ? {} : { clock: deps.clock }),
   })(deps.database);
+}
+
+/** The scheduled job's name, for a composition root's start-up log. */
+export const POLICY_EFFECTIVE_DATE_JOB = POLICY_EFFECTIVE_DATE_JOB_NAME;
+
+export interface PolicyEffectiveDateJobOptions {
+  /** Trust & Risk's connection; each version is retired in a transaction of its own. */
+  readonly database: Pick<Database, 'transaction'>;
+  /** The transactional outbox over the loaded event contracts (`createOutbox`). */
+  readonly outbox: Outbox;
+  /** The declared policies, from `createDeclaredPolicies`. */
+  readonly declared: DeclaredPolicies;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  /** From the worker's `policy_effective_date` configuration section (FIX-RISK-004 D9). */
+  readonly settings: { readonly intervalMs: number; readonly runBoundMs: number };
+}
+
+/**
+ * `PolicyEffectiveDateActivation` (FIX-RISK-004 D8; ADR-0010 PE-16) as a `ScheduledJob` of
+ * `@fixora/platform-scheduler`: each run retires the `ACTIVE` versions whose window has closed,
+ * as the registered system actor `trust-risk.policy-effective-date-activation`, each with its audit
+ * row and `POLICY_VERSION_RETIRED` in one transaction. Housekeeping only: resolution never depends
+ * on it (PE-4). A wrong dependency is a `TypeError` at construction.
+ */
+export function createPolicyEffectiveDateJob(options: PolicyEffectiveDateJobOptions): ScheduledJob {
+  if (!isRecord(options)) {
+    throw new TypeError('createPolicyEffectiveDateJob: options must be an object');
+  }
+  return createJob({
+    database: options.database,
+    outbox: options.outbox,
+    declared: options.declared,
+    logger: options.logger,
+    telemetry: options.telemetry,
+    settings: options.settings,
+  });
 }

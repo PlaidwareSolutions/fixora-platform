@@ -32,7 +32,8 @@ export interface RequestIds {
 }
 
 export function requestIds(): RequestIds {
-  return { request_id: `req-${randomUUID()}`, correlation_id: `corr-${randomUUID()}` };
+  // a uuid correlation: the outbox refuses any other (FIX-EVT-002; FIX-RISK-004 C-1)
+  return { request_id: `req-${randomUUID()}`, correlation_id: randomUUID() };
 }
 
 /** Runs `fn` inside a unit of work, as the API pipeline would. */

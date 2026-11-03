@@ -26,6 +26,12 @@ const RETENTION_SOURCE = {
   RETENTION_EXPIRY_RUN_BOUND_MS: '600000',
 };
 
+/** The policy effective-date job's settings of Development and Staging (FIX-RISK-004 D9). */
+const POLICY_SOURCE = {
+  POLICY_EFFECTIVE_DATE_INTERVAL_MS: '300000',
+  POLICY_EFFECTIVE_DATE_RUN_BOUND_MS: '60000',
+};
+
 /** A complete configuration with unreachable services: a test that passes it must refuse first. */
 const COMPLETE_SOURCE = (): Record<string, string> => ({
   APP_ENV: 'development',
@@ -41,6 +47,7 @@ const COMPLETE_SOURCE = (): Record<string, string> => ({
   OUTBOX_DISPATCH_BACKOFF_MAX_MS: '1000',
   OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS: '2000',
   ...RETENTION_SOURCE,
+  ...POLICY_SOURCE,
 });
 
 /** A `createDatabase` that records whether the bootstrap got as far as opening the database. */
@@ -134,6 +141,7 @@ describe('startWorker', () => {
         OUTBOX_DISPATCH_BACKOFF_MAX_MS: '1000',
         OUTBOX_DISPATCH_PUBLISH_TIMEOUT_MS: '2000',
         ...RETENTION_SOURCE,
+        ...POLICY_SOURCE,
         WORKER_HEALTH_PORT: '8090', // never opened: the gate refuses first
         WORKER_HEALTH_CHECK_TIMEOUT_MS: '2000',
       },
@@ -198,6 +206,64 @@ describe('startWorker', () => {
     expect(keys).toEqual(Object.keys(RETENTION_SOURCE).sort());
     expect(database.created()).toBe(0);
     expect(JSON.stringify((error as ConfigError).findings)).not.toContain('fixture-secret');
+  });
+
+  test('FIX-RISK-004 D9: the two policy effective-date variables are required, named in the findings, before anything opens', async () => {
+    const database = countingCreate();
+    const source: Record<string, string> = COMPLETE_SOURCE();
+    for (const key of Object.keys(POLICY_SOURCE)) Reflect.deleteProperty(source, key);
+    const error = await startWorker({
+      source,
+      signal: new AbortController().signal,
+      createDatabase: database.create,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    const keys = (error as ConfigError).findings.map((finding) => finding.key).sort();
+    expect(keys).toEqual(Object.keys(POLICY_SOURCE).sort());
+    expect(database.created()).toBe(0);
+  });
+
+  test.each([
+    [
+      'an interval below one minute',
+      { POLICY_EFFECTIVE_DATE_INTERVAL_MS: '59999' },
+      'POLICY_EFFECTIVE_DATE_INTERVAL_MS',
+    ],
+    [
+      'a run bound equal to the interval',
+      { POLICY_EFFECTIVE_DATE_INTERVAL_MS: '300000', POLICY_EFFECTIVE_DATE_RUN_BOUND_MS: '300000' },
+      'POLICY_EFFECTIVE_DATE_RUN_BOUND_MS',
+    ],
+    [
+      'a malformed run bound',
+      { POLICY_EFFECTIVE_DATE_RUN_BOUND_MS: 'one minute' },
+      'POLICY_EFFECTIVE_DATE_RUN_BOUND_MS',
+    ],
+  ])(
+    'FIX-RISK-004 D9: %s is refused as a configuration finding naming the key, before anything opens',
+    async (_case, override, key) => {
+      const database = countingCreate();
+      const error = await startWorker({
+        source: { ...COMPLETE_SOURCE(), ...override },
+        signal: new AbortController().signal,
+        createDatabase: database.create,
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings.map((finding) => finding.key)).toEqual([key]);
+      expect(database.created()).toBe(0);
+    },
+  );
+
+  test('FIX-RISK-004 D10: a repository root without event contracts is refused before anything opens', async () => {
+    const database = countingCreate();
+    const error = await startWorker({
+      source: COMPLETE_SOURCE(),
+      signal: new AbortController().signal,
+      createDatabase: database.create,
+      repositoryRoot: '/nonexistent/fixora-root',
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(database.created()).toBe(0);
   });
 
   test.each([

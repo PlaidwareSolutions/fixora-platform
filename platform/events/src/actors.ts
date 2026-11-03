@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 2,
+  version: 3,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -72,6 +72,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 2,
       description:
         'The scheduled retention expiry job of fixora-worker (FIX-DATA-007, ADR-0012): the actor of every audit record the job writes and the only actor the expiry operations of the retention registry accept.',
+    }),
+    Object.freeze({
+      key: 'trust-risk.policy-effective-date-activation',
+      actor_id: 'caff172f-6edf-4e5a-a69b-8e718057795f',
+      kind: 'job',
+      owner: 'FIX-RISK-004',
+      since: 3,
+      description:
+        'The scheduled PolicyEffectiveDateActivation job of fixora-worker (FIX-RISK-004, ADR-0010 PE-16, ADR-0012): retires ACTIVE policy versions whose effective window has closed through RetirePolicyVersion with the fixed reason EFFECTIVE_WINDOW_CLOSED; the only system actor RetirePolicyVersion accepts.',
     }),
   ]),
 });

@@ -1,5 +1,13 @@
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Transaction } from '@fixora/platform-database';
+import {
+  type EventContracts,
+  findRepositoryRoot,
+  loadEventContracts,
+} from '@fixora/platform-events';
 import {
   type LogRecord,
   type MemorySink,
@@ -9,6 +17,7 @@ import {
   createMemorySink,
   createTelemetry,
 } from '@fixora/platform-observability';
+import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 
 import { createActivatePolicyVersion } from './activate-policy-version.js';
 import { createApprovePolicyVersion } from './approve-policy-version.js';
@@ -103,8 +112,27 @@ export function journalingAudit(tx: Transaction, input: AuditEventInput): Promis
   return recordAuditEvent(tx, input);
 }
 
+let contracts: EventContracts | undefined;
+
+/** The repository's event contracts, loaded once (`contracts/events`). */
+export function repositoryEventContracts(): EventContracts {
+  if (contracts === undefined) {
+    const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+    if (root === undefined) throw new Error('no repository root above the test support');
+    contracts = loadEventContracts({ repositoryRoot: root });
+  }
+  return contracts;
+}
+
+/** The production outbox over the repository's event contracts (FIX-RISK-004 D4). */
+export function repositoryOutbox(): Outbox {
+  return createOutbox({ contracts: repositoryEventContracts() });
+}
+
 export interface OperationOptions {
   readonly declared: DeclaredPolicies;
+  /** The outbox of the two event-publishing commands; the repository's real one by default. */
+  readonly outbox?: Outbox;
   /** The audit writer; `journalingAudit` (the real `recordAuditEvent`) by default. */
   readonly audit?: AuditWriter;
   readonly versions?: PolicyVersionRepository;
@@ -126,12 +154,13 @@ export function operations(observability: Observed, options: OperationOptions) {
     declared: options.declared,
     ...(options.versions === undefined ? {} : { versions: options.versions }),
   };
+  const publishing = { ...policy, outbox: options.outbox ?? repositoryOutbox() };
   return {
     create: createCreatePolicyVersion(policy),
     validate: createValidatePolicyVersion(policy),
     approve: createApprovePolicyVersion(policy),
-    activate: createActivatePolicyVersion(policy),
-    retire: createRetirePolicyVersion(policy),
+    activate: createActivatePolicyVersion(publishing),
+    retire: createRetirePolicyVersion(publishing),
     place: createPlaceRetentionHold(base),
     release: createReleaseRetentionHold(base),
     getEffective: createGetEffectivePolicy(base),

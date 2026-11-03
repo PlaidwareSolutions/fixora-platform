@@ -33,11 +33,12 @@ describe('the entry points', () => {
     expect(entry.OUTBOX_TABLE).toBe('platform.outbox_events');
   });
 
-  test('the testing entry exposes the recording transaction, its helper and the memory publisher, and nothing of the root', () => {
+  test('the testing entry exposes the recording transaction, its helper, the memory publisher and the row read-back, and nothing of the root', () => {
     expect(Object.keys(testing).sort()).toEqual([
       'createMemoryEventPublisher',
       'createRecordingTransaction',
       'jsonParamText',
+      'readOutboxEvents', // FIX-RISK-004: a producer suite's read-back
     ]);
     expect('createOutbox' in testing).toBe(false);
   });

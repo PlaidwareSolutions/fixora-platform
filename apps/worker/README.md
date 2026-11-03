@@ -55,6 +55,18 @@ class the registry marks deferred, so stopping a class's expiry (the requirement
 the reviewed registry change alone; a binding for an id the registry does not hold is still refused
 at start-up.
 
+### Scheduled work: policy effective dates (FIX-RISK-004)
+
+The scheduler also runs `policy-effective-date-activation`, the Trust & Risk
+`PolicyEffectiveDateActivation` job (`createPolicyEffectiveDateJob` of `@fixora/domain-trust-risk`;
+ADR-0010 PE-16), `POLICY_EFFECTIVE_DATE_INTERVAL_MS` after its previous run ended, under its own lease
+(twice `POLICY_EFFECTIVE_DATE_RUN_BOUND_MS`). Each run retires the `ACTIVE` policy versions whose
+effective window has closed, one transaction each with its audit record and `POLICY_VERSION_RETIRED`,
+as the system actor `trust-risk.policy-effective-date-activation`. It appends through an outbox the
+bootstrap builds over `contracts/events`, loaded and validated once from the repository root before
+anything opens. Housekeeping only: policy resolution reads the window, so a late run never makes an
+expired version apply.
+
 The dispatcher and the scheduler run side by side and the bootstrap waits for both: a failure of one
 is logged, marks the private liveness probe stopped and does not stop the other. On `SIGTERM` the
 dispatcher ends its tick, a retention run in progress finishes its current batch, records
@@ -62,7 +74,8 @@ dispatcher ends its tick, a retention run in progress finishes its current batch
 statement 8) live only in the registry; no variable can disable a class or change a window.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `REDIS_URL`, the six
-`OUTBOX_DISPATCH_*` settings and the four `RETENTION_EXPIRY_*` settings, all required, none
+`OUTBOX_DISPATCH_*` settings, the four `RETENTION_EXPIRY_*` settings and the two
+`POLICY_EFFECTIVE_DATE_*` settings, all required, none
 defaulted; the two optional `WORKER_HEALTH_*` settings). Real values live in Railway service
 configuration per environment and in an untracked `.env` locally.
 

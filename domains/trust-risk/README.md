@@ -321,11 +321,44 @@ failed`; never a value, context, subject, hold reason or personal data.
 - Correlation: the unit of work's request, correlation and causation identifiers on decision and
   audit rows.
 
-No route, event or job is added (FIX-RISK-004, FIX-RISK-005). `manifest.yaml` is unchanged until the
+No route is added (FIX-RISK-005). `manifest.yaml` is unchanged until the
 owner's specification amendment (OD-RISK-002-01): its `owns.entities` line
 follows the specification section 3 amendment for `RetentionHold` (PR #160). No policy definition,
 version, value or decision is created by this domain: every evaluation of a policy no one has
 activated fails closed with `POLICY_UNRESOLVED`.
+
+### Events and the effective-date job (FIX-RISK-004)
+
+- **Published.** `POLICY_VERSION_ACTIVATED` and `POLICY_VERSION_RETIRED` v1 are registered
+  (`contracts/events/trust-risk/`; constants and payload types in `src/contracts/events.ts`).
+  `ActivatePolicyVersion` and `RetirePolicyVersion` take a required `outbox` and append their event
+  with `outbox.append` after the state change and the audit row, in the same transaction (ADR-0010
+  PE-20); a failed append or a payload the contracts refuse rolls all three back. The payload holds
+  the version id, policy name, `v<n>`, the exact scope (every level, `null` when absent), the
+  window, and either the predecessor whose window the activation closed or how the version was
+  retired (`command`, `effective_window_closed`); never a value, reason text or person. The envelope
+  carries the transition's actor (`user` or the job's `system` actor), the unit of work's
+  correlation and the scope's market, else `null`. Abandoning a never-`ACTIVE` version writes no
+  event (decision D3). Builders: `src/application/commands/policy-version-events.ts`.
+- **The job.** `PolicyEffectiveDateActivation` (`policy-effective-date-activation.ts`, exported as
+  `createPolicyEffectiveDateJob`) runs on the FIX-DATA-007 scheduler of `fixora-worker`. Each run
+  retires at most 100 `ACTIVE` versions whose `effective_to` has passed, one transaction each,
+  through `RetirePolicyVersion` as the registered system actor
+  `trust-risk.policy-effective-date-activation` with `EFFECTIVE_WINDOW_CLOSED`. That actor is the only
+  one `RetirePolicyVersion` accepts (`RETIRE_SYSTEM_ACTOR_KEYS`), and only for a version whose window
+  has closed (`RISK_ACTOR_NOT_PERMITTED` otherwise). A version another path retired first is skipped;
+  a failure rolls back that version only, is logged at `error` with its id and counted, and the run
+  goes on. Housekeeping only: resolution reads the window (PE-4), so correctness never waits for it.
+- **Consumed.** None in Wave 1. The five events of specification section 10 (`SAFETY_ESCALATED`,
+  `WORK_COMPLETED`, `PAYMENT_CAPTURED`, `CREDENTIAL_EXPIRED`, `REVIEW_SUBMITTED`) are published by
+  later waves, whose requirements add the consumers; `USER_REGISTERED` is not consumed because the
+  founder decided on 2026-11-02 that registration is not risk-screened in Wave 1 (ADR-0011
+  OD-0011-1). `manifest.yaml` keeps `consumes` equal to section 10, as the workspace validator
+  requires, with a comment saying the same.
+- **Observability.** `trust_risk.policy_version.retired` (`path`: `command`, `window`),
+  `trust_risk.policy_effective_date.failed` (`error_code`), the business-health gauge
+  `trust_risk.policy_version.window_closed_active` (zero after a healthy run), one
+  `policy effective-date run finished` line per run; the scheduler records duration and outcome.
 
 ## Boundary
 

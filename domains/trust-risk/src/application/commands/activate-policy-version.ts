@@ -3,7 +3,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { createPolicyVersionRepository } from '../../infrastructure/repositories/policy-version-repository.js';
 import {
   type CommandLogContext,
-  type PolicyCommandDeps,
+  type EventCommandDeps,
   type PolicyVersionDto,
   type TrustRiskOperation,
   commandRuntime,
@@ -11,19 +11,24 @@ import {
   inputId,
   inputRecord,
   inputVersion,
+  outboxOf,
   policyLifecycle,
   policyVersionDto,
   repositoryOptions,
   versionAudit,
 } from './command-support.js';
 import { POLICY_VERSION_ACTIVATE } from './permissions.js';
+import { policyVersionActivatedEvent } from './policy-version-events.js';
 
 /**
  * `ActivatePolicyVersion` (FIX-RISK-002 decisions D2, D4 and D5; ADR-0010 PE-7 and PE-16): an
  * `APPROVED` version becomes `ACTIVE` for its window, with a reason; the FIX-RISK-003 `activate`
  * serialises the policy's lifecycle, refuses a back-dated or empty window and a PE-7 conflict,
  * and closes the predecessor at the same exact scope. The audit row's `after` summary carries the
- * window and the closed predecessor's `v<n>`.
+ * window and the closed predecessor's `v<n>`. Since FIX-RISK-004 (D4) it then appends
+ * `POLICY_VERSION_ACTIVATED` to the outbox in the same transaction, so the state change, the audit
+ * row and the event commit together or not at all (ADR-0010 PE-20); a failed append throws and the
+ * caller's transaction rolls everything back.
  */
 
 export interface ActivatePolicyVersionInput {
@@ -40,10 +45,11 @@ export interface ActivatePolicyVersionInput {
 const NAME = 'ActivatePolicyVersion';
 
 export function createActivatePolicyVersion(
-  deps: PolicyCommandDeps,
+  deps: EventCommandDeps,
 ): TrustRiskOperation<ActivatePolicyVersionInput, PolicyVersionDto> {
   const runtime = commandRuntime(deps, NAME);
   declaredOf(deps, NAME);
+  const outbox = outboxOf(deps, NAME);
   const lifecycle = policyLifecycle(
     deps,
     runtime,
@@ -89,6 +95,7 @@ export function createActivatePolicyVersion(
                 }),
           }),
         );
+        await outbox.append(tx, policyVersionActivatedEvent(version, record));
         return policyVersionDto(version);
       });
     },

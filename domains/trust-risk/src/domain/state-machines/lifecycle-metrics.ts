@@ -164,3 +164,35 @@ export function refusalRecorder(
     },
   });
 }
+
+/*
+ * The FIX-RISK-004 instruments (decision D11). Closed labels only. The job's run duration and run
+ * outcome are the scheduler's `scheduler.run.duration` (labels `job`, `outcome`).
+ */
+
+/** Policy versions retired from `ACTIVE`, by path: `command` (RetirePolicyVersion) or `window` (the PE-16 job). */
+export const POLICY_VERSION_RETIRED_COUNT = defineCounter({
+  name: 'trust_risk.policy_version.retired',
+  unit: '1',
+  description:
+    'Policy versions retired from ACTIVE, by path: command (an administrator) or window (the effective-date job)',
+  labels: ['path'],
+});
+
+/** Versions the effective-date job could not retire in a run, by error code (the run went on). */
+export const POLICY_EFFECTIVE_DATE_FAILED = defineCounter({
+  name: 'trust_risk.policy_effective_date.failed',
+  unit: '1',
+  description:
+    'Policy versions whose retirement by the effective-date job failed and rolled back, by error code',
+  labels: ['error_code'],
+});
+
+/** Business health: `ACTIVE` versions whose `effective_to` has passed; zero after a healthy run. */
+export const POLICY_WINDOW_CLOSED_ACTIVE = defineGauge({
+  name: 'trust_risk.policy_version.window_closed_active',
+  unit: '1',
+  description:
+    'ACTIVE policy versions whose effective window has closed and that the effective-date job has not yet retired',
+  labels: [],
+});

@@ -38,3 +38,30 @@ export interface PolicyVersionReadRepository {
    */
   listActiveWithPlaceholders(tx: Transaction, at: Date): Promise<readonly PolicyVersionAggregate[]>;
 }
+
+/** An `ACTIVE` version whose window has closed: what the effective-date job retires (FIX-RISK-004). */
+export interface WindowClosedVersionRef {
+  readonly id: string;
+  /** The optimistic-concurrency version the retirement expects. */
+  readonly version: number;
+  readonly effectiveTo: Date;
+}
+
+/**
+ * The reads of the PE-16 effective-date job (FIX-RISK-004 decisions D8 and D11), apart from
+ * `PolicyVersionReadRepository` so its implementers and test wrappers are unchanged. Inside the
+ * caller's `Transaction`, no lock, `SELECT` only.
+ */
+export interface PolicyWindowReadRepository {
+  /**
+   * At most `limit` `ACTIVE` versions, of any policy, whose `effective_to` is at or before `at`, the
+   * oldest end first, then by id: the job's selection.
+   */
+  listWindowClosed(
+    tx: Transaction,
+    at: Date,
+    limit: number,
+  ): Promise<readonly WindowClosedVersionRef[]>;
+  /** How many `ACTIVE` versions have an `effective_to` at or before `at`: the business-health gauge. */
+  countWindowClosed(tx: Transaction, at: Date): Promise<number>;
+}

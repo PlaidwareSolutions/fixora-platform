@@ -191,6 +191,7 @@ export const SECTION_SOURCES = Object.freeze({
   apiSection: 'apps/api/src/config.ts',
   workerHealthSection: 'apps/worker/src/config.ts',
   retentionExpirySection: 'platform/retention/src/config.ts',
+  policyEffectiveDateSection: 'apps/worker/src/policy-effective-date-config.ts',
 });
 
 /** The deploy and build settings of D5, in the order `apply` writes them. */
@@ -632,6 +633,18 @@ function checkCrossField(service, variables) {
   const runBound = int('RETENTION_EXPIRY_RUN_BOUND_MS');
   if (interval !== undefined && runBound !== undefined && runBound >= interval) {
     fail('RETENTION_EXPIRY_RUN_BOUND_MS must be shorter than RETENTION_EXPIRY_INTERVAL_MS');
+  }
+  // FIX-RISK-004 D9: the same rule for the Trust & Risk policy effective-date job
+  const policyInterval = int('POLICY_EFFECTIVE_DATE_INTERVAL_MS');
+  const policyRunBound = int('POLICY_EFFECTIVE_DATE_RUN_BOUND_MS');
+  if (
+    policyInterval !== undefined &&
+    policyRunBound !== undefined &&
+    policyRunBound >= policyInterval
+  ) {
+    fail(
+      'POLICY_EFFECTIVE_DATE_RUN_BOUND_MS must be shorter than POLICY_EFFECTIVE_DATE_INTERVAL_MS',
+    );
   }
   return findings;
 }

@@ -21,7 +21,7 @@ wave_totals: 0=41,1=21,2=12,3=25,4=11,5=22,6=11,7=14,8=32,9=15,10=6,11=9
 wave_0_done: 41
 total_done: 48
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DATA-006,FIX-DEP-001,FIX-DEP-002,FIX-DEP-004,FIX-DEP-005,FIX-DEP-006,FIX-DEP-007,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003,FIX-DATA-007,FIX-HOME-001,FIX-HOME-003,FIX-ID-001,FIX-ID-003,FIX-RISK-001,FIX-RISK-003
-in_progress: none
+in_progress: FIX-RISK-004
 awaiting_merge: none
 blocked: none
 next: FIX-ID-002
@@ -182,7 +182,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 11 | FIX-HOME-006 | Home Intelligence: geography, market model and out-of-area waitlist | NOT STARTED | requirement file on `main` (READY); waits for FIX-HOME-001, FIX-HOME-002, FIX-ID-002 |
 | 12 | FIX-HOME-004 | Home Intelligence: canonical events and consumers | NOT STARTED | requirement file on `main` (READY); waits for FIX-HOME-002, FIX-HOME-006 |
 | 13 | FIX-ID-004 | Customer & Identity: canonical events and consumers | NOT STARTED | requirement file on `main` (READY); waits for FIX-ID-002, FIX-HOME-004, FIX-RISK-002, FIX-DATA-007 |
-| 14 | FIX-RISK-004 | Trust & Risk: canonical events and consumers | NOT STARTED | requirement file on `main` (READY); waits for FIX-RISK-002, FIX-DATA-007 |
+| 14 | FIX-RISK-004 | Trust & Risk: canonical events and consumers | IN PROGRESS | branch `req/FIX-RISK-004-risk-events`, draft pull request #174: the two policy version events registered and written through the outbox, the effective-date job on the worker scheduler as a registered system actor; not merged |
 | 15 | FIX-ID-005 | Customer & Identity: authorization, policy, audit and failure tests | NOT STARTED | requirement file on `main` (READY); waits for FIX-ID-002, FIX-ID-004, FIX-RISK-002 |
 | 16 | FIX-HOME-005 | Home Intelligence: authorization, policy, audit and failure tests | NOT STARTED | requirement file on `main` (READY); waits for FIX-HOME-002, FIX-HOME-004, FIX-HOME-006, FIX-ID-004, FIX-ID-005, FIX-RISK-002 |
 | 17 | FIX-RISK-005 | Trust & Risk: authorization, policy, audit and failure tests | NOT STARTED | requirement file on `main` (READY); waits for FIX-RISK-002, FIX-RISK-003, FIX-RISK-004, FIX-HOME-006, FIX-ID-005 |
