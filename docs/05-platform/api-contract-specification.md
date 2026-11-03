@@ -342,9 +342,16 @@ Ops actions map to explicit owning-domain commands.
 GET    /api/v1/manage/markets
 POST   /api/v1/manage/markets
 GET    /api/v1/manage/policies
-POST   /api/v1/manage/policies/{id}/versions
-POST   /api/v1/manage/policy-versions/{id}/validate
-POST   /api/v1/manage/policy-versions/{id}/activate
+POST   /api/v1/manage/policies/{policyName}/versions
+GET    /api/v1/manage/policy-versions/{versionId}
+POST   /api/v1/manage/policy-versions/{versionId}/validate
+POST   /api/v1/manage/policy-versions/{versionId}/approve
+POST   /api/v1/manage/policy-versions/{versionId}/activate
+POST   /api/v1/manage/policy-versions/{versionId}/retire
+GET    /api/v1/manage/policy-decisions/{decisionId}
+POST   /api/v1/manage/retention-holds
+POST   /api/v1/manage/retention-holds/{holdId}/release
+GET    /api/v1/manage/retention-holds?subject_type=&subject_id=
 
 GET    /api/v1/manage/feature-flags
 POST   /api/v1/manage/feature-flags/{id}/rollouts
