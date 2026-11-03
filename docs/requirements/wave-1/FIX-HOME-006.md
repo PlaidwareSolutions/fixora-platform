@@ -1,6 +1,6 @@
 # FIX-HOME-006 - Home Intelligence: geography, market model and out-of-area waitlist
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 11 of 21  
 **Priority:** P0  
@@ -254,25 +254,25 @@ None. Flags may target the market by its identifier later (FD-01 consequences), 
 
 ## Acceptance Criteria
 
-- [ ] AC-01: After `pnpm db:migrate` on an empty database there is exactly one market (country code `US`, state code `US-TX`, time zone `America/Chicago`) with one service region and one community. The coverage is empty, the region is closed, and no seeded name is a pilot community name or contains a ZIP code.
-- [ ] AC-02: A test fails if the string `America/Chicago` appears in source outside the seed migration and tests.
-- [ ] AC-03: With fixture coverage, a ZIP code in an open region answers serviceable with its market and region. A ZIP code in a closed region, or in none, answers out of area with the waitlist offered. An invalid ZIP code answers a stable 400 without echoing the value.
-- [ ] AC-04: `CreateProperty` and `UpdatePropertyAddress` record the market reference resolved from the ZIP code, or null when it is in no known market. Neither refuses an out-of-area address.
-- [ ] AC-05: With the waitlist consent type seeded by FIX-ID-001 (OD-0011-3): effective consent creates one entry and a second join for the same ZIP code returns it; without consent it answers `HOME_WAITLIST_CONSENT_REQUIRED`; with the consent query unavailable it fails closed. No failure writes anything (integration tests; ADR-0011 Verification).
-- [ ] AC-06: `LeaveWaitlist` does not change the user's consent. Consent is withdrawn only through Customer & Identity (test asserts no `identity` write and no consent call other than the read).
-- [ ] AC-07: `LeaveWaitlist` deletes the entry, and the user-removal path deletes all of a user's entries. Both are audited without the ZIP code. A system actor not named for the removal path is refused.
-- [ ] AC-08: `GetWaitlistDemand` returns counts by ZIP code and market and never a user id.
-- [ ] AC-09: Each privileged command works for `platform_admin` and is refused for a homeowner and for a user holding only a `market` assignment (403). Nothing is written when it is refused. Each success writes an audit row with before and after summaries.
-- [ ] AC-10: Replacing a region's ZIP list with a stale version answers `VERSION_CONFLICT`. A successful replacement changes the next serviceability answer.
-- [ ] AC-11: An update with a time zone outside the IANA list is refused.
-- [ ] AC-12: The specification (sections 3, 7 and 8) and the manifest list `WaitlistEntry` and the new operations; `pnpm workspace:validate` and the OpenAPI contract test pass.
-- [ ] AC-13: Logs and audit rows contain no ZIP code, address or contact data for waitlist actions (memory sink test).
-- [ ] AC-14: The facade's geography query returns existence and the full path (`US`, `US-TX`, market, region) for the seeded market and region, and "not found" for an unknown id. It imports no `Transaction` (ADR-0011 T2).
-- [ ] AC-15: The property and twin responses of FIX-HOME-002 carry the market reference and name, the IANA time zone, and the region and community when known; a property in no known market carries nulls.
-- [ ] AC-16: The consent port is declared in the manifest `ports` key and accepted by the validator; the port contract suite passes against the fake and the real adapter with a decision pool of one connection; a decision-pool acquire timeout fails closed with the retryable code (ADR-0011 P1 to P3 and Verification).
-- [ ] AC-17: Fixtures prove the port checks: a port naming an unknown provider or operation fails the validator; a `kind: command` port not on the allowlist fails; a port that closes a cycle in the declared port graph fails `ARCH_DOMAIN_CYCLE`; a `trust-risk` port fails (ADR-0011 Verification, "Declared ports").
-- [ ] AC-18: The P1 pool-saturation integration test passes: with more concurrent `JoinWaitlist` requests than the request pool holds, each completes or fails with the retryable code, and none outlives the deadline plus the acquire bound (ADR-0011 Verification, "Pools").
-- [ ] AC-19: Every permission a FIX-HOME-006 route authorizes has an `identity.Permission` row with its resource type and the `RolePermission` rows for its intended holders, landed through a Customer & Identity migration (ADR-0012 R11).
+- [x] AC-01: After `pnpm db:migrate` on an empty database there is exactly one market (country code `US`, state code `US-TX`, time zone `America/Chicago`) with one service region and one community. The coverage is empty, the region is closed, and no seeded name is a pilot community name or contains a ZIP code.
+- [x] AC-02: A test fails if the string `America/Chicago` appears in source outside the seed migration and tests.
+- [x] AC-03: With fixture coverage, a ZIP code in an open region answers serviceable with its market and region. A ZIP code in a closed region, or in none, answers out of area with the waitlist offered. An invalid ZIP code answers a stable 400 without echoing the value.
+- [x] AC-04: `CreateProperty` and `UpdatePropertyAddress` record the market reference resolved from the ZIP code, or null when it is in no known market. Neither refuses an out-of-area address.
+- [x] AC-05: With the waitlist consent type seeded by FIX-ID-001 (OD-0011-3): effective consent creates one entry and a second join for the same ZIP code returns it; without consent it answers `HOME_WAITLIST_CONSENT_REQUIRED`; with the consent query unavailable it fails closed. No failure writes anything (integration tests; ADR-0011 Verification).
+- [x] AC-06: `LeaveWaitlist` does not change the user's consent. Consent is withdrawn only through Customer & Identity (test asserts no `identity` write and no consent call other than the read).
+- [x] AC-07: `LeaveWaitlist` deletes the entry, and the user-removal path deletes all of a user's entries. Both are audited without the ZIP code. A system actor not named for the removal path is refused.
+- [x] AC-08: `GetWaitlistDemand` returns counts by ZIP code and market and never a user id.
+- [x] AC-09: Each privileged command works for `platform_admin` and is refused for a homeowner and for a user holding only a `market` assignment (403). Nothing is written when it is refused. Each success writes an audit row with before and after summaries. *The `market`-only case runs against the fake authoriser as a user with no platform grant; FIX-HOME-005 runs it against the real authoriser (ADR-0012 R9).*
+- [x] AC-10: Replacing a region's ZIP list with a stale version answers `VERSION_CONFLICT`. A successful replacement changes the next serviceability answer.
+- [x] AC-11: An update with a time zone outside the IANA list is refused.
+- [x] AC-12: The specification (sections 3, 7 and 8) and the manifest list `WaitlistEntry` and the new operations; `pnpm workspace:validate` and the OpenAPI contract test pass. *The specification amendment merged through pull request #179 (OD-HOME-006-03).*
+- [x] AC-13: Logs and audit rows contain no ZIP code, address or contact data for waitlist actions (memory sink test).
+- [x] AC-14: The facade's geography query returns existence and the full path (`US`, `US-TX`, market, region) for the seeded market and region, and "not found" for an unknown id. It imports no `Transaction` (ADR-0011 T2).
+- [x] AC-15: The property and twin responses of FIX-HOME-002 carry the market reference and name, the IANA time zone, and the region and community when known; a property in no known market carries nulls.
+- [x] AC-16: The consent port is declared in the manifest `ports` key and accepted by the validator; the port contract suite passes against the fake and the real adapter with a decision pool of one connection; a decision-pool acquire timeout fails closed with the retryable code (ADR-0011 P1 to P3 and Verification).
+- [x] AC-17: Fixtures prove the port checks: a port naming an unknown provider or operation fails the validator; a `kind: command` port not on the allowlist fails; a port that closes a cycle in the declared port graph fails `ARCH_DOMAIN_CYCLE`; a `trust-risk` port fails (ADR-0011 Verification, "Declared ports").
+- [x] AC-18: The P1 pool-saturation integration test passes: with more concurrent `JoinWaitlist` requests than the request pool holds, each completes or fails with the retryable code, and none outlives the deadline plus the acquire bound (ADR-0011 Verification, "Pools").
+- [x] AC-19: Every permission a FIX-HOME-006 route authorizes has an `identity.Permission` row with its resource type and the `RolePermission` rows for its intended holders, landed through a Customer & Identity migration (ADR-0012 R11).
 
 ## Unit Tests
 
@@ -347,10 +347,10 @@ Engineering decisions for the plan:
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
-- [ ] Migrations and seed tested on an empty database and on the schema at `main`.
-- [ ] Applicable lint, format, typecheck, architecture, unit, integration, contract, migration and build checks pass at the final commit.
-- [ ] Specification, manifest, OpenAPI, README and implementation record are current.
-- [ ] Audit, observability and failure behaviour are implemented and tested.
-- [ ] No pilot community name, ZIP code, vendor, consent type or eligibility rule was invented; open decisions carry their register IDs.
-- [ ] Independent review recorded at tier HIGH (personal data, authorization, migrations); `/security-review` run; progress report row updated on the branch; reconciliation and smoke check follow the merge.
+- [x] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
+- [x] Migrations and seed tested on an empty database and on the schema at `main`.
+- [x] Applicable lint, format, typecheck, architecture, unit, integration, contract, migration and build checks pass at the final commit.
+- [x] Specification, manifest, OpenAPI, README and implementation record are current.
+- [x] Audit, observability and failure behaviour are implemented and tested.
+- [x] No pilot community name, ZIP code, vendor, consent type or eligibility rule was invented; open decisions carry their register IDs.
+- [ ] Independent review recorded at tier HIGH (personal data, authorization, migrations); `/security-review` run; progress report row updated on the branch; reconciliation and smoke check follow the merge. *Review recorded (plan section 2.3); the progress report is updated only by the post-merge reconciliation; the smoke check follows the merge.*

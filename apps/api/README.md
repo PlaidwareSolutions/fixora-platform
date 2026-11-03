@@ -288,6 +288,11 @@ a market, rename a region or a community, replace a region's coverage and open o
 (`geography.manage`), and `GET /api/v1/manage/waitlist-demand` (`waitlist.read-demand`). `JoinWaitlist`
 reads the consent through the Home port inside the request transaction, on the decision pool; a
 decision-pool acquire timeout answers `HOME_WAITLIST_CONSENT_UNAVAILABLE` (503, retryable).
+Its response and `LeaveWaitlist`'s carry identifiers only, never the ZIP, because an idempotent
+success body is kept in `platform.idempotency_records` for 30 days. Both routes register the
+waitlist-size gauge read with `request.afterCommit`, a pipeline hook (`src/http/pipeline.ts`) that
+runs once the request transaction has committed and the result was applied (never on a rollback or
+a replay), after the response is written; a failing hook is logged and changes nothing.
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
 `API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted;

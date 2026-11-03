@@ -48,7 +48,9 @@ the founder's (FD-01 F-1, F-4) and arrive as data through the privileged command
   composition-root adapter calls Customer & Identity's `getEffectiveConsent` on the decision pool,
   ADR-0011 S2 and P1). Not granted: `HOME_WAITLIST_CONSENT_REQUIRED`; failed, timed out or unknown:
   `HOME_WAITLIST_CONSENT_UNAVAILABLE` (503, retryable); nothing is written either way. A served ZIP
-  is `HOME_WAITLIST_AREA_SERVED`; a second join for a ZIP returns the entry. An entry holds the user
+  is `HOME_WAITLIST_AREA_SERVED` for a new join only: a second join for a ZIP returns the existing
+  entry whatever the coverage says today. The join response carries the entry id, the market and the
+  time only, never the ZIP, because an idempotent success body is kept for 30 days. An entry holds the user
   id, the ZIP and the market only. `LeaveWaitlist` and `RemoveUserWaitlistEntries` (the user, or a
   system actor the operation names: none until FIX-HOME-005 registers its consumers) share one hard
   delete, one audit row per entry, with no ZIP. No command writes consent.
@@ -68,7 +70,8 @@ the founder's (FD-01 F-1, F-4) and arrive as data through the privileged command
 - **Observability:** the `home command` log line names `market_id` when known; counters
   `home.serviceability_checks` (`result`) and `home.commands`; gauge `home.waitlist.size`
   (`market_known`: a metric label never names an identifier, so the size of each market comes from
-  `GetWaitlistDemand`).
+  `GetWaitlistDemand`), set by `observations.waitlistSize()` from committed rows after the request
+  transaction has committed (the API route's `afterCommit` hook), never from inside it.
 - **Errors:** `HOME_WAITLIST_CONSENT_REQUIRED` (422), `HOME_WAITLIST_CONSENT_UNAVAILABLE` (503),
   `HOME_WAITLIST_AREA_SERVED` (409), `HOME_WAITLIST_ENTRY_NOT_FOUND` (404),
   `HOME_GEOGRAPHY_NOT_FOUND` (404), `HOME_SERVICE_REGION_TRANSITION_INVALID` (409),
