@@ -1,6 +1,6 @@
 # FIX-RISK-002 - Trust & Risk: command/query application layer
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 09 of 21  
 **Priority:** P0  
