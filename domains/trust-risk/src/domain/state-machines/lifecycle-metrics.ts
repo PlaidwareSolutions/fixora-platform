@@ -1,5 +1,10 @@
 import { isAppError } from '@fixora/platform-errors';
-import { type Logger, type Telemetry, defineCounter } from '@fixora/platform-observability';
+import {
+  type Logger,
+  type Telemetry,
+  defineCounter,
+  defineGauge,
+} from '@fixora/platform-observability';
 
 /*
  * The Trust & Risk lifecycle instruments and the refusal record (FIX-RISK-003 decision D15). A
@@ -21,8 +26,68 @@ export const POLICY_TRANSITION_REFUSED = defineCounter({
   labels: ['operation', 'error_code'],
 });
 
+/*
+ * The FIX-RISK-002 instruments (decision D19), declared here beside the FIX-RISK-003 one so the
+ * domain keeps a single instrument list. Closed labels only: no policy name (a name may have 128
+ * characters and a label value at most 64), no subject, value, context or reason.
+ */
+
+/** Lookups of the Trust & Risk policy source, by closed result (D8). */
+export const POLICY_SOURCE_LOOKUP = defineCounter({
+  name: 'trust_risk.policy_source.lookup',
+  unit: '1',
+  description:
+    'Trust & Risk PolicySource lookups by result: found, none, conflict (resolution failed closed) or error (the read failed)',
+  labels: ['result'],
+});
+
+/** Trust & Risk commands and queries that ended in a refusal or a failure, by error code. */
+export const COMMAND_FAILED = defineCounter({
+  name: 'trust_risk.command.failed',
+  unit: '1',
+  description:
+    'Trust & Risk lifecycle commands, hold commands and queries that were refused or failed, by operation and error code',
+  labels: ['command', 'error_code'],
+});
+
+/** Decisions `EvaluatePolicy` recorded (a repeat of an operation id is not counted again). */
+export const POLICY_DECISION_RECORDED = defineCounter({
+  name: 'trust_risk.policy_decision.recorded',
+  unit: '1',
+  description: 'Policy decisions recorded by EvaluatePolicy, by outcome (allow, deny, review)',
+  labels: ['outcome'],
+});
+
+/**
+ * `EvaluatePolicy` calls that returned no outcome, by error code: `POLICY_UNRESOLVED`,
+ * `POLICY_SOURCE_UNAVAILABLE`, a `DATABASE_*` code, a refusal before evaluation, or a programming
+ * error by its name.
+ */
+export const POLICY_EVALUATION_FAILED = defineCounter({
+  name: 'trust_risk.policy_evaluation.failed',
+  unit: '1',
+  description: 'EvaluatePolicy calls that returned no outcome, by error code',
+  labels: ['error_code'],
+});
+
+/** Business health: policies whose applicable `ACTIVE` version holds a governed placeholder. */
+export const POLICY_PLACEHOLDER_ACTIVE = defineGauge({
+  name: 'trust_risk.policy.placeholder_active',
+  unit: '1',
+  description:
+    'Policies whose ACTIVE version in force holds a governed placeholder, so every evaluation of it fails closed',
+  labels: [],
+});
+
 /** Every instrument the Trust & Risk domain declares. */
-export const TRUST_RISK_INSTRUMENTS = Object.freeze([POLICY_TRANSITION_REFUSED]);
+export const TRUST_RISK_INSTRUMENTS = Object.freeze([
+  POLICY_TRANSITION_REFUSED,
+  POLICY_SOURCE_LOOKUP,
+  COMMAND_FAILED,
+  POLICY_DECISION_RECORDED,
+  POLICY_EVALUATION_FAILED,
+  POLICY_PLACEHOLDER_ACTIVE,
+]);
 
 /** The log message of a refusal; fixed, so a search finds every one. */
 export const REFUSAL_MESSAGE = 'trust-risk lifecycle transition refused';

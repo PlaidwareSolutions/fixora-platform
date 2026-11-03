@@ -282,4 +282,20 @@ describe('FIX-RISK-001 PolicyDecisionRepository against a real PostgreSQL', () =
   test('load is undefined for an unknown decision', async () => {
     expect(await db().transaction((tx) => repository.load(tx, newId()))).toBeUndefined();
   });
+
+  test('FIX-RISK-002 D9: findByOperationId returns the decision of the operation, or undefined', async () => {
+    const input = decisionInput();
+    const { decision } = await db().transaction((tx) => repository.append(tx, input));
+    expect(
+      await db().transaction((tx) =>
+        repository.findByOperationId(tx, input.operationId.toUpperCase()),
+      ),
+    ).toEqual(decision);
+    expect(
+      await db().transaction((tx) => repository.findByOperationId(tx, newId())),
+    ).toBeUndefined();
+    await expect(
+      db().transaction((tx) => repository.findByOperationId(tx, 'not-a-uuid')),
+    ).rejects.toThrow('findByOperationId: operationId must be a uuid');
+  });
 });

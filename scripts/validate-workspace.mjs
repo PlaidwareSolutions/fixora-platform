@@ -238,6 +238,16 @@ export const DOMAIN_LAYERS = Object.freeze({
   infrastructure: Object.freeze(['repositories', 'projections']),
 });
 
+/**
+ * The optional flat directory of a domain's code policy definitions (ADR-0010 PE-17, FIX-RISK-002
+ * decision D17): `src/policies/` holds `.ts` modules directly, no subdirectory, checked by the
+ * architecture rules `ARCH_POLICY_PURITY` and `ARCH_POLICY_DEFINITION_SNAPSHOT`. It is not a layer,
+ * so it is never required. The Repository & Workspace Specification sentence is open decision
+ * OD-RISK-002-02.
+ */
+export const DOMAIN_POLICY_DIRECTORY = 'policies';
+const POLICY_MODULE = /^[a-z0-9][a-z0-9.-]*\.ts$/;
+
 /** The only entry points a domain package exposes: exports subpath -> file under src/contracts/. */
 export const DOMAIN_CONTRACT_ENTRIES = Object.freeze({ '.': 'public', './events': 'events' });
 
@@ -830,6 +840,14 @@ function validateDomains(root, fail) {
       for (const file of walkFiles(root, join(pkgDir, 'src'))) {
         const parts = file.slice(`${rel}/src/`.length).split('/');
         const [layer, second] = parts;
+        if (layer === DOMAIN_POLICY_DIRECTORY) {
+          if (parts.length !== 2 || !(POLICY_MODULE.test(second) || LAYER_PLACEHOLDERS.has(second)))
+            layoutFail(
+              `src/${DOMAIN_POLICY_DIRECTORY}/ holds flat lower-case .ts modules only, no subdirectory (ADR-0010 PE-17)`,
+              file,
+            );
+          continue;
+        }
         if (!Object.hasOwn(DOMAIN_LAYERS, layer)) {
           if (layer !== 'contracts')
             layoutFail(

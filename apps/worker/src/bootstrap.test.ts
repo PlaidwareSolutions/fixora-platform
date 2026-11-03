@@ -15,6 +15,7 @@ import {
 import { describe, expect, test } from 'vitest';
 
 import { MIGRATION_GATE, startWorker } from './bootstrap.js';
+import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { RETENTION_BINDINGS } from './retention.js';
 
 /** The retention expiry settings of Development and Staging (FIX-DATA-007 D10). */
@@ -164,6 +165,23 @@ describe('startWorker', () => {
       service_version: 'abc1234',
     });
     expect(JSON.stringify(sink.records)).not.toContain('fixture-secret');
+  });
+
+  test('FIX-RISK-002 D7: the declared policies are empty in Wave 1, and an invalid entry is refused before anything opens', async () => {
+    expect(POLICY_DEFINITIONS).toEqual([]);
+    expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);
+    const database = countingCreate();
+    const error = await startWorker({
+      source: COMPLETE_SOURCE(),
+      signal: new AbortController().signal,
+      createDatabase: database.create,
+      policyDefinitions: [{ definition: { name: 'fixture.not-declared' }, contextSchema: {} }],
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toBe(
+      'createDeclaredPolicies: entry 1 definition must be declared with definePolicy',
+    );
+    expect(database.created()).toBe(0);
   });
 
   test('AC-03 (FIX-DATA-007 D10): the four retention expiry variables are required, named in the findings, before anything opens', async () => {

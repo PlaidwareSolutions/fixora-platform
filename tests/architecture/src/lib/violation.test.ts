@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { ARCH_CODES, formatViolation, violation } from './violation.js';
 
 describe('violations', () => {
-  test('the stable codes are the approved set of FIX-REPO-005 plus the FIX-DATA-003, FIX-SEC-001, FIX-API-001 and FIX-RISK-001 rules', () => {
+  test('the stable codes are the approved set of FIX-REPO-005 plus the FIX-DATA-003, FIX-SEC-001, FIX-API-001, FIX-RISK-001 and FIX-RISK-002 rules', () => {
     expect([...ARCH_CODES]).toEqual([
       'ARCH_DOMAIN_INTERNAL_IMPORT',
       'ARCH_DOMAIN_CYCLE',
@@ -17,6 +17,9 @@ describe('violations', () => {
       'ARCH_BROWSER_ENV_READ',
       'ARCH_CLIENT_BUILD_TIME_ENV',
       'ARCH_POLICY_BACKDOOR_WRITE',
+      'ARCH_POLICY_PURITY',
+      'ARCH_POLICY_VERSION_WRITE_IMPORT',
+      'ARCH_POLICY_DEFINITION_SNAPSHOT',
       'ARCH_WORKSPACE_INVALID',
       'ARCH_SCAN_FAILED',
     ]);

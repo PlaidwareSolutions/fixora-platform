@@ -78,6 +78,22 @@ describe('the identifier and text shapes the risk schema stores', () => {
     );
   });
 
+  test('a subject id has one spelling: a uuid lower-cased, surrounding whitespace refused', () => {
+    // Review finding: holds matched subject ids by exact text, so a hold placed under an
+    // upper-case uuid or a padded id was missed by a lookup under the canonical id ("not held").
+    expect(
+      subjectReference({ type: 'user', id: '3F2A9C10-4E5F-4A6B-8C7D-9E0F1A2B3CDE' }, 'subject'),
+    ).toEqual({ type: 'user', id: '3f2a9c10-4e5f-4a6b-8c7d-9e0f1a2b3cde' });
+    expect(subjectReference({ type: 'job', id: 'Ext-Ref-7' }, 'subject')).toEqual({
+      type: 'job',
+      id: 'Ext-Ref-7',
+    });
+    for (const id of ['3f2a9c10-4e5f-4a6b-8c7d-9e0f1a2b3cde ', ' a1', 'a1\u00a0', '\u3000a1']) {
+      expect(isSubjectReference({ type: 'user', id })).toBe(false);
+      expect(() => subjectReference({ type: 'user', id }, 'subject')).toThrow(/^subject must be/);
+    }
+  });
+
   test('uuids and dates', () => {
     expect(isUuid('7A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D')).toBe(true);
     expect(uuid('7A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D', 'id')).toBe(

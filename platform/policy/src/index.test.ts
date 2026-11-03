@@ -38,9 +38,13 @@ describe('the package contract', () => {
     ]);
   });
 
-  test('the testing entry exposes only the in-memory source, and the root entry never does', () => {
-    expect(Object.keys(testing)).toEqual(['createInMemoryPolicySource']);
+  test('the testing entry exposes only the in-memory source and the contract cases, and the root entry never does', () => {
+    expect(Object.keys(testing).sort()).toEqual([
+      'createInMemoryPolicySource',
+      'policySourceContractCases',
+    ]);
     expect(Object.values(entry)).not.toContain(testing.createInMemoryPolicySource);
+    expect(Object.values(entry)).not.toContain(testing.policySourceContractCases);
   });
 
   test('the outcome set is exactly allow, deny and review', () => {

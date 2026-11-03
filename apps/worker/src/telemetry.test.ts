@@ -4,7 +4,7 @@ import type { OutboxHealth } from '@fixora/platform-outbox';
 import type { QueueDepth } from '@fixora/platform-queues';
 import { describe, expect, test, vi } from 'vitest';
 
-import { tickRecorder, workflowHealthSampler } from './telemetry.js';
+import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
 
 describe('the worker dispatch instruments (FIX-OBS-002 D7)', () => {
   test('each tick records published, failed and parked counts with the worker identity', () => {
@@ -209,5 +209,64 @@ describe('the workflow health sampler (FIX-OBS-003 D5)', () => {
         }),
       ).toThrow(TypeError);
     }
+  });
+});
+
+describe('the single-flight sampler of the Trust & Risk placeholder gauge (FIX-RISK-002 D19)', () => {
+  test('one run at a time; drain waits for it; a rejection or a synchronous throw is logged by its code', async () => {
+    const sink = createMemorySink();
+    const logger = createLogger({ identity, sink });
+    let release: () => void = () => undefined;
+    let runs = 0;
+    const sampler = singleFlightSampler({
+      name: 'policy-health',
+      run: () => {
+        runs += 1;
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+      logger,
+    });
+    sampler.sample();
+    sampler.sample(); // still in flight: not started again
+    expect(runs).toBe(1);
+    let drained = false;
+    const draining = sampler.drain().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+    release();
+    await draining;
+    expect(drained).toBe(true);
+    sampler.sample();
+    expect(runs).toBe(2);
+    release();
+    await sampler.drain();
+    expect(sink.records).toEqual([]);
+
+    const failing = singleFlightSampler({
+      name: 'policy-health',
+      run: () => Promise.reject(new TypeError('secret-free failure')),
+      logger,
+    });
+    failing.sample();
+    await failing.drain();
+    const throwing = singleFlightSampler({
+      name: 'policy-health',
+      run: () => {
+        throw new RangeError('thrown at once');
+      },
+      logger,
+    });
+    expect(() => {
+      throwing.sample();
+    }).not.toThrow();
+    await throwing.drain();
+    expect(sink.records.map((record) => [record.message, record.sample, record.level])).toEqual([
+      ['fixora-worker sample failed', 'policy-health', 'error'],
+      ['fixora-worker sample failed', 'policy-health', 'error'],
+    ]);
   });
 });

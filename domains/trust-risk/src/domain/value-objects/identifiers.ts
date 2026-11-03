@@ -83,7 +83,11 @@ export const MAX_SUBJECT_TYPE_LENGTH = 64;
 export const MAX_SUBJECT_ID_LENGTH = 256;
 const SUBJECT_TYPE = /^[a-z][a-z0-9_-]*$/;
 
-/** The `PolicySubject` bounds of `evaluatePolicy`: a lowercase type and a non-blank id. */
+/**
+ * The `PolicySubject` bounds of `evaluatePolicy`: a lowercase type and a non-blank id with no
+ * surrounding whitespace. A subject id has one spelling because holds and decisions match it by
+ * exact text: a padded id would otherwise be stored under a spelling the canonical lookup misses.
+ */
 export function isSubjectReference(value: unknown): value is SubjectReference {
   if (!isRecord(value)) return false;
   const { type, id } = value;
@@ -91,18 +95,25 @@ export function isSubjectReference(value: unknown): value is SubjectReference {
     typeof type === 'string' &&
     type.length <= MAX_SUBJECT_TYPE_LENGTH &&
     SUBJECT_TYPE.test(type) &&
-    isBoundedText(id, MAX_SUBJECT_ID_LENGTH)
+    isBoundedText(id, MAX_SUBJECT_ID_LENGTH) &&
+    id === id.trim()
   );
 }
 
-/** A frozen copy holding exactly `type` and `id`; throws a `TypeError` naming `field` otherwise. */
+/**
+ * A frozen copy holding exactly `type` and the canonical `id`; throws a `TypeError` naming `field`
+ * otherwise. A uuid-shaped id is lower-cased (the form PostgreSQL returns a `uuid` in), any other id
+ * is kept verbatim. Every place, query, decision and row read goes through here, so a hold placed
+ * under `3F2A...` is found by a lookup under `3f2a...` (review finding; ADR-0011 S6 fail-closed).
+ */
 export function subjectReference(value: unknown, field: string): SubjectReference {
   if (!isSubjectReference(value)) {
     throw new TypeError(
-      `${field} must be { type, id }: a lowercase type of at most ${String(MAX_SUBJECT_TYPE_LENGTH)} characters and a non-blank id of at most ${String(MAX_SUBJECT_ID_LENGTH)}`,
+      `${field} must be { type, id }: a lowercase type of at most ${String(MAX_SUBJECT_TYPE_LENGTH)} characters and a non-blank id of at most ${String(MAX_SUBJECT_ID_LENGTH)} with no surrounding whitespace`,
     );
   }
-  return Object.freeze({ type: value.type, id: value.id });
+  const id = isUuid(value.id) ? value.id.toLowerCase() : value.id;
+  return Object.freeze({ type: value.type, id });
 }
 
 /** A valid `Date`; throws a `TypeError` naming `field` otherwise. */

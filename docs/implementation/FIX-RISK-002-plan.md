@@ -144,7 +144,7 @@ No finding reveals a reserved decision that blocks implementation. The reserved 
 
 ## 2. Phase 2 implementation record
 
-To be written after implementation (files, deviations, review, tests and battery, acceptance criteria to proof, lifecycle and follow-ups). One part is written now, for the lead's `needs-owner` pull request.
+Written at the end of implementation (2026-11-02), in three sequential parts on this branch: A (policy source, resolver, read split, contract suite, context schema, intake, codes), B (commands, queries, preview, facade, metrics, integration suites) and C (composition-root wiring, the four ADR-0010 checks, validator, documents, this record). Section 2.1 is the drafted specification text for the lead's `needs-owner` pull request; sections 2.2 to 2.8 are the completion report.
 
 ### 2.1 Drafted specification amendment (OD-RISK-002-01, OD-RISK-002-02)
 
@@ -161,3 +161,132 @@ Specification text is reserved to the owner; this branch does not edit `docs/04-
 **`domains/trust-risk/manifest.yaml`, in the same pull request.** `operations.commands`: insert `ApprovePolicyVersion` after `ValidatePolicyVersion`, append `PlaceRetentionHold` and `ReleaseRetentionHold`. `operations.queries`: insert `ListPolicies` and `ListPolicyVersions` after `GetPolicyDecision`, append `GetRetentionHolds`. `sync_dependencies`: the five section 11 bullets above, verbatim. No `ports` key.
 
 **`docs/06-build/repository-workspace-specification.md`, section 5 (OD-RISK-002-02).** Add to the domain layout: "`src/policies/` - the domain's code policy definitions (`definePolicy`), frozen from their first merge to `main` and checked by `ARCH_POLICY_PURITY` and the definition snapshot (ADR-0010 PE-17, PE-23)."
+
+### 2.2 Files
+
+All under the worktree root; `domains/trust-risk/src/` is shortened to `src/`. 103 files changed (this record included) against the plan commit `002f24d`, no migration.
+
+- **Commands** (`src/application/commands/`, D1 to D6, D10): `create-policy-version.ts`, `validate-policy-version.ts`, `approve-policy-version.ts`, `activate-policy-version.ts`, `retire-policy-version.ts` (the five importers of the write repository), `evaluate-policy.ts`, `place-retention-hold.ts`, `release-retention-hold.ts`, `permissions.ts` (D3, `PERMISSION_TABLE`), `command-support.ts` (descriptor runtime, D19 log and counter, audit writer); tests `permissions.test.ts`, `command-support.test.ts`; integration suites `policy-commands`, `evaluate-policy`, `retention-hold-commands`; support `operations.test-support.ts`, `application.integration.test-support.ts`.
+- **Queries** (`src/application/queries/`, D8, D10, D11, D19): `policy-source.ts` (the adapter), `evaluation-request.ts`, `get-effective-policy.ts`, `get-policy-decision.ts`, `list-policies.ts`, `list-policy-versions.ts`, `get-retention-holds.ts`, `preview-policy.ts`, `policy-health.ts`; tests `policy-source.test.ts`, `queries.test.ts`; integration `policy-queries.integration.test.ts`.
+- **Domain** (`src/domain/`): new `state-machines/policy-resolution.ts`, `value-objects/subject-path.ts`, `policy-context-schema.ts`, `declared-policies.ts`, `canonical-json.ts`, `aggregates/policy-version-read-repository.ts` (interface), each with its unit test, and `value-objects/policy-context-schemas.contract.test.ts` (D14, AC-16); modified `errors/risk-errors.ts` (D18) and its two tests, `state-machines/transition-reason.ts` (`fixedTransitionReason`) and `lifecycle-metrics.ts` (all six instruments, `TRUST_RISK_INSTRUMENTS`) with their tests, and the decision, definition and version repository interfaces.
+- **Infrastructure** (`src/infrastructure/repositories/`, D9): new `policy-version-read-repository.ts` with its integration suite and `policy-source.integration.test.ts`; `policy-version-repository.ts` builds on the reader (exports unchanged); `policy-definition-repository.ts` gains `list`, `policy-decision-repository.ts` `findByOperationId`, with their integration suites extended.
+- **Facade** (`src/contracts/`, D12): `public.ts` (`createTrustRiskFacade`, `createDeclaredPolicies`, `samplePolicyHealth`, DTO types) and `public-facade.test.ts`.
+- **Domain package and docs:** `domains/trust-risk/package.json` (`@fixora/platform-audit`, `@fixora/platform-auth`), `domains/trust-risk/README.md` (application layer, permission table, codes, observability), `domains/README.md` (additive: the optional `src/policies/` and its two rules).
+- **Policy package** (`platform/policy`, D13): `src/testing.ts` (`policySourceContractCases`, additive `replaceEntries`), `src/testing.test.ts`, `src/index.test.ts`, `src/source.ts` comments, `README.md`.
+- **Composition roots** (D7, D19): `apps/api/src/policy-definitions.ts` and `apps/worker/src/policy-definitions.ts` (empty frozen lists), additive edits of both `bootstrap.ts` (intake before anything opens; `declared_policies` on the start line; the worker's single-flight placeholder sampler), `apps/worker/src/telemetry.ts` (`singleFlightSampler`), unit tests in both `bootstrap.test.ts` and `telemetry.test.ts`, assertions added to both `bootstrap.integration.test.ts`, both `package.json` (`@fixora/domain-trust-risk`), both READMEs.
+- **Architecture suite** (`tests/architecture/src/lib/`, D15 to D17): `rules/policy-modules.ts` (shared), `rules/policy-purity.ts`, `rules/policy-version-write-import.ts`, `rules/policy-definition-snapshot.ts`, one fixture test each, `rules/index.ts` and `violation.ts` (three codes) with `violation.test.ts`; `tests/architecture/README.md` (three table rows and a boundary paragraph, additive).
+- **Contracts** (D14, D17): `contracts/schemas/policy-definitions.json` (`{ "version": 1, "entries": [] }`), `contracts/schemas/policy-context/README.md` (the directory, no schema), `contracts/README.md`.
+- **Scripts:** `scripts/contracts/policy-definitions-history.test.mjs` (D17); `scripts/validate-workspace.mjs` (`DOMAIN_POLICY_DIRECTORY`: `src/policies/` admitted as flat lower-case `.ts` modules) and `scripts/validate-workspace.domains.test.mjs` (one test).
+- **Lockfile:** `pnpm-lock.yaml`, the two new trust-risk dependencies and the new dependency of each app (12 lines added, produced by `pnpm install`).
+- **Requirement file:** `docs/requirements/wave-1/FIX-RISK-002.md`, the D3 permission table under Authorization and the boxes ticked on evidence (section 2.5).
+
+### 2.3 Deviations from the plan
+
+1. **Ten permission keys, not nine.** D3, D22 and H-9 say "Nine keys" but list ten; all ten are declared, and the requirement file's table has ten rows. The plan's count is the error.
+2. **Lenient catalogue queries.** `GetEffectivePolicy` and `ListPolicyVersions` return an empty result for an unknown name rather than an error, and `ListPolicies` also lists registered policies no longer declared (`declared: false`), so an administrator sees what is stored.
+3. **`EvaluatePolicy` takes the database.** Its descriptor is `{ name, evaluate(database, input) }`, because D10 needs a transaction of its own; it declares no permission (D3). `previewPolicy` is `{ name, handle }`.
+4. **Instruments in one list.** The D19 instruments and the adapter's `trust_risk.policy_source.lookup` live in `lifecycle-metrics.ts` (`TRUST_RISK_INSTRUMENTS`, six entries); `policy-source.ts` re-exports the lookup counter. An `EvaluatePolicy` failure counts only on `trust_risk.policy_evaluation.failed`, never also on `trust_risk.command.failed`.
+5. **Audit summaries carry `operation`.** The `after` summary adds `operation` (for example `retire` or `abandon`), the only way to tell a retirement from an abandonment in the audit row (both use `policy-version.retire`).
+6. **Audit rows read by actor in tests.** Domain SQL may not name `platform.audit_events` (`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`) and lint forbids `/testing` imports in `*.test-support.ts`, so the suites read rows with `readAuditEvents` of `@fixora/platform-audit/testing`, imported in each test file, filtered by the actor each suite notes.
+7. **Validate and retire read the version first** through the read repository, to find its declared definition or to choose retire or abandon; create checks the actor, name, scope and values before registering a definition.
+8. **Facade check is a unit test** (D12 as planned): `public-facade.test.ts` reads `public.ts` lexically until FIX-ID-002's `ARCH_FACADE_TRANSACTION` merges. `createTrustRiskFacade` also forwards the test-only `systemActors`; the persist and audit fault tests inject into `createEvaluatePolicy`, because the facade takes no fault injection.
+9. **Contract harness typing (D13).** The harness is generic (`PolicySourceContractHarness<P>`) with two value sets and `otherPolicy`, because a `PolicyDefinition<P>` of a specific parameter set is not assignable to the general one; for the same reason the intake entry's `definition` is typed `object` and checked at run time with `isPolicyDefinition`.
+10. **Adapter options (D8).** `declared` is optional; when given, an undeclared name returns `undefined` with no read, as does a name outside the `definePolicy` grammar. The resolver logs through an injected logger and `resolveCandidates` stays pure, so the error line is tested at resolver and adapter level, plus a "placeholder version fails closed" case through `evaluatePolicy` over the adapter.
+11. **Schema annotations (D14).** The subset also accepts `title` and `description` anywhere and `$schema` and `$id` at the root; nesting is capped at 6 levels and an enumeration at 256 entries (implementation bounds, not policy).
+12. **Contract-suite install.** The Trust & Risk harness registers its fixture definition on first install, as `CreatePolicyVersion` does; versions are created only through the lifecycle units (PE-21).
+13. **Composition wiring moved from part A to part C.** Section 1.6 placed the D7 wiring in part A; it was built in part C with the D19 worker sampler. The API has no composer of the facade yet, so the frozen set is built, checked and counted on the start line (`declared_policies`), and held for the first composer (H-8). The worker's sampler is a small single-flight wrapper (`singleFlightSampler`) beside the FIX-OBS-003 sampler, so a slow read never overlaps the next and is drained before the database closes.
+14. **Snapshot rule details (D17).** A definition module holds exactly one `definePolicy` call (more is reported), and a policy name declared twice is reported; a non-test module under `policies/` without a `definePolicy` call is a helper, frozen through the `modules` closure of each definition that imports it. The task text for part C named the entry fields `{ name, owner, parameters, reasons, module, sha256 }`; the plan's revised D17 (critique C-14) form `modules: [{ path, sha256 }]` was kept, because a single hash would not freeze a sibling helper.
+15. **Policy-context contract test location.** The PE-25 contract test sits in `src/domain/value-objects/` beside the schema reader (the validator admits no other leaf), checks a stray file and a schema whose name has no snapshot entry as well, and uses the `definePolicy` name grammar locally because `@fixora/platform-policy` does not export `isPolicyName` (no platform API change for a test).
+16. **`ARCH_POLICY_PURITY` scope.** Besides the PE-23 names it reports the forbidden names reached through `globalThis`, `global`, `self` or `window` (property or literal element access), `Math['random']`, `const { random } = Math` and any computed element access on a global object (cannot be checked); a type annotation naming `Date` is reported conservatively. Imports of the two allowed packages are root entries only (`@fixora/platform-policy/testing` is reported).
+17. **Validator grammar.** `src/policies/` admits flat lower-case `.ts` file names (and a `README.md` or `.gitkeep`); a subdirectory, another extension or an upper-case name is `REPO_DOMAIN_LAYOUT`. The directory is optional.
+18. **Progress report unchanged on this branch.** D21 planned to set the branch's row and claims block; the lead's part C instruction keeps the report unchanged on the branch, so the lead's reconciliation sets it.
+
+### 2.4 Tests and battery (branch head, 2026-11-02)
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint`, `format:check`, `typecheck`, `build`, `bundles:check`, `contracts:validate`, `events:validate`, `db:validate`, planning-docs check (53 files) | all exit 0 |
+| `pnpm test:architecture` | 18 tests passed (15 before, plus `ARCH_POLICY_PURITY`, `ARCH_POLICY_VERSION_WRITE_IMPORT`, `ARCH_POLICY_DEFINITION_SNAPSHOT`) |
+| `pnpm test` | exit 0; 53 Turbo tasks; `workspace:test` 1,252 tests, 1,251 passed, 1 skipped (`policy-definitions-history`: `origin/main` has no snapshot yet; the history unit case passed) |
+| trust-risk unit (`pnpm test`) | 30 files, 589 passed |
+| trust-risk contract (`pnpm test:contract`) | 2 files, 7 passed (`risk-errors` 2, `policy-context-schemas` 5) |
+| architecture package unit (`src/lib`) | 23 files, 148 passed (purity 6, write import 3, snapshot 9 new) |
+| `@fixora/platform-policy` unit | 52 passed, 1 skipped (the in-memory source ignores `at`: `honoursAt: false`) |
+| `@fixora/api` unit / `@fixora/worker` unit | 19 files, 128 passed / 5 files, 30 passed |
+| validator domain test | 19 passed (one new: `src/policies/`) |
+| `pnpm test:integration --concurrency=1 --force` on `fixora_test_risk002` (PostgreSQL 16 local, Redis database 1) | 36 tasks, 739 passed; trust-risk 16 files, 302 passed (`policy-commands` 22, `evaluate-policy` 17, `retention-hold-commands` 6, `policy-queries` 6, `policy-source` 18) |
+| `pnpm test:integration:recovery` | 9 of 9 passed |
+| Throwaway PostgreSQL 18.6 cluster (port 55468, TCP only) | 36 tasks, 739 passed; cluster stopped and its data directory removed |
+| `progress-site:build` | exit 0 |
+| `progress-metrics --check` | exit 1 with branch-expected findings only: `PROGRESS_REPORT_STALE` (2), `PROGRESS_NEXT_MISMATCH` (2), and `PROGRESS_COUNT_MISMATCH` / `PROGRESS_DONE_MISMATCH` because `origin/main` merged two requirements after this branch's report copy; the reconciliation resolves them |
+
+Failure tests (requirement "Failure Tests"): source unavailable (a read-repository wrapper that fails, `POLICY_SOURCE_UNAVAILABLE`; a database rejecting at `BEGIN`, `DATABASE_UNAVAILABLE`), persist failure (a failing `append` and a failing audit write on `deny`: nothing committed, no outcome), moved ancestor and ambiguous scope (resolver table; `EvaluatePolicy` with a source double), stale version on validate, approve, activate and retire (`VERSION_CONFLICT`, nothing written), hold query failure (a broken database handle throws through the facade), audit atomicity (an audit writer failing after the lifecycle write, and a throw after the handler, leave neither change nor row).
+
+### 2.5 Acceptance criteria to proof
+
+| AC | Proof | Box |
+| --- | --- | --- |
+| AC-01 | `policy-commands.integration.test.ts`: `DRAFT` to `RETIRED` through the five handlers with state, version and audit row after each; abandonment of `DRAFT`, `VALIDATED` and `APPROVED` | ticked |
+| AC-02 | Same suite: approval input `environment` and `approverIsSoleHolder`; creator approval refused in Staging, Production and non-sole Development; Development self-approval audited with `selfApproval: true` and the reason | ticked |
+| AC-03 | `POLICY_NOT_DECLARED` on create, nothing written (integration); `policy-definition-snapshot.test.ts` (changed parameter, reason, owner, edited module, edited helper two imports away, non-literal arguments, removed entry); `policy-definitions-history.test.mjs` (changed or removed `origin/main` entry fails, added passes) | ticked |
+| AC-04 | `evaluate-policy.integration.test.ts` through `createTrustRiskFacade`: one decision row with every PE-22 field, audit rows for `deny` and `review` only, identifier returned | ticked |
+| AC-05 | Same suite: repeat returns the stored decision (also with reordered keys), mismatch `POLICY_DECISION_OPERATION_MISMATCH`, the S3 rollback-then-deny behaviour test, the decision kept after the caller's rollback | ticked |
+| AC-06 | Same suite and `policy-source` tests: no version and placeholder `POLICY_UNRESOLVED`, ambiguity through a source double, `POLICY_CONTEXT_INVALID` before any lookup, `POLICY_SOURCE_UNAVAILABLE`, persist and audit failures with no outcome | ticked |
+| AC-07 | `policy-resolution.test.ts` table; `policy-source.test.ts` (incomplete path a `TypeError`, zero reads); `policy-source.integration.test.ts` over committed rows | ticked |
+| AC-08 | `platform/policy/src/testing.test.ts` (in-memory) and `policy-source.integration.test.ts` (adapter) run `policySourceContractCases` | ticked |
+| AC-09 | `policy-commands.integration.test.ts`: trade scope `POLICY_SCOPE_INVALID`, stale versions `VERSION_CONFLICT`, nothing written | ticked |
+| AC-10 | `policy-commands` and `retention-hold-commands` suites: one audit row per command in its transaction; an audit writer failing after the change and a throw after the handler leave nothing for create, validate, approve, activate (both version rows), retire and abandon, plus place and release; a fault on activate's second version write; system-actor retire refusals with real rows, the accepted path with the captured audit input (H-13) | ticked |
+| AC-11 | `retention-hold-commands.integration.test.ts`: place, held, release, not held, refusals, the facade's hold query throwing on a broken handle | ticked |
+| AC-12 | `public-facade.test.ts` (no `Transaction`, no re-export of a module importing one); no `ports` key. The manifest lists `EvaluatePolicy` but not yet `GetRetentionHolds` (OD-RISK-002-01) | not ticked |
+| AC-13 | `platform/policy` README and comments amended; checks green; this report. The specification and manifest amendment waits for OD-RISK-002-01 (2.1) | not ticked |
+| AC-14 | `policy-purity.test.ts` (each forbidden reference and import reported; a pure module passes); the suite passes on the repository | ticked |
+| AC-15 | `policy-version-write-import.test.ts` (query, domain module, `EvaluatePolicy`, `contracts/application.ts`, a helper and a `*.spec.ts` reported; the five commands, the module, tests and the interface allowed); the suite passes on the repository | ticked |
+| AC-16 | `policy-context-schemas.contract.test.ts` (free text, `email`, `firstName`, `homeAddress`, `phoneNumber` fail; identifiers, enumerations, numbers, booleans and dates pass; vacuous on the repository, stated), `policy-context-schema.test.ts`, and the snapshot rule's schema-differs-from-file fixture | ticked |
+
+### 2.6 Open decisions for the owner
+
+| ID | Question | Recommendation | Blocks |
+| --- | --- | --- | --- |
+| OD-RISK-002-01 | Amend Trust & Risk specification sections 7, 8 and 11 and the manifest (`ApprovePolicyVersion`, `PlaceRetentionHold`, `ReleaseRetentionHold`; `ListPolicies`, `ListPolicyVersions`, `GetRetentionHolds`; no port in Wave 1). Drafted text: 2.1 | A dated amendment on its own `needs-owner` documentation pull request, specification and manifest together (PR #160 precedent) | AC-12's manifest part and AC-13's specification part; downstream hold-query ports (FIX-ID-004, FIX-HOME-005) and FIX-HOME-006's port validator need `GetRetentionHolds` in the manifest |
+| OD-RISK-002-02 | Repository & Workspace Specification section 5: add `src/policies/` (the validator admits it on this branch, following ADR-0010 PE-17). Drafted sentence: 2.1 | The same `needs-owner` pull request | Nothing; no policy module exists in Wave 1 |
+| OD-RISK-002-03 | Withdrawn in the critique round (C-13): the composition wiring is built here (D7) | - | Nothing |
+| OD-RISK-002-04 | The hold query's answer is a snapshot: the facade reads in its own transaction, which commits before it returns (ADR-0011 T2, P1), so a `PlaceRetentionHold` committing while a deleting caller acts on "not held" is neither blocked nor seen. A lock inside Trust & Risk's transaction ends with it and cannot help. Which check-then-act protocol binds a deleting consumer (for example: the caller re-checks after its deletion and before its commit and fails closed; a shared per-subject advisory lock both sides take on the same pool; or a hold that triggers a re-check of pending deletions) is ADR-level (ADR-0011 S6 and its account-deletion row). | An ADR-0011 amendment on the lead's `needs-owner` pull request, settled before FIX-ID-004 or FIX-HOME-005 composes the query. Until then the contract states the absence of the guarantee (`contracts/public.ts`, `get-retention-holds.ts`, README; `public-facade.test.ts` holds the statement) and no deleting consumer exists | FIX-ID-004 and FIX-HOME-005 deletion paths (not Wave 1 callers here); nothing in this requirement |
+
+Follow-up F-1 (section 1.4) stands: record durably the founder's 2026-11-02 confirmation of FIX-RISK-003 deviation 22.
+
+### 2.7 Hand-offs
+
+- **H-5** (FIX-RISK-003): the command enforces `EFFECTIVE_WINDOW_CLOSED` for a listed system actor (`fixed-reason-required` otherwise); FIX-RISK-004 registers the effective-date job's actor and lists it in `RETIRE_SYSTEM_ACTOR_KEYS`.
+- **H-6** (FIX-RISK-003): applied by D9 and enforced by `ARCH_POLICY_VERSION_WRITE_IMPORT`.
+- **H-7** (FIX-RISK-003): stands; trade scopes carry the PE-7(b) and incomparable-resolution integration tests.
+- **H-8**: the composer of the facade or the commands in a deployable (FIX-ID-004's hold-query adapter, FIX-RISK-005's routes) passes on the declared set each bootstrap already builds; FIX-RISK-005 exports the commands and permissions through the composition-root-only entry FIX-ID-002 introduces, and passes the decision pool once FIX-HOME-006 creates it (P1).
+- **H-9**: FIX-RISK-005 seeds the ten `identity.permissions` rows and their `platform_admin` links from the requirement file's table.
+- **H-10**: withdrawn (the sampler is built here, D19).
+- **H-11**: no edit-draft or rollback command exists; if FIX-MGMT-004/005 need one, it is a specification amendment and a requirement.
+- **H-12**: `previewPolicy` has no caller; the requirement that first exposes it adds its section 7/8 row and, for a route, its permission.
+- **H-13**: FIX-ID-002's `recordAuditEvent` `{ registry }` argument and T1 helper were not on `main` at this branch head, so the accepted system-actor paths assert the captured audit input; whichever lands second (this branch or FIX-ID-002) switches those tests to real audit rows and adds the one-schema-per-transaction assertion. FIX-ID-002's `ARCH_FACADE_TRANSACTION` then also covers `public.ts` (AC-12).
+
+- **H-14**: `EvaluatePolicy` admits a `system` actor only when listed in `EVALUATE_SYSTEM_ACTOR_KEYS` (empty in Wave 1; ADR-0012 "the operation names which system actors may invoke it"); the requirement that adds the first job or consumer calling it lists that actor's registry key there, with a test.
+- **H-15**: FIX-ID-004 and FIX-HOME-005 compose the hold query only after OD-RISK-002-04 names the check-then-act protocol; the facade alone gives a snapshot.
+
+### 2.8 Merge notes for the lead
+
+- No migration; `main`'s `0014` (FIX-HOME-003) does not interact.
+- Shared files edited additively: `scripts/validate-workspace.mjs` (one constant and one branch), `tests/architecture/src/lib/rules/index.ts` and `violation.ts` (three entries after `ARCH_POLICY_BACKDOOR_WRITE`), `tests/architecture/README.md` (three rows, one paragraph), `domains/README.md`, `contracts/README.md`, `apps/api/src/bootstrap.ts` (FIX-ID-002 also edits it), both apps' `package.json` and `pnpm-lock.yaml` (re-run `pnpm install` on a conflict, never by hand). FIX-ID-002 adds architecture codes too: the code list and `violation.test.ts` then hold both sets.
+- After merge the deployables rebuild (`apps/api` and `apps/worker` now depend on `@fixora/domain-trust-risk`); the Development and Staging smoke checks (`node scripts/railway/smoke.mjs`) go on the merged PR.
+
+### 2.9 Review findings fixed (2026-11-02)
+
+Each fix has a regression test that failed before the fix and passes after it (run on `fixora_test_risk002`, PostgreSQL 16 local).
+
+| Finding | Fix | Regression test (before, then after) |
+| --- | --- | --- |
+| Hold query answer is a snapshot with no check-then-act guarantee (low) | Stated in the facade header and method, `GetRetentionHolds` and the README; recorded as OD-RISK-002-04 (ADR-level, reserved) and H-15. No code change: the guarantee cannot come from Trust & Risk's own transaction (ADR-0011 T2, P1) | `public-facade.test.ts` "states that its answer is a snapshot" (failed, passes); `retention-hold-commands` "the hold answer is a snapshot" pins the behaviour (characterisation, passes both ways) |
+| `checkObject` used `in`, so `constructor` or `toString` counted as present (low) | `Object.hasOwn` in the required and property loops | `policy-context-schema.test.ts` "presence is the context's own property" (failed with `POLICY_CONTEXT_INVALID`, passes) |
+| Subject ids matched case- and whitespace-sensitively; a hold under `3F2A...` was missed by `3f2a...` (medium) | `subjectReference`, used by placing, the hold query, decisions and row reads, lower-cases a uuid-shaped id and refuses surrounding whitespace (`TypeError`); other ids stay verbatim. The 0010 `CHECK`s are unchanged (no migration); every write goes through the domain check | `identifiers.test.ts` "a subject id has one spelling" (failed, passes); `retention-hold-commands` "a hold placed under an upper-case uuid is found under the canonical id" (failed with `held: false`, passes) |
+| `EvaluatePolicy` accepted any registered system actor, e.g. `retention-expiry` (low; the anonymous half was refuted) | `EVALUATE_SYSTEM_ACTOR_KEYS`, empty in Wave 1; an unlisted system actor is `RISK_ACTOR_NOT_PERMITTED` with `details { operation: 'evaluate', actorType: 'system' }` before any statement; the test-only `systemActors.evaluateKeys` lists one; the error description names `evaluate` (H-14) | `evaluate-policy` "a registered system actor EvaluatePolicy does not list is refused" (failed, passes); `command-support.test.ts` production list empty |
+| AC-10 forced-failure proof covered only validate and create (medium) | Coverage added; the code was correct | `policy-commands` AC-10: audit writer failing and throw after the handler for approve, activate, retire and abandon (8 cases), and a fault on activate's second version write. They pass on the code; with approve, activate and retire mutated to swallow an audit failure, all four audit-failure cases failed (mutation reverted) |
+| `definePolicy` outside `domains/*/src/policies/` escaped the snapshot, schema-file and purity checks (medium) | `ARCH_POLICY_DEFINITION_SNAPSHOT` also reports a non-test module outside `policies/` (and outside `@fixora/platform-policy`) that imports or re-exports `definePolicy` (any alias) or calls `definePolicy` / `<ns>.definePolicy` | `policy-definition-snapshot.test.ts` "a definePolicy call or import outside ... is reported" (failed with no violations, passes); the repository passes the rule |
+
+
+Battery after the fixes (2026-11-02): `pnpm lint`, `format:check`, `typecheck`, `test:architecture`, `build`, `bundles:check`, `events:validate`, `db:validate` and the planning-docs check (53 files) exit 0. trust-risk unit 30 files, 593 passed; trust-risk contract 7 passed; architecture package 149 passed. `pnpm test:integration --concurrency=1 --force` on `fixora_test_risk002`: 36 tasks, 751 passed (trust-risk 314); the same on a throwaway PostgreSQL 18.6 cluster (port 55468, TCP only; stopped and removed): 36 tasks, 751 passed. `pnpm test:integration:recovery`: 9 of 9 passed. `contracts:validate`, and the API-contract case of `pnpm test` and `test:contract`, fail only against `origin/main`, which merged FIX-ID-002 (#164) after this branch's merge base: 50 `OAS_BREAKING` findings for FIX-ID-002 routes this branch does not yet hold. With `FIXORA_CONTRACT_BASELINE` set to the merge base, `pnpm test` (53 tasks; `workspace:test` 1,252 tests, 1,251 passed, 1 skipped) and `test:contract` (27 tasks) exit 0. The lead's merge of `main` clears it.

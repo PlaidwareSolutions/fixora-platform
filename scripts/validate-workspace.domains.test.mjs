@@ -17,6 +17,7 @@ import {
   DOMAIN_FORBIDDEN_DEPENDENCIES,
   DOMAIN_LAYERS,
   DOMAIN_PACKAGE_PREFIX,
+  DOMAIN_POLICY_DIRECTORY,
   DOMAIN_TSCONFIG_PRESETS,
   EVENT_REGISTRY_PATH,
   validateWorkspace,
@@ -269,6 +270,37 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       }),
     );
     assert.deepEqual(clean.findings, []);
+  });
+
+  test('src/policies/ (ADR-0010 PE-17, FIX-RISK-002 D17) admits flat .ts modules only and is optional', () => {
+    assert.equal(DOMAIN_POLICY_DIRECTORY, 'policies');
+    const clean = validateWorkspace(
+      fixture((root) => {
+        write(root, 'domains/commerce/src/policies/payout-limit.ts', 'export {};\n');
+        write(root, 'domains/commerce/src/policies/README.md', '# policies\n');
+      }),
+    );
+    assert.deepEqual(clean.findings, []);
+    const result = validateWorkspace(
+      fixture((root) => {
+        write(root, 'domains/commerce/src/policies/nested/limit.ts', 'export {};\n');
+        write(root, 'domains/commerce/src/policies/limit.js', 'export {};\n');
+        write(root, 'domains/commerce/src/policies/Limit.ts', 'export {};\n');
+        write(root, 'domains/commerce/src/policies/notes.json', '{}\n');
+      }),
+    );
+    const paths = findingsFor(result, 'REPO_DOMAIN_LAYOUT').map((finding) => finding.path);
+    assert.deepEqual(paths.sort(), [
+      'domains/commerce/src/policies/Limit.ts',
+      'domains/commerce/src/policies/limit.js',
+      'domains/commerce/src/policies/nested/limit.ts',
+      'domains/commerce/src/policies/notes.json',
+    ]);
+    assert.deepEqual(codes(result), Array(4).fill('REPO_DOMAIN_LAYOUT'));
+    assert.match(
+      messagesFor(result, 'REPO_DOMAIN_LAYOUT')[0],
+      /src\/policies\/ holds flat lower-case \.ts modules only/,
+    );
   });
 
   test('a missing manifest is rejected', () => {

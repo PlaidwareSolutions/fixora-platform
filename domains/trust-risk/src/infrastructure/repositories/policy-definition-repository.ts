@@ -34,6 +34,7 @@ const DEFINITION_COLUMNS =
 
 export const INSERT_DEFINITION_SQL = `INSERT INTO risk.policy_definitions (name, owner) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING RETURNING ${DEFINITION_COLUMNS}`;
 export const SELECT_DEFINITION_BY_NAME_SQL = `SELECT ${DEFINITION_COLUMNS} FROM risk.policy_definitions WHERE name = $1`;
+export const SELECT_DEFINITIONS_SQL = `SELECT ${DEFINITION_COLUMNS} FROM risk.policy_definitions ORDER BY name COLLATE "C"`;
 
 function toDefinition(row: DefinitionRow): PolicyDefinitionAggregate {
   return Object.freeze({
@@ -74,5 +75,11 @@ export const policyDefinitionRepository: PolicyDefinitionRepository = Object.fre
     if (!isPolicyName(name)) return undefined;
     const row = (await tx.query<DefinitionRow>(SELECT_DEFINITION_BY_NAME_SQL, [name])).rows[0];
     return row === undefined ? undefined : toDefinition(row);
+  },
+
+  async list(tx: Transaction): Promise<readonly PolicyDefinitionAggregate[]> {
+    assertTransaction(tx, 'list');
+    const rows = (await tx.query<DefinitionRow>(SELECT_DEFINITIONS_SQL)).rows;
+    return Object.freeze(rows.map(toDefinition));
   },
 });

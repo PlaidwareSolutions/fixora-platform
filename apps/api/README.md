@@ -205,6 +205,13 @@ Telemetry (FIX-OBS-002): every request records `http.server.requests` and `http.
 span with the request's identifiers; an unexpected server failure is also reported by its code. The
 bootstrap sends them to the log at `debug` until a vendor is selected.
 
+Declared code policies (FIX-RISK-002 D7; ADR-0010 PE-17): `src/policy-definitions.ts` lists the
+policies this deployable hands to Trust & Risk, empty in Wave 1. The bootstrap passes them through
+`createDeclaredPolicies` of `@fixora/domain-trust-risk` right after the configuration, so an
+invalid entry stops the process before anything opens, and the start line counts them
+(`declared_policies`). The frozen set is what the first composer of the Trust & Risk facade or
+commands (FIX-ID-004, FIX-RISK-005) passes on; the worker keeps the same list.
+
 ## Errors this deployable owns
 
 `src/http/errors.ts`, FIX-API-001's unless named otherwise, within the taxonomy's permitted statuses (405, 413 and 415

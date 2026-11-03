@@ -1,0 +1,124 @@
+import { type PermissionDefinition, definePermission } from '@fixora/platform-auth';
+
+/**
+ * The Trust & Risk permissions (FIX-RISK-002 decision D3; ADR-0010 PE-18; ADR-0012 R11, R12, R16,
+ * R17): one per administrator-facing command and query, the three catalogue reads sharing
+ * `policy-version.read`. Each is declared once here with `definePermission` (owner `trust-risk`);
+ * a command or query descriptor names its permission and, through `resource(input)`, the resource
+ * the FIX-RISK-005 route authorizes, because domain code never holds the `Authorizer` (ADR-0011
+ * S5). The facade operations (`EvaluatePolicy`, `GetRetentionHolds` through the facade) and
+ * `previewPolicy` declare none: their caller is another domain whose own route authorized its
+ * action.
+ *
+ * `definePermission` keeps only key, owner and description, so the resource type and the intended
+ * holder of each key live in `PERMISSION_TABLE`, the table the requirement file's Authorization
+ * section repeats and FIX-RISK-005 reads for the `identity.permissions` rows (hand-off H-9). A
+ * permission whose resource does not exist yet (create, place) or that reads a catalogue has no
+ * resource type: ADR-0012 R17 denies a resource-bound permission whose request names no resource.
+ * The resource-type names follow the `identity.permissions.resource_type` grammar (underscores).
+ * Listing `platform_admin` as the holder of the hold permissions does not decide who may place or
+ * release a hold (FD-14 F-6).
+ */
+
+export const TRUST_RISK_PERMISSION_OWNER = 'trust-risk';
+
+/** The resource types a Trust & Risk permission is bound to. */
+export const TRUST_RISK_RESOURCE_TYPES = Object.freeze([
+  'policy_version',
+  'policy_decision',
+  'retention_hold',
+] as const);
+
+export type TrustRiskResourceType = (typeof TRUST_RISK_RESOURCE_TYPES)[number];
+
+/** The role ADR-0012 R12 names as the intended holder of every administration permission. */
+export const INTENDED_HOLDER = 'platform_admin';
+
+function declare(key: string, description: string): PermissionDefinition {
+  return definePermission({ key, owner: TRUST_RISK_PERMISSION_OWNER, description });
+}
+
+export const POLICY_VERSION_CREATE = declare(
+  'policy-version.create',
+  'Create a DRAFT policy version of a declared policy (CreatePolicyVersion).',
+);
+export const POLICY_VERSION_VALIDATE = declare(
+  'policy-version.validate',
+  'Validate a DRAFT policy version against its code definition (ValidatePolicyVersion).',
+);
+export const POLICY_VERSION_APPROVE = declare(
+  'policy-version.approve',
+  'Approve a VALIDATED policy version, separately from its author (ApprovePolicyVersion).',
+);
+export const POLICY_VERSION_ACTIVATE = declare(
+  'policy-version.activate',
+  'Activate an APPROVED policy version for an effective window (ActivatePolicyVersion).',
+);
+export const POLICY_VERSION_RETIRE = declare(
+  'policy-version.retire',
+  'Retire an ACTIVE policy version, or abandon one that was never ACTIVE (RetirePolicyVersion).',
+);
+export const POLICY_VERSION_READ = declare(
+  'policy-version.read',
+  'Read the policy catalogue: the effective version, the policies and their versions (GetEffectivePolicy, ListPolicies, ListPolicyVersions).',
+);
+export const POLICY_DECISION_READ = declare(
+  'policy-decision.read',
+  'Read one recorded policy decision (GetPolicyDecision).',
+);
+export const RETENTION_HOLD_PLACE = declare(
+  'retention-hold.place',
+  'Place a legal or claim retention hold on a subject, with a reason (PlaceRetentionHold).',
+);
+export const RETENTION_HOLD_RELEASE = declare(
+  'retention-hold.release',
+  'Release an ACTIVE retention hold, with a reason (ReleaseRetentionHold).',
+);
+export const RETENTION_HOLD_READ = declare(
+  'retention-hold.read',
+  'Read whether a subject is held and its ACTIVE holds (GetRetentionHolds).',
+);
+
+/** One row of the Authorization table (requirement step 2; ADR-0012 R11). */
+export interface PermissionTableRow {
+  readonly permission: PermissionDefinition;
+  readonly key: string;
+  /** `null` where the permission names no existing resource (R17). */
+  readonly resourceType: TrustRiskResourceType | null;
+  readonly holder: typeof INTENDED_HOLDER;
+  /** The commands and queries that declare it. */
+  readonly operations: readonly string[];
+}
+
+function row(
+  permission: PermissionDefinition,
+  resourceType: TrustRiskResourceType | null,
+  operations: readonly string[],
+): PermissionTableRow {
+  return Object.freeze({
+    permission,
+    key: permission.key,
+    resourceType,
+    holder: INTENDED_HOLDER,
+    operations: Object.freeze([...operations]),
+  });
+}
+
+/** The nine Trust & Risk permissions, their resource types, holder and operations. */
+export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
+  row(POLICY_VERSION_CREATE, null, ['CreatePolicyVersion']),
+  row(POLICY_VERSION_VALIDATE, 'policy_version', ['ValidatePolicyVersion']),
+  row(POLICY_VERSION_APPROVE, 'policy_version', ['ApprovePolicyVersion']),
+  row(POLICY_VERSION_ACTIVATE, 'policy_version', ['ActivatePolicyVersion']),
+  row(POLICY_VERSION_RETIRE, 'policy_version', ['RetirePolicyVersion']),
+  row(POLICY_VERSION_READ, null, ['GetEffectivePolicy', 'ListPolicies', 'ListPolicyVersions']),
+  row(POLICY_DECISION_READ, 'policy_decision', ['GetPolicyDecision']),
+  row(RETENTION_HOLD_PLACE, null, ['PlaceRetentionHold']),
+  row(RETENTION_HOLD_RELEASE, 'retention_hold', ['ReleaseRetentionHold']),
+  row(RETENTION_HOLD_READ, null, ['GetRetentionHolds']),
+]);
+
+/** Every Trust & Risk permission, for a composition root's permission catalogue. */
+export const TRUST_RISK_PERMISSIONS: readonly PermissionDefinition[] = Object.freeze(
+  PERMISSION_TABLE.map((entry) => entry.permission),
+);

@@ -22,3 +22,15 @@ that package (`system-actors.contract.test.ts`, under `pnpm test` and `pnpm test
 the shape, unique keys and ids, the single `anonymous` entry and the mirror.
 `scripts/contracts/system-actors-history.test.mjs` (under `pnpm test`, outside the Turbo cache)
 refuses an entry removed or changed against `origin/main`.
+
+`schemas/` also holds, since **FIX-RISK-002** (ADR-0010 PE-17 and PE-25), the code policy
+definition snapshot `policy-definitions.json` (`{ version: 1, entries }`, each entry `{ name,
+owner, parameters, reasons, modules: [{ path, sha256 }] }`, empty in Wave 1) and the directory
+`policy-context/`, one `<policy-name>.schema.json` per declared policy (none in Wave 1). The
+architecture rule `ARCH_POLICY_DEFINITION_SNAPSHOT` (`pnpm test:architecture`) requires the snapshot
+to equal the definitions under `domains/*/src/policies/` and each schema file to equal its
+definition's exported `contextSchema`; the Trust & Risk contract test
+`policy-context-schemas.contract.test.ts` (under `pnpm test` and `pnpm test:contract`) checks each
+schema's PE-25 shape; `scripts/contracts/policy-definitions-history.test.mjs` (under `pnpm test`,
+outside the Turbo cache) refuses an entry changed or removed against `origin/main`, so a
+definition is frozen from its first merge.

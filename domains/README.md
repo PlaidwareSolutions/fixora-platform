@@ -53,8 +53,16 @@ domains/<domain>/
     ├── domain/          aggregates/ entities/ value-objects/ state-machines/ errors/
     ├── application/     commands/ queries/ ports/
     ├── infrastructure/  repositories/ projections/
-    └── contracts/       public.ts  events.ts
+    ├── contracts/       public.ts  events.ts
+    └── policies/        (optional) flat code policy modules, ADR-0010 PE-17
 ```
+
+- **Code policies** (FIX-RISK-002 D15 to D17). A domain that declares a code policy puts its
+  `definePolicy` module, with its exported `contextSchema`, directly in `src/policies/` (flat `.ts`
+  files; `REPO_DOMAIN_LAYOUT`). Those modules are pure (`ARCH_POLICY_PURITY`) and frozen once merged
+  (`ARCH_POLICY_DEFINITION_SNAPSHOT` and the snapshot history check); see
+  `domains/trust-risk/README.md`. The Repository & Workspace Specification sentence is open
+  decision OD-RISK-002-02.
 
 - **Library preset.** `tsconfig.json` extends `@fixora/tsconfig/library.json`, so domain logic
   carries no Node.js globals; `node.json` is allowed once a requirement adds Node-dependent
