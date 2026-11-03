@@ -137,6 +137,7 @@ Authentication, authorization and the idempotency key run in the API pipeline be
 |---|---|---|
 | `GetEffectivePolicy` | Query | Authorized projection/aggregate read |
 | `GetPolicyDecision` | Query | Authorized projection/aggregate read |
+| `GetPolicyVersion` | Query | Authorized projection/aggregate read of one version by identifier: state, stored scope path, window and values with placeholders; never a parameter value outside the version's own |
 | `ListPolicies` | Query | Authorized projection/aggregate read |
 | `ListPolicyVersions` | Query | Authorized projection/aggregate read |
 | `GetEligibilityBlocks` | Query | Authorized projection/aggregate read |
@@ -396,3 +397,11 @@ The domain foundation is complete when:
 
 - **Section 16, `PolicyEffectiveDateActivation`.** Housekeeping: it retires `ACTIVE` versions whose `effective_to` has passed through `RetirePolicyVersion`, as the system actor `trust-risk.policy-effective-date-activation` (kind `job`) with the fixed reason code `EFFECTIVE_WINDOW_CLOSED`, one version per transaction with its audit record and `POLICY_VERSION_RETIRED`. Correctness never depends on it: resolution uses the state and window (ADR-0010 PE-4), so a version stops applying when its window closes whether or not the job has run. A run is idempotent; a failure on one version rolls back that version only and the next run retries it.
 - **Not decided here.** Every policy value; the retention of versions and decisions (OD-0010-2).
+
+# Amendment: authoring routes (FIX-RISK-005)
+
+**Recorded under the founder's delegation of 2026-11-03** (specification amendments that transcribe what a requirement builds are merged by engineering), under open decision OD-RISK-005-01 (FIX-RISK-005 plan, section 1.8, pull request #183). It applies ADR-0010 PE-18 to PE-21 and ADR-0011 S4 and S5. It adds one row to section 8; the rest of the text above is unchanged and reads together with it.
+
+- **Section 8, Query contract.** Section 8 gains `GetPolicyVersion`, the read behind the authoring route `GET /api/v1/manage/policy-versions/{id}`. The authoring routes read the scope's geography path from Home Intelligence's public query and the approver's sole-holder fact from Customer & Identity's facade in the API layer and pass both as command input; Trust & Risk declares no port. API & Contract Specification section 18 lists the authoring routes.
+- **Not decided here.** Who may place or release a retention hold stays open under FD-14 F-6; every policy value.
+- **Requirements.** FIX-RISK-005 implements the query and the authoring routes.
