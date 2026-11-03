@@ -40,7 +40,7 @@ Actors: **anon** (no credential), **stranger** (an `ACTIVE` user with no relatio
 
 | Routes | anon | stranger | mkt | member | owner | admin |
 | --- | --- | --- | --- | --- | --- | --- |
-| `GET /properties` (`property.list`) | 401 | 200 (empty list; `homeowner` holds the key once FIX-ID-005 links it; provider A grants it) | 200 empty | 200 | 200 | 200 |
+| `GET /properties` (`property.list`) | 401 | 200 (empty list; `homeowner` holds the key once FIX-ID-005 links it; provider A grants it) | 403 `AUTH_FORBIDDEN` (as built; deviation 1 below) | 200 | 200 | 200 |
 | `POST /properties` (`property.create` on `household:<id>`) | 401 | 403 | 403 | 403 (OD-HOME-002-01) | 201 | 201 |
 | 5 reads: `GET .../{id}`, `/twin`, `/equipment`, `/equipment/{eq}`, `/facts/{f}/provenance` (`property.read`) | 401 | 404 `HOME_PROPERTY_NOT_FOUND` (= unknown id; OD-HOME-002-02) | 404 | 200 | 200 | 200 |
 | `POST .../address`, `/systems`, `/facts/{f}/supersede` (`property.update`) | 401 | 404 | 404 | 200/201 | 200/201 | 200/201 |
@@ -54,6 +54,8 @@ Actors: **anon** (no credential), **stranger** (an `ACTIVE` user with no relatio
 | `POST /waitlist-entries/{e}/leave` (`waitlist.leave`) | 401 | 200 own entry; **404** `HOME_WAITLIST_ENTRY_NOT_FOUND` for another user's entry | 403 | 200 own | 200 own | 200 own; 404 another user's (the key is unbound, the handler scopes to the actor) |
 | `GET /manage/markets`, `GET /manage/waitlist-demand` (`geography.read`, `waitlist.read-demand`) | 401 | 403 | 403 (R9) | 403 | 403 | 200 (demand carries no user id) |
 | 6 administration commands (`geography.manage`) | 401 | 403 | 403 (R9) | 403 | 403 | 200 |
+
+**Deviation 1 (built behaviour, recorded 2026-11-03 under the owner's auto-adopt rule).** The first draft of this table gave `GET /properties` a `mkt` cell of "200 empty". As built, the `mkt` holder holds no key under provider A (ADR-0012 R9: a `market` assignment grants nothing in Wave 1), so `property.list` is denied like every other route and the cell answers 403 `AUTH_FORBIDDEN`; the draft's cell assumed a `homeowner` role beside the assignment. The requirement text does not demand 200 for this cell (AC-01, AC-02: every route answers 403 without its permission). The domain README table already shows 403; plan and README now agree, and `expectedCell` in `home-matrix.integration.test.ts` asserts 403. Provider B, with a real `market` assignment, will show whether a user who is also a homeowner sees 200 empty; that is a different actor than `mkt`.
 
 Provider A proves every cell except **mkt** (a stand-in with no key) and the household-role mechanics behind **member**/**owner**/**admin** (granted as keys); provider B proves those through the real `Authorizer` and FIX-ID-005's seeds, and the completion report marks them "partly met until FIX-ID-005" meanwhile.
 
@@ -128,6 +130,8 @@ None of D1 to D13 is a Constitution section 31 trigger: no new deployable, techn
 | Finding S-8 | Who may read audit records | No owner | Nothing (out of scope) |
 | OD-HOME-006-01, OD-0011-3, OD-ID-005-01, OD-0012-1 | Out-of-area creation; waitlist consent; household roles and member rights | Decided | Implemented or tested here |
 
+**HOME6-F3 stays open (FIX-HOME-006 review R1; `docs/execution/wave-1/backlog.md`).** The backlog names "FIX-HOME-005 part A or later" as where the address kept in the idempotency snapshot of `CreateProperty` and `UpdatePropertyAddress` (30 days, FD-14 statement on idempotency keys) is decided. Part A does **not** decide it: it is a legal and retention question for FD-14 F-1 (counsel review), no retention period is chosen here, and no production code changes. The D11 log scan covers log lines only, not the stored snapshot. The item remains with its owner row in the backlog.
+
 **No reserved decision blocks part A.** Hand-offs are in section 1.8.
 
 ### 1.5 Tests mapped to acceptance criteria
@@ -138,7 +142,7 @@ Integration suites run through the real pipeline (`startIdentityApi`, fake provi
 | --- | --- | --- |
 | AC-01 | `home-matrix.integration.test.ts`: the 27-route table equals the contract's Home operations; every cell of section 1.2.1 under provider A | met for provider A; household-role and `mkt` cells **partly met until FIX-ID-005** (provider B on the rebase) |
 | AC-02 | Same suite: 401 and 403 (or 404 under R-1) per route, zero rows in `home`, audit, outbox, idempotency | met |
-| AC-03 | Same suite: hidden property vs unknown id, status, code and body shape equal, on the 13 property routes | met |
+| AC-03 | Same suite: hidden property vs unknown id, status, code and body shape equal, on the 13 property routes; another property's system, equipment and fact ids on an authorised path answer as unknown ids | met |
 | AC-04 | Same suite: administration 403 for `stranger`; waitlist entry of another user 404; demand body without user ids | administration by a true `market` holder **partly met until FIX-ID-005** |
 | AC-05 | `home-matrix` (authoriser fail and malformed), `home-waitlist` (consent), `home-failures` (database) | met; the real `Authorizer`'s own outage **partly met until FIX-ID-005**; hold query **part B, deferred** |
 | AC-06 | `home-audit.integration.test.ts`: 18 actions, one row each, fields and the forbidden-content scan; denials and failures none | met |

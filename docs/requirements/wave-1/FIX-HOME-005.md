@@ -1,6 +1,6 @@
 # FIX-HOME-005 - Home Intelligence: authorization, policy, audit and failure tests
 
-**Status:** READY  
+**Status:** READY (part A in review on draft PR #185; part B deferred to Wave 2, founder decision 2026-11-03 Q4)  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 16 of 21  
 **Priority:** P0  
@@ -207,9 +207,15 @@ None. A test asserts that no Home Intelligence route branches authorization on a
 - [ ] AC-09: The policy applicability review is recorded and shows no Wave 1 Home Intelligence command is policy-governed; `CreateProperty` for an out-of-area address succeeds and records a null market reference (OD-HOME-006-01), and the manifest declares no `EvaluatePolicy` port.
 - [ ] AC-10: A route declared without a permission fails the architecture or route contract test (a deliberate-violation fixture).
 - [ ] AC-11: Every negative response is documented in `contracts/api/openapi.yaml`; `pnpm contracts:validate` passes.
-- [ ] AC-12: `CONSENT_WITHDRAWN` for the waitlist consent type (OD-0011-3) removes the user's waitlist entries, `CONSENT_WITHDRAWN` for another consent type removes nothing, and a duplicate delivery removes nothing more (ADR-0011 Verification).
-- [ ] AC-13: The account-deletion event removes the user's waitlist entries and clears the household reference, and deletes nothing while a hold is active or while the hold query fails; the job retries (ADR-0011 Verification). Each consumer writes as its registered system actor, and an unlisted system actor is refused on the removal path.
+- [ ] AC-12 (part B, deferred to Wave 2; founder 2026-11-03 Q4): `CONSENT_WITHDRAWN` for the waitlist consent type (OD-0011-3) removes the user's waitlist entries, `CONSENT_WITHDRAWN` for another consent type removes nothing, and a duplicate delivery removes nothing more (ADR-0011 Verification).
+- [ ] AC-13 (part B, deferred to Wave 2; founder 2026-11-03 Q4): The account-deletion event removes the user's waitlist entries and clears the household reference, and deletes nothing while a hold is active or while the hold query fails; the job retries (ADR-0011 Verification). Each consumer writes as its registered system actor, and an unlisted system actor is refused on the removal path.
 - [ ] AC-14: The property cells of the matrix follow OD-ID-005-01 (ADR-0012 R20) with the real `Authorizer`: a household `member` may read a property and update its details, equipment and fact disputes, and is refused `property.create` and `property.archive` with 403, the deny-until-decided default of open decision OD-HOME-002-01; an `owner` may do all of them.
+
+## Part A / part B status (plan D1, D13)
+
+- **Part A (this branch, draft PR #185):** the authorization matrix, audit inventory, policy applicability review, failure and concurrency tests (AC-01 to AC-11, AC-14). No criterion is ticked here until the PR merges and its evidence is recorded; the plan section 1.5 maps each criterion to its test.
+- **Part B (deferred to Wave 2, founder decision 2026-11-03 Q4):** the two consumers `home-intelligence.consent-withdrawn` and `home-intelligence.account-deleted`, the hold query and the specification section 10 amendment: AC-12, AC-13 and the consumer half of AC-05. They wait on OD-0011-2 and OD-RISK-002-04.
+- **Partly met until FIX-ID-005:** AC-01 and AC-14 (the household-role cells), AC-04 (the `market`-only cells) and the real-authoriser outage case of AC-05 are proved against the test authoriser (provider A) only. The real `Authorizer` (provider B) joins on the rebase after FIX-ID-005 (#182) merges.
 
 ## Unit Tests
 

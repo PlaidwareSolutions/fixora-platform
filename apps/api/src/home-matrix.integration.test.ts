@@ -495,6 +495,49 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
     };
   }
 
+  /** A 200 read body is the fixture's own: its property, equipment and fact (AC-01, AC-14). */
+  function expectOwnBody(route: MatrixRoute, result: CallResult, fixture: Fixture): void {
+    const data = result.data;
+    const label = route.operationId;
+    switch (route.operationId) {
+      case 'getProperty':
+        expect(data.property_id, label).toBe(fixture.propertyId);
+        break;
+      case 'getPropertyTwin': {
+        expect((data.property as { property_id: string }).property_id, label).toBe(
+          fixture.propertyId,
+        );
+        const ids = (data.equipment as { equipment_id: string }[]).map((item) => item.equipment_id);
+        expect(ids, label).toContain(fixture.equipmentId);
+        break;
+      }
+      case 'listEquipment': {
+        const items = data.equipment as { equipment_id: string; system_id?: string }[];
+        expect(items.length, label).toBeGreaterThan(0);
+        expect(
+          items.map((item) => item.equipment_id),
+          label,
+        ).toContain(fixture.equipmentId);
+        for (const item of items) {
+          if (item.system_id !== undefined) expect(item.system_id, label).toBe(fixture.systemId);
+        }
+        break;
+      }
+      case 'getEquipment':
+        expect(JSON.stringify(data), label).toContain(fixture.equipmentId);
+        expect(JSON.stringify(data), label).toContain(fixture.equipmentFactId);
+        break;
+      case 'getProvenanceHistory':
+        expect([data.property_id, data.fact_id], label).toEqual([
+          fixture.propertyId,
+          fixture.systemFactId,
+        ]);
+        break;
+      default:
+        throw new Error(`no body check for ${label}`);
+    }
+  }
+
   async function entriesOf(userId: string): Promise<string[]> {
     const rows = await a().admin.rows<{ id: string }>(
       'SELECT id::text AS id FROM home.waitlist_entries WHERE user_id = $1 ORDER BY id',
@@ -601,11 +644,14 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
           expect(listed).toEqual(await entriesOf(own));
           expect(listed).toContain(entryId);
         }
-        if (route.group === 'list' && kind === 'owner') {
+        if (route.group === 'read') expectOwnBody(route, result, fixture);
+        if (route.group === 'list') {
           const ids = (result.data.properties as { property_id: string }[]).map(
             (property) => property.property_id,
           );
-          expect(ids).toContain(fixture.propertyId);
+          if (kind === 'owner') expect(ids).toContain(fixture.propertyId);
+          // the stranger relates to no property: its 200 is an empty list, never the fixture's
+          if (kind === 'stranger') expect(ids).toEqual([]);
         }
         if (route.operationId === 'getWaitlistDemand') {
           // the demand query carries no user id (AC-04)
@@ -715,6 +761,56 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
       ]);
     }
     expect(await homeRowCounts(a().admin)).toEqual(before);
+  });
+
+  test("AC-03: another property's system, equipment and fact ids under a property the caller may reach answer exactly as an unknown id does, and write nothing", async () => {
+    const own = await propertyFixture();
+    const other = await propertyFixture();
+    const names = [
+      'getEquipment',
+      'getProvenanceHistory',
+      'identifyEquipment',
+      'disputePropertyFact',
+      'supersedePropertyFact',
+      'addEquipment',
+    ];
+    // the same route on the owner's property A, naming B's ids, and naming ids that exist nowhere
+    const foreign: Fixture = {
+      ...own,
+      systemId: other.systemId,
+      equipmentId: other.equipmentId,
+      systemFactId: other.systemFactId,
+      equipmentFactId: other.equipmentFactId,
+    };
+    const nowhere: Fixture = {
+      ...own,
+      systemId: randomUUID(),
+      equipmentId: randomUUID(),
+      systemFactId: randomUUID(),
+      equipmentFactId: randomUUID(),
+    };
+    const context = (fixture: Fixture): Context => ({
+      fixture,
+      householdId: h().householdId,
+      entryId: decoyEntryId,
+    });
+    for (const operationId of names) {
+      const route = ROUTES.find((candidate) => candidate.operationId === operationId);
+      if (route === undefined) throw new Error(`no route ${operationId}`);
+      const before = await homeRowCounts(a().admin);
+      const absent = await send(route, principalOf('owner'), context(nowhere));
+      expect(absent.status, `${operationId} unknown id`).toBe(404);
+      const refused = await send(route, principalOf('owner'), context(foreign));
+      expect([operationId, refused.status, refused.code]).toEqual([
+        operationId,
+        absent.status,
+        absent.code,
+      ]);
+      expect(Object.keys(refused.body).sort(), operationId).toEqual(
+        Object.keys(absent.body).sort(),
+      );
+      expect(await homeRowCounts(a().admin), operationId).toEqual(before);
+    }
   });
 
   test("AC-04: another user's waitlist entry answers 404 to every actor allowed to leave, and is kept", async () => {
@@ -829,11 +925,31 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
         },
       }),
     ]);
+    // the calls that carry the other values the tests send: a serial number and a waitlist ZIP code
+    const identified = await send(route('identifyEquipment'), principalOf('owner'), context);
+    const joined = await send(route('joinWaitlist'), principalOf('owner'), context);
+    const checked = await send(route('checkServiceability'), principalOf('owner'), context);
+    expect([identified.status, joined.status, checked.status]).toEqual([201, 201, 200]);
+    // each of them has its request line in the sink, so the scan below covers them
+    const sentLines = requestLines(a().sink);
+    for (const result of [identified, joined, checked]) {
+      expect(
+        sentLines.some((line) => line.correlation_id === correlationOf(result)),
+        'request line',
+      ).toBe(true);
+    }
     const text = JSON.stringify(a().sink.records).replace(
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi,
       '<id>',
     );
-    for (const secret of [ADDRESS.line1, ADDRESS.line2, ADDRESS.city, ADDRESS.postal_code]) {
+    for (const secret of [
+      ADDRESS.line1,
+      ADDRESS.line2,
+      ADDRESS.city,
+      ADDRESS.postal_code,
+      'MATRIX-SERIAL-7741',
+      WAITLIST_ZIP,
+    ]) {
       expect(text, secret).not.toContain(secret);
     }
   });

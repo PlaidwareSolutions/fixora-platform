@@ -315,4 +315,12 @@ describe('FIX-HOME-005 a Home route without a permission', () => {
       );
     }
   });
+
+  test('Plan D6: every declared Home permission key is used by a route (no dead declaration)', () => {
+    const used = new Set(ROUTES.map((route) => route.access?.permission.key));
+    const declared = [...HOME_PERMISSIONS, ...HOME_GEOGRAPHY_PERMISSIONS].map(
+      (permission) => permission.permission.key,
+    );
+    for (const key of declared) expect(used.has(key), key).toBe(true);
+  });
 });
