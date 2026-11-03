@@ -24,6 +24,7 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fixora/domain-trust-risk": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",

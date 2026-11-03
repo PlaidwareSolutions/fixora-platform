@@ -161,7 +161,7 @@ export function renderDeliveryTimeline(timeline) {
     `<p class="tile-label" id="${id}-heading">Delivery timeline</p>`,
     `<p class="tile-value">${timeline.final} of ${timeline.total}</p>`,
     `<svg class="timeline" viewBox="0 0 ${VIEW.width} ${VIEW.height}" role="img" aria-labelledby="${id}-title ${id}-desc">`,
-    `<title id="${id}-title">Cumulative Wave ${timeline.wave} requirements merged, ${dates}</title>`,
+    `<title id="${id}-title">Cumulative requirements merged across the whole plan, ${dates}</title>`,
     `<desc id="${id}-desc">Step chart rising from 0 to ${timeline.final} of ${timeline.total} across ${timeline.steps.length} merge dates; the full list follows the chart.</desc>`,
     `<line class="timeline-axis" x1="${left}" x2="${right}" y1="${baseline}" y2="${baseline}"></line>`,
     `<path class="timeline-area" d="${path} V${baseline} Z"></path>`,
@@ -172,7 +172,7 @@ export function renderDeliveryTimeline(timeline) {
     `<ol class="visually-hidden timeline-steps">`,
     ...steps,
     '</ol>',
-    `<figcaption class="tile-hint">Wave ${timeline.wave} merges, ${dates}</figcaption>`,
+    `<figcaption class="tile-hint">Whole plan, all waves: ${dates}</figcaption>`,
     '</figure>',
   ].join('\n');
 }

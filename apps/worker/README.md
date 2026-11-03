@@ -81,6 +81,13 @@ the same identity, so a backend reads them as one series.
 Scheduled work (FIX-DATA-007) records `scheduler.ticks.skipped`, `scheduler.run.duration` and
 `scheduler.last_success.age` per job, and `retention.rows.expired`, `retention.class.failures` and
 `retention.overdue.oldest_age` per data class.
+Since FIX-RISK-002 (D19) the worker also samples the Trust & Risk business-health gauge
+`trust_risk.policy.placeholder_active` (`samplePolicyHealth` of `@fixora/domain-trust-risk`) on the
+same interval, one sample at a time, drained before the database closes; a failed read is logged
+and never stops the worker. The declared code policies (`src/policy-definitions.ts`, empty in
+Wave 1, the same list as the API's) pass through `createDeclaredPolicies` before anything opens,
+so an invalid entry stops the process (D7; ADR-0010 PE-17), and the start line counts them
+(`declared_policies`).
 The table of metrics and the convention later domains follow are in the observability package README.
 
 ## What is deliberately not here

@@ -1,0 +1,94 @@
+import { type PolicyDefinition, isPolicyDefinition } from '@fixora/platform-policy';
+import { isRecord } from '@fixora/shared-types';
+
+import { type PolicyContextSchema, readPolicyContextSchema } from './policy-context-schema.js';
+
+/**
+ * The code-definition intake (ADR-0010 PE-17 and PE-25; FIX-RISK-002 decision D7): the policies
+ * declared in code, each with its policy-context schema, as every composition root passes them to
+ * Trust & Risk. Each deployable builds the set once at startup with `createDeclaredPolicies`, so a
+ * malformed entry stops it from starting; the commands, queries, the `PolicySource` adapter and the
+ * facade take the frozen result. A version or an evaluation for a name outside it is
+ * `POLICY_NOT_DECLARED`. Wave 1 declares no business policy, so every deployable passes an empty
+ * list (OD-0011-1, OD-HOME-006-01).
+ */
+
+/** One declared policy as a domain's public contract hands it to a composition root. */
+export interface DeclaredPolicyEntry {
+  /**
+   * The policy, declared with `definePolicy` in the declaring domain's `src/policies/`; typed as an
+   * object because a `PolicyDefinition<P>` of a specific parameter set is not assignable to the
+   * general one, and checked with `isPolicyDefinition` at intake.
+   */
+  readonly definition: object;
+  /** The policy-context schema: the object committed as `contracts/schemas/policy-context/<name>.schema.json`. */
+  readonly contextSchema: unknown;
+}
+
+/** A declared policy after intake: its definition and its read context schema. */
+export interface DeclaredPolicyRecord {
+  readonly definition: PolicyDefinition;
+  readonly contextSchema: PolicyContextSchema;
+}
+
+/** The frozen set of declared policies. */
+export interface DeclaredPolicies {
+  /** The declared names, in intake order. */
+  readonly names: readonly string[];
+  /** Every declared definition, in intake order (the lifecycle's `declared` list). */
+  readonly definitions: readonly PolicyDefinition[];
+  /** The declared policy of that name, or `undefined`. */
+  get(name: string): DeclaredPolicyRecord | undefined;
+  has(name: string): boolean;
+}
+
+const intakes = new WeakSet<object>();
+
+/**
+ * Checks the declared entries and returns them frozen, or throws a `TypeError` naming the entry by
+ * position and the rule: the list must be an array; each entry `{ definition, contextSchema }`;
+ * each definition one `definePolicy` returned (`isPolicyDefinition`); the names distinct; each
+ * context schema of the allowed PE-25 shape (`readPolicyContextSchema`, whose faults are listed).
+ */
+export function createDeclaredPolicies(entries: readonly DeclaredPolicyEntry[]): DeclaredPolicies {
+  const owner = 'createDeclaredPolicies';
+  if (!Array.isArray(entries)) throw new TypeError(`${owner}: entries must be an array`);
+  const byName = new Map<string, DeclaredPolicyRecord>();
+  entries.forEach((entry: unknown, index) => {
+    const position = `entry ${String(index + 1)}`;
+    if (!isRecord(entry)) {
+      throw new TypeError(`${owner}: ${position} must be { definition, contextSchema }`);
+    }
+    const definition: unknown = entry.definition;
+    if (!isPolicyDefinition(definition)) {
+      throw new TypeError(`${owner}: ${position} definition must be declared with definePolicy`);
+    }
+    if (byName.has(definition.name)) {
+      throw new TypeError(`${owner}: ${position} declares the policy "${definition.name}" again`);
+    }
+    let contextSchema: PolicyContextSchema;
+    try {
+      contextSchema = readPolicyContextSchema(entry.contextSchema);
+    } catch (error) {
+      throw new TypeError(
+        `${owner}: ${position} ("${definition.name}") has a context schema outside the ADR-0010 PE-25 subset`,
+        { cause: error },
+      );
+    }
+    byName.set(definition.name, Object.freeze({ definition, contextSchema }));
+  });
+  const records = [...byName.values()];
+  const declared: DeclaredPolicies = Object.freeze({
+    names: Object.freeze(records.map((record) => record.definition.name)),
+    definitions: Object.freeze(records.map((record) => record.definition)),
+    get: (name: string) => byName.get(name),
+    has: (name: string) => byName.has(name),
+  });
+  intakes.add(declared);
+  return declared;
+}
+
+/** True for a set `createDeclaredPolicies` returned. */
+export function isDeclaredPolicies(value: unknown): value is DeclaredPolicies {
+  return typeof value === 'object' && value !== null && intakes.has(value);
+}

@@ -17,6 +17,7 @@
   "dependencies": {
     "@fixora/domain-customer-identity": "workspace:*",
     "@fixora/domain-home-intelligence": "workspace:*",
+    "@fixora/domain-trust-risk": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-database": "workspace:*",

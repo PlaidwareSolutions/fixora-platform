@@ -404,9 +404,7 @@ describe('the page carries the report content and navigation', () => {
     const dates =
       timeline.start === timeline.end ? timeline.end : `${timeline.start} to ${timeline.end}`;
     assert.ok(
-      html.includes(
-        `<figcaption class="tile-hint">Wave ${timeline.wave} merges, ${dates}</figcaption>`,
-      ),
+      html.includes(`<figcaption class="tile-hint">Whole plan, all waves: ${dates}</figcaption>`),
     );
     assert.equal((html.match(/<rect class="timeline-hit"/g) ?? []).length, timeline.steps.length);
     if (model.claims.next && board.items.some((item) => item.id === model.claims.next)) {
@@ -688,11 +686,15 @@ describe('the status view follows the wave the ledger covers', () => {
         ].join('\n'),
       ),
     );
-    // no Wave 1 merge yet: the timeline is flat at zero, dated by the report alone
+    // no Wave 1 merge yet, but the timeline covers the whole plan: the completed Wave 0 ledger
+    // in the appendix still supplies its four dated merges, out of the whole catalog
     assert.ok(
-      html.includes('<figcaption class="tile-hint">Wave 1 merges, 2026-09-28</figcaption>'),
+      html.includes(
+        '<figcaption class="tile-hint">Whole plan, all waves: 2026-09-27 to 2026-09-28</figcaption>',
+      ),
     );
-    assert.equal(html.match(/<rect class="timeline-hit"/g), null);
+    assert.ok(html.includes('Step chart rising from 0 to 4 of 10 across 2 merge dates'));
+    assert.equal(html.match(/<rect class="timeline-hit"/g).length, 2);
     assert.ok(html.includes('<figure class="board-figure" id="wave-1-board"'));
     assert.ok(html.includes(`${REPOSITORY_URL}/blob/main/docs/requirements/wave-1/FIX-ID-001.md`));
     // the completed wave's ledger stays readable in the appendix, merge evidence included

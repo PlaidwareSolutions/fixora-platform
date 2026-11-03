@@ -63,6 +63,9 @@ package or no source file at all are `ARCH_SCAN_FAILED`, never a pass.
 | `ARCH_FACADE_ROLE_KEY`                 | No string literal equal to a seeded role key or household-role key (`0007`) in a value or type position of a facade or a module it re-exports; property names and identifiers are not checked (FIX-ID-002)                                                                                                                                                 | ADR-0012 R10; FIX-ID-002 AC-11                                                                             |
 | `ARCH_DOMAIN_APPLICATION_IMPORT`       | A domain's optional `./application` entry is imported only from `apps/*/src` of a backend deployable, never from a domain, a platform, shared or test package, a web client or a deployable file outside `src/` (FIX-ID-002)                                                                                                                               | FIX-ID-002 D5; ADR-0011 composition root                                                                   |
 | `ARCH_ROUTE_SINGLE_APPLICATION`        | No module under `apps/*/src` reaches the `./application` entries of two domains through its imports (transitively, type-only imports included), so no route can run two domains' commands in one request transaction; only the composition modules (`src/main.ts`, `src/bootstrap.ts`, `src/routes/index.ts`) and test code may reach several (FIX-ID-002) | ADR-0011 T1; FIX-ID-002 D5                                                                                 |
+| `ARCH_POLICY_PURITY`                   | A non-test module under `domains/*/src/policies/` references no `Date`, `Math.random`, `crypto`, `performance` or `process` and imports only the root entries of `@fixora/platform-policy` and `@fixora/shared-types` and sibling modules in its `policies/` directory (FIX-RISK-002)                                                                      | ADR-0010 PE-23 and Verification                                                                            |
+| `ARCH_POLICY_VERSION_WRITE_IMPORT`     | Only the five lifecycle command modules of `domains/trust-risk/src/application/commands/`, the module itself and test files import the policy-version write repository of `domains/trust-risk`, matched by resolved path (FIX-RISK-002)                                                                                                                    | ADR-0010 PE-12 and Verification                                                                            |
+| `ARCH_POLICY_DEFINITION_SNAPSHOT`      | `contracts/schemas/policy-definitions.json` equals the code definitions under `domains/*/src/policies/` (read statically, module hashes included) and each `contextSchema` equals its `contracts/schemas/policy-context/` file; no non-test module outside `policies/` imports or calls `definePolicy` (FIX-RISK-002)                                      | ADR-0010 PE-17, PE-25 and Verification                                                                     |
 | `ARCH_WORKSPACE_INVALID`               | `scripts/validate-workspace.mjs` passes: the thirteen approved domains, closed exports, no package-level domain dependency, manifests valid                                                                                                                                                                                                                | Deployment Spec 35 (manifests); FIX-REPO-004 record 2.8                                                    |
 | `ARCH_SCAN_FAILED`                     | The scan could not see the whole picture; see above                                                                                                                                                                                                                                                                                                        | Constitution 23; Operating Manual 18                                                                       |
 
@@ -142,6 +145,23 @@ A violation prints as `CODE [path:line] "specifier": message`.
   interpolated at run time, an unqualified table name and any indirect construct evade it; human
   review remains required. Retention holds are not covered: they are placed by people through
   FIX-RISK-002's commands.
+- The three policy rules of FIX-RISK-002 (decisions D15 to D17; ADR-0010 Verification, of which
+  FIX-RISK-002 is the single owner) read only the non-test modules directly under
+  `domains/*/src/policies/` (the workspace validator keeps that directory flat; none exists in
+  Wave 1, so the purity and snapshot rules pass vacuously on the repository).
+  `ARCH_POLICY_PURITY` is lexical: a name used as a property name, object key or member passes, a
+  type annotation naming `Date` is reported conservatively, and a computed element access on a
+  global object is reported because it cannot be checked. `ARCH_POLICY_VERSION_WRITE_IMPORT` sees
+  import edges of every form (re-exports and type-only imports included); the same-named domain
+  interface under `src/domain/aggregates/` is not matched, and reads go through
+  `policy-version-read-repository`. `ARCH_POLICY_DEFINITION_SNAPSHOT` never imports or runs a
+  module: a definition module holds exactly one `definePolicy` call whose argument is an object
+  literal with literal `name`, `owner`, `parameters` and `reasons`, and exports
+  `contextSchema` as a JSON literal; anything else is reported as not statically readable. Its
+  `modules` field freezes the definition module and every sibling it reaches through relative
+  imports. The rule ties the snapshot to the code; `scripts/contracts/policy-definitions-history.test.mjs`
+  (under `pnpm test`, outside the Turbo cache) ties it to `origin/main`, so a merged entry never
+  changes or disappears.
 - How domain modules call one another is settled by ADR-0011 (Accepted 2026-11-02), and since
   FIX-ID-002 the suite enforces it: a domain imports no other domain package, public entry points
   included (`ARCH_DOMAIN_CROSS_IMPORT`, rule S2); it declares a port under `src/application/ports/`

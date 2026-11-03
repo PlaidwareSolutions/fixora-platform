@@ -34,6 +34,7 @@ operations:
   commands:
     - CreatePolicyVersion
     - ValidatePolicyVersion
+    - ApprovePolicyVersion
     - ActivatePolicyVersion
     - RetirePolicyVersion
     - EvaluatePolicy
@@ -47,15 +48,20 @@ operations:
     - CreateEligibilityBlock
     - ClearEligibilityBlock
     - CreateManualOverride
+    - PlaceRetentionHold
+    - ReleaseRetentionHold
   # Section 8
   queries:
     - GetEffectivePolicy
     - GetPolicyDecision
+    - ListPolicies
+    - ListPolicyVersions
     - GetEligibilityBlocks
     - GetComplaint
     - GetClaim
     - ListRiskQueue
     - GetOverrideHistory
+    - GetRetentionHolds
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation
@@ -87,9 +93,11 @@ consumes:
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:
-  - Identity for actor/permissions.
-  - Relevant owning domain for contextual facts; policy engine consumes snapshots, not repositories.
-  - Operations for human cases.
+  - In Wave 1, Trust & Risk declares no port and calls no other domain (ADR-0011 S4).
+  - Facts from other domains arrive in the caller's context snapshot or as command input from the route; the policy engine consumes snapshots, not repositories.
+  - Authorization of the actor and permissions runs in the API pipeline (ADR-0011 S5).
+  - Operations for human cases, from the wave that adds the Operations domain (linking a configuration fault to an `OpsCase`, ADR-0010 PE-5), through a port declared then within ADR-0011 S4.
+  - Other domains call `EvaluatePolicy` and `GetRetentionHolds` through the public facade, which never joins the caller's transaction (ADR-0011 T2).
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

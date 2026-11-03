@@ -19,4 +19,12 @@ export interface PolicyDecisionAppend {
 export interface PolicyDecisionRepository {
   append(tx: Transaction, input: NewPolicyDecision): Promise<PolicyDecisionAppend>;
   load(tx: Transaction, id: string): Promise<PolicyDecisionAggregate | undefined>;
+  /**
+   * The decision recorded for the operation identifier, or `undefined`: the repeat lookup of
+   * `EvaluatePolicy` before it evaluates (FIX-RISK-002 D10). Takes no lock.
+   */
+  findByOperationId(
+    tx: Transaction,
+    operationId: string,
+  ): Promise<PolicyDecisionAggregate | undefined>;
 }

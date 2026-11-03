@@ -3,6 +3,8 @@ import { describeError } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
 import {
+  POLICY_CONTEXT_INVALID,
+  POLICY_DECISION_OPERATION_MISMATCH,
   POLICY_SCOPE_CONFLICT,
   POLICY_SCOPE_INVALID,
   POLICY_VERSION_TRANSITION_INVALID,
@@ -30,19 +32,25 @@ const LIFECYCLE_CODES = [
   'RETENTION_HOLD_TRANSITION_INVALID',
 ];
 
-describe('trust and risk errors (FIX-RISK-001 D11, FIX-RISK-003 D3)', () => {
+const APPLICATION_CODES = ['POLICY_CONTEXT_INVALID', 'POLICY_DECISION_OPERATION_MISMATCH'];
+
+function ownerOf(code: string): string {
+  if (FOUNDATION_CODES.includes(code)) return 'FIX-RISK-001';
+  return APPLICATION_CODES.includes(code) ? 'FIX-RISK-002' : 'FIX-RISK-003';
+}
+
+describe('trust and risk errors (FIX-RISK-001 D11, FIX-RISK-003 D3, FIX-RISK-002 D18)', () => {
   test('every definition composes into one catalog; each keeps the owner of the requirement that defined it', () => {
     const catalog = createErrorCatalog(RISK_ERRORS);
     expect(RISK_ERRORS.map((definition) => definition.code)).toEqual([
       ...FOUNDATION_CODES,
       ...LIFECYCLE_CODES,
+      ...APPLICATION_CODES,
     ]);
     expect(Object.isFrozen(RISK_ERRORS)).toBe(true);
     for (const definition of RISK_ERRORS) {
       expect(catalog.get(definition.code)).toBe(definition);
-      expect(definition.owner).toBe(
-        FOUNDATION_CODES.includes(definition.code) ? 'FIX-RISK-001' : 'FIX-RISK-003',
-      );
+      expect(definition.owner).toBe(ownerOf(definition.code));
       expect(definition.retryable).toBe(false);
     }
   });
@@ -126,5 +134,25 @@ describe('trust and risk errors (FIX-RISK-001 D11, FIX-RISK-003 D3)', () => {
     });
     expect(values.status).toBe(422);
     expect(JSON.stringify(values)).not.toMatch(/unknownParameter/);
+  });
+
+  test('the evaluation codes: an invalid context is VALIDATION 422 with a closed violation, an operation mismatch CONFLICT 409 with no details', () => {
+    const invalid = new AppError(POLICY_CONTEXT_INVALID, {
+      details: { violation: 'unknown-property' },
+    });
+    expect(JSON.parse(JSON.stringify(invalid))).toEqual({
+      code: 'POLICY_CONTEXT_INVALID',
+      message: POLICY_CONTEXT_INVALID.message,
+      retryable: false,
+      details: { violation: 'unknown-property' },
+    });
+    expect([invalid.category, invalid.status]).toEqual(['VALIDATION', 422]);
+    const mismatch = new AppError(POLICY_DECISION_OPERATION_MISMATCH);
+    expect(JSON.parse(JSON.stringify(mismatch))).toEqual({
+      code: 'POLICY_DECISION_OPERATION_MISMATCH',
+      message: POLICY_DECISION_OPERATION_MISMATCH.message,
+      retryable: false,
+    });
+    expect([mismatch.category, mismatch.status]).toEqual(['CONFLICT', 409]);
   });
 });

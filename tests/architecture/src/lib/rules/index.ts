@@ -16,6 +16,9 @@ import { domainInternalImportRule } from './domain-internal-import.js';
 import { facadeRoleKeyRule, facadeTransactionRule } from './facade.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
 import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
+import { policyDefinitionSnapshotRule } from './policy-definition-snapshot.js';
+import { policyPurityRule } from './policy-purity.js';
+import { policyVersionWriteImportRule } from './policy-version-write-import.js';
 import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
 
 export interface ArchitectureRule {
@@ -110,6 +113,24 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_ROUTE_SINGLE_APPLICATION',
     title: "no deployable module imports two domains' application entries (ADR-0011 T1)",
     run: routeSingleApplicationRule,
+  },
+  {
+    code: 'ARCH_POLICY_PURITY',
+    title:
+      'a code policy module reads no clock, randomness, crypto, timer or process and imports only the policy and shared-types packages and its siblings (ADR-0010 PE-23)',
+    run: policyPurityRule,
+  },
+  {
+    code: 'ARCH_POLICY_VERSION_WRITE_IMPORT',
+    title:
+      'only the lifecycle command modules import the policy-version write repository (ADR-0010 PE-12)',
+    run: policyVersionWriteImportRule,
+  },
+  {
+    code: 'ARCH_POLICY_DEFINITION_SNAPSHOT',
+    title:
+      'the committed policy-definition snapshot and context schemas equal the code definitions (ADR-0010 PE-17, PE-25)',
+    run: policyDefinitionSnapshotRule,
   },
 ]);
 

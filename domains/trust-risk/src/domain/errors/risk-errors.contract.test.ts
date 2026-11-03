@@ -1,6 +1,7 @@
 /**
- * The Trust & Risk error contract (FIX-RISK-003 D3 and D16): the literal code, category, HTTP status
- * and retryability of every code the domain defines, FIX-RISK-001's included. A route of FIX-RISK-005
+ * The Trust & Risk error contract (FIX-RISK-003 D3 and D16; FIX-RISK-002 D18): the literal code,
+ * category, HTTP status and retryability of every code the domain defines, FIX-RISK-001's and
+ * FIX-RISK-002's included. A route of FIX-RISK-005
  * maps these codes, so a change here is a contract change and must be deliberate. Runs under
  * `pnpm test` and `pnpm test:contract`.
  */
@@ -26,6 +27,8 @@ const CONTRACT: readonly (readonly [string, string, number, boolean, string])[] 
   ['POLICY_DECISION_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-003'],
   ['RETENTION_HOLD_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-003'],
   ['RETENTION_HOLD_TRANSITION_INVALID', 'CONFLICT', 409, false, 'FIX-RISK-003'],
+  ['POLICY_CONTEXT_INVALID', 'VALIDATION', 422, false, 'FIX-RISK-002'],
+  ['POLICY_DECISION_OPERATION_MISMATCH', 'CONFLICT', 409, false, 'FIX-RISK-002'],
 ];
 
 describe('the Trust & Risk error contract', () => {

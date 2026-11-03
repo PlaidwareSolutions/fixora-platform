@@ -1,3 +1,8 @@
+import {
+  type DeclaredPolicyEntry,
+  createDeclaredPolicies,
+  samplePolicyHealth,
+} from '@fixora/domain-trust-risk';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import { createDatabase, databaseSection } from '@fixora/platform-database';
@@ -34,7 +39,8 @@ import {
 import { createScheduler } from '@fixora/platform-scheduler';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
-import { tickRecorder, workflowHealthSampler } from './telemetry.js';
+import { POLICY_DEFINITIONS } from './policy-definitions.js';
+import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 import {
   DEFAULT_WORKER_RETENTION,
@@ -63,6 +69,11 @@ export interface WorkerBootstrapOptions {
    * an invalid registry (refused at start) or a test class whose operation waits on a gate.
    */
   readonly retention?: WorkerRetention;
+  /**
+   * The declared code policies (FIX-RISK-002 D7); `POLICY_DEFINITIONS` by default. `main.ts` never
+   * passes it: a test passes an invalid entry, which is refused before anything opens.
+   */
+  readonly policyDefinitions?: readonly DeclaredPolicyEntry[];
 }
 
 /**
@@ -107,6 +118,9 @@ async function runSideBySide(
  * lease), then close the publisher, the connection and the database.
  * A configuration error (`ConfigError`) or an invalid registry (`RetentionRegistryError`) throws
  * before anything is opened; nothing here reads a secret except the two adapters that need it.
+ * Since FIX-RISK-002 the declared code policies pass through `createDeclaredPolicies` before
+ * anything opens (D7), and the Trust & Risk placeholder gauge is sampled beside the workflow
+ * health (D19).
  */
 export async function startWorker(options: WorkerBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
@@ -124,6 +138,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   const retentionSettings = retentionExpirySettingsFrom(config.retention_expiry);
   const retention = options.retention ?? DEFAULT_WORKER_RETENTION;
   assertWorkerRetention(retention, retentionSettings.maxBatchesPerRun);
+  // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens
+  const declaredPolicies = createDeclaredPolicies(options.policyDefinitions ?? POLICY_DEFINITIONS);
   const identity = serviceIdentityFrom(config.runtime);
   const logger = createLogger({
     identity,
@@ -168,6 +184,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         readTimeoutMs: settings.publishTimeoutMs,
         logger,
       });
+      // FIX-RISK-002 D19: the Trust & Risk business-health gauge, on the same interval, one sample
+      // at a time; a failed read is logged by the sampler and never stops the worker
+      const policyHealth = singleFlightSampler({
+        name: 'policy-health',
+        run: () => samplePolicyHealth({ database, logger, telemetry }),
+        logger,
+      });
       try {
         const dispatcher = createOutboxDispatcher({
           database,
@@ -196,13 +219,16 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           backoff_base_ms: settings.backoffBaseMs,
           backoff_max_ms: settings.backoffMaxMs,
           publish_timeout_ms: settings.publishTimeoutMs,
+          declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
         });
         let running = true;
         let loopFailed = false;
         let health: WorkerHealthServer | undefined;
         sampler.sample();
+        policyHealth.sample();
         const sampling = setInterval(() => {
           sampler.sample();
+          policyHealth.sample(); // FIX-RISK-002 D19
         }, settings.pollIntervalMs);
         try {
           if (healthSettings !== undefined) {
@@ -254,6 +280,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         }
       } finally {
         await sampler.drain(); // a sample still reading must finish before its handles close
+        await policyHealth.drain();
         await depth.close();
         await publisher.close();
       }

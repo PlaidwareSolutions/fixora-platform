@@ -73,8 +73,11 @@ export const INSERT_DECISION_SQL =
   'INSERT INTO risk.policy_decisions (id, operation_id, policy_definition_id, policy_version_id, subject_type, subject_id, inputs_scope, inputs_context, outcome, reason_codes, evaluated_at, service_version, request_id, correlation_id, causation_id, actor_type, actor_id) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13, $14, $15, $16, $17) ON CONFLICT DO NOTHING RETURNING id';
 export const SELECT_DECISION_ID_BY_OPERATION_SQL =
   'SELECT id FROM risk.policy_decisions WHERE operation_id = $1';
-export const SELECT_DECISION_SQL =
-  'SELECT r.id, r.operation_id, r.policy_definition_id, r.policy_version_id, d.name AS policy_name, v.policy_version, r.subject_type, r.subject_id, r.inputs_scope, r.inputs_context, r.outcome, r.reason_codes, r.evaluated_at, r.service_version, r.request_id, r.correlation_id, r.causation_id, r.actor_type, r.actor_id, r.recorded_at FROM risk.policy_decisions AS r JOIN risk.policy_versions AS v ON v.id = r.policy_version_id JOIN risk.policy_definitions AS d ON d.id = r.policy_definition_id WHERE r.id = $1';
+const SELECT_DECISIONS =
+  'SELECT r.id, r.operation_id, r.policy_definition_id, r.policy_version_id, d.name AS policy_name, v.policy_version, r.subject_type, r.subject_id, r.inputs_scope, r.inputs_context, r.outcome, r.reason_codes, r.evaluated_at, r.service_version, r.request_id, r.correlation_id, r.causation_id, r.actor_type, r.actor_id, r.recorded_at FROM risk.policy_decisions AS r JOIN risk.policy_versions AS v ON v.id = r.policy_version_id JOIN risk.policy_definitions AS d ON d.id = r.policy_definition_id';
+export const SELECT_DECISION_SQL = `${SELECT_DECISIONS} WHERE r.id = $1`;
+/** FIX-RISK-002 D9: served by `policy_decisions_operation_id_key`. */
+export const SELECT_DECISION_BY_OPERATION_SQL = `${SELECT_DECISIONS} WHERE r.operation_id = $1`;
 
 function toDecision(row: DecisionRow): PolicyDecisionAggregate {
   if (!isPolicyOutcome(row.outcome)) {
@@ -214,6 +217,17 @@ export function createPolicyDecisionRepository(
       const operation = 'load';
       assertTransaction(tx, operation);
       return loadDecision(tx, assertUuid(id, operation, 'id'));
+    },
+
+    async findByOperationId(
+      tx: Transaction,
+      operationId: string,
+    ): Promise<PolicyDecisionAggregate | undefined> {
+      const operation = 'findByOperationId';
+      assertTransaction(tx, operation);
+      const id = assertUuid(operationId, operation, 'operationId');
+      const row = (await tx.query<DecisionRow>(SELECT_DECISION_BY_OPERATION_SQL, [id])).rows[0];
+      return row === undefined ? undefined : toDecision(row);
     },
   });
 }

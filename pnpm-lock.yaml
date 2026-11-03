@@ -302,6 +302,9 @@ importers:
       '@fixora/domain-home-intelligence':
         specifier: workspace:*
         version: link:../../domains/home-intelligence
+      '@fixora/domain-trust-risk':
+        specifier: workspace:*
+        version: link:../../domains/trust-risk
       '@fixora/platform-auth':
         specifier: workspace:*
         version: link:../../platform/auth
@@ -527,6 +530,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@fixora/domain-trust-risk':
+        specifier: workspace:*
+        version: link:../../domains/trust-risk
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
@@ -830,6 +836,12 @@ importers:
 
   domains/trust-risk:
     dependencies:
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../../platform/auth
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
