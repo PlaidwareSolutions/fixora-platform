@@ -1,0 +1,323 @@
+import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
+import { describe, expect, test } from 'vitest';
+
+import type { ApiRequest, RouteDefinition } from '../http/router.js';
+import { stubApiDomains } from '../test-support/domains.js';
+import { identityRoutes } from './identity.js';
+
+/**
+ * FIX-ID-002 AC-01 (decision D1; the plan's section 1.2.1): the composed identity routes are exactly
+ * the route table, each with its permission, idempotency on every mutation and the expected version
+ * on the four account routes only; every route declares `access` and its domain codes.
+ */
+const ROUTES = identityRoutes(stubApiDomains().customerIdentity);
+
+type Row = readonly [
+  method: string,
+  path: string,
+  operationId: string,
+  permission: string,
+  idempotent: boolean,
+  versioned: boolean,
+  allowUnregistered: boolean,
+];
+
+const TABLE: readonly Row[] = [
+  ['POST', '/api/v1/registrations', 'registerUser', 'account.register', true, false, true],
+  ['GET', '/api/v1/me', 'getCurrentUserContext', 'account.read', false, false, true],
+  ['GET', '/api/v1/me/permissions', 'getPermissions', 'permission.list', false, false, false],
+  [
+    'GET',
+    '/api/v1/me/property-access',
+    'getPropertyAccess',
+    'property-access.list',
+    false,
+    false,
+    false,
+  ],
+  ['GET', '/api/v1/me/consents', 'getEffectiveConsent', 'consent.read', false, false, false],
+  [
+    'POST',
+    '/api/v1/me/consents/:consentType/grant',
+    'grantConsent',
+    'consent.grant',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/me/consents/:consentType/withdraw',
+    'withdrawConsent',
+    'consent.withdraw',
+    true,
+    false,
+    false,
+  ],
+  ['POST', '/api/v1/me/terms-acceptances', 'acceptTerms', 'terms.accept', true, false, false],
+  [
+    'GET',
+    '/api/v1/me/communication-preferences',
+    'getCommunicationPreferences',
+    'communication-preference.read',
+    false,
+    false,
+    false,
+  ],
+  [
+    'PUT',
+    '/api/v1/me/communication-preferences/:channel/:topic',
+    'updateCommunicationPreference',
+    'communication-preference.update',
+    true,
+    false,
+    false,
+  ],
+  ['POST', '/api/v1/me/close', 'closeOwnAccount', 'account.close', true, true, false],
+  ['POST', '/api/v1/households', 'createHousehold', 'household.create', true, false, false],
+  ['GET', '/api/v1/households/:householdId', 'getHousehold', 'household.read', false, false, false],
+  [
+    'GET',
+    '/api/v1/households/:householdId/members',
+    'listHouseholdMembers',
+    'household-member.list',
+    false,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/households/:householdId/members/invitations',
+    'inviteHouseholdMember',
+    'household.invite',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/household-invitations/:invitationId/accept',
+    'acceptHouseholdInvitation',
+    'household-invitation.accept',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/property-access-grants/:grantId/revoke',
+    'revokePropertyAccess',
+    'property-access.revoke',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/property-access-grants',
+    'grantPropertyAccess',
+    'property-access.grant',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/users/:userId/suspend',
+    'suspendUser',
+    'user.suspend',
+    true,
+    true,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/users/:userId/reinstate',
+    'reinstateUser',
+    'user.reinstate',
+    true,
+    true,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/users/:userId/close',
+    'closeUserAccount',
+    'user.close',
+    true,
+    true,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/users/:userId/role-assignments',
+    'assignRole',
+    'role.assign',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/role-assignments/:assignmentId/revoke',
+    'revokeRole',
+    'role.revoke',
+    true,
+    false,
+    false,
+  ],
+];
+
+const USER = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
+const OTHER = '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b';
+
+function request(params: Record<string, string>, body?: unknown, registered = true): ApiRequest {
+  return {
+    params,
+    body,
+    ...(registered
+      ? { actor: { kind: 'user', id: USER, status: 'ACTIVE' } }
+      : { actor: { kind: 'unregistered' } }),
+  } as unknown as ApiRequest;
+}
+
+function find(operationId: string): RouteDefinition {
+  const found = ROUTES.find((route) => route.operationId === operationId);
+  if (found === undefined) throw new Error(`no route ${operationId}`);
+  return found;
+}
+
+async function resourceOf(
+  operationId: string,
+  params: Record<string, string>,
+  body?: unknown,
+  registered = true,
+): Promise<unknown> {
+  return find(operationId).access?.resource?.(request(params, body, registered));
+}
+
+describe('the Customer & Identity route table (AC-01)', () => {
+  test('equals the plan section 1.2.1 table: method, path, operation, permission, idempotency and expected version', () => {
+    expect(
+      ROUTES.map((route): Row => [
+        route.method,
+        route.path,
+        route.operationId,
+        route.access?.permission.key ?? '',
+        route.idempotency === 'required',
+        route.concurrency === 'expected-version',
+        route.access?.allowUnregistered === true,
+      ]),
+    ).toEqual(TABLE);
+  });
+
+  test('every route is authenticated with an access declaration; every mutation is idempotent; only the account routes are versioned', () => {
+    for (const route of ROUTES) {
+      expect(route.auth, route.operationId).toBe('authenticated');
+      expect(route.access, route.operationId).toBeDefined();
+      expect(route.idempotency === 'required', route.operationId).toBe(route.method !== 'GET');
+      expect(route.errors.length > 0 || route.method === 'GET', route.operationId).toBe(true);
+    }
+    expect(
+      ROUTES.filter((route) => route.concurrency === 'expected-version')
+        .map((route) => route.operationId)
+        .sort(),
+    ).toEqual(['closeOwnAccount', 'closeUserAccount', 'reinstateUser', 'suspendUser']);
+  });
+
+  test('every read route whose query maps stored rows declares IDENTITY_STATE_INVALID (review finding: two GETs left it out of their catalog)', () => {
+    const reads = ROUTES.filter(
+      (route) => route.method === 'GET' && route.operationId !== 'getPermissions',
+    );
+    expect(reads.map((route) => route.operationId).sort()).toEqual([
+      'getCommunicationPreferences',
+      'getCurrentUserContext',
+      'getEffectiveConsent',
+      'getHousehold',
+      'getPropertyAccess',
+      'listHouseholdMembers',
+    ]);
+    for (const route of reads) {
+      expect(
+        route.errors.map((definition) => definition.code),
+        route.operationId,
+      ).toContain('IDENTITY_STATE_INVALID');
+    }
+  });
+
+  test('each route names a permission the domain declares, with the same definition; every declaration has exactly one route', () => {
+    const declared = new Map(IDENTITY_PERMISSIONS.map((entry) => [entry.permission.key, entry]));
+    for (const route of ROUTES) {
+      const entry = declared.get(route.access?.permission.key ?? '');
+      expect(entry, route.operationId).toBeDefined();
+      expect(route.access?.permission).toBe(entry?.permission);
+    }
+    expect(new Set(ROUTES.map((route) => route.access?.permission.key)).size).toBe(23);
+    expect(declared.size).toBe(23);
+  });
+
+  test('self-service routes pass the acting user; an unregistered principal has none', async () => {
+    for (const operationId of [
+      'registerUser',
+      'getCurrentUserContext',
+      'getPermissions',
+      'getPropertyAccess',
+      'getEffectiveConsent',
+      'grantConsent',
+      'withdrawConsent',
+      'acceptTerms',
+      'getCommunicationPreferences',
+      'updateCommunicationPreference',
+      'closeOwnAccount',
+      'createHousehold',
+    ]) {
+      expect(await resourceOf(operationId, {}), operationId).toEqual({ type: 'user', id: USER });
+    }
+    expect(await resourceOf('registerUser', {}, undefined, false)).toBeUndefined();
+    expect(await resourceOf('getCurrentUserContext', {}, undefined, false)).toBeUndefined();
+    expect(await resourceOf('acceptHouseholdInvitation', { invitationId: OTHER })).toEqual({
+      type: 'user',
+      id: USER,
+    });
+  });
+
+  test('household, user and property routes pass their resource; a malformed id is refused before authorisation', async () => {
+    for (const operationId of ['getHousehold', 'listHouseholdMembers', 'inviteHouseholdMember']) {
+      expect(await resourceOf(operationId, { householdId: OTHER })).toEqual({
+        type: 'household',
+        id: OTHER,
+      });
+      await expect(resourceOf(operationId, { householdId: 'nope' })).rejects.toMatchObject({
+        code: 'IDENTITY_REQUEST_INVALID',
+        details: { fields: ['household_id'] },
+      });
+    }
+    for (const operationId of ['suspendUser', 'reinstateUser', 'closeUserAccount']) {
+      expect(await resourceOf(operationId, { userId: OTHER })).toEqual({ type: 'user', id: OTHER });
+    }
+    expect(
+      await resourceOf('grantPropertyAccess', {}, { property_id: OTHER, grantee_type: 'user' }),
+    ).toEqual({ type: 'property', id: OTHER });
+    await expect(resourceOf('grantPropertyAccess', {}, {})).rejects.toMatchObject({
+      code: 'IDENTITY_REQUEST_INVALID',
+    });
+    expect(
+      await resourceOf('assignRole', { userId: OTHER }, { scope: { type: 'market', id: OTHER } }),
+    ).toEqual({ type: 'market', id: OTHER });
+    expect(
+      await resourceOf('assignRole', { userId: OTHER }, { scope: { type: 'platform' } }),
+    ).toBeUndefined();
+    expect(await resourceOf('revokeRole', { assignmentId: OTHER })).toBeUndefined();
+    await expect(resourceOf('revokeRole', { assignmentId: 'x' })).rejects.toMatchObject({
+      code: 'IDENTITY_REQUEST_INVALID',
+    });
+  });
+
+  test('the revoke route resolves the grant holder through the application, failing closed', async () => {
+    // the stub application's database refuses every transaction: the lookup rejects, never allows
+    await expect(resourceOf('revokePropertyAccess', { grantId: OTHER })).rejects.toThrow();
+    await expect(resourceOf('revokePropertyAccess', { grantId: 'x' })).rejects.toMatchObject({
+      code: 'IDENTITY_REQUEST_INVALID',
+    });
+  });
+});

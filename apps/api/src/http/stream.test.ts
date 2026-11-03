@@ -10,6 +10,7 @@ import { type MemorySink, createLogger, createMemorySink } from '@fixora/platfor
 import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { createStubActorResolver } from '../test-support/access.js';
 import { parseCorsOrigins } from './cors.js';
 import { createRequestListener } from './pipeline.js';
 import { type RouteInput, createRouter, defineRoute } from './router.js';
@@ -58,6 +59,7 @@ async function start(settings = { heartbeatMs: 60, maxLifetimeMs: 2000, maxStrea
   const server = createApiServer({
     router: createRouter([streamRoute(notifier)]),
     logger: createLogger({ identity, sink }),
+    actorResolver: createStubActorResolver(),
     provider: createFakeAuthenticationProvider({
       credentials: { 'token-1': { subject: 'user-1' }, 'token-2': { subject: 'user-2' } },
     }),
@@ -181,6 +183,7 @@ describe('stream route declarations (D2)', () => {
       createRequestListener({
         router: createRouter([streamRoute()]),
         logger: createLogger({ identity, sink: createMemorySink() }),
+        actorResolver: createStubActorResolver(),
         provider: createFakeAuthenticationProvider({ credentials: {} }),
         authorizer: createFakeAuthorizer({ grants: [] }),
         settings: { bodyLimitBytes: 1024, requestTimeoutMs: 1000 },
@@ -236,6 +239,7 @@ describe('opening a stream (D3)', () => {
     const listener = createRequestListener({
       router: createRouter([streamRoute(notifier)]),
       logger: createLogger({ identity, sink: createMemorySink() }),
+      actorResolver: createStubActorResolver(),
       provider: createFakeAuthenticationProvider({
         credentials: { 'token-1': { subject: 'user-1' } },
       }),

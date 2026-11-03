@@ -18,14 +18,25 @@ are in [`contracts/api/README.md`](../../contracts/api/README.md).
 
 - `src/rules.ts`: the document rules as `OAS_*` findings with JSON pointers, never values; the
   operation summary; `CONTRACT_GRAMMAR`, the path and operation-id grammar shared with the router
-  of `apps/api` (its contract test asserts they agree).
+  of `apps/api` (its contract test asserts they agree). Two Fixora operation extensions are known
+  keys: `x-fixora-stream` (FIX-API-006) and `x-fixora-error-codes` (FIX-ID-002 D13), the
+  operation's published error catalog, a non-empty list of distinct codes in the error-code
+  grammar, summarised as `errorCodes` in code-point order.
 - `src/load.ts`: strict YAML 1.2 parsing (no duplicate keys, anchors, aliases or unresolved tags),
   the staleness check, the lazy baseline comparison, the generator's writer.
 - `src/generate.ts`: the deterministic artefacts (canonical JSON, LF, code-point order).
 - `src/baseline.ts`: reading the last accepted contract through `git` in the C locale, and the
   breaking-change rules.
 - `src/cli.ts`: the two commands. `src/testing.ts` (test-only `./testing` entry): a fixture
-  document and fixture repositories.
+  document and fixture repositories, and since FIX-ID-002 (D13) `assertResponseMatchesSchema`
+  (`src/response-schema.ts`): a response body, envelope included, checked against the schema its
+  operation declares for the status. An in-house checker of exactly the keywords the contract uses
+  (`type`, `enum`, `const`, `required`, `properties`, `additionalProperties`, `items`, local
+  `$ref`, `format` `uuid` and `date-time`, `pattern`, `minimum`, `maximum`, `minLength`,
+  `maxLength`, `minItems`, `maxItems`; annotations accepted) that refuses any other keyword or
+  format rather than ignoring it, so no schema is checked more weakly than it is written; it throws
+  `ResponseSchemaMismatch` naming the JSON pointer at fault. No validator dependency is added (ajv
+  stays inside `platform/events`, FIX-EVT-001 D2).
 
 ## Boundaries
 

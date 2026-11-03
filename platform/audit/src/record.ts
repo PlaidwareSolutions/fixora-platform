@@ -1,6 +1,6 @@
 import type { ActorType } from '@fixora/event-types';
 import { type JsonValue, type Transaction, jsonParam } from '@fixora/platform-database';
-import { actorViolation } from '@fixora/platform-events';
+import { type SystemActorRegistry, actorViolation } from '@fixora/platform-events';
 import { getContext } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
 
@@ -89,9 +89,13 @@ function readResource(value: unknown): { type: string; id: string } {
 }
 
 /** ADR-0012 R2 to R5 through `actorViolation`; each field is read once, and the message names the rule, never the value. */
-function readActor(value: unknown): { type: string; id: string } {
+function readActor(
+  value: unknown,
+  registry: SystemActorRegistry | undefined,
+): { type: string; id: string } {
   const { type, id } = isRecord(value) ? value : { type: undefined, id: undefined };
-  const violation = actorViolation(type, id);
+  const violation =
+    registry === undefined ? actorViolation(type, id) : actorViolation(type, id, registry);
   if (violation !== undefined) {
     throw new TypeError(
       `recordAuditEvent: actor must be { type, id } with an ADR-0012 actor type (user, system or anonymous) and a uuid id that type allows (${violation})`,
@@ -121,6 +125,17 @@ function isTransaction(value: unknown): value is Transaction {
 }
 
 /**
+ * Test-only options (FIX-ID-002 decision D10). `registry` replaces the system-actor registry the
+ * actor is checked against, in the manner of `actorViolation`'s own argument and FIX-DATA-007's
+ * `createHttpIdempotencyRetention({ registry })`, so a suite can record the audit row of a command
+ * invoked by a test system actor before the real registry holds one. Production callers pass
+ * nothing and the registry is `SYSTEM_ACTORS`.
+ */
+export interface RecordAuditEventOptions {
+  readonly registry?: SystemActorRegistry;
+}
+
+/**
  * Records one audit event in the caller's transaction (FIX-SEC-003), so the audited change and its
  * audit record commit together or not at all (Data Architecture Specification section 11). This
  * package never opens, commits or rolls back a transaction.
@@ -141,10 +156,16 @@ function isTransaction(value: unknown): value is Transaction {
 export async function recordAuditEvent(
   tx: Transaction,
   input: AuditEventInput,
+  options: RecordAuditEventOptions = {},
 ): Promise<RecordedAuditEvent> {
   if (!isTransaction(tx)) throw new TypeError('recordAuditEvent: tx must be a Transaction');
   if (!isRecord(input)) throw new TypeError('recordAuditEvent: input must be an object');
-  const actor = readActor(input.actor);
+  if (!isRecord(options)) throw new TypeError('recordAuditEvent: options must be an object');
+  const registry: unknown = options.registry;
+  if (registry !== undefined && (!isRecord(registry) || !Array.isArray(registry.entries))) {
+    throw new TypeError('recordAuditEvent: options.registry must be a system-actor registry');
+  }
+  const actor = readActor(input.actor, registry as SystemActorRegistry | undefined);
   const action: unknown = input.action;
   if (
     typeof action !== 'string' ||

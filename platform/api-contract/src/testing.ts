@@ -140,3 +140,9 @@ export function createFixtureRepository(options: FixtureRepositoryOptions = {}):
     },
   };
 }
+
+/**
+ * The response-schema checker of the integration suites (FIX-ID-002 decision D13): a body against
+ * the schema its operation declares for the status, refusing any keyword it does not implement.
+ */
+export { ResponseSchemaMismatch, assertResponseMatchesSchema } from './response-schema.js';

@@ -16,4 +16,10 @@ export {
   MAX_AUDIT_TYPE_LENGTH,
   recordAuditEvent,
 } from './record.js';
-export type { AuditActor, AuditEventInput, AuditResource, RecordedAuditEvent } from './record.js';
+export type {
+  AuditActor,
+  AuditEventInput,
+  AuditResource,
+  RecordAuditEventOptions,
+  RecordedAuditEvent,
+} from './record.js';

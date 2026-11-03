@@ -13,6 +13,7 @@ import { describe, expect, test } from 'vitest';
 
 import { API_PREFIX, type RouteDefinition, UNVERSIONED_PREFIXES } from './http/router.js';
 import { apiRoutes } from './routes/index.js';
+import { stubApiDomains } from './test-support/domains.js';
 
 /**
  * The gate that keeps the edge baseline and the running API equal (FIX-SEC-002, decision D6): the
@@ -32,7 +33,7 @@ const identity = {
   environment: 'development',
 } as const;
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
-const ROUTES = apiRoutes(identity, HEALTH);
+const ROUTES = apiRoutes(identity, HEALTH, stubApiDomains());
 const NAMESPACES = [API_PREFIX, ...UNVERSIONED_PREFIXES].sort();
 
 function parsed(value: unknown): EdgeBaseline {

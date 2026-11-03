@@ -544,6 +544,17 @@ fact moved to `SUPERSEDED` has its successor; a dispute row's fact has moved to 
 `DRAFT -> ACTIVE`, `DRAFT -> ARCHIVED`, `ACTIVE -> ARCHIVED` only), each refusal a named check
 violation; forward only, SQL valid on PostgreSQL 16 and 18.
 
+`0015_identity-application.sql` (FIX-ID-002, owner `customer-identity`; decision D12) is expand
+only. It adds `identity.terms_acceptances.document_type` (which document a terms acceptance is
+for, a key in the `0006` grammar, `terms_acceptances_document_type_check`), whose `DEFAULT
+'terms_of_service'` only fills a row that may already exist and is dropped in the same file, so
+every later acceptance names its document; and the index `(user_id, document_type, seq)`. It
+inserts the twenty-three `identity.permissions` rows FIX-ID-002 declares (ADR-0012 R11), each with
+its resource type (none, `household`, `property` or `user`), with `recovery_allowed` (R18) on
+`account.close` and `consent.withdraw` only, and no `identity.role_permissions` row (FIX-ID-005
+seeds the matrix). It adds no table or function, so the shared drop lists are unchanged, and uses
+only SQL valid on PostgreSQL 16 and 18.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
@@ -817,6 +828,22 @@ touching anything when an existing approved schema lacks the marker.
 
 A function is named by its signature: `<schema>.<name>()`, or with its argument types, such as
 `identity.is_marketing_topic(text)` (FIX-ID-003).
+
+**One domain per transaction (ADR-0011 T1; FIX-ID-002 D15).** `recordTransactionWrites(database)`
+returns the same `Database` whose `transaction` records the tables each committed transaction
+wrote: it reads `pg_catalog.pg_stat_xact_user_tables` on that transaction before `fn` runs and
+again after it resolves, before the commit, and keeps every table whose inserted, updated or
+deleted tuples grew, rows written by triggers included (the start reading is needed because, since
+PostgreSQL 15, the view also holds counts of earlier transactions on the connection that the
+backend has not reported yet). A transaction that rolled back records nothing; `writes` lists one
+entry per transaction, `clearWrites()` forgets them. `assertSingleDomainWrites(writes, { domain? })`
+throws unless each transaction wrote at most one domain schema plus only `T1_PLATFORM_TABLES`
+(`platform.audit_events`, `platform.idempotency_records`, `platform.outbox_events`; processed-event
+markers live in the idempotency table). Every command and consumer integration test runs its unit
+of work through the wrapper and asserts it; `src/testing.integration.test.ts` proves the helper on
+PostgreSQL. The `apps/api` identity suites (FIX-ID-002) wrap the database the server runs on, so
+the recorded transaction is the whole HTTP request: the command's rows, its audit row and the
+FIX-API-003 idempotency record. `TRUNCATE` is not counted by the view and is never a command's write.
 
 ## Boundaries and hand-offs
 

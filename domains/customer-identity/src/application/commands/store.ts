@@ -1,0 +1,98 @@
+import {
+  runAssignRole,
+  runGrantPropertyAccess,
+  runRevokePropertyAccess,
+  runRevokeRole,
+} from '../../infrastructure/repositories/access-transitions.js';
+import {
+  runCloseAccount,
+  runReinstateUser,
+  runSuspendUser,
+  runVerifyUser,
+} from '../../infrastructure/repositories/account-transitions.js';
+import { applicationRepository } from '../../infrastructure/repositories/application-repository.js';
+import {
+  runAcceptTerms,
+  runGrantConsent,
+  runSetCommunicationPreference,
+  runWithdrawConsent,
+} from '../../infrastructure/repositories/consent-transitions.js';
+import { householdRepository } from '../../infrastructure/repositories/household-repository.js';
+import { runCreateHousehold } from '../../infrastructure/repositories/household-transitions.js';
+import { propertyAccessRepository } from '../../infrastructure/repositories/property-access-repository.js';
+import { roleCatalogRepository } from '../../infrastructure/repositories/role-catalog-repository.js';
+import {
+  actorRefusal,
+  lockUsersForShare,
+  subjectRefusal,
+} from '../../infrastructure/repositories/transition-support.js';
+import { userAccountRepository } from '../../infrastructure/repositories/user-account-repository.js';
+
+/**
+ * What the commands call (FIX-ID-002 decision D6): the FIX-ID-003 transition runners, the FIX-ID-001
+ * repository methods registration and the role lookup use, the FIX-ID-003 rule functions the
+ * narrow no-op path re-checks, and the registration lock. Every member runs in the caller's
+ * `Transaction`. Production composes `IDENTITY_STORE`; the unit suites pass a fake of the same shape,
+ * so a handler's validation, refusal mapping, audit and result are tested without a database.
+ */
+export interface IdentityStore {
+  readonly runVerifyUser: typeof runVerifyUser;
+  readonly runSuspendUser: typeof runSuspendUser;
+  readonly runReinstateUser: typeof runReinstateUser;
+  readonly runCloseAccount: typeof runCloseAccount;
+  readonly runCreateHousehold: typeof runCreateHousehold;
+  readonly runGrantConsent: typeof runGrantConsent;
+  readonly runWithdrawConsent: typeof runWithdrawConsent;
+  readonly runAcceptTerms: typeof runAcceptTerms;
+  readonly runSetCommunicationPreference: typeof runSetCommunicationPreference;
+  readonly runAssignRole: typeof runAssignRole;
+  readonly runRevokeRole: typeof runRevokeRole;
+  readonly runGrantPropertyAccess: typeof runGrantPropertyAccess;
+  readonly runRevokePropertyAccess: typeof runRevokePropertyAccess;
+  readonly lockRegistration: typeof applicationRepository.lockRegistration;
+  readonly findUserIdByIdentity: typeof userAccountRepository.findUserIdByIdentity;
+  readonly createAccount: typeof userAccountRepository.createAccount;
+  readonly addIdentityReference: typeof userAccountRepository.addIdentityReference;
+  readonly loadAccount: typeof userAccountRepository.loadAccount;
+  readonly findRoleByKey: typeof roleCatalogRepository.findRoleByKey;
+  readonly loadGrant: typeof propertyAccessRepository.loadGrant;
+  readonly loadHousehold: typeof householdRepository.loadHousehold;
+  readonly lockUsersForShare: typeof lockUsersForShare;
+  readonly actorRefusal: typeof actorRefusal;
+  readonly subjectRefusal: typeof subjectRefusal;
+}
+
+export const IDENTITY_STORE: IdentityStore = Object.freeze({
+  runVerifyUser,
+  runSuspendUser,
+  runReinstateUser,
+  runCloseAccount,
+  runCreateHousehold,
+  runGrantConsent,
+  runWithdrawConsent,
+  runAcceptTerms,
+  runSetCommunicationPreference,
+  runAssignRole,
+  runRevokeRole,
+  runGrantPropertyAccess,
+  runRevokePropertyAccess,
+  lockRegistration: (...args: Parameters<typeof applicationRepository.lockRegistration>) =>
+    applicationRepository.lockRegistration(...args),
+  findUserIdByIdentity: (...args: Parameters<typeof userAccountRepository.findUserIdByIdentity>) =>
+    userAccountRepository.findUserIdByIdentity(...args),
+  createAccount: (...args: Parameters<typeof userAccountRepository.createAccount>) =>
+    userAccountRepository.createAccount(...args),
+  addIdentityReference: (...args: Parameters<typeof userAccountRepository.addIdentityReference>) =>
+    userAccountRepository.addIdentityReference(...args),
+  loadAccount: (...args: Parameters<typeof userAccountRepository.loadAccount>) =>
+    userAccountRepository.loadAccount(...args),
+  findRoleByKey: (...args: Parameters<typeof roleCatalogRepository.findRoleByKey>) =>
+    roleCatalogRepository.findRoleByKey(...args),
+  loadGrant: (...args: Parameters<typeof propertyAccessRepository.loadGrant>) =>
+    propertyAccessRepository.loadGrant(...args),
+  loadHousehold: (...args: Parameters<typeof householdRepository.loadHousehold>) =>
+    householdRepository.loadHousehold(...args),
+  lockUsersForShare,
+  actorRefusal,
+  subjectRefusal,
+});

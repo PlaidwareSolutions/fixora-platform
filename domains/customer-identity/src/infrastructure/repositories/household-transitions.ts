@@ -7,6 +7,7 @@ import {
   assertOwnerRemains,
 } from '../../domain/aggregates/household-invariants.js';
 import {
+  type Household,
   type HouseholdInvitation,
   type HouseholdRole,
   isHouseholdRole,
@@ -184,5 +185,53 @@ export async function runAcceptHouseholdInvitation(
     Object.freeze({ ...state, membershipId: membership.id, householdRole: input.householdRole }),
     result.audit.before,
     result.audit.after,
+  );
+}
+
+export interface CreateHouseholdInput {
+  /** The creating User; it becomes the household's first member with the `owner` role (R13, R20). */
+  readonly actor: { readonly type: 'user'; readonly userId: string };
+}
+
+export interface CreatedHousehold {
+  readonly household: Household;
+  readonly membershipId: string;
+  readonly householdRole: HouseholdRole;
+}
+
+/**
+ * `CreateHousehold` (FIX-ID-002 D7; ADR-0012 R13, R20): the creator becomes the first member, as
+ * `owner`, in the same transaction. The creator's user row is locked `FOR SHARE` first, which
+ * conflicts with the `FOR NO KEY UPDATE` of `CloseAccount` and `SuspendUser`: a concurrent closure
+ * either commits first, and the creation then reads `CLOSED` and is refused, or waits for this
+ * creation and then lists the new membership (AC-08). The FIX-ID-003 actor rule (a pending,
+ * suspended or closed account may not create a household) and the subject rule `AddMembership` are
+ * composed here, not re-implemented. Writes no audit, outbox or idempotency row.
+ */
+export async function runCreateHousehold(
+  tx: Transaction,
+  input: CreateHouseholdInput,
+): Promise<TransitionResult<CreatedHousehold>> {
+  const operation = 'CreateHousehold';
+  if (!isRecord(input)) throw new TypeError(`${operation}: input must be an object`);
+  const actor = assertActor(input.actor, operation);
+  if (actor.type !== 'user') throw new TypeError(`${operation}: actor must be a user`);
+  const locked = await lockUsersForShare(tx, [actor.userId]);
+  const refused =
+    actorRefusal(locked, actor, operation, undefined) ??
+    subjectRefusal(locked, actor.userId, 'AddMembership');
+  if (refused !== undefined) return refused;
+  const household = await householdRepository.createHousehold(tx);
+  const householdRole: HouseholdRole = 'owner';
+  const membership = await householdRepository.addMember(tx, {
+    householdId: household.id,
+    userId: actor.userId,
+    householdRole,
+  });
+  if (membership.outcome !== 'added') throw new Error(`${operation}: the membership was not added`);
+  return changed(
+    Object.freeze({ household, membershipId: membership.id, householdRole }),
+    { household_id: null, member_id: null, household_role: null },
+    { household_id: household.id, member_id: membership.id, household_role: householdRole },
   );
 }

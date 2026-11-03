@@ -37,6 +37,7 @@ describe('the generated artefacts', () => {
         idempotent: true,
         versioned: false,
         stream: false,
+        errorCodes: [],
       },
       ...operations,
     ]);

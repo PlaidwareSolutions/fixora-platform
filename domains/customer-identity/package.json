@@ -2,7 +2,7 @@
   "name": "@fixora/domain-customer-identity",
   "version": "0.0.0",
   "private": true,
-  "description": "Customer & Identity domain module of the fixora-api modular monolith (owning PostgreSQL schema `identity`). A logical module, never a separate deployable. Since FIX-ID-001 it holds the five aggregates of Wave 1 (User account, Household, Property access, Consent ledger, Role catalog), their domain errors and their domain-private repositories over the identity schema, tested against a real PostgreSQL; both contract entry points stay empty until FIX-ID-002.",
+  "description": "Customer & Identity domain module of the fixora-api modular monolith (owning PostgreSQL schema `identity`). A logical module, never a separate deployable. It holds the five aggregates of Wave 1 (User account, Household, Property access, Consent ledger, Role catalog), their domain errors and repositories over the identity schema (FIX-ID-001), the transition runners (FIX-ID-003), and since FIX-ID-002 the application layer: commands and queries, the cross-domain facade (`.`) and the composition-root entry (`./application`).",
   "type": "module",
   "exports": {
     ".": {
@@ -12,6 +12,10 @@
     "./events": {
       "types": "./dist/contracts/events.d.ts",
       "default": "./dist/contracts/events.js"
+    },
+    "./application": {
+      "types": "./dist/contracts/application.d.ts",
+      "default": "./dist/contracts/application.js"
     }
   },
   "files": [
@@ -25,17 +29,17 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
-    "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-config": "workspace:*",
-    "@fixora/platform-events": "workspace:*",
-    "@fixora/platform-observability": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",

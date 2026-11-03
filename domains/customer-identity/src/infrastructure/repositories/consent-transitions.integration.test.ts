@@ -109,7 +109,12 @@ describe('FIX-ID-003 Consent and preference runners against a real PostgreSQL', 
   test('AC-03: accepting terms appends a terms acceptance and grants no consent', async () => {
     const userId = await newUser();
     const result = await inTx((tx) =>
-      runAcceptTerms(tx, { actor: userActor(userId), userId, termsVersion: 'terms-2026-11' }),
+      runAcceptTerms(tx, {
+        actor: userActor(userId),
+        userId,
+        documentType: 'terms_of_service',
+        termsVersion: 'terms-2026-11',
+      }),
     );
     expect(result.outcome === 'changed' && result.state.termsVersion).toBe('terms-2026-11');
     expect(await inTx((tx) => ledger.listConsents(tx, userId))).toEqual([]);
@@ -363,7 +368,12 @@ describe('FIX-ID-003 Consent and preference runners against a real PostgreSQL', 
           runGrantConsent(tx, { actor, key: keyOf(userId, 'waitlist') }),
         );
         const terms = await inTx((tx) =>
-          runAcceptTerms(tx, { actor, userId, termsVersion: 'terms-2026-11' }),
+          runAcceptTerms(tx, {
+            actor,
+            userId,
+            documentType: 'terms_of_service',
+            termsVersion: 'terms-2026-11',
+          }),
         );
         const enable = await inTx((tx) =>
           runSetCommunicationPreference(tx, {

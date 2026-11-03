@@ -1,10 +1,92 @@
 /**
- * @fixora/domain-customer-identity - public application contract (`contracts/public.ts`).
+ * @fixora/domain-customer-identity - the cross-domain facade (`contracts/public.ts`, entry `.`).
  *
- * FIX-REPO-004 establishes this domain package's structure and boundary only. This file is the
- * domain's sole public entry point ("." in the exports map): other domains and applications can
- * import nothing else from this package. The application facade, commands, queries and DTOs it
- * will expose are defined by the domain's foundation requirements against
- * docs/04-domains/01-customer-identity.md. Nothing is exported until they land.
+ * FIX-ID-002 decision D5 (ADR-0011 T2, ADR-0012 R10; AC-11): the queries other modules and the
+ * composition root need, each reading on its own connection and transaction. Nothing here accepts,
+ * returns or joins a caller's `Transaction`, and nothing names a role or household-role key:
+ * consumers ask for permissions through the `Authorizer`, and a household role would cross as an
+ * opaque string. The architecture suite holds both (`ARCH_FACADE_TRANSACTION`,
+ * `ARCH_FACADE_ROLE_KEY`). The commands are not here: they run in the request transaction and are
+ * reached through the composition-root entry `./application` only.
+ *
+ * - `resolveActor`: the internal actor behind a verified `(provider, subject)` (D4), for the
+ *   pipeline's `ActorResolver`. An unmapped or erased principal is `unregistered`; a failed lookup
+ *   rejects with its own code and never degrades to `unregistered`.
+ * - `getPropertyAccess`: the property ids a user may access (ADR-0011 R1), from current data with no
+ *   cache, so a revocation takes effect on the next request.
+ * - `getEffectiveConsent`: the effective status of each of the five consent types on the user's
+ *   account scope (FD-14 statement 1), `NOT_GRANTED` where no record exists (fail closed).
  */
-export {};
+import type { Database } from '@fixora/platform-database';
+import { isRecord } from '@fixora/shared-types';
+
+import { getEffectiveConsent } from '../application/queries/consents.js';
+import { resolveActor } from '../application/queries/current-user.js';
+import { getPropertyAccess } from '../application/queries/property-access.js';
+
+/** The internal actor behind a verified identity; `status` is the account status as a string. */
+export type CustomerIdentityActor =
+  | { readonly kind: 'user'; readonly id: string; readonly status: string }
+  | { readonly kind: 'unregistered' };
+
+export interface PropertyAccessView {
+  readonly userId: string;
+  /** Distinct, in uuid order. */
+  readonly propertyIds: readonly string[];
+}
+
+export interface EffectiveConsentView {
+  readonly userId: string;
+  readonly consents: readonly {
+    readonly consentType: string;
+    readonly scope: string;
+    /** `GRANTED`, `WITHDRAWN` or `NOT_GRANTED`. */
+    readonly status: string;
+  }[];
+}
+
+export interface CustomerIdentityFacade {
+  resolveActor(provider: string, subject: string): Promise<CustomerIdentityActor>;
+  getPropertyAccess(userId: string): Promise<PropertyAccessView>;
+  getEffectiveConsent(userId: string): Promise<EffectiveConsentView>;
+}
+
+export interface CustomerIdentityFacadeOptions {
+  /** The handle every facade query opens its own transaction on. */
+  readonly database: Database;
+}
+
+export function createCustomerIdentityFacade(
+  options: CustomerIdentityFacadeOptions,
+): CustomerIdentityFacade {
+  if (!isRecord(options)) {
+    throw new TypeError('createCustomerIdentityFacade: options must be an object');
+  }
+  const { database } = options;
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError('createCustomerIdentityFacade: database must be a Database');
+  }
+  return Object.freeze({
+    resolveActor: (provider: string, subject: string) =>
+      resolveActor(database, { provider, subject }),
+    async getPropertyAccess(userId: string): Promise<PropertyAccessView> {
+      const access = await getPropertyAccess(database, userId);
+      return Object.freeze({ userId, propertyIds: access.property_ids });
+    },
+    async getEffectiveConsent(userId: string): Promise<EffectiveConsentView> {
+      const effective = await getEffectiveConsent(database, userId);
+      return Object.freeze({
+        userId,
+        consents: Object.freeze(
+          effective.consents.map((consent) =>
+            Object.freeze({
+              consentType: consent.consent_type,
+              scope: consent.scope,
+              status: consent.status,
+            }),
+          ),
+        ),
+      });
+    },
+  });
+}

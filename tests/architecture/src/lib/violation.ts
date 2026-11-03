@@ -1,8 +1,10 @@
 /**
  * Stable machine-readable codes of the architecture suite (FIX-REPO-005; `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`
  * by FIX-DATA-003; the three browser rules by FIX-SEC-001; `ARCH_APP_EXTERNAL_IMPORT` by
- * FIX-API-001; `ARCH_POLICY_BACKDOOR_WRITE` by FIX-RISK-001). CI and humans act on the code; the
- * message explains the rule and names its source.
+ * FIX-API-001; `ARCH_POLICY_BACKDOOR_WRITE` by FIX-RISK-001; the five ADR-0011 rules
+ * `ARCH_DOMAIN_CROSS_IMPORT`, `ARCH_FACADE_TRANSACTION`, `ARCH_FACADE_ROLE_KEY`,
+ * `ARCH_DOMAIN_APPLICATION_IMPORT` and `ARCH_ROUTE_SINGLE_APPLICATION` by FIX-ID-002). CI and humans
+ * act on the code; the message explains the rule and names its source.
  */
 export const ARCH_CODES = Object.freeze([
   'ARCH_DOMAIN_INTERNAL_IMPORT',
@@ -17,6 +19,11 @@ export const ARCH_CODES = Object.freeze([
   'ARCH_BROWSER_ENV_READ',
   'ARCH_CLIENT_BUILD_TIME_ENV',
   'ARCH_POLICY_BACKDOOR_WRITE',
+  'ARCH_DOMAIN_CROSS_IMPORT',
+  'ARCH_FACADE_TRANSACTION',
+  'ARCH_FACADE_ROLE_KEY',
+  'ARCH_DOMAIN_APPLICATION_IMPORT',
+  'ARCH_ROUTE_SINGLE_APPLICATION',
   'ARCH_WORKSPACE_INVALID',
   'ARCH_SCAN_FAILED',
 ] as const);

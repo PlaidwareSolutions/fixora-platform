@@ -241,4 +241,52 @@ describe('recordAuditEvent', () => {
       'did not return an audit_id',
     );
   });
+
+  test('FIX-ID-002 D10: a test registry admits its system actor; the default registry refuses it', async () => {
+    const testActorId = '0b5e7c2a-6f1d-4c3b-9a8e-00000000d010';
+    const registry = {
+      version: 1,
+      entries: [
+        {
+          key: 'fixture-system-actor',
+          actor_id: testActorId,
+          kind: 'job' as const,
+          owner: 'FIX-ID-002',
+          since: 1,
+          description: 'A test-only system actor.',
+        },
+      ],
+    };
+    const input: AuditEventInput = { actor: { type: 'system', id: testActorId }, action: 'x.y' };
+    const refused = fakeTransaction();
+    await expect(
+      runWithContext(CONTEXT, () => recordAuditEvent(refused.tx, input)),
+    ).rejects.toThrow('ACTOR_SYSTEM_UNREGISTERED');
+    expect(refused.calls).toHaveLength(0);
+    const { tx, calls } = fakeTransaction();
+    await runWithContext(CONTEXT, () => recordAuditEvent(tx, input, { registry }));
+    expect(calls[0]?.params?.slice(0, 2)).toEqual(['system', testActorId]);
+    // a user id that the test registry holds is refused (R3, R4) under that registry
+    await expect(
+      runWithContext(CONTEXT, () =>
+        recordAuditEvent(tx, { ...input, actor: { type: 'user', id: testActorId } }, { registry }),
+      ),
+    ).rejects.toThrow('ACTOR_USER_REGISTERED');
+  });
+
+  test('FIX-ID-002 D10: malformed options are a TypeError before any statement', async () => {
+    const { tx, calls } = fakeTransaction();
+    for (const options of [null, 'x', { registry: {} }, { registry: { entries: 'x' } }]) {
+      await expect(
+        runWithContext(CONTEXT, () =>
+          recordAuditEvent(
+            tx,
+            minimal,
+            options as unknown as Parameters<typeof recordAuditEvent>[2],
+          ),
+        ),
+      ).rejects.toThrow(TypeError);
+    }
+    expect(calls).toHaveLength(0);
+  });
 });

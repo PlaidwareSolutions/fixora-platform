@@ -1,0 +1,391 @@
+/**
+ * @fixora/domain-customer-identity/application - the composition-root entry (`./application`).
+ *
+ * FIX-ID-002 decision D5 (owner-visible as OD-ID-002-04): the commands must run in the caller's
+ * request transaction (FIX-API-003 D2), so they cannot sit behind the cross-domain facade of
+ * `public.ts`, which never accepts a `Transaction` (ADR-0011 T2). This entry is imported only by the
+ * bootstraps and route modules of `apps/*` (`ARCH_DOMAIN_APPLICATION_IMPORT`), and a route module
+ * imports one domain's application entry at most (`ARCH_ROUTE_SINGLE_APPLICATION`), so no route
+ * can call two domains' commands in one transaction. Commands take `(tx, input)`; queries take
+ * their arguments and read on their own transaction. Authorisation happens before, at the route's
+ * `access` declaration (ADR-0011 S5); nothing here holds an `Authorizer`.
+ */
+import type { AuthIdentity } from '@fixora/platform-auth';
+import type { Database, Transaction } from '@fixora/platform-database';
+import type { Logger, Telemetry } from '@fixora/platform-observability';
+import { isRecord } from '@fixora/shared-types';
+
+import {
+  acceptTerms,
+  type AcceptTermsCommandInput,
+  TERMS_ACCEPT,
+} from '../application/commands/accept-terms.js';
+import {
+  ACCOUNT_CLOSE,
+  type CloseOwnAccountInput,
+  type PrivilegedAccountInput,
+  USER_CLOSE,
+  USER_REINSTATE,
+  USER_SUSPEND,
+  VERIFY_USER_SYSTEM_ACTOR_KEYS,
+  type VerifyUserInput,
+  closeOwnAccount,
+  closeUserAccount,
+  reinstateUser,
+  suspendUser,
+  verifyUser,
+} from '../application/commands/account-status.js';
+import {
+  type SystemActorsOverride,
+  createCommandRuntime,
+} from '../application/commands/command-support.js';
+import {
+  COMMUNICATION_PREFERENCE_UPDATE,
+  type UpdateCommunicationPreferenceInput,
+  updateCommunicationPreference,
+} from '../application/commands/communication-preference.js';
+import {
+  CONSENT_GRANT,
+  CONSENT_WITHDRAW,
+  type ConsentCommandInput,
+  grantConsent,
+  withdrawConsent,
+} from '../application/commands/consents.js';
+import {
+  type CreateHouseholdCommandInput,
+  HOUSEHOLD_CREATE,
+  createHousehold,
+} from '../application/commands/create-household.js';
+import {
+  type AcceptHouseholdInvitationInput,
+  HOUSEHOLD_INVITATION_ACCEPT,
+  HOUSEHOLD_INVITE,
+  type InviteHouseholdMemberInput,
+  acceptHouseholdInvitation,
+  inviteHouseholdMember,
+} from '../application/commands/invitations.js';
+import type { IdentityPermission } from '../application/commands/permission.js';
+import {
+  GRANT_PROPERTY_ACCESS_SYSTEM_ACTOR_KEYS,
+  type GrantPropertyAccessCommandInput,
+  PROPERTY_ACCESS_GRANT,
+  PROPERTY_ACCESS_REVOKE,
+  type RevokePropertyAccessCommandInput,
+  type SystemGrantPropertyAccessInput,
+  grantPropertyAccess,
+  grantPropertyAccessAsSystem,
+  revokePropertyAccess,
+} from '../application/commands/property-access.js';
+import {
+  ACCOUNT_REGISTER,
+  type RegisterUserInput,
+  registerUser,
+} from '../application/commands/register-user.js';
+import {
+  type AssignRoleCommandInput,
+  ROLE_ASSIGN,
+  ROLE_REVOKE,
+  type RevokeRoleCommandInput,
+  assignRole,
+  revokeRole,
+} from '../application/commands/roles.js';
+import { IDENTITY_STORE } from '../application/commands/store.js';
+import {
+  COMMUNICATION_PREFERENCE_READ,
+  getCommunicationPreferences,
+} from '../application/queries/communication-preferences.js';
+import { CONSENT_READ, getEffectiveConsent } from '../application/queries/consents.js';
+import { ACCOUNT_READ, getCurrentUserContext } from '../application/queries/current-user.js';
+import {
+  HOUSEHOLD_MEMBER_LIST,
+  HOUSEHOLD_READ,
+  getHousehold,
+  listHouseholdMembers,
+} from '../application/queries/households.js';
+import { PERMISSION_LIST, getPermissions } from '../application/queries/permissions.js';
+import {
+  PROPERTY_ACCESS_LIST,
+  findPropertyAccessGrantHolder,
+  getPropertyAccess,
+} from '../application/queries/property-access.js';
+
+export { IDENTITY_ERRORS } from '../domain/errors/identity-errors.js';
+export { IDENTITY_COMMANDS_COUNTER } from '../application/commands/command-support.js';
+export type {
+  CommandOutcome,
+  CommandResult,
+  IdentityEventFacts,
+  SystemActor,
+  SystemActorsOverride,
+  SystemOperation,
+  UserActor,
+} from '../application/commands/command-support.js';
+export type {
+  IdentityPermission,
+  IdentityResourceType,
+} from '../application/commands/permission.js';
+export type { UserAccountDto, RegisterUserInput } from '../application/commands/register-user.js';
+export type {
+  ClosedAccountDto,
+  CloseOwnAccountInput,
+  PrivilegedAccountInput,
+  VerifyUserInput,
+} from '../application/commands/account-status.js';
+export type {
+  CreateHouseholdCommandInput,
+  CreatedHouseholdDto,
+} from '../application/commands/create-household.js';
+export type {
+  AcceptHouseholdInvitationInput,
+  HouseholdInvitationDto,
+  InviteHouseholdMemberInput,
+} from '../application/commands/invitations.js';
+export type { ConsentCommandInput, ConsentStateDto } from '../application/commands/consents.js';
+export type {
+  AcceptTermsCommandInput,
+  TermsAcceptanceDto,
+} from '../application/commands/accept-terms.js';
+export type {
+  CommunicationPreferenceDto,
+  UpdateCommunicationPreferenceInput,
+} from '../application/commands/communication-preference.js';
+export type {
+  AssignRoleCommandInput,
+  RevokeRoleCommandInput,
+  RevokedRoleAssignmentDto,
+  RoleAssignmentDto,
+} from '../application/commands/roles.js';
+export type {
+  GrantPropertyAccessCommandInput,
+  PropertyAccessGrantDto,
+  RevokePropertyAccessCommandInput,
+  RevokedPropertyAccessGrantDto,
+  SystemGrantPropertyAccessInput,
+} from '../application/commands/property-access.js';
+export type { CurrentUserContextDto } from '../application/queries/current-user.js';
+export type { PermissionsDto } from '../application/queries/permissions.js';
+export type {
+  HouseholdDto,
+  HouseholdMemberDto,
+  HouseholdMembersDto,
+} from '../application/queries/households.js';
+export type {
+  PropertyAccessDto,
+  PropertyAccessGrantHolder,
+} from '../application/queries/property-access.js';
+export type { EffectiveConsentDto } from '../application/queries/consents.js';
+export type { CommunicationPreferencesDto } from '../application/queries/communication-preferences.js';
+export {
+  ACCOUNT_CLOSE,
+  ACCOUNT_READ,
+  ACCOUNT_REGISTER,
+  COMMUNICATION_PREFERENCE_READ,
+  COMMUNICATION_PREFERENCE_UPDATE,
+  CONSENT_GRANT,
+  CONSENT_READ,
+  CONSENT_WITHDRAW,
+  GRANT_PROPERTY_ACCESS_SYSTEM_ACTOR_KEYS,
+  HOUSEHOLD_CREATE,
+  HOUSEHOLD_INVITATION_ACCEPT,
+  HOUSEHOLD_INVITE,
+  HOUSEHOLD_MEMBER_LIST,
+  HOUSEHOLD_READ,
+  PERMISSION_LIST,
+  PROPERTY_ACCESS_GRANT,
+  PROPERTY_ACCESS_LIST,
+  PROPERTY_ACCESS_REVOKE,
+  ROLE_ASSIGN,
+  ROLE_REVOKE,
+  TERMS_ACCEPT,
+  USER_CLOSE,
+  USER_REINSTATE,
+  USER_SUSPEND,
+  VERIFY_USER_SYSTEM_ACTOR_KEYS,
+};
+
+/**
+ * Every permission FIX-ID-002 declares (decision D2; the plan's section 1.2.2 table), one per
+ * operation and surface, each held equal to its `identity.permissions` row (migration
+ * `identity-application`)
+ * (AC-16). FIX-ID-005 links them to roles; no `RolePermission` row is written here.
+ */
+export const IDENTITY_PERMISSIONS: readonly IdentityPermission[] = Object.freeze([
+  ACCOUNT_REGISTER,
+  ACCOUNT_READ,
+  ACCOUNT_CLOSE,
+  PERMISSION_LIST,
+  PROPERTY_ACCESS_LIST,
+  CONSENT_READ,
+  CONSENT_GRANT,
+  CONSENT_WITHDRAW,
+  TERMS_ACCEPT,
+  COMMUNICATION_PREFERENCE_READ,
+  COMMUNICATION_PREFERENCE_UPDATE,
+  HOUSEHOLD_CREATE,
+  HOUSEHOLD_READ,
+  HOUSEHOLD_MEMBER_LIST,
+  HOUSEHOLD_INVITE,
+  HOUSEHOLD_INVITATION_ACCEPT,
+  PROPERTY_ACCESS_GRANT,
+  PROPERTY_ACCESS_REVOKE,
+  USER_SUSPEND,
+  USER_REINSTATE,
+  USER_CLOSE,
+  ROLE_ASSIGN,
+  ROLE_REVOKE,
+]);
+
+export interface CustomerIdentityApplicationOptions {
+  /** The handle the queries read on, each in its own transaction. */
+  readonly database: Database;
+  /** The domain log line of every command (D14), through the FIX-PLAT-002 logger port. */
+  readonly logger: Logger;
+  /** The `identity.commands` counter (D14), through the FIX-OBS-002 telemetry port. */
+  readonly telemetry: Telemetry;
+  /**
+   * Test-only (D10): a registry and per-operation key lists that replace the production ones for
+   * `VerifyUser` and the system `GrantPropertyAccess`. Production compositions never pass it.
+   */
+  readonly systemActors?: SystemActorsOverride;
+}
+
+type Command<I, R> = (tx: Transaction, input: I) => Promise<R>;
+
+/** The commands, each in the caller's transaction. */
+export interface CustomerIdentityCommands {
+  readonly registerUser: Command<RegisterUserInput, Awaited<ReturnType<typeof registerUser>>>;
+  readonly verifyUser: Command<VerifyUserInput, Awaited<ReturnType<typeof verifyUser>>>;
+  readonly suspendUser: Command<PrivilegedAccountInput, Awaited<ReturnType<typeof suspendUser>>>;
+  readonly reinstateUser: Command<
+    PrivilegedAccountInput,
+    Awaited<ReturnType<typeof reinstateUser>>
+  >;
+  readonly closeOwnAccount: Command<
+    CloseOwnAccountInput,
+    Awaited<ReturnType<typeof closeOwnAccount>>
+  >;
+  readonly closeUserAccount: Command<
+    PrivilegedAccountInput,
+    Awaited<ReturnType<typeof closeUserAccount>>
+  >;
+  readonly createHousehold: Command<
+    CreateHouseholdCommandInput,
+    Awaited<ReturnType<typeof createHousehold>>
+  >;
+  readonly inviteHouseholdMember: Command<
+    InviteHouseholdMemberInput,
+    Awaited<ReturnType<typeof inviteHouseholdMember>>
+  >;
+  readonly acceptHouseholdInvitation: Command<
+    AcceptHouseholdInvitationInput,
+    Awaited<ReturnType<typeof acceptHouseholdInvitation>>
+  >;
+  readonly grantConsent: Command<ConsentCommandInput, Awaited<ReturnType<typeof grantConsent>>>;
+  readonly withdrawConsent: Command<
+    ConsentCommandInput,
+    Awaited<ReturnType<typeof withdrawConsent>>
+  >;
+  readonly acceptTerms: Command<AcceptTermsCommandInput, Awaited<ReturnType<typeof acceptTerms>>>;
+  readonly updateCommunicationPreference: Command<
+    UpdateCommunicationPreferenceInput,
+    Awaited<ReturnType<typeof updateCommunicationPreference>>
+  >;
+  readonly assignRole: Command<AssignRoleCommandInput, Awaited<ReturnType<typeof assignRole>>>;
+  readonly revokeRole: Command<RevokeRoleCommandInput, Awaited<ReturnType<typeof revokeRole>>>;
+  readonly grantPropertyAccess: Command<
+    GrantPropertyAccessCommandInput,
+    Awaited<ReturnType<typeof grantPropertyAccess>>
+  >;
+  readonly grantPropertyAccessAsSystem: Command<
+    SystemGrantPropertyAccessInput,
+    Awaited<ReturnType<typeof grantPropertyAccessAsSystem>>
+  >;
+  readonly revokePropertyAccess: Command<
+    RevokePropertyAccessCommandInput,
+    Awaited<ReturnType<typeof revokePropertyAccess>>
+  >;
+}
+
+/** The queries, each on its own read transaction. */
+export interface CustomerIdentityQueries {
+  readonly getCurrentUserContext: (
+    identity: AuthIdentity,
+  ) => ReturnType<typeof getCurrentUserContext>;
+  readonly getPermissions: (userId: string) => ReturnType<typeof getPermissions>;
+  readonly getHousehold: (householdId: string) => ReturnType<typeof getHousehold>;
+  readonly listHouseholdMembers: (householdId: string) => ReturnType<typeof listHouseholdMembers>;
+  readonly getPropertyAccess: (userId: string) => ReturnType<typeof getPropertyAccess>;
+  readonly getEffectiveConsent: (userId: string) => ReturnType<typeof getEffectiveConsent>;
+  readonly getCommunicationPreferences: (
+    userId: string,
+  ) => ReturnType<typeof getCommunicationPreferences>;
+}
+
+/** The resource lookups a route's `access` declaration resolves before authorising (D3). */
+export interface CustomerIdentityResources {
+  /** The household holding a property access grant, `undefined` for an unknown grant (reading R-2). */
+  readonly propertyAccessGrantHolder: (
+    grantId: string,
+  ) => ReturnType<typeof findPropertyAccessGrantHolder>;
+}
+
+export interface CustomerIdentityApplication {
+  readonly commands: CustomerIdentityCommands;
+  readonly queries: CustomerIdentityQueries;
+  readonly resources: CustomerIdentityResources;
+}
+
+export function createCustomerIdentityApplication(
+  options: CustomerIdentityApplicationOptions,
+): CustomerIdentityApplication {
+  if (!isRecord(options)) {
+    throw new TypeError('createCustomerIdentityApplication: options must be an object');
+  }
+  const { database } = options;
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError('createCustomerIdentityApplication: database must be a Database');
+  }
+  const runtime = createCommandRuntime({
+    store: IDENTITY_STORE,
+    logger: options.logger,
+    telemetry: options.telemetry,
+    ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
+  });
+  const commands: CustomerIdentityCommands = {
+    registerUser: (tx, input) => registerUser(runtime, tx, input),
+    verifyUser: (tx, input) => verifyUser(runtime, tx, input),
+    suspendUser: (tx, input) => suspendUser(runtime, tx, input),
+    reinstateUser: (tx, input) => reinstateUser(runtime, tx, input),
+    closeOwnAccount: (tx, input) => closeOwnAccount(runtime, tx, input),
+    closeUserAccount: (tx, input) => closeUserAccount(runtime, tx, input),
+    createHousehold: (tx, input) => createHousehold(runtime, tx, input),
+    inviteHouseholdMember: () => inviteHouseholdMember(runtime),
+    acceptHouseholdInvitation: () => acceptHouseholdInvitation(runtime),
+    grantConsent: (tx, input) => grantConsent(runtime, tx, input),
+    withdrawConsent: (tx, input) => withdrawConsent(runtime, tx, input),
+    acceptTerms: (tx, input) => acceptTerms(runtime, tx, input),
+    updateCommunicationPreference: (tx, input) => updateCommunicationPreference(runtime, tx, input),
+    assignRole: (tx, input) => assignRole(runtime, tx, input),
+    revokeRole: (tx, input) => revokeRole(runtime, tx, input),
+    grantPropertyAccess: (tx, input) => grantPropertyAccess(runtime, tx, input),
+    grantPropertyAccessAsSystem: (tx, input) => grantPropertyAccessAsSystem(runtime, tx, input),
+    revokePropertyAccess: (tx, input) => revokePropertyAccess(runtime, tx, input),
+  };
+  const queries: CustomerIdentityQueries = {
+    getCurrentUserContext: (identity) => getCurrentUserContext(database, identity),
+    getPermissions: (userId) => getPermissions(database, userId),
+    getHousehold: (householdId) => getHousehold(database, householdId),
+    listHouseholdMembers: (householdId) => listHouseholdMembers(database, householdId),
+    getPropertyAccess: (userId) => getPropertyAccess(database, userId),
+    getEffectiveConsent: (userId) => getEffectiveConsent(database, userId),
+    getCommunicationPreferences: (userId) => getCommunicationPreferences(database, userId),
+  };
+  const resources: CustomerIdentityResources = {
+    propertyAccessGrantHolder: (grantId) => findPropertyAccessGrantHolder(database, grantId),
+  };
+  return Object.freeze({
+    commands: Object.freeze(commands),
+    queries: Object.freeze(queries),
+    resources: Object.freeze(resources),
+  });
+}

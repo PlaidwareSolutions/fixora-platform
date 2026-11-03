@@ -77,6 +77,11 @@ refused with a `TypeError` that names the rule (`ACTOR_TYPE_UNKNOWN`, `ACTOR_ID_
 `ACTOR_USER_REGISTERED`), never the value, before any statement. The table has no database check on
 the actor: the rule lives here and in the outbox, so rows written before FIX-ID-001 stay readable.
 
+A third, test-only argument `{ registry }` (FIX-ID-002 decision D10) replaces the registry the actor
+is checked against, as `actorViolation`'s own argument does. A domain suite uses it to record the
+audit row of a command invoked by a test system actor before the real registry holds that actor's
+entry. Production callers pass nothing; the registry is then `SYSTEM_ACTORS`.
+
 ## Failure behaviour
 
 | Situation                                                   | Result                                                                      |

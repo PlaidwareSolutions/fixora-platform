@@ -4,10 +4,16 @@ import { appExternalImportRule } from './app-external-import.js';
 import { browserEnvReadRule, clientBuildTimeEnvRule } from './browser-env.js';
 import { browserServerImportRule } from './browser-server-import.js';
 import { clientDatabaseImportRule } from './client-database-import.js';
+import {
+  domainApplicationImportRule,
+  routeSingleApplicationRule,
+} from './domain-application-import.js';
+import { domainCrossImportRule } from './domain-cross-import.js';
 import { domainCycleRule } from './domain-cycle.js';
 import { domainExternalImportRule } from './domain-external-import.js';
 import { domainForeignSchemaReferenceRule } from './domain-foreign-schema-reference.js';
 import { domainInternalImportRule } from './domain-internal-import.js';
+import { facadeRoleKeyRule, facadeTransactionRule } from './facade.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
 import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
 import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
@@ -79,6 +85,31 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_POLICY_BACKDOOR_WRITE',
     title: 'no migration, seed or script writes a risk policy table (ADR-0010 PE-21)',
     run: policyBackdoorWriteRule,
+  },
+  {
+    code: 'ARCH_DOMAIN_CROSS_IMPORT',
+    title: 'no domain imports another domain, public entry points included (ADR-0011 S2)',
+    run: domainCrossImportRule,
+  },
+  {
+    code: 'ARCH_FACADE_TRANSACTION',
+    title: 'no facade takes or joins a Transaction (ADR-0011 T2)',
+    run: facadeTransactionRule,
+  },
+  {
+    code: 'ARCH_FACADE_ROLE_KEY',
+    title: 'no facade names a role or household-role key (ADR-0012 R10)',
+    run: facadeRoleKeyRule,
+  },
+  {
+    code: 'ARCH_DOMAIN_APPLICATION_IMPORT',
+    title: "a domain's application entry is imported only from a deployable's src/",
+    run: domainApplicationImportRule,
+  },
+  {
+    code: 'ARCH_ROUTE_SINGLE_APPLICATION',
+    title: "no deployable module imports two domains' application entries (ADR-0011 T1)",
+    run: routeSingleApplicationRule,
   },
 ]);
 

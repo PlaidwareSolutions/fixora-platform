@@ -78,7 +78,13 @@ describe('FIX-ID-001 ConsentLedgerRepository against a real PostgreSQL', () => {
   test('AC-04: the database refuses UPDATE, DELETE and TRUNCATE on consent and terms records', async () => {
     const userId = await createUser();
     await append(keyFor(userId), 'GRANTED');
-    await inTx((tx) => repository.appendTermsAcceptance(tx, { userId, termsVersion: 'fixture-1' }));
+    await inTx((tx) =>
+      repository.appendTermsAcceptance(tx, {
+        userId,
+        documentType: 'terms_of_service',
+        termsVersion: 'fixture-1',
+      }),
+    );
     const snapshot = () =>
       adm().rows(
         "SELECT 'consent' AS kind, id, status AS value FROM identity.consents WHERE user_id = $1 UNION ALL SELECT 'terms', id, terms_version FROM identity.terms_acceptances WHERE user_id = $1 ORDER BY kind",
@@ -157,7 +163,12 @@ describe('FIX-ID-001 ConsentLedgerRepository against a real PostgreSQL', () => {
     expect(constraintOf(consent)).toBe('consents_effective_at_check');
     const terms = await appRejection(
       inTx((tx) =>
-        repository.appendTermsAcceptance(tx, { userId, termsVersion: 'v1', acceptedAt: future }),
+        repository.appendTermsAcceptance(tx, {
+          userId,
+          documentType: 'terms_of_service',
+          termsVersion: 'v1',
+          acceptedAt: future,
+        }),
       ),
     );
     expect(constraintOf(terms)).toBe('terms_acceptances_accepted_at_check');
@@ -215,14 +226,50 @@ describe('FIX-ID-001 ConsentLedgerRepository against a real PostgreSQL', () => {
     expect(record.recordedAt.getTime()).toBeGreaterThanOrEqual(effectiveAt.getTime());
     expect(await inTx((tx) => repository.listConsents(tx, userId))).toEqual([record]);
     const first = await inTx((tx) =>
-      repository.appendTermsAcceptance(tx, { userId, termsVersion: 'terms-1' }),
+      repository.appendTermsAcceptance(tx, {
+        userId,
+        documentType: 'terms_of_service',
+        termsVersion: 'terms-1',
+      }),
     );
     const second = await inTx((tx) =>
-      repository.appendTermsAcceptance(tx, { userId, termsVersion: 'terms-2' }),
+      repository.appendTermsAcceptance(tx, {
+        userId,
+        documentType: 'terms_of_service',
+        termsVersion: 'terms-2',
+      }),
     );
     expect(await inTx((tx) => repository.listTermsAcceptances(tx, userId))).toEqual([
       first,
       second,
     ]);
+    expect([first.documentType, second.documentType]).toEqual([
+      'terms_of_service',
+      'terms_of_service',
+    ]);
+  });
+
+  test('FIX-ID-002 D12: a terms acceptance stores the document type it names; a malformed one is refused before any statement', async () => {
+    const userId = await createUser();
+    const privacy = await inTx((tx) =>
+      repository.appendTermsAcceptance(tx, {
+        userId,
+        documentType: 'privacy_policy',
+        termsVersion: 'privacy-1',
+      }),
+    );
+    expect(privacy.documentType).toBe('privacy_policy');
+    for (const documentType of ['', 'Privacy', 'privacy-policy', undefined]) {
+      await expect(
+        inTx((tx) =>
+          repository.appendTermsAcceptance(tx, {
+            userId,
+            documentType: documentType as never,
+            termsVersion: 'privacy-2',
+          }),
+        ),
+      ).rejects.toThrow(/input\.documentType must be a snake_case key/);
+    }
+    expect(await inTx((tx) => repository.listTermsAcceptances(tx, userId))).toEqual([privacy]);
   });
 });

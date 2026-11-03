@@ -238,8 +238,21 @@ export const DOMAIN_LAYERS = Object.freeze({
   infrastructure: Object.freeze(['repositories', 'projections']),
 });
 
-/** The only entry points a domain package exposes: exports subpath -> file under src/contracts/. */
-export const DOMAIN_CONTRACT_ENTRIES = Object.freeze({ '.': 'public', './events': 'events' });
+/**
+ * The only entry points a domain package exposes: exports subpath -> file under src/contracts/.
+ * `.` (the public facade) and `./events` are required. `./application` is optional (FIX-ID-002
+ * decision D5, owner-visible as OD-ID-002-04): the composition-root entry whose commands run in the
+ * caller's request transaction, importable only from the source of a deployable under `apps/`
+ * (`ARCH_DOMAIN_APPLICATION_IMPORT`).
+ */
+export const DOMAIN_CONTRACT_ENTRIES = Object.freeze({
+  '.': 'public',
+  './events': 'events',
+  './application': 'application',
+});
+
+/** The entries of `DOMAIN_CONTRACT_ENTRIES` a domain package may leave out. */
+export const DOMAIN_OPTIONAL_CONTRACT_ENTRIES = Object.freeze(['./application']);
 
 /** Domains compile as libraries; `node.json` is allowed once Node-dependent infrastructure exists. */
 export const DOMAIN_TSCONFIG_PRESETS = Object.freeze([
@@ -750,14 +763,18 @@ function validateDomains(root, fail) {
       );
     }
 
-    // Closed public boundary: exactly the two contract entry points, compiled from src/contracts/.
+    // Closed public boundary: the required contract entry points and, optionally, the application
+    // entry, each compiled from src/contracts/; nothing else.
     const exportsOk =
       typeof pkg.exports === 'object' &&
       pkg.exports !== null &&
       !Array.isArray(pkg.exports) &&
-      Object.keys(pkg.exports).length === Object.keys(DOMAIN_CONTRACT_ENTRIES).length &&
+      Object.keys(pkg.exports).every((subpath) =>
+        Object.hasOwn(DOMAIN_CONTRACT_ENTRIES, subpath),
+      ) &&
       Object.entries(DOMAIN_CONTRACT_ENTRIES).every(([subpath, file]) => {
         const entry = pkg.exports[subpath];
+        if (entry === undefined && DOMAIN_OPTIONAL_CONTRACT_ENTRIES.includes(subpath)) return true;
         return (
           typeof entry === 'object' &&
           entry !== null &&
@@ -766,14 +783,22 @@ function validateDomains(root, fail) {
         );
       });
     if (!exportsOk) {
+      const describe = ([subpath, file]) => `"${subpath}" -> ./dist/contracts/${file}.js`;
+      const entries = Object.entries(DOMAIN_CONTRACT_ENTRIES);
       fail(
         'REPO_DOMAIN_EXPORTS',
-        `"exports" must expose exactly ${Object.entries(DOMAIN_CONTRACT_ENTRIES)
-          .map(([subpath, file]) => `"${subpath}" -> ./dist/contracts/${file}.js`)
+        `"exports" must expose exactly ${entries
+          .filter(([subpath]) => !DOMAIN_OPTIONAL_CONTRACT_ENTRIES.includes(subpath))
+          .map(describe)
+          .join(' and ')}, and optionally ${entries
+          .filter(([subpath]) => DOMAIN_OPTIONAL_CONTRACT_ENTRIES.includes(subpath))
+          .map(describe)
           .join(' and ')}; domain internals are never importable`,
         `${rel}/package.json`,
       );
     }
+    const exported =
+      typeof pkg.exports === 'object' && pkg.exports !== null ? Object.keys(pkg.exports) : [];
 
     // No package-level dependency between domain packages (FIX-REPO-004; FIX-REPO-005 decides
     // how public-interface calls between modules are wired).
@@ -819,7 +844,9 @@ function validateDomains(root, fail) {
     }
     if (!isDir(join(pkgDir, 'src', 'contracts')))
       layoutFail('layer directory src/contracts/ is missing', `${rel}/src/contracts`);
-    for (const file of Object.values(DOMAIN_CONTRACT_ENTRIES)) {
+    for (const [subpath, file] of Object.entries(DOMAIN_CONTRACT_ENTRIES)) {
+      if (DOMAIN_OPTIONAL_CONTRACT_ENTRIES.includes(subpath) && !exported.includes(subpath))
+        continue;
       if (!existsSync(join(pkgDir, 'src', 'contracts', `${file}.ts`)))
         layoutFail(
           `contract entry src/contracts/${file}.ts is missing`,

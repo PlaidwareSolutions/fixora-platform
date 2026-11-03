@@ -15,6 +15,7 @@ import {
   DEPLOYABLE_TSCONFIG_PRESET,
   DOMAIN_ALLOWED_DEPENDENCIES,
   DOMAIN_CONTRACT_ENTRIES,
+  DOMAIN_OPTIONAL_CONTRACT_ENTRIES,
   DOMAIN_FORBIDDEN_DEPENDENCIES,
   DOMAIN_LAYERS,
   DOMAIN_MANIFEST_VERSION,
@@ -145,7 +146,7 @@ export function domainPackage(domain) {
     private: true,
     type: 'module',
     exports: Object.fromEntries(
-      Object.entries(DOMAIN_CONTRACT_ENTRIES).map(([subpath, file]) => [
+      requiredContractEntries().map(([subpath, file]) => [
         subpath,
         { types: `./dist/contracts/${file}.d.ts`, default: `./dist/contracts/${file}.js` },
       ]),
@@ -222,8 +223,15 @@ export function writeDomain(root, domain, overrides = {}) {
   write(root, `${rel}/tsconfig.json`, '{ "extends": "@fixora/tsconfig/library.json" }\n');
   write(root, `${rel}/manifest.yaml`, toYaml(domainManifest(domain, overrides)));
   for (const layer of Object.keys(DOMAIN_LAYERS)) write(root, `${rel}/src/${layer}/.gitkeep`, '');
-  for (const file of Object.values(DOMAIN_CONTRACT_ENTRIES))
+  for (const [, file] of requiredContractEntries())
     write(root, `${rel}/src/contracts/${file}.ts`, 'export {};\n');
+}
+
+/** The contract entries every domain package exposes; the optional `./application` is left out. */
+function requiredContractEntries() {
+  return Object.entries(DOMAIN_CONTRACT_ENTRIES).filter(
+    ([subpath]) => !DOMAIN_OPTIONAL_CONTRACT_ENTRIES.includes(subpath),
+  );
 }
 
 /** Builds a minimal valid workspace in a temp dir, then applies an optional mutation. */

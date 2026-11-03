@@ -57,6 +57,22 @@ function specTable(text, number) {
   return [...section.matchAll(/^\| `([^`]+)`/gm)].map((match) => match[1]);
 }
 
+/**
+ * The names a dated amendment adds to a numbered section (FIX-ID-002 decision D17): in every
+ * `# Amendment YYYY-MM-DD: ...` section of the specification, each bullet that opens with
+ * `**Section <number>, ...**` contributes the first code span that follows. The specification text
+ * stays the source; an amendment reads together with the section it amends.
+ */
+function amendedNames(text, number) {
+  const names = [];
+  for (const amendment of text.split(/^(?=# )/m)) {
+    if (!/^# Amendment \d{4}-\d{2}-\d{2}: /.test(amendment)) continue;
+    const bullet = new RegExp(`^- \\*\\*Section ${number}, [^*]+\\*\\*[^\`\\n]*\`([^\`]+)\``, 'gm');
+    for (const match of amendment.matchAll(bullet)) names.push(match[1]);
+  }
+  return names;
+}
+
 describe('FIX-REPO-004 domain package skeletons and manifests', () => {
   const fixtures = [];
   const fixture = (mutate) => {
@@ -125,7 +141,11 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
         readFileSync(join(repoRoot, 'domains', domain.dir, 'manifest.yaml'), 'utf8'),
       );
       assert.deepEqual(manifest.owns.entities, specTable(spec, 3), `${domain.dir} entities`);
-      assert.deepEqual(manifest.operations.commands, specTable(spec, 7), `${domain.dir} commands`);
+      assert.deepEqual(
+        manifest.operations.commands,
+        [...specTable(spec, 7), ...amendedNames(spec, 7)],
+        `${domain.dir} commands`,
+      );
       assert.deepEqual(manifest.operations.queries, specTable(spec, 8), `${domain.dir} queries`);
       assert.deepEqual(manifest.publishes, specTable(spec, 9), `${domain.dir} publishes`);
       assert.ok(spec.includes(manifest.purpose), `${domain.dir} purpose is verbatim`);
@@ -177,6 +197,69 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       ),
     );
     assert.deepEqual(codes(result), ['REPO_DOMAIN_NAME']);
+  });
+
+  test('the amendment reader takes the first code span of each dated section bullet, and nothing else', () => {
+    const spec = [
+      '# 7. Command Contract',
+      '| `DoThing` | x |',
+      '# 8. Query Contract',
+      '# Amendment 2026-11-02: `UndoThing`',
+      '- **Section 5, State machine.** `NotACommand` changes.',
+      '- **Section 7, Command contract.** `UndoThing` (Mutation) reverses it; see `DoThing`.',
+      '# Amendment 2026-11-03: `Other`',
+      '- **Section 7, Command contract.** `RedoThing` (Mutation).',
+      '# Notes',
+      '- **Section 7, Command contract.** `NotAnAmendment` (Mutation).',
+    ].join('\n');
+    assert.deepEqual(specTable(spec, 7), ['DoThing']);
+    assert.deepEqual(amendedNames(spec, 7), ['UndoThing', 'RedoThing']);
+    assert.deepEqual(amendedNames(spec, 8), []);
+    const identitySpec = readFileSync(join(repoRoot, identity.spec), 'utf8');
+    assert.deepEqual(amendedNames(identitySpec, 7), ['ReinstateUser']);
+  });
+
+  test('the optional application entry is accepted when exported with its source file, and refused otherwise (FIX-ID-002 D5)', () => {
+    const entry = {
+      types: './dist/contracts/application.d.ts',
+      default: './dist/contracts/application.js',
+    };
+    const withEntry = validateWorkspace(
+      fixture((root) => {
+        editJson(root, 'domains/commerce/package.json', (json) => {
+          json.exports['./application'] = entry;
+        });
+        write(root, 'domains/commerce/src/contracts/application.ts', 'export {};\n');
+      }),
+    );
+    assert.deepEqual(withEntry.findings, []);
+    const noSource = validateWorkspace(
+      fixture((root) =>
+        editJson(root, 'domains/commerce/package.json', (json) => {
+          json.exports['./application'] = entry;
+        }),
+      ),
+    );
+    assert.deepEqual(codes(noSource), ['REPO_DOMAIN_LAYOUT']);
+    const moved = validateWorkspace(
+      fixture((root) => {
+        editJson(root, 'domains/commerce/package.json', (json) => {
+          json.exports['./application'] = {
+            types: './dist/application/index.d.ts',
+            default: './dist/application/index.js',
+          };
+        });
+        write(root, 'domains/commerce/src/contracts/application.ts', 'export {};\n');
+      }),
+    );
+    assert.deepEqual(codes(moved), ['REPO_DOMAIN_EXPORTS']);
+    // an unexported application source is an ordinary contracts file, not an entry
+    const unexported = validateWorkspace(
+      fixture((root) =>
+        write(root, 'domains/commerce/src/contracts/application.ts', 'export {};\n'),
+      ),
+    );
+    assert.deepEqual(unexported.findings, []);
   });
 
   test('an exports map that opens domain internals or drops a contract entry is rejected', () => {

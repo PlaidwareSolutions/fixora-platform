@@ -1,0 +1,362 @@
+import type { Transaction } from '@fixora/platform-database';
+import { isRecord } from '@fixora/shared-types';
+
+import type { User } from '../../domain/aggregates/user-account.js';
+import type { IdentityActor } from '../../domain/state-machines/account.js';
+import type { ClosurePlan } from '../../domain/state-machines/close-account.js';
+import type { TransitionResult } from '../../domain/state-machines/transition.js';
+import type { AccountTransitionInput } from '../../infrastructure/repositories/account-transitions.js';
+import {
+  type CommandResult,
+  type CommandRuntime,
+  type SystemActor,
+  type UserActor,
+  assertSystemActor,
+  assertUserActor,
+  audit,
+  observe,
+  readBody,
+  readExpectedVersion,
+  readPathId,
+  readReason,
+} from './command-support.js';
+import { declareIdentityPermission } from './permission.js';
+import { type UserAccountDto, userAccountDto } from './register-user.js';
+
+/**
+ * The Account commands (FIX-ID-002 decisions D6, D8 and D10; AC-05, AC-07, AC-08, AC-18, AC-19):
+ * `VerifyUser` (a registered system actor, no route), `SuspendUser`, `ReinstateUser` and the
+ * privileged `CloseAccount` (`platform_admin` through the matrix of FIX-ID-005), and the
+ * self-service `CloseAccount`. Each calls its FIX-ID-003 runner at the `expected_version` the client
+ * read; a stale version is FIX-API-004's `VERSION_CONFLICT`, any other refusal its FIX-ID-003 code,
+ * a repeat included (`ReinstateUser` on `ACTIVE`, `CloseAccount` on `CLOSED`). Closure erases
+ * nothing and, for a household's last owner, promotes the earliest remaining member in the same
+ * transaction (ADR-0012 R20); the audit summary names both.
+ */
+
+export const USER_SUSPEND = declareIdentityPermission({
+  key: 'user.suspend',
+  resourceType: 'user',
+  description: 'Suspend a user account, with a reason (SuspendUser; privileged).',
+});
+
+export const USER_REINSTATE = declareIdentityPermission({
+  key: 'user.reinstate',
+  resourceType: 'user',
+  description:
+    'Return a suspended user account to active, with a reason (ReinstateUser; privileged).',
+});
+
+export const USER_CLOSE = declareIdentityPermission({
+  key: 'user.close',
+  resourceType: 'user',
+  description:
+    "Close another user's account, with a reason (CloseAccount; privileged). Not usable in a recovery flow.",
+});
+
+export const ACCOUNT_CLOSE = declareIdentityPermission({
+  key: 'account.close',
+  recoveryAllowed: true,
+  description:
+    "Close one's own account (CloseAccount). Carries the ADR-0012 R18 mark: open to a suspended account.",
+});
+
+/**
+ * D10: the registry keys of the system actors that may invoke `VerifyUser`. Empty in FIX-ID-002: the
+ * requirement that delivers the identity provider adapter adds its key here in the same change as
+ * its registry entry, so until then no registered actor verifies a user outside tests.
+ */
+export const VERIFY_USER_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([]);
+
+type AccountRunner = (
+  tx: Transaction,
+  input: AccountTransitionInput & { readonly reason: string },
+) => Promise<TransitionResult<User>>;
+
+interface AccountChange {
+  readonly operation: 'VerifyUser' | 'SuspendUser' | 'ReinstateUser';
+  readonly action: string;
+  readonly eventType: string | null;
+  readonly run: AccountRunner;
+}
+
+async function changeAccount(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  change: AccountChange,
+  actor: IdentityActor,
+  auditActor: { readonly type: 'user' | 'system'; readonly id: string },
+  userId: string,
+  expectedVersion: number,
+  reason: string | undefined,
+): Promise<CommandResult<UserAccountDto>> {
+  const result = await change.run(tx, { actor, userId, expectedVersion, reason: reason ?? '' });
+  if (result.outcome === 'refused') throw result.error;
+  const user = result.state;
+  await audit(runtime, tx, {
+    actor: auditActor,
+    action: change.action,
+    resource: { type: 'user', id: userId },
+    ...(reason === undefined ? {} : { reason }),
+    before: { ...result.audit.before },
+    after: { ...result.audit.after },
+  });
+  return {
+    outcome: 'changed',
+    aggregateId: userId,
+    data: userAccountDto(user),
+    event: {
+      eventType: change.eventType,
+      aggregateType: 'user',
+      aggregateId: userId,
+      facts: { user_id: userId, account_status: user.status, version: user.version },
+    },
+  };
+}
+
+export interface VerifyUserInput {
+  readonly actor: SystemActor;
+  readonly userId: string;
+  readonly expectedVersion: number;
+}
+
+/** `VerifyUser` (`PENDING_VERIFICATION -> ACTIVE`): a registered system actor the operation names. */
+export function verifyUser(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: VerifyUserInput,
+): Promise<CommandResult<UserAccountDto>> {
+  const userId = isRecord(input) && typeof input.userId === 'string' ? input.userId : undefined;
+  return observe(
+    runtime,
+    {
+      operation: 'VerifyUser',
+      aggregateType: 'user',
+      ...(userId === undefined ? {} : { aggregateId: userId }),
+    },
+    async () => {
+      if (!isRecord(input)) throw new TypeError('VerifyUser: input must be an object');
+      const actor = assertSystemActor(
+        runtime,
+        'VerifyUser',
+        VERIFY_USER_SYSTEM_ACTOR_KEYS,
+        input.actor,
+      );
+      return changeAccount(
+        runtime,
+        tx,
+        {
+          operation: 'VerifyUser',
+          action: 'identity.user.verify',
+          eventType: 'USER_VERIFIED',
+          run: (t, i) => runtime.store.runVerifyUser(t, i),
+        },
+        { type: 'system' },
+        actor,
+        readPathId(input.userId, 'user_id'),
+        input.expectedVersion,
+        undefined,
+      );
+    },
+  );
+}
+
+/** A privileged account command: path user id, body `{ expected_version, reason }`. */
+export interface PrivilegedAccountInput {
+  readonly actor: UserActor;
+  readonly userId: string;
+  readonly body: unknown;
+}
+
+function privileged(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: PrivilegedAccountInput,
+  change: AccountChange,
+): Promise<CommandResult<UserAccountDto>> {
+  let expectedVersion: number | undefined;
+  return observe(
+    runtime,
+    {
+      operation: change.operation,
+      aggregateType: 'user',
+      ...(isRecord(input) && typeof input.userId === 'string' ? { aggregateId: input.userId } : {}),
+      expectedVersion: () => expectedVersion,
+    },
+    async () => {
+      if (!isRecord(input)) throw new TypeError(`${change.operation}: input must be an object`);
+      const actor = assertUserActor(input.actor, change.operation);
+      const userId = readPathId(input.userId, 'user_id');
+      const body = readBody(input.body, ['expected_version', 'reason']);
+      expectedVersion = readExpectedVersion(body);
+      const reason = readReason(body);
+      return changeAccount(
+        runtime,
+        tx,
+        change,
+        actor,
+        { type: 'user', id: actor.userId },
+        userId,
+        expectedVersion,
+        reason,
+      );
+    },
+  );
+}
+
+/** `SuspendUser` (`ACTIVE -> SUSPENDED`), privileged, reason required. */
+export function suspendUser(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: PrivilegedAccountInput,
+): Promise<CommandResult<UserAccountDto>> {
+  return privileged(runtime, tx, input, {
+    operation: 'SuspendUser',
+    action: 'identity.user.suspend',
+    eventType: 'USER_SUSPENDED',
+    run: (t, i) => runtime.store.runSuspendUser(t, i),
+  });
+}
+
+/** `ReinstateUser` (`SUSPENDED -> ACTIVE`), privileged, reason required (OD-ID-003-02; AC-18). */
+export function reinstateUser(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: PrivilegedAccountInput,
+): Promise<CommandResult<UserAccountDto>> {
+  return privileged(runtime, tx, input, {
+    operation: 'ReinstateUser',
+    action: 'identity.user.reinstate',
+    // specification section 9 names no reinstatement event; FIX-ID-004 decides
+    eventType: null,
+    run: (t, i) => runtime.store.runReinstateUser(t, i),
+  });
+}
+
+/** The closed account and what the closure did to the user's households (ADR-0012 R20). */
+export interface ClosedAccountDto extends UserAccountDto {
+  readonly ended_memberships: readonly {
+    readonly household_id: string;
+    readonly household_member_id: string;
+  }[];
+  readonly promotions: readonly {
+    readonly household_id: string;
+    readonly household_member_id: string;
+    readonly user_id: string;
+  }[];
+}
+
+function closedAccountDto(plan: ClosurePlan): ClosedAccountDto {
+  return Object.freeze({
+    ...userAccountDto(plan.user),
+    ended_memberships: Object.freeze(
+      plan.endedMemberships.map((ended) =>
+        Object.freeze({ household_id: ended.householdId, household_member_id: ended.memberId }),
+      ),
+    ),
+    promotions: Object.freeze(
+      plan.promotions.map((promotion) =>
+        Object.freeze({
+          household_id: promotion.householdId,
+          household_member_id: promotion.memberId,
+          user_id: promotion.userId,
+        }),
+      ),
+    ),
+  });
+}
+
+async function close(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  userId: string,
+  expectedVersion: number,
+  reason: string | undefined,
+): Promise<CommandResult<ClosedAccountDto>> {
+  const result = await runtime.store.runCloseAccount(tx, { actor, userId, expectedVersion });
+  if (result.outcome === 'refused') throw result.error;
+  const dto = closedAccountDto(result.state);
+  await audit(runtime, tx, {
+    actor: { type: 'user', id: actor.userId },
+    action: 'identity.user.close',
+    resource: { type: 'user', id: userId },
+    ...(reason === undefined ? {} : { reason }),
+    before: { ...result.audit.before },
+    after: {
+      ...result.audit.after,
+      ended_memberships: dto.ended_memberships,
+      promotions: dto.promotions,
+    },
+  });
+  return {
+    outcome: 'changed',
+    aggregateId: userId,
+    data: dto,
+    event: {
+      eventType: 'USER_CLOSED',
+      aggregateType: 'user',
+      aggregateId: userId,
+      facts: {
+        user_id: userId,
+        account_status: dto.account_status,
+        version: dto.version,
+        ended_memberships: dto.ended_memberships,
+        promotions: dto.promotions,
+      },
+    },
+  };
+}
+
+export interface CloseOwnAccountInput {
+  readonly actor: UserActor;
+  /** `{ expected_version }`. */
+  readonly body: unknown;
+}
+
+/** `CloseAccount` of the acting user's own account (ADR-0012 R18: open to a suspended account). */
+export function closeOwnAccount(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: CloseOwnAccountInput,
+): Promise<CommandResult<ClosedAccountDto>> {
+  let expectedVersion: number | undefined;
+  return observe(
+    runtime,
+    { operation: 'CloseAccount', aggregateType: 'user', expectedVersion: () => expectedVersion },
+    async () => {
+      if (!isRecord(input)) throw new TypeError('CloseAccount: input must be an object');
+      const actor = assertUserActor(input.actor, 'CloseAccount');
+      const body = readBody(input.body, ['expected_version']);
+      expectedVersion = readExpectedVersion(body);
+      return close(runtime, tx, actor, actor.userId, expectedVersion, undefined);
+    },
+  );
+}
+
+/** `CloseAccount` of another user's account by a privileged user, reason required. */
+export function closeUserAccount(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: PrivilegedAccountInput,
+): Promise<CommandResult<ClosedAccountDto>> {
+  let expectedVersion: number | undefined;
+  return observe(
+    runtime,
+    {
+      operation: 'CloseAccount',
+      aggregateType: 'user',
+      ...(isRecord(input) && typeof input.userId === 'string' ? { aggregateId: input.userId } : {}),
+      expectedVersion: () => expectedVersion,
+    },
+    async () => {
+      if (!isRecord(input)) throw new TypeError('CloseAccount: input must be an object');
+      const actor = assertUserActor(input.actor, 'CloseAccount');
+      const userId = readPathId(input.userId, 'user_id');
+      const body = readBody(input.body, ['expected_version', 'reason']);
+      expectedVersion = readExpectedVersion(body);
+      const reason = readReason(body);
+      return close(runtime, tx, actor, userId, expectedVersion, reason);
+    },
+  );
+}

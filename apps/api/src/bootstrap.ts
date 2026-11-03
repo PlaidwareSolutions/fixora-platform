@@ -12,6 +12,7 @@ import {
   createTelemetry,
 } from '@fixora/platform-observability';
 
+import { composeCustomerIdentity } from './composition/customer-identity.js';
 import { apiSection, apiSettingsFrom } from './config.js';
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
@@ -57,8 +58,9 @@ function causeCode(error: unknown): string | undefined {
  * The `fixora-api` process (FIX-API-001, decisions D1, D5 and D6): load and validate the
  * configuration (runtime, database, api), create the logger, the database handle (asserting the
  * fourteen-schema baseline and, since FIX-DEP-007 D4, that the ledger holds every migration this
- * build carries, never creating structure; held for the domain modules), the router with
- * the API root, and the server with the unselected authentication provider, the deny-all
+ * build carries, never creating structure), the Customer & Identity composition (FIX-ID-002: its
+ * application and the actor resolver over its facade), the router with the API root, the health
+ * routes and the identity routes, and the server with the unselected authentication provider, the deny-all
  * authoriser and the cross-origin policy of `API_CORS_ALLOWED_ORIGINS` (FIX-SEC-002; no rate limiter
  * is composed while no route binds a bucket); listen until the signal aborts; then stop accepting, give in-flight requests the
  * request deadline, close the remaining connections and the database. A configuration error throws
@@ -96,24 +98,34 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       return;
     }
     let draining = false;
+    // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
+    const telemetry = createTelemetry({ identity, exporter: createLogExporter(logger) });
+    // FIX-ID-002 D4, D5: the Customer & Identity application and the actor step over its facade;
+    // no test-only system-actor override (D10)
+    const customerIdentity = composeCustomerIdentity({ database, logger, telemetry });
     const router = createRouter(
-      apiRoutes(identity, {
-        // ping, not assertSchemas: the schemas were asserted at start-up and cannot vanish without a
-        // migration, and ping logs its success at debug, so a probe never floods the log (D5);
-        // single-flight, so a stalled database never queues more than one probe on the pool
-        checks: [singleFlight({ name: 'database', run: () => database.ping() })],
-        checkTimeoutMs: settings.healthCheckTimeoutMs,
-        draining: () => draining,
-      }),
+      apiRoutes(
+        identity,
+        {
+          // ping, not assertSchemas: the schemas were asserted at start-up and cannot vanish without a
+          // migration, and ping logs its success at debug, so a probe never floods the log (D5);
+          // single-flight, so a stalled database never queues more than one probe on the pool
+          checks: [singleFlight({ name: 'database', run: () => database.ping() })],
+          checkTimeoutMs: settings.healthCheckTimeoutMs,
+          draining: () => draining,
+        },
+        { customerIdentity: customerIdentity.application },
+      ),
     );
     const server = createApiServer({
       router,
       logger,
-      // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
-      telemetry: createTelemetry({ identity, exporter: createLogExporter(logger) }),
+      telemetry,
       database,
       provider: UNSELECTED_PROVIDER,
+      // FIX-ID-005 provides the Customer & Identity authoriser; until then every route is denied
       authorizer: DENY_ALL_AUTHORIZER,
+      actorResolver: customerIdentity.actorResolver,
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
         requestTimeoutMs: settings.requestTimeoutMs,

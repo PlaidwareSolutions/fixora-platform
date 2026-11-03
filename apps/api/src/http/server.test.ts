@@ -1,6 +1,6 @@
 import { type Socket, createConnection } from 'node:net';
 
-import { type AuthenticationProvider, DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
+import type { AuthenticationProvider } from '@fixora/platform-auth';
 import {
   type FakeAuthenticationProvider,
   createFakeAuthenticationProvider,
@@ -19,6 +19,12 @@ import { type RateLimiter, createRateLimiter } from '@fixora/platform-security';
 import type { JsonValue } from '@fixora/shared-types';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import {
+  TEST_ROUTE_ACCESS,
+  TEST_ROUTE_AUTHORIZER,
+  createStubActorResolver,
+  testActorId,
+} from '../test-support/access.js';
 import { UNSELECTED_PROVIDER } from './authentication.js';
 import { parseCorsOrigins } from './cors.js';
 import { type PipelineSettings, createRequestListener } from './pipeline.js';
@@ -47,6 +53,7 @@ const TOKENS = {
   'valid-token': { subject: 'user-1' },
   'expired-token': { subject: 'user-2', expired: true },
 };
+const USER_1_ACTOR = testActorId({ provider: 'fake', subject: 'user-1' });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const sequence = (): (() => string) => {
@@ -90,6 +97,7 @@ const routes: RouteDefinition[] = [
     path: '/api/v1/things',
     operationId: 'createThing',
     auth: 'authenticated',
+    access: TEST_ROUTE_ACCESS,
     body: 'json',
     handle: (request) =>
       Promise.resolve({
@@ -106,6 +114,7 @@ const routes: RouteDefinition[] = [
     path: '/api/v1/things/:id',
     operationId: 'deleteThing',
     auth: 'authenticated',
+    access: TEST_ROUTE_ACCESS,
     handle: () => Promise.resolve({ status: 204 }),
   }),
   defineRoute({
@@ -205,7 +214,8 @@ async function start(
     router: createRouter(routes),
     logger,
     provider: options.provider ?? provider,
-    authorizer: DENY_ALL_AUTHORIZER,
+    authorizer: TEST_ROUTE_AUTHORIZER,
+    actorResolver: createStubActorResolver(),
     settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000, ...options.settings },
     generateId: sequence(),
   });
@@ -402,8 +412,9 @@ describe('the API server end to end', () => {
       operation_id: 'createThing',
       auth: 'authenticated',
       auth_provider: 'fake',
-      auth_subject: 'user-1',
+      actor_id: USER_1_ACTOR,
     });
+    expect(h.requestLines().at(-1)?.auth_subject).toBeUndefined();
 
     const invalid = await post({ authorization: 'Bearer nope' });
     expect(invalid.status).toBe(401);
@@ -645,7 +656,7 @@ describe('the API server end to end', () => {
     expect(h.requestLines()[0]).toMatchObject({
       status: 204,
       operation_id: 'deleteThing',
-      auth_subject: 'user-1',
+      actor_id: USER_1_ACTOR,
     });
   });
 
@@ -771,6 +782,7 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
         path: '/api/v1/notes/:id',
         operationId: 'getNote',
         auth: 'authenticated',
+        access: TEST_ROUTE_ACCESS,
         handle: handled('getNote'),
       }),
       defineRoute({
@@ -778,6 +790,7 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
         path: '/api/v1/notes',
         operationId: 'createNote',
         auth: 'authenticated',
+        access: TEST_ROUTE_ACCESS,
         body: 'json',
         rateLimit: { bucket: BUCKET },
         handle: handled('createNote', 201),
@@ -787,6 +800,7 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
         path: '/api/v1/notes/:id',
         operationId: 'replaceNote',
         auth: 'authenticated',
+        access: TEST_ROUTE_ACCESS,
         body: 'json',
         idempotency: 'required',
         rateLimit: { bucket: BUCKET },
@@ -818,7 +832,8 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
       router: createRouter(edgeRoutes(calls)),
       logger: createLogger({ identity, sink, level: 'debug' }),
       provider,
-      authorizer: DENY_ALL_AUTHORIZER,
+      authorizer: TEST_ROUTE_AUTHORIZER,
+      actorResolver: createStubActorResolver(),
       database: UNUSED_DATABASE,
       rateLimiter: createRateLimiter({
         store,
@@ -1145,7 +1160,8 @@ describe('the cross-origin policy and the rate limit end to end (FIX-SEC-002)', 
       router: createRouter(edgeRoutes([])),
       logger: createLogger({ identity, sink: createMemorySink() }),
       provider: createFakeAuthenticationProvider({ credentials: {} }),
-      authorizer: DENY_ALL_AUTHORIZER,
+      authorizer: TEST_ROUTE_AUTHORIZER,
+      actorResolver: createStubActorResolver(),
       database: UNUSED_DATABASE,
       settings: { bodyLimitBytes: 1024, requestTimeoutMs: 1000 },
     };

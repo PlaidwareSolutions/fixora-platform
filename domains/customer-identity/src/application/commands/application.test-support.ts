@@ -1,0 +1,191 @@
+import { INSERT_AUDIT_EVENT_SQL } from '@fixora/platform-audit';
+import type { QueryParam, QueryResult, QueryRow, Transaction } from '@fixora/platform-database';
+import type { SystemActorRegistry } from '@fixora/platform-events';
+import {
+  type MemorySink,
+  type TelemetryRecord,
+  createLogger,
+  createMemorySink,
+  createTelemetry,
+} from '@fixora/platform-observability';
+
+import {
+  type CommandRuntime,
+  type SystemActorsOverride,
+  createCommandRuntime,
+} from './command-support.js';
+import type { IdentityStore } from './store.js';
+import type { User, UserStatus } from '../../domain/aggregates/user-account.js';
+
+/**
+ * Shared support of the FIX-ID-002 application unit suites (decision D6): a fake `IdentityStore`
+ * that records which members a command called and refuses any member a test did not provide, a
+ * fake transaction that answers the audit insert, and a command runtime over a memory log sink and
+ * a recording telemetry exporter. Test-only: excluded from the build by `tsconfig.build.json`.
+ */
+
+export const IDENTITY = Object.freeze({
+  service_name: 'fixora-api',
+  service_version: 'test',
+  environment: 'development' as const,
+});
+
+export const AUDIT_ID = '00000000-0000-4000-8000-0000000a0d17';
+export const USER_ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
+export const OTHER_USER_ID = '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b';
+export const HOUSEHOLD_ID = '2c5f39cb-3fb2-42e3-994f-0127e4ddb538';
+export const GRANT_ID = '3d6f4adc-4fc3-43f4-aa5f-0238f5eec649';
+export const PROPERTY_ID = '4e7f5bed-5fd4-44f5-bb6f-0349f6ffd75a';
+export const ROLE_ID = '5f8f6cfe-6fe5-45f6-8c7f-045af7ffe86b';
+export const CONTEXT = Object.freeze({ correlation_id: 'fixture-command-correlation' });
+
+/** A test system actor, registered only in `TEST_REGISTRY` (never in `SYSTEM_ACTORS`). */
+export const TEST_SYSTEM_ACTOR_ID = '7a9f8d0f-7ff6-46f7-9d8f-056b08fff97c';
+export const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
+  version: 1,
+  entries: Object.freeze([
+    Object.freeze({
+      key: 'fixture-identity-system',
+      actor_id: TEST_SYSTEM_ACTOR_ID,
+      kind: 'job' as const,
+      owner: 'FIX-ID-002',
+      since: 1,
+      description: 'A test-only system actor of the FIX-ID-002 suites.',
+    }),
+    Object.freeze({
+      key: 'retention-expiry',
+      actor_id: 'c4be69ce-95d0-43c4-a059-98de6da62645',
+      kind: 'job' as const,
+      owner: 'FIX-DATA-007',
+      since: 2,
+      description: 'The real retention actor, registered but named by no identity operation.',
+    }),
+  ]),
+});
+
+export const TEST_SYSTEM_ACTORS: SystemActorsOverride = Object.freeze({
+  registry: TEST_REGISTRY,
+  keys: Object.freeze({
+    VerifyUser: Object.freeze(['fixture-identity-system']),
+    GrantPropertyAccess: Object.freeze(['fixture-identity-system']),
+  }),
+});
+
+export function userAt(status: UserStatus, version = 3, id = USER_ID): User {
+  const at = new Date('2026-11-02T10:00:00.000Z');
+  return Object.freeze({
+    id,
+    status,
+    statusChangedAt: at,
+    erasedAt: null,
+    version,
+    createdAt: at,
+    updatedAt: at,
+  });
+}
+
+interface Call {
+  readonly sql: string;
+  readonly params: readonly QueryParam[] | undefined;
+}
+
+/** A transaction that records every statement and answers each with one `audit_id` row. */
+export function fakeTransaction() {
+  const calls: Call[] = [];
+  const tx: Transaction = {
+    query<Row extends QueryRow = QueryRow>(sql: string, params?: readonly QueryParam[]) {
+      calls.push({ sql, params });
+      return Promise.resolve({
+        rows: [{ audit_id: AUDIT_ID }],
+        rowCount: 1,
+      } as unknown as QueryResult<Row>);
+    },
+  };
+  /** The audit inserts, each as its bind parameters in column order. */
+  const audits = (): (readonly QueryParam[])[] =>
+    calls.filter((call) => call.sql === INSERT_AUDIT_EVENT_SQL).map((call) => call.params ?? []);
+  return { tx, calls, audits };
+}
+
+/** The serialised text of a JSON audit summary parameter. */
+export function summary(param: QueryParam | undefined): unknown {
+  const text = (param as unknown as { readonly text: string } | null)?.text;
+  return text === undefined ? null : JSON.parse(text);
+}
+
+type StoreMember = keyof IdentityStore;
+
+/**
+ * A fake store: each member a test provides is recorded and run; any other member throws, so a
+ * command that touches the store unexpectedly fails its test.
+ */
+export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[]) => unknown>>) {
+  const calls: { readonly member: StoreMember; readonly args: readonly unknown[] }[] = [];
+  const names: readonly StoreMember[] = [
+    'runVerifyUser',
+    'runSuspendUser',
+    'runReinstateUser',
+    'runCloseAccount',
+    'runCreateHousehold',
+    'runGrantConsent',
+    'runWithdrawConsent',
+    'runAcceptTerms',
+    'runSetCommunicationPreference',
+    'runAssignRole',
+    'runRevokeRole',
+    'runGrantPropertyAccess',
+    'runRevokePropertyAccess',
+    'lockRegistration',
+    'findUserIdByIdentity',
+    'createAccount',
+    'addIdentityReference',
+    'loadAccount',
+    'findRoleByKey',
+    'loadGrant',
+    'loadHousehold',
+    'lockUsersForShare',
+    'actorRefusal',
+    'subjectRefusal',
+  ];
+  const store = Object.fromEntries(
+    names.map((member) => [
+      member,
+      (...args: never[]) => {
+        calls.push({ member, args });
+        const implementation = provided[member];
+        if (implementation === undefined) throw new Error(`unexpected store call ${member}`);
+        return implementation(...args);
+      },
+    ]),
+  ) as unknown as IdentityStore;
+  return { store, calls, members: () => calls.map((call) => call.member) };
+}
+
+export interface TestRuntime {
+  readonly runtime: CommandRuntime;
+  readonly sink: MemorySink;
+  readonly metrics: TelemetryRecord[];
+}
+
+export function testRuntime(
+  store: IdentityStore,
+  systemActors?: SystemActorsOverride,
+): TestRuntime {
+  const sink = createMemorySink();
+  const metrics: TelemetryRecord[] = [];
+  const runtime = createCommandRuntime({
+    store,
+    logger: createLogger({ identity: IDENTITY, sink, level: 'debug' }),
+    telemetry: createTelemetry({
+      identity: IDENTITY,
+      exporter: { export: (record) => metrics.push(record) },
+    }),
+    ...(systemActors === undefined ? {} : { systemActors }),
+  });
+  return { runtime, sink, metrics };
+}
+
+/** The domain log lines a runtime wrote. */
+export function commandLines(sink: MemorySink) {
+  return sink.records.filter((record) => record.message === 'identity command');
+}
