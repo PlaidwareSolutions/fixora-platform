@@ -50,6 +50,6 @@
 
 ## Follow-ups (owner actions)
 
-- Create the Stytch project with Live and Test environments, and the Development and Staging test environments, on the business account (solutions@plaidware.com). Store the secrets as sealed Railway variables, never in chat or the repository.
+- Create the Stytch project with Live and Test environments, and the Development and Staging test environments, on the Plaidware business account (the one Fixora's Cloudflare and Railway use). Store the secrets as sealed Railway variables, never in chat or the repository.
 - Re-check Stytch's pricing above 10,000 monthly active users, its DPA, and the custom-domain cost before beta.
 - Counsel brief question 1.4 (must deletion reach the sign-in provider) applies to Stytch. Stytch's documentation states support for right-to-be-forgotten deletion.
