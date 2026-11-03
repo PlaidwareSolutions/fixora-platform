@@ -116,17 +116,18 @@ const coord = (value) => Math.round(value * 10) / 10;
  * Cumulative merges over time as a step sparkline, rendered at the end of the status view's live
  * row and two cells wide so the trend reads clearly: the count as the tile value, the chart, and
  * the first and last dates as the hint. Text stays in HTML, so it never scales with the view
- * box; every number comes from the derived timeline.
+ * box; every number comes from the derived timeline. The vertical scale tops out at the merged
+ * count, so the line always ends at the top of the chart; the tile value gives the plan total.
  */
 export function renderDeliveryTimeline(timeline) {
   const id = TIMELINE_ID;
   const width = VIEW.width - PAD.left - PAD.right;
   const height = VIEW.height - PAD.top - PAD.bottom;
-  const total = Math.max(1, timeline.total);
+  const peak = Math.max(1, timeline.final);
   const span = Math.max(1, timeline.spanDays);
   const startDay = dayOf(timeline.start);
   const x = (date) => coord(PAD.left + ((dayOf(date) - startDay) * width) / span);
-  const y = (count) => coord(PAD.top + height - (count * height) / total);
+  const y = (count) => coord(PAD.top + height - (count * height) / peak);
   const baseline = y(0);
   const left = PAD.left;
   const right = PAD.left + width;
