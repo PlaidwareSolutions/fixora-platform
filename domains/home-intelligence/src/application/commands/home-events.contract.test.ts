@@ -344,7 +344,9 @@ function walk(node: SchemaNode, path: string, visit: (node: SchemaNode, path: st
     walk(child, `${path}/${name}`, visit);
   if (node.items !== undefined) walk(node.items, `${path}/items`, visit);
   for (const keyword of ['oneOf', 'anyOf', 'allOf'] as const) {
-    node[keyword]?.forEach((branch, index) => walk(branch, `${path}/${keyword}/${index}`, visit));
+    for (const [index, branch] of (node[keyword] ?? []).entries()) {
+      walk(branch, `${path}/${keyword}/${String(index)}`, visit);
+    }
   }
 }
 
