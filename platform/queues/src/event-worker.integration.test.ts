@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type { EventEnvelope } from '@fixora/event-types';
 import { SecretValue } from '@fixora/platform-config';
 import { isAppError } from '@fixora/platform-errors';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
@@ -45,10 +46,11 @@ const SETTINGS: EventJobWorkerSettings = {
   jobRetentionMs: 60_000,
 };
 
-const envelope = (eventType: string) => ({
-  event_id: randomUUID(),
-  event_type: eventType,
-});
+const envelope = (eventType: string) =>
+  ({
+    event_id: randomUUID(),
+    event_type: eventType,
+  }) as unknown as EventEnvelope;
 
 async function until(check: () => boolean, ms = 10_000): Promise<void> {
   const deadline = Date.now() + ms;
