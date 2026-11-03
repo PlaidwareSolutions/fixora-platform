@@ -251,10 +251,11 @@ describe('FIX-HOME-001 D9 and D11: row mapping', () => {
 });
 
 describe('FIX-HOME-001 AC-05 and D9: the repository surface', () => {
-  test('exactly four methods: no provenance, identifier or fact-value update exists', () => {
+  test('exactly five methods (the FIX-HOME-002 by-ids read is a read): no provenance, identifier or fact-value update exists', () => {
     expect(Object.keys(propertyRepository).sort()).toEqual([
       'createProperty',
       'listFacts',
+      'listProperties',
       'loadProperty',
       'saveProperty',
     ]);

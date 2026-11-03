@@ -19,6 +19,10 @@ import {
   type SystemActorsOverride,
   createCustomerIdentityApplication,
 } from '@fixora/domain-customer-identity/application';
+import {
+  type HomeIntelligenceApplication,
+  createHomeIntelligenceApplication,
+} from '@fixora/domain-home-intelligence/application';
 import { type ApiContract, loadApiContract } from '@fixora/platform-api-contract';
 import { assertResponseMatchesSchema } from '@fixora/platform-api-contract/testing';
 import type {
@@ -234,6 +238,8 @@ export interface IdentityApi {
   readonly recording: RecordingDatabase;
   readonly faults: FaultableDatabase;
   readonly application: CustomerIdentityApplication;
+  /** The Home Intelligence application the home routes run (FIX-HOME-002). */
+  readonly home: HomeIntelligenceApplication;
   readonly authorizer: SwitchableAuthorizer;
   readonly provider: FakeAuthenticationProvider;
   readonly resolver: ActorResolver & { fail(error: Error | undefined): void };
@@ -249,8 +255,15 @@ export interface IdentityApi {
 
 const POOL = 120;
 
+export interface StartIdentityApiOptions {
+  /** The request deadline; 10 seconds by default (a deadline test shortens it). */
+  readonly requestTimeoutMs?: number;
+}
+
 /** Starts the API over the test database; `assertDedicated`, tear-down and set-up first. */
-export async function startIdentityApi(): Promise<IdentityApi> {
+export async function startIdentityApi(
+  options: StartIdentityApiOptions = {},
+): Promise<IdentityApi> {
   const sink = createMemorySink();
   const logger = createLogger({ identity: IDENTITY, sink, level: 'debug' });
   const database = createDatabase({
@@ -303,14 +316,25 @@ export async function startIdentityApi(): Promise<IdentityApi> {
     telemetry: NOOP_TELEMETRY,
     systemActors: TEST_SYSTEM_ACTORS,
   });
+  // FIX-HOME-002: the home routes too, with the composed list over the identity facade
+  const home = createHomeIntelligenceApplication({
+    database: faults,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+  });
   const server: ApiServer = createApiServer({
-    router: createRouter(apiRoutes(IDENTITY, HEALTH, { customerIdentity: application })),
+    router: createRouter(
+      apiRoutes(IDENTITY, HEALTH, {
+        customerIdentity: application,
+        homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+      }),
+    ),
     logger,
     database: faults,
     provider,
     authorizer,
     actorResolver: resolver,
-    settings: { bodyLimitBytes: 16_384, requestTimeoutMs: 10_000 },
+    settings: { bodyLimitBytes: 16_384, requestTimeoutMs: options.requestTimeoutMs ?? 10_000 },
   });
   const base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
   const contract = loadApiContract({ repositoryRoot, baseline: false });
@@ -359,6 +383,7 @@ export async function startIdentityApi(): Promise<IdentityApi> {
     recording,
     faults,
     application,
+    home,
     authorizer,
     provider,
     resolver,

@@ -1,0 +1,73 @@
+import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
+import { HOME_PERMISSIONS } from '@fixora/domain-home-intelligence/application';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
+
+/**
+ * AC-13 (FIX-HOME-002 decision D3; ADR-0012 R11, R17): every permission a Home Intelligence route
+ * authorises has its `identity.permissions` row with its resource type and no recovery mark, landed
+ * by the Customer & Identity migration `identity-home-permissions`, and `platform_admin` is linked to
+ * each of them and to nothing else of that migration. The household-role grants for `owner` and
+ * `member` wait for the storage FIX-ID-005 defines (input I-1). This suite lives in `apps/api`,
+ * which may read both domains' declarations; neither domain reads the other's.
+ */
+describe('FIX-HOME-002 permission rows (AC-13)', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  const byCodePoint = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
+  const homeKeys = (): string[] =>
+    HOME_PERMISSIONS.map((declared) => declared.permission.key).sort(byCodePoint);
+
+  beforeAll(async () => {
+    api = await startIdentityApi();
+  });
+
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  test('each declared Home permission has its row: key, resource type, no recovery mark', async () => {
+    const rows = await a().admin.rows<{
+      key: string;
+      resource_type: string | null;
+      recovery_allowed: boolean;
+    }>(
+      'SELECT key, resource_type, recovery_allowed FROM identity.permissions WHERE key = ANY($1::text[]) ORDER BY key COLLATE "C"',
+      [homeKeys()],
+    );
+    expect(rows.map((row) => [row.key, row.resource_type, row.recovery_allowed])).toEqual(
+      HOME_PERMISSIONS.map((declared) => [
+        declared.permission.key,
+        declared.resourceType,
+        false,
+      ]).sort(([x], [y]) => byCodePoint(String(x), String(y))),
+    );
+    expect(rows).toHaveLength(8);
+    expect(new Set(HOME_PERMISSIONS.map((declared) => declared.permission.owner))).toEqual(
+      new Set(['home-intelligence']),
+    );
+  });
+
+  test('the Home keys and the Customer & Identity keys are disjoint, and together are every permission row', async () => {
+    const identityKeys = IDENTITY_PERMISSIONS.map((declared) => declared.permission.key);
+    expect(identityKeys.filter((key) => homeKeys().includes(key))).toEqual([]);
+    const all = await a().admin.rows<{ key: string }>(
+      'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
+    );
+    expect(all.map((row) => row.key)).toEqual([...identityKeys, ...homeKeys()].sort(byCodePoint));
+  });
+
+  test('platform_admin is linked to every Home key (R17 (b)) and no other role to any', async () => {
+    const links = await a().admin.rows<{ role: string; key: string }>(
+      `SELECT r.key AS role, p.key AS key FROM identity.role_permissions l
+         JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id
+       WHERE p.key = ANY($1::text[]) ORDER BY r.key COLLATE "C", p.key COLLATE "C"`,
+      [homeKeys()],
+    );
+    expect(links).toEqual(homeKeys().map((key) => ({ role: 'platform_admin', key })));
+  });
+});

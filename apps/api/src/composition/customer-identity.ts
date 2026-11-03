@@ -23,6 +23,11 @@ export interface CustomerIdentityComposition {
   readonly application: CustomerIdentityApplication;
   /** The pipeline's actor step (D4), over the facade's `resolveActor`. */
   readonly actorResolver: ActorResolver;
+  /**
+   * The property ids a user may access, over the facade's `getPropertyAccess` (ADR-0011 R1): what
+   * the composed Home Intelligence property list asks Customer & Identity (FIX-HOME-002 D11).
+   */
+  readonly propertyAccess: (userId: string) => Promise<readonly string[]>;
 }
 
 /**
@@ -63,5 +68,7 @@ export function composeCustomerIdentity(
         : Object.freeze({ kind: 'unregistered' });
     },
   });
-  return Object.freeze({ application, actorResolver });
+  const propertyAccess = async (userId: string): Promise<readonly string[]> =>
+    (await facade.getPropertyAccess(userId)).propertyIds;
+  return Object.freeze({ application, actorResolver, propertyAccess });
 }

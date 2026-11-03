@@ -1,20 +1,28 @@
 import type { CustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
+import type { HomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import type { ServiceIdentity } from '@fixora/platform-observability';
 
 import type { RouteDefinition } from '../http/router.js';
 import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
+import { type PropertyAccessLookup, homeRoutes } from './home.js';
 import { identityRoutes } from './identity.js';
 
 /**
  * The domain modules the API composes routes for, each through its composition-root entry
- * (FIX-ID-002 decision D5): Customer & Identity since FIX-ID-002. A later domain adds its own
+ * (FIX-ID-002 decision D5): Customer & Identity since FIX-ID-002, Home Intelligence since
+ * FIX-HOME-002 with the property-access lookup its composed list reads from the Customer & Identity
+ * facade (ADR-0011 R1; FIX-HOME-002 D11). A later domain adds its own
  * member here and its own route module, which receives only its own member: this module, the
  * bootstrap and `main.ts` are the only modules that may reach several domains' application entries,
  * and a route module that imports `ApiDomains` reaches them all (`ARCH_ROUTE_SINGLE_APPLICATION`).
  */
 export interface ApiDomains {
   readonly customerIdentity: CustomerIdentityApplication;
+  readonly homeIntelligence: {
+    readonly application: HomeIntelligenceApplication;
+    readonly propertyAccess: PropertyAccessLookup;
+  };
 }
 
 /**
@@ -32,5 +40,6 @@ export function apiRoutes(
     apiRootRoute(identity),
     ...healthRoutes(health),
     ...identityRoutes(domains.customerIdentity),
+    ...homeRoutes(domains.homeIntelligence),
   ];
 }

@@ -7,6 +7,7 @@ import {
   HOME_ERROR_DETAIL_KEYS,
   HOME_LIFECYCLE_ERRORS,
   HOME_PROPERTY_NOT_FOUND,
+  HOME_REQUEST_INVALID,
   HOME_WRITE_REJECTED,
 } from './home-errors.js';
 
@@ -70,7 +71,7 @@ describe('FIX-HOME-003 D10: lifecycle errors', () => {
       expect(definition.retryable).toBe(false);
       expect(definition.message).toMatch(/^[A-Z][a-z ,.]+\.$/);
     }
-    expect(HOME_ERRORS).toHaveLength(13);
+    expect(HOME_ERRORS).toHaveLength(14);
   });
 
   test('the detail keys are the three enum-valued keys only; details serialise as given', () => {
@@ -85,5 +86,18 @@ describe('FIX-HOME-003 D10: lifecycle errors', () => {
       retryable: false,
       details: { current_status: 'ACTIVE', target_status: 'DRAFT' },
     });
+  });
+});
+
+describe('FIX-HOME-002 D7: the request error', () => {
+  test('HOME_REQUEST_INVALID is VALIDATION 400, owned by FIX-HOME-002, last in the domain list', () => {
+    expect(HOME_ERRORS.at(-1)).toBe(HOME_REQUEST_INVALID);
+    expect([
+      HOME_REQUEST_INVALID.code,
+      HOME_REQUEST_INVALID.category,
+      HOME_REQUEST_INVALID.status,
+      HOME_REQUEST_INVALID.owner,
+      HOME_REQUEST_INVALID.retryable,
+    ]).toEqual(['HOME_REQUEST_INVALID', 'VALIDATION', 400, 'FIX-HOME-002', false]);
   });
 });

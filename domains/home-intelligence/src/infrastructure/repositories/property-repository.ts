@@ -27,7 +27,9 @@ import type {
   PropertyAggregate,
   PropertyRepository,
   PropertyState,
+  LoadOptions,
   PropertyStatus,
+  PropertySummary,
   PropertySystem,
   PropertySystemInput,
   ProvenanceInput,
@@ -192,7 +194,14 @@ const FACTS_FROM = `FROM home.facts f JOIN home.fact_provenance p
 export const INSERT_PROPERTY_SQL =
   'INSERT INTO home.properties (id, household_id, status) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3) RETURNING id';
 export const SELECT_PROPERTY_SQL = `SELECT ${PROPERTY_COLUMNS} FROM home.properties WHERE id = $1`;
+// A consistent read (FIX-HOME-002 review R2): the root row FOR SHARE first. Every write to a
+// property's children follows saveProperty's FOR UPDATE on that row, so while the share lock is
+// held no writer can commit a change to the aggregate, and the later statements read one state.
+export const SELECT_PROPERTY_SHARE_SQL = `${SELECT_PROPERTY_SQL} FOR SHARE`;
 export const SELECT_ADDRESS_SQL = `SELECT ${ADDRESS_COLUMNS} FROM home.property_addresses WHERE property_id = $1`;
+// The by-ids read (FIX-HOME-002 D10): primary-key lookups, so no index beyond the two keys.
+export const SELECT_PROPERTIES_SQL = `SELECT ${PROPERTY_COLUMNS} FROM home.properties WHERE id = ANY($1::uuid[]) ORDER BY created_at, id FOR SHARE`;
+export const SELECT_ADDRESSES_SQL = `SELECT property_id, ${ADDRESS_COLUMNS} FROM home.property_addresses WHERE property_id = ANY($1::uuid[])`;
 export const SELECT_SYSTEMS_SQL =
   'SELECT id, property_id, category_key, created_at, updated_at FROM home.property_systems WHERE property_id = $1 ORDER BY created_at, id';
 export const SELECT_EQUIPMENT_SQL =
@@ -929,8 +938,13 @@ function diff(stored: PropertyAggregate, next: CheckedState, operation: string):
 async function readAggregate(
   tx: Transaction,
   propertyId: string,
+  share = false,
 ): Promise<PropertyAggregate | undefined> {
-  const property = (await tx.query<PropertyRow>(SELECT_PROPERTY_SQL, [propertyId])).rows[0];
+  const property = (
+    await tx.query<PropertyRow>(share ? SELECT_PROPERTY_SHARE_SQL : SELECT_PROPERTY_SQL, [
+      propertyId,
+    ])
+  ).rows[0];
   if (property === undefined) return undefined;
   const address = (await tx.query<AddressRow>(SELECT_ADDRESS_SQL, [propertyId])).rows[0];
   const systems = await tx.query<SystemRow>(SELECT_SYSTEMS_SQL, [propertyId]);
@@ -1106,11 +1120,16 @@ export function createPropertyRepository(
     async loadProperty(
       tx: Transaction,
       propertyId: string,
+      options?: LoadOptions,
     ): Promise<PropertyAggregate | undefined> {
       const operation = 'loadProperty';
       assertTransaction(tx, operation);
       assertUuid(propertyId, operation, 'propertyId');
-      return readAggregate(tx, propertyId);
+      const lock: unknown = isRecord(options) ? options.lock : undefined;
+      if (lock !== undefined && lock !== 'share') {
+        throw new TypeError(`${operation}: options.lock must be omitted or share`);
+      }
+      return readAggregate(tx, propertyId, lock === 'share');
     },
 
     async saveProperty(tx: Transaction, next: PropertyState): Promise<PropertyAggregate> {
@@ -1154,6 +1173,30 @@ export function createPropertyRepository(
       const sql = scope === 'current' ? SELECT_CURRENT_FACTS_SQL : SELECT_FACTS_SQL;
       const rows = await tx.query<FactRow>(sql, [propertyId]);
       return Object.freeze(rows.rows.map((row) => categorise(toFact(row))));
+    },
+
+    async listProperties(
+      tx: Transaction,
+      propertyIds: readonly string[],
+    ): Promise<readonly PropertySummary[]> {
+      const operation = 'listProperties';
+      assertTransaction(tx, operation);
+      const ids = assertArray(propertyIds, operation, 'propertyIds').map((id, index) =>
+        assertUuid(id, operation, `propertyIds[${String(index)}]`),
+      );
+      if (ids.length === 0) return Object.freeze([]);
+      const unique = [...new Set(ids)];
+      const properties = await tx.query<PropertyRow>(SELECT_PROPERTIES_SQL, [unique]);
+      const addresses = await tx.query<AddressRow & { readonly property_id: string }>(
+        SELECT_ADDRESSES_SQL,
+        [unique],
+      );
+      const byProperty = new Map(addresses.rows.map((row) => [row.property_id, toAddress(row)]));
+      return Object.freeze(
+        properties.rows.map((row) =>
+          Object.freeze({ property: toProperty(row), address: byProperty.get(row.id) ?? null }),
+        ),
+      );
     },
   });
 }

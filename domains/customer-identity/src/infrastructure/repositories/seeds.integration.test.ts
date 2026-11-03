@@ -66,25 +66,23 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     ]);
   });
 
-  test('AC-06: 0007 seeds no permission, no role-permission link and no assignment (R11, R12); the only permission rows are those FIX-ID-002 declares in its identity-application migration', async () => {
+  test('AC-06: 0007 seeds no permission, no role-permission link and no assignment (R11, R12); the permission rows and links are those later Customer & Identity migrations add', async () => {
     expect(
-      await select(
-        'SELECT (SELECT count(*) FROM identity.role_permissions)::int AS links, (SELECT count(*) FROM identity.role_assignments)::int AS assignments',
-      ),
-    ).toEqual([{ links: 0, assignments: 0 }]);
-    // since FIX-ID-002 (D12) its identity-application migration adds that requirement's permission
-    // rows (R11), none of them linked to a role; identity-application-migration.integration.test.ts
-    // holds the exact set
+      await select('SELECT (SELECT count(*) FROM identity.role_assignments)::int AS assignments'),
+    ).toEqual([{ assignments: 0 }]);
+    // since FIX-ID-002 (D12) its identity-application migration adds that requirement's 23
+    // permission rows (R11), none linked to a role (identity-application-migration.integration.test.ts
+    // holds the exact set); FIX-HOME-002's identity-home-permissions adds the Home Intelligence keys
+    // and links platform_admin to them, and nothing else (apps/api home-permissions suite)
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    expect(keys).toHaveLength(23);
+    expect(keys).toHaveLength(31);
     expect(keys.map((row) => row.key)).toContain('account.close');
-    for (const role of await read((tx) => roleCatalogRepository.listRoles(tx))) {
-      expect(await read((tx) => roleCatalogRepository.listRolePermissions(tx, role.id))).toEqual(
-        [],
-      );
-    }
+    const linked = await select<{ role: string; links: number }>(
+      'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
+    );
+    expect(linked).toEqual([{ role: 'platform_admin', links: 8 }]);
   });
 
   test('AC-06: the household roles are exactly owner and member, and neither is a Role row (R13, R20)', async () => {

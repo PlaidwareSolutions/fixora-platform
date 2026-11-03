@@ -1,6 +1,6 @@
 # FIX-HOME-002 - Home Intelligence: command/query application layer
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 10 of 21  
 **Priority:** P0  
@@ -111,6 +111,20 @@ This requirement declares no policy, as ADR-0010's Consequences require a requir
   | `property.create`, `property.archive` | yes | no (denied until OD-HOME-002-01 is decided) |
 
   `property.create` and `property.archive` are not viewing or editing a property's details, so they stay with owners, the least-privilege reading of OD-ID-005-01. Whether a member may create or archive a property is open owner decision OD-HOME-002-01; the member cell denies until it is decided. `homeowner` holds none of these keys directly, because they carry a resource type (R17).
+- **Permission keys as fixed by the plan** (`docs/implementation/FIX-HOME-002-plan.md` decisions D2 and D3, section 1.2.2; ADR-0012 R11). Rows: migration `0016_identity-home-permissions.sql` (owner `customer-identity`) lands each key with its resource type and links `platform_admin`; the `owner` and `member` cells are household-role grants that FIX-ID-005 stores and seeds (plan input I-1). No key carries the R18 recovery mark.
+
+  | Key | Resource type | Operations | `owner` | `member` | `platform_admin` | Other holder |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | `property.list` | none | the composed property list | - | - | yes | `homeowner` |
+  | `property.create` | `household` | `CreateProperty` | yes | no (OD-HOME-002-01) | yes | - |
+  | `property.read` | `property` | `GetProperty`, `GetPropertyTwin`, `ListEquipment`, `GetEquipment`, `GetProvenanceHistory` | yes | yes | yes | - |
+  | `property.update` | `property` | `UpdatePropertyAddress`, `AddPropertySystem`, `SupersedePropertyFact` | yes | yes | yes | - |
+  | `property.activate` | `property` | `ActivateProperty` | yes | no (OD-HOME-002-01) | yes | - |
+  | `property.archive` | `property` | `ArchiveProperty` | yes | no (OD-HOME-002-01) | yes | - |
+  | `equipment.write` | `property` | `AddEquipment`, `IdentifyEquipment` | yes | yes | yes | - |
+  | `fact.dispute` | `property` | `DisputePropertyFact` | yes | yes | yes | - |
+
+  `property.list` exists because a `property`-bound key cannot authorise a request that names no property (R17); `property.activate` is a lifecycle step, not "viewing or editing property details", so it stays with owners like create and archive, and OD-HOME-002-01 covers it too.
 - **Resource relationship:** each route declares `access: { permission, resource }` (household or property), and the pipeline authorizes before any transaction opens or the domain operation runs (ADR-0011 S5). Customer & Identity decides household membership and property access (ADR-0011). The domain code does not hold the `Authorizer`.
 - **Negative cases:** anonymous 401; no permission 403; a property not granted 404. Nothing is written in any of them. FIX-HOME-005 completes the full matrix; this requirement tests one negative per route.
 
@@ -226,19 +240,19 @@ None. There is no database-backed flag store in Wave 1, and a flag never replace
 
 ## Acceptance Criteria
 
-- [ ] AC-01: `POST /api/v1/properties` with a valid household, address and key creates a property in the state FIX-HOME-003 fixed, returns it, and writes the state and one audit row in one transaction (integration test against PostgreSQL through the API pipeline, with the test authorizer of `@fixora/platform-auth/testing`).
-- [ ] AC-02: Replaying that request with the same key returns the same result with `Idempotency-Replayed: true` and writes no second property or audit row. The same key with another body answers `IDEMPOTENCY_KEY_REUSED`.
-- [ ] AC-03: Each in-scope command succeeds through its route and changes state only through FIX-HOME-003's operation (one integration test per command).
-- [ ] AC-04: A command with a stale `expected_version` answers `VERSION_CONFLICT` with `details.current_version` and writes nothing.
-- [ ] AC-05: For each route: anonymous answers 401, a caller without the permission 403, and a caller without access to the property 404, identical to an unknown id. No state, audit or idempotency row is written in any of them.
-- [ ] AC-06: When the authorizer is unavailable the request fails closed with `AUTH_AUTHORIZER_UNAVAILABLE` and writes nothing.
-- [ ] AC-07: `GetPropertyTwin` returns systems, equipment and current facts, each fact with its provenance category. `GetProvenanceHistory` returns superseded and disputed facts in order.
-- [ ] AC-08: `GET /api/v1/properties` returns exactly the properties Customer & Identity reports for the caller, composed in the API layer. No Home Intelligence code reads `identity`, and the architecture tests pass.
-- [ ] AC-09: Audit rows and log lines contain no address line, serial number or fact value, and name the actor by internal id only (tests with a memory log sink and an audit row read).
-- [ ] AC-10: `contracts/api/openapi.yaml` describes every new operation, its errors, its idempotency and its version requirement; `pnpm contracts:validate` and the API contract test pass.
-- [ ] AC-11: No route exposes `ConfirmPropertyFact`. A homeowner request cannot produce a `HUMAN_REVIEWED` or `TECHNICIAN_CONFIRMED` fact (negative test).
-- [ ] AC-12: Manifest, README and the domain's public contract export only DTOs and operations, never repositories.
-- [ ] AC-13: Every permission a FIX-HOME-002 route authorizes has an `identity.Permission` row with its resource type, and its `RolePermission` and approved household-role grant rows, landed through a Customer & Identity migration (ADR-0012 R11); FIX-ID-005's composition test then passes for these routes.
+- [x] AC-01: `POST /api/v1/properties` with a valid household, address and key creates a property in the state FIX-HOME-003 fixed, returns it, and writes the state and one audit row in one transaction (integration test against PostgreSQL through the API pipeline, with the test authorizer of `@fixora/platform-auth/testing`).
+- [x] AC-02: Replaying that request with the same key returns the same result with `Idempotency-Replayed: true` and writes no second property or audit row. The same key with another body answers `IDEMPOTENCY_KEY_REUSED`.
+- [x] AC-03: Each in-scope command succeeds through its route and changes state only through FIX-HOME-003's operation (one integration test per command).
+- [x] AC-04: A command with a stale `expected_version` answers `VERSION_CONFLICT` with `details.current_version` and writes nothing.
+- [x] AC-05: For each route: anonymous answers 401, a caller without the permission 403, and a caller without access to the property 404, identical to an unknown id. No state, audit or idempotency row is written in any of them. *Met under reading R-1 (plan D5; ADR-0011 "a denied or unknown property answers 404"): on the five read routes the permission is the visibility check itself, so a caller without `property.read` answers 404, never 403; every other route answers 401, 403 and 404 as written (`apps/api/src/home-access.integration.test.ts`). The reading awaits the founder's acceptance as OD-HOME-002-02.*
+- [x] AC-06: When the authorizer is unavailable the request fails closed with `AUTH_AUTHORIZER_UNAVAILABLE` and writes nothing.
+- [x] AC-07: `GetPropertyTwin` returns systems, equipment and current facts, each fact with its provenance category. `GetProvenanceHistory` returns superseded and disputed facts in order.
+- [x] AC-08: `GET /api/v1/properties` returns exactly the properties Customer & Identity reports for the caller, composed in the API layer. No Home Intelligence code reads `identity`, and the architecture tests pass.
+- [x] AC-09: Audit rows and log lines contain no address line, serial number or fact value, and name the actor by internal id only (tests with a memory log sink and an audit row read).
+- [x] AC-10: `contracts/api/openapi.yaml` describes every new operation, its errors, its idempotency and its version requirement; `pnpm contracts:validate` and the API contract test pass.
+- [x] AC-11: No route exposes `ConfirmPropertyFact`. A homeowner request cannot produce a `HUMAN_REVIEWED` or `TECHNICIAN_CONFIRMED` fact (negative test).
+- [x] AC-12: Manifest, README and the domain's public contract export only DTOs and operations, never repositories.
+- [ ] AC-13: Every permission a FIX-HOME-002 route authorizes has an `identity.Permission` row with its resource type, and its `RolePermission` and approved household-role grant rows, landed through a Customer & Identity migration (ADR-0012 R11); FIX-ID-005's composition test then passes for these routes. *Partly met: permission rows and `platform_admin` links landed (migration `0016_identity-home-permissions.sql`, `apps/api/src/home-permissions.integration.test.ts`); the `owner` and `member` household-role grants and the `homeowner -> property.list` link are FIX-ID-005 input I-1 (stated in `docs/requirements/wave-1/FIX-ID-005.md` step 4), because no table stores household-role grants yet.*
 
 ## Unit Tests
 
@@ -295,7 +309,8 @@ None. The homeowner journey is FIX-VS-001.
 | FD-14 F-1 | Counsel review of statements 2 and 6 | Nothing before beta |
 | OD-0012-1, OD-ID-005-01 | Which household roles exist and what each may do. Decided by the founder on 2026-11-02 (ADR-0012 R20) | Nothing; the table under Authorization follows them |
 | OD-HOME-006-01 | Out-of-area property creation. Decided by the founder on 2026-11-02: allowed while waitlisted, no policy | Nothing |
-| OD-HOME-002-01 | May a household `member` create or archive a property (`property.create`, `property.archive`)? Open; not settled by OD-ID-005-01 | Nothing in Wave 1: the member cell denies until decided |
+| OD-HOME-002-01 | May a household `member` create, activate or archive a property (`property.create`, `property.activate`, `property.archive`)? Open; not settled by OD-ID-005-01 | Nothing in Wave 1: the member cells deny until decided |
+| OD-HOME-002-02 | Accept reading R-1: on the five read routes a caller without `property.read` answers 404, never the 403 of AC-05's wording (ADR-0011's 404 rule; plan D5). Open (founder) | Nothing: if rejected, the read routes answer 403 to a caller who holds another permission on the property, a change confined to `apps/api/src/routes/home.ts` |
 
 Engineering decisions for the plan:
 
@@ -308,9 +323,9 @@ Engineering decisions for the plan:
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
-- [ ] Applicable lint, format, typecheck, architecture, unit, integration, contract, migration and build checks pass at the final commit.
-- [ ] OpenAPI, manifest, public contract, README and implementation record are current.
-- [ ] Audit, observability and failure behaviour are implemented and tested.
-- [ ] No hidden architecture, vendor, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
-- [ ] Independent review recorded at tier HIGH (authorization, personal data); `/security-review` run; progress report row updated on the branch; reconciliation and smoke check follow the merge.
+- [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body. *AC-01 to AC-12 pass (AC-05 under reading R-1, OD-HOME-002-02); AC-13 is partly met until FIX-ID-005 lands input I-1.*
+- [x] Applicable lint, format, typecheck, architecture, unit, integration, contract, migration and build checks pass at the final commit.
+- [x] OpenAPI, manifest, public contract, README and implementation record are current.
+- [x] Audit, observability and failure behaviour are implemented and tested.
+- [x] No hidden architecture, vendor, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
+- [ ] Independent review recorded at tier HIGH (authorization, personal data); `/security-review` run; progress report row updated on the branch; reconciliation and smoke check follow the merge. *Three independent reviews recorded, security among them with no finding (implementation record section 2.3); the progress report row and the smoke check follow the merge through reconciliation.*

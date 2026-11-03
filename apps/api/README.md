@@ -20,7 +20,10 @@ a standard-output sink at `API_LOG_LEVEL`, the database handle (asserting the fo
 baseline and creating no structure; migrations run before this process as a separate step), the
 Customer & Identity composition (`src/composition/customer-identity.ts`, FIX-ID-002 D4, D5: the
 domain's application through its `./application` entry, and the pipeline's `ActorResolver` over the
-domain facade's `resolveActor`; never the test-only `systemActors` override, D10), the
+domain facade's `resolveActor`; never the test-only `systemActors` override, D10; since
+FIX-HOME-002 also the `propertyAccess` lookup over the facade's `getPropertyAccess`), the Home
+Intelligence composition (`src/composition/home-intelligence.ts`, FIX-HOME-002 D1, D11: the domain's
+application through its `./application` entry, never the test-only fixed clock), the
 router and the server (still the unselected provider and the deny-all authoriser until the identity
 vendor and FIX-ID-005 arrive), listens on `PORT` until the signal aborts, then stops accepting connections,
 closes each connection as its response finishes, waits at most the request deadline for the rest,
@@ -250,6 +253,27 @@ Each route declares the domain codes its handler can answer (`errors`); `src/htt
 derives the codes the pipeline itself can answer from a route's declarations, and the contract test
 holds their union equal to the operation's published `x-fixora-error-codes`.
 
+The Home Intelligence routes (`src/routes/home.ts`, FIX-HOME-002 decisions D2, D4, D5 and D11; the
+route table of `docs/implementation/FIX-HOME-002-plan.md` section 1.2.1) are 15 authenticated routes
+under `/api/v1/properties`: the composed list (`GET`, `property.list`, no resource), creation
+(`POST`, `property.create` on `{ type: 'household', id }` from the body's `household_id`), the reads
+(property, twin, equipment, one item, a fact's provenance history; `property.read`) and the commands
+on an existing property (address, `activate`, `archive`, systems, equipment, identification, a
+fact's `dispute` and `supersede`; `property.update`, `property.activate`, `property.archive`,
+`equipment.write` or `fact.dispute`). Every `POST` is idempotent and runs one command in the request
+transaction (`home` plus platform audit and idempotency rows, ADR-0011 T1); every command on an
+existing property is version-checked. **404 rule (D5; ADR-0011 "Property reads and updates"):** the
+resource function of every `property` route first authorises `property.read` on the property
+through `request.authorizer`, before any transaction; a deny answers `HOME_PROPERTY_NOT_FOUND`, the
+same code, status and body as an unknown id, and an outage fails closed with
+`AUTH_AUTHORIZER_UNAVAILABLE`. The pipeline then authorises the route's own permission, so a caller
+who may see the property but lacks that permission gets 403; on the read routes both checks ask
+`property.read`, so their refusal is 404 (reading R-1). The rule lives in the Home route module
+only; FIX-ID-005 decides the 404 rule for the Customer & Identity routes. The list asks Customer &
+Identity for the caller's property ids through the `propertyAccess` function the bootstrap builds
+over that domain's facade and Home Intelligence for those properties (ADR-0011 R1); the route
+module imports only Home Intelligence's application entry (`ARCH_ROUTE_SINGLE_APPLICATION`).
+
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
 `API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted;
 `API_CORS_ALLOWED_ORIGINS`, required and undefaulted: `none` or exact `https` origins, `http` only
@@ -359,6 +383,15 @@ request (AC-09); ADR-0011 T1 on every committed command (AC-10); the invitation 
 concurrent acceptances (AC-13); reinstatement (AC-18); the R20 promotion (AC-19); the cross-household
 revocation denied (reading R-2); and the failure tests (authoriser, provider, actor lookup and
 database unavailable, a failure after the audit write, a replay while the first request runs).
+The FIX-HOME-002 API integration suites (`src/home-*.integration.test.ts`, over
+`src/test-support/identity-api.ts`, which composes the home routes too, and
+`src/test-support/home-api.ts`) run every Home route the same way: each command and its audit row
+under T1, replay and key reuse, version conflicts, illegal transitions and the archived property
+(`home-commands`); 401, 403 and 404 per route, identical 404s for hidden and unknown properties,
+the member cells and the authoriser outage (`home-access`); the twin, the history and the composed
+list against Customer & Identity's grants (`home-queries`); the `0016` permission rows
+(`home-permissions`); and the database outage, a failure after the audit write and a request
+deadline whose late commit a retry replays (`home-failures`).
 Every response they read is checked against its schema with `assertResponseMatchesSchema`
 (`@fixora/platform-api-contract/testing`) and every error code against the operation's catalog.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap

@@ -191,9 +191,29 @@ export const HOME_LIFECYCLE_ERRORS = Object.freeze([
   HOME_ACTOR_INVALID,
 ] as const);
 
+// The application layer (FIX-HOME-002 decision D7) ----------------------------------------------
+
+/**
+ * A request body or path the application refuses before anything is read: a missing or malformed
+ * field, or a field the operation does not define. `details.fields` names the fields at fault,
+ * never their values (an address line, a serial number or a fact value never reaches an error); a
+ * field the operation does not define is reported as `body`, never by the key the client sent.
+ */
+export const HOME_REQUEST_INVALID = defineError({
+  code: 'HOME_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The request is not valid.',
+  owner: 'FIX-HOME-002',
+  description:
+    'details.fields lists the names of the missing or malformed fields, never their values; a body with a field the operation does not define is reported as "body", never by the key sent.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const HOME_ERRORS = Object.freeze([
   HOME_PROPERTY_NOT_FOUND,
   HOME_WRITE_REJECTED,
   ...HOME_LIFECYCLE_ERRORS,
+  HOME_REQUEST_INVALID,
 ] as const);
