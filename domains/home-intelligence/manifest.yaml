@@ -6,7 +6,9 @@
 # the canonical event registry (docs/05-platform/canonical-event-registry.yaml).
 # Since FIX-HOME-002 the Wave 1 commands and queries of sections 7 and 8 that the plan exposes are
 # implemented in src/application/ and reached through the ./application entry; the others are
-# declared here by the specification and built by their own requirements.
+# declared here by the specification and built by their own requirements. The geography and
+# waitlist entity, commands and queries of the specification's "Amendment 2026-11-03: geography and
+# the waitlist" (OD-HOME-006-03) are listed in sections 3, 7 and 8 and built by FIX-HOME-006.
 domain: home-intelligence
 # Manifest format version, not a business version.
 version: 1
@@ -23,6 +25,7 @@ owns:
     - Market
     - ServiceRegion
     - Community
+    - WaitlistEntry
     - Builder
     - FloorPlan
     - PropertySystem
@@ -55,6 +58,15 @@ operations:
     - SupersedePropertyFact
     - ActivateProperty
     - ArchiveProperty
+    - JoinWaitlist
+    - LeaveWaitlist
+    - RemoveUserWaitlistEntries
+    - UpdateMarket
+    - RenameServiceRegion
+    - RenameCommunity
+    - UpdateServiceRegionCoverage
+    - OpenServiceRegion
+    - CloseServiceRegion
   # Section 8
   queries:
     - GetProperty
@@ -66,6 +78,11 @@ operations:
     - GetPropertyContextForDiagnosis
     - GetPropertyContextForTechnician
     - GetProvenanceHistory
+    - CheckServiceability
+    - ListMyWaitlistEntries
+    - ListMarkets
+    - GetWaitlistDemand
+    - GetGeographyPath
   # Section 16
   jobs:
     - MaintenanceDueScan
@@ -99,7 +116,7 @@ consumes:
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:
-  - Customer & Identity for property access.
+  - Customer & Identity `GetEffectiveConsent`, through the consent port (ADR-0011 S2); property access is authorised in the API pipeline (ADR-0011 S5).
   - Geospatial platform for normalized geography when needed.
   - Storage platform for signed document/media access.
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
