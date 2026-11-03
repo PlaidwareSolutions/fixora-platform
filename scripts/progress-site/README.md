@@ -148,7 +148,8 @@ in Current Wave Detail and each completed wave's, kept with its evidence in the 
 appendix. For every DONE row, the date in `merged via pull request #N on YYYY-MM-DD` is the merge
 date; same-day merges form one step; the DONE rows across all ledgers must be exactly the claims
 block's `done` list; the sparkline runs from the first merge to the "Last updated" date and from 0
-to the catalog total. A completed wave's ledger must therefore keep its dated evidence when it
+to the merged count, so the line always ends at the top of the chart (owner request of 2026-11-02);
+the tile value states that count against the catalog total. A completed wave's ledger must therefore keep its dated evidence when it
 moves to the appendix.
 Its text is HTML, never SVG text, so it stays legible at tile size, and the SVG keeps its aspect
 ratio at the tile's width so it cannot overflow. The SVG carries an accessible title and
