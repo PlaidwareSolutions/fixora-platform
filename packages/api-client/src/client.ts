@@ -23,7 +23,7 @@ export interface ClientIdentity {
 
 /**
  * The session's credential for the next request, or `undefined` when signed out. The transport
- * seam of ADR-0013 (Proposed): today the value travels as `Authorization: Bearer`.
+ * seam of ADR-0013 (Accepted 2026-11-03): today the value travels as `Authorization: Bearer`.
  */
 export type CredentialSource = () => Promise<string | undefined> | string | undefined;
 

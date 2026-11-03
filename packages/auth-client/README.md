@@ -32,5 +32,5 @@ Each adapter is on its own entry, so a client bundles only the one it composes:
 - No session material in `localStorage`, a URL, a log line or an analytics event.
 - No `@fixora/platform-auth` import (server-only); the server-side verification is the API's
   `AuthenticationProvider` port.
-- The transport of the credential to the API is ADR-0013 (Proposed); only `credential()` and the API
+- The transport of the credential to the API is ADR-0013 (Accepted 2026-11-03); only `credential()` and the API
   client's credential hook know it.

@@ -4,7 +4,7 @@
  * One adapter per provider implements `SignInProvider`; screens and the session controller see
  * only this port, so no screen names a vendor (Constitution section 14). How the credential
  * travels to the API is the adapter's `credential()` plus the API client's credential hook: the
- * transport seam of ADR-0013 (Proposed). An adapter keeps session material in memory or in the
+ * transport seam of ADR-0013 (Accepted 2026-11-03). An adapter keeps session material in memory or in the
  * provider's own mechanism, never in `localStorage`, a URL, a log line or an analytics event.
  */
 

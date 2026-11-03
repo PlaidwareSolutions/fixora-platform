@@ -69,7 +69,7 @@ geolocation=()` and `Cache-Control: no-store`. HSTS waits for OD-SEC-002-15.
 The provider is composed only in `src/lib/sign-in-provider.ts`, the one module of this app that
 names the vendor (architecture rule `ARCH_VENDOR_SDK_SINGLE_MODULE`; the two configuration modules
 declare its configuration value). Session material is never put in `localStorage`, a URL, a log line
-or a report; the transport to the API is ADR-0013 (Proposed). Sign-out ends the session at the
+or a report; the transport to the API is ADR-0013 (Accepted 2026-11-03). Sign-out ends the session at the
 provider, clears the tab's deep link and fixture session, and returns to `/`.
 
 ## Reporting and funnel events (FIX-HO-001 D12)

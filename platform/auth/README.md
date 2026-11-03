@@ -316,8 +316,8 @@ internal `actor_id` enters once the identity mapping exists.
   port, the session controller and one adapter per entry).
 - No configuration section and no environment variable here; the provider's keys belong to its
   adapter package. Authentication time and factors on the verdict (recent sign-in, staff MFA,
-  email verification) are ADR-0014 (Proposed); the browser session transport is ADR-0013
-  (Proposed).
+  email verification) are ADR-0014 (Accepted 2026-11-03, not yet implemented); the browser session transport is
+  ADR-0013 (Accepted 2026-11-03).
 - Not here, with owners: HTTP wiring, request pipeline and anonymous-route policy (FIX-API-001);
   OpenAPI security schemes and the codes in the contract (FIX-API-002); roles, permissions as
   data, memberships, access grants and the `Authorizer` implementation (Customer & Identity,

@@ -16,9 +16,9 @@ import type {
  *
  * Methods: email one-time code, password, Google and Apple (OAuth redirect to `/auth/callback`),
  * passkey. The credential handed to the API is the SDK's short-lived session JWT as a bearer token
- * (ADR-0013 option A, Proposed). The SDK keeps its session in its own cookies on Fixora's origin;
+ * (ADR-0013 option A, Accepted 2026-11-03). The SDK keeps its session in its own cookies on Fixora's origin;
  * by default page scripts can read them, which ADR-0013 states and puts to the founder. MFA and
- * step-up screens are Fixora's (ADR-0014, Proposed) and are not built here.
+ * step-up screens are Fixora's (ADR-0014, Accepted 2026-11-03) and are not built here.
  *
  * Unverified against a live project until the owner creates it (OD-HO-001-03): the SDK is typed
  * through the narrow structural interface below, against its documented headless client.

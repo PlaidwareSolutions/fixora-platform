@@ -25,7 +25,7 @@ type). Never edit the generated files and never hand-write a path, type or DTO.
 | `createCorrelation()`, `createIntent()`            | one correlation id per user action; one `Idempotency-Key` per submission, held in memory                                                                                                                                                                                                                                                                                                                                                                     |
 | `runCommand(send, { intent })`                     | the submission runner: retries a timeout, a network failure, `IDEMPOTENCY_REQUEST_IN_PROGRESS`, 429 (`Retry-After`) and 503 with the **same key**; a replay is success; `VERSION_CONFLICT` returns `currentVersion` for a refetch, never an overwrite; `IDEMPOTENCY_KEY_REUSED` is never retried                                                                                                                                                             |
 
-The credential hook is the transport seam of ADR-0013 (Proposed): today the credential travels as a
+The credential hook is the transport seam of ADR-0013 (Accepted 2026-11-03): today the credential travels as a
 bearer header; a cookie or backend-for-frontend decision changes this hook, not the screens.
 
 ## Boundaries
