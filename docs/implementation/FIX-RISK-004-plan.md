@@ -113,9 +113,9 @@ Two lenses: feasibility against the code on `main`, and governance against the s
 | C-8 | No deployable composes an outbox; the API composition of the commands needs one too | Accepted | H-2 for FIX-RISK-005 |
 | C-9 | Use the database clock for the job's `at`, like the retention cutoff | Rejected: the commands take `at` from their injected clock and the lifecycle stamps `retired_at` with it; one clock for selection and retirement keeps "due" and the D7 check consistent, and tests can move time without waiting | None |
 
-## 2. Implementation record
+## 2. Phase 2 implementation record
 
-Written after review.
+Written at the end of implementation (2026-11-03), on this branch. Section 2.1 is the drafted specification text, merged into `docs/04-domains/08-trust-risk.md` with founder approval through pull request #178 (OD-RISK-004-01 closed); sections 2.2 to 2.10 are the completion report. The branch was finalised after merging `origin/main` at `96882dc` (the reconciliation after FIX-ID-002, FIX-RISK-002 and FIX-HOME-002, PR #177) and then at `37268eb` (the section 16 amendment, PR #178, approved by the founder); the one conflict, `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`, was resolved by taking `main`'s version whole, so this branch sets no row of the progress report (the earlier `IN PROGRESS` row of commit `0f1deec` is withdrawn: the reconciliation sets it).
 
 ### 2.1 Drafted specification amendment (OD-RISK-004-01)
 
@@ -127,3 +127,106 @@ For the lead's `needs-owner` documentation pull request, appended to `docs/04-do
 >
 > - **Section 16, `PolicyEffectiveDateActivation`.** Housekeeping: it retires `ACTIVE` versions whose `effective_to` has passed through `RetirePolicyVersion`, as the system actor `trust-risk.policy-effective-date-activation` (kind `job`) with the fixed reason code `EFFECTIVE_WINDOW_CLOSED`, one version per transaction with its audit record and `POLICY_VERSION_RETIRED`. Correctness never depends on it: resolution uses the state and window (ADR-0010 PE-4), so a version stops applying when its window closes whether or not the job has run. A run is idempotent; a failure on one version rolls back that version only and the next run retries it.
 > - **Not decided here.** Every policy value; the retention of versions and decisions (OD-0010-2).
+
+### 2.2 Files
+
+- **Contracts:** `contracts/events/trust-risk/policy_version_activated.v1.{schema,examples}.json`, `policy_version_retired.v1.{schema,examples}.json` (two examples each); `contracts/events/registry.json` (both entries `registered`); `contracts/schemas/system-actors.json` (version 3, the job's entry) and its mirror `platform/events/src/actors.ts`; `contracts/events/README.md`.
+- **Trust & Risk** (`domains/trust-risk`): `src/contracts/events.ts` (identities, producer, aggregate type, payload types), `src/contracts/public.ts` (`createPolicyEffectiveDateJob`, `POLICY_EFFECTIVE_DATE_JOB`), `src/application/commands/policy-version-events.ts` (builders), `policy-effective-date-activation.ts` (the job), `activate-policy-version.ts` and `retire-policy-version.ts` (outbox append; D7 window check), `command-support.ts` (`EventCommandDeps`, `outboxOf`, `countRetired`, `POLICY_EFFECTIVE_DATE_ACTOR_KEY`, `RETIRE_SYSTEM_ACTOR_KEYS`), `src/domain/aggregates/policy-version-read-repository.ts` and `src/infrastructure/repositories/policy-version-read-repository.ts` (`PolicyWindowReadRepository`: `listWindowClosed`, `countWindowClosed`), `src/domain/state-machines/lifecycle-metrics.ts` (three instruments); tests `policy-version-events.contract.test.ts`, `policy-effective-date-activation.test.ts`, `policy-events.integration.test.ts`, `policy-effective-date-activation.integration.test.ts`; `policy-commands.integration.test.ts`, `command-support.test.ts`, `operations.test-support.ts` (`repositoryOutbox`) and `application.integration.test-support.ts` (uuid correlations) updated; `manifest.yaml` (comment), `README.md`, `package.json` (`@fixora/platform-outbox`, `@fixora/platform-scheduler`).
+- **Worker** (`apps/worker`): `src/policy-effective-date-config.ts` (the `policy_effective_date` section), `src/bootstrap.ts` (section, outbox over `loadEventContracts`, the job on the scheduler), `src/dependencies.test.ts` (R1), `bootstrap.test.ts` and `bootstrap.integration.test.ts` updated, `package.json` (`@fixora/platform-events` moved to `dependencies`, R1), `.env.example`, `README.md`.
+- **Platform:** `platform/outbox/src/testing.ts` (`readOutboxEvents`), its `index.test.ts` and README; `platform/scheduler/README.md`; `platform/events/src/repository.contract.test.ts` (one finding per registered contract).
+- **Deployment:** `deploy/railway/{development,staging}.json` (two worker variables), `deploy/railway/README.md`, `scripts/railway/rules.mjs` (`SECTION_SOURCES`, cross-field rule), `scripts/railway/manifest.test.mjs`, root `.env.example`.
+- `pnpm-lock.yaml` (importer changes only; `pnpm install` confirmed it up to date), `docs/requirements/wave-1/FIX-RISK-004.md` (status and checklist), this record.
+
+### 2.3 Deviations from the plan and readings for the reviewer
+
+1. **No event for abandonment** (D3): `RetirePolicyVersion` appends `POLICY_VERSION_RETIRED` only for `ACTIVE -> RETIRED`; abandoning a never-`ACTIVE` version writes its audit row and no event, since no consumer ever saw the version. The requirement's State Transitions names only `ACTIVE -> RETIRED`.
+2. **Registry fields not filled** (D5): `pii_classification` and `retention_class` do not exist in `registry.json` or its schema (FIX-HOME-004, their single owner, is not merged), so the requirement's precondition did not hold; hand-off H-1.
+3. **Window-closed check for the system actor** (D7): a listed system actor on an `ACTIVE` version whose `effective_to` is `null` or after the command clock is `RISK_ACTOR_NOT_PERMITTED` (the requirement's Security line); the existing code is reused, no new error.
+4. **Two required worker variables** (D9) rather than code constants: `POLICY_EFFECTIVE_DATE_INTERVAL_MS`, `POLICY_EFFECTIVE_DATE_RUN_BOUND_MS`, following FIX-DATA-007 D10.
+5. **Retired counter, command path** (D11 as planned, changed by review finding R3): the plan had the command count inside the route's transaction; it is removed, and `path=command` is counted by the FIX-RISK-005 route after its commit (H-3). The job counts `path=window` after each version's commit.
+6. **Payload types live in the domain's `./events` entry**, not `@fixora/event-types` (the `contracts/events/README.md` registration steps said event-types; the requirement's step 3 ranks higher and the README now says so).
+7. **`closed_predecessor` on `POLICY_VERSION_ACTIVATED`** (D1): the one field beyond policy, version, scope and window, so a consumer learns that the predecessor's window was shortened in the same transaction; identifiers and a time only.
+8. **`@fixora/platform-outbox/testing` gained `readOutboxEvents`** (FIX-EVT-002's package): a producer's integration suite cannot name `platform.outbox_events` in its own SQL (`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`), as `readAuditEvents` of `@fixora/platform-audit/testing` already does for audit rows.
+
+Also: the worker now loads `contracts/events` from the repository checkout at startup (`findRepositoryRoot` from the compiled module's path, D10); Railway runs each service from the checkout, and the post-merge smoke check proves it. The job and the retire command share one injected clock (critique C-9), so "due" and the D7 check agree.
+
+### 2.4 Tests and battery (final branch head, after merging `origin/main`, 2026-11-03)
+
+Run on `fixora_test_risk004` (PostgreSQL 16 local, Redis database 1) at commit `8d60e7a` (the merge), before the documentation-only commit that follows; the documentation checks (`format:check`, planning-docs, `progress-metrics --check`) were rerun on the final commit.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` (77 tasks), `format:check`, `typecheck` (75 tasks), `build`, `bundles:check`, `contracts:validate`, `events:validate`, `db:validate`, planning-docs check (57 files), `progress-site:build` | all exit 0 |
+| `pnpm test:architecture` | 23 passed |
+| `pnpm test` | exit 0; 55 Turbo tasks; Vitest 2,725 passed, 1 skipped (pre-existing); `node:test` suites 1,256 pass, 0 fail. Trust & Risk unit 621 passed (34 files; was 593), worker 37, `platform-events` 54, `platform-outbox` 50 |
+| `pnpm test:contract` (29 tasks) | 41 passed (Trust & Risk gains `policy-version-events.contract.test.ts`, 15 tests) |
+| `pnpm test:integration --concurrency=1` | 38 tasks, 922 passed, 0 failed; Trust & Risk 333 passed (18 files; was 316), worker 3 |
+| `pnpm test:integration:recovery` | 9 pass, 0 fail |
+| PostgreSQL 18.6 throwaway cluster (`en_US.UTF-8`, port 55472, TCP only): `test:integration --concurrency=1 --force` and `test:integration:recovery` | 38 tasks, 922 passed, 0 failed; recovery 9 pass, 0 fail (a first recovery run with the PostgreSQL 16 client tools on `PATH` was refused by the drill itself, `RESTORE_DRILL_TOOLING`, as designed; rerun with the 18.6 `pg_dump`/`pg_restore` first on `PATH`: `client_tools: direct`); cluster stopped and its data directory removed |
+| `node scripts/progress-metrics.mjs --check` | branch-expected findings only: `main`'s own report cites `ed8fce8` while `main` is `96882dc` (`PROGRESS_REPORT_STALE`, twice); nothing else, since the report equals `main`'s |
+
+Review fixes, regression checks (2.9) ran before and after each fix.
+
+### 2.5 Acceptance criteria to proof
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `pnpm events:validate` exit 0; `policy-version-events.contract.test.ts`: both examples files validate; an example without `effective_from`, `closed_predecessor`, `scope`, `retired_by` or `effective_to` fails; an extra `values` field and a `retired_by` outside the closed set fail; the producer builds valid envelopes from real aggregates (market scope, global, closed predecessor, both retirement paths); builders refuse foreign transitions and abandonment |
+| AC-02 | `policy-events.integration.test.ts` "writes the state, one audit row and one POLICY_VERSION_ACTIVATED row"; "a throw after the handler ... leaves no state change, audit row or event"; "an outbox append that fails" and "an invalid payload the contracts refuse" roll back; construction without an outbox is a `TypeError` |
+| AC-03 | Same suite: retirement by command writes one `POLICY_VERSION_RETIRED` (`retired_by: command`) with its audit row; a failing append rolls back; abandonment writes no event (D3) |
+| AC-04 | Same suite: a repeated activation and a repeated retirement at the same expected version are refused (`VERSION_CONFLICT` or `POLICY_VERSION_TRANSITION_INVALID`) and leave one row |
+| AC-05 | Same suite: `correlation_id` equals the unit of work's uuid, `actor_type: user` with the internal id, `market_id` the scope's market, payload window equals the stored one, `occurred_at` equals the activation instant |
+| AC-06 | `policy-effective-date-activation.integration.test.ts` "a run retires a closed window as the job": audit row as `system` / job actor with `EFFECTIVE_WINDOW_CLOSED`, one `POLICY_VERSION_RETIRED` with `retired_by: effective_window_closed` and the run's correlation; a not-yet-due and an open-ended version untouched; the second run selects 0 and writes nothing |
+| AC-07 | Same suite: the job and a retire command on one version (the command's transaction held open; the gate released once `pg_stat_activity` shows the job's backend waiting on the lock, R2): one retirement, one audit row, one event, the job reports `skipped: 1`; and a command after the job is refused with no second event |
+| AC-08 | `policy-commands.integration.test.ts` AC-10 block: an unlisted test-registry actor, the registered `retention-expiry` actor in a production composition, the job's actor on an open window and on a window ending after the clock, each `RISK_ACTOR_NOT_PERMITTED` with nothing written; the job's actor on a closed window retires with its real audit row |
+| AC-09 | Job suite "resolution ignores an expired version whether or not the job has run": `GetEffectivePolicy` at an instant after `effective_to` is `null` before the run and after it; inside the window the version applies |
+| AC-10 | Job suite: the job's row is claimed and published by `createOutboxDispatcher` with the memory publisher, and `published_at` is set |
+| AC-11 | Manifest comment and README (2.2); the registry entry passes the `platform-events` contract suite and `scripts/contracts/system-actors-history.test.mjs`; the section 16 amendment merged on pull request #178 (OD-RISK-004-01, founder approval) and is on this branch |
+| AC-12 | 2.4 and this record |
+
+Failure tests besides: the job's per-version failure (one failing outbox for one id: that version rolled back, the next retired, run `partial`, error line with the version id, the next run retires it); the job interrupted by its signal and by its run bound (unit); a construction without an outbox (unit and integration); worker start refused without the two variables, with a run bound not shorter than the interval, and with a repository root holding no contracts.
+
+### 2.6 Open decisions for the owner
+
+| ID | Decision | Route | Blocks |
+| --- | --- | --- | --- |
+| OD-RISK-004-01 | Trust & Risk specification section 16 amendment (2.1) | **Closed:** merged with founder approval on pull request #178 (`37268eb`), merged into this branch | Nothing; AC-11 is ticked |
+
+Nothing else: OD-0011-1 (nothing consumed), FD-14 F-3 and OD-0010-2 (nothing purged) and the payload field decision (D1, taken here) stand as in 1.4.
+
+### 2.7 Hand-offs
+
+- **H-1** (FIX-HOME-004 or whichever of the two merges second): fill `pii_classification` and `retention_class` for `POLICY_VERSION_ACTIVATED` and `POLICY_VERSION_RETIRED` once the fields exist (recommended: no personal data; `delivered-outbox-event`, FD-14 statement 8).
+- **H-2** (FIX-RISK-005): the API composition of `ActivatePolicyVersion` and `RetirePolicyVersion` must pass an `outbox` built from `loadEventContracts` (none exists in `apps/api` today; the worker's `bootstrap.ts` shows the pattern).
+- **H-3** (FIX-RISK-005, review finding R3): count `trust_risk.policy_version.retired{path=command}` after the route's request transaction commits (`countRetired(telemetry, 'command')` of `command-support.ts`), never inside it.
+- **H-4** (repository-wide follow-up, review finding R1): a runtime `@fixora/*` import declared only under `devDependencies` is caught for `apps/worker` by `src/dependencies.test.ts`; `apps/api` has the same pre-existing misdeclaration (`@fixora/platform-events`, `-outbox`, `-queues`, `-audit` under `devDependencies`) and no repository-wide check exists; the owner of the next `apps/api` change or the workspace validator should add one.
+- FIX-RISK-002's H-5 (system actor for retire) and H-13 (real audit rows on the accepted system-actor path) are closed here.
+- A parallel lane that adds a system actor after this merges takes registry version 4 and `since: 4`.
+
+### 2.8 Merge notes for the lead
+
+- `origin/main` `96882dc` is merged (commit `8d60e7a`; the only conflict was the progress report, resolved by taking `main`'s file whole) and then `37268eb` (PR #178, the specification amendment, one file). `pnpm install` left `pnpm-lock.yaml` unchanged after the merge.
+- No migration; `main` holds `0001` to `0016` and the ledger on Development and Staging stays `0016`.
+- **Before merge, apply to `fixora-worker` on Development and Staging:** `POLICY_EFFECTIVE_DATE_INTERVAL_MS=300000` and `POLICY_EFFECTIVE_DATE_RUN_BOUND_MS=60000` (`deploy/railway/{development,staging}.json`). Without them the worker's configuration load refuses to start.
+- Shared files edited additively: `contracts/schemas/system-actors.json` and `platform/events/src/actors.ts` (version 3, one entry), `platform/events/src/repository.contract.test.ts` (one finding per registered contract), `platform/outbox/src/testing.ts` (one export), `scripts/railway/rules.mjs` (one `SECTION_SOURCES` line, one cross-field rule), `scripts/railway/manifest.test.mjs`, `pnpm-lock.yaml` (re-run `pnpm install` on a conflict, never by hand).
+- After merge the worker rebuilds (it watches `/domains/**`, `/platform/**`, `/contracts/**`); the smoke check on Development and Staging must show the worker starting with `jobs: ['retention-expiry', 'policy-effective-date-activation']`.
+
+### 2.9 Review findings fixed (2026-11-03)
+
+The lead's three-lens review with a verifier per finding reported six findings: four confirmed (three distinct) and two refuted. Each fix has a regression check run before and after on `fixora_test_risk004`.
+
+| Finding | Fix | Regression check (before, then after) |
+| --- | --- | --- |
+| R1 (medium/low, both lenses): `apps/worker/package.json` declared `@fixora/platform-events` only under `devDependencies` while `bootstrap.ts` imports it at runtime (plan D10 said dependency) | Moved to `dependencies`; `pnpm-lock.yaml` importer updated | `apps/worker/src/dependencies.test.ts` (new): every `@fixora/*` import of a runtime module is a `dependency`, and the finding itself. Run against the old `package.json` (stashed): 2 failed; after: 2 passed. Repository-wide gap recorded as H-4 (`apps/api` has the same pre-existing misdeclaration) |
+| R2 (low): the AC-07 race test synchronised with a fixed 300 ms sleep | `untilLockWaiter()` polls `pg_stat_activity` for a backend of the test database with `wait_event_type = 'Lock'` (25 ms, bounded at 10 s, fails if never seen) and releases the administrator's transaction only then | `policy-effective-date-activation.integration.test.ts` AC-07 (passes; the gate now opens on the observed lock wait rather than time; the suite's 6 tests passed on PostgreSQL 16 and 18) |
+| R3 (low): `retire-policy-version.ts` incremented `trust_risk.policy_version.retired{path=command}` inside the caller's open transaction (overcount on a later rollback) | The in-transaction increment is removed; the job keeps counting `path=window` after each commit; `path=command` is handed to the FIX-RISK-005 route after its commit (H-3). `countRetired` and the README say so | `policy-events.integration.test.ts` "retiring an ACTIVE version ...": asserted `['path=command']` before (passed with the increment), now asserts `[]` (fails on the old code, passes); job suite AC-06 still asserts `['path=window']` |
+| Refuted: the D7 wall-clock test shape (`closingVersion` with a one-second window and an hour-ahead clock) | No change: the test moves time through the injected clock, the same clock the command and the job read, so nothing waits on real time | - |
+| Refuted: "no `needs-owner` PR exists for OD-RISK-004-01" | No change on this branch: the lead opened that pull request from 2.1 (#178), and it merged with founder approval during finalisation | - |
+
+### 2.10 Review summary, lifecycle and follow-ups
+
+- **Review.** Three lenses (correctness against the code, governance against the sources, deployment), a verifier per finding: six findings, four confirmed (three distinct, fixed in 2.9), two refuted with the reasons above. No finding revealed a reserved decision that blocks this requirement.
+- **Lifecycle.** The requirement file is marked DONE on this branch as the Operating Manual's completion step, with every acceptance box ticked (AC-11 once PR #178 merged) except the progress-report box; DONE in `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` means merged to `main`, so the progress report is updated only by the post-merge reconciliation and equals `main`'s on this branch.
+- **After merge.** No migration, so the ledger stays `0016`; the smoke check on Development and Staging must pass with the worker starting with the two new variables and both scheduled jobs; a worker that refuses to start means the variables were not applied (2.8).
+- **Open decisions:** none; OD-RISK-004-01 closed by PR #178 (2.6). **Follow-ups:** H-1 to H-4 (2.7).
+
