@@ -99,6 +99,15 @@ consumes:
 sync_dependencies:
   - Auth provider adapter for identity/session verification.
   - Trust & Risk for policy-sensitive access decisions when required.
+# ADR-0011 S2 and Verification ("Declared ports"; FIX-ID-004 decision D11): the synchronous
+# cross-domain call this domain makes, through a port of its own under src/application/ports/ that a
+# composition-root adapter implements over the provider's facade. The production compositions wire it
+# fail-closed until OD-RISK-002-04 is decided (ADR-0011 "Account deletion").
+ports:
+  - port: RetentionHolds
+    provider: trust-risk
+    operation: GetRetentionHolds
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

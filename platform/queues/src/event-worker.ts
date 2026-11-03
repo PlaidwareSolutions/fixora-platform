@@ -1,0 +1,223 @@
+import type { AppEnvironment } from '@fixora/platform-config';
+import { AppError } from '@fixora/platform-errors';
+import { type Logger, describeError } from '@fixora/platform-observability';
+import { isRecord } from '@fixora/shared-types';
+import { DelayedError, type Job, Worker } from 'bullmq';
+
+import { EVENT_CONSUMER_TIMEOUT, REDIS_COMMAND_FAILED } from './errors.js';
+import type { QueueConnection } from './queue-connection.js';
+import { DEFAULT_EVENT_QUEUE, type QueueName, isQueueName, queuePrefix } from './topology.js';
+
+/**
+ * The consumer side of the event pipeline (FIX-ID-004 decision D8): a BullMQ worker on one approved
+ * queue that hands each job to `process`, with its own attempts, back-off and per-job timeout. It
+ * knows no consumer, contract or database: the worker deployable's router decides what a job means
+ * (`apps/worker`), and BullMQ stays behind this package (Constitution: vendor SDKs behind adapters).
+ *
+ * - **Attempts.** Jobs are published with BullMQ's single attempt (FIX-EVT-003). The attempt number
+ *   is BullMQ's `attemptsStarted`, which a stalled redelivery also counts. A failure with attempts
+ *   left moves the job to delayed for `min(base * 2^(attempt - 1), max)` ms and it is delivered
+ *   again; the last attempt's failure calls `onExhausted` and the job then completes, so the
+ *   authoritative record is the caller's (`platform.job_failures`), not BullMQ's failed set.
+ * - **Timeout.** `process` is raced against `jobTimeoutMs`; a timeout is `EVENT_CONSUMER_TIMEOUT`
+ *   and counts as an attempt. The abandoned promise is caught (no unhandled rejection); the caller
+ *   bounds its own transaction (`SET LOCAL statement_timeout`), and a late commit is safe because
+ *   consumers are idempotent.
+ * - **Stalls.** The lock lasts twice the timeout. A job past BullMQ's stall limit (set to the
+ *   attempt count) fails on its next pickup without reaching `process`; the `failed` listener hands
+ *   exactly those to `onExhausted`, since every other outcome completes or is delayed.
+ * - **Retention.** Completed and failed jobs are removed after `jobRetentionMs`.
+ */
+
+export interface EventJobWorkerSettings {
+  readonly concurrency: number;
+  readonly maxAttempts: number;
+  readonly backoffBaseMs: number;
+  readonly backoffMaxMs: number;
+  readonly jobTimeoutMs: number;
+  readonly jobRetentionMs: number;
+}
+
+/** What `process` and `onExhausted` see of a job: never a BullMQ object. */
+export interface EventJob {
+  readonly id: string;
+  readonly name: string;
+  readonly data: unknown;
+  /** 1 on the first delivery. */
+  readonly attempt: number;
+  /** Whether this is the last attempt `process` gets. */
+  readonly final: boolean;
+}
+
+export interface EventJobWorkerOptions {
+  readonly connection: QueueConnection;
+  readonly environment: AppEnvironment;
+  readonly logger: Logger;
+  readonly settings: EventJobWorkerSettings;
+  /** The queue to consume; `core-jobs` (every Wave 1 event) by default. */
+  readonly queue?: QueueName;
+  /** Handles one delivery; a throw is a failed attempt. */
+  process(job: EventJob): Promise<void>;
+  /** Records an exhausted job (its last attempt failed, or BullMQ's stall limit failed it). */
+  onExhausted(job: EventJob, error: unknown): Promise<void>;
+  /** Test-only: a prefix replacing `fixora:{environment}:queue`, so a suite runs under its own. */
+  readonly prefix?: string;
+}
+
+export interface EventJobWorker {
+  /** Consumes until `signal` aborts, then closes the BullMQ worker (in-flight jobs finish). */
+  run(signal: AbortSignal): Promise<void>;
+  /** Closes the worker; idempotent. */
+  close(): Promise<void>;
+}
+
+const positive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+
+/** The delay before attempt `attempt + 1`, after attempt `attempt` failed. */
+export function eventJobBackoffMs(settings: EventJobWorkerSettings, attempt: number): number {
+  const exponent = Math.min(Math.max(attempt - 1, 0), 30);
+  return Math.min(settings.backoffBaseMs * 2 ** exponent, settings.backoffMaxMs);
+}
+
+function assertSettings(value: unknown): asserts value is EventJobWorkerSettings {
+  if (
+    !isRecord(value) ||
+    ![
+      'concurrency',
+      'maxAttempts',
+      'backoffBaseMs',
+      'backoffMaxMs',
+      'jobTimeoutMs',
+      'jobRetentionMs',
+    ].every((name) => positive(value[name])) ||
+    (value.backoffMaxMs as number) < (value.backoffBaseMs as number)
+  ) {
+    throw new TypeError(
+      'createEventJobWorker: settings must hold positive integers, with backoffMaxMs not below backoffBaseMs',
+    );
+  }
+}
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new AppError(EVENT_CONSUMER_TIMEOUT));
+    }, ms);
+  });
+  // the abandoned work may still settle later: never an unhandled rejection
+  work.catch(() => undefined);
+  return Promise.race([work, timeout]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
+export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWorker {
+  if (
+    !isRecord(options) ||
+    !isRecord(options.connection) ||
+    typeof options.connection.close !== 'function'
+  ) {
+    throw new TypeError('createEventJobWorker: connection must be a QueueConnection');
+  }
+  if (!isRecord(options.logger) || typeof options.logger.warn !== 'function') {
+    throw new TypeError('createEventJobWorker: logger must be a Logger');
+  }
+  if (typeof options.process !== 'function' || typeof options.onExhausted !== 'function') {
+    throw new TypeError('createEventJobWorker: process and onExhausted must be functions');
+  }
+  assertSettings(options.settings);
+  const queue = options.queue ?? DEFAULT_EVENT_QUEUE;
+  if (!isQueueName(queue)) throw new TypeError('createEventJobWorker: queue must be approved');
+  const prefix = options.prefix ?? queuePrefix(options.environment);
+  const { settings, logger } = options;
+
+  const view = (job: Job, attempt: number): EventJob =>
+    Object.freeze({
+      id: job.id ?? '',
+      name: job.name,
+      data: job.data as unknown,
+      attempt,
+      final: attempt >= settings.maxAttempts,
+    });
+
+  const processor = async (job: Job, token?: string): Promise<void> => {
+    const attempt = Math.max(job.attemptsStarted, 1);
+    const current = view(job, attempt);
+    try {
+      await withTimeout(options.process(current), settings.jobTimeoutMs);
+    } catch (error) {
+      if (!current.final && token !== undefined) {
+        await job.moveToDelayed(Date.now() + eventJobBackoffMs(settings, attempt), token);
+        throw new DelayedError();
+      }
+      try {
+        await options.onExhausted(current, error);
+      } catch (recordError) {
+        // the job still completes: a second record attempt here could only duplicate or fail again
+        logger.error('event worker could not record an exhausted job', {
+          queue,
+          job_id: current.id,
+          ...describeError(recordError),
+        });
+      }
+    }
+  };
+
+  const worker = new Worker(queue, processor, {
+    connection: options.connection.client,
+    prefix,
+    autorun: false,
+    concurrency: settings.concurrency,
+    lockDuration: settings.jobTimeoutMs * 2,
+    maxStalledCount: settings.maxAttempts,
+    removeOnComplete: { age: Math.ceil(settings.jobRetentionMs / 1000) },
+    removeOnFail: { age: Math.ceil(settings.jobRetentionMs / 1000) },
+  });
+  worker.on('error', (error: unknown) => {
+    logger.warn('event worker error', {
+      queue,
+      ...describeError(new AppError(REDIS_COMMAND_FAILED, { cause: error })),
+    });
+  });
+  // only BullMQ's own failures arrive here (the stall limit): every processed job completes
+  worker.on('failed', (job: Job | undefined, error: Error) => {
+    if (job === undefined) return;
+    options
+      .onExhausted(view(job, Math.max(job.attemptsStarted, 1)), error)
+      .catch((recordError: unknown) => {
+        logger.error('event worker could not record an exhausted job', {
+          queue,
+          job_id: job.id ?? '',
+          ...describeError(recordError),
+        });
+      });
+  });
+
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    await worker.close();
+  };
+  return Object.freeze({
+    async run(signal: AbortSignal) {
+      if (signal.aborted) {
+        await close();
+        return;
+      }
+      const onAbort = (): void => {
+        void close();
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        await worker.run();
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+        await close();
+      }
+    },
+    close,
+  });
+}

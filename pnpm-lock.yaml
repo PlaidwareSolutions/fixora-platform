@@ -530,9 +530,15 @@ importers:
 
   apps/worker:
     dependencies:
+      '@fixora/domain-customer-identity':
+        specifier: workspace:*
+        version: link:../../domains/customer-identity
       '@fixora/domain-trust-risk':
         specifier: workspace:*
         version: link:../../domains/trust-risk
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
@@ -563,6 +569,9 @@ importers:
       '@fixora/platform-scheduler':
         specifier: workspace:*
         version: link:../../platform/scheduler
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
     devDependencies:
       '@fixora/eslint-config':
         specifier: workspace:*

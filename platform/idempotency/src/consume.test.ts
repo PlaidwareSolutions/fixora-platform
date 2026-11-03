@@ -1,7 +1,7 @@
 import { createRecordingTransaction } from '@fixora/platform-outbox/testing';
 import { describe, expect, test } from 'vitest';
 
-import { consumeOnce, consumerOperation, isConsumerName } from './consume.js';
+import { consumeOnce, consumerOperation, defineEventConsumer, isConsumerName } from './consume.js';
 import { CLAIM_PROCESSED_EVENT_SQL, RELEASE_PROCESSED_EVENT_SQL } from './sql.js';
 
 const EVENT_ID = '0f6a9a3e-6c2b-4f0e-9b1a-00000000e001';
@@ -65,7 +65,13 @@ describe('consumeOnce', () => {
       CLAIM_PROCESSED_EVENT_SQL,
       'INSERT INTO operations.effect (id) VALUES ($1)',
     ]);
-    expect(calls[0]?.params).toEqual(['event-consumer:operations.evt004_projection', EVENT_ID]);
+    // FIX-ID-004 D13: stamped with the consumer-dedupe-marker window, 30 days
+    expect(calls[0]?.params).toEqual([
+      'event-consumer:operations.evt004_projection',
+      EVENT_ID,
+      0,
+      30,
+    ]);
   });
 
   test('a duplicate delivery runs no handler and reports duplicate', async () => {
@@ -144,5 +150,29 @@ describe('consumeOnce', () => {
       expect(await rejection(run()), name).toBeInstanceOf(TypeError);
     }
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('defineEventConsumer (FIX-ID-004 D8)', () => {
+  const valid = {
+    name: 'customer-identity.property-created',
+    eventType: 'fixora.home_intelligence.property_created',
+    versions: [1],
+    handle: () => Promise.resolve('applied' as const),
+  };
+  test('freezes a valid declaration', () => {
+    const consumer = defineEventConsumer(valid);
+    expect(Object.isFrozen(consumer)).toBe(true);
+    expect(Object.isFrozen(consumer.versions)).toBe(true);
+    expect(consumer.name).toBe(valid.name);
+  });
+  test.each([
+    ['a single-segment name', { name: 'identity' }],
+    ['an event constant instead of a type', { eventType: 'PROPERTY_CREATED' }],
+    ['no version', { versions: [] }],
+    ['a version zero', { versions: [0] }],
+    ['no handler', { handle: undefined }],
+  ])('refuses %s', (_name, change) => {
+    expect(() => defineEventConsumer({ ...valid, ...change } as never)).toThrow(TypeError);
   });
 });

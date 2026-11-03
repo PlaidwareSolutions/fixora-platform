@@ -59,6 +59,7 @@ export interface IdentityStore {
   readonly findActiveGrant: typeof propertyAccessRepository.findActiveGrant;
   readonly loadAssignmentFacts: typeof roleCatalogRepository.loadAssignmentFacts;
   readonly erasePersonalData: typeof userAccountRepository.erasePersonalData;
+  readonly listClosedUnerasedUsers: typeof userAccountRepository.listClosedUnerasedUsers;
   readonly loadHousehold: typeof householdRepository.loadHousehold;
   readonly lockUsersForShare: typeof lockUsersForShare;
   readonly actorRefusal: typeof actorRefusal;
@@ -99,6 +100,9 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
     roleCatalogRepository.loadAssignmentFacts(...args),
   erasePersonalData: (...args: Parameters<typeof userAccountRepository.erasePersonalData>) =>
     userAccountRepository.erasePersonalData(...args),
+  listClosedUnerasedUsers: (
+    ...args: Parameters<typeof userAccountRepository.listClosedUnerasedUsers>
+  ) => userAccountRepository.listClosedUnerasedUsers(...args),
   loadHousehold: (...args: Parameters<typeof householdRepository.loadHousehold>) =>
     householdRepository.loadHousehold(...args),
   lockUsersForShare,

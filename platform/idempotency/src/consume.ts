@@ -2,10 +2,12 @@ import type { EventEnvelope } from '@fixora/event-types';
 import type { Transaction } from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
+import { CONSUMER_MARKER_WINDOW } from './retention.js';
 import {
   CLAIM_PROCESSED_EVENT_SQL,
   CONSUMER_OPERATION_PREFIX,
   RELEASE_PROCESSED_EVENT_SQL,
+  SELECT_PROCESSED_EVENT_SQL,
 } from './sql.js';
 
 /** Anything carrying the envelope's `event_id`: the envelope itself, or a reader's row. */
@@ -93,7 +95,12 @@ export async function consumeOnce<T>(
   }
   const operation = consumerOperation(input.consumer);
   const key = eventId.toLowerCase();
-  const claimed = await tx.query(CLAIM_PROCESSED_EVENT_SQL, [operation, key]);
+  const claimed = await tx.query(CLAIM_PROCESSED_EVENT_SQL, [
+    operation,
+    key,
+    CONSUMER_MARKER_WINDOW?.years ?? null,
+    CONSUMER_MARKER_WINDOW?.days ?? null,
+  ]);
   if (claimed.rowCount === 0) return DUPLICATE;
   if (claimed.rowCount !== 1) {
     throw new Error(
@@ -111,4 +118,84 @@ export async function consumeOnce<T>(
     throw error;
   }
   return Object.freeze({ outcome: 'applied', result });
+}
+
+/**
+ * An event consumer (FIX-ID-004 decision D8): what a domain declares and the worker's consumer
+ * runner runs under `consumeOnce`, in a transaction of its own continued from the event's
+ * correlation. The handler receives the envelope only after the runner validated it against the
+ * registered contract (ADR-0011 E1), and only for a version it lists; its effects stay inside the
+ * transaction (no external side effect: decision D4 of FIX-EVT-004).
+ */
+export interface EventConsumer {
+  /** The stable consumer name, `<domain>.<handler>` (the marker operation `event-consumer:<name>`). */
+  readonly name: string;
+  /** The machine event type it consumes, for example `fixora.home_intelligence.property_created`. */
+  readonly eventType: string;
+  /** The payload versions it reads; any other version is counted and recorded, never applied. */
+  readonly versions: readonly number[];
+  /**
+   * Applies the event in the consumer's transaction and names what it did: `applied` (its effects),
+   * `held` (a hold keeps it from acting; nothing written) or `skipped` (nothing to do, for example
+   * an access grant that already exists). The runner logs it as the line's `outcome`.
+   */
+  handle(tx: Transaction, event: EventEnvelope): Promise<ConsumerEffect>;
+}
+
+/** What a consumer's handler reports (FIX-ID-004 D15). */
+export type ConsumerEffect = 'applied' | 'held' | 'skipped';
+
+/** A frozen consumer declaration, or a `TypeError` naming the rule it breaks. */
+export function defineEventConsumer(consumer: EventConsumer): EventConsumer {
+  if (!isRecord(consumer) || !isConsumerName(consumer.name)) {
+    throw new TypeError('defineEventConsumer: name must be a consumer name such as domain.handler');
+  }
+  if (
+    typeof consumer.eventType !== 'string' ||
+    !/^fixora\.[a-z_]+\.[a-z_]+$/.test(consumer.eventType)
+  ) {
+    throw new TypeError('defineEventConsumer: eventType must be a machine event type');
+  }
+  const versions: readonly unknown[] = Array.isArray(consumer.versions) ? consumer.versions : [];
+  if (
+    versions.length === 0 ||
+    !versions.every(
+      (version) => typeof version === 'number' && Number.isSafeInteger(version) && version >= 1,
+    )
+  ) {
+    throw new TypeError('defineEventConsumer: versions must list positive integers');
+  }
+  if (typeof consumer.handle !== 'function') {
+    throw new TypeError('defineEventConsumer: handle must be a function');
+  }
+  return Object.freeze({
+    name: consumer.name,
+    eventType: consumer.eventType,
+    versions: Object.freeze([...versions] as number[]),
+    handle: consumer.handle.bind(consumer),
+  });
+}
+
+/**
+ * Whether `consumer` has applied `event` (its marker exists), read in the caller's transaction with
+ * no lock (FIX-ID-004 D8): the consumer runner records an exhausted job only for the consumers that
+ * have not, when BullMQ's stall limit failed the job before any consumer ran.
+ */
+export async function isEventProcessed(
+  tx: Transaction,
+  input: ConsumeOnceInput,
+): Promise<boolean> {
+  if (!isTransaction(tx)) throw new TypeError('isEventProcessed: tx must be a Transaction');
+  if (!isRecord(input) || !isConsumerName(input.consumer)) {
+    throw new TypeError('isEventProcessed: input.consumer must be a consumer name');
+  }
+  const eventId = isRecord(input.event) ? input.event.event_id : undefined;
+  if (typeof eventId !== 'string' || !UUID.test(eventId)) {
+    throw new TypeError('isEventProcessed: input.event.event_id must be a UUID string');
+  }
+  const found = await tx.query(SELECT_PROCESSED_EVENT_SQL, [
+    consumerOperation(input.consumer),
+    eventId.toLowerCase(),
+  ]);
+  return found.rows.length > 0;
 }

@@ -146,6 +146,7 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
     'findActiveGrant',
     'loadAssignmentFacts',
     'erasePersonalData',
+    'listClosedUnerasedUsers',
     'loadHousehold',
     'lockUsersForShare',
     'actorRefusal',

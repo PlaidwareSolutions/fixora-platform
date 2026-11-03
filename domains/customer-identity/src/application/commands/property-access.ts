@@ -54,10 +54,12 @@ export const PROPERTY_ACCESS_REVOKE = declareIdentityPermission({
 });
 
 /**
- * D10: the registry keys of the system actors that may invoke `GrantPropertyAccess`. Empty in
- * FIX-ID-002: FIX-ID-004 adds its consumer's key here in the same change as its registry entry.
+ * D10: the registry keys of the system actors that may invoke `GrantPropertyAccess`: the
+ * `PROPERTY_CREATED` consumer of FIX-ID-004 (D9, D12), added with its registry entry.
  */
-export const GRANT_PROPERTY_ACCESS_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([]);
+export const GRANT_PROPERTY_ACCESS_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([
+  'customer-identity.property-created',
+]);
 
 export interface PropertyAccessGrantDto {
   readonly property_access_grant_id: string;

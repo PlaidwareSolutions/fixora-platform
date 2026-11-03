@@ -13,8 +13,29 @@ export const CONSUMER_OPERATION_PREFIX = 'event-consumer:';
 export const RELEASE_PROCESSED_EVENT_SQL =
   'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
 
+/**
+ * The processed-event marker (FIX-EVT-004). Since FIX-ID-004 (decision D13) it is stamped with the
+ * `consumer-dedupe-marker` window of the retention registry (`$3` years, `$4` days, UTC), or with a
+ * null `expires_at` while that class is deferred (both null).
+ */
 export const CLAIM_PROCESSED_EVENT_SQL =
-  "INSERT INTO platform.idempotency_records (operation, idempotency_key, status) VALUES ($1, $2, 'completed') ON CONFLICT (operation, idempotency_key) DO NOTHING";
+  "INSERT INTO platform.idempotency_records (operation, idempotency_key, status, expires_at) VALUES ($1, $2, 'completed', CASE WHEN $3::int IS NULL THEN NULL ELSE (now() AT TIME ZONE 'UTC' + make_interval(years => $3::int, days => $4::int)) AT TIME ZONE 'UTC' END) ON CONFLICT (operation, idempotency_key) DO NOTHING";
+
+/**
+ * FIX-ID-004 D13: expiry of the class `consumer-dedupe-marker`, all internal. The statement names the
+ * `event-consumer:` namespace literally and reads stamped markers only, through the partial index
+ * `idempotency_records_expires_idx`; HTTP records and webhook receipts are never touched. Rows
+ * another transaction holds are skipped, never waited on. `$1` the reference time, `$2` the limit.
+ */
+export const EXPIRE_CONSUMER_MARKERS_SQL =
+  "DELETE FROM platform.idempotency_records WHERE (operation, idempotency_key) IN (SELECT operation, idempotency_key FROM platform.idempotency_records WHERE expires_at IS NOT NULL AND expires_at <= $1 AND operation LIKE 'event-consumer:%' ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED)";
+
+export const OLDEST_CONSUMER_MARKER_OVERDUE_SQL =
+  "SELECT min(expires_at) AS stamped FROM platform.idempotency_records WHERE expires_at IS NOT NULL AND expires_at <= $1 AND operation LIKE 'event-consumer:%'";
+
+/** Whether a consumer's marker for an event exists (FIX-ID-004 D8): a read, no lock. */
+export const SELECT_PROCESSED_EVENT_SQL =
+  'SELECT 1 FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
 
 /** The operation namespace of HTTP idempotency records (FIX-API-003): `http:<operationId>`. */
 export const HTTP_OPERATION_PREFIX = 'http:';

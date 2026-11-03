@@ -7,6 +7,12 @@ import {
   createPolicyEffectiveDateJob,
   samplePolicyHealth,
 } from '@fixora/domain-trust-risk';
+import {
+  type FixtureDeletionRule,
+  type RetentionHoldPort,
+  UNRESOLVED_RETENTION_HOLDS,
+  createCustomerIdentityWorker,
+} from '@fixora/domain-customer-identity/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import { createDatabase, databaseSection } from '@fixora/platform-database';
@@ -32,6 +38,7 @@ import {
 } from '@fixora/platform-outbox';
 import {
   createBullmqEventPublisher,
+  createEventJobWorker,
   createQueueConnection,
   REDIS_UNAVAILABLE,
   createQueueDepthReader,
@@ -45,6 +52,14 @@ import {
 import { createScheduler } from '@fixora/platform-scheduler';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
+import { createConsumerRouter } from './consumers.js';
+import {
+  accountDeletionSection,
+  accountDeletionSettingsFrom,
+  assertRedeliveryHorizon,
+  eventConsumerSection,
+  eventConsumerSettingsFrom,
+} from './event-consumer-config.js';
 import {
   policyEffectiveDateSection,
   policyEffectiveDateSettingsFrom,
@@ -90,6 +105,17 @@ export interface WorkerBootstrapOptions {
    * default. A test passes a directory without contracts, which is refused before anything opens.
    */
   readonly repositoryRoot?: string;
+  /**
+   * Test-only (FIX-ID-004 D10, D11): the deletion consumer's hold port and the fixture rule standing
+   * in for OD-0011-2. `main.ts` never passes it: production wires `UNRESOLVED_RETENTION_HOLDS`
+   * (OD-RISK-002-04) and no rule, so nothing is ever deleted.
+   */
+  readonly customerIdentity?: {
+    readonly retentionHolds?: RetentionHoldPort;
+    readonly fixtureDeletionRule?: FixtureDeletionRule;
+  };
+  /** Test-only: a queue prefix replacing `fixora:{environment}:queue` for the consumer runner. */
+  readonly consumerQueuePrefix?: string;
 }
 
 /** The repository root above this module (`pnpm-workspace.yaml`), or a `TypeError`. */
@@ -159,6 +185,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       workerHealthSection,
       retentionExpirySection,
       policyEffectiveDateSection,
+      eventConsumerSection,
+      accountDeletionSection,
     ],
   });
   const settings = dispatchSettingsFrom(config.outbox);
@@ -171,11 +199,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   // FIX-RISK-004 D9, D10: the effective-date job's settings and the outbox it appends through,
   // over the event contracts loaded and validated once, before anything opens
   const policyJobSettings = policyEffectiveDateSettingsFrom(config.policy_effective_date);
-  const outbox = createOutbox({
-    contracts: loadEventContracts({
-      repositoryRoot: options.repositoryRoot ?? defaultRepositoryRoot(),
-    }),
+  // FIX-ID-004 D13, D16: the runner's settings, and the redelivery horizon below the marker window
+  const consumerSettings = eventConsumerSettingsFrom(config.event_consumer);
+  assertRedeliveryHorizon(settings, consumerSettings);
+  const accountDeletionSettings = accountDeletionSettingsFrom(config.account_deletion);
+  const contracts = loadEventContracts({
+    repositoryRoot: options.repositoryRoot ?? defaultRepositoryRoot(),
   });
+  const outbox = createOutbox({ contracts });
   const identity = serviceIdentityFrom(config.runtime);
   const logger = createLogger({
     identity,
@@ -256,11 +287,42 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           telemetry,
           settings: policyJobSettings,
         });
+        // FIX-ID-004 D8 to D11: the Customer & Identity consumers and AccountDeletionWorkflow
+        const customerIdentity = createCustomerIdentityWorker({
+          database,
+          logger,
+          telemetry,
+          outbox,
+          retentionHolds: options.customerIdentity?.retentionHolds ?? UNRESOLVED_RETENTION_HOLDS,
+          accountDeletion: accountDeletionSettings,
+          ...(options.customerIdentity?.fixtureDeletionRule === undefined
+            ? {}
+            : { fixtureDeletionRule: options.customerIdentity.fixtureDeletionRule }),
+        });
+        const router = createConsumerRouter({
+          database,
+          contracts,
+          consumers: customerIdentity.consumers,
+          logger,
+          telemetry,
+          statementTimeoutMs: consumerSettings.jobTimeoutMs,
+        });
+        const consumerRunner = createEventJobWorker({
+          connection,
+          environment: config.runtime.APP_ENV,
+          logger,
+          settings: consumerSettings,
+          process: (job) => router.process(job),
+          onExhausted: (job, error) => router.onExhausted(job, error),
+          ...(options.consumerQueuePrefix === undefined
+            ? {}
+            : { prefix: options.consumerQueuePrefix }),
+        });
         const scheduler = createScheduler({
           database,
           logger,
           telemetry,
-          jobs: [retentionJob, policyJob],
+          jobs: [retentionJob, policyJob, customerIdentity.accountDeletionJob],
         });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
@@ -270,6 +332,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           backoff_max_ms: settings.backoffMaxMs,
           publish_timeout_ms: settings.publishTimeoutMs,
           declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
+        });
+        logger.info('fixora-worker consumer runner running', {
+          consumers: Object.values(router.routes).flat(),
+          concurrency: consumerSettings.concurrency,
+          max_attempts: consumerSettings.maxAttempts,
+          backoff_base_ms: consumerSettings.backoffBaseMs,
+          backoff_max_ms: consumerSettings.backoffMaxMs,
+          job_timeout_ms: consumerSettings.jobTimeoutMs,
         });
         let running = true;
         let loopFailed = false;
@@ -301,7 +371,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             options.onHealthListening?.(health.port);
           }
           logger.info('fixora-worker scheduler running', {
-            jobs: [retentionJob.name, policyJob.name],
+            jobs: [retentionJob.name, policyJob.name, customerIdentity.accountDeletionJob.name],
             interval_ms: retentionSettings.intervalMs,
             run_bound_ms: retentionSettings.runBoundMs,
             policy_interval_ms: policyJobSettings.intervalMs, // FIX-RISK-004 D9
@@ -316,6 +386,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 run: () => dispatcher.run(options.signal, settings.pollIntervalMs),
               },
               { name: 'scheduler', run: () => scheduler.run(options.signal) },
+              // FIX-ID-004 D8: Redis loss pauses it (BullMQ reconnects); readiness reports Redis
+              { name: 'consumer-runner', run: () => consumerRunner.run(options.signal) },
             ],
             (name, error) => {
               loopFailed = true;
