@@ -7,6 +7,7 @@ import type { Driver } from './driver.js';
 import { DATABASE_UNAVAILABLE } from './errors.js';
 import { type AwaitMigrationsOptions, awaitMigrations } from './migrations/pending.js';
 import { createPgDriver } from './pg-driver.js';
+import { type DatabasePoolSettings, assertPoolSettings } from './pools.js';
 import { provisionSchemas } from './provision.js';
 import { elapsedMs, now } from './timing.js';
 import { type Transaction, runTransaction } from './transaction/transaction.js';
@@ -17,6 +18,11 @@ export interface CreateDatabaseOptions {
   readonly config: DatabaseConfig;
   /** The process logger; this package writes through a child of it. */
   readonly logger: Logger;
+  /**
+   * The pool's size and acquire bound (FIX-HOME-006 D7): `REQUEST_POOL_SETTINGS` or
+   * `DECISION_POOL_SETTINGS`; the driver's defaults when absent.
+   */
+  readonly pool?: DatabasePoolSettings;
 }
 
 /**
@@ -84,13 +90,18 @@ export function createDatabase(options: CreateDatabaseOptions): Database {
   }
   if (!isLogger(options.logger))
     throw new TypeError('logger must be a platform-observability Logger');
+  const pool = options.pool === undefined ? undefined : assertPoolSettings(options.pool);
   const log = options.logger.child({ component: 'platform-database' });
-  const driver = createPgDriver(options.config.DATABASE_URL.reveal(), (error) => {
-    log.warn(
-      'database idle connection failed',
-      describeError(new AppError(DATABASE_UNAVAILABLE, { cause: error })),
-    );
-  });
+  const driver = createPgDriver(
+    options.config.DATABASE_URL.reveal(),
+    (error) => {
+      log.warn(
+        'database idle connection failed',
+        describeError(new AppError(DATABASE_UNAVAILABLE, { cause: error })),
+      );
+    },
+    pool,
+  );
   return createDatabaseWithDriver(driver, log);
 }
 

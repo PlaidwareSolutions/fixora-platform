@@ -14,6 +14,7 @@ import {
   identifierAttribute,
 } from '../../domain/value-objects/fact.js';
 import { factCategory, isCurrentStatus } from '../../domain/value-objects/provenance.js';
+import type { PropertyGeography } from '../../infrastructure/repositories/geography-repository.js';
 import type {
   ActorResponse,
   AddressResponse,
@@ -21,6 +22,7 @@ import type {
   EquipmentResponse,
   FactResponse,
   FactSubjectResponse,
+  PropertyGeographyResponse,
   PropertyResponse,
   PropertySystemResponse,
 } from './dto.js';
@@ -49,9 +51,23 @@ export function toAddressResponse(address: PropertyAddress | null): AddressRespo
   });
 }
 
+/** FIX-HOME-006 D15: the property's geography, every part `null` when unknown. */
+export function toGeographyResponse(geography: PropertyGeography): PropertyGeographyResponse {
+  return frozen({
+    market_id: geography.marketId,
+    market_name: geography.marketName,
+    time_zone: geography.timeZone,
+    service_region_id: geography.serviceRegionId,
+    service_region_name: geography.serviceRegionName,
+    community_id: geography.communityId,
+    community_name: geography.communityName,
+  });
+}
+
 export function toPropertyResponse(
   property: Property,
   address: PropertyAddress | null,
+  geography: PropertyGeography,
 ): PropertyResponse {
   return frozen({
     property_id: property.id,
@@ -59,6 +75,7 @@ export function toPropertyResponse(
     status: property.status,
     version: property.version,
     address: toAddressResponse(address),
+    geography: toGeographyResponse(geography),
     status_changed_at: iso(property.statusChangedAt),
     created_at: iso(property.createdAt),
     updated_at: iso(property.updatedAt),

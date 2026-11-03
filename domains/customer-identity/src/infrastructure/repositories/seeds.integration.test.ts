@@ -73,16 +73,21 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     // since FIX-ID-002 (D12) its identity-application migration adds that requirement's 23
     // permission rows (R11), none linked to a role (identity-application-migration.integration.test.ts
     // holds the exact set); FIX-HOME-002's identity-home-permissions adds the Home Intelligence keys
-    // and links platform_admin to them, and nothing else (apps/api home-permissions suite)
+    // and links platform_admin to them, and nothing else (apps/api home-permissions suite);
+    // FIX-HOME-006's identity-home-geography-permissions adds seven more, linking homeowner to four
+    // and platform_admin to all seven (apps/api home-permissions suite)
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    expect(keys).toHaveLength(31);
+    expect(keys).toHaveLength(38);
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
       'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
     );
-    expect(linked).toEqual([{ role: 'platform_admin', links: 8 }]);
+    expect(linked).toEqual([
+      { role: 'homeowner', links: 4 },
+      { role: 'platform_admin', links: 15 },
+    ]);
   });
 
   test('AC-06: the household roles are exactly owner and member, and neither is a Role row (R13, R20)', async () => {

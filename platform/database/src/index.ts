@@ -18,6 +18,8 @@ export { APPROVED_SCHEMAS, isApprovedSchema } from './schemas.js';
 export type { ApprovedSchema, SchemaName } from './schemas.js';
 export { createDatabase } from './database.js';
 export type { CreateDatabaseOptions, Database } from './database.js';
+export { DECISION_POOL_SETTINGS, REQUEST_POOL_SETTINGS } from './pools.js';
+export type { DatabasePoolSettings } from './pools.js';
 export type { SchemaVerification } from './verify.js';
 export {
   DATABASE_ERRORS,

@@ -12,6 +12,8 @@ import {
   type CommandResult,
   EQUIPMENT_WRITE,
   FACT_DISPUTE,
+  GEOGRAPHY_MANAGE,
+  GEOGRAPHY_READ,
   HOME_ERRORS,
   type HomeIntelligenceApplication,
   type HomePermission,
@@ -21,7 +23,12 @@ import {
   PROPERTY_LIST,
   PROPERTY_READ,
   PROPERTY_UPDATE,
+  SERVICEABILITY_CHECK,
   type UserActor,
+  WAITLIST_JOIN,
+  WAITLIST_LEAVE,
+  WAITLIST_READ,
+  WAITLIST_READ_DEMAND,
   readCreationHousehold,
 } from '@fixora/domain-home-intelligence/application';
 
@@ -78,6 +85,22 @@ const SUBJECT_NOT_FOUND = homeError('HOME_SUBJECT_NOT_FOUND');
 const FACT_NOT_FOUND = homeError('HOME_FACT_NOT_FOUND');
 const FACT_TRANSITION_INVALID = homeError('HOME_FACT_TRANSITION_INVALID');
 const CATEGORY_MISMATCH = homeError('HOME_EQUIPMENT_CATEGORY_MISMATCH');
+// FIX-HOME-006 (decision D4)
+const CONSENT_REQUIRED = homeError('HOME_WAITLIST_CONSENT_REQUIRED');
+const CONSENT_UNAVAILABLE = homeError('HOME_WAITLIST_CONSENT_UNAVAILABLE');
+const AREA_SERVED = homeError('HOME_WAITLIST_AREA_SERVED');
+const ENTRY_NOT_FOUND = homeError('HOME_WAITLIST_ENTRY_NOT_FOUND');
+const GEOGRAPHY_NOT_FOUND = homeError('HOME_GEOGRAPHY_NOT_FOUND');
+const REGION_TRANSITION_INVALID = homeError('HOME_SERVICE_REGION_TRANSITION_INVALID');
+const POSTAL_CODE_COVERED = homeError('HOME_POSTAL_CODE_COVERED');
+
+/** What every privileged geography command can answer: its body, the lookup, the version. */
+const GEOGRAPHY_COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  REQUEST_INVALID,
+  GEOGRAPHY_NOT_FOUND,
+  VERSION_CONFLICT,
+  WRITE_REJECTED,
+]);
 
 /** What a read of a property can answer. */
 const READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([
@@ -385,6 +408,165 @@ export function homeRoutes(options: HomeRoutesOptions): RouteDefinition[] {
             pathId(request, 'factId', 'fact_id'),
           ),
         ),
+    }),
+    ...geographyRoutes(application),
+  ];
+}
+
+/**
+ * The FIX-HOME-006 routes (decisions D4, D8, D10; the plan's section 1.2.1): the ZIP-first
+ * serviceability check and the waitlist for a homeowner, and the privileged geography
+ * administration on the management surface (`geography.*`, `waitlist.read-demand`: `platform_admin`
+ * only in Wave 1; a `market` assignment grants nothing, ADR-0012 R9). Every permission has no
+ * resource type (R17); the waitlist handlers act only on the actor's own entries. `JoinWaitlist`
+ * reads the consent through the Home Intelligence port inside the request transaction, on the
+ * decision pool (ADR-0011 P1). Every `POST` is idempotent; the privileged updates are versioned.
+ */
+function geographyRoutes(application: HomeIntelligenceApplication): RouteDefinition[] {
+  const { commands, queries } = application;
+  const regionId = (request: ApiRequest): string =>
+    pathId(request, 'serviceRegionId', 'service_region_id');
+  const manage = (input: {
+    readonly path: string;
+    readonly operationId: string;
+    readonly errors: readonly ErrorDefinition[];
+    readonly handle: RouteHandler;
+  }): RouteDefinition =>
+    route({
+      method: 'POST',
+      path: input.path,
+      operationId: input.operationId,
+      body: 'json',
+      idempotency: 'required',
+      concurrency: 'expected-version',
+      access: access(GEOGRAPHY_MANAGE),
+      errors: input.errors,
+      handle: input.handle,
+    });
+  const onRegion = (request: ApiRequest) => ({
+    actor: actingUser(request),
+    id: regionId(request),
+    body: request.body,
+  });
+
+  return [
+    route({
+      method: 'GET',
+      path: '/serviceability',
+      operationId: 'checkServiceability',
+      access: access(SERVICEABILITY_CHECK),
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(await queries.checkServiceability(request.query.get('postal_code') ?? undefined)),
+    }),
+    route({
+      method: 'POST',
+      path: '/waitlist-entries',
+      operationId: 'joinWaitlist',
+      body: 'json',
+      idempotency: 'required',
+      access: access(WAITLIST_JOIN),
+      errors: [REQUEST_INVALID, CONSENT_REQUIRED, CONSENT_UNAVAILABLE, AREA_SERVED, WRITE_REJECTED],
+      handle: async (request) =>
+        answer(
+          await commands.joinWaitlist(transactionOf(request), {
+            actor: actingUser(request),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/waitlist-entries',
+      operationId: 'listMyWaitlistEntries',
+      access: access(WAITLIST_READ),
+      handle: async (request) =>
+        ok(await queries.listMyWaitlistEntries(actingUser(request).userId)),
+    }),
+    route({
+      method: 'POST',
+      path: '/waitlist-entries/:entryId/leave',
+      operationId: 'leaveWaitlist',
+      idempotency: 'required',
+      access: access(WAITLIST_LEAVE),
+      errors: [REQUEST_INVALID, ENTRY_NOT_FOUND, WRITE_REJECTED],
+      handle: async (request) =>
+        answer(
+          await commands.leaveWaitlist(transactionOf(request), {
+            actor: actingUser(request),
+            entryId: pathId(request, 'entryId', 'waitlist_entry_id'),
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/markets',
+      operationId: 'listMarkets',
+      access: access(GEOGRAPHY_READ),
+      handle: async () => ok(await queries.listMarkets()),
+    }),
+    manage({
+      path: '/manage/markets/:marketId',
+      operationId: 'updateMarket',
+      errors: GEOGRAPHY_COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.updateMarket(transactionOf(request), {
+            actor: actingUser(request),
+            id: pathId(request, 'marketId', 'market_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    manage({
+      path: '/manage/service-regions/:serviceRegionId',
+      operationId: 'renameServiceRegion',
+      errors: GEOGRAPHY_COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(await commands.renameServiceRegion(transactionOf(request), onRegion(request))),
+    }),
+    manage({
+      path: '/manage/communities/:communityId',
+      operationId: 'renameCommunity',
+      errors: GEOGRAPHY_COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.renameCommunity(transactionOf(request), {
+            actor: actingUser(request),
+            id: pathId(request, 'communityId', 'community_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    manage({
+      path: '/manage/service-regions/:serviceRegionId/coverage',
+      operationId: 'updateServiceRegionCoverage',
+      errors: [...GEOGRAPHY_COMMAND_ERRORS, POSTAL_CODE_COVERED],
+      handle: async (request) =>
+        answer(
+          await commands.updateServiceRegionCoverage(transactionOf(request), onRegion(request)),
+        ),
+    }),
+    manage({
+      path: '/manage/service-regions/:serviceRegionId/open',
+      operationId: 'openServiceRegion',
+      errors: [...GEOGRAPHY_COMMAND_ERRORS, REGION_TRANSITION_INVALID],
+      handle: async (request) =>
+        answer(await commands.openServiceRegion(transactionOf(request), onRegion(request))),
+    }),
+    manage({
+      path: '/manage/service-regions/:serviceRegionId/close',
+      operationId: 'closeServiceRegion',
+      errors: [...GEOGRAPHY_COMMAND_ERRORS, REGION_TRANSITION_INVALID],
+      handle: async (request) =>
+        answer(await commands.closeServiceRegion(transactionOf(request), onRegion(request))),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/waitlist-demand',
+      operationId: 'getWaitlistDemand',
+      access: access(WAITLIST_READ_DEMAND),
+      handle: async () => ok(await queries.getWaitlistDemand()),
     }),
   ];
 }

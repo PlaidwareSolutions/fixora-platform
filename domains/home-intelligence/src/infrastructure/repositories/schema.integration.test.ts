@@ -43,6 +43,28 @@ const HOME_TABLES = [
   'system_categories',
 ];
 
+/**
+ * The tables, and the objects on `properties`, that FIX-HOME-006's `0017` adds: its own suite
+ * (`geography-schema.integration.test.ts`) covers them, so this FIX-HOME-001/003 suite leaves them out.
+ */
+const GEOGRAPHY_TABLES: ReadonlySet<string> = new Set([
+  'communities',
+  'markets',
+  'service_region_coverage_versions',
+  'service_region_postal_codes',
+  'service_regions',
+  'waitlist_entries',
+]);
+const GEOGRAPHY_PREFIXES = [...GEOGRAPHY_TABLES].map((table) => `${table}_`);
+const GEOGRAPHY_ON_PROPERTIES: ReadonlySet<string> = new Set([
+  'properties_market_id_fkey',
+  'properties_market_id_idx',
+]);
+const isGeographyObject = (name: string): boolean =>
+  GEOGRAPHY_ON_PROPERTIES.has(name) || GEOGRAPHY_PREFIXES.some((prefix) => name.startsWith(prefix));
+const notGeography = <T extends { table_name: string }>(rows: readonly T[]): T[] =>
+  rows.filter((row) => !GEOGRAPHY_TABLES.has(row.table_name));
+
 interface ColumnRow extends QueryRow {
   readonly table_name: string;
   readonly column_name: string;
@@ -395,8 +417,8 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'home' AND c.relkind = 'r' ORDER BY c.relname`,
     );
-    expect(rows.map((row) => row.table_name)).toEqual(HOME_TABLES);
-    for (const row of rows) {
+    expect(notGeography(rows).map((row) => row.table_name)).toEqual(HOME_TABLES);
+    for (const row of notGeography(rows)) {
       const internal = row.table_name.endsWith('_categories');
       expect(row.comment, row.table_name).toMatch(internal ? /^INTERNAL\. / : /^CONFIDENTIAL\. /);
     }
@@ -421,7 +443,7 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'home' AND NOT t.tgisinternal ORDER BY 1, 2`,
     );
-    expect(triggers).toEqual([
+    expect(notGeography(triggers)).toEqual([
       {
         table_name: 'equipment_identifiers',
         trigger: 'equipment_identifiers_reject_truncate',
@@ -489,7 +511,7 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
          AND NOT i.indisprimary AND NOT i.indisunique ORDER BY 1`,
     );
     // the D6 indexes, each serving one named query
-    expect(indexes).toEqual([
+    expect(indexes.filter((row) => !isGeographyObject(row.index_name))).toEqual([
       { index_name: 'equipment_identifiers_equipment_id_idx', partial: false },
       { index_name: 'equipment_property_id_idx', partial: false },
       { index_name: 'fact_provenance_supersedes_fact_id_idx', partial: true },
@@ -566,9 +588,11 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
   });
 
   test('AC-01: provenance fields have no default; confidence is unrounded numeric; only the property is versioned', async () => {
-    const rows = await adm().rows<ColumnRow>(
-      `SELECT table_name, column_name, data_type, is_nullable, column_default, numeric_precision
+    const rows = notGeography(
+      await adm().rows<ColumnRow>(
+        `SELECT table_name, column_name, data_type, is_nullable, column_default, numeric_precision
        FROM information_schema.columns WHERE table_schema = 'home' ORDER BY table_name, column_name`,
+      ),
     );
     const column = (table: string, name: string) =>
       rows.find((row) => row.table_name === table && row.column_name === name);
@@ -623,8 +647,10 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
   // AC-08 -----------------------------------------------------------------------------------------
 
   test('AC-08: no home column can hold a name, e-mail, phone or provider subject', async () => {
-    const rows = await adm().rows<{ table_name: string; column_name: string }>(
-      "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'home'",
+    const rows = notGeography(
+      await adm().rows<{ table_name: string; column_name: string }>(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'home'",
+      ),
     );
     expect(rows.length).toBeGreaterThan(0);
     const person = [
@@ -1531,6 +1557,7 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
     ]);
     const missing = rows
       .map((row) => row.name)
+      .filter((name) => !isGeographyObject(name))
       .filter((name) => !exercised.has(name) && !implied.has(name));
     expect(missing).toEqual([]);
   });

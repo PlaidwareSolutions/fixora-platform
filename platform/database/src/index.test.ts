@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import * as api from './index.js';
 
 describe('the public entry point', () => {
-  test('exports exactly the FIX-DATA-001 capability, the FIX-DATA-002 and FIX-DEP-007 error definitions, the FIX-DATA-003 transaction foundation and the FIX-API-004 concurrency standard', () => {
+  test('exports exactly the FIX-DATA-001 capability, the FIX-DATA-002 and FIX-DEP-007 error definitions, the FIX-DATA-003 transaction foundation, the FIX-API-004 concurrency standard and the FIX-HOME-006 pool settings', () => {
     expect(Object.keys(api).sort()).toEqual(
       [
         'APPROVED_SCHEMAS',
@@ -23,6 +23,8 @@ describe('the public entry point', () => {
         'DATABASE_COMMIT_UNKNOWN',
         'TRANSACTION_ERRORS',
         'createDatabase',
+        'DECISION_POOL_SETTINGS',
+        'REQUEST_POOL_SETTINGS',
         'databaseSection',
         'isApprovedSchema',
         'jsonParam',

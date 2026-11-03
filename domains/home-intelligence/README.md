@@ -16,9 +16,66 @@ domain operations in `src/domain/state-machines/`, the same rules applied again 
 and, for statuses and supersession, by the database (migration `0014`). **FIX-HOME-002** added the
 application layer (section "Application layer" below): the Wave 1 commands and queries, their
 permissions, the composition-root entry `./application` and the DTO types of the facade `.`.
-Events are FIX-HOME-004's, the full authorization matrix and the account-deletion consumer
-FIX-HOME-005's, geography FIX-HOME-006's. Records: `docs/implementation/FIX-HOME-001-plan.md`,
-`docs/implementation/FIX-HOME-003-plan.md`, `docs/implementation/FIX-HOME-002-plan.md`.
+**FIX-HOME-006** added the geography of FD-01 and the out-of-area waitlist (section "Geography and
+the waitlist" below), the wave's first port and the facade's first function. Events are
+FIX-HOME-004's, the full authorization matrix and the account-deletion consumer FIX-HOME-005's.
+Records: `docs/implementation/FIX-HOME-001-plan.md`, `docs/implementation/FIX-HOME-003-plan.md`,
+`docs/implementation/FIX-HOME-002-plan.md`, `docs/implementation/FIX-HOME-006-plan.md`.
+
+## Geography and the waitlist (FIX-HOME-006)
+
+Markets, service regions and communities are data in `home` (migration `0017`): names, the
+ISO 3166-1 country, the ISO 3166-2 jurisdiction and the IANA time zone are rows, never code
+constants, and a source scan fails if the launch market's zone name appears outside the seed and
+tests. The seed is one placeholder market (`US`, `US-TX`, ids fixed in `0017`), one placeholder
+service region (`CLOSED`, no coverage) and one placeholder community; pilot names and ZIP codes are
+the founder's (FD-01 F-1, F-4) and arrive as data through the privileged commands.
+
+- **Coverage** is a service region's list of five-digit ZIP codes (FD-01 statement 6); a ZIP belongs
+  to at most one region; each replacement is kept, by version, in the append-only
+  `home.service_region_coverage_versions`. A community's optional ZIP list only attributes a
+  property; no Wave 1 command sets it (follow-up HOME6-F1).
+- **Serviceability** (`CheckServiceability`) is ZIP-first: serviceable when an `OPEN` region of an
+  `ACTIVE` market covers the ZIP (a ZIP+4 reads as its ZIP); otherwise out of area with the waitlist
+  offered, naming the market when a closed region covers it. Read from PostgreSQL every time.
+- **A property's market** is resolved from its address ZIP by `CreateProperty` and
+  `UpdatePropertyAddress` (never a refusal, OD-HOME-006-01) and kept until the address changes; a
+  coverage change does not re-resolve it. Region and community are derived on read. Every property
+  response carries `geography` (market id and name, time zone, region and community), each part
+  `null` when unknown.
+- **Waitlist:** `JoinWaitlist` reads the homeowner's `waitlist` consent at decision time through the
+  port `src/application/ports/waitlist-consent.ts` (declared in the manifest's `ports`; the API's
+  composition-root adapter calls Customer & Identity's `getEffectiveConsent` on the decision pool,
+  ADR-0011 S2 and P1). Not granted: `HOME_WAITLIST_CONSENT_REQUIRED`; failed, timed out or unknown:
+  `HOME_WAITLIST_CONSENT_UNAVAILABLE` (503, retryable); nothing is written either way. A served ZIP
+  is `HOME_WAITLIST_AREA_SERVED`; a second join for a ZIP returns the entry. An entry holds the user
+  id, the ZIP and the market only. `LeaveWaitlist` and `RemoveUserWaitlistEntries` (the user, or a
+  system actor the operation names: none until FIX-HOME-005 registers its consumers) share one hard
+  delete, one audit row per entry, with no ZIP. No command writes consent.
+- **Administration** (`geography.manage`, `platform_admin` only in Wave 1): `UpdateMarket` (name and
+  IANA time zone), `RenameServiceRegion`, `RenameCommunity`, `UpdateServiceRegionCoverage`,
+  `OpenServiceRegion`, `CloseServiceRegion`, each versioned and audited with before and after
+  summaries (names, state, time zone, versions, coverage version and size; never the ZIP list).
+  Reads: `ListMarkets` (`geography.read`) and `GetWaitlistDemand` (`waitlist.read-demand`, counts by
+  ZIP and market, never a user).
+- **Facade** (`public.ts`): `createHomeIntelligenceFacade({ database }).getGeographyPath(id)`, for a
+  market or service region: `{ found, level, path: { country, state, market, serviceRegion? } }`
+  (ADR-0010 PE-3), read by FIX-RISK-005's routes; no `Transaction` in its types.
+- **Permissions** (`HOME_GEOGRAPHY_PERMISSIONS`, no resource type): `serviceability.check`,
+  `waitlist.join`, `waitlist.leave`, `waitlist.read` (held by `homeowner` and `platform_admin`) and
+  `geography.read`, `geography.manage`, `waitlist.read-demand` (`platform_admin`), landed by the
+  Customer & Identity migration `0018_identity-home-geography-permissions.sql` (ADR-0012 R11).
+- **Observability:** the `home command` log line names `market_id` when known; counters
+  `home.serviceability_checks` (`result`) and `home.commands`; gauge `home.waitlist.size`
+  (`market_known`: a metric label never names an identifier, so the size of each market comes from
+  `GetWaitlistDemand`).
+- **Errors:** `HOME_WAITLIST_CONSENT_REQUIRED` (422), `HOME_WAITLIST_CONSENT_UNAVAILABLE` (503),
+  `HOME_WAITLIST_AREA_SERVED` (409), `HOME_WAITLIST_ENTRY_NOT_FOUND` (404),
+  `HOME_GEOGRAPHY_NOT_FOUND` (404), `HOME_SERVICE_REGION_TRANSITION_INVALID` (409),
+  `HOME_POSTAL_CODE_COVERED` (409); an invalid ZIP or time zone is `HOME_REQUEST_INVALID` naming the
+  field, never the value.
+- **Specification:** the `WaitlistEntry` entity and these operations join specification sections 3,
+  7 and 8 (and the manifest lists) with the amendment OD-HOME-006-03, drafted in the record.
 
 ## Application layer (FIX-HOME-002)
 

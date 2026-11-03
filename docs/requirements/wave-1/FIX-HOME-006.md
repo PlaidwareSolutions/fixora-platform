@@ -134,6 +134,8 @@ Marketplace & Supply owns `ServiceZone` (technician service zones, `SERVICE_ZONE
   | `waitlist.join`, `waitlist.leave`, `waitlist.read` | `homeowner`; the handler limits each to the actor's own entries |
   | `geography.read`, `geography.manage`, `waitlist.read-demand` | `platform_admin` |
 
+  Fixed by the plan (`docs/implementation/FIX-HOME-006-plan.md`, decision D4 and section 1.2.2): these seven keys as listed, each with no resource type; `platform_admin` also holds the four homeowner keys (ADR-0012 R12). Landed by the Customer & Identity migration `0018_identity-home-geography-permissions.sql` (R11).
+
 - **Resource relationship:** a waitlist entry is visible only to its user.
 - **Negative cases:**
   - anonymous: 401;

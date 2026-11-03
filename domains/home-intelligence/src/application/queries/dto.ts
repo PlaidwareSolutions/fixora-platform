@@ -22,6 +22,22 @@ export interface AddressResponse {
   readonly country_code: string;
 }
 
+/**
+ * A property's geography (FIX-HOME-006 D15): the market its address ZIP resolved to when the
+ * address was last set, with the market's IANA time zone, and the service region and community the
+ * ZIP falls in today within that market. Every part is `null` when unknown; clients read these and
+ * hold no geography constant.
+ */
+export interface PropertyGeographyResponse {
+  readonly market_id: string | null;
+  readonly market_name: string | null;
+  readonly time_zone: string | null;
+  readonly service_region_id: string | null;
+  readonly service_region_name: string | null;
+  readonly community_id: string | null;
+  readonly community_name: string | null;
+}
+
 export interface PropertyResponse {
   readonly property_id: string;
   /** `null` only once a deleted account's household reference was removed (FD-14 statement 2). */
@@ -30,6 +46,7 @@ export interface PropertyResponse {
   readonly status: string;
   readonly version: number;
   readonly address: AddressResponse | null;
+  readonly geography: PropertyGeographyResponse;
   readonly status_changed_at: string;
   readonly created_at: string;
   readonly updated_at: string;
@@ -173,3 +190,123 @@ export interface FactSupersededResponse {
   readonly superseded_fact_id: string;
   readonly fact: FactResponse;
 }
+
+// geography and the waitlist (FIX-HOME-006 decision D4) -----------------------------------------
+
+/** `CheckServiceability`: ZIP-first (FD-01 statement 6). */
+export interface ServiceabilityResponse {
+  readonly postal_code: string;
+  /** `serviceable` or `out_of_area`. */
+  readonly result: string;
+  readonly serviceable: boolean;
+  /** True when out of area: the homeowner may join the waitlist. */
+  readonly waitlist_offered: boolean;
+  /** The market of the region covering the ZIP, open or closed; `null` when no region covers it. */
+  readonly market: {
+    readonly market_id: string;
+    readonly display_name: string;
+    readonly time_zone: string;
+  } | null;
+  readonly service_region: {
+    readonly service_region_id: string;
+    readonly display_name: string;
+    /** `OPEN` or `CLOSED`. */
+    readonly status: string;
+  } | null;
+}
+
+/** A waitlist entry: the ZIP code and the market only (FD-14 "Waitlist entries"). */
+export interface WaitlistEntryResponse {
+  readonly waitlist_entry_id: string;
+  readonly postal_code: string;
+  readonly market_id: string | null;
+  readonly created_at: string;
+}
+
+export interface WaitlistEntryListResponse {
+  readonly entries: readonly WaitlistEntryResponse[];
+}
+
+export interface WaitlistEntryLeftResponse {
+  readonly waitlist_entry_id: string;
+  readonly deleted: boolean;
+}
+
+export interface WaitlistEntriesRemovedResponse {
+  readonly user_id: string;
+  readonly deleted: number;
+}
+
+export interface MarketResponse {
+  readonly market_id: string;
+  readonly display_name: string;
+  readonly country_code: string;
+  /** ISO 3166-2, for example a state (ADR-0010 PE-1). */
+  readonly jurisdiction_code: string;
+  readonly time_zone: string;
+  /** `ACTIVE` or `INACTIVE`. */
+  readonly status: string;
+  readonly version: number;
+  readonly updated_at: string;
+}
+
+export interface ServiceRegionResponse {
+  readonly service_region_id: string;
+  readonly market_id: string;
+  readonly display_name: string;
+  /** `OPEN` or `CLOSED`. */
+  readonly status: string;
+  readonly coverage_version: number;
+  /** The coverage, sorted. */
+  readonly postal_codes: readonly string[];
+  readonly version: number;
+  readonly updated_at: string;
+}
+
+export interface CommunityResponse {
+  readonly community_id: string;
+  readonly service_region_id: string;
+  readonly display_name: string;
+  readonly postal_codes: readonly string[];
+  readonly version: number;
+  readonly updated_at: string;
+}
+
+export interface MarketListResponse {
+  readonly markets: readonly (MarketResponse & {
+    readonly service_regions: readonly (ServiceRegionResponse & {
+      readonly communities: readonly CommunityResponse[];
+    })[];
+  })[];
+}
+
+/** Aggregate demand: counts only, never a user id (requirement invariant 7). */
+export interface WaitlistDemandResponse {
+  readonly by_postal_code: readonly {
+    readonly postal_code: string;
+    readonly market_id: string | null;
+    readonly entries: number;
+  }[];
+  readonly by_market: readonly {
+    readonly market_id: string | null;
+    readonly entries: number;
+  }[];
+}
+
+/** The facade's geography path (FIX-HOME-006 D11; ADR-0010 PE-3 shape). */
+export interface GeographyPathView {
+  readonly country: string;
+  /** ISO 3166-2, for example a state (ADR-0010 PE-1). */
+  readonly state: string;
+  readonly market: string;
+  /** Present for a service region only. */
+  readonly serviceRegion?: string;
+}
+
+export type GeographyNodeView =
+  | { readonly found: false }
+  | {
+      readonly found: true;
+      readonly level: 'market' | 'service_region';
+      readonly path: GeographyPathView;
+    };
