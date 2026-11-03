@@ -288,16 +288,16 @@ describe('the page carries the report content and navigation', () => {
     }
     assert.equal(status.match(/<li class="wave-cell/g).length, model.visuals.progress.waves.length);
     assert.equal(status.match(/aria-current="step"/g).length, 1);
-    // The hidden "Now" slot sits right after the wave row, before the links to the details.
+    // The hidden "Now" slot ends the status tiles row, above the wave row (owner request of
+    // 2026-11-02).
     const nowSlot = locateLiveSlot(html, NOW_LIVE_ID);
     assert.equal(nowSlot.evidenceSha, model.claims.mainSha);
     const nowHtml = html.slice(nowSlot.start, nowSlot.end);
     assert.ok(nowHtml.startsWith(`<section class="live" id="${NOW_LIVE_ID}"`));
     assert.ok(nowHtml.includes(`data-evidence-sha="${model.claims.mainSha}" hidden>`));
     assert.ok(!nowHtml.includes('status-live-now'));
-    assert.ok(html.slice(0, nowSlot.start).endsWith('</ol>\n'));
-    assert.ok(html.lastIndexOf('<ol class="wave-strip"', nowSlot.start) > statusSlot.end);
-    assert.ok(nowSlot.end < html.indexOf('<p class="status-links">'));
+    assert.ok(html.lastIndexOf('<div class="status-tiles">', nowSlot.start) > statusSlot.end);
+    assert.ok(html.slice(nowSlot.end).startsWith('\n</div>\n<ol class="wave-strip"'));
     assert.ok(nowSlot.end <= html.indexOf(`id="${LIVE_ID}"`));
     assert.ok(!html.includes('status-live-now'), 'the build never writes the tile itself');
     assert.ok(
@@ -337,7 +337,7 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(!glance.includes('timeline'), 'gone from the progress charts');
   });
 
-  test('the status tiles row ends with the founder decisions and the hosting spend', () => {
+  test('the status tiles row: two combined tiles, the hosting spend and the Now slot', () => {
     const tilesStart = html.indexOf('<div class="status-tiles">');
     const tilesEnd = html.indexOf('</div>\n<ol class="wave-strip"', tilesStart);
     assert.ok(tilesStart > 0 && tilesEnd > tilesStart);
@@ -353,10 +353,21 @@ describe('the page carries the report content and navigation', () => {
     ]);
     assert.ok(!labels.includes('Delivery timeline'), 'the timeline is in the live row');
     assert.deepEqual(labels.slice(-2), ['Founder decisions', 'Hosting spend'], labels.join(' | '));
-    const openers = [...tiles.matchAll(/<(div|figure) class="tile[^"]*"/g)].map(
-      (match) => match[0],
+    // Owner request of 2026-11-02: the wave, exit gate and whole plan share one tile, and next up
+    // and the founder decisions another; each section keeps its own label.
+    const combined = [
+      ...tiles.matchAll(/<div class="tile tile-combined[^"]*"[^>]*aria-label="([^"]+)">/g),
+    ];
+    assert.deepEqual(
+      combined.map((match) => match[1]),
+      ['Progress', 'Next up and founder decisions'],
     );
-    assert.equal(openers.length, labels.length, 'one label per tile');
+    const parts = tiles.match(/<div class="tile-part"/g).length;
+    const plain = tiles.match(/<div class="tile">/g).length;
+    assert.equal(parts + plain, labels.length, 'one label per section or tile');
+    const now = locateLiveSlot(tiles, NOW_LIVE_ID);
+    assert.ok(now, 'the Now slot is in the row');
+    assert.equal(tiles.slice(now.end), '\n', 'and last in it');
   });
 
   test('the stylesheet spans the timeline over two live-row cells from tablet width', () => {
