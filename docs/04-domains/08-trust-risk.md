@@ -98,9 +98,10 @@ Every state transition MUST have an explicit command/operation and test. Control
 |---|---|---|
 | `CreatePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `ValidatePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ApprovePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state; the approver is not the creator, except the Development self-approval of ADR-0010 PE-19 |
 | `ActivatePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `RetirePolicyVersion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `EvaluatePolicy` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `EvaluatePolicy` | Mutation | Synchronous command of ADR-0011 S3: commits its decision record in its own transaction before the caller writes; idempotent within one attempt by the caller's operation id |
 | `RecordRiskFinding` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `OpenIncident` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `OpenComplaint` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
@@ -111,6 +112,8 @@ Every state transition MUST have an explicit command/operation and test. Control
 | `CreateEligibilityBlock` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `ClearEligibilityBlock` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `CreateManualOverride` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `PlaceRetentionHold` | Mutation | Idempotent when externally retryable; a person with a reason; no automatic hold (FD-14 F-6) |
+| `ReleaseRetentionHold` | Mutation | Idempotent when externally retryable; a person with a reason; `RELEASED` is terminal |
 
 Each command handler follows:
 
@@ -126,17 +129,22 @@ authenticate actor
   -> return stable result/error
 ```
 
+Authentication, authorization and the idempotency key run in the API pipeline before the handler (ADR-0011 S5); the handler starts at 'load aggregate'.
+
 # 8. Query Contract
 
 | Query | Type | Contract |
 |---|---|---|
 | `GetEffectivePolicy` | Query | Authorized projection/aggregate read |
 | `GetPolicyDecision` | Query | Authorized projection/aggregate read |
+| `ListPolicies` | Query | Authorized projection/aggregate read |
+| `ListPolicyVersions` | Query | Authorized projection/aggregate read |
 | `GetEligibilityBlocks` | Query | Authorized projection/aggregate read |
 | `GetComplaint` | Query | Authorized projection/aggregate read |
 | `GetClaim` | Query | Authorized projection/aggregate read |
 | `ListRiskQueue` | Query | Authorized projection/aggregate read |
 | `GetOverrideHistory` | Query | Authorized projection/aggregate read |
+| `GetRetentionHolds` | Query | Answers whether a subject is held; called by other domains through the public facade (ADR-0011); a failure is treated as held |
 
 Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather than persistence entities.
 
@@ -172,9 +180,11 @@ Consumers are idempotent. Event consumption MUST NOT create hidden cross-domain 
 
 # 11. Synchronous Dependencies
 
-- Identity for actor/permissions.
-- Relevant owning domain for contextual facts; policy engine consumes snapshots, not repositories.
-- Operations for human cases.
+- In Wave 1, Trust & Risk declares no port and calls no other domain (ADR-0011 S4).
+- Facts from other domains arrive in the caller's context snapshot or as command input from the route; the policy engine consumes snapshots, not repositories.
+- Authorization of the actor and permissions runs in the API pipeline (ADR-0011 S5).
+- Operations for human cases, from the wave that adds the Operations domain (linking a configuration fault to an `OpsCase`, ADR-0010 PE-5), through a port declared then within ADR-0011 S4.
+- Other domains call `EvaluatePolicy` and `GetRetentionHolds` through the public facade, which never joins the caller's transaction (ADR-0011 T2).
 
 Synchronous calls are reserved for information required to decide the current command. Non-critical enrichment SHOULD be asynchronous.
 
@@ -371,3 +381,11 @@ The domain foundation is complete when:
 - **Not decided here.** When a hold must be placed and who may place or release one (FD-14 F-6, counsel brief question 4); every policy value.
 - **Requirements.** FIX-RISK-003 implements the transitions and their guards; FIX-RISK-002 the commands and FIX-RISK-005 the operations route.
 
+# Amendment: application layer (FIX-RISK-002)
+
+**Approved by the founder by merging this amendment's pull request**, under open decision OD-RISK-002-01 (FIX-RISK-002 plan). It applies ADR-0010 PE-12, PE-17 and PE-22, ADR-0011 S3 to S5 and T2, and FD-14 follow-up F-6. It edits sections 7, 8 and 11 in place; the rest of the text above is unchanged and reads together with it.
+
+- **Section 7, Command contract.** Section 7 gains `ApprovePolicyVersion`, `PlaceRetentionHold` and `ReleaseRetentionHold` and restates `EvaluatePolicy`.
+- **Section 8, Query contract.** Section 8 gains `ListPolicies`, `ListPolicyVersions` and `GetRetentionHolds`.
+- **Section 11, Synchronous dependencies.** Section 11 records that Trust & Risk has no port in Wave 1 and when the Operations dependency arrives.
+- **Not decided here.** When a hold applies and who may place or release one stay open under FD-14 F-6.
