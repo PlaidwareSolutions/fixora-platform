@@ -420,6 +420,19 @@ refusals), `home-waitlist` (consent granted, refused and unavailable, duplicate 
 removal path, demand, no ZIP in logs or audit rows), the `0018` rows in `home-permissions`, the port
 contract suite `waitlist-consent-port` (the fake and the real adapter on a one-connection decision
 pool) and the P1 pool-saturation test `waitlist-pools`.
+FIX-HOME-005 adds the authorization matrix `home-matrix` (all 27 Home routes against the six actor
+kinds of `src/test-support/home-actors.ts` - anonymous, stranger, a `market`-only holder, member,
+owner and admin - including the archived property, the precise 403/404 denies, hidden and unknown
+ids, another user's waitlist entry, the authoriser unavailable or malformed, and the denial log
+lines), the audit inventory `home-audit` (the 18 material actions, one minimised row each, and the
+FIX-HOME-004 event per mapped command), `home-concurrency` (two commands at one version, two
+archives, two coverage replacements), two more `home-failures` cases (a geography command and a join
+failing after the audit write) and the unit suite `home-policy-review` (no `EvaluatePolicy` port, no
+policy or feature-flag import, no role name in the matrix). **A new Home route is added to the
+matrix table in `home-matrix.integration.test.ts`;** its first test fails until it is, and
+`routes/home.test.ts` refuses a route without a permission (AC-10). The matrix runs once per actor
+provider: the test authoriser now, the composed Customer & Identity `Authorizer` once FIX-ID-005
+lands.
 Every response they read is checked against its schema with `assertResponseMatchesSchema`
 (`@fixora/platform-api-contract/testing`) and every error code against the operation's catalog.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap
