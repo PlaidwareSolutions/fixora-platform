@@ -94,7 +94,11 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
         }),
       );
       expect(valueOf(granted).data.status).toBe('GRANTED');
-      expect(granted.tables).toEqual(['identity.consents', 'platform.audit_events']);
+      expect(granted.tables).toEqual([
+        'identity.consents',
+        'platform.audit_events',
+        'platform.outbox_events',
+      ]);
       t1();
       expect(await statusOf(user.userId, consentType)).toBe('GRANTED');
       const others = (await h().app.queries.getEffectiveConsent(user.userId)).consents.filter(
@@ -152,7 +156,11 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
       document_type: 'privacy_policy',
       version: '2026-11-01',
     });
-    expect(ran.tables).toEqual(['identity.terms_acceptances', 'platform.audit_events']);
+    expect(ran.tables).toEqual([
+      'identity.terms_acceptances',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
     t1();
     const stored = await db().transaction((tx) =>
       consentLedgerRepository.listTermsAcceptances(tx, user.userId),
@@ -185,7 +193,11 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
       ),
     );
     const sms = await enable('sms');
-    expect(sms.tables).toEqual(['identity.communication_preferences', 'platform.audit_events']);
+    expect(sms.tables).toEqual([
+      'identity.communication_preferences',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
     t1();
     valueOf(await enable('email'));
     expect(await h().app.queries.getCommunicationPreferences(user.userId)).toEqual({
@@ -201,6 +213,7 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
       'identity.communication_preferences',
       'identity.consents',
       'platform.audit_events',
+      'platform.outbox_events',
     ]);
     t1();
     expect(

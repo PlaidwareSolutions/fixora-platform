@@ -13,6 +13,7 @@ import {
   requestInvalid,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `UpdateCommunicationPreference` (FIX-ID-002 decision D11; invariant 4; reading R-1): sets one
@@ -87,17 +88,22 @@ export function updateCommunicationPreference(
         topic: preference.topic,
         enabled: preference.enabled,
       });
-      return {
-        outcome: 'changed',
-        aggregateId: preference.id,
-        data,
-        event: {
-          eventType: 'COMMUNICATION_PREFERENCE_CHANGED',
-          aggregateType: 'communication_preference',
+      return appendCommandEvents(
+        runtime,
+        tx,
+        { type: 'user', id: actor.userId },
+        {
+          outcome: 'changed',
           aggregateId: preference.id,
-          facts: { ...data, user_id: actor.userId },
+          data,
+          event: {
+            eventType: 'COMMUNICATION_PREFERENCE_CHANGED',
+            aggregateType: 'communication_preference',
+            aggregateId: preference.id,
+            facts: { ...data, user_id: actor.userId },
+          },
         },
-      };
+      );
     },
   );
 }

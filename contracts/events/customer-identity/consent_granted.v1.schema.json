@@ -2,21 +2,46 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:fixora:events:customer_identity:consent_granted:v1",
   "title": "fixora.customer_identity.consent_granted payload, version 1",
-  "description": "A person granted a consent (Canonical Event Catalog section 12: consent_type, scope, status, policy_or_terms_version where applicable, effective_at, with subject references). Registered by FIX-EVT-001 (decision D6) as the first contract; the Customer & Identity domain owns its evolution. Identifiers only, no personal data, no document contents.",
+  "description": "A person granted a consent (Canonical Event Catalog section 12: consent_type, scope, status, policy_or_terms_version where applicable, effective_at, with subject references). Registered by FIX-EVT-001 (decision D6) as the first contract; the Customer & Identity domain owns its evolution. Identifiers only, no personal data, no document contents. Tightened by FIX-ID-004 (decision D4): consent_type is one of the five FIX-ID-001 keys, scope and policy_or_terms_version follow the domain's own rules. Tightened by FIX-ID-004 (decision D4): consent_type is one of the five FIX-ID-001 keys, scope and policy_or_terms_version follow the domain's own rules.",
   "type": "object",
   "additionalProperties": false,
   "required": ["user_id", "household_id", "consent_type", "scope", "status", "effective_at"],
   "properties": {
-    "user_id": { "type": "string", "format": "uuid" },
-    "household_id": { "type": ["string", "null"], "format": "uuid" },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "household_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
     "consent_type": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+      "enum": [
+        "media_capture",
+        "audio_narration",
+        "ai_training_evaluation",
+        "marketing",
+        "waitlist"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(?::[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$",
+      "maxLength": 128
+    },
+    "status": {
+      "type": "string",
+      "enum": ["granted"]
+    },
+    "policy_or_terms_version": {
+      "type": "string",
+      "pattern": "^(?=[\\s\\S]*\\S)\\P{Cc}+$",
       "maxLength": 64
     },
-    "scope": { "type": "string", "pattern": "\\S", "maxLength": 128 },
-    "status": { "type": "string", "enum": ["granted"] },
-    "policy_or_terms_version": { "type": "string", "pattern": "\\S", "maxLength": 64 },
-    "effective_at": { "type": "string", "format": "date-time" }
+    "effective_at": {
+      "type": "string",
+      "format": "date-time"
+    }
   }
 }

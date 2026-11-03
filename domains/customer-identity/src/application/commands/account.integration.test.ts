@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import {
@@ -97,7 +99,11 @@ describe('FIX-ID-002 Account commands against a real PostgreSQL', () => {
       }),
     );
     expect(valueOf(ran).data.account_status).toBe('ACTIVE');
-    expect(ran.tables).toEqual(['identity.users', 'platform.audit_events']);
+    expect(ran.tables).toEqual([
+      'identity.users',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
     t1();
     const audit = await readAuditEvents(db(), { actorId: TEST_SYSTEM_ACTOR_ID });
     expect(
@@ -302,7 +308,7 @@ describe('FIX-ID-002 Account commands against a real PostgreSQL', () => {
   test('AC-08: CreateHousehold racing the creator closure never leaves a CLOSED user as an active owner', async () => {
     for (const closeFirst of [true, false]) {
       const creator = await userAt(h(), 'ACTIVE');
-      const ctx = { correlation_id: `fixture-race-${String(closeFirst)}` };
+      const ctx = { correlation_id: randomUUID() };
       const create = () => (tx: Transaction) =>
         runWithContext(ctx, () =>
           h().app.commands.createHousehold(tx, { actor: as(creator.userId) }),
@@ -343,7 +349,11 @@ describe('FIX-ID-002 Account commands against a real PostgreSQL', () => {
       }),
     );
     expect(valueOf(ran).data.account_status).toBe('ACTIVE');
-    expect(ran.tables).toEqual(['identity.users', 'platform.audit_events']);
+    expect(ran.tables).toEqual([
+      'identity.users',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
     t1();
     const audit = (await readAuditEvents(db(), { actorId: operator })).filter(
       (row) => row.action === 'identity.user.reinstate' && row.resource_id === target.userId,
@@ -408,6 +418,7 @@ describe('FIX-ID-002 Account commands against a real PostgreSQL', () => {
       'identity.households',
       'identity.users',
       'platform.audit_events',
+      'platform.outbox_events',
     ]);
     t1();
     const audit = (await readAuditEvents(db(), { actorId: owner.userId })).at(-1);
@@ -457,7 +468,7 @@ describe('FIX-ID-002 Account commands against a real PostgreSQL', () => {
         householdRole: 'owner',
       }),
     );
-    const ctx = { correlation_id: 'fixture-household-conflict' };
+    const ctx = { correlation_id: randomUUID() };
     const closeOf = (owner: { userId: string; version: number }) => (tx: Transaction) =>
       runWithContext(ctx, () =>
         h().app.commands.closeOwnAccount(tx, {

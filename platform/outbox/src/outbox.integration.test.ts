@@ -75,7 +75,7 @@ const consentGranted = (overrides: Partial<OutboxEventInput> = {}): OutboxEventI
   payload: {
     user_id: IDS.user,
     household_id: null,
-    consent_type: 'marketing_email',
+    consent_type: 'marketing',
     scope: 'homeowner_account',
     status: 'granted',
     effective_at: '2026-10-31T09:15:00Z',

@@ -48,7 +48,7 @@ describe('P1 pool saturation: concurrent joins over a small request pool and a o
     });
     for (let index = 0; index < REQUESTS; index += 1) {
       const created = await activeUser(a());
-      await runWithContext({ correlation_id: `fixture-consent-${randomUUID()}` }, () =>
+      await runWithContext({ correlation_id: randomUUID() }, () =>
         a().faults.transaction((tx) =>
           a().application.commands.grantConsent(tx, {
             actor: { type: 'user', userId: created.userId },

@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
+import type { HouseholdRole } from '../../domain/aggregates/household.js';
 import type { User } from '../../domain/aggregates/user-account.js';
 import type { IdentityActor } from '../../domain/state-machines/account.js';
 import type { ClosurePlan } from '../../domain/state-machines/close-account.js';
@@ -21,6 +22,7 @@ import {
   readReason,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 import { type UserAccountDto, userAccountDto } from './register-user.js';
 
 /**
@@ -101,7 +103,7 @@ async function changeAccount(
     before: { ...result.audit.before },
     after: { ...result.audit.after },
   });
-  return {
+  return appendCommandEvents(runtime, tx, auditActor, {
     outcome: 'changed',
     aggregateId: userId,
     data: userAccountDto(user),
@@ -111,7 +113,7 @@ async function changeAccount(
       aggregateId: userId,
       facts: { user_id: userId, account_status: user.status, version: user.version },
     },
-  };
+  });
 }
 
 export interface VerifyUserInput {
@@ -227,8 +229,8 @@ export function reinstateUser(
   return privileged(runtime, tx, input, {
     operation: 'ReinstateUser',
     action: 'identity.user.reinstate',
-    // specification section 9 names no reinstatement event; FIX-ID-004 decides
-    eventType: null,
+    // the specification amendment of 2026-11-02 (FIX-ID-004 D1)
+    eventType: 'USER_REINSTATED',
     run: (t, i) => runtime.store.runReinstateUser(t, i),
   });
 }
@@ -266,6 +268,9 @@ function closedAccountDto(plan: ClosurePlan): ClosedAccountDto {
   });
 }
 
+/** The household role a promotion confers (ADR-0012 R20; the `PromoteMember` transition's target). */
+const PROMOTED_HOUSEHOLD_ROLE: HouseholdRole = 'owner';
+
 async function close(
   runtime: CommandRuntime,
   tx: Transaction,
@@ -289,23 +294,43 @@ async function close(
       promotions: dto.promotions,
     },
   });
-  return {
-    outcome: 'changed',
-    aggregateId: userId,
-    data: dto,
-    event: {
-      eventType: 'USER_CLOSED',
-      aggregateType: 'user',
+  const eventActor = { type: 'user' as const, id: actor.userId };
+  return appendCommandEvents(
+    runtime,
+    tx,
+    eventActor,
+    {
+      outcome: 'changed',
       aggregateId: userId,
-      facts: {
-        user_id: userId,
-        account_status: dto.account_status,
-        version: dto.version,
-        ended_memberships: dto.ended_memberships,
-        promotions: dto.promotions,
+      data: dto,
+      // D1 (ADR-0012 R20): each promotion is the household's own state change, for the member's notice
+      additionalEvents: dto.promotions.map((promotion) => ({
+        eventType: 'HOUSEHOLD_OWNER_PROMOTED',
+        aggregateType: 'household',
+        aggregateId: promotion.household_id,
+        facts: {
+          household_id: promotion.household_id,
+          household_member_id: promotion.household_member_id,
+          user_id: promotion.user_id,
+          household_role: PROMOTED_HOUSEHOLD_ROLE,
+          closed_user_id: userId,
+        },
+      })),
+      event: {
+        eventType: 'USER_CLOSED',
+        aggregateType: 'user',
+        aggregateId: userId,
+        facts: {
+          user_id: userId,
+          account_status: dto.account_status,
+          version: dto.version,
+          ended_memberships: dto.ended_memberships,
+          promotions: dto.promotions,
+        },
       },
     },
-  };
+    eventActor,
+  );
 }
 
 export interface CloseOwnAccountInput {

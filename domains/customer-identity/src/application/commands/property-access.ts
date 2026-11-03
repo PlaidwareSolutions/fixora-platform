@@ -23,6 +23,7 @@ import {
   requestInvalid,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `GrantPropertyAccess` and `RevokePropertyAccess` (FIX-ID-002 decisions D2 and D10;
@@ -84,7 +85,27 @@ async function grant(
     throw new AppError(IDENTITY_HOUSEHOLD_NOT_FOUND);
   }
   const result = await runtime.store.runGrantPropertyAccess(tx, { actor, propertyId, grantee });
-  if (result.outcome === 'refused') throw result.error;
+  if (result.outcome === 'refused') {
+    // D9 (ADR-0011 P-a): the system path's repeat of an active grant is a no-op, never a refusal,
+    // so the PROPERTY_CREATED consumer applies once even when a privileged user granted first
+    if (result.alreadyInState && actor.type === 'system') {
+      const active = await runtime.store.findActiveGrant(tx, propertyId, grantee);
+      if (active !== undefined) {
+        return {
+          outcome: 'unchanged',
+          aggregateId: active,
+          data: Object.freeze({
+            property_access_grant_id: active,
+            property_id: propertyId,
+            grantee_type: grantee.type,
+            grantee_id: granteeId(grantee),
+          }),
+          event: null,
+        };
+      }
+    }
+    throw result.error;
+  }
   const grantId = result.state.id;
   const data: PropertyAccessGrantDto = Object.freeze({
     property_access_grant_id: grantId,
@@ -104,7 +125,7 @@ async function grant(
       grantee_id: data.grantee_id,
     },
   });
-  return {
+  return appendCommandEvents(runtime, tx, auditActor, {
     outcome: 'created',
     aggregateId: grantId,
     data,
@@ -114,7 +135,7 @@ async function grant(
       aggregateId: grantId,
       facts: { ...data },
     },
-  };
+  });
 }
 
 export interface GrantPropertyAccessCommandInput {
@@ -232,26 +253,31 @@ export function revokePropertyAccess(
           grantee_id: granteeId(existing.grantee),
         },
       });
-      return {
-        outcome: 'changed',
-        aggregateId: grantId,
-        data: Object.freeze({
-          property_access_grant_id: grantId,
-          property_id: existing.propertyId,
-          state: 'revoked' as const,
-        }),
-        event: {
-          eventType: 'PROPERTY_ACCESS_REVOKED',
-          aggregateType: 'property_access_grant',
+      return appendCommandEvents(
+        runtime,
+        tx,
+        { type: 'user', id: actor.userId },
+        {
+          outcome: 'changed',
           aggregateId: grantId,
-          facts: {
+          data: Object.freeze({
             property_access_grant_id: grantId,
             property_id: existing.propertyId,
-            grantee_type: existing.grantee.type,
-            grantee_id: granteeId(existing.grantee),
+            state: 'revoked' as const,
+          }),
+          event: {
+            eventType: 'PROPERTY_ACCESS_REVOKED',
+            aggregateType: 'property_access_grant',
+            aggregateId: grantId,
+            facts: {
+              property_access_grant_id: grantId,
+              property_id: existing.propertyId,
+              grantee_type: existing.grantee.type,
+              grantee_id: granteeId(existing.grantee),
+            },
           },
         },
-      };
+      );
     },
   );
 }

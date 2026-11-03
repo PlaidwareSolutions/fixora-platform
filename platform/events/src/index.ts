@@ -54,4 +54,5 @@ export type {
   SchemaValidator,
 } from './types.js';
 export { EVENT_ISSUE_CODES, assertValidEvent, validateEvent } from './validate.js';
+export type { EventValidationOptions } from './validate.js';
 export type { EventIssue, EventIssueCode, EventValidationResult } from './validate.js';

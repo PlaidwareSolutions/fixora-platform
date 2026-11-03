@@ -39,15 +39,25 @@ function database(rows: (sql: string) => readonly Record<string, unknown>[] | Er
 const USER_ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
 const RETENTION_EXPIRY = 'c4be69ce-95d0-43c4-a059-98de6da62645';
 
+/** FIX-ID-004 D7: a stand-in outbox; nothing here appends. */
+const RECORDING_OUTBOX = Object.freeze({
+  append: () => Promise.reject(new Error('the composition test appends nothing')),
+});
+
 describe('composeCustomerIdentity', () => {
-  test('the application options are exactly database, logger and telemetry: no system-actor override', () => {
-    const deps = { database: database(() => []), logger, telemetry: NOOP_TELEMETRY };
+  test('the application options are exactly database, logger, telemetry and the outbox: no system-actor override', () => {
+    const deps = {
+      database: database(() => []),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox: RECORDING_OUTBOX,
+    };
     const options = customerIdentityApplicationOptions({
       ...deps,
       // a caller that tried to smuggle the override in is ignored
       systemActors: { registry: { version: 1, entries: [] }, keys: {} },
     } as typeof deps);
-    expect(Object.keys(options).sort()).toEqual(['database', 'logger', 'telemetry']);
+    expect(Object.keys(options).sort()).toEqual(['database', 'logger', 'outbox', 'telemetry']);
     expect('systemActors' in options).toBe(false);
   });
 
@@ -61,6 +71,7 @@ describe('composeCustomerIdentity', () => {
       database: db,
       logger,
       telemetry: NOOP_TELEMETRY,
+      outbox: RECORDING_OUTBOX,
     });
     const tx: Transaction = {
       query: (sql: string) => {
@@ -85,6 +96,7 @@ describe('composeCustomerIdentity', () => {
       database: database(() => []),
       logger,
       telemetry: NOOP_TELEMETRY,
+      outbox: RECORDING_OUTBOX,
     });
     const signal = new AbortController().signal;
     await expect(
@@ -94,6 +106,7 @@ describe('composeCustomerIdentity', () => {
       database: database(() => new AppError(DATABASE_UNAVAILABLE)),
       logger,
       telemetry: NOOP_TELEMETRY,
+      outbox: RECORDING_OUTBOX,
     });
     await expect(
       failing.actorResolver.resolve({ provider: 'fake', subject: 'someone' }, signal),

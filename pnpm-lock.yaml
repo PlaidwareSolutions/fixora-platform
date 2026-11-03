@@ -603,6 +603,9 @@ importers:
 
   domains/customer-identity:
     dependencies:
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
@@ -618,9 +621,21 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
+      '@fixora/platform-scheduler':
+        specifier: workspace:*
+        version: link:../../platform/scheduler
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

@@ -9,6 +9,8 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { createOutbox } from '@fixora/platform-outbox';
 
 import { IDENTITY, TEST_SYSTEM_ACTORS, TEST_SYSTEM_ACTOR_ID } from './application.test-support.js';
 import {
@@ -49,12 +51,19 @@ export type Ran<T> =
   | { readonly ok: true; readonly value: T; readonly tables: readonly string[] }
   | { readonly ok: false; readonly error: unknown; readonly tables: readonly string[] };
 
+const repositoryRoot = findRepositoryRoot(process.cwd());
+if (repositoryRoot === undefined) throw new Error('the repository root was not found');
+/** The loaded event contracts, once per suite (FIX-ID-004 D6). */
+export const EVENT_CONTRACTS = loadEventContracts({ repositoryRoot });
+
 export function createHarness(recording: WriteRecorder): Harness {
   const sink = createMemorySink();
   const app = createCustomerIdentityApplication({
     database: recording,
     logger: createLogger({ identity: IDENTITY, sink, level: 'debug' }),
     telemetry: NOOP_TELEMETRY,
+    // the real outbox over the repository's contracts, with the suites' registry (D6)
+    outbox: createOutbox({ contracts: EVENT_CONTRACTS, registry: TEST_SYSTEM_ACTORS.registry }),
     systemActors: TEST_SYSTEM_ACTORS,
   });
   return {
@@ -64,7 +73,7 @@ export function createHarness(recording: WriteRecorder): Harness {
       recording.clearWrites();
       try {
         const value = await runWithContext(
-          { correlation_id: `fixture-${randomUUID()}`, request_id: `request-${randomUUID()}` },
+          { correlation_id: randomUUID(), request_id: `request-${randomUUID()}` },
           () => recording.transaction(fn),
         );
         return { ok: true, value, tables: recording.writes.at(-1)?.tables ?? [] };

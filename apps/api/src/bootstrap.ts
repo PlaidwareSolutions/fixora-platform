@@ -158,7 +158,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const telemetry = createTelemetry({ identity, exporter: createLogExporter(logger) });
     // FIX-ID-002 D4, D5: the Customer & Identity application and the actor step over its facade;
     // no test-only system-actor override (D10)
-    const customerIdentity = composeCustomerIdentity({ database, logger, telemetry });
+    // FIX-ID-004 D7: the identity commands append through the same one outbox (FIX-HOME-004 H-2)
+    const customerIdentity = composeCustomerIdentity({ database, logger, telemetry, outbox });
     // FIX-HOME-006 D7, D8 (ADR-0011 P1, S2): the decision pool, on which the cross-domain reads a
     // request makes while it holds a request connection run; its acquire wait is bounded
     decisionDatabase = openDatabase({

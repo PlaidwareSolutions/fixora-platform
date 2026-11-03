@@ -13,6 +13,7 @@
 import type { AuthIdentity } from '@fixora/platform-auth';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
 
 import {
@@ -243,6 +244,13 @@ export interface CustomerIdentityApplicationOptions {
   /** The `identity.commands` counter (D14), through the FIX-OBS-002 telemetry port. */
   readonly telemetry: Telemetry;
   /**
+   * FIX-ID-004 D6, D7: the process's one outbox (FIX-HOME-004 H-2), through which every command
+   * appends its events in the caller's transaction. Required: no composition can drop events.
+   */
+  readonly outbox: Outbox;
+  /** The events' `occurred_at` clock; the system clock by default. */
+  readonly clock?: () => Date;
+  /**
    * Test-only (D10): a registry and per-operation key lists that replace the production ones for
    * `VerifyUser` and the system `GrantPropertyAccess`. Production compositions never pass it.
    */
@@ -349,6 +357,8 @@ export function createCustomerIdentityApplication(
     store: IDENTITY_STORE,
     logger: options.logger,
     telemetry: options.telemetry,
+    outbox: options.outbox,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
   });
   const commands: CustomerIdentityCommands = {

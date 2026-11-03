@@ -118,7 +118,7 @@ describe('FIX-API-005 webhook delivery against the real database', () => {
               payload: {
                 user_id: USER,
                 household_id: null,
-                consent_type: 'marketing_email',
+                consent_type: 'marketing',
                 scope: 'homeowner_account',
                 status: 'granted',
                 effective_at: '2026-10-31T09:15:00Z',
