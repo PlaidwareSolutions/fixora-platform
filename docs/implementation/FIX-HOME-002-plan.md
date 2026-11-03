@@ -154,3 +154,90 @@ Two critiques ran on the first draft of this plan before implementation, one per
 | G6 | Requirement step 6 says `public.ts` only; OD-ID-002-04 is the confirmed pattern | Accepted as a reading | D1 cites OD-ID-002-04; `public.ts` exports DTO types |
 
 No finding reveals a reserved decision that blocks implementation.
+
+## 2. Phase 2 implementation record
+
+Implemented on `req/FIX-HOME-002-property-commands` (draft pull request #171). Commits: the plan `5e889ef`; the implementation `a294492`; the review fixes `148a4dd`; the merge of `main` at `2aac277` (FIX-RISK-002 #167, which adds no migration, the Trust & Risk amendment #172, the identity-provider founder decision #170 and tooling) as `068ad79`; this record and the requirement status follow. `ls platform/database/migrations` after the merge ends at `0016_identity-home-permissions.sql`, so the file keeps its number.
+
+### 2.1 Files
+
+- **`domains/home-intelligence`:** `src/application/commands/` (`permission.ts`, `command-support.ts` with `runOnProperty`, `property-commands.ts`, `equipment-commands.ts`, `fact-commands.ts`, `commands.test.ts`); `src/application/queries/` (`dto.ts`, types only; `mapping.ts`; `property-queries.ts`); `src/contracts/application.ts` (new `./application` entry) and `public.ts` (DTO types); `home-errors.ts` (`HOME_REQUEST_INVALID`) and its test; `aggregates/property.ts` (`PropertySummary`, `LoadOptions`, `listProperties`, `loadProperty` options); `property-repository.ts` (`listProperties`, `SELECT_PROPERTY_SHARE_SQL`) and the surface test; `package.json` (export, dependencies), `manifest.yaml` comment, README.
+- **`platform/database`:** `migrations/0016_identity-home-permissions.sql` (owner `customer-identity`), README.
+- **`domains/customer-identity`:** the seeds and identity-application migration suites scoped to their own permission keys and role links (a Customer & Identity change, reviewed as such).
+- **`apps/api`:** `routes/home.ts` (15 routes, `visibleProperty`) and `home.test.ts`; `routes/index.ts` (`ApiDomains.homeIntelligence`); `composition/home-intelligence.ts` and its test; `composition/customer-identity.ts` (`propertyAccess`); `bootstrap.ts`; `test-support/domains.ts`, `identity-api.ts` (home routes composed, `requestTimeoutMs`), new `home-api.ts`; suites `home-commands`, `home-access`, `home-queries`, `home-permissions`, `home-failures` (`*.integration.test.ts`); `api.contract.test.ts` (catalog, 38 published operations); `bootstrap.integration.test.ts` (41 routes); `package.json`; README.
+- **Contracts:** `contracts/api/openapi.yaml` (15 operations, 24 schemas), `contracts/generated/api/openapi.json` and `operations.json`, `contracts/api/README.md`.
+- **Documents:** `docs/requirements/wave-1/FIX-HOME-002.md` (fixed permission table, status, acceptance notes, OD-HOME-002-02); `docs/requirements/wave-1/FIX-ID-005.md` (input I-1, step 4); this record.
+
+### 2.2 Deviations from section 1, each inside the delegated boundary
+
+| # | Deviation | Why |
+| --- | --- | --- |
+| DV-1 | D13 said twelve operations and 35 published; the contract has fifteen and the test expects 38 | Miscount in the plan (the requirement's table names fifteen); corrected in `a294492` |
+| DV-2 | Queries read the root row `FOR SHARE` first (`loadProperty(..., { lock: 'share' })`; `listProperties` locks its rows), where D10 read without a lock | Review R2 (section 2.3) |
+| DV-3 | `checkCorrection` refuses an `ARCHIVED` property before the correction rules | Review R1 |
+| DV-4 | Reading R-1 is raised as open decision OD-HOME-002-02 for the founder, not only recorded | Review R4 |
+| DV-5 | Input I-1 is written into FIX-ID-005's requirement (step 4), not only into this record; AC-13 stays unticked with a note | Review R3 |
+| DV-6 | AC-01 runs with `createFakeAuthorizer` of `@fixora/platform-auth/testing`; the other suites use `home-api.ts`'s allowance authoriser (a principal, keys and resource ids), which expresses "may read this property but not archive it" | The fake authoriser cannot grant a key on every resource; both reach the pipeline through the same switchable authoriser |
+| DV-7 | The deadline failure test shortens the request deadline through a new `requestTimeoutMs` option of `startIdentityApi` | No other way to make a request outlive its deadline in a suite |
+
+### 2.3 Review
+
+Three independent reviews of the complete change at tier HIGH: correctness and data, architecture and contracts, security and privacy. Security reported nothing. Four findings were confirmed; each fix has a regression test that failed before the fix and passes after it.
+
+| # | Finding (severity) | Fix | Regression test (before, after) |
+| --- | --- | --- | --- |
+| R1 | `checkCorrection` ran before the operation's `refuseArchived`, so a supersede on an `ARCHIVED` property (an identifier fact, or a category of the wrong kind) answered 400 `HOME_REQUEST_INVALID` instead of 409 `HOME_PROPERTY_ARCHIVED` (low) | `checkCorrection` calls `refuseArchived` first, in the operation's own order | `commands.test.ts` "review R1": before, `expected 'HOME_REQUEST_INVALID' to be 'HOME_PROPERTY_ARCHIVED'`; after, passes for the identifier, wrong-kind and plain corrections, with only the load run |
+| R2 | The queries and `listProperties` read the aggregate in several statements under READ COMMITTED, so a concurrent writer could show through as a mixed state (low) | **`FOR SHARE` on the property row(s) first**, chosen over REPEATABLE READ: `@fixora/platform-database` has no isolation option, and `SET TRANSACTION` must be a transaction's first statement, which the T1 recording wrapper's own statement precedes in tests. Every write to a property's children follows `saveProperty`'s `FOR UPDATE` on the same row, so while a reader holds the share lock no writer commits; a writer waits for the short read transaction, and readers never block one another | `home-queries.integration.test.ts` "review R2" (the read stalls after its first statement while a write runs): before, the twin answered `[3, 1, 'RACE-SERIAL-1']` (version 3 with the new serial fact) and the list version 1 with the new address line; after, both answer the state before the write, and the write commits after the read |
+| R3 | AC-13's `owner`/`member` grants and the `homeowner -> property.list` link were handed over only in this record (medium, traceability) | Input I-1 written into `docs/requirements/wave-1/FIX-ID-005.md` step 4; AC-13 left unticked with "partly met" | Documentation; `home-permissions.integration.test.ts` proves the rows that did land |
+| R4 | AC-05's 403 cannot occur on the five read routes (low, owner) | AC-05 ticked with a note naming reading R-1 and new open decision OD-HOME-002-02 for the founder | Documentation; `home-access.integration.test.ts` "reading R-1" proves the behaviour |
+
+### 2.4 Tests and battery, at the PR head after the merge of `main` (`068ad79`)
+
+Every command below ran at `068ad79` plus the requirement-file edits (documentation only) and passed.
+
+| Command | Result |
+| --- | --- |
+| `pnpm lint` | exit 0, 77 of 77 tasks |
+| `pnpm format:check` | exit 0 |
+| `pnpm typecheck` | exit 0, 75 of 75 tasks |
+| `pnpm test:architecture` | 23 passed |
+| `pnpm test` | exit 0; Vitest 2,690 passed across 265 files (cache replays included) |
+| `pnpm build` | exit 0, 51 of 51 tasks |
+| `pnpm bundles:check` | OK, 5 web clients, 45 files |
+| `pnpm contracts:validate` | OK, 41 operations, contract version 1.0.0, artefacts current, baseline compared |
+| `pnpm test:contract` | 26 passed (events 11, retention 4, trust-risk 7, api-contract 1, api 3) |
+| `pnpm events:validate` | OK, 161 catalogued event types, 1 registered contract |
+| `pnpm db:validate` | OK, 16 migrations (`0001..0016`) |
+| `pnpm secrets:scan` | OK |
+| `check-planning-docs.mjs` | OK, 56 files |
+| `pnpm test:integration --concurrency=1 --force`, PostgreSQL 16.14 (`fixora_test_home002`, Redis database 3) | 903 passed in 79 files, 38 of 38 tasks, every task run: `apps/api` 71, `domain-home-intelligence` 170, `domain-customer-identity` 209, `domain-trust-risk` 314, platform and worker suites 139 |
+| `pnpm test:integration:recovery` | 9 of 9 |
+| Integration on PostgreSQL 18.6 (throwaway `en_US.UTF-8` cluster, port 55471, `--force`) | 903 passed in 79 files, 38 of 38 tasks, the same per-package counts; the cluster was stopped and its data directory removed |
+
+`node scripts/progress-metrics.mjs --check` fails on the progress report itself (`PROGRESS_NEXT_MISMATCH`, `PROGRESS_REPORT_STALE`); this branch does not touch the report, which the post-merge reconciliation updates.
+
+### 2.5 Acceptance criteria to proof
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `home-commands` "AC-01" with `createFakeAuthorizer`: 201 `DRAFT` version 1 with the address; tables `home.properties`, `home.property_addresses`, `platform.audit_events`, `platform.idempotency_records` in one recorded transaction (`assertSingleDomainWrites`); one audit row with the request's correlation id |
+| AC-02 | `home-commands` "AC-02": replay with `Idempotency-Replayed: true`, equal body, counts unchanged; another body `IDEMPOTENCY_KEY_REUSED`; one property |
+| AC-03 | `home-commands` "AC-03": all nine commands through their routes, stored statuses and provenance, ten audit actions in order; `commands.test.ts` proves the saved state equals the operation's output |
+| AC-04 | `home-commands` "AC-04": three commands at a stale version answer 409 `VERSION_CONFLICT`, `details.current_version` 2, counts unchanged |
+| AC-05 | `home-access`: 401 on all 15 routes; 403 on the list, creation and 8 commands; 404 identical to an unknown id on the 13 property routes; no row written. Read routes under reading R-1 (OD-HOME-002-02) |
+| AC-06 | `home-access` "AC-06": 503 `AUTH_AUTHORIZER_UNAVAILABLE`, retryable, on all 15 routes, nothing written; `home.test.ts` for the D5 check |
+| AC-07 | `home-queries` "AC-07": twin with identifiers and seven current facts in four categories; history of a superseded and of a disputed fact in order |
+| AC-08 | `home-queries` "AC-08": the list equals the ids Customer & Identity grants that have a property; another household's property and an ungranted one are absent; `test:architecture` passes |
+| AC-09 | `home-commands` "AC-09": audit rows and every log record free of the address lines, city, postal code, serial, model and category values; actor `user` with the internal id; no provider subject |
+| AC-10 | `contracts:validate`; `api.contract.test.ts` (38 published operations, codes, statuses, idempotency and version flags) |
+| AC-11 | `home.test.ts` (no confirm route); `home-commands` "AC-11" (a body with `source_type`, `status` or `created_by` is 400; a reviewed fact cannot be superseded, 409); `commands.test.ts` (every recorded fact `USER_PROVIDED`/`REPORTED`) |
+| AC-12 | `commands.test.ts` (the entry exports no repository); `public.ts` exports types only; manifest suite unchanged |
+| AC-13 | Partly met: `home-permissions` (eight rows with resource types, no recovery mark, `platform_admin` links only); household-role grants and `homeowner -> property.list` are FIX-ID-005 input I-1 |
+
+Failure tests: `home-failures` (database unavailable 503 with nothing written; a failure after the audit write rolls back the change, the audit row and the idempotency record, then the key applies once; a request past its deadline answers `API_REQUEST_TIMEOUT` and a retry with the key replays its late commit, one property); `home-commands` (activation without an address, activation twice, every mutation of an archived property 409 with reads 200).
+
+### 2.6 Lifecycle, open decisions and follow-ups
+
+- **Lifecycle:** after merge, the post-merge reconciliation sets DONE in the progress report (the branch does not edit it). `node scripts/railway/smoke.mjs` for Development and Staging is posted on the merged PR; the migration ledger there must show `0016_identity-home-permissions`.
+- **Open decisions:** OD-HOME-002-01 (may a member create, activate or archive; member cells deny); OD-HOME-002-02 (new: accept reading R-1); OD-HOME-003-03 (precedence; safe default); FIX-HOME-001 OI-1; OD-SEC-002-01, -08 to -10; FD-14 F-1.
+- **Follow-ups:** I-1 (FIX-ID-005 lands the `owner`/`member` household-role grants of the requirement's table and the `homeowner -> property.list` link, now written in FIX-ID-005 step 4); HOME2-F1 (dispute reason vocabulary, Operations wave); FIX-HOME-004 appends events from each command's `TransitionRecord`; FIX-HOME-005 runs the full matrix against the real authoriser and may move the D5 rule into the pipeline with FIX-ID-005's 404 rule.
