@@ -24,6 +24,7 @@ function pkg(
     webClient: false,
     nodeOnly: false,
     dependencyNames: [],
+    declaredPorts: [],
   };
 }
 

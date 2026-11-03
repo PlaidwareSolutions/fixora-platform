@@ -8,6 +8,7 @@ import {
   WEB_CLIENT_PRESET,
   WORKSPACE_DIRECTORIES,
 } from './constants.js';
+import { type DeclaredPort, readDeclaredPorts } from './ports.js';
 import { compareStrings, errorMessage, isRecord } from './util.js';
 
 export interface WorkspacePackage {
@@ -35,6 +36,11 @@ export interface WorkspacePackage {
   readonly nodeOnly: boolean;
   /** Package names from every dependency field of package.json. */
   readonly dependencyNames: readonly string[];
+  /**
+   * A domain's declared ports, from the `ports` block of its `manifest.yaml` (ADR-0011; FIX-HOME-006
+   * D9); empty for any other package and for a domain without a manifest or a `ports` key.
+   */
+  readonly declaredPorts: readonly DeclaredPort[];
 }
 
 export interface WorkspaceProblem {
@@ -156,6 +162,19 @@ function readPackage(
       return null;
     }
   }
+  let declaredPorts: readonly DeclaredPort[] = [];
+  const domainManifestPath = join(absolute, 'manifest.yaml');
+  if (kind === 'domain' && existsSync(domainManifestPath)) {
+    try {
+      declaredPorts = readDeclaredPorts(readFileSync(domainManifestPath, 'utf8'));
+    } catch (error) {
+      problems.push({
+        path: `${dir}/manifest.yaml`,
+        message: `the ports block cannot be read: ${errorMessage(error)}`,
+      });
+      return null;
+    }
+  }
   return {
     dir,
     absolute,
@@ -167,6 +186,7 @@ function readPackage(
     webClient: kind === 'app' && tsconfigPreset === WEB_CLIENT_PRESET,
     nodeOnly: tsconfigPreset === NODE_PRESET,
     dependencyNames,
+    declaredPorts,
   };
 }
 

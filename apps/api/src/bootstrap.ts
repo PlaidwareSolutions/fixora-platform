@@ -1,7 +1,14 @@
+import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
-import { createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  DECISION_POOL_SETTINGS,
+  type Database,
+  REQUEST_POOL_SETTINGS,
+  createDatabase,
+  databaseSection,
+} from '@fixora/platform-database';
 import {
   type LogSink,
   createLogger,
@@ -15,6 +22,7 @@ import {
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
+import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
 import { apiSection, apiSettingsFrom } from './config.js';
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
@@ -94,7 +102,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     sink: options.sink ?? createStdoutSink(),
     level: settings.logLevel,
   });
-  const database = (options.createDatabase ?? createDatabase)({ config: config.database, logger });
+  const openDatabase = options.createDatabase ?? createDatabase;
+  // ADR-0011 P1 to P3 (FIX-HOME-006 D7): the request pool here; the decision pool once the gate passed
+  const database = openDatabase({
+    config: config.database,
+    logger,
+    pool: REQUEST_POOL_SETTINGS,
+  });
+  let decisionDatabase: Database | undefined;
   let started = false;
   try {
     // FIX-DEP-007 D4: the migration gate with no wait, a fail-closed check that the pre-deploy
@@ -117,9 +132,25 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // FIX-ID-002 D4, D5: the Customer & Identity application and the actor step over its facade;
     // no test-only system-actor override (D10)
     const customerIdentity = composeCustomerIdentity({ database, logger, telemetry });
+    // FIX-HOME-006 D7, D8 (ADR-0011 P1, S2): the decision pool, on which the cross-domain reads a
+    // request makes while it holds a request connection run; its acquire wait is bounded
+    decisionDatabase = openDatabase({
+      config: config.database,
+      logger,
+      pool: DECISION_POOL_SETTINGS,
+    });
+    const waitlistConsent = createWaitlistConsentAdapter(
+      createCustomerIdentityFacade({ database: decisionDatabase }),
+    );
     // FIX-HOME-002 D1, D11: the Home Intelligence application; its composed property list reads
-    // the caller's property ids from the Customer & Identity facade (ADR-0011 R1)
-    const homeIntelligence = composeHomeIntelligence({ database, logger, telemetry });
+    // the caller's property ids from the Customer & Identity facade (ADR-0011 R1); FIX-HOME-006 D8:
+    // its waitlist reads the consent through the port over the decision pool
+    const homeIntelligence = composeHomeIntelligence({
+      database,
+      logger,
+      telemetry,
+      waitlistConsent,
+    });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -192,7 +223,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     }
     throw error;
   } finally {
-    await database.close();
+    try {
+      await decisionDatabase?.close();
+    } finally {
+      await database.close();
+    }
     if (started) logger.info('fixora-api stopped');
   }
 }

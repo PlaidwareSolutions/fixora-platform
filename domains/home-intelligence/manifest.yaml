@@ -8,7 +8,8 @@
 # implemented in src/application/ and reached through the ./application entry; the others are
 # declared here by the specification and built by their own requirements. The geography and
 # waitlist entity, commands and queries of the specification's "Amendment 2026-11-03: geography and
-# the waitlist" (OD-HOME-006-03) are listed in sections 3, 7 and 8 and built by FIX-HOME-006.
+# the waitlist" (OD-HOME-006-03) are listed in sections 3, 7 and 8 and built by FIX-HOME-006, which
+# also declares the consent port under `ports` below (ADR-0011 S2).
 domain: home-intelligence
 # Manifest format version, not a business version.
 version: 1
@@ -119,6 +120,16 @@ sync_dependencies:
   - Customer & Identity `GetEffectiveConsent`, through the consent port (ADR-0011 S2); property access is authorised in the API pipeline (ADR-0011 S5).
   - Geospatial platform for normalized geography when needed.
   - Storage platform for signed document/media access.
+# ADR-0011 S2 and Verification ("Declared ports"; FIX-HOME-006 decision D8): the synchronous
+# cross-domain calls this domain makes, each through a port of its own under
+# src/application/ports/ that a composition-root adapter implements over the provider's facade.
+# Checked by scripts/validate-workspace.mjs (REPO_DOMAIN_MANIFEST_PORT) and by ARCH_DOMAIN_CYCLE
+# over the declared port graph. Section 11 names the same port (amendment of 2026-11-03).
+ports:
+  - port: WaitlistConsent
+    provider: customer-identity
+    operation: GetEffectiveConsent
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

@@ -1,4 +1,7 @@
-import { HOME_PERMISSIONS } from '@fixora/domain-home-intelligence/application';
+import {
+  HOME_GEOGRAPHY_PERMISSIONS,
+  HOME_PERMISSIONS,
+} from '@fixora/domain-home-intelligence/application';
 import type { AuthorizationDecision, Authorizer } from '@fixora/platform-auth';
 import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
@@ -69,6 +72,68 @@ const TABLE: readonly Row[] = [
     false,
     false,
   ],
+  // FIX-HOME-006 (the plan's section 1.2.1)
+  ['GET', '/api/v1/serviceability', 'checkServiceability', 'serviceability.check', false, false],
+  ['POST', '/api/v1/waitlist-entries', 'joinWaitlist', 'waitlist.join', true, false],
+  ['GET', '/api/v1/waitlist-entries', 'listMyWaitlistEntries', 'waitlist.read', false, false],
+  [
+    'POST',
+    '/api/v1/waitlist-entries/:entryId/leave',
+    'leaveWaitlist',
+    'waitlist.leave',
+    true,
+    false,
+  ],
+  ['GET', '/api/v1/manage/markets', 'listMarkets', 'geography.read', false, false],
+  ['POST', '/api/v1/manage/markets/:marketId', 'updateMarket', 'geography.manage', true, true],
+  [
+    'POST',
+    '/api/v1/manage/service-regions/:serviceRegionId',
+    'renameServiceRegion',
+    'geography.manage',
+    true,
+    true,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/communities/:communityId',
+    'renameCommunity',
+    'geography.manage',
+    true,
+    true,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/service-regions/:serviceRegionId/coverage',
+    'updateServiceRegionCoverage',
+    'geography.manage',
+    true,
+    true,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/service-regions/:serviceRegionId/open',
+    'openServiceRegion',
+    'geography.manage',
+    true,
+    true,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/service-regions/:serviceRegionId/close',
+    'closeServiceRegion',
+    'geography.manage',
+    true,
+    true,
+  ],
+  [
+    'GET',
+    '/api/v1/manage/waitlist-demand',
+    'getWaitlistDemand',
+    'waitlist.read-demand',
+    false,
+    false,
+  ],
 ];
 
 const PROPERTY = '3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
@@ -131,8 +196,16 @@ describe('FIX-HOME-002 routes', () => {
     }
     // every declared permission is used by a route, and no route uses another
     expect(new Set(ROUTES.map((route) => route.access?.permission.key))).toEqual(
-      new Set(HOME_PERMISSIONS.map((declared) => declared.permission.key)),
+      new Set(
+        [...HOME_PERMISSIONS, ...HOME_GEOGRAPHY_PERMISSIONS].map(
+          (declared) => declared.permission.key,
+        ),
+      ),
     );
+    // FIX-HOME-006: no geography or waitlist route names a resource (ADR-0012 R17)
+    for (const route of ROUTES.filter((candidate) => !candidate.path.includes('/properties'))) {
+      expect(route.access?.resource, route.operationId).toBeUndefined();
+    }
   });
 
   test('AC-11: no route exposes ConfirmPropertyFact or records an arbitrary fact', () => {

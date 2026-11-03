@@ -23,6 +23,7 @@ import {
   NOOP_TELEMETRY,
   type RequestContext,
   type Telemetry,
+  describeError,
   extendContext,
   runWithContext,
 } from '@fixora/platform-observability';
@@ -726,11 +727,16 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           query: [...apiRequest.query.entries()],
           body,
         });
+        // FIX-HOME-006 R2: what the handler asks to run once its transaction has committed
+        const afterCommitHooks: (() => Promise<void> | void)[] = [];
+        const afterCommit = (hook: () => Promise<void> | void): void => {
+          afterCommitHooks.push(hook);
+        };
         // The transaction outlives a deadline: a late success still commits and a retry replays it.
         const outcome = await underDeadline(
           database.transaction((transaction) =>
             runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () =>
-              asStored(await handle(Object.freeze({ ...apiRequest, transaction }))),
+              asStored(await handle(Object.freeze({ ...apiRequest, transaction, afterCommit }))),
             ),
           ),
           controller.signal,
@@ -744,6 +750,22 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             ? { ...cors.headers, 'idempotency-replayed': 'true' }
             : cors.headers,
         );
+        // The hooks run after the response, only for an applied (committed) result; a replay ran no
+        // handler. Each failure is logged under the request's identifiers and changes nothing.
+        if (outcome.outcome === 'applied') {
+          for (const hook of afterCommitHooks) {
+            try {
+              await hook();
+            } catch (error) {
+              logger.warn('api after-commit hook failed', {
+                request_id: context.request_id,
+                correlation_id: context.correlation_id,
+                operation_id: operationId,
+                ...describeError(error),
+              });
+            }
+          }
+        }
       }
     }
   }

@@ -9,6 +9,11 @@ import {
 } from '../../domain/errors/home-errors.js';
 import { sameSubject } from '../../domain/state-machines/operation-support.js';
 import { isCurrentStatus } from '../../domain/value-objects/provenance.js';
+import {
+  type GeographyRepository,
+  NO_GEOGRAPHY,
+  type PropertyGeography,
+} from '../../infrastructure/repositories/geography-repository.js';
 import { readId } from '../commands/command-support.js';
 import { declareHomePermission } from '../commands/permission.js';
 import type {
@@ -51,16 +56,26 @@ export const PROPERTY_LIST = declareHomePermission({
 export interface QueryRuntime {
   readonly database: Database;
   readonly repository: PropertyRepository;
+  /** FIX-HOME-006 D15: the property's geography on every property response. */
+  readonly geography: GeographyRepository;
 }
 
-async function loaded(runtime: QueryRuntime, propertyId: string): Promise<PropertyAggregate> {
+interface Loaded {
+  readonly aggregate: PropertyAggregate;
+  readonly geography: PropertyGeography;
+}
+
+async function loaded(runtime: QueryRuntime, propertyId: string): Promise<Loaded> {
   const id = readId(propertyId, 'property_id');
   // one committed state: the root row FOR SHARE first, so no writer commits in between (R2)
-  const aggregate = await runtime.database.transaction((tx) =>
-    runtime.repository.loadProperty(tx, id, { lock: 'share' }),
-  );
-  if (aggregate === undefined) throw new AppError(HOME_PROPERTY_NOT_FOUND);
-  return aggregate;
+  const read = await runtime.database.transaction(async (tx) => {
+    const aggregate = await runtime.repository.loadProperty(tx, id, { lock: 'share' });
+    if (aggregate === undefined) return undefined;
+    const geography = await runtime.geography.readPropertyGeography(tx, [id]);
+    return { aggregate, geography: geography.get(id) ?? NO_GEOGRAPHY };
+  });
+  if (read === undefined) throw new AppError(HOME_PROPERTY_NOT_FOUND);
+  return read;
 }
 
 /** `GetProperty`: the property root and its current address. */
@@ -68,8 +83,8 @@ export async function getProperty(
   runtime: QueryRuntime,
   propertyId: string,
 ): Promise<PropertyResponse> {
-  const aggregate = await loaded(runtime, propertyId);
-  return toPropertyResponse(aggregate.property, aggregate.address);
+  const { aggregate, geography } = await loaded(runtime, propertyId);
+  return toPropertyResponse(aggregate.property, aggregate.address, geography);
 }
 
 /** `GetPropertyTwin` (AC-07): systems, equipment and current facts, each with its category. */
@@ -77,9 +92,9 @@ export async function getPropertyTwin(
   runtime: QueryRuntime,
   propertyId: string,
 ): Promise<PropertyTwinResponse> {
-  const aggregate = await loaded(runtime, propertyId);
+  const { aggregate, geography } = await loaded(runtime, propertyId);
   return Object.freeze({
-    property: toPropertyResponse(aggregate.property, aggregate.address),
+    property: toPropertyResponse(aggregate.property, aggregate.address, geography),
     systems: Object.freeze(aggregate.systems.map(toSystemResponse)),
     equipment: Object.freeze(
       aggregate.equipment.map((item) => toEquipmentResponse(aggregate, item)),
@@ -97,7 +112,7 @@ export async function listEquipment(
   runtime: QueryRuntime,
   propertyId: string,
 ): Promise<EquipmentListResponse> {
-  const aggregate = await loaded(runtime, propertyId);
+  const { aggregate } = await loaded(runtime, propertyId);
   return Object.freeze({
     property_id: aggregate.property.id,
     equipment: Object.freeze(
@@ -113,7 +128,7 @@ export async function getEquipment(
   equipmentId: string,
 ): Promise<EquipmentDetailResponse> {
   const id = readId(equipmentId, 'equipment_id');
-  const aggregate = await loaded(runtime, propertyId);
+  const { aggregate } = await loaded(runtime, propertyId);
   const item = aggregate.equipment.find((candidate) => candidate.id === id);
   if (item === undefined) throw new AppError(HOME_SUBJECT_NOT_FOUND);
   const subject = { type: 'equipment', equipmentId: id } as const;
@@ -138,7 +153,7 @@ export async function getProvenanceHistory(
   factId: string,
 ): Promise<ProvenanceHistoryResponse> {
   const id = readId(factId, 'fact_id');
-  const aggregate = await loaded(runtime, propertyId);
+  const { aggregate } = await loaded(runtime, propertyId);
   const target = aggregate.facts.find((fact) => fact.id === id);
   if (target === undefined) throw new AppError(HOME_FACT_NOT_FOUND);
   return Object.freeze({
@@ -173,12 +188,23 @@ export async function listPropertiesByIds(
     if (typeof id !== 'string') throw new TypeError('ListPropertiesByIds: ids must be strings');
     return readId(id, 'property_id');
   });
-  const summaries = await runtime.database.transaction((tx) =>
-    runtime.repository.listProperties(tx, ids),
-  );
+  const { summaries, geography } = await runtime.database.transaction(async (tx) => {
+    const found = await runtime.repository.listProperties(tx, ids);
+    const read = await runtime.geography.readPropertyGeography(
+      tx,
+      found.map((summary) => summary.property.id),
+    );
+    return { summaries: found, geography: read };
+  });
   return Object.freeze({
     properties: Object.freeze(
-      summaries.map((summary) => toPropertyResponse(summary.property, summary.address)),
+      summaries.map((summary) =>
+        toPropertyResponse(
+          summary.property,
+          summary.address,
+          geography.get(summary.property.id) ?? NO_GEOGRAPHY,
+        ),
+      ),
     ),
   });
 }
