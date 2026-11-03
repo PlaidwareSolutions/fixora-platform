@@ -1,4 +1,8 @@
 wave: 1
+# Dependencies are the merge gate (execution-sequence.md, "Ordered Sequence"). Start times may run
+# ahead of them where the sequence's "Founder decisions of 2026-11-03" section says so; the merge
+# order is unchanged. Qualifications found by the engineering dependency audit of 2026-11-03 are
+# the inline comments below.
 requirements:
 - sequence: 1
   id: FIX-ID-001
@@ -154,8 +158,8 @@ requirements:
   title: 'Customer & Identity: authorization, policy, audit and failure tests'
   dependencies:
   - FIX-ID-002
-  - FIX-ID-004
-  - FIX-RISK-002
+  - FIX-ID-004 # merge gate only since 2026-11-03 (Q1): starts beside it under a file-ownership map
+  - FIX-RISK-002 # declared, not called: Customer & Identity makes no runtime call to Trust & Risk
   - ADR-0010
   - ADR-0011
   - ADR-0012
@@ -164,12 +168,13 @@ requirements:
 - sequence: 16
   id: FIX-HOME-005
   title: 'Home Intelligence: authorization, policy, audit and failure tests'
+  # Wave 1 scope is part A since 2026-11-03 (Q4); part B (waitlist removal consumers) is a Wave 2 row.
   dependencies:
   - FIX-HOME-002
   - FIX-HOME-004
   - FIX-HOME-006
-  - FIX-ID-004
-  - FIX-ID-005
+  - FIX-ID-004 # merge-order only for part A (through FIX-ID-005)
+  - FIX-ID-005 # merge gate: the matrix re-runs against the real Authorizer; starts earlier (Q3)
   - FIX-RISK-002
   - ADR-0010
   - ADR-0011
@@ -184,7 +189,7 @@ requirements:
   - FIX-RISK-003
   - FIX-RISK-004
   - FIX-HOME-006
-  - FIX-ID-005
+  - FIX-ID-005 # merge gate: sole-holder query stubbed fail-closed until then; starts earlier (Q3)
   - ADR-0010
   - ADR-0011
   - ADR-0012
@@ -195,7 +200,7 @@ requirements:
   title: Authentication and household entry
   dependencies:
   - FIX-ID-002
-  - FIX-ID-005
+  - FIX-ID-005 # merge gate (Q2): starts on the test provider and fake authoriser; FIX-ID-004 is reached only through this row and is ordering-only
   - FIX-API-002
   - FIX-SEC-001
   - FIX-SEC-002
@@ -205,9 +210,9 @@ requirements:
   id: FIX-HO-002
   title: Property onboarding
   dependencies:
-  - FIX-HO-001
+  - FIX-HO-001 # starts stacked on its branch once the client, transport and harness are frozen (Q5)
   - FIX-HOME-002
-  - FIX-HOME-005
+  - FIX-HOME-005 # merge-before-release rule, not a start gate (Q5)
   - FIX-HOME-006
   requirement: docs/requirements/wave-1/FIX-HO-002.md
   prompt: docs/prompts/wave-1/FIX-HO-002_CLAUDE_PROMPT.md
@@ -215,14 +220,17 @@ requirements:
   id: FIX-HO-003
   title: Property dashboard / Digital Twin
   dependencies:
-  - FIX-HO-001
+  - FIX-HO-001 # starts stacked on its branch once the client, transport and harness are frozen (Q5)
   - FIX-HOME-002
-  - FIX-HOME-005
+  - FIX-HOME-005 # merge-before-release rule, not a start gate (Q5)
+  - FIX-HOME-006 # added 2026-11-03: a true input (PropertyGeographyResponse), previously hidden behind FIX-HOME-005
   requirement: docs/requirements/wave-1/FIX-HO-003.md
   prompt: docs/prompts/wave-1/FIX-HO-003_CLAUDE_PROMPT.md
 - sequence: 21
   id: FIX-VS-001
   title: Account + Property end-to-end
+  # Delivered in two parts since 2026-11-03 (Q5): server-side proof after FIX-ID-004 and FIX-ID-005;
+  # browser and Staging proof after the screens and the Stytch adapter. Merges last.
   dependencies:
   - FIX-ID-001
   - FIX-HOME-001
