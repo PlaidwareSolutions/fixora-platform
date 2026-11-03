@@ -259,7 +259,7 @@ describe('the status view shows the hosting spend', () => {
     assert.ok(!tile.includes('<progress'));
   });
 
-  test('sits last in the status tiles row, after the founder decisions, once', () => {
+  test('sits last among the static status tiles, after the founder decisions, once', () => {
     const { model } = parseSpend(FIXTURE_SPEND);
     const html = renderSite(model);
     const { row, tiles } = liveRowOf(statusOf(html));
@@ -267,7 +267,10 @@ describe('the status view shows the hosting spend', () => {
     assert.ok(tile);
     assert.equal(html.split(SPEND_LABEL).length, 2, 'once in the page');
     assert.ok(!row.includes(SPEND_LABEL), 'not in the live row');
-    assert.equal(tiles.slice(tiles.indexOf(tile)), `${tile}\n</div>\n`, 'last in the row');
+    // only the Worker-filled "Now" slot follows it in the row
+    const after = tiles.slice(tiles.indexOf(tile) + tile.length);
+    assert.ok(after.startsWith('\n<section class="live" id="live-now"'), 'last static tile');
+    assert.ok(after.endsWith('</section>\n</div>\n'));
     const decisions = tiles.lastIndexOf('Founder decisions');
     assert.ok(decisions === -1 || decisions < tiles.indexOf(tile), 'after the founder decisions');
   });

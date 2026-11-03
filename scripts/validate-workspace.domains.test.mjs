@@ -20,6 +20,7 @@ import {
   DOMAIN_POLICY_DIRECTORY,
   DOMAIN_TSCONFIG_PRESETS,
   EVENT_REGISTRY_PATH,
+  PORT_COMMAND_ALLOWLIST,
   validateWorkspace,
 } from './validate-workspace.mjs';
 import { parseYamlSubset } from './manifest-yaml.mjs';
@@ -535,5 +536,100 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
     });
     assert.equal(json.status, 1);
     assert.deepEqual(codes(JSON.parse(json.stdout)), ['REPO_DOMAIN_DEPENDENCY']);
+  });
+
+  // ADR-0011 Verification, "Declared ports" (FIX-HOME-006 D9; AC-16, AC-17) -----------------------
+
+  const trustRisk = APPROVED_DOMAINS.find((domain) => domain.dir === 'trust-risk');
+  /** Commerce's manifest with the given `ports` block appended as YAML text. */
+  const withPorts =
+    (block, providers = {}) =>
+    (root) => {
+      write(root, manifestPath, `${toYaml(domainManifest(commerce))}${block}`);
+      for (const [dir, operations] of Object.entries(providers)) {
+        const domain = APPROVED_DOMAINS.find((candidate) => candidate.dir === dir);
+        write(root, `domains/${dir}/manifest.yaml`, toYaml(domainManifest(domain, { operations })));
+      }
+    };
+  const port = (provider, operation, kind, name = 'FixturePort') =>
+    `ports:\n  - port: ${name}\n    provider: ${provider}\n    operation: ${operation}\n    kind: ${kind}\n`;
+
+  test('the kind: command allowlist cites ADR-0011 and holds Trust & Risk EvaluatePolicy alone', () => {
+    assert.deepEqual(
+      PORT_COMMAND_ALLOWLIST.map((entry) => [entry.provider, entry.operation, entry.adr]),
+      [['trust-risk', 'EvaluatePolicy', 'ADR-0011 S3']],
+    );
+    assert.ok(Object.isFrozen(PORT_COMMAND_ALLOWLIST));
+  });
+
+  test('the committed Home Intelligence manifest declares its consent port, and it is accepted', () => {
+    const home = parseYamlSubset(
+      readFileSync(join(repoRoot, 'domains/home-intelligence/manifest.yaml'), 'utf8'),
+    );
+    assert.deepEqual(home.ports, [
+      {
+        port: 'WaitlistConsent',
+        provider: 'customer-identity',
+        operation: 'GetEffectiveConsent',
+        kind: 'query',
+      },
+    ]);
+    const identityManifest = parseYamlSubset(
+      readFileSync(join(repoRoot, 'domains/customer-identity/manifest.yaml'), 'utf8'),
+    );
+    assert.ok(identityManifest.operations.queries.includes('GetEffectiveConsent'));
+    assert.deepEqual(findingsFor(validateWorkspace(repoRoot), 'REPO_DOMAIN_MANIFEST_PORT'), []);
+  });
+
+  test('a query port to a provider query, and the allowlisted command, are accepted', () => {
+    const query = validateWorkspace(fixture(withPorts(port(identity.dir, 'GetFixture', 'query'))));
+    assert.deepEqual(query.findings, []);
+    const command = validateWorkspace(
+      fixture(
+        withPorts(port(trustRisk.dir, 'EvaluatePolicy', 'command'), {
+          [trustRisk.dir]: { commands: ['EvaluatePolicy'], queries: ['GetFixture'], jobs: [] },
+        }),
+      ),
+    );
+    assert.deepEqual(command.findings, []);
+  });
+
+  test('a port naming an unknown provider, its own domain, or an operation the provider lacks is refused', () => {
+    for (const [block, message] of [
+      [port('payments', 'GetFixture', 'query'), /must be an approved domain/],
+      [port('commerce', 'GetFixture', 'query'), /names the declaring domain/],
+      [port(identity.dir, 'GetNothing', 'query'), /must be one of customer-identity's queries/],
+      // the operation exists, but as a command: the kind must match
+      [port(identity.dir, 'DoFixture', 'query'), /must be one of customer-identity's queries/],
+      [port(identity.dir, 'GetFixture', 'event'), /kind must be one of query, command/],
+    ]) {
+      const result = validateWorkspace(fixture(withPorts(block)));
+      assert.deepEqual(codes(result), ['REPO_DOMAIN_MANIFEST_PORT'], block);
+      assert.match(result.findings[0].message, message);
+    }
+  });
+
+  test('a kind: command port off the allowlist is refused', () => {
+    const result = validateWorkspace(
+      fixture(withPorts(port(identity.dir, 'DoFixture', 'command'))),
+    );
+    assert.deepEqual(codes(result), ['REPO_DOMAIN_MANIFEST_PORT']);
+    assert.match(result.findings[0].message, /not on the ADR-0011 S3 allowlist/);
+  });
+
+  test('a malformed port entry, a duplicate name or a non-list is refused', () => {
+    const extraKey = `ports:\n  - port: A\n    provider: ${identity.dir}\n    operation: GetFixture\n    kind: query\n    note: x\n`;
+    const duplicate = `${port(identity.dir, 'GetFixture', 'query', 'Same')}  - port: Same\n    provider: ${identity.dir}\n    operation: GetFixture\n    kind: query\n`;
+    const lowercase = port(identity.dir, 'GetFixture', 'query', 'lowercase');
+    for (const block of [extraKey, duplicate, lowercase]) {
+      assert.deepEqual(
+        codes(validateWorkspace(fixture(withPorts(block)))),
+        ['REPO_DOMAIN_MANIFEST_PORT'],
+        block,
+      );
+    }
+    assert.deepEqual(codes(validateWorkspace(fixture(withPorts('ports: none\n')))), [
+      'REPO_DOMAIN_MANIFEST_INVALID',
+    ]);
   });
 });

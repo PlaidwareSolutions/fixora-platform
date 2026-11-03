@@ -134,7 +134,7 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(38);
+    expect(published).toBe(50);
   });
 
   test('the router and the contract pipeline share one grammar for paths and operation ids', () => {

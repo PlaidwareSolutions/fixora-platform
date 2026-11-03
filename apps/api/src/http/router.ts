@@ -182,6 +182,14 @@ export interface ApiRequest {
    * synchronous provider command under ADR-0011 S3, committed before any domain row is written.
    */
   readonly transaction?: Transaction;
+  /**
+   * On an idempotent route only: registers work to run once `transaction` has committed and the
+   * handler's result was applied (FIX-HOME-006 R2): a metric read from committed rows, for example.
+   * A hook never runs on a rollback or a replay, runs after the response is written, and a failure
+   * is logged and changes nothing. It is not covered by the idempotency record: nothing that must
+   * happen exactly once belongs here (that is the outbox).
+   */
+  readonly afterCommit?: (hook: () => Promise<void> | void) => void;
   /** On a route with `concurrency: 'expected-version'` only: the body's validated `expected_version`. */
   readonly expectedVersion?: number;
   /**

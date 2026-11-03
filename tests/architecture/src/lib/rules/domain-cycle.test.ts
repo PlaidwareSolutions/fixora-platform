@@ -1,7 +1,15 @@
+import { resolve } from 'node:path';
+
 import { afterAll, describe, expect, test } from 'vitest';
 
 import { scanWorkspace } from '../scan.js';
-import { domainPackageJson, makeFixture, removeFixture } from '../test-support/fixture.js';
+import {
+  LIBRARY_PRESET,
+  domainPackageJson,
+  makeFixture,
+  removeFixture,
+  tsconfigJson,
+} from '../test-support/fixture.js';
 import { formatViolation } from '../violation.js';
 import { domainCycleRule } from './domain-cycle.js';
 
@@ -66,5 +74,69 @@ describe('ARCH_DOMAIN_CYCLE', () => {
     ).toEqual([
       'ARCH_DOMAIN_CYCLE: domains form a dependency cycle: @fixora/domain-alpha, @fixora/domain-beta; edges: @fixora/domain-beta -> @fixora/domain-alpha (domains/beta/src/application/queries/cycle.ts:1); @fixora/domain-alpha -> @fixora/domain-beta (domains/alpha/package.json)',
     ]);
+  });
+
+  // FIX-HOME-006 D9 (ADR-0011 S4 and Verification): the declared port graph -----------------------
+
+  const ports = (...items: (readonly [port: string, provider: string])[]): string =>
+    `domain: fixture\nports:\n${items
+      .map(
+        ([port, provider]) =>
+          `  - port: ${port}\n    provider: ${provider}\n    operation: GetFixture\n    kind: query\n`,
+      )
+      .join('')}`;
+
+  test('a declared port is an edge: a port and an import back form a cycle', () => {
+    const [only, ...rest] = run({
+      'domains/alpha/manifest.yaml': ports(['BetaFact', 'beta']),
+      'domains/beta/src/application/queries/cycle.ts': uses('alpha'),
+    });
+    expect(rest).toEqual([]);
+    expect(only).toBe(
+      'ARCH_DOMAIN_CYCLE: domains form a dependency cycle: @fixora/domain-alpha, @fixora/domain-beta; edges: @fixora/domain-beta -> @fixora/domain-alpha (domains/beta/src/application/queries/cycle.ts:1); @fixora/domain-alpha -> @fixora/domain-beta (domains/alpha/manifest.yaml port BetaFact)',
+    );
+  });
+
+  test('ports alone can close a cycle; a chain of ports cannot', () => {
+    expect(
+      run({
+        'domains/alpha/manifest.yaml': ports(['BetaFact', 'beta']),
+        'domains/beta/manifest.yaml': ports(['GammaFact', 'gamma']),
+      }),
+    ).toEqual([]);
+    const [only, ...rest] = run({
+      'domains/alpha/manifest.yaml': ports(['BetaFact', 'beta']),
+      'domains/beta/manifest.yaml': ports(['GammaFact', 'gamma']),
+      'domains/gamma/manifest.yaml': ports(['AlphaFact', 'alpha']),
+    });
+    expect(rest).toEqual([]);
+    expect(only).toMatch(
+      /^ARCH_DOMAIN_CYCLE: domains form a dependency cycle: @fixora\/domain-alpha, @fixora\/domain-beta, @fixora\/domain-gamma; edges: .*port BetaFact.*port GammaFact.*port AlphaFact/,
+    );
+  });
+
+  test('Trust & Risk declares no ports (S4): any port it declares is refused, cycle or not', () => {
+    expect(
+      run({
+        'domains/trust-risk/package.json': domainPackageJson('trust-risk'),
+        'domains/trust-risk/tsconfig.json': tsconfigJson(LIBRARY_PRESET),
+        'domains/trust-risk/src/contracts/public.ts': "export const risk = 'risk';\n",
+        'domains/trust-risk/src/contracts/events.ts': "export const riskEvent = 'RISK_EVENT';\n",
+        'domains/trust-risk/manifest.yaml': ports(['AlphaFact', 'alpha']),
+      }),
+    ).toEqual([
+      'ARCH_DOMAIN_CYCLE [domains/trust-risk/manifest.yaml]: @fixora/domain-trust-risk declares port AlphaFact, but Trust & Risk declares no ports (ADR-0011 S4): the caller or the route passes the facts it needs',
+    ]);
+  });
+
+  test('the committed manifests declare an acyclic port graph, and Trust & Risk none', () => {
+    const workspace = scanWorkspace(resolve(import.meta.dirname, '..', '..', '..', '..', '..'));
+    const declared = workspace.packages
+      .filter((pkg) => pkg.kind === 'domain')
+      .flatMap((pkg) =>
+        pkg.declaredPorts.map((port) => `${pkg.dir} ${port.port} ${port.provider}`),
+      );
+    expect(declared).toEqual(['domains/home-intelligence WaitlistConsent customer-identity']);
+    expect(domainCycleRule(workspace)).toEqual([]);
   });
 });

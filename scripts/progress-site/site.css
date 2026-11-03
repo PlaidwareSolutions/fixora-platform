@@ -1336,8 +1336,8 @@ td a,
 
 /*
  * The "Now" tile: the engineering lead's current step, read from the status block of the open
- * requirement pull request. Full width, in its own slot under the wave row; the slot stays hidden
- * until the Worker fills it. The step track marks past steps with a check and hidden text, the
+ * requirement pull request. Last in the status tiles row, three cells wide (owner request of
+ * 2026-11-02); the slot stays hidden until the Worker fills it. The step track marks past steps with a check and hidden text, the
  * current one with an outline and aria-current, and later ones muted, so colour never carries
  * the meaning alone.
  */
@@ -1348,6 +1348,7 @@ td a,
 .status-live-now {
   display: grid;
   gap: 6px;
+  align-content: start;
 }
 
 .status-live-now .status-value,
@@ -1433,11 +1434,45 @@ td a,
   }
 }
 
-/* Desktop: the hero takes one column, so the status tiles (six, seven with Blocked) share a row. */
+/*
+ * Desktop: the combined progress tile takes one column, so the two combined tiles, Blocked when
+ * shown, the hosting spend and the three-cell "Now" slot share a row.
+ */
 @media (min-width: 1024px) {
   .status-tiles .tile-hero {
     grid-column: auto;
   }
+}
+
+/* The "Now" slot: the full row on phones, three cells from tablet width. */
+.status-tiles > .live {
+  grid-column: 1 / -1;
+}
+
+.status-tiles > .live > .status-live-note {
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .status-tiles > .live {
+    grid-column: span 3;
+  }
+}
+
+.status-tiles > .live > .tile {
+  height: 100%;
+}
+
+/* A combined tile: each section keeps its own label, value and bar, split by a hairline. */
+.tile-combined {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.tile-part + .tile-part {
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
 }
 
 .status-value {

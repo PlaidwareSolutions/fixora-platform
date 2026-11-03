@@ -564,6 +564,30 @@ linking `platform_admin` to each (R17 (b)). No other role is linked, and no hous
 stored: FIX-ID-005 defines that storage (the plan's input I-1). It adds no table, function or index,
 so the shared drop lists are unchanged, and uses only SQL valid on PostgreSQL 16 and 18.
 
+`0017_home-geography.sql` (FIX-HOME-006, owner `home-intelligence`; decisions D1 to D3, D10 and
+D13) adds `home.markets`, `home.service_regions`, `home.service_region_postal_codes` (the ZIP
+coverage; a ZIP in at most one region), the append-only `home.service_region_coverage_versions`
+(reusing `home.reject_append_only_change()`), `home.communities` and `home.waitlist_entries`, the
+nullable `home.properties.market_id` with its index (no backfill), and seeds one placeholder market,
+service region (closed, no coverage) and community under fixed ids. Every constraint is named and
+the SQL is valid on PostgreSQL 16 and 18. The shared drop list gains the five new tables first and
+`home.markets` after `home.properties`, which references it.
+
+`0018_identity-home-geography-permissions.sql` (FIX-HOME-006, owner `customer-identity`; ADR-0012
+R11) is expand only: seven `identity.permissions` rows with no resource type and their
+`identity.role_permissions` links, `homeowner` to `serviceability.check`, `waitlist.join`,
+`waitlist.leave` and `waitlist.read`, `platform_admin` to all seven.
+
+### Connection pools (FIX-HOME-006 D7; ADR-0011 P1 to P3)
+
+`createDatabase({ config, logger, pool })` takes an optional size and acquire bound
+(`src/pools.ts`). `REQUEST_POOL_SETTINGS` (`max` 10, the `pg` default made explicit, no acquire bound:
+the request deadline bounds a request) serves request and job transactions; `DECISION_POOL_SETTINGS`
+(`max` 5, `acquireTimeoutMs` 2000) serves the cross-domain reads a caller makes while it holds a
+request connection, so no code waits on the pool it holds (P1). A decision-pool acquire timeout
+rejects with `DATABASE_UNAVAILABLE`, which the calling port maps to its own retryable code. The
+rationale is in `src/pools.ts`; the values are constants, not environment variables.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is
