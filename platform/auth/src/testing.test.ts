@@ -231,7 +231,7 @@ describe('authorizerPortContractCases against the fake authoriser (FIX-ID-005 D1
   });
 
   test('offers the two outage cases only when the subject can be made unavailable', () => {
-    expect(cases).toHaveLength(9);
+    expect(cases).toHaveLength(10);
     const withoutOutage = authorizerPortContractCases({
       authorizer,
       allowed: {
@@ -241,7 +241,7 @@ describe('authorizerPortContractCases against the fake authoriser (FIX-ID-005 D1
       },
       denied: { principal: authenticatedPrincipal(identity), permission },
     });
-    expect(withoutOutage).toHaveLength(7);
+    expect(withoutOutage).toHaveLength(8);
     expect(Object.isFrozen(withoutOutage)).toBe(true);
   });
 

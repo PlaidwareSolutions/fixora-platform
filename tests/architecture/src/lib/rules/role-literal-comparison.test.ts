@@ -57,6 +57,38 @@ describe('ARCH_ROLE_LITERAL_COMPARISON (ADR-0012 R10; FIX-ID-005 AC-11)', () => 
     );
   });
 
+  test('review R3: an array of literals with .includes, and cast or satisfies operands, are refused too', () => {
+    const lines = [
+      'export function f(m: { role: string; householdRole: string }) {',
+      "  const a = ['owner', 'member'].includes(m.role);", // 2
+      "  const b = (m.role as string) === 'owner';", // 3
+      "  const c = (<string>m.householdRole) !== 'member';", // 4
+      "  const d = (m.role satisfies string) == 'owner';", // 5
+      "  const e = 'owner' === (m.householdRole as string);", // 6
+      '  const g = [`owner`].includes(m.householdRole as string);', // 7
+      '  return [a, b, c, d, e, g];',
+      '}',
+      '',
+    ].join('\n');
+    expect(run({ 'apps/api/src/handlers/cast.ts': lines })).toEqual(
+      [2, 3, 4, 5, 6, 7].map((line) => `${CODE} [apps/api/src/handlers/cast.ts:${String(line)}]`),
+    );
+  });
+
+  test('review R3 negatives: arrays with a non-literal element or of another member, and casts of other names, pass', () => {
+    const lines = [
+      'export function f(m: { role: string; kind: string }, other: string) {',
+      "  const a = ['owner', other].includes(m.role);",
+      "  const b = ['owner', 'member'].includes(m.kind);",
+      "  const c = (m.kind as string) === 'owner';",
+      '  const d = [m.role].includes(other);',
+      '  return [a, b, c, d];',
+      '}',
+      '',
+    ].join('\n');
+    expect(run({ 'apps/api/src/handlers/fine.ts': lines })).toEqual([]);
+  });
+
   test('test and test-support files are governed too (the ADR names no exemption)', () => {
     const source = "export const isOwner = (m: { role: string }) => m.role === 'owner';\n";
     expect(run({ 'apps/api/src/roles.test.ts': source })).toEqual([

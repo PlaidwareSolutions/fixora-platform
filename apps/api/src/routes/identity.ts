@@ -173,7 +173,11 @@ function pathResource(
   return (request) => ({ type, id: pathId(request, param, field) });
 }
 
-/** Whether the authoriser allows `permission` on `resource`; a denial is `false`, anything else throws. */
+/**
+ * Whether the authoriser allows `permission` on `resource` for the 404 rule; a denial is `false`,
+ * anything else throws. The probe carries `purpose: 'visibility'`, so the authoriser keeps it out
+ * of its decision count (review R2); the route's own decision is the pipeline's.
+ */
 async function allows(
   request: ApiRequest,
   permission: PermissionDefinition,
@@ -181,7 +185,7 @@ async function allows(
 ): Promise<boolean> {
   try {
     await authorize(
-      { principal: request.principal, permission, resource },
+      { principal: request.principal, permission, resource, purpose: 'visibility' },
       { authorizer: request.authorizer },
     );
     return true;

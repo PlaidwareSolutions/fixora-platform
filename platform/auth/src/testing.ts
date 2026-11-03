@@ -303,6 +303,21 @@ export function authorizerPortContractCases(
       },
     },
     {
+      name: 'the visibility purpose is a hint only: the same requests answer the same way with it',
+      run: async () => {
+        assertDecision(
+          await authorizer.decide(Object.freeze({ ...allowed, purpose: 'visibility' as const })),
+          'allow',
+          'the allowed decision of a visibility probe',
+        );
+        assertDecision(
+          await authorizer.decide(Object.freeze({ ...denied, purpose: 'visibility' as const })),
+          'deny',
+          'the denied decision of a visibility probe',
+        );
+      },
+    },
+    {
       name: 'through authorize, an allowed request yields a frozen AuthorizedAction naming the request',
       run: async () => {
         const action = await authorize(inputOf(allowed.principal, allowed), deps);

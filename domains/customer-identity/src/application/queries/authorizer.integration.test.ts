@@ -203,7 +203,7 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
       },
     });
     test('the full set of cases runs, the outage pair included', () => {
-      expect(cases).toHaveLength(9);
+      expect(cases).toHaveLength(10);
     });
     for (const contractCase of cases) {
       test(contractCase.name, contractCase.run);

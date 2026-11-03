@@ -312,9 +312,53 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     expect([ownerRevoke.status, ownerRevoke.data.state]).toEqual([200, 'revoked']);
   });
 
+  test('review R2, D14: the 404-rule visibility probes are not counted as decisions; a successful admin revocation adds no household.read deny', async () => {
+    const owner = await activeUser(a());
+    const householdId = await householdOf(owner);
+    const grantId = await grantToHousehold(householdId);
+    const decisionsOf = () =>
+      a().identityMetrics.filter(
+        (record) => record.kind === 'metric' && record.name === 'identity.authorization.decisions',
+      ) as unknown as { labels: Record<string, string> }[];
+    const from = decisionsOf().length;
+    const revoked = await post(
+      root().principal,
+      `/api/v1/property-access-grants/${grantId}/revoke`,
+      'revokePropertyAccess',
+    );
+    expect([revoked.status, revoked.data.state]).toEqual([200, 'revoked']);
+    // only the pipeline's own decision is counted: property-access.revoke, allowed
+    expect(
+      decisionsOf()
+        .slice(from)
+        .map((record) => record.labels),
+    ).toEqual([{ permission: 'property-access.revoke', result: 'allow' }]);
+    // the probes are observable on their own instrument
+    const probes = a()
+      .identityMetrics.filter(
+        (record) =>
+          record.kind === 'metric' && record.name === 'identity.authorization.visibility_checks',
+      )
+      .map((record) => (record as unknown as { labels: Record<string, string> }).labels);
+    expect(probes.slice(-2)).toEqual([
+      { permission: 'household.read', result: 'deny' },
+      { permission: 'property-access.revoke', result: 'allow' },
+    ]);
+  });
+
   test('AC-08: a SUSPENDED homeowner keeps its context, closure and consent withdrawal and is 403 elsewhere', async () => {
     const user = await activeUser(a());
     const householdId = await householdOf(user);
+    // review R1: a consent the user holds, so the recovery withdrawal has something to withdraw
+    const granted = await post(
+      user.principal,
+      '/api/v1/me/consents/marketing/grant',
+      'grantConsent',
+      {
+        policy_or_terms_version: 'privacy-2026-11',
+      },
+    );
+    expect([granted.status, granted.data.status]).toEqual([200, 'GRANTED']);
     const suspended = await post(
       root().principal,
       `/api/v1/manage/users/${user.userId}/suspend`,
@@ -350,7 +394,10 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
       'withdrawConsent',
       {},
     );
-    expect(withdrawn.status).not.toBe(403);
+    // review R1: the withdrawal is authorised and applied, end to end through the real authoriser
+    expect([withdrawn.status, withdrawn.data.status]).toEqual([200, 'WITHDRAWN']);
+    const marketing = await a().application.queries.getEffectiveConsent(user.userId);
+    expect(JSON.stringify(marketing)).toContain('WITHDRAWN');
     const closed = await post(user.principal, '/api/v1/me/close', 'closeOwnAccount', {
       expected_version: suspended.data.version,
     });

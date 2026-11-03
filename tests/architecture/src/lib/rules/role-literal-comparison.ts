@@ -14,7 +14,9 @@ import { lineOf, parseModule } from './policy-modules.js';
  *
  * - `===`, `!==`, `==` or `!=` with such a name (an identifier or the last part of a property or
  *   element access) on one side and a string literal on the other;
- * - `<name>.includes('<literal>')` (and `'<literal>'.includes(<name>)`);
+ * - `<name>.includes('<literal>')`, `'<literal>'.includes(<name>)` and
+ *   `['<literal>', ...].includes(<name>)` (review R3);
+ * - any of these with the name under `as`, `satisfies`, `<T>` or `!` (review R3);
  * - `switch (<name>)` with a string-literal `case`.
  *
  * Exactly the scope the ADR names, test and test-support files included: a test that compares a
@@ -33,9 +35,30 @@ export const ROLE_MEMBER_NAMES: readonly string[] = Object.freeze([
 const OWNER_DOMAIN_PREFIX = 'domains/customer-identity/';
 const GOVERNED = /^(?:apps|domains)\/[^/]+\/src\//;
 
+/**
+ * The expression under parentheses, `as`, `satisfies`, `<T>` assertions and `!` (review R3): a
+ * cast changes the type, never the comparison.
+ */
+function unwrap(node: ts.Expression): ts.Expression {
+  let inner = node;
+  for (;;) {
+    if (
+      ts.isParenthesizedExpression(inner) ||
+      ts.isAsExpression(inner) ||
+      ts.isSatisfiesExpression(inner) ||
+      ts.isTypeAssertionExpression(inner) ||
+      ts.isNonNullExpression(inner)
+    ) {
+      inner = inner.expression;
+    } else {
+      return inner;
+    }
+  }
+}
+
 /** The role-member name an expression refers to, or `undefined`. */
 function roleMemberName(node: ts.Expression): string | undefined {
-  const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
+  const inner = unwrap(node);
   if (ts.isIdentifier(inner) && ROLE_MEMBER_NAMES.includes(inner.text)) return inner.text;
   if (ts.isPropertyAccessExpression(inner) && ROLE_MEMBER_NAMES.includes(inner.name.text)) {
     return inner.name.text;
@@ -47,13 +70,22 @@ function roleMemberName(node: ts.Expression): string | undefined {
   ) {
     return inner.argumentExpression.text;
   }
-  if (ts.isNonNullExpression(inner)) return roleMemberName(inner.expression);
   return undefined;
 }
 
 function isStringLiteral(node: ts.Expression): boolean {
-  const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
-  return ts.isStringLiteralLike(inner);
+  return ts.isStringLiteralLike(unwrap(node));
+}
+
+/** A string literal, or a non-empty array literal of string literals only (review R3). */
+function isLiteralSet(node: ts.Expression): boolean {
+  const inner = unwrap(node);
+  if (ts.isStringLiteralLike(inner)) return true;
+  return (
+    ts.isArrayLiteralExpression(inner) &&
+    inner.elements.length > 0 &&
+    inner.elements.every((element) => isStringLiteral(element))
+  );
 }
 
 const COMPARISONS: ReadonlySet<ts.SyntaxKind> = new Set([
@@ -88,7 +120,7 @@ export function roleLiteralComparisons(source: ts.SourceFile): [number, string, 
           found.push([lineOf(source, node), receiver, 'includes']);
         } else {
           const named = roleMemberName(argument);
-          if (named !== undefined && isStringLiteral(node.expression.expression)) {
+          if (named !== undefined && isLiteralSet(node.expression.expression)) {
             found.push([lineOf(source, node), named, 'includes']);
           }
         }

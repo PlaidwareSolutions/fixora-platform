@@ -43,6 +43,7 @@ describe('the entry points', () => {
       'isAuthenticatedPrincipal',
       'isAuthenticationVerdict',
       'isAuthorizationDecision',
+      'isAuthorizationPurpose',
       'isPermissionDefinition',
       'isPrincipal',
       'parseAuthorizationHeader',

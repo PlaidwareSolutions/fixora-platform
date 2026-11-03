@@ -69,6 +69,20 @@ export const IDENTITY_AUTHORIZATION_DECISIONS = defineCounter({
   labels: ['permission', 'result'],
 });
 
+/**
+ * The 404-rule visibility probes (FIX-ID-005 review R2): a request carrying `purpose: 'visibility'`
+ * is counted here and never in the decisions counter, so a probe's deny (a `platform_admin`
+ * revoking a grant is first asked `household.read`) cannot mask a real matrix regression. An
+ * outage during a probe still counts as `unavailable` in the decisions counter.
+ */
+export const IDENTITY_AUTHORIZATION_VISIBILITY_CHECKS = defineCounter({
+  name: 'identity.authorization.visibility_checks',
+  unit: '1',
+  description:
+    'Customer & Identity Authorizer 404-rule visibility probes (FIX-ID-005 review R2) by permission key and result: allow or deny; kept apart from the decisions counter.',
+  labels: ['permission', 'result'],
+});
+
 /** The decision latency (D14), in milliseconds, by result. */
 export const IDENTITY_AUTHORIZATION_DURATION = defineHistogram({
   name: 'identity.authorization.duration_ms',
@@ -189,9 +203,14 @@ export function createIdentityAuthorizer(options: IdentityAuthorizerOptions): Au
     throw new TypeError('createIdentityAuthorizer: telemetry must be a Telemetry');
   }
   const decisions: Counter = telemetry.counter(IDENTITY_AUTHORIZATION_DECISIONS);
+  const visibility: Counter = telemetry.counter(IDENTITY_AUTHORIZATION_VISIBILITY_CHECKS);
   const duration: Histogram = telemetry.histogram(IDENTITY_AUTHORIZATION_DURATION);
-  const observe = (permission: string, result: string, startedAt: number): void => {
+  const observe = (permission: string, result: string, startedAt: number, probe: boolean): void => {
     try {
+      if (probe && result !== 'unavailable') {
+        visibility.add(1, { permission, result });
+        return;
+      }
       decisions.add(1, { permission, result });
       duration.record(performance.now() - startedAt, { result });
     } catch {
@@ -203,15 +222,17 @@ export function createIdentityAuthorizer(options: IdentityAuthorizerOptions): Au
     async decide(request: AuthorizationRequest): Promise<AuthorizationDecision> {
       const startedAt = performance.now();
       const key = request.permission.key;
+      // the hint never reaches the decision itself (decideInTransaction ignores it)
+      const probe = request.purpose === 'visibility';
       let decision: AuthorizationDecision;
       try {
         decision = await database.transaction((tx) => decideInTransaction(tx, request));
       } catch (error) {
-        observe(key, 'unavailable', startedAt);
+        observe(key, 'unavailable', startedAt, probe);
         // S6: the Authorizer cannot read its data; authorize answers 503 with this code
         throw new AppError(AUTH_AUTHORIZER_UNAVAILABLE, { cause: error });
       }
-      observe(key, decision.kind, startedAt);
+      observe(key, decision.kind, startedAt, probe);
       return decision;
     },
   });
