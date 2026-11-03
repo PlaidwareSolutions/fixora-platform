@@ -389,3 +389,10 @@ The domain foundation is complete when:
 - **Section 8, Query contract.** Section 8 gains `ListPolicies`, `ListPolicyVersions` and `GetRetentionHolds`.
 - **Section 11, Synchronous dependencies.** Section 11 records that Trust & Risk has no port in Wave 1 and when the Operations dependency arrives.
 - **Not decided here.** When a hold applies and who may place or release one stay open under FD-14 F-6.
+
+# Amendment: policy effective-date job (FIX-RISK-004)
+
+**Approved by the founder by merging this amendment's pull request**, under open decision OD-RISK-004-01 (FIX-RISK-004 plan, section 2.1, pull request #174; drafted 2026-11-02). It applies ADR-0010 PE-16 and ADR-0012 (system-actor registry). It adds to section 16; the rest of the text above is unchanged and reads together with it.
+
+- **Section 16, `PolicyEffectiveDateActivation`.** Housekeeping: it retires `ACTIVE` versions whose `effective_to` has passed through `RetirePolicyVersion`, as the system actor `trust-risk.policy-effective-date-activation` (kind `job`) with the fixed reason code `EFFECTIVE_WINDOW_CLOSED`, one version per transaction with its audit record and `POLICY_VERSION_RETIRED`. Correctness never depends on it: resolution uses the state and window (ADR-0010 PE-4), so a version stops applying when its window closes whether or not the job has run. A run is idempotent; a failure on one version rolls back that version only and the next run retries it.
+- **Not decided here.** Every policy value; the retention of versions and decisions (OD-0010-2).
