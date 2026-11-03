@@ -7,7 +7,9 @@ the event announcing it commit or roll back together; `readOutboxBacklog` reads 
 backlog; the dispatcher claims due rows, publishes them through an `EventPublisher`, marks them
 published or records the failure with back-off, parks a row that exhausts its attempts into
 `platform.job_failures`, and lets an operator retry it. Nothing here consumes an event (the consumer
-runner arrives with the first registered consumer).
+runner arrives with the first registered consumer). Producers in production: the worker's
+policy effective-date job (FIX-RISK-004) and, since FIX-HOME-004, the Home Intelligence property
+commands through the outbox `fixora-api` composes at start-up over the loaded contracts.
 
 | Item         | Value                                                                                                                                                                                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

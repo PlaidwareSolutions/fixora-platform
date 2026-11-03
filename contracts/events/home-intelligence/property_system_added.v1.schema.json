@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:property_system_added:v1",
+  "title": "fixora.home_intelligence.property_system_added payload, version 1",
+  "description": "A system of the house was recorded by AddPropertySystem with its origin category fact (Home Intelligence specification sections 3 and 4). Registered by FIX-HOME-004 (decisions D1 and D2). fact_id is the category fact and so its provenance record (Canonical Event Catalog section 13 provenance_reference; FIX-HOME-001 D1); fact_status and source_type are that fact's. Identifiers, statuses, source types, attribute keys and the aggregate version only: never a fact value, a category key, an identifier value, an address part, a name, an e-mail or a phone (requirement rule 3). The property market is the envelope market_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "property_id",
+    "property_version",
+    "system_id",
+    "fact_id",
+    "fact_status",
+    "source_type"
+  ],
+  "properties": {
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "system_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fact_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fact_status": {
+      "type": "string",
+      "enum": [
+        "EXPECTED_TEMPLATE",
+        "INFERRED",
+        "REPORTED",
+        "HUMAN_REVIEWED",
+        "TECHNICIAN_CONFIRMED",
+        "DISPUTED",
+        "SUPERSEDED"
+      ]
+    },
+    "source_type": {
+      "type": "string",
+      "enum": [
+        "USER_PROVIDED",
+        "DOCUMENT_EXTRACTED",
+        "BUILDER_TEMPLATE",
+        "MANUFACTURER_DATA",
+        "PARTNER_DATA",
+        "AI_INFERRED",
+        "HUMAN_REVIEWED",
+        "TECHNICIAN_CONFIRMED",
+        "SYSTEM_DERIVED"
+      ]
+    }
+  }
+}

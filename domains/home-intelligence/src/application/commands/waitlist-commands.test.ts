@@ -1,6 +1,7 @@
 import { INSERT_AUDIT_EVENT_SQL } from '@fixora/platform-audit';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
+import type { Outbox } from '@fixora/platform-outbox';
 import {
   NOOP_TELEMETRY,
   createLogger,
@@ -26,6 +27,10 @@ import { joinWaitlist, leaveWaitlist, removeUserWaitlistEntries } from './waitli
 const USER = '0b8c0b1e-6c2a-4c55-9a43-5f1f8b0a8a11';
 const MARKET = 'acd061c7-60c3-4619-b6e2-c138cbb34abe';
 const actor = { type: 'user', userId: USER } as const;
+/** FIX-HOME-004: the waitlist commands publish no event, so an append here is a failure. */
+const NO_OUTBOX = {
+  append: () => Promise.reject(new Error('a waitlist command appended an event')),
+} as unknown as Outbox;
 /** Accepts the audit insert only; any other statement is a failure of the fake repository. */
 const tx = {
   query: (sql: string) =>
@@ -76,6 +81,7 @@ function harness(options: { served?: boolean; existing?: boolean } = {}) {
   const consent = createStaticWaitlistConsent();
   const runtime = createCommandRuntime({
     repository: { loadProperty: () => Promise.resolve(undefined) } as never,
+    outbox: NO_OUTBOX,
     geography,
     waitlistConsent: consent,
     logger: createLogger({
@@ -120,6 +126,7 @@ describe('JoinWaitlist (FIX-HOME-006 D10)', () => {
     expect(h.calls).toEqual([]);
     const without = createCommandRuntime({
       repository: { loadProperty: () => Promise.resolve(undefined) } as never,
+      outbox: NO_OUTBOX,
       logger: createLogger({
         identity: { service_name: 'x', service_version: 'x', environment: 'development' },
         sink: createMemorySink(),

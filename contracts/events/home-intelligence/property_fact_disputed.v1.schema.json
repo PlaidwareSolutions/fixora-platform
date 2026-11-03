@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:property_fact_disputed:v1",
+  "title": "fixora.home_intelligence.property_fact_disputed payload, version 1",
+  "description": "A stored fact of the property was disputed by DisputePropertyFact (Home Intelligence specification section 5; FIX-HOME-003 D6): its status is DISPUTED until a successor supersedes it. Registered by FIX-HOME-004 (decisions D1 and D2). subject names the property, system or equipment item the fact describes (id null for the property itself); attribute is the fact's attribute key, for example category or identifier.serial, never its value. No dispute reason exists in Wave 1 (FIX-HOME-002 HOME2-F1). Identifiers, statuses, source types, attribute keys and the aggregate version only: never a fact value, a category key, an identifier value, an address part, a name, an e-mail or a phone (requirement rule 3). The property market is the envelope market_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "property_id",
+    "property_version",
+    "fact_id",
+    "subject",
+    "attribute",
+    "previous_status",
+    "fact_status"
+  ],
+  "properties": {
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fact_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["property", "system", "equipment"]
+        },
+        "id": {
+          "type": ["string", "null"],
+          "format": "uuid"
+        }
+      }
+    },
+    "attribute": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*(?:\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*)*$"
+    },
+    "previous_status": {
+      "type": "string",
+      "enum": [
+        "EXPECTED_TEMPLATE",
+        "INFERRED",
+        "REPORTED",
+        "HUMAN_REVIEWED",
+        "TECHNICIAN_CONFIRMED",
+        "DISPUTED",
+        "SUPERSEDED"
+      ]
+    },
+    "fact_status": {
+      "type": "string",
+      "enum": ["DISPUTED"]
+    }
+  }
+}
