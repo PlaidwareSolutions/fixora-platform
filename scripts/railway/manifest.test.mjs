@@ -534,6 +534,21 @@ describe('deploy/railway/development.json', () => {
         file,
       );
     }
+    // FIX-RISK-004 D9: the policy effective-date section, required in both manifests
+    const policyJob = ['POLICY_EFFECTIVE_DATE_INTERVAL_MS', 'POLICY_EFFECTIVE_DATE_RUN_BOUND_MS'];
+    for (const key of policyJob) {
+      assert.ok(context.keys.get('fixora-worker').required.has(key), key);
+      assert.equal(context.keys.get('fixora-api').allowed.has(key), false, key);
+    }
+    for (const file of ['development.json', 'staging.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      const worker = manifest.services.find((service) => service.name === 'fixora-worker');
+      assert.deepEqual(
+        policyJob.map((key) => worker.variables[key]),
+        ['300000', '60000'],
+        file,
+      );
+    }
     assert.ok(context.keys.get('fixora-ai-worker').required.has('REDIS_URL'));
     assert.equal(context.keys.get('fixora-api').allowed.has('R2_SECRET_KEY'), false);
   });
@@ -925,6 +940,20 @@ describe('deploy/railway/development.json', () => {
       'a retention batch size above the operation limit (FIX-DATA-007 D10)',
       (m) => (byName(m, 'fixora-worker').variables.RETENTION_EXPIRY_BATCH_SIZE = '10001'),
       'RAILWAY_VARIABLE_INVALID fixora-worker',
+    ],
+    [
+      'a policy effective-date run bound not shorter than its interval (FIX-RISK-004 D9)',
+      (m) =>
+        Object.assign(byName(m, 'fixora-worker').variables, {
+          POLICY_EFFECTIVE_DATE_INTERVAL_MS: '300000',
+          POLICY_EFFECTIVE_DATE_RUN_BOUND_MS: '300000',
+        }),
+      'RAILWAY_VARIABLE_INVALID fixora-worker',
+    ],
+    [
+      'a missing policy effective-date key (FIX-RISK-004 D9)',
+      (m) => delete byName(m, 'fixora-worker').variables.POLICY_EFFECTIVE_DATE_INTERVAL_MS,
+      'RAILWAY_VARIABLE_MISSING fixora-worker',
     ],
     [
       'a missing retention expiry key (FIX-DATA-007 D10)',

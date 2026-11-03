@@ -1,3 +1,4 @@
+import { POLICY_EFFECTIVE_DATE_JOB } from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
 import {
@@ -70,6 +71,8 @@ const SOURCE = (): Record<string, string> => ({
   RETENTION_EXPIRY_BATCH_SIZE: '500',
   RETENTION_EXPIRY_MAX_BATCHES_PER_RUN: '100',
   RETENTION_EXPIRY_RUN_BOUND_MS: '600000',
+  POLICY_EFFECTIVE_DATE_INTERVAL_MS: '300000',
+  POLICY_EFFECTIVE_DATE_RUN_BOUND_MS: '60000',
 });
 
 interface RunStateRow {
@@ -178,15 +181,16 @@ describe('fixora-worker bootstrap against real services', () => {
     const controller = new AbortController();
     const ticks: unknown[] = [];
     const exporter = createMemoryExporter();
-    let retentionRuns = 0;
+    const jobsRan = new Set<unknown>();
     const stopWhenBothRan = (): void => {
-      if (ticks.length >= 2 && retentionRuns >= 1) controller.abort();
+      // FIX-RISK-004 D8: the retention job and the policy effective-date job each ran once
+      if (ticks.length >= 2 && jobsRan.size >= 2) controller.abort();
     };
     const observed: LogSink = {
       write(record) {
         sink.write(record);
         if (record.message === 'scheduled job finished') {
-          retentionRuns += 1;
+          jobsRan.add(record.job);
           stopWhenBothRan();
         }
       },
@@ -221,6 +225,7 @@ describe('fixora-worker bootstrap against real services', () => {
       'retention.overdue.oldest_age',
       'scheduler.last_success.age',
       'trust_risk.policy.placeholder_active', // FIX-RISK-002 D19, over the real risk schema
+      'trust_risk.policy_version.window_closed_active', // FIX-RISK-004 D11, after the job's run
     ]);
     expect(messages).not.toContain('trust-risk policy health sample failed');
     expect(messages).not.toContain('fixora-worker sample failed');
@@ -235,8 +240,25 @@ describe('fixora-worker bootstrap against real services', () => {
       active_classes: ['http-idempotency-key', 'delivered-outbox-event', 'resolved-job-failure'],
       deferred_classes: ['consumer-dedupe-marker', 'webhook-receipt-marker'],
     });
-    const finished = sink.records.find((r) => r.message === 'scheduled job finished');
+    const finished = sink.records.find(
+      (r) => r.message === 'scheduled job finished' && r.job === RETENTION_EXPIRY_JOB_NAME,
+    );
     expect(finished).toMatchObject({ job: RETENTION_EXPIRY_JOB_NAME, outcome: 'succeeded' });
+    // FIX-RISK-004 D8: the policy effective-date job ran on the same scheduler, nothing due
+    expect(
+      sink.records.find(
+        (r) => r.message === 'scheduled job finished' && r.job === POLICY_EFFECTIVE_DATE_JOB,
+      ),
+    ).toMatchObject({ outcome: 'succeeded' });
+    const [policyState] = await admin.rows<RunStateRow>(RUN_STATE_SQL, [POLICY_EFFECTIVE_DATE_JOB]);
+    expect(policyState).toMatchObject({ last_outcome: 'succeeded', lease_token: null });
+    expect(policyState?.last_summary).toEqual({
+      selected: 0,
+      retired: 0,
+      skipped: 0,
+      failed: 0,
+      limited: false,
+    });
     expect(messages.at(-1)).toBe('fixora-worker stopped');
     expect(messages.indexOf('scheduled job finished')).toBeLessThan(
       messages.indexOf('fixora-worker stopped'),
@@ -327,11 +349,15 @@ describe('fixora-worker bootstrap against real services', () => {
       ],
     });
     const messages = memory.records.map((r) => r.message);
-    expect(memory.records.find((r) => r.message === 'scheduled job finished')).toMatchObject({
+    expect(
+      memory.records.find(
+        (r) => r.message === 'scheduled job finished' && r.job === RETENTION_EXPIRY_JOB_NAME,
+      ),
+    ).toMatchObject({
       job: RETENTION_EXPIRY_JOB_NAME,
       outcome: 'interrupted',
     });
-    expect(messages.indexOf('scheduled job finished')).toBeLessThan(
+    expect(messages.lastIndexOf('scheduled job finished')).toBeLessThan(
       messages.indexOf('fixora-worker stopped'),
     );
     expect(messages.at(-1)).toBe('fixora-worker stopped');

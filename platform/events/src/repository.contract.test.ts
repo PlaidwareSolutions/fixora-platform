@@ -142,8 +142,18 @@ describe('the repository event contracts', () => {
     }
     expect(error).toBeInstanceOf(EventContractsError);
     if (!(error instanceof EventContractsError)) return;
-    expect(error.findings.map((finding) => finding.code)).toEqual(['EVT_EXAMPLE_INVALID']);
-    expect(error.findings[0]?.message).toContain('EVENT_METADATA_MISMATCH at /metadata/producer');
+    // one finding per registered contract, since every examples file was mutated (FIX-RISK-004
+    // registered the second and third)
+    const registered = (sources.registry as { events: { status: string }[] }).events.filter(
+      (entry) => entry.status === 'registered',
+    );
+    expect(registered.length).toBeGreaterThanOrEqual(1);
+    expect(error.findings.map((finding) => finding.code)).toEqual(
+      registered.map(() => 'EVT_EXAMPLE_INVALID'),
+    );
+    for (const finding of error.findings) {
+      expect(finding.message).toContain('EVENT_METADATA_MISMATCH at /metadata/producer');
+    }
   });
 
   test('the fixture schemas on ./testing stay in step with the real files', () => {

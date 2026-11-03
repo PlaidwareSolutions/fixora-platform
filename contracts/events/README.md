@@ -42,4 +42,8 @@ The machine-readable canonical event contracts (FIX-EVT-001). Validated by
 3. Add the payload type to `@fixora/event-types`.
 4. Run `pnpm events:validate` and `pnpm test:contract`.
 
-The first registered event is `fixora.customer_identity.consent_granted` v1 (decision D6).
+The first registered event is `fixora.customer_identity.consent_granted` v1 (decision D6). FIX-RISK-004
+registered `fixora.trust_risk.policy_version_activated` and `fixora.trust_risk.policy_version_retired`
+v1, with their payload types in the owning domain's `src/contracts/events.ts` (the requirement's
+step 3), not in `@fixora/event-types`. The `pii_classification` and `retention_class` fields of
+Catalog section 24 belong to FIX-HOME-004 and are not yet recorded per event.

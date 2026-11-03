@@ -2,6 +2,7 @@ import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { PermissionDefinition } from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
+import type { Outbox } from '@fixora/platform-outbox';
 import { type SystemActorRegistry, systemActorId } from '@fixora/platform-events';
 import type {
   Counter,
@@ -16,7 +17,10 @@ import type { PolicyVersionAggregate } from '../../domain/aggregates/policy-vers
 import type { PolicyVersionRepository } from '../../domain/aggregates/policy-version-repository.js';
 import type { RetentionHoldAggregate } from '../../domain/aggregates/retention-hold.js';
 import type { LifecycleActorOptions } from '../../domain/state-machines/actor-permissions.js';
-import { COMMAND_FAILED } from '../../domain/state-machines/lifecycle-metrics.js';
+import {
+  COMMAND_FAILED,
+  POLICY_VERSION_RETIRED_COUNT,
+} from '../../domain/state-machines/lifecycle-metrics.js';
 import {
   type PolicyVersionLifecycle,
   createPolicyVersionLifecycle,
@@ -35,8 +39,10 @@ import type { TrustRiskResourceType } from './permissions.js';
  * descriptor shape, the injected clock and audit writer, the test-only system-actor override, the
  * one `trust_risk.command` log line per outcome and the `trust_risk.command.failed` counter, and
  * the audit summaries and DTOs. A command never opens, commits or rolls back a transaction (the
- * route's pipeline does, FIX-API-003 D2), never authorizes (the route does, with the descriptor's
- * permission and resource; ADR-0011 S5) and never appends to the outbox (FIX-RISK-004).
+ * route's pipeline does, FIX-API-003 D2) and never authorizes (the route does, with the
+ * descriptor's permission and resource; ADR-0011 S5). `ActivatePolicyVersion` and
+ * `RetirePolicyVersion` append their canonical event to the outbox in the caller's transaction,
+ * after the state change and the audit row (FIX-RISK-004 D4; ADR-0010 PE-20).
  */
 
 export const TRUST_RISK_DOMAIN = 'trust-risk';
@@ -78,8 +84,20 @@ export interface TestSystemActors {
   readonly evaluateKeys?: readonly string[];
 }
 
-/** The registry keys of the system actors that may retire a version: none until FIX-RISK-004. */
-export const RETIRE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([]);
+/**
+ * The registry key of the `PolicyEffectiveDateActivation` job's system actor (FIX-RISK-004 D6;
+ * ADR-0010 PE-16; ADR-0012), appended to `contracts/schemas/system-actors.json` by FIX-RISK-004.
+ */
+export const POLICY_EFFECTIVE_DATE_ACTOR_KEY = 'trust-risk.policy-effective-date-activation';
+
+/**
+ * The registry keys of the system actors that may retire a version: exactly the PE-16 job's
+ * (FIX-RISK-004 D6, closing FIX-RISK-003 hand-off H-5). `RetirePolicyVersion` accepts no other
+ * system actor, only with `EFFECTIVE_WINDOW_CLOSED` and only once the version's window has closed.
+ */
+export const RETIRE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([
+  POLICY_EFFECTIVE_DATE_ACTOR_KEY,
+]);
 
 /**
  * The registry keys of the system actors `EvaluatePolicy` admits (ADR-0012: the operation names
@@ -359,6 +377,40 @@ export interface PolicyCommandDeps extends CommandDeps {
    * as its default (D2), so no composition module needs it (ADR-0010 PE-12; D16).
    */
   readonly versions?: PolicyVersionRepository;
+}
+
+/** The dependencies of a command that publishes a canonical event (FIX-RISK-004 D4). */
+export interface EventCommandDeps extends PolicyCommandDeps {
+  /**
+   * The transactional outbox (`createOutbox` of `@fixora/platform-outbox` over the loaded event
+   * contracts). Required: a composition without one is a `TypeError` at construction, so an event
+   * can never be silently dropped.
+   */
+  readonly outbox: Outbox;
+}
+
+/** The checked outbox of an event-publishing command, or a `TypeError`. */
+export function outboxOf(deps: { readonly outbox?: unknown }, owner: string): Outbox {
+  const outbox: unknown = isRecord(deps) ? deps.outbox : undefined;
+  if (!isRecord(outbox) || typeof outbox.append !== 'function') {
+    throw new TypeError(`${owner}: deps.outbox must be an Outbox`);
+  }
+  return outbox as unknown as Outbox;
+}
+
+/**
+ * Counts one retirement on `trust_risk.policy_version.retired` by path (D11, review finding R3);
+ * a failing telemetry never changes the outcome. Called only after the retiring transaction has
+ * committed, never inside it, so the count can never outlive a rollback: the job counts
+ * `path=window` after each version's commit, and the FIX-RISK-005 route counts `path=command` after
+ * its request transaction commits (hand-off H-3).
+ */
+export function countRetired(telemetry: Telemetry, path: 'command' | 'window'): void {
+  try {
+    telemetry.counter(POLICY_VERSION_RETIRED_COUNT).add(1, { path });
+  } catch {
+    // telemetry never changes an outcome
+  }
 }
 
 /** The checked declared set of a policy command, or a `TypeError`. */

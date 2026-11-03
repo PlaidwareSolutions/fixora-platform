@@ -1,11 +1,16 @@
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import {
   type DeclaredPolicyEntry,
   createDeclaredPolicies,
+  createPolicyEffectiveDateJob,
   samplePolicyHealth,
 } from '@fixora/domain-trust-risk';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import { createDatabase, databaseSection } from '@fixora/platform-database';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import {
   type LogSink,
   type TelemetryExporter,
@@ -19,6 +24,7 @@ import {
 } from '@fixora/platform-observability';
 import {
   type TickResult,
+  createOutbox,
   createOutboxDispatcher,
   dispatchSettingsFrom,
   outboxDispatchSection,
@@ -39,6 +45,10 @@ import {
 import { createScheduler } from '@fixora/platform-scheduler';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
+import {
+  policyEffectiveDateSection,
+  policyEffectiveDateSettingsFrom,
+} from './policy-effective-date-config.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
@@ -74,6 +84,21 @@ export interface WorkerBootstrapOptions {
    * passes it: a test passes an invalid entry, which is refused before anything opens.
    */
   readonly policyDefinitions?: readonly DeclaredPolicyEntry[];
+  /**
+   * The repository root holding `contracts/events`, which the outbox of the Trust & Risk
+   * effective-date job validates against (FIX-RISK-004 D10); found from this module's own path by
+   * default. A test passes a directory without contracts, which is refused before anything opens.
+   */
+  readonly repositoryRoot?: string;
+}
+
+/** The repository root above this module (`pnpm-workspace.yaml`), or a `TypeError`. */
+function defaultRepositoryRoot(): string {
+  const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+  if (root === undefined) {
+    throw new TypeError('fixora-worker: no repository root (pnpm-workspace.yaml) above the worker');
+  }
+  return root;
 }
 
 /**
@@ -120,7 +145,9 @@ async function runSideBySide(
  * before anything is opened; nothing here reads a secret except the two adapters that need it.
  * Since FIX-RISK-002 the declared code policies pass through `createDeclaredPolicies` before
  * anything opens (D7), and the Trust & Risk placeholder gauge is sampled beside the workflow
- * health (D19).
+ * health (D19). Since FIX-RISK-004 the scheduler also runs the Trust & Risk effective-date job
+ * (D8), which appends through an outbox over the event contracts loaded before anything opens
+ * (D10); its settings are the required `policy_effective_date` section (D9).
  */
 export async function startWorker(options: WorkerBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
@@ -131,6 +158,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       outboxDispatchSection,
       workerHealthSection,
       retentionExpirySection,
+      policyEffectiveDateSection,
     ],
   });
   const settings = dispatchSettingsFrom(config.outbox);
@@ -140,6 +168,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   assertWorkerRetention(retention, retentionSettings.maxBatchesPerRun);
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens
   const declaredPolicies = createDeclaredPolicies(options.policyDefinitions ?? POLICY_DEFINITIONS);
+  // FIX-RISK-004 D9, D10: the effective-date job's settings and the outbox it appends through,
+  // over the event contracts loaded and validated once, before anything opens
+  const policyJobSettings = policyEffectiveDateSettingsFrom(config.policy_effective_date);
+  const outbox = createOutbox({
+    contracts: loadEventContracts({
+      repositoryRoot: options.repositoryRoot ?? defaultRepositoryRoot(),
+    }),
+  });
   const identity = serviceIdentityFrom(config.runtime);
   const logger = createLogger({
     identity,
@@ -211,7 +247,21 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           bindings: retention.bindings,
           registry: retention.registry,
         });
-        const scheduler = createScheduler({ database, logger, telemetry, jobs: [retentionJob] });
+        // FIX-RISK-004 D8 (ADR-0010 PE-16): retires ACTIVE versions whose window has closed
+        const policyJob = createPolicyEffectiveDateJob({
+          database,
+          outbox,
+          declared: declaredPolicies,
+          logger,
+          telemetry,
+          settings: policyJobSettings,
+        });
+        const scheduler = createScheduler({
+          database,
+          logger,
+          telemetry,
+          jobs: [retentionJob, policyJob],
+        });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
           batch_size: settings.batchSize,
@@ -251,9 +301,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             options.onHealthListening?.(health.port);
           }
           logger.info('fixora-worker scheduler running', {
-            jobs: [retentionJob.name],
+            jobs: [retentionJob.name, policyJob.name],
             interval_ms: retentionSettings.intervalMs,
             run_bound_ms: retentionSettings.runBoundMs,
+            policy_interval_ms: policyJobSettings.intervalMs, // FIX-RISK-004 D9
+            policy_run_bound_ms: policyJobSettings.runBoundMs,
           });
           // FIX-DATA-007 D8: side by side; neither loop's failure stops the other, and both must
           // end (the scheduler after releasing its lease) before any handle closes

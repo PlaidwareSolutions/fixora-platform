@@ -9,7 +9,11 @@ import {
   isPolicyVersionState,
   parsePolicyVersionLabel,
 } from '../../domain/aggregates/policy-version.js';
-import type { PolicyVersionReadRepository } from '../../domain/aggregates/policy-version-read-repository.js';
+import type {
+  PolicyVersionReadRepository,
+  PolicyWindowReadRepository,
+  WindowClosedVersionRef,
+} from '../../domain/aggregates/policy-version-read-repository.js';
 import { isPolicyName } from '../../domain/value-objects/identifiers.js';
 import { PolicyScope } from '../../domain/value-objects/policy-scope.js';
 import { assertDate, assertTransaction, assertUuid, storedActor } from './sql.js';
@@ -93,6 +97,10 @@ export const SELECT_VERSION_BY_LABEL_SQL = `${SELECT_VERSIONS} WHERE d.name = $1
 export const SELECT_VERSIONS_BY_POLICY_AND_STATE_SQL = `${SELECT_VERSIONS} WHERE v.policy_definition_id = $1 AND v.state = ANY($2::text[]) ORDER BY v.version_number`;
 export const SELECT_VERSIONS_BY_POLICY_SQL = `${SELECT_VERSIONS} WHERE v.policy_definition_id = $1 ORDER BY v.version_number`;
 export const SELECT_ACTIVE_VERSIONS_WITH_PLACEHOLDERS_SQL = `${SELECT_VERSIONS} ${ACTIVE_WITH_PLACEHOLDER_WHERE} ORDER BY d.name COLLATE "C", v.version_number`;
+export const SELECT_WINDOW_CLOSED_SQL =
+  "SELECT id, version, effective_to FROM risk.policy_versions WHERE state = 'ACTIVE' AND effective_to <= $1 ORDER BY effective_to, id LIMIT $2";
+export const COUNT_WINDOW_CLOSED_SQL =
+  "SELECT count(*)::int AS due FROM risk.policy_versions WHERE state = 'ACTIVE' AND effective_to <= $1";
 export const SELECT_CONDITIONS_SQL =
   'SELECT policy_version_id, parameter_name, value FROM risk.policy_conditions WHERE policy_version_id = ANY($1::uuid[]) ORDER BY policy_version_id, parameter_name';
 
@@ -251,3 +259,56 @@ export function createPolicyVersionReadRepository(): PolicyVersionReadRepository
 /** The Policy version read repository of production. */
 export const policyVersionReadRepository: PolicyVersionReadRepository =
   createPolicyVersionReadRepository();
+
+/** The most versions one `listWindowClosed` call returns: an implementation safety bound. */
+export const MAX_WINDOW_CLOSED_LIMIT = 1000;
+
+interface WindowClosedRow extends QueryRow {
+  readonly id: string;
+  readonly version: number;
+  readonly effective_to: Date;
+}
+
+/**
+ * The reads of the PE-16 effective-date job (FIX-RISK-004 D8, D11; see `PolicyWindowReadRepository`).
+ * No index serves them: versions are authored by administrators and few, so the scan is
+ * negligible (D12).
+ */
+export function createPolicyWindowReadRepository(): PolicyWindowReadRepository {
+  return Object.freeze({
+    async listWindowClosed(
+      tx: Transaction,
+      at: Date,
+      limit: number,
+    ): Promise<readonly WindowClosedVersionRef[]> {
+      const operation = 'listWindowClosed';
+      assertTransaction(tx, operation);
+      const instant = assertDate(at, operation, 'at');
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_WINDOW_CLOSED_LIMIT) {
+        throw new TypeError(
+          `${operation}: limit must be an integer from 1 to ${String(MAX_WINDOW_CLOSED_LIMIT)}`,
+        );
+      }
+      const rows = (await tx.query<WindowClosedRow>(SELECT_WINDOW_CLOSED_SQL, [instant, limit]))
+        .rows;
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({ id: row.id, version: row.version, effectiveTo: row.effective_to }),
+        ),
+      );
+    },
+
+    async countWindowClosed(tx: Transaction, at: Date): Promise<number> {
+      const operation = 'countWindowClosed';
+      assertTransaction(tx, operation);
+      const instant = assertDate(at, operation, 'at');
+      const rows = (await tx.query<{ readonly due: number }>(COUNT_WINDOW_CLOSED_SQL, [instant]))
+        .rows;
+      return rows[0]?.due ?? 0;
+    },
+  });
+}
+
+/** The PE-16 job's read repository of production. */
+export const policyWindowReadRepository: PolicyWindowReadRepository =
+  createPolicyWindowReadRepository();

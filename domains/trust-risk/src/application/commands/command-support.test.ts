@@ -177,15 +177,17 @@ describe('commandRuntime', () => {
     ).toThrow(TypeError);
   });
 
-  test('lists no system actor for retire in production, and the test keys by id', () => {
-    expect(RETIRE_SYSTEM_ACTOR_KEYS).toEqual([]);
+  test('lists exactly the PE-16 job for retire in production (FIX-RISK-004 D6), and the test keys by id', () => {
+    expect(RETIRE_SYSTEM_ACTOR_KEYS).toEqual(['trust-risk.policy-effective-date-activation']);
     const seen = observed();
     const production = commandRuntime(
       { logger: seen.logger, telemetry: seen.telemetry },
       'Fixture',
     );
     expect(production.registry).toBeUndefined();
-    expect(production.actorOptions.retireSystemActors).toEqual([]);
+    expect(production.actorOptions.retireSystemActors).toEqual([
+      'caff172f-6edf-4e5a-a69b-8e718057795f',
+    ]);
     const test = commandRuntime(
       {
         logger: seen.logger,
