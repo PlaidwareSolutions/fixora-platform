@@ -1,6 +1,6 @@
 # ADR-0014: Authentication time, factors and recent sign-in
 
-**Status:** Proposed (2026-11-03, drafted by engineering for FIX-HO-001, finding Z-7 and OD-ID-002-02; the founder accepts or rejects it)
+**Status:** Accepted (2026-11-03, by the founder; drafted by engineering for FIX-HO-001, finding Z-7 and OD-ID-002-02, proposed and merged through PR #189, merge commit `536a92a`)
 
 ## Context
 
