@@ -317,12 +317,18 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-events':
+        specifier: workspace:*
+        version: link:../../platform/events
       '@fixora/platform-idempotency':
         specifier: workspace:*
         version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
       '@fixora/platform-realtime':
         specifier: workspace:*
         version: link:../../platform/realtime
@@ -345,12 +351,6 @@ importers:
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
-      '@fixora/platform-events':
-        specifier: workspace:*
-        version: link:../../platform/events
-      '@fixora/platform-outbox':
-        specifier: workspace:*
-        version: link:../../platform/outbox
       '@fixora/platform-queues':
         specifier: workspace:*
         version: link:../../platform/queues
@@ -712,6 +712,9 @@ importers:
 
   domains/home-intelligence:
     dependencies:
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
@@ -730,6 +733,9 @@ importers:
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

@@ -17,10 +17,13 @@ and, for statuses and supersession, by the database (migration `0014`). **FIX-HO
 application layer (section "Application layer" below): the Wave 1 commands and queries, their
 permissions, the composition-root entry `./application` and the DTO types of the facade `.`.
 **FIX-HOME-006** added the geography of FD-01 and the out-of-area waitlist (section "Geography and
-the waitlist" below), the wave's first port and the facade's first function. Events are
-FIX-HOME-004's, the full authorization matrix and the account-deletion consumer FIX-HOME-005's.
-Records: `docs/implementation/FIX-HOME-001-plan.md`, `docs/implementation/FIX-HOME-003-plan.md`,
-`docs/implementation/FIX-HOME-002-plan.md`, `docs/implementation/FIX-HOME-006-plan.md`.
+the waitlist" below), the wave's first port and the facade's first function. **FIX-HOME-004** added
+the canonical events (section "Events" below): the seven Wave 1 events registered under
+`contracts/events/home-intelligence/` and appended by every property command through the
+transactional outbox in the request transaction. The full authorization matrix and the consent and
+account-deletion consumers are FIX-HOME-005's. Records: `docs/implementation/FIX-HOME-001-plan.md`,
+`docs/implementation/FIX-HOME-003-plan.md`, `docs/implementation/FIX-HOME-002-plan.md`,
+`docs/implementation/FIX-HOME-006-plan.md`, `docs/implementation/FIX-HOME-004-plan.md`.
 
 ## Geography and the waitlist (FIX-HOME-006)
 
@@ -83,9 +86,10 @@ the founder's (FD-01 F-1, F-4) and arrive as data through the privileged command
 ## Application layer (FIX-HOME-002)
 
 Commands in `src/application/commands/`, queries in `src/application/queries/`, composed by
-`createHomeIntelligenceApplication({ database, logger, telemetry })` of the `./application` entry
-(`src/contracts/application.ts`; the pattern of OD-ID-002-04), which only the bootstraps and route
-modules of `apps/*` import. Commands take `(tx, input)` and run in the API request transaction;
+`createHomeIntelligenceApplication({ database, outbox, logger, telemetry, waitlistConsent })` of
+the `./application` entry (`src/contracts/application.ts`; the pattern of OD-ID-002-04), which only
+the bootstraps and route modules of `apps/*` import. The `outbox` (FIX-HOME-004 D5) is required: a
+composition without one cannot drop events silently. Commands take `(tx, input)` and run in the API request transaction;
 queries open their own read transaction. Nothing here authorises: each `apps/api` route declares
 its permission and resource (ADR-0011 S5), and the domain checks no permission and branches on no
 role.
@@ -109,16 +113,60 @@ behind the composed property list (`property.list`, no resource; ADR-0011 R1). N
 
 - **Order (specification section 7):** the closed body (`HOME_REQUEST_INVALID`, field names only),
   the load (`HOME_PROPERTY_NOT_FOUND`), the expected version (`VERSION_CONFLICT`,
-  `details.current_version`), the operation (FIX-HOME-003 codes), `saveProperty`, one audit row
-  (`recordAuditEvent`) in the same transaction, the DTO and the operation's `TransitionRecord` for
-  FIX-HOME-004.
+  `details.current_version`), the operation (FIX-HOME-003 codes), `saveProperty`, the market
+  record (FIX-HOME-006), one audit row (`recordAuditEvent`) and one canonical event
+  (`outbox.append`, FIX-HOME-004: the last write) in the same transaction, then the DTO and the
+  operation's `TransitionRecord`.
 - **Assertions:** every fact a command records is `USER_PROVIDED` (status `REPORTED`), by the
   acting user, observed at the request time. No request field chooses a source or a status. A
   dispute carries no reason in Wave 1 (follow-up HOME2-F1).
 - **Audit summaries:** status, version and new ids and statuses only; never an address line, a
   category value, a serial, a model or a fact value.
 - **Observability:** one `home command` log line (`domain`, `operation`, `aggregate_type`,
-  `aggregate_id`, `result`, `error_code`) and the `home.commands` counter per command.
+  `aggregate_id`, `market_id`, `result`, `error_code`, and for a committed property command the
+  `event_type` and `event_count` of the event it appended, never the payload) and the
+  `home.commands` counter per command.
+
+## Events (FIX-HOME-004)
+
+The seven Wave 1 events of specification section 9 that a Wave 1 command produces are `registered`
+in `contracts/events/registry.json` with strict payload schemas and examples under
+`contracts/events/home-intelligence/` (`pii_classification` `INTERNAL`, `retention_class`
+`delivered-outbox-event`; `contracts/events/README.md`). Identities, the producer
+(`home-intelligence`) and the aggregate type (`Property`) are in `src/contracts/events.ts` (the
+`./events` entry), the payload types in `@fixora/event-types` (re-exported there), the builders in
+`src/application/commands/home-events.ts`.
+
+| Command                                                        | Event                      | Payload (besides `property_id`, `property_version`)                                                                                   |
+| -------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `CreateProperty`                                               | `PROPERTY_CREATED`         | `household_id`, `created_by_user_id`, `status` (ADR-0011 "Property creation": Customer & Identity grants access from it)              |
+| `UpdatePropertyAddress`, `ActivateProperty`, `ArchiveProperty` | `PROPERTY_UPDATED`         | `changed` (`address` or `status`), `status { from, to }`; never the address                                                           |
+| `AddPropertySystem`                                            | `PROPERTY_SYSTEM_ADDED`    | `system_id`, `fact_id` (the category fact, the provenance reference), `fact_status`, `source_type`                                    |
+| `AddEquipment`                                                 | `EQUIPMENT_ADDED`          | `system_id`, `equipment_id`, `fact_id`, `fact_status`, `source_type`                                                                  |
+| `IdentifyEquipment`                                            | `EQUIPMENT_IDENTIFIED`     | `equipment_id`, `identifier_type` (`model`, `serial`), `fact_id`, `fact_status`, `source_type`, `superseded_fact_id`; never the value |
+| `DisputePropertyFact`                                          | `PROPERTY_FACT_DISPUTED`   | `fact_id`, `subject { type, id }`, `attribute`, `previous_status`, `fact_status`                                                      |
+| `SupersedePropertyFact`                                        | `PROPERTY_FACT_SUPERSEDED` | `superseded_fact_id`, `previous_status`, `successor_fact_id`, `successor_status`, `source_type`, `subject`, `attribute`               |
+
+- **Envelope:** `aggregate_type` `Property` and the property id; `occurred_at` the saved root's
+  `created_at` or `updated_at` (the transaction time the audit row also carries); `actor_type`
+  `user` with the acting user's internal id; `market_id` the property's market as recorded after
+  the save (an address change carries the market it just resolved), or `null`; `causation_id`
+  `null`; the correlation of the unit of work, which the API mints as a uuid.
+- **Atomicity:** the append is the last write of the request transaction, so the state, the market
+  record, the audit row and the event commit or roll back together; a payload the contracts refuse
+  (`EVENT_CONTRACT_VIOLATION`), a failing append or a failure after it leaves nothing. An idempotent
+  replay returns the committed response and appends nothing.
+- **Payloads are facts, not rows:** identifiers, statuses, source types, attribute keys and the
+  aggregate version; never a fact value, a category key, an identifier value, an address part, a
+  name, an e-mail or a phone. The contract suite holds every payload string to a uuid, a closed enum
+  or the attribute-key pattern.
+- **Pending:** `PROPERTY_FACT_INFERRED`, `PROPERTY_FACT_CONFIRMED`, `WARRANTY_RECORDED`,
+  `WARRANTY_EXPIRING`, `MAINTENANCE_DUE`, `MAINTENANCE_COMPLETED`, `PROPERTY_DOCUMENT_ATTACHED`: no
+  Wave 1 command produces them. The geography and waitlist commands publish no event.
+- **Consumed:** nothing in Wave 1. The specification's section 10 events are produced by later
+  waves; the `CONSENT_WITHDRAWN` and account-deletion consumers are FIX-HOME-005's, on the consumer
+  runner FIX-ID-004 delivers. The first consumer of `PROPERTY_CREATED` is Customer & Identity's
+  (FIX-ID-004), which reads the payload through the registered schema (ADR-0011 E1).
 - **DTOs** (`src/application/queries/dto.ts`, re-exported as types by `public.ts`): every fact shows
   its provenance and its category; an identifier fact's value is `null`, the model and serial
   appear only on an equipment item's `identifiers` in reads, never in a command response.
@@ -318,6 +366,11 @@ suites `transitions` (persisted transitions, both guard layers, concurrent trans
 `one-current` (one current fact per subject and attribute, also under concurrency). FIX-HOME-002 adds
 `src/application/commands/commands.test.ts` (request validation, handler order, assertions, DTO
 categories, the entry's surface); its API suites live in `apps/api` (`home-*.integration.test.ts`).
+FIX-HOME-004 adds `home-events.test.ts` (the builders), `home-events.contract.test.ts` under
+`pnpm test:contract` and `pnpm test` (the registered contracts and examples, the producer's envelopes
+through the real outbox validation, the redaction rule over every payload schema) and
+`home-events.integration.test.ts` (one event per command, the market on the envelope, atomicity);
+its API suite is `apps/api/src/home-events.integration.test.ts`.
 
 ## Boundary
 

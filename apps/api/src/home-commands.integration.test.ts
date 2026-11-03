@@ -71,7 +71,10 @@ describe('FIX-HOME-002 commands through the API', () => {
     });
   }
 
-  /** The last committed transaction wrote `home` plus platform audit and idempotency rows only. */
+  /**
+   * The last committed transaction wrote `home` plus platform audit, outbox (FIX-HOME-004) and
+   * idempotency rows only.
+   */
   function lastWritesAreHomeOnly(): void {
     const writes = a().recording.writes.at(-1);
     expect(writes).toBeDefined();
@@ -103,6 +106,8 @@ describe('FIX-HOME-002 commands through the API', () => {
       'home.property_addresses',
       'platform.audit_events',
       'platform.idempotency_records',
+      // FIX-HOME-004 D5: PROPERTY_CREATED in the same transaction
+      'platform.outbox_events',
     ]);
     const after = await homeRowCounts(a().admin);
     expect(after).toEqual({

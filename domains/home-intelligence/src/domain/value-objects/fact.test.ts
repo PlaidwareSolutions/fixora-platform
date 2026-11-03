@@ -41,6 +41,10 @@ describe('FIX-HOME-001 D6 and D7: fact subject, attribute, value and identifiers
     for (const bad of ['Year', 'notes about the house', '.x', 'x.', 'x..y', 'a'.repeat(65), 1]) {
       expect(isAttribute(bad)).toBe(false);
     }
+    // FIX-HOME-004 review R3: no trailing or doubled underscore, the fact-event schemas' rule
+    for (const bad of ['year_', 'a__b', 'identifier.serial_', 'a_.b', '_a']) {
+      expect(isAttribute(bad), bad).toBe(false);
+    }
   });
 
   test('values are JSON scalars; null exactly for the identifier attributes', () => {

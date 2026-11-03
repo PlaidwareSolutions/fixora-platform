@@ -35,11 +35,14 @@ describe('the machine-readable event registry mirrors the catalog', () => {
     assert.deepEqual(json.events.map(identity), yaml.events.map(identity));
   });
 
-  test('every entry carries a status and only registered entries name their contract files', () => {
+  test('every entry carries a status and only registered entries name their contract files and metadata', () => {
+    // FIX-HOME-004 D9: a registered entry also records pii_classification and retention_class
+    // (Canonical Event Catalog section 24); a pending entry has no payload to classify
+    const registeredOnly = ['payload_schema', 'examples', 'pii_classification', 'retention_class'];
     for (const entry of json.events) {
       assert.ok(['pending', 'registered'].includes(entry.status), `${entry.constant}: status`);
-      const named = ['payload_schema', 'examples'].filter((key) => key in entry);
-      if (entry.status === 'registered') assert.deepEqual(named, ['payload_schema', 'examples']);
+      const named = registeredOnly.filter((key) => key in entry);
+      if (entry.status === 'registered') assert.deepEqual(named, registeredOnly);
       else assert.deepEqual(named, []);
       assert.deepEqual(
         Object.keys(entry).sort(),
@@ -47,7 +50,7 @@ describe('the machine-readable event registry mirrors the catalog', () => {
           'classification',
           'constant',
           'event_type',
-          ...(entry.status === 'registered' ? ['examples', 'payload_schema'] : []),
+          ...(entry.status === 'registered' ? registeredOnly : []),
           'owner',
           'status',
           'version',

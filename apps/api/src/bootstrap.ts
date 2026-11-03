@@ -1,3 +1,6 @@
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
@@ -19,6 +22,8 @@ import {
   createLogExporter,
   createTelemetry,
 } from '@fixora/platform-observability';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { createOutbox } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
@@ -46,6 +51,21 @@ export interface ApiBootstrapOptions {
    * passes it: a test passes an invalid entry, which is refused before anything opens.
    */
   readonly policyDefinitions?: readonly DeclaredPolicyEntry[];
+  /**
+   * The repository root whose `contracts/events` the outbox validates against (FIX-HOME-004 D6);
+   * found from this module's own path by default, as the worker does. `main.ts` never passes it: a
+   * test points it at a root without contracts, which is refused before anything opens.
+   */
+  readonly repositoryRoot?: string;
+}
+
+/** The checkout this module runs from: Railway runs the API from the repository checkout. */
+function defaultRepositoryRoot(): string {
+  const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+  if (root === undefined) {
+    throw new Error('fixora-api: the repository root (pnpm-workspace.yaml) was not found');
+  }
+  return root;
 }
 
 /** Resolves when the signal aborts; at once when it already has. */
@@ -96,6 +116,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens; the
   // frozen set is what the first composer of the Trust & Risk facade or commands passes on (H-8)
   const declaredPolicies = createDeclaredPolicies(options.policyDefinitions ?? POLICY_DEFINITIONS);
+  // FIX-HOME-004 D6: the one outbox of the process, over the event contracts loaded and validated
+  // once from the checkout, before anything opens (fail closed, as the worker does)
+  const outbox = createOutbox({
+    contracts: loadEventContracts({
+      repositoryRoot: options.repositoryRoot ?? defaultRepositoryRoot(),
+    }),
+  });
   const identity = serviceIdentityFrom(config.runtime);
   const logger = createLogger({
     identity,
@@ -144,12 +171,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     );
     // FIX-HOME-002 D1, D11: the Home Intelligence application; its composed property list reads
     // the caller's property ids from the Customer & Identity facade (ADR-0011 R1); FIX-HOME-006 D8:
-    // its waitlist reads the consent through the port over the decision pool
+    // its waitlist reads the consent through the port over the decision pool; FIX-HOME-004 D6: its
+    // property commands append their events through the outbox
     const homeIntelligence = composeHomeIntelligence({
       database,
       logger,
       telemetry,
       waitlistConsent,
+      outbox,
     });
     const router = createRouter(
       apiRoutes(

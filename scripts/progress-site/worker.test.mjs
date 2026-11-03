@@ -222,7 +222,7 @@ describe('the live section degrades inside the page', () => {
 });
 
 describe('the Now tile in the composed page', () => {
-  test('an open pull request with a status block shows the tile in its slot under the wave row', async () => {
+  test('an open pull request with a status block shows the tile in its slot in the tiles row', async () => {
     const payloads = fixturePayloads({ evidenceSha: FIXTURE_SHA, bodies: { 77: nowBody() } });
     const { handler, env, request, github } = setup({ payloads });
     const body = await (await handler(request(), env)).text();
@@ -231,9 +231,12 @@ describe('the Now tile in the composed page', () => {
     assert.ok(!slotHtml.includes(' hidden>'));
     assert.ok(slotHtml.includes('<code class="req">FIX-DATA-005</code> · Research</p>'));
     assert.equal(body.match(/status-live-now/g).length, 1, 'the tile appears once');
-    const waveRow = body.indexOf('<ol class="wave-strip"');
-    assert.ok(body.indexOf('</ol>', waveRow) < body.indexOf('status-live-now'), 'below the waves');
-    assert.ok(body.indexOf('status-live-now') < body.indexOf('<p class="status-links">'));
+    const tilesRow = body.indexOf('<div class="status-tiles">');
+    assert.ok(tilesRow < body.indexOf('status-live-now'), 'in the tiles row');
+    assert.ok(
+      body.indexOf('status-live-now') < body.indexOf('<ol class="wave-strip"'),
+      'above the waves',
+    );
     const status = locateLiveSlot(body, STATUS_LIVE_ID);
     const statusHtml = body.slice(status.start, status.end);
     assert.ok(!statusHtml.includes('status-live-now'), 'no longer in the live status');

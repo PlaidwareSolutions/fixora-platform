@@ -63,3 +63,18 @@ export interface ConsentGrantedPayloadV1 {
   readonly policy_or_terms_version?: string;
   readonly effective_at: string;
 }
+
+// FIX-HOME-004 D4: the seven registered Home Intelligence payloads
+export type {
+  EquipmentAddedPayloadV1,
+  EquipmentIdentifiedPayloadV1,
+  FactSourceTypeV1,
+  FactStatusV1,
+  FactSubjectV1,
+  PropertyCreatedPayloadV1,
+  PropertyFactDisputedPayloadV1,
+  PropertyFactSupersededPayloadV1,
+  PropertyStatusV1,
+  PropertySystemAddedPayloadV1,
+  PropertyUpdatedPayloadV1,
+} from './home-intelligence.js';
