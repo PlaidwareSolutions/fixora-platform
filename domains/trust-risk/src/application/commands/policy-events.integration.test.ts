@@ -286,7 +286,8 @@ describe('FIX-RISK-004 policy version events against a real PostgreSQL', () => {
           (row) => row.action === 'policy-version.retire',
         ),
       ).toHaveLength(1);
-      expect(seen.counts('trust_risk.policy_version.retired')).toEqual(['path=command']);
+      // R3: no count inside the request transaction; the route counts `path=command` after commit (H-3)
+      expect(seen.counts('trust_risk.policy_version.retired')).toEqual([]);
     });
 
     test('a failing append rolls the retirement and its audit row back', async () => {

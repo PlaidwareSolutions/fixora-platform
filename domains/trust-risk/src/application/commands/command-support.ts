@@ -399,9 +399,11 @@ export function outboxOf(deps: { readonly outbox?: unknown }, owner: string): Ou
 }
 
 /**
- * Counts one retirement on `trust_risk.policy_version.retired` by path (D11); a failing telemetry
- * never changes the outcome. The command path counts inside the route's transaction, so a later
- * rollback of that transaction can overcount; the job counts after its commit.
+ * Counts one retirement on `trust_risk.policy_version.retired` by path (D11, review finding R3);
+ * a failing telemetry never changes the outcome. Called only after the retiring transaction has
+ * committed, never inside it, so the count can never outlive a rollback: the job counts
+ * `path=window` after each version's commit, and the FIX-RISK-005 route counts `path=command` after
+ * its request transaction commits (hand-off H-3).
  */
 export function countRetired(telemetry: Telemetry, path: 'command' | 'window'): void {
   try {

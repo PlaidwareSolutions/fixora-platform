@@ -355,7 +355,9 @@ activated fails closed with `POLICY_UNRESOLVED`.
   founder decided on 2026-11-02 that registration is not risk-screened in Wave 1 (ADR-0011
   OD-0011-1). `manifest.yaml` keeps `consumes` equal to section 10, as the workspace validator
   requires, with a comment saying the same.
-- **Observability.** `trust_risk.policy_version.retired` (`path`: `command`, `window`),
+- **Observability.** `trust_risk.policy_version.retired` (`path`: `window`, counted by the job after
+  each commit; `path=command` is counted by the FIX-RISK-005 route after its commit, never inside the
+  command's transaction, hand-off H-3),
   `trust_risk.policy_effective_date.failed` (`error_code`), the business-health gauge
   `trust_risk.policy_version.window_closed_active` (zero after a healthy run), one
   `policy effective-date run finished` line per run; the scheduler records duration and outcome.

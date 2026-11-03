@@ -15,7 +15,6 @@ import {
   type PolicyVersionDto,
   type TrustRiskOperation,
   commandRuntime,
-  countRetired,
   declaredOf,
   inputId,
   inputRecord,
@@ -125,8 +124,10 @@ export function createRetirePolicyVersion(
             path === 'window' ? 'effective_window_closed' : 'command',
           ),
         );
-        // the job counts its own path after its commit (D11)
-        if (path === 'command') countRetired(deps.telemetry, 'command');
+        // No `trust_risk.policy_version.retired` count here (review finding R3): inside the caller's
+        // open transaction a count would survive a later rollback. The job counts `path=window` after
+        // its own commit; the `path=command` count belongs to the FIX-RISK-005 route after its commit
+        // (hand-off H-3).
         return policyVersionDto(version);
       });
     },

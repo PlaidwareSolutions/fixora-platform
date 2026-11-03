@@ -120,6 +120,25 @@ describe('FIX-RISK-004 policy effective-date job against a real PostgreSQL', () 
     };
   }
 
+  /**
+   * Resolves once a backend of this database waits on a row lock (`pg_stat_activity`), or fails
+   * after a bounded wait: the observable signal that the job's transaction is blocked behind the
+   * administrator's open one (R2).
+   */
+  async function untilLockWaiter(timeoutMs = 10_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const { rows } = await db().transaction((tx) =>
+        tx.query<{ readonly waiting: number }>(
+          "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        ),
+      );
+      if ((rows[0]?.waiting ?? 0) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('the job transaction never waited on the lock');
+  }
+
   /** Runs the job until nothing is due, so a test's counts are its own. */
   async function drain(declared: DeclaredPolicies, clock = later(7_200_000)): Promise<void> {
     for (let run = 0; run < 20; run += 1) {
@@ -235,9 +254,10 @@ describe('FIX-RISK-004 policy effective-date job against a real PostgreSQL', () 
       return result;
     });
     await commandHandled;
-    // the job reads the version as still ACTIVE (uncommitted) and waits on the policy's lock
+    // the job reads the version as still ACTIVE (uncommitted) and waits on the policy's lock;
+    // the gate opens only once its backend is observed waiting (R2: no fixed sleep)
     const run = scheduled(declared).tick();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await untilLockWaiter();
     release();
     const [retired, { state }] = await Promise.all([command, run]);
     expect(retired.state).toBe('RETIRED');
