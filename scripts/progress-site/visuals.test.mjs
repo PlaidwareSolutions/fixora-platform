@@ -198,13 +198,12 @@ describe('renderDeliveryTimeline', () => {
     const path = /<path class="timeline-line" d="([^"]+)"/.exec(longHtml)[1];
     assert.equal(path.match(/V/g).length, long.steps.length);
     assert.equal(path.match(/H/g).length, long.steps.length);
-    // Plot: 393 x 65 inside a 400 x 72 view box with padding 5/5/2/2; baseline at y=70.
-    assert.equal(path, 'M2 70 V66.8 H13.6 V62.1 H25.1 V55.7 H129.1 V54.1 H395 V36.7 H395');
+    // Plot: 393 x 65 inside a 400 x 72 view box with padding 5/5/2/2; baseline at y=70. The
+    // vertical scale tops out at the merged count (21), not the plan total (41).
+    assert.equal(path, 'M2 70 V63.8 H13.6 V54.5 H25.1 V42.1 H129.1 V39 H395 V5 H395');
     assert.ok(/^[MVH0-9 .-]+$/.test(path));
     assert.ok(longHtml.includes(`<path class="timeline-area" d="${path} V70 Z"></path>`));
-    assert.ok(
-      longHtml.includes('<circle class="timeline-point" cx="395" cy="36.7" r="3"></circle>'),
-    );
+    assert.ok(longHtml.includes('<circle class="timeline-point" cx="395" cy="5" r="3"></circle>'));
     assert.ok(longHtml.includes('<line class="timeline-axis" x1="2" x2="395" y1="70" y2="70">'));
     assert.equal(longHtml.match(/<line class="timeline-axis"/g).length, 1);
     assert.ok(
@@ -229,10 +228,10 @@ describe('renderDeliveryTimeline', () => {
     assert.ok(
       fixtureHtml.includes('>Whole plan, all waves: 2026-09-27 to 2026-09-28</figcaption>'),
     );
-    assert.ok(fixtureHtml.includes('<circle class="timeline-point" cx="395" cy="57" r="3">'));
+    assert.ok(fixtureHtml.includes('<circle class="timeline-point" cx="395" cy="5" r="3">'));
     assert.ok(fixtureHtml.includes('Step chart rising from 0 to 2 of 10 across 2 merge dates'));
     const path = /<path class="timeline-line" d="([^"]+)"/.exec(fixtureHtml)[1];
-    assert.equal(path, 'M2 70 V63.5 H395 V57 H395');
+    assert.equal(path, 'M2 70 V37.5 H395 V5 H395');
   });
 
   test('an empty wave still renders a flat baseline', () => {
