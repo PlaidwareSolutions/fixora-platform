@@ -241,7 +241,7 @@ None. A flag never replaces authorization or policy (Constitution section 13).
 - [ ] AC-15: Every Trust & Risk permission a route authorizes has a matching `identity.Permission` row with its resource type, held by `platform_admin` (the FIX-ID-005 integration test passes with these routes).
   *Partly met until FIX-ID-005: proved against the test authoriser or sole-holder double; re-run after FIX-ID-005 merges.*
 - [x] AC-16: The ADR-0011 port-graph check shows no Trust & Risk port (ADR-0010 Verification).
-- [x] AC-17: The plan records the permission table and the hold permissions as an open founder decision; checks green; completion report written.
+- [ ] AC-17: The plan records the permission table and the hold permissions as an open founder decision; checks green; completion report written.
 - [ ] AC-18: In Development configuration, a sole `platform_admin` approves their own version through the route with a reason, and the audit row marks it as a self-approval; without a reason, or once a second `ACTIVE` `platform_admin` exists, the same approval is refused; a failed sole-holder read fails closed and writes nothing (OD-0010-1).
   *Partly met until FIX-ID-005: proved against the test authoriser or sole-holder double; re-run after FIX-ID-005 merges.*
 

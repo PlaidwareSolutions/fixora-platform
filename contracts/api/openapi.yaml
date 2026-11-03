@@ -4547,7 +4547,7 @@ paths:
     post:
       operationId: releaseRetentionHold
       summary: 'Release a retention hold'
-      description: 'ReleaseRetentionHold (FIX-RISK-005): releases an ACTIVE hold, with a reason, at the version the client read. A hold the caller may not read answers 404 like an unknown id. Audited. Permission retention-hold.release on the hold.'
+      description: 'ReleaseRetentionHold (FIX-RISK-005): releases an ACTIVE hold, with a reason, at the version the client read. A hold the caller may not read answers 404 like an unknown id, so release also depends on retention-hold.read (FD-14 F-6 decides who holds which). Audited. Permission retention-hold.release on the hold.'
       security:
         - bearerAuth: []
       parameters:

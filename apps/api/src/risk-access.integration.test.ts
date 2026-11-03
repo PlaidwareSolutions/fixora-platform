@@ -358,6 +358,13 @@ describe('FIX-RISK-005 authorization matrix (AC-01 to AC-05)', () => {
       const result = await a().call(route.request(admin));
       expect(['AUTH_FORBIDDEN', 'AUTH_REQUIRED'], route.operationId).not.toContain(result.code);
       expect([401, 403], route.operationId).not.toContain(result.status);
+      expect(result.code ?? '', route.operationId).not.toMatch(/_NOT_FOUND$/);
+      if (
+        route.operationId === 'getPolicyDecision' ||
+        route.operationId === 'releaseRetentionHold'
+      ) {
+        expect(result.status, route.operationId).toBe(200);
+      }
     }
   });
 
