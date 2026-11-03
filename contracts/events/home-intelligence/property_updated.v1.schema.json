@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:property_updated:v1",
+  "title": "fixora.home_intelligence.property_updated payload, version 1",
+  "description": "The property root changed: its address (UpdatePropertyAddress) or its status (ActivateProperty: DRAFT to ACTIVE; ArchiveProperty: to ARCHIVED). Registered by FIX-HOME-004 (decisions D1 and D2). changed names what changed, never the new address (requirement rule 5); status gives the lifecycle status before and after, equal when only the address changed. Identifiers, statuses, source types, attribute keys and the aggregate version only: never a fact value, a category key, an identifier value, an address part, a name, an e-mail or a phone (requirement rule 3). The property market is the envelope market_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["property_id", "property_version", "changed", "status"],
+  "properties": {
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "changed": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["address", "status"]
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": {
+          "type": "string",
+          "enum": ["DRAFT", "ACTIVE", "ARCHIVED"]
+        },
+        "to": {
+          "type": "string",
+          "enum": ["DRAFT", "ACTIVE", "ARCHIVED"]
+        }
+      }
+    }
+  }
+}

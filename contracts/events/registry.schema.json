@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:fixora:events:registry",
   "title": "Fixora machine-readable canonical event registry",
-  "description": "The shape of contracts/events/registry.json (FIX-EVT-001, decision D3). Every catalogued identity appears once, pending until its owning domain registers a payload schema and examples. @fixora/platform-events checks the rules the schema cannot express: unique constants and types, the naming rule against the owner, and that registered files exist and validate. A tooling test asserts this file agrees with docs/05-platform/canonical-event-registry.yaml.",
+  "description": "The shape of contracts/events/registry.json (FIX-EVT-001, decision D3). Every catalogued identity appears once, pending until its owning domain registers a payload schema and examples. @fixora/platform-events checks the rules the schema cannot express: unique constants and types, the naming rule against the owner, and that registered files exist and validate. A tooling test asserts this file agrees with docs/05-platform/canonical-event-registry.yaml. A registered entry also records the Canonical Event Catalog section 24 metadata (FIX-HOME-004, decision D9): pii_classification, the Data Architecture section 9 classification of the personal data the payload may carry, chosen by the owning domain; and retention_class, the id of a class in the FIX-DATA-007 retention registry (@fixora/platform-retention), whose test holds the two registries together. A pending entry has no payload to classify and carries neither.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "envelope", "events"],
@@ -41,12 +41,26 @@
           "examples": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]*/[a-z][a-z0-9_]*\\.v[1-9][0-9]*\\.examples\\.json$"
-          }
+          },
+          "pii_classification": {
+            "type": "string",
+            "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED"]
+          },
+          "retention_class": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" }
         },
         "if": { "properties": { "status": { "const": "registered" } } },
-        "then": { "required": ["payload_schema", "examples"] },
+        "then": {
+          "required": ["payload_schema", "examples", "pii_classification", "retention_class"]
+        },
         "else": {
-          "not": { "anyOf": [{ "required": ["payload_schema"] }, { "required": ["examples"] }] }
+          "not": {
+            "anyOf": [
+              { "required": ["payload_schema"] },
+              { "required": ["examples"] },
+              { "required": ["pii_classification"] },
+              { "required": ["retention_class"] }
+            ]
+          }
         }
       }
     }

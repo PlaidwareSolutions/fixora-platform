@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:equipment_identified:v1",
+  "title": "fixora.home_intelligence.equipment_identified payload, version 1",
+  "description": "A model or serial identifier of an equipment item was recorded by IdentifyEquipment as a new identifier fact (Home Intelligence specification section 4; FIX-HOME-003 D8). Registered by FIX-HOME-004 (decisions D1 and D2). identifier_type names the kind of identifier, never its value (requirement rule 6); superseded_fact_id is the earlier identifier fact of the same type this one supersedes, or null for the first. Identifiers, statuses, source types, attribute keys and the aggregate version only: never a fact value, a category key, an identifier value, an address part, a name, an e-mail or a phone (requirement rule 3). The property market is the envelope market_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "property_id",
+    "property_version",
+    "equipment_id",
+    "identifier_type",
+    "fact_id",
+    "fact_status",
+    "source_type",
+    "superseded_fact_id"
+  ],
+  "properties": {
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "equipment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "identifier_type": {
+      "type": "string",
+      "enum": ["model", "serial"]
+    },
+    "fact_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fact_status": {
+      "type": "string",
+      "enum": [
+        "EXPECTED_TEMPLATE",
+        "INFERRED",
+        "REPORTED",
+        "HUMAN_REVIEWED",
+        "TECHNICIAN_CONFIRMED",
+        "DISPUTED",
+        "SUPERSEDED"
+      ]
+    },
+    "source_type": {
+      "type": "string",
+      "enum": [
+        "USER_PROVIDED",
+        "DOCUMENT_EXTRACTED",
+        "BUILDER_TEMPLATE",
+        "MANUFACTURER_DATA",
+        "PARTNER_DATA",
+        "AI_INFERRED",
+        "HUMAN_REVIEWED",
+        "TECHNICIAN_CONFIRMED",
+        "SYSTEM_DERIVED"
+      ]
+    },
+    "superseded_fact_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    }
+  }
+}

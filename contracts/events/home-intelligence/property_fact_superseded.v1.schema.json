@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:property_fact_superseded:v1",
+  "title": "fixora.home_intelligence.property_fact_superseded payload, version 1",
+  "description": "A stored fact of the property was superseded by a successor fact recorded by SupersedePropertyFact (Home Intelligence specification section 5; FIX-HOME-003 D5): the earlier fact is SUPERSEDED and the successor is current. Registered by FIX-HOME-004 (decisions D1 and D2). source_type and successor_status are the successor's; subject and attribute are shared by both facts. An identifier superseded through IdentifyEquipment is announced by EQUIPMENT_IDENTIFIED instead. Identifiers, statuses, source types, attribute keys and the aggregate version only: never a fact value, a category key, an identifier value, an address part, a name, an e-mail or a phone (requirement rule 3). The property market is the envelope market_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "property_id",
+    "property_version",
+    "superseded_fact_id",
+    "previous_status",
+    "successor_fact_id",
+    "successor_status",
+    "source_type",
+    "subject",
+    "attribute"
+  ],
+  "properties": {
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "superseded_fact_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previous_status": {
+      "type": "string",
+      "enum": [
+        "EXPECTED_TEMPLATE",
+        "INFERRED",
+        "REPORTED",
+        "HUMAN_REVIEWED",
+        "TECHNICIAN_CONFIRMED",
+        "DISPUTED",
+        "SUPERSEDED"
+      ]
+    },
+    "successor_fact_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "successor_status": {
+      "type": "string",
+      "enum": [
+        "EXPECTED_TEMPLATE",
+        "INFERRED",
+        "REPORTED",
+        "HUMAN_REVIEWED",
+        "TECHNICIAN_CONFIRMED",
+        "DISPUTED",
+        "SUPERSEDED"
+      ]
+    },
+    "source_type": {
+      "type": "string",
+      "enum": [
+        "USER_PROVIDED",
+        "DOCUMENT_EXTRACTED",
+        "BUILDER_TEMPLATE",
+        "MANUFACTURER_DATA",
+        "PARTNER_DATA",
+        "AI_INFERRED",
+        "HUMAN_REVIEWED",
+        "TECHNICIAN_CONFIRMED",
+        "SYSTEM_DERIVED"
+      ]
+    },
+    "subject": {
+      "description": "What the fact is about: the property root with a null id, or a system or equipment item with its id. Each type is tied to its id form (FIX-HOME-004 review R1).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["property"]
+            },
+            "id": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["system", "equipment"]
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      ]
+    },
+    "attribute": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*(?:\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*)*$"
+    }
+  }
+}

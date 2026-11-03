@@ -1,6 +1,6 @@
 # FIX-HOME-004 - Home Intelligence: canonical events and consumers
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 12 of 21  
 **Priority:** P0  
@@ -193,15 +193,15 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The seven events are `registered` with schemas and examples; `pnpm events:validate` and `pnpm test:contract` pass; the registry mirror check passes.
-- [ ] AC-02: Each command in scope appends exactly one event of the mapped type in its transaction. The envelope has the property aggregate, `actor_type` `user`, the internal actor id, the property's `market_id` (or null) and the request's `correlation_id` (one integration test per command).
-- [ ] AC-03: When the state change fails after the append, no outbox row remains. When the append fails, no state change commits (integration tests).
-- [ ] AC-04: An idempotent replay appends no second event (integration test).
-- [ ] AC-05: Every emitted event validates against the envelope, the registry and its payload schema (producer contract test).
-- [ ] AC-06: No payload contains an address line, serial number, fact value, name, e-mail or phone (a test over the schemas and the examples).
-- [ ] AC-07: The registry contract has `pii_classification` and `retention_class`, recorded for every registered Home Intelligence event, and the field definitions are documented in `contracts/events/README.md`.
-- [ ] AC-08: The request log, the audit row and the outbox row of one `CreateProperty` share one correlation id (integration test).
-- [ ] AC-09: The non-produced events remain `pending`, and the manifest's `publishes` list is unchanged.
+- [x] AC-01: The seven events are `registered` with schemas and examples; `pnpm events:validate` and `pnpm test:contract` pass; the registry mirror check passes.
+- [x] AC-02: Each command in scope appends exactly one event of the mapped type in its transaction. The envelope has the property aggregate, `actor_type` `user`, the internal actor id, the property's `market_id` (or null) and the request's `correlation_id` (one integration test per command).
+- [x] AC-03: When the state change fails after the append, no outbox row remains. When the append fails, no state change commits (integration tests).
+- [x] AC-04: An idempotent replay appends no second event (integration test).
+- [x] AC-05: Every emitted event validates against the envelope, the registry and its payload schema (producer contract test).
+- [x] AC-06: No payload contains an address line, serial number, fact value, name, e-mail or phone (a test over the schemas and the examples).
+- [x] AC-07: The registry contract has `pii_classification` and `retention_class`, recorded for every registered Home Intelligence event, and the field definitions are documented in `contracts/events/README.md`.
+- [x] AC-08: The request log, the audit row and the outbox row of one `CreateProperty` share one correlation id (integration test).
+- [x] AC-09: The non-produced events remain `pending`, and the manifest's `publishes` list is unchanged.
 
 ## Unit Tests
 
@@ -259,9 +259,9 @@ Engineering decisions for the plan:
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
-- [ ] Applicable lint, format, typecheck, architecture, unit, integration, contract, event-validation and build checks pass at the final commit.
-- [ ] Event contracts, registry, event types, README and implementation record are current.
-- [ ] Outbox atomicity and correlation are tested.
-- [ ] No hidden architecture, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
+- [x] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
+- [x] Applicable lint, format, typecheck, architecture, unit, integration, contract, event-validation and build checks pass at the final commit.
+- [x] Event contracts, registry, event types, README and implementation record are current.
+- [x] Outbox atomicity and correlation are tested.
+- [x] No hidden architecture, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
 - [ ] Independent review recorded at tier HIGH (personal-data classification in event contracts); progress report row updated on the branch; reconciliation and smoke check follow the merge.
