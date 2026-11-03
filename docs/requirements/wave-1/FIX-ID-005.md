@@ -7,7 +7,7 @@
 **Owner:** customer-identity  
 **Participating domains:** Trust & Risk (no runtime call: Customer & Identity declares no policy in Wave 1; the FIX-RISK-005 approval route reads this requirement's sole-approver facade query); Home Intelligence (its routes are authorised by this `Authorizer` for `household` and `property` resources)  
 **Client applications:** none directly; the Homeowner, Operations and Management clients rely on it for every protected call (FIX-HO-001 onward)  
-**Dependencies:** FIX-ID-002, FIX-ID-004, FIX-RISK-002, ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
+**Dependencies:** FIX-ID-002, FIX-ID-004, FIX-RISK-002 (declared, not called: Customer & Identity declares no policy and makes no runtime call to Trust & Risk in Wave 1), ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
 **Required reading:** Customer & Identity Domain Specification sections 6, 14, 15, 17, 18 and 22 (`docs/04-domains/01-customer-identity.md`), Architecture Constitution sections 16, 20, 21, 23 and 29, `platform/auth/README.md` ("Authorisation"), `platform/audit/README.md`, ADR-0012 (R1 to R20, Verification), ADR-0011 (S5, S6, R2, Verification), ADR-0010 (PE-8 to PE-11, PE-19, PE-22, PE-25, and OD-0010-1, decided by the founder on 2026-11-02), Day-4 Target Architecture section 34 (`docs/02-architecture/day4-target-architecture.md`), the FIX-ID-001 to FIX-ID-004 implementation records
 
 ## Business Objective
