@@ -41,6 +41,7 @@ The domain MUST:
 | `Market` | `home` | Authoritative domain entity |
 | `ServiceRegion` | `home` | Authoritative domain entity |
 | `Community` | `home` | Authoritative domain entity |
+| `WaitlistEntry` | `home` | Authoritative domain entity (amendment below) |
 | `Builder` | `home` | Authoritative domain entity |
 | `FloorPlan` | `home` | Authoritative domain entity |
 | `PropertySystem` | `home` | Authoritative domain entity |
@@ -115,6 +116,15 @@ Every state transition MUST have an explicit command/operation and test. Control
 | `SupersedePropertyFact` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `ActivateProperty` | Mutation | Idempotent when externally retryable; validates actor, policy and current state (amendment below) |
 | `ArchiveProperty` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `JoinWaitlist` | Mutation | Idempotent when externally retryable; validates actor, policy and current state; reads the waitlist consent through the Customer & Identity port at decision time and fails closed (amendment below) |
+| `LeaveWaitlist` | Mutation | Idempotent when externally retryable; validates actor, policy and current state (amendment below) |
+| `RemoveUserWaitlistEntries` | Mutation | Idempotent when externally retryable; validates actor, policy and current state (amendment below) |
+| `UpdateMarket` | Mutation | Idempotent when externally retryable; validates actor, policy and current state; privileged, audited with before and after summaries (amendment below) |
+| `RenameServiceRegion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state; privileged, audited with before and after summaries (amendment below) |
+| `RenameCommunity` | Mutation | Idempotent when externally retryable; validates actor, policy and current state; privileged, audited with before and after summaries (amendment below) |
+| `UpdateServiceRegionCoverage` | Mutation | Idempotent when externally retryable; validates actor, policy and current state; privileged, audited with before and after summaries (amendment below) |
+| `OpenServiceRegion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state; privileged, audited with before and after summaries (amendment below) |
+| `CloseServiceRegion` | Mutation | Idempotent when externally retryable; validates actor, policy and current state; privileged, audited with before and after summaries (amendment below) |
 
 Each command handler follows:
 
@@ -143,6 +153,11 @@ authenticate actor
 | `GetPropertyContextForDiagnosis` | Query | Authorized projection/aggregate read |
 | `GetPropertyContextForTechnician` | Query | Authorized projection/aggregate read |
 | `GetProvenanceHistory` | Query | Authorized projection/aggregate read |
+| `CheckServiceability` | Query | Authorized projection/aggregate read (amendment below) |
+| `ListMyWaitlistEntries` | Query | Authorized projection/aggregate read (amendment below) |
+| `ListMarkets` | Query | Authorized projection/aggregate read (amendment below) |
+| `GetWaitlistDemand` | Query | Authorized projection/aggregate read; aggregate counts only (amendment below) |
+| `GetGeographyPath` | Query | Authorized projection/aggregate read; the public facade query of ADR-0011 S4 and ADR-0010 PE-3 (amendment below) |
 
 Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather than persistence entities.
 
@@ -179,7 +194,7 @@ Consumers are idempotent. Event consumption MUST NOT create hidden cross-domain 
 
 # 11. Synchronous Dependencies
 
-- Customer & Identity for property access.
+- Customer & Identity `GetEffectiveConsent`, through the consent port (ADR-0011 S2); property access is authorised in the API pipeline (ADR-0011 S5).
 - Geospatial platform for normalized geography when needed.
 - Storage platform for signed document/media access.
 
@@ -372,3 +387,18 @@ The domain foundation is complete when:
 - **Section 6, invariant 2, clarified (OD-HOME-003-02).** A fact with a confirming source (`HUMAN_REVIEWED`, `TECHNICIAN_CONFIRMED`) is always recorded by a `user` actor, never by a `system` or `anonymous` actor, whether it confirms an earlier fact or is a first reading.
 - **Not decided here.** Which sources may supersede which (OD-HOME-003-03): until the specification owner refines it, a fact asserted as confirmed is replaced only by a confirmation of the same rank or higher. Whether a "historical" fact (a replaced item, Constitution section 8) needs its own status stays an open question for the specification owner (FIX-HOME-001 OI-1); today a replaced unit's new serial reads as a correction.
 - **Requirements.** FIX-HOME-003 implements the transitions and their guards, FIX-HOME-002 the commands, FIX-HOME-004 the events (activation as `PROPERTY_UPDATED`).
+
+# Amendment 2026-11-03: geography and the waitlist
+
+**Approved by the founder by merging this amendment's pull request**, under open decision OD-HOME-006-03 (FIX-HOME-006 plan, section 1.8, pull request #175). It applies FD-01 (statements 6 and 7), FD-14 ("Waitlist entries"), ADR-0010 PE-3 and ADR-0011 S2, S4 and S5. This amendment adds one row to section 3, nine rows to section 7 and five rows to section 8, and replaces the first line of section 11; the rows carry the mark "(amendment below)", and the rest of the text above is unchanged and reads together with it. It names no pilot community and no ZIP code: which communities and ZIP codes Fixora serves first (FD-01 F-1 and F-4) stays the founder's decision and is recorded as data, never in this specification.
+
+- **Section 3, Owned entities.** One authoritative domain entity is added in schema `home`:
+  - `WaitlistEntry`: an out-of-area homeowner's request to hear when Fixora serves a ZIP code. It holds the internal user id, the ZIP code and the market if known, nothing else (FD-01 statement 7; FD-14 "Waitlist entries"). `Market`, `ServiceRegion` and `Community` were already owned here; a service region's postal-code coverage is part of the `ServiceRegion` aggregate and is versioned, so every replacement of the list is kept and the audit record references the version.
+- **Section 7, Command contract.** Nine mutations are added, each idempotent when externally retryable and validating actor, policy and current state:
+  - `JoinWaitlist`, `LeaveWaitlist` and `RemoveUserWaitlistEntries` (the waitlist). `JoinWaitlist` reads the waitlist consent through the Customer & Identity port at decision time and fails closed: a refusal, a failure, a timeout or an unknown answer writes nothing (ADR-0011 S6). `RemoveUserWaitlistEntries` serves the deletion of an account (FD-14).
+  - `UpdateMarket`, `RenameServiceRegion`, `RenameCommunity`, `UpdateServiceRegionCoverage`, `OpenServiceRegion` and `CloseServiceRegion` (the market model). They are privileged geography commands and are audited with before and after summaries (section 15).
+- **Section 8, Query contract.** Five authorized reads are added:
+  - `CheckServiceability` (whether a ZIP code is served, and by which market and service region), `ListMyWaitlistEntries` (the actor's own entries), `ListMarkets`, `GetWaitlistDemand` (aggregate counts only, never the users behind them) and `GetGeographyPath`, the public facade query of ADR-0011 S4 and ADR-0010 PE-3 through which the API layer reads a subject's geography path for any other domain.
+- **Section 11, Synchronous dependencies.** "Customer & Identity for property access." is replaced by "Customer & Identity `GetEffectiveConsent`, through the consent port (ADR-0011 S2); property access is authorised in the API pipeline (ADR-0011 S5)." FIX-HOME-006 declares the same port in the domain manifest.
+- **Not decided here.** The pilot communities and ZIP codes (FD-01 F-1 and F-4); whether out-of-area property creation is refused (OD-HOME-006-01, decided against for Wave 1 on 2026-11-02).
+- **Requirements.** FIX-HOME-006 implements the entity, the commands, the queries and the consent port; FIX-HOME-005 registers the system actors that call `RemoveUserWaitlistEntries` on account deletion.
