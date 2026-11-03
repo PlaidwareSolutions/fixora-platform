@@ -3,7 +3,7 @@
 
 **Requirements:** 21
 **Wave:** 1 - Identity + Property + Policy
-**Approval:** this sequence is a sequence change reserved to the owner (operating model section 1 and section 2 step 8). It takes effect when the founder approves and merges PR #146. Amended on 2026-11-03 ("Founder decisions of 2026-11-03" below): start times loosened, the merge order unchanged; the amendment is recorded by the `needs-owner` pull request that carries it and takes effect when the founder approves and merges it.
+**Approval:** this sequence is a sequence change reserved to the owner (operating model section 1 and section 2 step 8). It takes effect when the founder approves and merges PR #146. Amended on 2026-11-03 ("Founder decisions of 2026-11-03" below): start times loosened, the merge order unchanged; the amendment is recorded by PR #186 (`needs-owner`) and takes effect when the founder approves and merges it.
 
 ## Purpose
 
