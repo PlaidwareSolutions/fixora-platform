@@ -15,6 +15,7 @@ import {
   type CommandRuntime,
   type PropertyCommandInput,
   type UserActor,
+  appendEvent,
   assertUserActor,
   audit,
   observe,
@@ -27,6 +28,7 @@ import {
   rootSummary,
   runOnProperty,
 } from './command-support.js';
+import { propertyCreatedEvent, propertyUpdatedEvent } from './home-events.js';
 import { declareHomePermission } from './permission.js';
 
 /**
@@ -34,7 +36,8 @@ import { declareHomePermission } from './permission.js';
  * `UpdatePropertyAddress`, `ActivateProperty` and `ArchiveProperty`, each over its FIX-HOME-003
  * operation. A property is created `DRAFT`; the address command never activates it (D8: the
  * amended section 5 moves `DRAFT -> ACTIVE` only through `ActivateProperty`). No address line
- * reaches an error, a log line or an audit summary.
+ * reaches an error, a log line, an audit summary or an event. FIX-HOME-004 D1: `CreateProperty`
+ * appends `PROPERTY_CREATED`; the other three append `PROPERTY_UPDATED` naming what changed.
  */
 
 export const PROPERTY_CREATE = declareHomePermission({
@@ -143,12 +146,20 @@ export function createProperty(
       resource: { type: 'property', id: property.id },
       after: { ...rootSummary(created), household_id: householdId },
     });
+    // FIX-HOME-004 D1, D5: PROPERTY_CREATED, the last write of the transaction (ADR-0011 P-a: Customer
+    // & Identity grants the household access from it)
+    const eventType = await appendEvent(
+      runtime,
+      tx,
+      propertyCreatedEvent({ saved: created, transition: result.transition, geography }),
+    );
     return {
       outcome: 'created',
       aggregateId: property.id,
       data: toPropertyResponse(property, created.address, geography),
       transition: result.transition,
       marketId: geography.marketId,
+      eventType,
     };
   });
 }
@@ -170,6 +181,7 @@ export function updatePropertyAddress(
     resolveMarket: true,
     respond: (saved, _transition, geography) =>
       toPropertyResponse(saved.property, saved.address, geography),
+    event: (saved, transition, geography) => propertyUpdatedEvent({ saved, transition, geography }),
   });
 }
 
@@ -187,6 +199,7 @@ export function activateProperty(
     run: (aggregate, _fields, actor) => activatePropertyOperation(aggregate, actor),
     respond: (saved, _transition, geography) =>
       toPropertyResponse(saved.property, saved.address, geography),
+    event: (saved, transition, geography) => propertyUpdatedEvent({ saved, transition, geography }),
   });
 }
 
@@ -204,5 +217,6 @@ export function archiveProperty(
     run: (aggregate, _fields, actor) => archivePropertyOperation(aggregate, actor),
     respond: (saved, _transition, geography) =>
       toPropertyResponse(saved.property, saved.address, geography),
+    event: (saved, transition, geography) => propertyUpdatedEvent({ saved, transition, geography }),
   });
 }

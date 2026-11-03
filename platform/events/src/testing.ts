@@ -21,6 +21,9 @@ export interface FixtureEvent {
   readonly payloadSchema?: object;
   /** Canonical examples; required with `payloadSchema`, at least one. */
   readonly examples?: readonly unknown[];
+  /** Catalog section 24 metadata of a registered fixture (FIX-HOME-004 D9); defaults below. */
+  readonly piiClassification?: string;
+  readonly retentionClass?: string;
 }
 
 export interface FixtureEventContractsOptions {
@@ -126,10 +129,24 @@ export const FIXTURE_REGISTRY_SCHEMA: object = {
             type: 'string',
             pattern: '^[a-z][a-z0-9-]*/[a-z][a-z0-9_]*\\.v[1-9][0-9]*\\.examples\\.json$',
           },
+          pii_classification: {
+            type: 'string',
+            enum: ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'],
+          },
+          retention_class: { type: 'string', pattern: '^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$' },
         },
         if: { properties: { status: { const: 'registered' } } },
-        then: { required: ['payload_schema', 'examples'] },
-        else: { not: { anyOf: [{ required: ['payload_schema'] }, { required: ['examples'] }] } },
+        then: { required: ['payload_schema', 'examples', 'pii_classification', 'retention_class'] },
+        else: {
+          not: {
+            anyOf: [
+              { required: ['payload_schema'] },
+              { required: ['examples'] },
+              { required: ['pii_classification'] },
+              { required: ['retention_class'] },
+            ],
+          },
+        },
       },
     },
   },
@@ -161,6 +178,10 @@ export function createFixtureEventContracts(options: FixtureEventContractsOption
       status: 'registered',
       payload_schema: `${stem}.schema.json`,
       examples: `${stem}.examples.json`,
+      // FIX-HOME-004 D9: a registered entry records its Catalog section 24 metadata; a fixture
+      // takes the values of an identifier-only payload stored in the outbox unless it says otherwise
+      pii_classification: event.piiClassification ?? 'INTERNAL',
+      retention_class: event.retentionClass ?? 'delivered-outbox-event',
     };
   });
   return assembleEventContracts({

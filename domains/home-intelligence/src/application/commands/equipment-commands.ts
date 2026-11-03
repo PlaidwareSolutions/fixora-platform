@@ -28,6 +28,11 @@ import {
   requestInvalid,
   runOnProperty,
 } from './command-support.js';
+import {
+  equipmentAddedEvent,
+  equipmentIdentifiedEvent,
+  propertySystemAddedEvent,
+} from './home-events.js';
 import { declareHomePermission } from './permission.js';
 
 /**
@@ -98,6 +103,8 @@ export function addPropertySystem(
       ),
     summary: (transition) => ({ system_id: systemId, facts: createdFacts(transition) }),
     respond: (saved) => systemAdded(saved, systemId, factId),
+    event: (saved, transition, geography) =>
+      propertySystemAddedEvent({ saved, transition, geography }, { systemId }),
   });
 }
 
@@ -130,6 +137,16 @@ export function addEquipment(
         actor,
       ),
     summary: (transition) => ({ equipment_id: equipmentId, facts: createdFacts(transition) }),
+    event: (saved, transition, geography) => {
+      const equipment = saved.equipment.find((item) => item.id === equipmentId);
+      if (equipment === undefined) {
+        throw new Error('AddEquipment: the saved aggregate lacks the equipment item');
+      }
+      return equipmentAddedEvent(
+        { saved, transition, geography },
+        { systemId: equipment.systemId, equipmentId },
+      );
+    },
     respond: (saved) => {
       const equipment = saved.equipment.find((item) => item.id === equipmentId);
       if (equipment === undefined) {
@@ -181,6 +198,16 @@ export function identifyEquipment(
       equipment_id: readId(input.equipmentId, 'equipment_id'),
       facts: transition.facts.map((fact) => ({ fact_id: fact.factId, status: fact.to })),
     }),
+    event: (saved, transition, geography) => {
+      const identifier = saved.identifiers.find((item) => item.factId === factId);
+      if (identifier === undefined) {
+        throw new Error('IdentifyEquipment: the saved aggregate lacks the identifier fact');
+      }
+      return equipmentIdentifiedEvent(
+        { saved, transition, geography },
+        { equipmentId: identifier.equipmentId, identifierType: identifier.identifierType },
+      );
+    },
     respond: (saved, transition) => {
       const superseded = transition.facts.find((fact) => fact.from !== null);
       const equipmentId = readId(input.equipmentId, 'equipment_id');

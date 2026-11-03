@@ -85,7 +85,9 @@
       "classification": "business_fact",
       "status": "registered",
       "payload_schema": "customer-identity/consent_granted.v1.schema.json",
-      "examples": "customer-identity/consent_granted.v1.examples.json"
+      "examples": "customer-identity/consent_granted.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CONSENT_WITHDRAWN",
@@ -133,7 +135,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/property_created.v1.schema.json",
+      "examples": "home-intelligence/property_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PROPERTY_UPDATED",
@@ -141,7 +147,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/property_updated.v1.schema.json",
+      "examples": "home-intelligence/property_updated.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PROPERTY_SYSTEM_ADDED",
@@ -149,7 +159,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/property_system_added.v1.schema.json",
+      "examples": "home-intelligence/property_system_added.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "EQUIPMENT_ADDED",
@@ -157,7 +171,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/equipment_added.v1.schema.json",
+      "examples": "home-intelligence/equipment_added.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "EQUIPMENT_IDENTIFIED",
@@ -165,7 +183,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/equipment_identified.v1.schema.json",
+      "examples": "home-intelligence/equipment_identified.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PROPERTY_FACT_INFERRED",
@@ -189,7 +211,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/property_fact_disputed.v1.schema.json",
+      "examples": "home-intelligence/property_fact_disputed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PROPERTY_FACT_SUPERSEDED",
@@ -197,7 +223,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/property_fact_superseded.v1.schema.json",
+      "examples": "home-intelligence/property_fact_superseded.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WARRANTY_RECORDED",
@@ -839,7 +869,9 @@
       "classification": "business_fact",
       "status": "registered",
       "payload_schema": "trust-risk/policy_version_activated.v1.schema.json",
-      "examples": "trust-risk/policy_version_activated.v1.examples.json"
+      "examples": "trust-risk/policy_version_activated.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "POLICY_VERSION_RETIRED",
@@ -849,7 +881,9 @@
       "classification": "business_fact",
       "status": "registered",
       "payload_schema": "trust-risk/policy_version_retired.v1.schema.json",
-      "examples": "trust-risk/policy_version_retired.v1.examples.json"
+      "examples": "trust-risk/policy_version_retired.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "RISK_FINDING_CREATED",
