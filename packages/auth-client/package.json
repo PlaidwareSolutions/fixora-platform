@@ -12,6 +12,10 @@
     "./fixture": {
       "types": "./dist/fixture.d.ts",
       "default": "./dist/fixture.js"
+    },
+    "./stytch": {
+      "types": "./dist/stytch.d.ts",
+      "default": "./dist/stytch.js"
     }
   },
   "files": [
@@ -30,5 +34,8 @@
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@stytch/vanilla-js": "catalog:"
   }
 }

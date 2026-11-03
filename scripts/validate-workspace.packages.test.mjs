@@ -51,6 +51,7 @@ const CANONICAL_PACKAGES = [
   'platform/api-contract',
   'platform/audit',
   'platform/auth',
+  'platform/auth-stytch',
   'platform/config',
   'platform/database',
   'platform/errors',

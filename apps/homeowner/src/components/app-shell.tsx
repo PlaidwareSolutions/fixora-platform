@@ -1,0 +1,58 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type { ReactNode } from 'react';
+
+import { useServices, useSessionStatus } from '../lib/app-context';
+import { ROUTES } from '../lib/routes';
+
+/**
+ * The app frame: a skip link, the header with the navigation and the sign-out action, and the main
+ * landmark. Shared file: FIX-HO-002 and FIX-HO-003 append navigation entries (plan D19).
+ */
+export function AppShell({ children }: { readonly children: ReactNode }) {
+  const status = useSessionStatus();
+  const { session } = useServices();
+  const router = useRouter();
+  const signedIn = status === 'signed_in' || status === 'session_expired';
+  return (
+    <>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <header className="shell">
+        <Link href={signedIn ? ROUTES.home : ROUTES.entry} className="brand">
+          Fixora
+        </Link>
+        <nav aria-label="Main">
+          <ul>
+            {signedIn ? (
+              <li>
+                <Link href={ROUTES.home}>Home</Link>
+              </li>
+            ) : null}
+            <li>
+              <Link href={ROUTES.support}>Support</Link>
+            </li>
+            {signedIn ? (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void session.signOut().then(() => {
+                      router.replace(ROUTES.entry);
+                    });
+                  }}
+                >
+                  Sign out
+                </button>
+              </li>
+            ) : null}
+          </ul>
+        </nav>
+      </header>
+      <main id="main">{children}</main>
+    </>
+  );
+}

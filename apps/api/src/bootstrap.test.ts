@@ -69,6 +69,37 @@ describe('startApi', () => {
     expect(text).not.toContain('fixture-secret');
   });
 
+  test('FIX-HO-001 D5: an AUTH_PROVIDER outside the closed set is refused before opening anything', async () => {
+    let created = 0;
+    const error = await startApi({
+      source: {
+        APP_ENV: 'development',
+        NODE_ENV: 'test',
+        SERVICE_NAME: 'fixora-api',
+        SERVICE_VERSION: 'test',
+        DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(
+          ':',
+        ),
+        PORT: '0',
+        API_BODY_LIMIT_BYTES: '65536',
+        API_REQUEST_TIMEOUT_MS: '5000',
+        API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+        API_CORS_ALLOWED_ORIGINS: 'none',
+        AUTH_PROVIDER: 'fixture-vendor',
+      },
+      signal: new AbortController().signal,
+      createDatabase: () => {
+        created += 1;
+        throw new Error('not reached');
+      },
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).findings.map((finding) => finding.key)).toEqual([
+      'AUTH_PROVIDER',
+    ]);
+    expect(created).toBe(0);
+  });
+
   test('FIX-RISK-002 D7: the declared policies are empty in Wave 1, and an invalid entry is refused before anything opens', async () => {
     expect(POLICY_DEFINITIONS).toEqual([]);
     expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);

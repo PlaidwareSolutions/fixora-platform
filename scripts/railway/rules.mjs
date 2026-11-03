@@ -44,6 +44,13 @@
  * no owner decision turns provider backups on (OD-DATA-006-02); the first approved posture amends
  * this rule under its own decision.
  *
+ * FIX-HO-001 (D8) adds a code service's optional `sealedVariables`: the names, never the values, of
+ * variables the owner creates as sealed Railway variables (the Stytch project keys). Each is a key the
+ * service reads and none is also in `variables` (`RAILWAY_VARIABLE_SEALED`); a web client's sealed
+ * names are exempt from "every template key is required". `apply.mjs` never writes them, does not
+ * report one live as unknown, and reports one absent live while the service's provider key
+ * (`PROVIDER_KEYS`) is `stytch` as drift.
+ *
  * A finding names a service, a setting, a variable key, a hostname or a manifest file; it never
  * carries a variable value or an ID. Dependency-free, like every script in this directory.
  */
@@ -192,7 +199,18 @@ export const SECTION_SOURCES = Object.freeze({
   workerHealthSection: 'apps/worker/src/config.ts',
   retentionExpirySection: 'platform/retention/src/config.ts',
   policyEffectiveDateSection: 'apps/worker/src/policy-effective-date-config.ts',
+  stytchSection: 'platform/auth-stytch/src/config.ts',
 });
+
+/**
+ * The keys that select a service's identity provider (FIX-HO-001 D5, D7): the API's `AUTH_PROVIDER`
+ * and a web client's `PUBLIC_AUTH_PROVIDER`. While one is `stytch`, every sealed variable of that
+ * service must be set live (`apply.mjs` drift, D8).
+ */
+export const PROVIDER_KEYS = Object.freeze(['AUTH_PROVIDER', 'PUBLIC_AUTH_PROVIDER']);
+
+/** The provider value under which a service's sealed variables must exist (D8). */
+export const SEALED_PROVIDER = 'stytch';
 
 /** The deploy and build settings of D5, in the order `apply` writes them. */
 export const SETTING_PATHS = Object.freeze([
@@ -240,6 +258,7 @@ export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_VARIABLE_UNKNOWN',
   'RAILWAY_VARIABLE_MISSING',
   'RAILWAY_VARIABLE_INVALID',
+  'RAILWAY_VARIABLE_SEALED',
   'RAILWAY_NODE_ENV',
   'RAILWAY_WORKER_PORT',
   'RAILWAY_PORT',
@@ -507,6 +526,49 @@ export function missingIds(manifest) {
   });
 }
 
+/** A configuration key name: upper-case letters, digits and underscores. */
+const KEY_NAME = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * The names of a service's `sealedVariables` (FIX-HO-001 D8) that are well-formed key names; an
+ * absent list is empty. Names only: the owner creates each as a sealed Railway variable.
+ */
+export function sealedNamesOf(service) {
+  const value = service?.sealedVariables;
+  if (!Array.isArray(value)) return [];
+  return value.filter((name) => typeof name === 'string' && KEY_NAME.test(name));
+}
+
+/**
+ * `RAILWAY_VARIABLE_SEALED` (FIX-HO-001 D8): `sealedVariables`, when present, is a list of distinct
+ * key names, each a key the service reads and none also in `variables` (a sealed value never sits in
+ * a manifest, and `apply` never writes it).
+ */
+function checkSealed(service, keys, variables) {
+  const findings = [];
+  const fail = (message) =>
+    findings.push(finding('RAILWAY_VARIABLE_SEALED', service.name, message));
+  if (!Object.hasOwn(service, 'sealedVariables')) return findings;
+  const value = service.sealedVariables;
+  if (
+    !Array.isArray(value) ||
+    value.some((name) => typeof name !== 'string' || !KEY_NAME.test(name))
+  ) {
+    fail('sealedVariables is not a list of variable names (FIX-HO-001 D8)');
+    return findings;
+  }
+  if (new Set(value).size !== value.length) fail('sealedVariables lists a name twice');
+  for (const name of value) {
+    if (!keys.allowed.has(name)) fail(`sealed variable ${name} is not a key it reads`);
+    if (Object.hasOwn(variables, name)) {
+      fail(
+        `${name} is a sealed variable the owner sets, never a manifest variable (FIX-HO-001 D8)`,
+      );
+    }
+  }
+  return findings;
+}
+
 function checkVariables(service, context, keys) {
   const findings = [];
   const fail = (code, message) => findings.push(finding(code, service.name, message));
@@ -515,6 +577,9 @@ function checkVariables(service, context, keys) {
     fail('RAILWAY_VARIABLE_MISSING', 'variables must be an object of key to string');
     return findings;
   }
+  findings.push(...checkSealed(service, keys, variables));
+  // A web client's sealed names are exempt from "every template key is required" (FIX-HO-001 D8).
+  const sealed = new Set(service.type === 'web' ? sealedNamesOf(service) : []);
   for (const [key, value] of Object.entries(variables)) {
     if (COMMAND_KEYS.includes(key)) {
       fail('RAILWAY_NODE_ENV', `${key} is set in the commands, never as a variable (D7)`);
@@ -554,6 +619,7 @@ function checkVariables(service, context, keys) {
   }
   for (const key of keys.required) {
     if (COMMAND_KEYS.includes(key) || RAILWAY_INJECTED_KEYS.includes(key)) continue;
+    if (sealed.has(key)) continue;
     if (!Object.hasOwn(variables, key)) fail('RAILWAY_VARIABLE_MISSING', `${key} is required`);
   }
   if (variables.APP_ENV !== undefined && variables.APP_ENV !== context.environment) {
@@ -753,7 +819,7 @@ function checkDatabaseService(service, context) {
   if (service.type !== declared.type || service.template !== declared.type) {
     fail('RAILWAY_SOURCE_PATH', `type is not the ${declared.type} template`);
   }
-  for (const key of ['path', 'package', 'source', 'build', 'variables']) {
+  for (const key of ['path', 'package', 'source', 'build', 'variables', 'sealedVariables']) {
     if (service[key] !== undefined) {
       fail('RAILWAY_SOURCE_PATH', `${key} is not set on a database template (D2)`);
     }

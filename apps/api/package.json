@@ -20,6 +20,7 @@
     "@fixora/domain-home-intelligence": "workspace:*",
     "@fixora/domain-trust-risk": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
+    "@fixora/platform-auth-stytch": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",

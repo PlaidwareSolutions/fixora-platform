@@ -78,10 +78,13 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
 5. **Authentication.** Every request runs `authenticate` of `@fixora/platform-auth` with the raw
    `Authorization` header and the one provider the bootstrap composed: no credential is anonymous,
    presented material is verified or refused and never degrades to anonymous; an `authenticated`
-   route then requires an identity (`AUTH_REQUIRED` otherwise). Until the identity vendor is
-   selected (Architecture Constitution section 33), the bootstrap composes the **unselected
-   provider** (`src/http/authentication.ts`): it verifies nothing, so every presented credential is
-   refused as `AUTH_PROVIDER_UNAVAILABLE` (503, retryable) and the start-up log says so. The
+   route then requires an identity (`AUTH_REQUIRED` otherwise). `selectAuthenticationProvider`
+   (`src/http/authentication.ts`, FIX-HO-001 D5) picks it from a closed set by `AUTH_PROVIDER` of the
+   `stytch` section: the Stytch adapter of `@fixora/platform-auth-stytch` (the three `STYTCH_*` keys
+   are then required, or the process refuses to start), or, by default, the **unselected provider**:
+   it verifies nothing, so every presented credential is refused as `AUTH_PROVIDER_UNAVAILABLE`
+   (503, retryable) and the start-up log says so. Development and Staging stay `unselected` until
+   the owner creates the Stytch project (OD-HO-001-03, `deploy/railway/README.md`). The
    authoriser composed is `DENY_ALL_AUTHORIZER` (FIX-PLAT-005); the pipeline authorises every
    authenticated route with it (step 11), so FIX-PLAT-005 finding Z-8 is closed (ADR-0011 S5).
 6. **Rate limit (FIX-SEC-002).** A route declared with `rateLimit: { bucket }` (only an

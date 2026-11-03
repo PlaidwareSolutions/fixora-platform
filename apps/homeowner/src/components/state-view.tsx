@@ -1,0 +1,116 @@
+'use client';
+
+import type { ClientState } from '@fixora/api-client';
+import Link from 'next/link';
+
+import { ROUTES } from '../lib/routes';
+
+/**
+ * The shared state view (FIX-HO-001 D9; Client Standard sections 21 and 22): one rendering per
+ * client state, with a retry where retrying can help and the correlation id as the support
+ * reference on an unexpected failure. Copy is presentation only; the state comes from the code.
+ */
+
+export type ViewState = ClientState | 'loading' | 'empty' | 'sign_in_unavailable';
+
+const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: string }>> = {
+  loading: { title: 'Loading', body: 'One moment.' },
+  empty: { title: 'Nothing here yet', body: 'There is nothing to show yet.' },
+  sign_in_unavailable: { title: 'Sign-in is not available yet', body: 'Please come back later.' },
+  session_expired: {
+    title: 'Your session has ended',
+    body: 'Sign in again to continue. What you entered on this page is kept.',
+  },
+  not_registered: {
+    title: 'Finish setting up your account',
+    body: 'Your account is not set up yet.',
+  },
+  provider_unavailable: {
+    title: 'Sign-in is temporarily unavailable',
+    body: 'We could not check your sign-in. Try again in a moment.',
+  },
+  forbidden: { title: 'You do not have access', body: 'Your account cannot open this page.' },
+  not_found: { title: 'Not found', body: 'We could not find what you asked for.' },
+  account_restricted: {
+    title: 'Your account is restricted',
+    body: 'Contact support for help with your account.',
+  },
+  validation: { title: 'Something needs fixing', body: 'Check what you entered and try again.' },
+  conflict: {
+    title: 'This changed in the meantime',
+    body: 'We loaded the latest version; review it and try again.',
+  },
+  key_reused: { title: 'Something went wrong', body: 'Please reload the page and try again.' },
+  in_progress: { title: 'Still working', body: 'Your earlier request is still being processed.' },
+  rate_limited: { title: 'Too many attempts', body: 'Please wait a moment and try again.' },
+  unavailable: { title: 'Fixora is temporarily unavailable', body: 'Try again in a moment.' },
+  offline: {
+    title: 'You are offline',
+    body: 'Check your connection; nothing you entered is lost.',
+  },
+  timeout: {
+    title: 'This is taking too long',
+    body: 'Try again; your request will not be duplicated.',
+  },
+  aborted: { title: 'Cancelled', body: 'The request was cancelled.' },
+  unexpected: {
+    title: 'Something went wrong',
+    body: 'Try again. If it keeps happening, contact support with the reference below.',
+  },
+};
+
+const RETRYABLE: ReadonlySet<ViewState> = new Set([
+  'provider_unavailable',
+  'in_progress',
+  'rate_limited',
+  'unavailable',
+  'offline',
+  'timeout',
+  'unexpected',
+  'conflict',
+]);
+
+export function StateView({
+  state,
+  reference,
+  onRetry,
+}: {
+  readonly state: ViewState;
+  readonly reference?: string;
+  readonly onRetry?: () => void;
+}) {
+  const copy = COPY[state];
+  const alert = state !== 'loading' && state !== 'empty';
+  return (
+    <section
+      className="state"
+      data-state={state}
+      role={alert ? 'alert' : 'status'}
+      aria-live="polite"
+    >
+      <h2>{copy.title}</h2>
+      <p>{copy.body}</p>
+      {state === 'session_expired' ? (
+        <p>
+          <Link href={ROUTES.signIn}>Sign in again</Link>
+        </p>
+      ) : null}
+      {onRetry !== undefined && RETRYABLE.has(state) ? (
+        <button type="button" onClick={onRetry}>
+          Try again
+        </button>
+      ) : null}
+      {state === 'unexpected' && reference !== undefined ? (
+        <p>
+          Support reference: <code data-testid="support-reference">{reference}</code>.{' '}
+          <Link href={ROUTES.support}>Contact support</Link>
+        </p>
+      ) : null}
+      {state === 'account_restricted' ? (
+        <p>
+          <Link href={ROUTES.support}>Contact support</Link>
+        </p>
+      ) : null}
+    </section>
+  );
+}

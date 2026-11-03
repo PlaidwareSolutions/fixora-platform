@@ -1,6 +1,7 @@
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
+import { stytchSection } from '@fixora/platform-auth-stytch';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
@@ -24,7 +25,7 @@ import { composeCustomerIdentity } from './composition/customer-identity.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
 import { apiSection, apiSettingsFrom } from './config.js';
-import { UNSELECTED_PROVIDER } from './http/authentication.js';
+import { selectAuthenticationProvider } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
@@ -90,7 +91,7 @@ function causeCode(error: unknown): string | undefined {
 export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
     source: options.source,
-    sections: [databaseSection, apiSection],
+    sections: [databaseSection, apiSection, stytchSection],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens; the
@@ -176,7 +177,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       database,
-      provider: UNSELECTED_PROVIDER,
+      provider: selectAuthenticationProvider(config.stytch),
       // FIX-ID-005 provides the Customer & Identity authoriser; until then every route is denied
       authorizer: DENY_ALL_AUTHORIZER,
       actorResolver: customerIdentity.actorResolver,
@@ -197,15 +198,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         request_timeout_ms: settings.requestTimeoutMs,
         health_check_timeout_ms: settings.healthCheckTimeoutMs,
         log_level: settings.logLevel,
-        auth_provider: UNSELECTED_PROVIDER.name,
+        auth_provider: config.stytch.AUTH_PROVIDER,
         authorizer: DENY_ALL_AUTHORIZER.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
         declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
       });
-      logger.warn(
-        'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',
-      );
+      if (config.stytch.AUTH_PROVIDER === 'unselected') {
+        logger.warn(
+          'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',
+        );
+      }
       options.onListening?.(address);
       await aborted(options.signal);
       logger.info('fixora-api stopping: no longer accepting connections');

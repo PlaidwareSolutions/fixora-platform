@@ -67,9 +67,12 @@
         "APP_ENV": "staging",
         "SERVICE_NAME": "homeowner-web",
         "PUBLIC_APP_ENV": "staging",
+        "PUBLIC_API_BASE_URL": "https://fixora-staging-api.nawazcoded.me",
+        "PUBLIC_AUTH_PROVIDER": "none",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
       },
+      "sealedVariables": ["PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN"],
       "customDomains": [
         {
           "hostname": "fixora-staging-homeowner.nawazcoded.me",
@@ -322,8 +325,10 @@
         "API_REQUEST_TIMEOUT_MS": "10000",
         "API_HEALTH_CHECK_TIMEOUT_MS": "2000",
         "API_CORS_ALLOWED_ORIGINS": "https://fixora-staging-homeowner.nawazcoded.me,https://fixora-staging-technician.nawazcoded.me,https://fixora-staging-contractor.nawazcoded.me",
+        "AUTH_PROVIDER": "unselected",
         "PORT": "8080"
       },
+      "sealedVariables": ["STYTCH_PROJECT_ID", "STYTCH_SECRET", "STYTCH_ENV"],
       "customDomains": [
         {
           "hostname": "fixora-staging-api.nawazcoded.me",

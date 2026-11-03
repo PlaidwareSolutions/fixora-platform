@@ -1,0 +1,94 @@
+/* FIX-HO-001: minimal, accessible defaults until the design system lands (FIX-HO-018 and later). */
+:root {
+  color-scheme: light;
+  --text: #1b1f24;
+  --muted: #4a5360;
+  --accent: #0b5cad;
+  --surface: #ffffff;
+  --line: #c9d1db;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--surface);
+}
+body {
+  margin: 0;
+}
+a {
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+}
+header.shell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+header.shell ul {
+  display: flex;
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.brand {
+  font-weight: 700;
+  text-decoration: none;
+}
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+button,
+input {
+  font: inherit;
+  min-height: 44px;
+}
+button {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+}
+button[disabled] {
+  opacity: 0.6;
+}
+label {
+  display: block;
+  margin: 0.75rem 0 0.25rem;
+}
+input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+}
+.state {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+.notice {
+  color: var(--muted);
+}

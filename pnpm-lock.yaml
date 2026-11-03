@@ -176,6 +176,9 @@ catalogs:
     '@playwright/test':
       specifier: 1.64.1
       version: 1.64.1
+    '@stytch/vanilla-js':
+      specifier: 6.3.0
+      version: 6.3.0
     '@types/node':
       specifier: 24.19.0
       version: 24.19.0
@@ -314,6 +317,9 @@ importers:
       '@fixora/platform-auth':
         specifier: workspace:*
         version: link:../../platform/auth
+      '@fixora/platform-auth-stytch':
+        specifier: workspace:*
+        version: link:../../platform/auth-stytch
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
@@ -412,6 +418,15 @@ importers:
 
   apps/homeowner:
     dependencies:
+      '@fixora/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@fixora/auth-client':
+        specifier: workspace:*
+        version: link:../../packages/auth-client
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../../platform/config
       next:
         specifier: 'catalog:'
         version: 16.3.6(@babel/core@7.29.7(supports-color@10.2.2))(@playwright/test@1.64.1)(@types/node@24.19.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -425,6 +440,9 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
       '@fixora/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
@@ -440,6 +458,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
 
   apps/management:
     dependencies:
@@ -920,6 +941,10 @@ importers:
         version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
 
   packages/auth-client:
+    dependencies:
+      '@stytch/vanilla-js':
+        specifier: 'catalog:'
+        version: 6.3.0
     devDependencies:
       '@fixora/eslint-config':
         specifier: workspace:*
@@ -1220,6 +1245,46 @@ importers:
 
   platform/auth:
     dependencies:
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+    devDependencies:
+      '@fixora/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
+      '@fixora/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
+      eslint:
+        specifier: 'catalog:'
+        version: 10.11.0(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
+
+  platform/auth-stytch:
+    dependencies:
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../config
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../errors
@@ -2664,6 +2729,9 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  '@stytch/vanilla-js@6.3.0':
+    resolution: {integrity: sha512-Q5bzUGOt03iR8om7Yj0CVEFoclmqF0j1u5fcvjFKoaS+GKA1qU9zIGSsbYMtu+4aWbJpCsZ4rGh2Oa9vXxfmCA==}
 
   '@swc/helpers@0.5.23':
     resolution: {integrity: sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw==}
@@ -4460,6 +4528,8 @@ snapshots:
   '@speed-highlight/core@1.2.24': {}
 
   '@standard-schema/spec@1.1.0': {}
+
+  '@stytch/vanilla-js@6.3.0': {}
 
   '@swc/helpers@0.5.23':
     dependencies:

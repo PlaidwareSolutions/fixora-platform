@@ -1,16 +1,43 @@
-/**
- * Static placeholder page. FIX-REPO-002 establishes the deployable workspace only; routes,
- * screens and every product capability of this client are owned by later requirements.
- */
-export default function Page() {
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+
+import { StateView } from '../components/state-view';
+import { useServices, useSessionStatus } from '../lib/app-context';
+import { ROUTES } from '../lib/routes';
+
+/** `/`: the public entry screen; a signed-in person goes straight home (AC-04). */
+export default function EntryPage() {
+  const status = useSessionStatus();
+  const { provider, session } = useServices();
+  const router = useRouter();
+  useEffect(() => {
+    if (status === 'signed_in') router.replace(ROUTES.home);
+  }, [status, router]);
+  if (status === 'restoring' || status === 'signed_in' || status === 'signing_in') {
+    return <StateView state="loading" />;
+  }
   return (
-    <main>
-      <h1>Fixora homeowner-web</h1>
-      <p>mobile-first installable PWA. Audience: homeowners and household members.</p>
-      <p>
-        Deployable workspace skeleton established by FIX-REPO-002. No product functionality is
-        implemented here yet.
-      </p>
-    </main>
+    <>
+      <h1>Take care of your home with Fixora</h1>
+      <p>Sign in to see your household and add your home.</p>
+      {status === 'unavailable' ? (
+        <StateView
+          state="provider_unavailable"
+          onRetry={() => {
+            void session.restore();
+          }}
+        />
+      ) : null}
+      {provider.methods.length === 0 ? (
+        <StateView state="sign_in_unavailable" />
+      ) : (
+        <p>
+          <Link href={ROUTES.signIn}>Sign in</Link>
+        </p>
+      )}
+    </>
   );
 }

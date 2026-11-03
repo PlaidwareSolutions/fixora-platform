@@ -15,7 +15,9 @@ import { domainForeignSchemaReferenceRule } from './domain-foreign-schema-refere
 import { domainInternalImportRule } from './domain-internal-import.js';
 import { facadeRoleKeyRule, facadeTransactionRule } from './facade.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
+import { deployableTestingImportRule } from './deployable-testing-import.js';
 import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
+import { vendorSdkSingleModuleRule } from './vendor-sdk.js';
 import { policyDefinitionSnapshotRule } from './policy-definition-snapshot.js';
 import { policyPurityRule } from './policy-purity.js';
 import { policyVersionWriteImportRule } from './policy-version-write-import.js';
@@ -83,6 +85,17 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_CLIENT_BUILD_TIME_ENV',
     title: 'no web client relies on build-time environment substitution',
     run: clientBuildTimeEnvRule,
+  },
+  {
+    code: 'ARCH_VENDOR_SDK_SINGLE_MODULE',
+    title:
+      'a vendor SDK is imported by its one adapter module and named by one web-client composition module (FIX-HO-001 D16)',
+    run: vendorSdkSingleModuleRule,
+  },
+  {
+    code: 'ARCH_DEPLOYABLE_TESTING_IMPORT',
+    title: 'no deployable source imports a @fixora testing entry (FIX-HO-001 D16, AC-17)',
+    run: deployableTestingImportRule,
   },
   {
     code: 'ARCH_POLICY_BACKDOOR_WRITE',
