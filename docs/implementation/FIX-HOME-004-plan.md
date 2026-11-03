@@ -124,3 +124,86 @@ Re-checked on merged `main` before the first implementation commit:
 5. The geography repository's `replaceCoverage(tx, regionId, zips, actor)` (the non-null `market_id` test: resolution needs only an `ACTIVE` market and ZIP coverage, not an open region), and the seeded ids of FIX-HOME-006 D3 (market `acd061c7-60c3-4619-b6e2-c138cbb34abe`, region `d5dbcb85-f2c8-48f4-a1b0-90deb6f2d8fd`).
 6. `commands.test.ts` and `waitlist-commands.test.ts` harnesses (`GeographyRepository` fake, two `createCommandRuntime` calls each) to extend with the recording outbox.
 7. Migrations `0017` and `0018` applied to `fixora_test_home004` by the suites' migration runner (no action beyond merging).
+
+## 2. Phase 2 implementation record
+
+Written at the end of implementation (2026-11-03), on this branch. The implementation began after FIX-HOME-006 (PR #175) merged and `origin/main` was merged into this branch (`09ae920`), as the pipelined-lane mitigation required; the branch was finalised after merging `origin/main` at `061d8fe` (the Wave 1 sequence amendment, PR #186; commit `52415f3`) and at `78a63d6` (the reconciliation after FIX-RISK-004 and FIX-HOME-006, PR #188; commit `8559964`), both without conflict. This branch sets no row of the progress report: it equals `main`'s copy, and the post-merge reconciliation sets the row (the `IN PROGRESS` step of D12 is withdrawn, as for FIX-RISK-004). The work was resumed by a second engineering session after the first stopped mid-build; the uncommitted work was continued, never discarded.
+
+### 2.1 Files
+
+- **Contracts:** `contracts/events/home-intelligence/{property_created,property_updated,property_system_added,equipment_added,equipment_identified,property_fact_disputed,property_fact_superseded}.v1.{schema,examples}.json` (fourteen files); `contracts/events/registry.json` (seven Home entries `registered`; `pii_classification` and `retention_class` on all ten registered entries); `contracts/events/registry.schema.json` (the two fields, required exactly on `registered` entries); `contracts/events/README.md` (definitions, vocabularies, the two type placements).
+- **Platform:** `platform/events/src/registry.ts` (`readRegistry` copies `piiClassification`, `retentionClass`), `platform/events/src/testing.ts` (fixture defaults and `FIXTURE_REGISTRY_SCHEMA`); `platform/retention/src/event-registry.test.ts` (every `retention_class` names a registered class) and README; `platform/outbox/README.md`; `scripts/event-registry-mirror.test.mjs` (the key set).
+- **Event types:** `packages/event-types/src/home-intelligence.ts` (the seven payload types; `FactSubjectV1` a discriminated union, R1), `index.ts`.
+- **Home Intelligence** (`domains/home-intelligence`): `src/contracts/events.ts` (identities, producer, aggregate type, type re-exports), `src/contracts/application.ts` (required `outbox`), `src/application/commands/home-events.ts` (builders), `command-support.ts` (required outbox, `appendEvent`, the `event` step of `runOnProperty`, D7 log fields), `property-commands.ts`, `equipment-commands.ts`, `fact-commands.ts` (one event each), `src/domain/value-objects/fact.ts` (`ATTRIBUTE` aligned with the schemas, R3); tests `home-events.test.ts`, `home-events.contract.test.ts`, `home-events.integration.test.ts`, `commands.test.ts`, `waitlist-commands.test.ts`, `fact.test.ts`; `vitest.contract.config.ts`, `package.json` (`@fixora/event-types`, `@fixora/platform-outbox`, `test:contract`), `README.md` (section "Events").
+- **API** (`apps/api`): `src/bootstrap.ts` (one outbox over `loadEventContracts` before anything opens, D6), `src/composition/home-intelligence.ts` and its test, `src/test-support/identity-api.ts` (real outbox), `src/test-support/domains.ts` (stub outbox), `src/dependencies.test.ts` (new; closes FIX-RISK-004 H-4 for the API), `src/bootstrap.test.ts` (fail-closed start, R5), `src/home-events.integration.test.ts` (new), `src/home-commands.integration.test.ts` (the outbox table in CreateProperty's transaction), `package.json` (`@fixora/platform-events`, `-outbox` under `dependencies`), `README.md`.
+- **Specification text:** `docs/05-platform/canonical-event-catalog.md` section 24, one sentence transcribing what D9 built (review R4; the owner's 2026-11-03 delegation lets engineering update specification text that transcribes a requirement's build).
+- `pnpm-lock.yaml` (importer changes only), `docs/requirements/wave-1/FIX-HOME-004.md` (status and checklist), this record.
+
+### 2.2 Deviations from the plan and readings for the reviewer
+
+1. **None in substance from D1 to D12.** No migration, no ADR, no new event type, no consumer.
+2. **Progress report** (D12): the branch does not set its row; the reconciliation does (operating model, current practice).
+3. **`subject` is a `oneOf`** in the two fact-event schemas (review R1): the plan's D2 shape (`type` enum, `id` uuid or null) admitted mismatched pairs; the contract's meaning is unchanged, so the version stays 1 (nothing has been registered on `main` yet).
+4. **The domain attribute rule was tightened** (review R3) to the schemas' pattern: no segment ends with an underscore or holds two in a row. No stored attribute changes: Wave 1 writes only `category`, `identifier.model` and `identifier.serial`, and no fact row exists on Development or Staging (D8). The database check of migration `0008` stays looser; the domain rule is the gate every write passes.
+5. **Catalog section 24 sentence** updated (review R4, delegated transcription; no decision content).
+6. **`apps/api/src/dependencies.test.ts`** added as the plan's H-4 minimum supporting work: `apps/api` already declared the two packages under `dependencies` after FIX-HOME-006, and the test holds every runtime `@fixora/*` import of the API to a `dependency`.
+
+### 2.3 Tests and battery (final branch head `1be7f43`, after merging `origin/main` `78a63d6`, 2026-11-03)
+
+Run on `fixora_test_home004` (PostgreSQL 16 local, Redis database 8). The documentation-only commit that follows reran `format:check` and the planning-docs check.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` (77 tasks), `format:check`, `typecheck` (75 tasks), `build`, `bundles:check`, `contracts:validate`, `events:validate`, `db:validate`, planning-docs check (59 files) | all exit 0 |
+| `pnpm test:architecture` | 23 passed |
+| `pnpm test` | exit 0; 55 Turbo tasks; Vitest 2,776 passed, 1 skipped (pre-existing, `platform-policy`); `node:test` 1,264 pass, 0 fail. Home Intelligence unit 333 passed, API unit 173, `platform-events` 54, `platform-retention` 61 |
+| `pnpm test:contract` (30 tasks) | 49 passed (Home Intelligence `home-events.contract.test.ts`, 8 tests) |
+| `pnpm test:integration --concurrency=1 --continue` | 38 tasks, 1,004 passed, 0 failed; Home Intelligence 212, API 111 |
+| `pnpm test:integration:recovery` | 9 pass, 0 fail |
+| PostgreSQL 18.6 throwaway cluster (`en_US.UTF-8`, port 55476, TCP only): `test:integration --concurrency=1 --force --continue` and `test:integration:recovery` (18.6 client tools first on `PATH`, `client_tools: direct`) | 1,004 passed, 0 failed; recovery 9 pass, 0 fail; cluster stopped and its data directory removed |
+
+An earlier PostgreSQL 18 run on `aa668fc` failed once in Trust & Risk (`retention-hold-repository.integration.test.ts`, "AC-10: with two holds ...": `ORDER BY placed_at, id` with equal `placed_at` orders by random uuid); it passed on the rerun and on the final head, is not touched by this branch, and has a fix pull request in flight.
+
+### 2.4 Acceptance criteria to proof
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `pnpm events:validate`, `pnpm test:contract`, `scripts/event-registry-mirror.test.mjs` exit 0; `home-events.contract.test.ts` "every example validates; one missing a required payload field or carrying an unknown one does not" and "a fact subject ties its type to its id" |
+| AC-02 | API `home-events.integration.test.ts` "AC-02: one event per command, with the request correlation, the acting user and the property aggregate"; domain `home-events.integration.test.ts` "each of the nine commands appends exactly one event of its mapped type" and "the envelope carries the market the address resolves to ..." (placeholder market and `null`) |
+| AC-03 | API suite "a failure after the append leaves no property, audit or outbox row" (`beforeCommit`) and "a failing outbox statement fails the command and commits no state change" (`onStatement`); domain suite "a failure after the append rolls ... back", "a failing append rolls the state change back; a payload the contracts refuse is refused before any statement" |
+| AC-04 | API suite "AC-04: an idempotent replay appends no second event" |
+| AC-05 | Contract suite "every builder output passes the real outbox validation as a full envelope" and "a payload the builders never produce is refused before any statement" |
+| AC-06 | Contract suite "every string in a payload schema is a uuid, a closed enum or the attribute key pattern; no forbidden property name" (the walker descends into `oneOf`/`anyOf`/`allOf`), "no example string holds whitespace, an at sign or more than 64 characters" |
+| AC-07 | `registry.schema.json` and `platform/events` contract suite (fixture schema in step); mirror test key set; `platform/retention/src/event-registry.test.ts`; contract suite "exactly the seven Wave 1 events are registered with both metadata fields"; `contracts/events/README.md` and Catalog section 24 |
+| AC-08 | API suite "AC-08: the request log line, the audit row and the outbox row of one CreateProperty share one correlation" |
+| AC-09 | Contract suite (seven `registered`, seven `pending`); `pnpm contracts:validate` holds `manifest.yaml` `publishes` to the catalog (unchanged) |
+
+Failure tests besides: construction without an outbox (unit, composition test); a geography or waitlist command appends nothing (the waitlist harness's outbox rejects every append); a unit of work without a uuid correlation cannot append (domain suite); a refused command (`VERSION_CONFLICT`, `HOME_PROPERTY_ARCHIVED`) appends nothing (API suite); the API refuses to start from a checkout without contracts or with an invalid registry, before opening the database (R5).
+
+### 2.5 Review findings fixed (2026-11-03)
+
+The lead's three-lens review (correctness, governance, deployment) with a verifier per finding reported nine findings: eight confirmed (five distinct, all low) and one refuted. Each fix with a test has a regression check run before and after.
+
+| Finding | Fix | Regression check (before, then after) |
+| --- | --- | --- |
+| R1: the fact-event `subject` accepted any type/id pairing | `oneOf`: `property` with `id` null; `system`/`equipment` with a uuid; `FactSubjectV1` the matching union; the redaction walker visits `oneOf`/`anyOf`/`allOf` branches | Contract suite "a fact subject ties its type to its id" (three accepted, six refused subjects per event): with the old schemas restored, 1 failed; after, 8 of 8 passed |
+| R2: hand-off H-1' said confirm `INTERNAL` while D9, C-9, the registry and the README say provisional `CONFIDENTIAL` | Section 1.4 H-1' corrected to "confirm or replace the provisional `CONFIDENTIAL`" | - (documentation) |
+| R3: the domain `ATTRIBUTE` admitted `year_` and `a__b`, which the fact-event schemas refuse, so such a fact could never be disputed or superseded | `ATTRIBUTE` is the schemas' pattern | `fact.test.ts` refuses `year_`, `a__b`, `identifier.serial_`, `a_.b` (the old expression accepts all four); contract suite "the attribute pattern is the domain attribute rule" holds the two equal |
+| R4: Catalog section 24 said the two fields are not recorded per event | The sentence now says they are recorded for every registered event (D9) | - (specification transcription under the 2026-11-03 delegation) |
+| R5: `bootstrap.ts` documented a fail-closed test that did not exist | `bootstrap.test.ts` "a checkout without valid event contracts is refused before anything opens": an empty root and a root with a schema-breaking registry (`EventContractsError`), no database created, nothing listening | New test, 1 of 1 passed; without the D6 load the start would reach `createDatabase` and fail the `created === 0` assertion |
+| Refuted: the `home command` log line reports `event_type` before commit | No change: refuted by its verifier, D7 holds (the line records that the command appended its event in the request transaction, the same point at which it already reports the command's result and `market_id`) | - |
+
+### 2.6 Open decisions and hand-offs
+
+No open decision. FD-14 F-1 (counsel review) stands as in 1.4 and blocks nothing.
+
+- **H-1'** (FIX-ID-004): confirm or replace `CONSENT_GRANTED`'s provisional `CONFIDENTIAL` / `delivered-outbox-event` when it tightens that contract, and record both fields for every Customer & Identity event it registers.
+- **H-2** (FIX-ID-004): its Customer & Identity appends use the API's one outbox of D6 (one `createOutbox` per process); the `PROPERTY_CREATED` consumer reads the payload through the registered schema.
+- **H-3** (FIX-HOME-005): a Home event appended by a consumer would need that consumer's system actor on the operation's list; the waitlist publishes no event.
+- **FIX-RISK-004 H-1** closed (D9); **FIX-RISK-004 H-4** closed for `apps/api` (`dependencies.test.ts`); the repository-wide check stays open.
+- **Shared contract:** any open lane that registers an event takes the two registry fields after this merges.
+
+### 2.7 Lifecycle and after merge
+
+- **Lifecycle.** The requirement file is marked DONE on this branch as the completion step, with the boxes ticked that this record proves; the progress-report box stays open: DONE in `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` means merged to `main`, and the report is updated only by the post-merge reconciliation.
+- **After merge.** No migration: the ledger on Development and Staging stays at `0018`. The smoke check on both must pass with the ledger unchanged and the API starting with its outbox loaded from the checkout (an API that refuses to start with `EventContractsError` means the checkout lacks valid contracts). D8: run `SELECT count(*) FROM home.properties` on Development and Staging and expect 0 (no property existed before the events).
