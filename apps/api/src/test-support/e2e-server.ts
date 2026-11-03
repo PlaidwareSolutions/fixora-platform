@@ -33,13 +33,18 @@ import {
   BUNDLED_MIGRATION_TABLES,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import type { SystemActorRegistry } from '@fixora/platform-events';
+import {
+  type SystemActorRegistry,
+  findRepositoryRoot,
+  loadEventContracts,
+} from '@fixora/platform-events';
 import {
   NOOP_TELEMETRY,
   createLogger,
   createStdoutSink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
@@ -79,6 +84,12 @@ const E2E_SYSTEM_ACTORS: SystemActorsOverride = Object.freeze({
     GrantPropertyAccess: Object.freeze(['fixture-e2e-verification']),
   }),
 });
+
+function repositoryRoot(): string {
+  const root = findRepositoryRoot(process.cwd());
+  if (root === undefined) throw new Error('the E2E composition runs inside the repository');
+  return root;
+}
 
 function port(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -195,6 +206,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     database,
     logger,
     telemetry: NOOP_TELEMETRY,
+    // FIX-HOME-004 D6: a real outbox over the repository's event contracts, as the bootstrap does
+    outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot: repositoryRoot() }) }),
     waitlistConsent: createWaitlistConsentAdapter(
       createCustomerIdentityFacade({ database: decisionDatabase }),
     ),
