@@ -1,0 +1,61 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004003",
+    "event_type": "fixora.trust_risk.policy_version_retired",
+    "event_version": 1,
+    "aggregate_type": "PolicyVersion",
+    "aggregate_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000004012",
+    "occurred_at": "2026-11-05T09:00:00.000Z",
+    "recorded_at": "2026-11-05T09:00:00.080Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004022",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004043",
+    "causation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004044",
+    "payload": {
+      "policy_version_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000004012",
+      "policy_name": "fixture.global-policy",
+      "policy_version": "v1",
+      "scope": { "country": null, "state": null, "market": null, "service_region": null },
+      "effective_from": "2026-11-03T00:00:00.000Z",
+      "effective_to": null,
+      "retired_by": "command"
+    },
+    "metadata": {
+      "producer": "trust-risk",
+      "schema": "fixora.trust_risk.policy_version_retired.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004004",
+    "event_type": "fixora.trust_risk.policy_version_retired",
+    "event_version": 1,
+    "aggregate_type": "PolicyVersion",
+    "aggregate_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000004011",
+    "occurred_at": "2026-11-02T15:05:00.000Z",
+    "recorded_at": "2026-11-02T15:05:00.030Z",
+    "actor_type": "system",
+    "actor_id": "caff172f-6edf-4e5a-a69b-8e718057795f",
+    "market_id": "9b8a7c6d-5e4f-4a3b-8c2d-000000004030",
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004045",
+    "causation_id": null,
+    "payload": {
+      "policy_version_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000004011",
+      "policy_name": "fixture.example-policy",
+      "policy_version": "v1",
+      "scope": {
+        "country": "US",
+        "state": "US-TX",
+        "market": "9b8a7c6d-5e4f-4a3b-8c2d-000000004030",
+        "service_region": null
+      },
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": "2026-11-02T15:00:00.000Z",
+      "retired_by": "effective_window_closed"
+    },
+    "metadata": {
+      "producer": "trust-risk",
+      "schema": "fixora.trust_risk.policy_version_retired.v1"
+    }
+  }
+]

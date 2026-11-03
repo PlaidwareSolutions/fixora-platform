@@ -837,7 +837,9 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/policy_version_activated.v1.schema.json",
+      "examples": "trust-risk/policy_version_activated.v1.examples.json"
     },
     {
       "constant": "POLICY_VERSION_RETIRED",
@@ -845,7 +847,9 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/policy_version_retired.v1.schema.json",
+      "examples": "trust-risk/policy_version_retired.v1.examples.json"
     },
     {
       "constant": "RISK_FINDING_CREATED",

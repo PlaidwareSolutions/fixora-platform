@@ -6,6 +6,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { systemActorId } from '@fixora/platform-events';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import type { PolicyVersionRepository } from '../../domain/aggregates/policy-version-repository.js';
@@ -42,12 +43,17 @@ import { type Operations, observed, operations } from './operations.test-support
  * AC-01, AC-02, AC-03 command part, AC-09 and AC-10): each command in a request-style transaction,
  * through the FIX-RISK-003 lifecycle, with its one audit row in the same transaction. Versions are
  * created and moved only through the commands (ADR-0010 PE-21); each test declares fresh fixture
- * policies and asserts only over its own rows. The accepted system-actor retire path asserts the
- * captured audit input (D5: `recordAuditEvent` accepts only the production registry until
- * FIX-ID-002's `{ registry }` argument merges, hand-off H-13); every refusal writes nothing.
+ * policies and asserts only over its own rows. Since FIX-RISK-004 the accepted system-actor retire
+ * path runs as the PE-16 job's registered actor and asserts its real audit row (hand-off H-13
+ * closed); the refusals keep the test registry actor; every refusal writes nothing.
  */
 
 const TEST_SYSTEM = { type: 'system' as const, id: SYSTEM_ID };
+/** The PE-16 job's registered actor (FIX-RISK-004 D6), listed for retire in production. */
+const JOB_ACTOR = {
+  type: 'system' as const,
+  id: systemActorId('trust-risk.policy-effective-date-activation'),
+};
 const SYSTEM_ACTORS = { registry: TEST_REGISTRY, keys: ['test.trust-risk-job'] };
 
 const { auditRowsFor, auditRowsOf } = auditReads(readAuditEvents);
@@ -883,7 +889,7 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
       expect(await load(version.id)).toMatchObject({ state: 'ACTIVE', version: version.version });
     });
 
-    test('a production composition lists no system actor at all', async () => {
+    test('a production composition lists only the PE-16 job: the registered retention-expiry actor is refused', async () => {
       const { declared, version } = await activeVersion();
       const ops = operations(observed(), { declared });
       const error = await appRejection(
@@ -953,38 +959,94 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
       expect(await load(draft.id)).toMatchObject({ state: 'APPROVED' });
     });
 
-    test('a listed system actor with EFFECTIVE_WINDOW_CLOSED retires; the audit input names it', async () => {
-      const { declared, version } = await activeVersion();
-      const captured = capturingAudit();
-      const ops = operations(observed(), {
-        declared,
-        systemActors: SYSTEM_ACTORS,
-        audit: captured.audit,
+    /** A version activated with a window ending a second from now, and a clock an hour later. */
+    async function closingVersion() {
+      const { policies, declared } = declaredJobPolicies();
+      const [policy] = policies;
+      if (policy === undefined) throw new Error('no fixture policy');
+      const approved = await walk(db(), operations(observed(), { declared }), policy, {
+        until: 'APPROVED',
       });
+      const version = await inRequest(db(), (tx) =>
+        operations(observed(), { declared }).activate.handle(tx, {
+          versionId: approved.id,
+          expectedVersion: approved.version,
+          reason: REASON,
+          effectiveTo: new Date(Date.now() + 1_000),
+          actor: newUser(),
+        }),
+      );
+      const later = () => new Date(Date.now() + 3_600_000);
+      return { declared, version, later };
+    }
+
+    test('FIX-RISK-004 D7: the job actor on a version whose window is still open is RISK_ACTOR_NOT_PERMITTED, nothing written', async () => {
+      const { declared, version } = await activeVersion();
+      const ops = operations(observed(), { declared });
+      const error = await appRejection(
+        inRequest(db(), (tx) =>
+          ops.retire.handle(tx, {
+            versionId: version.id,
+            expectedVersion: version.version,
+            reason: EFFECTIVE_WINDOW_CLOSED,
+            actor: JOB_ACTOR,
+          }),
+        ),
+      );
+      expect(error.code).toBe('RISK_ACTOR_NOT_PERMITTED');
+      expect(error.details).toEqual({ operation: 'retire', actorType: 'system' });
+      expect(await load(version.id)).toMatchObject({ state: 'ACTIVE', version: version.version });
+      expect(await auditRowsOf(db(), JOB_ACTOR.id)).not.toContainEqual(
+        expect.objectContaining({ resource_id: version.id }),
+      );
+    });
+
+    test('FIX-RISK-004 D7: the job actor on a version whose window ends after the command clock is refused', async () => {
+      const { declared, version } = await closingVersion();
+      // the production clock: the window still runs for about a second
+      const ops = operations(observed(), { declared });
+      const error = await appRejection(
+        inRequest(db(), (tx) =>
+          ops.retire.handle(tx, {
+            versionId: version.id,
+            expectedVersion: version.version,
+            reason: EFFECTIVE_WINDOW_CLOSED,
+            actor: JOB_ACTOR,
+          }),
+        ),
+      );
+      expect(error.code).toBe('RISK_ACTOR_NOT_PERMITTED');
+      expect(await load(version.id)).toMatchObject({ state: 'ACTIVE' });
+    });
+
+    test('the job listed actor with EFFECTIVE_WINDOW_CLOSED retires a closed window, with its real audit row (H-13 closed)', async () => {
+      const { declared, version, later } = await closingVersion();
+      const ops = operations(observed(), { declared, clock: later });
       const retired = await inRequest(db(), (tx) =>
         ops.retire.handle(tx, {
           versionId: version.id,
           expectedVersion: version.version,
           reason: EFFECTIVE_WINDOW_CLOSED,
-          actor: TEST_SYSTEM,
+          actor: JOB_ACTOR,
         }),
       );
       expect(retired.state).toBe('RETIRED');
-      expect(captured.inputs).toEqual([
-        {
-          actor: TEST_SYSTEM,
-          action: 'policy-version.retire',
-          resource: { type: 'policy_version', id: version.id },
-          reason: EFFECTIVE_WINDOW_CLOSED,
-          before: { state: 'ACTIVE', policyName: version.policyName, policyVersion: 'v1' },
-          after: {
-            state: 'RETIRED',
-            operation: 'retire',
-            policyName: version.policyName,
-            policyVersion: 'v1',
-          },
+      const rows = await auditRowsFor(db(), version.id, [JOB_ACTOR.id]);
+      expect(rows.at(-1)).toMatchObject({
+        actor_type: 'system',
+        actor_id: JOB_ACTOR.id,
+        action: 'policy-version.retire',
+        resource_type: 'policy_version',
+        resource_id: version.id,
+        reason: EFFECTIVE_WINDOW_CLOSED,
+        before_summary: { state: 'ACTIVE', policyName: version.policyName, policyVersion: 'v1' },
+        after_summary: {
+          state: 'RETIRED',
+          operation: 'retire',
+          policyName: version.policyName,
+          policyVersion: 'v1',
         },
-      ]);
+      });
     });
   });
 });

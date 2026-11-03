@@ -33,7 +33,9 @@
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-events": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-policy": "workspace:*",
+    "@fixora/platform-scheduler": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {

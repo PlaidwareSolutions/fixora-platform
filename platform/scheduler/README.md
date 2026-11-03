@@ -60,4 +60,4 @@ Labels are closed sets: a registered job name and one of the four outcomes. No t
 - No schedule expression, calendar or time of day: an interval from the end of the previous run.
 - No retry inside a tick: the next tick is the retry.
 - No job-specific state: a job keeps what it needs in its own tables (the retention job uses `platform.job_failures` for its failing classes).
-- Composition lives in the deployable: `fixora-worker` creates the scheduler beside the outbox dispatcher and waits for both on shutdown (`apps/worker/src/bootstrap.ts`).
+- Composition lives in the deployable: `fixora-worker` creates the scheduler beside the outbox dispatcher and waits for both on shutdown (`apps/worker/src/bootstrap.ts`). It runs two jobs: `retention-expiry` (FIX-DATA-007) and, since FIX-RISK-004, `policy-effective-date-activation` of Trust & Risk, each under its own lease row.

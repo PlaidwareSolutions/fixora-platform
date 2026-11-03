@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:policy_version_retired:v1",
+  "title": "fixora.trust_risk.policy_version_retired payload, version 1",
+  "description": "An ACTIVE policy version became RETIRED (ADR-0010 PE-12 and PE-16; Canonical Event Catalog section 19). Registered by FIX-RISK-004 (decisions D1 and D3). retired_by is command for RetirePolicyVersion called by an administrator and effective_window_closed for the PolicyEffectiveDateActivation job. The window is the stored one; retirement never changes it. Abandoning a version that was never ACTIVE publishes no event. No parameter value, reason text, context or personal data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policy_version_id",
+    "policy_name",
+    "policy_version",
+    "scope",
+    "effective_from",
+    "effective_to",
+    "retired_by"
+  ],
+  "properties": {
+    "policy_version_id": { "type": "string", "format": "uuid" },
+    "policy_name": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+$"
+    },
+    "policy_version": { "type": "string", "maxLength": 20, "pattern": "^v[1-9][0-9]*$" },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["country", "state", "market", "service_region"],
+      "properties": {
+        "country": { "type": ["string", "null"], "pattern": "^[A-Z]{2}$" },
+        "state": { "type": ["string", "null"], "pattern": "^[A-Z]{2}-[A-Z0-9]{1,3}$" },
+        "market": { "type": ["string", "null"], "format": "uuid" },
+        "service_region": { "type": ["string", "null"], "format": "uuid" }
+      }
+    },
+    "effective_from": { "type": "string", "format": "date-time" },
+    "effective_to": { "type": ["string", "null"], "format": "date-time" },
+    "retired_by": { "type": "string", "enum": ["command", "effective_window_closed"] }
+  }
+}

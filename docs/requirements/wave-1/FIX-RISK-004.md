@@ -1,6 +1,6 @@
 # FIX-RISK-004 - Trust & Risk: canonical events and consumers
 
-**Status:** READY  
+**Status:** DONE (implemented on pull request #174; DONE on `main` is set by the reconciliation after merge)  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 14 of 21  
 **Priority:** P0  
@@ -173,18 +173,18 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Both events are `registered` in `contracts/events/registry.json` with v1 schemas and examples; `pnpm events:validate` and the contract tests pass; an example missing a required field fails validation.
-- [ ] AC-02: `ActivatePolicyVersion` writes the state change, the audit row and one `POLICY_VERSION_ACTIVATED` outbox row in one transaction; a forced failure after the state change leaves none of them.
-- [ ] AC-03: `RetirePolicyVersion` does the same with `POLICY_VERSION_RETIRED`.
-- [ ] AC-04: Repeating a committed activation or retirement at the same expected version is refused and leaves exactly one outbox row.
-- [ ] AC-05: The outbox row's envelope carries the unit of work's correlation identifier, `actor_type: user` and the internal actor identifier; the payload carries the effective window.
-- [ ] AC-06: The job retires an `ACTIVE` version whose `effective_to` has passed, with its audit row and one `POLICY_VERSION_RETIRED` as `system`; a second run writes nothing.
-- [ ] AC-07: The job and a retire command racing on one version produce exactly one retirement and one event (integration test).
-- [ ] AC-08: The job's retire operation refuses a system actor that is not listed for it.
-- [ ] AC-09: Resolution ignores an expired version whether or not the job has run.
-- [ ] AC-10: An outbox row written by this requirement is dispatched to its queue by the existing dispatcher (integration test with the in-memory or CI Redis publisher).
-- [ ] AC-11: The manifest and README state that no event is consumed in Wave 1; specification section 16 is amended; the system-actor registry has the job's entry.
-- [ ] AC-12: Checks green; completion report written.
+- [x] AC-01: Both events are `registered` in `contracts/events/registry.json` with v1 schemas and examples; `pnpm events:validate` and the contract tests pass; an example missing a required field fails validation.
+- [x] AC-02: `ActivatePolicyVersion` writes the state change, the audit row and one `POLICY_VERSION_ACTIVATED` outbox row in one transaction; a forced failure after the state change leaves none of them.
+- [x] AC-03: `RetirePolicyVersion` does the same with `POLICY_VERSION_RETIRED`.
+- [x] AC-04: Repeating a committed activation or retirement at the same expected version is refused and leaves exactly one outbox row.
+- [x] AC-05: The outbox row's envelope carries the unit of work's correlation identifier, `actor_type: user` and the internal actor identifier; the payload carries the effective window.
+- [x] AC-06: The job retires an `ACTIVE` version whose `effective_to` has passed, with its audit row and one `POLICY_VERSION_RETIRED` as `system`; a second run writes nothing.
+- [x] AC-07: The job and a retire command racing on one version produce exactly one retirement and one event (integration test).
+- [x] AC-08: The job's retire operation refuses a system actor that is not listed for it.
+- [x] AC-09: Resolution ignores an expired version whether or not the job has run.
+- [x] AC-10: An outbox row written by this requirement is dispatched to its queue by the existing dispatcher (integration test with the in-memory or CI Redis publisher).
+- [x] AC-11: The manifest and README state that no event is consumed in Wave 1; specification section 16 is amended; the system-actor registry has the job's entry. (Manifest comment, README and registry entry on #174; the section 16 amendment merged with founder approval on pull request #178, OD-RISK-004-01.)
+- [x] AC-12: Checks green; completion report written.
 
 ## Unit Tests
 
@@ -225,11 +225,11 @@ Outbox append failure, invalid payload, job failure on one version, unlisted sys
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied
-- [ ] Migrations tested (if any)
-- [ ] Contracts updated (event registry, schemas, examples)
-- [ ] Tests pass
-- [ ] Observability added
-- [ ] Failure/Ops behavior implemented
-- [ ] Docs updated
+- [x] Architecture rules satisfied
+- [x] Migrations tested (if any)
+- [x] Contracts updated (event registry, schemas, examples)
+- [x] Tests pass
+- [x] Observability added
+- [x] Failure/Ops behavior implemented
+- [x] Docs updated
 - [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation)
