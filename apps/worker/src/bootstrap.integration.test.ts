@@ -220,9 +220,15 @@ describe('fixora-worker bootstrap against real services', () => {
       'queue.jobs',
       'retention.overdue.oldest_age',
       'scheduler.last_success.age',
+      'trust_risk.policy.placeholder_active', // FIX-RISK-002 D19, over the real risk schema
     ]);
+    expect(messages).not.toContain('trust-risk policy health sample failed');
+    expect(messages).not.toContain('fixora-worker sample failed');
     expect(messages).toContain('database migrations current');
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
+    ).toMatchObject({ declared_policies: 0 }); // FIX-RISK-002 D7: none declared in Wave 1
     expect(messages).toContain('fixora-worker scheduler running');
     // D11: start-up lists the active and the deferred classes, ids only
     expect(sink.records.find((r) => r.message === 'retention expiry job ready')).toMatchObject({

@@ -46,3 +46,24 @@ export function transitionReason(value: unknown): string {
   if (CONTROL_CHARACTER.test(value)) throw refused('control-character');
   return value;
 }
+
+/**
+ * The `details.reason` of `RISK_TRANSITION_REASON_REQUIRED` when an operation accepts only one fixed
+ * reason code from this actor (FIX-RISK-002 decision D4, FIX-RISK-003 hand-off H-5): a listed
+ * system actor retires a version only with `EFFECTIVE_WINDOW_CLOSED` (ADR-0010 PE-16). Not one of
+ * `TRANSITION_REASON_FAULTS`, which describe free text.
+ */
+export const FIXED_REASON_REQUIRED = 'fixed-reason-required';
+
+/**
+ * Returns `expected` when `value` is exactly it; otherwise throws `RISK_TRANSITION_REASON_REQUIRED`
+ * with `details.reason` `fixed-reason-required`, never the given text.
+ */
+export function fixedTransitionReason(value: unknown, expected: string): string {
+  if (value !== expected) {
+    throw new AppError(RISK_TRANSITION_REASON_REQUIRED, {
+      details: { reason: FIXED_REASON_REQUIRED },
+    });
+  }
+  return expected;
+}

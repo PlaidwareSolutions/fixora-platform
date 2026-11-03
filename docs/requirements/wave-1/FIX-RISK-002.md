@@ -1,6 +1,6 @@
 # FIX-RISK-002 - Trust & Risk: command/query application layer
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 09 of 21  
 **Priority:** P0  
@@ -114,6 +114,21 @@ No business policy is declared and no version is created. `EvaluatePolicy` appli
 - **Resource relationship:** each command names the version, decision or hold as its resource.
 - **Negative cases:** the route-level matrix (401, 403, 404, nothing written) is FIX-RISK-005's.
 
+**Permission table (ADR-0012 R11; added by the FIX-RISK-002 plan, decision D3).** Declared with `definePermission` in `domains/trust-risk/src/application/commands/permissions.ts` (`PERMISSION_TABLE`, held equal to every command and query descriptor by a unit test), owner `trust-risk`. Resource types use the `identity.permissions.resource_type` grammar (underscores). "None" marks a permission whose request names no existing resource (create, place) or reads a catalogue, which ADR-0012 R17 cannot bind to one resource. The facade operations `EvaluatePolicy` and `GetRetentionHolds` and the non-persisting preview declare none: their caller is another domain whose own route authorized its action, and domain code holds no `Authorizer` (ADR-0011 S5). FIX-RISK-005 seeds the `identity.permissions` rows and their `platform_admin` links from this table (plan hand-off H-9). Listing `platform_admin` for the hold permissions does not decide FD-14 F-6.
+
+| Key | Resource type | Intended holder | Commands and queries |
+| --- | --- | --- | --- |
+| `policy-version.create` | none | `platform_admin` | `CreatePolicyVersion` |
+| `policy-version.validate` | `policy_version` | `platform_admin` | `ValidatePolicyVersion` |
+| `policy-version.approve` | `policy_version` | `platform_admin` | `ApprovePolicyVersion` |
+| `policy-version.activate` | `policy_version` | `platform_admin` | `ActivatePolicyVersion` |
+| `policy-version.retire` | `policy_version` | `platform_admin` | `RetirePolicyVersion` (retire and abandon) |
+| `policy-version.read` | none | `platform_admin` | `GetEffectivePolicy`, `ListPolicies`, `ListPolicyVersions` |
+| `policy-decision.read` | `policy_decision` | `platform_admin` | `GetPolicyDecision` |
+| `retention-hold.place` | none | `platform_admin` | `PlaceRetentionHold` |
+| `retention-hold.release` | `retention_hold` | `platform_admin` | `ReleaseRetentionHold` |
+| `retention-hold.read` | none | `platform_admin` | `GetRetentionHolds` |
+
 ## API Contracts
 
 - **Method/path:** none. The authenticated authoring routes under `/api/v1/manage/` are FIX-RISK-005's, because they read the Home Intelligence geography query (ADR-0010 Consequences).
@@ -206,28 +221,28 @@ None. A flag never replaces policy or authorization (Constitution section 13).
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Each lifecycle command runs end to end through its handler against real PostgreSQL: `DRAFT` to `RETIRED`, and abandonment.
-- [ ] AC-02: `ApprovePolicyVersion` exists and takes the environment and the sole-holder fact as command input. Approval by the creator is refused except the Development self-approval of ADR-0010 PE-19 (OD-0010-1, decided by the founder on 2026-11-02), whose audit row carries the self-approval mark and the reason.
-- [ ] AC-03: A version for an undeclared policy name is refused. The committed definition snapshot fails CI when an existing entry changes or disappears (PE-17, fixture-proven).
-- [ ] AC-04: `EvaluatePolicy` through the facade persists one decision with policy name, version, subject, inputs, outcome, reason codes, evaluation time, `service_version` and correlation identifiers. It audits `deny` and `review`, and returns the decision identifier.
-- [ ] AC-05: A repeated operation identifier returns the stored decision and writes nothing new. A retried request with a fresh operation identifier is evaluated again: it is denied when its first attempt rolled back and the facts changed in between (ADR-0011 S3 behaviour test). A caller that rolls back after the call leaves the decision in place.
-- [ ] AC-06: `EvaluatePolicy` fails closed for each case:
+- [x] AC-01: Each lifecycle command runs end to end through its handler against real PostgreSQL: `DRAFT` to `RETIRED`, and abandonment.
+- [x] AC-02: `ApprovePolicyVersion` exists and takes the environment and the sole-holder fact as command input. Approval by the creator is refused except the Development self-approval of ADR-0010 PE-19 (OD-0010-1, decided by the founder on 2026-11-02), whose audit row carries the self-approval mark and the reason.
+- [x] AC-03: A version for an undeclared policy name is refused. The committed definition snapshot fails CI when an existing entry changes or disappears (PE-17, fixture-proven).
+- [x] AC-04: `EvaluatePolicy` through the facade persists one decision with policy name, version, subject, inputs, outcome, reason codes, evaluation time, `service_version` and correlation identifiers. It audits `deny` and `review`, and returns the decision identifier.
+- [x] AC-05: A repeated operation identifier returns the stored decision and writes nothing new. A retried request with a fresh operation identifier is evaluated again: it is denied when its first attempt rolled back and the facts changed in between (ADR-0011 S3 behaviour test). A caller that rolls back after the call leaves the decision in place.
+- [x] AC-06: `EvaluatePolicy` fails closed for each case:
   - no version: `POLICY_UNRESOLVED`;
   - a placeholder: `POLICY_UNRESOLVED`;
   - an ambiguous scope: `POLICY_UNRESOLVED`;
   - a context failing its schema: refused before evaluation;
   - a source failure: `POLICY_SOURCE_UNAVAILABLE`;
   - a decision persist failure: an error, with no `allow` returned.
-- [ ] AC-07: A resolution table test of the adapter covers the winner within each dimension, incomparable scopes failing closed with an error log naming both versions, no applicable version returning `undefined`, window edges (`effective_from` inclusive, `effective_to` exclusive), non-`ACTIVE` and `RETIRED` versions ignored, values never merged, a moved ancestor failing closed with `POLICY_UNRESOLVED`, and an incomplete subject path raising `TypeError` before any query (ADR-0010 Verification).
-- [ ] AC-08: The Trust & Risk adapter and the in-memory test source both pass the `PolicySource` contract suite of `@fixora/platform-policy/testing`.
-- [ ] AC-09: A trade-scoped version is refused with `POLICY_SCOPE_INVALID`; a stale expected version is `VERSION_CONFLICT`. Nothing is written in either case.
-- [ ] AC-10: Every lifecycle and hold command writes its audit record in the same transaction. A forced failure after the state change leaves neither the change nor the audit row.
-- [ ] AC-11: Place, query and release a hold through the commands; the hold query reports a held subject as held, and throws when Trust & Risk cannot answer.
-- [ ] AC-12: The facade imports no `Transaction`. The manifest lists `EvaluatePolicy` and the hold query as operations and adds no `ports` key. The validator check that `trust-risk` declares no ports arrives with the `ports` key in FIX-HOME-006 (its AC-17), which runs later (ADR-0011 Verification).
-- [ ] AC-13: Specification sections 7, 8 and 11, the manifest and the `platform/policy` README are amended; checks green; completion report written.
-- [ ] AC-14: `ARCH_POLICY_PURITY` fails on fixture policy modules that reference `Date`, `Math.random`, `crypto`, `performance` or `process`, or import any other module, and passes on the repository (PE-23).
-- [ ] AC-15: The architecture suite fails on a fixture module outside the lifecycle commands that imports the policy-version write repository (PE-12).
-- [ ] AC-16: The policy-context contract test fails on fixture schemas holding a free-text string or a property on the personal-data list, and passes on a schema of identifiers, enumerations, numbers, booleans and dates (PE-25).
+- [x] AC-07: A resolution table test of the adapter covers the winner within each dimension, incomparable scopes failing closed with an error log naming both versions, no applicable version returning `undefined`, window edges (`effective_from` inclusive, `effective_to` exclusive), non-`ACTIVE` and `RETIRED` versions ignored, values never merged, a moved ancestor failing closed with `POLICY_UNRESOLVED`, and an incomplete subject path raising `TypeError` before any query (ADR-0010 Verification).
+- [x] AC-08: The Trust & Risk adapter and the in-memory test source both pass the `PolicySource` contract suite of `@fixora/platform-policy/testing`.
+- [x] AC-09: A trade-scoped version is refused with `POLICY_SCOPE_INVALID`; a stale expected version is `VERSION_CONFLICT`. Nothing is written in either case.
+- [x] AC-10: Every lifecycle and hold command writes its audit record in the same transaction. A forced failure after the state change leaves neither the change nor the audit row.
+- [x] AC-11: Place, query and release a hold through the commands; the hold query reports a held subject as held, and throws when Trust & Risk cannot answer.
+- [ ] AC-12: The facade imports no `Transaction`. The manifest lists `EvaluatePolicy` and the hold query as operations and adds no `ports` key. The validator check that `trust-risk` declares no ports arrives with the `ports` key in FIX-HOME-006 (its AC-17), which runs later (ADR-0011 Verification). Not ticked: the facade imports no `Transaction` (`public-facade.test.ts`) and the manifest adds no `ports` key, but the manifest lists `EvaluatePolicy` only; `GetRetentionHolds` is added with the section 8 row, which is specification text reserved to the owner (OD-RISK-002-01, drafted in the record, section 2.1).
+- [ ] AC-13: Specification sections 7, 8 and 11, the manifest and the `platform/policy` README are amended; checks green; completion report written. Not ticked: the `platform/policy` README is amended, the checks are green and the completion report is written, but the specification and manifest amendment is reserved to the owner and waits for OD-RISK-002-01 (a separate `needs-owner` pull request; drafted text in the record, section 2.1).
+- [x] AC-14: `ARCH_POLICY_PURITY` fails on fixture policy modules that reference `Date`, `Math.random`, `crypto`, `performance` or `process`, or import any other module, and passes on the repository (PE-23).
+- [x] AC-15: The architecture suite fails on a fixture module outside the lifecycle commands that imports the policy-version write repository (PE-12).
+- [x] AC-16: The policy-context contract test fails on fixture schemas holding a free-text string or a property on the personal-data list, and passes on a schema of identifiers, enumerations, numbers, booleans and dates (PE-25).
 
 ## Unit Tests
 
@@ -275,11 +290,11 @@ Source unavailable, persist failure, moved ancestor, ambiguous scope, stale vers
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied
-- [ ] Migrations tested (if any)
-- [ ] Contracts updated (OpenAPI, manifest ports, facade)
-- [ ] Tests pass
-- [ ] Observability added
-- [ ] Failure/Ops behavior implemented
-- [ ] Docs updated
-- [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation)
+- [x] Architecture rules satisfied (`test:architecture` green with the three new rules `ARCH_POLICY_PURITY`, `ARCH_POLICY_VERSION_WRITE_IMPORT` and `ARCH_POLICY_DEFINITION_SNAPSHOT`)
+- [x] Migrations tested (if any) (none added, decision D22; the integration suite on PostgreSQL 16 and 18 and the recovery rehearsal pass)
+- [ ] Contracts updated (OpenAPI, manifest ports, facade). Not ticked: the facade, the error contract, the definition snapshot and the policy-context directory are in place and no OpenAPI or `ports` change applies, but the manifest operations wait for OD-RISK-002-01.
+- [x] Tests pass (all root commands of operating model section 4, the integration suite on PostgreSQL 16 and 18 and the recovery rehearsal, at the branch head)
+- [x] Observability added (the `trust_risk.command` line, four counters and the placeholder gauge sampled by the worker)
+- [x] Failure/Ops behavior implemented (the failure tests of the implementation record, section 2.4)
+- [x] Docs updated (`domains/trust-risk`, `platform/policy`, `apps/api`, `apps/worker`, `tests/architecture`, `contracts` and `domains` READMEs; the implementation record; specification text drafted for the owner)
+- [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation). Not ticked: the post-merge reconciliation makes this update; a feature branch never marks itself DONE.

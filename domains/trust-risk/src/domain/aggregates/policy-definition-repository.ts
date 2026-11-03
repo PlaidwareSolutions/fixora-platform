@@ -21,4 +21,9 @@ export interface PolicyDefinitionRegistration {
 export interface PolicyDefinitionRepository {
   register(tx: Transaction, input: NewPolicyDefinition): Promise<PolicyDefinitionRegistration>;
   findByName(tx: Transaction, name: string): Promise<PolicyDefinitionAggregate | undefined>;
+  /**
+   * Every registered definition, by name in byte order (`COLLATE "C"`, the order of a JavaScript
+   * sort of the names whatever the database's collation): `ListPolicies` (FIX-RISK-002 D9).
+   */
+  list(tx: Transaction): Promise<readonly PolicyDefinitionAggregate[]>;
 }

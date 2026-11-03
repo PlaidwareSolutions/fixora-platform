@@ -3,9 +3,11 @@ import { describe, expect, test } from 'vitest';
 import { MAX_HOLD_REASON_LENGTH } from '../aggregates/retention-hold.js';
 import { appError } from './lifecycle-fixtures.test-support.js';
 import {
+  FIXED_REASON_REQUIRED,
   MAX_TRANSITION_REASON_LENGTH,
   TRANSITION_REASON_FAULTS,
   type TransitionReasonFault,
+  fixedTransitionReason,
   transitionReason,
 } from './transition-reason.js';
 
@@ -47,6 +49,30 @@ describe('D12: the transition reason', () => {
     expect(error.status).toBe(400);
     expect(error.details).toEqual({ reason });
     if (typeof value === 'string' && value.trim() !== '') {
+      expect(JSON.stringify(error)).not.toContain(value);
+    }
+  });
+});
+
+describe('FIX-RISK-002 D4: a fixed reason code (H-5)', () => {
+  test('accepts exactly the fixed code', () => {
+    expect(fixedTransitionReason('EFFECTIVE_WINDOW_CLOSED', 'EFFECTIVE_WINDOW_CLOSED')).toBe(
+      'EFFECTIVE_WINDOW_CLOSED',
+    );
+  });
+
+  test.each([
+    undefined,
+    '',
+    'effective_window_closed',
+    'EFFECTIVE_WINDOW_CLOSED ',
+    'Window closed',
+  ])('refuses %j with fixed-reason-required, never echoing it', (value) => {
+    const error = appError(() => fixedTransitionReason(value, 'EFFECTIVE_WINDOW_CLOSED'));
+    expect(error.code).toBe('RISK_TRANSITION_REASON_REQUIRED');
+    expect(error.details).toEqual({ reason: FIXED_REASON_REQUIRED });
+    expect(FIXED_REASON_REQUIRED).toBe('fixed-reason-required');
+    if (typeof value === 'string' && value !== '') {
       expect(JSON.stringify(error)).not.toContain(value);
     }
   });

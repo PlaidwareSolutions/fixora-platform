@@ -1,6 +1,5 @@
 import {
   type JsonValue,
-  type QueryRow,
   type Transaction,
   MAX_VERSION,
   jsonParam,
@@ -10,15 +9,11 @@ import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import {
-  type ConditionValue,
   type NewPolicyVersionDraft,
   type PolicyConditions,
   type PolicyVersionAggregate,
-  type PolicyVersionState,
   effectiveWindow,
-  isConditionValue,
   isPolicyVersionState,
-  parsePolicyVersionLabel,
   policyConditions,
 } from '../../domain/aggregates/policy-version.js';
 import type {
@@ -27,8 +22,8 @@ import type {
   PolicyVersionRepository,
 } from '../../domain/aggregates/policy-version-repository.js';
 import { POLICY_SCOPE_CONFLICT, RISK_WRITE_REJECTED } from '../../domain/errors/risk-errors.js';
-import { isPolicyName } from '../../domain/value-objects/identifiers.js';
 import { PolicyScope } from '../../domain/value-objects/policy-scope.js';
+import { createPolicyVersionReadRepository } from './policy-version-read-repository.js';
 import {
   type RiskRepositoryOptions,
   actorColumns,
@@ -39,7 +34,6 @@ import {
   isExclusiveActivationConflict,
   onlyRow,
   rejectedWrite,
-  storedActor,
   systemActorsOf,
   translateWriteFailure,
   write,
@@ -54,69 +48,21 @@ import {
  * from a JSON object (`jsonb_each`), stored as themselves, a governed placeholder included, and
  * read back unchanged. Every written actor is checked against the system-actor registry the
  * repository was built with (ADR-0012 R3 to R5). Nothing here deletes a row; the `risk` triggers
- * refuse it anyway.
+ * refuse it anyway. The reads (`load`, `findByLabel`, `listByPolicyAndState` and the FIX-RISK-002
+ * reads) are those of `policy-version-read-repository.ts` (FIX-RISK-002 D9), which this module
+ * builds on, so that a reader never needs to import this write module (ADR-0010 PE-12).
  */
 
-interface VersionRow extends QueryRow {
-  readonly id: string;
-  readonly policy_definition_id: string;
-  readonly policy_name: string;
-  readonly version_number: number;
-  readonly policy_version: string;
-  readonly scope_country: string | null;
-  readonly scope_state: string | null;
-  readonly scope_market_id: string | null;
-  readonly scope_service_region_id: string | null;
-  readonly state: string;
-  readonly effective_from: Date | null;
-  readonly effective_to: Date | null;
-  readonly created_by_actor_type: string;
-  readonly created_by_actor_id: string;
-  readonly approved_by_actor_type: string | null;
-  readonly approved_by_actor_id: string | null;
-  readonly approved_at: Date | null;
-  readonly state_changed_at: Date;
-  readonly activated_at: Date | null;
-  readonly retired_at: Date | null;
-  readonly version: number;
-  readonly created_at: Date;
-  readonly updated_at: Date;
-}
+/** The read statements, re-exported unchanged from the read repository (FIX-RISK-002 D9). */
+export {
+  SELECT_CONDITIONS_SQL,
+  SELECT_VERSION_BY_LABEL_SQL,
+  SELECT_VERSION_SQL,
+  SELECT_VERSIONS_BY_POLICY_AND_STATE_SQL,
+} from './policy-version-read-repository.js';
 
-interface ConditionRow extends QueryRow {
-  readonly policy_version_id: string;
-  readonly parameter_name: string;
-  readonly value: unknown;
-}
-
-const VERSION_COLUMNS = [
-  'id',
-  'policy_definition_id',
-  'version_number',
-  'policy_version',
-  'scope_country',
-  'scope_state',
-  'scope_market_id',
-  'scope_service_region_id',
-  'state',
-  'effective_from',
-  'effective_to',
-  'created_by_actor_type',
-  'created_by_actor_id',
-  'approved_by_actor_type',
-  'approved_by_actor_id',
-  'approved_at',
-  'state_changed_at',
-  'activated_at',
-  'retired_at',
-  'version',
-  'created_at',
-  'updated_at',
-]
-  .map((column) => `v.${column}`)
-  .join(', ');
-
-const SELECT_VERSIONS = `SELECT ${VERSION_COLUMNS}, d.name AS policy_name FROM risk.policy_versions AS v JOIN risk.policy_definitions AS d ON d.id = v.policy_definition_id`;
+/** The reads every write repository builds on; they check no actor. */
+const reader = createPolicyVersionReadRepository();
 
 export const ALLOCATE_VERSION_NUMBER_SQL =
   'UPDATE risk.policy_definitions SET last_version_number = last_version_number + 1, updated_at = now() WHERE id = $1 RETURNING last_version_number';
@@ -131,97 +77,12 @@ export const TOUCH_VERSION_SQL =
   "UPDATE risk.policy_versions SET updated_at = now(), version = version + 1 WHERE id = $1 AND version = $2 AND state = 'DRAFT' RETURNING version";
 export const SAVE_VERSION_SQL =
   'UPDATE risk.policy_versions SET state = $3, effective_from = $4, effective_to = $5, approved_by_actor_type = $6, approved_by_actor_id = $7, approved_at = $8, state_changed_at = $9, activated_at = $10, retired_at = $11, updated_at = now(), version = version + 1 WHERE id = $1 AND version = $2 RETURNING version';
-export const SELECT_VERSION_SQL = `${SELECT_VERSIONS} WHERE v.id = $1`;
-export const SELECT_VERSION_BY_LABEL_SQL = `${SELECT_VERSIONS} WHERE d.name = $1 AND v.version_number = $2`;
-export const SELECT_VERSIONS_BY_POLICY_AND_STATE_SQL = `${SELECT_VERSIONS} WHERE v.policy_definition_id = $1 AND v.state = ANY($2::text[]) ORDER BY v.version_number`;
 export const SELECT_VERSION_VERSION_SQL = 'SELECT version FROM risk.policy_versions WHERE id = $1';
 /** FIX-RISK-003 D9: the statement shape the architecture rule `ARCH_POLICY_BACKDOOR_WRITE` spares. */
 export const SERIALISE_LIFECYCLE_SQL =
   'UPDATE risk.policy_definitions SET activation_guard = activation_guard + 1 WHERE id = $1';
-export const SELECT_CONDITIONS_SQL =
-  'SELECT policy_version_id, parameter_name, value FROM risk.policy_conditions WHERE policy_version_id = ANY($1::uuid[]) ORDER BY policy_version_id, parameter_name';
-
-/** A stored value, unchanged: the placeholder stays itself and is never replaced (13.6). */
-function storedCondition(value: unknown): ConditionValue {
-  if (!isConditionValue(value)) {
-    throw new Error('a risk.policy_conditions row holds a value outside the condition kinds');
-  }
-  if (Array.isArray(value)) return Object.freeze([...(value as readonly string[])]);
-  return typeof value === 'object' ? Object.freeze(value) : value;
-}
-
-function conditionsByVersion(rows: readonly ConditionRow[]): Map<string, PolicyConditions> {
-  const grouped = new Map<string, Record<string, ConditionValue>>();
-  for (const row of rows) {
-    const values = grouped.get(row.policy_version_id) ?? {};
-    values[row.parameter_name] = storedCondition(row.value);
-    grouped.set(row.policy_version_id, values);
-  }
-  return new Map([...grouped].map(([id, values]) => [id, Object.freeze(values)]));
-}
-
-function toVersion(row: VersionRow, conditions: PolicyConditions): PolicyVersionAggregate {
-  if (!isPolicyVersionState(row.state)) {
-    throw new Error('a risk.policy_versions row holds a state outside ADR-0010 PE-12');
-  }
-  const approvedBy =
-    row.approved_by_actor_type === null || row.approved_by_actor_id === null
-      ? null
-      : storedActor(row.approved_by_actor_type, row.approved_by_actor_id);
-  return Object.freeze({
-    id: row.id,
-    policyDefinitionId: row.policy_definition_id,
-    policyName: row.policy_name,
-    versionNumber: row.version_number,
-    label: row.policy_version,
-    scope: PolicyScope.create({
-      geography: {
-        country: row.scope_country,
-        state: row.scope_state,
-        market: row.scope_market_id,
-        serviceRegion: row.scope_service_region_id,
-      },
-    }),
-    state: row.state,
-    effectiveFrom: row.effective_from,
-    effectiveTo: row.effective_to,
-    conditions,
-    createdBy: storedActor(row.created_by_actor_type, row.created_by_actor_id),
-    approvedBy,
-    approvedAt: row.approved_at,
-    stateChangedAt: row.state_changed_at,
-    activatedAt: row.activated_at,
-    retiredAt: row.retired_at,
-    version: row.version,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  });
-}
-
-async function withConditions(
-  tx: Transaction,
-  rows: readonly VersionRow[],
-): Promise<readonly PolicyVersionAggregate[]> {
-  if (rows.length === 0) return Object.freeze([]);
-  const conditionRows = await tx.query<ConditionRow>(SELECT_CONDITIONS_SQL, [
-    rows.map((row) => row.id),
-  ]);
-  const byVersion = conditionsByVersion(conditionRows.rows);
-  return Object.freeze(
-    rows.map((row) => toVersion(row, byVersion.get(row.id) ?? Object.freeze({}))),
-  );
-}
-
-async function loadVersion(
-  tx: Transaction,
-  id: string,
-): Promise<PolicyVersionAggregate | undefined> {
-  const rows = (await tx.query<VersionRow>(SELECT_VERSION_SQL, [id])).rows;
-  return (await withConditions(tx, rows))[0];
-}
-
 async function reload(tx: Transaction, id: string, operation: string) {
-  const version = await loadVersion(tx, id);
+  const version = await reader.load(tx, id);
   if (version === undefined) throw new Error(`${operation}: the written version is not readable`);
   return version;
 }
@@ -295,6 +156,8 @@ export function createPolicyVersionRepository(
 ): PolicyVersionRepository {
   const registry = systemActorsOf(options);
   return Object.freeze({
+    ...reader,
+
     async createDraft(
       tx: Transaction,
       input: NewPolicyVersionDraft,
@@ -367,50 +230,6 @@ export function createPolicyVersionRepository(
         await write(tx, UPSERT_CONDITIONS_SQL, [id, conditionsParam(values)]);
       }
       return reload(tx, id, operation);
-    },
-
-    async load(tx: Transaction, id: string): Promise<PolicyVersionAggregate | undefined> {
-      const operation = 'load';
-      assertTransaction(tx, operation);
-      return loadVersion(tx, assertUuid(id, operation, 'id'));
-    },
-
-    async findByLabel(
-      tx: Transaction,
-      policyName: string,
-      label: string,
-    ): Promise<PolicyVersionAggregate | undefined> {
-      assertTransaction(tx, 'findByLabel');
-      const versionNumber = parsePolicyVersionLabel(label);
-      // a name or label outside the grammar, or a number the column cannot hold, names nothing
-      if (!isPolicyName(policyName) || versionNumber === undefined || versionNumber > MAX_VERSION) {
-        return undefined;
-      }
-      const rows = (
-        await tx.query<VersionRow>(SELECT_VERSION_BY_LABEL_SQL, [policyName, versionNumber])
-      ).rows;
-      return (await withConditions(tx, rows))[0];
-    },
-
-    async listByPolicyAndState(
-      tx: Transaction,
-      policyDefinitionId: string,
-      states: readonly PolicyVersionState[],
-    ): Promise<readonly PolicyVersionAggregate[]> {
-      const operation = 'listByPolicyAndState';
-      assertTransaction(tx, operation);
-      const definitionId = assertUuid(policyDefinitionId, operation, 'policyDefinitionId');
-      if (!Array.isArray(states) || !states.every(isPolicyVersionState)) {
-        throw new TypeError(`${operation}: states must be a list of ADR-0010 PE-12 states`);
-      }
-      if (states.length === 0) return Object.freeze([]);
-      const rows = (
-        await tx.query<VersionRow>(SELECT_VERSIONS_BY_POLICY_AND_STATE_SQL, [
-          definitionId,
-          [...states],
-        ])
-      ).rows;
-      return withConditions(tx, rows);
     },
 
     async save(tx: Transaction, changes: PolicyVersionChanges): Promise<PolicyVersionAggregate> {

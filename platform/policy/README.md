@@ -9,7 +9,7 @@ decision record.
 | Item         | Value                                                                                                                                                                                                                           |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Directory    | `platform/policy` (Repository & Workspace Specification section 2)                                                                                                                                                              |
-| Entry points | `@fixora/platform-policy` and `@fixora/platform-policy/testing` (the in-memory source, test-only)                                                                                                                               |
+| Entry points | `@fixora/platform-policy` and `@fixora/platform-policy/testing` (the in-memory source and the source contract cases, test-only)                                                                                                 |
 | Preset       | `@fixora/tsconfig/node.json`: server-only (`ARCH_BROWSER_SERVER_IMPORT`); policy is never evaluated in a browser or service worker                                                                                              |
 | Dependencies | `@fixora/platform-errors`, `@fixora/shared-types`; no database, audit, configuration, vendor or rule-engine dependency                                                                                                          |
 | Data owner   | Trust & Risk: policy definitions, versions, scopes, conditions and decisions live in its `risk` schema, with their lifecycle, effective dating, administration and events (Trust & Risk specification sections 1, 3, 5, 7 to 9) |
@@ -72,8 +72,10 @@ activated, and evaluation then fails closed.
 `PolicySource { name; activeVersion(policy, scope, at) }` returns the one active, effective
 version for an opaque, caller-supplied scope at a time, or `undefined`. Scope precedence, effective
 dating and the version lifecycle are the source's: the documents describe several scope
-hierarchies with no tie-breaking rule, so none is decided here. Trust & Risk implements the source
-from its `risk` tables (FIX-RISK-001); no implementation ships here except the test source.
+hierarchies with no tie-breaking rule, so none is decided here. ADR-0010 PE-3 to PE-6 decide them
+for the production source: Trust & Risk implements it from its `risk` tables with
+`createTrustRiskPolicySource` (FIX-RISK-002), and its scope semantics are tested only there. No
+implementation ships here except the test source. The port signature is unchanged by ADR-0010.
 
 ## Evaluation and the decision record
 
@@ -124,8 +126,18 @@ side (the reference in the internal cause only).
 ## The test source (`@fixora/platform-policy/testing`)
 
 `createInMemoryPolicySource({ entries })` answers exactly the configured policy and scope (key order
-ignored) and has no active version for anything else; `setUnavailable(error)`, `setAvailable()` and
-`lookupCount` support the failure paths. Test-only by contract.
+ignored) and has no active version for anything else; it ignores `at`. `setUnavailable(error)`,
+`setAvailable()` and `lookupCount` support the failure paths, and `replaceEntries(entries)` changes
+what it answers between two calls. Test-only by contract.
+
+`policySourceContractCases(harness)` is the port-level `PolicySource` contract of ADR-0010
+(FIX-RISK-002): named cases for one version or `undefined`, a rejection on any failure, no caching
+between calls, no mutation of the arguments and, for a source that honours `at`, no version before
+its effective start. It imports no test runner; each test file runs the returned cases with its own
+runner, one after another. The harness supplies the source, one policy definition and scope, two
+sets of values, and `install`, `clear`, `fail` and `restore` over what backs the source. The
+in-memory source passes it in `src/testing.test.ts`, and the Trust & Risk adapter in its
+`policy-source.integration.test.ts` against PostgreSQL.
 
 ## Boundaries
 

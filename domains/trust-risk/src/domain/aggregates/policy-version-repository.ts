@@ -7,6 +7,7 @@ import type {
   PolicyVersionApproval,
   PolicyVersionState,
 } from './policy-version.js';
+import type { PolicyVersionReadRepository } from './policy-version-read-repository.js';
 
 /** The version a caller read, for `versionedUpdate` (FIX-API-004). */
 export interface ExpectedPolicyVersion {
@@ -38,9 +39,9 @@ export interface PolicyVersionChanges extends ExpectedPolicyVersion {
  * recognisable with the infrastructure's `isExclusiveActivationConflict`. A state change outside
  * the ADR-0010 PE-12 pairs, an `APPROVED` or `ACTIVE` version without an approval, and any other
  * `risk` guard refusal are `RISK_WRITE_REJECTED` with the cause; the lifecycle refuses them first
- * with its own codes.
+ * with its own codes. The reads are `PolicyVersionReadRepository`'s (FIX-RISK-002 D9).
  */
-export interface PolicyVersionRepository {
+export interface PolicyVersionRepository extends PolicyVersionReadRepository {
   /**
    * Allocates the next `v<n>` of the policy in this transaction (D5), then inserts the `DRAFT`
    * version and its values. An unknown policy definition is `RISK_WRITE_REJECTED`.
@@ -56,20 +57,6 @@ export interface PolicyVersionRepository {
     expected: ExpectedPolicyVersion,
     conditions: PolicyConditions,
   ): Promise<PolicyVersionAggregate>;
-  /** The version with its values, or `undefined`. Takes no lock. */
-  load(tx: Transaction, id: string): Promise<PolicyVersionAggregate | undefined>;
-  /** The version labelled `v<n>` of the named policy, or `undefined`. */
-  findByLabel(
-    tx: Transaction,
-    policyName: string,
-    label: string,
-  ): Promise<PolicyVersionAggregate | undefined>;
-  /** Every version of the policy in one of `states`, by version number: the FIX-RISK-002 resolution read. */
-  listByPolicyAndState(
-    tx: Transaction,
-    policyDefinitionId: string,
-    states: readonly PolicyVersionState[],
-  ): Promise<readonly PolicyVersionAggregate[]>;
   /** Writes `changes` through `versionedUpdate` and returns the saved version. */
   save(tx: Transaction, changes: PolicyVersionChanges): Promise<PolicyVersionAggregate>;
   /**

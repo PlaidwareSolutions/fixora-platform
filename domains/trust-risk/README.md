@@ -95,14 +95,21 @@ method on the caller's `Transaction`, every table named `risk.<table>` (the tran
 empty `search_path`), every value bound, nothing logged:
 
 - `policyDefinitionRepository`: `register` (`ON CONFLICT (name) DO NOTHING`; `registered` or
-  `already-registered` with the stored row), `findByName`.
+  `already-registered` with the stored row), `findByName`, and `list` (FIX-RISK-002 D9; by name
+  `COLLATE "C"`, the order of a JavaScript sort whatever the database collation).
+- `policyVersionReadRepository` (`policy-version-read-repository.ts`, FIX-RISK-002 D9): the
+  `SELECT` statements only: `load`, `findByLabel`, `listByPolicyAndState` (the resolution read),
+  `listByPolicy` (every state, by number) and `listActiveWithPlaceholders(at)` (the `ACTIVE`
+  versions in force at `at` that hold a governed placeholder, by policy name `COLLATE "C"`). Queries,
+  the `PolicySource` adapter and `EvaluatePolicy` import this module, never the write repository
+  (ADR-0010 PE-12).
 - `policyVersionRepository`: `createDraft` allocates `v<n>` from the definition row's counter
   (an `UPDATE` of `last_version_number + 1` with `RETURNING`), so creates for one policy serialise
   and every scope shares one sequence, then inserts the version and its values in one statement
   (`jsonb_each`); `replaceDraftConditions` upserts values (never deletes one) after a versioned
   touch of the row that applies only to a `DRAFT`, so a version that has left `DRAFT` is refused
-  even with no value given; `load`, `findByLabel`, `listByPolicyAndState` (the FIX-RISK-002 resolution
-  read); `save` writes only state, window, approval and lifecycle timestamps through
+  even with no value given; the reads of `policyVersionReadRepository`, which it builds on (its
+  exports and behaviour unchanged by the FIX-RISK-002 split); `save` writes only state, window, approval and lifecycle timestamps through
   `versionedUpdate`, and reports the exclusive-activation guard as `POLICY_SCOPE_CONFLICT`
   (`details.rule` `exclusive-scope`, the database error on `cause`; FIX-RISK-003 D9);
   `serialiseLifecycle` sends exactly the activation-guard bump
@@ -110,8 +117,8 @@ empty `search_path`), every value bound, nothing logged:
   retirements of one policy serialise.
 - `policyDecisionRepository`: `append` (`ON CONFLICT DO NOTHING` with both unique indexes as
   arbiters, so a concurrent repeat carrying the caller's decision id also waits and reads the
-  stored decision; `recorded` or `already-recorded`, PE-22), `load`; policy name and `v<n>` by
-  join.
+  stored decision; `recorded` or `already-recorded`, PE-22), `load`, `findByOperationId`
+  (FIX-RISK-002 D9, the `EvaluatePolicy` repeat lookup); policy name and `v<n>` by join.
 - `retentionHoldRepository`: `place` (no `placedAt`: the database time at the millisecond),
   `load`, `save` through `versionedUpdate`, `isHeld` (at least one `ACTIVE` hold names the subject)
   and `listActiveBySubject`.
@@ -146,11 +153,179 @@ after the predecessor write and the AC-09 races behind a barrier).
 `customer-identity`'s `identity.test-support.ts`; `policy-fixtures.test-support.ts` builds policies
 and versions through the repositories.
 
-No command, query, permission, route, event or job is added (FIX-RISK-002 to FIX-RISK-005), and
-both contract entry points stay empty. `manifest.yaml` is unchanged: its `owns.entities` line
-follows the specification section 3 amendment for `RetentionHold` (PR #160), and FIX-RISK-003 adds
-no entity, command, query, job or event (the manifest has no state-machine field; its D17). No policy definition, version, value or decision is created: every evaluation
-still fails closed with `POLICY_UNRESOLVED`.
+### Application layer (FIX-RISK-002)
+
+FIX-RISK-002 (record `docs/implementation/FIX-RISK-002-plan.md`) builds the application layer in
+three parts. Part A, the policy source and its foundations:
+
+- `domain/value-objects/subject-path.ts`: `assertSubjectPath`, the ADR-0010 PE-3 subject path
+  (every ancestor of the deepest geography level present, the level formats of `PolicyScope`, a
+  trade as an identifier); anything else is a `TypeError` raised before any statement (D8).
+- `domain/state-machines/policy-resolution.ts`: the pure resolver (D8). `resolveCandidates`
+  applies PE-4 (state `ACTIVE`, `effective_from <= at < effective_to`, every node absent or equal
+  to the subject's with its stored ancestors; a matching node under a moved ancestor fails
+  closed), PE-5 (one candidate whose (geography depth, trade depth) rank is at least every other's;
+  otherwise `ambiguous`, never "first row wins") and PE-6 (the winner's values whole).
+  `resolveEffectiveVersion` turns a moved ancestor or an ambiguity into `POLICY_UNRESOLVED` with an
+  internal cause naming the `v<n>` labels and one `error` line (`trust-risk policy resolution
+fault`: `policy_name`, `fault`, `versions`). Trade candidates exist only in its unit table
+  (PE-2 refuses stored trade scopes; FIX-RISK-003 H-7).
+- `application/queries/policy-source.ts`: `createTrustRiskPolicySource({ logger, telemetry,
+declared?, read? })`, the production `PolicySource` of `@fixora/platform-policy` (D8), in two
+  forms: `forDatabase(database)` opens one read transaction per call (the port, and what the
+  contract suite drives), `forTransaction(tx)` reads in a transaction the caller holds
+  (`EvaluatePolicy`). The path check runs first and is never mapped; any read failure other than
+  the resolver's `POLICY_UNRESOLVED`, a `DATABASE_*` code included, is rethrown as
+  `POLICY_SOURCE_UNAVAILABLE` with the cause kept; nothing is cached (PE-23). Lookups are counted on
+  `trust_risk.policy_source.lookup` (`result`: `found`, `none`, `conflict`, `error`).
+- `domain/value-objects/policy-context-schema.ts` (D14, PE-25): the closed policy-context schema
+  subset (identifiers, enumerations, numbers, booleans, dates, lists of these and nested objects;
+  `additionalProperties: false`; no free-text string; no property name holding `name`, `email`,
+  `phone` or `address`), `policyContextSchemaFaults`, `readPolicyContextSchema` and
+  `checkPolicyContext` (`POLICY_CONTEXT_INVALID` with a closed `details.violation`, no value).
+- `domain/value-objects/declared-policies.ts` (D7, PE-17): `createDeclaredPolicies(entries)`, the
+  intake of `{ definition, contextSchema }` entries a composition root collects; a definition not
+  from `definePolicy`, a repeated name or a schema outside the subset is a `TypeError`.
+- Codes (D18, owner FIX-RISK-002): `POLICY_CONTEXT_INVALID` (VALIDATION 422) and
+  `POLICY_DECISION_OPERATION_MISMATCH` (CONFLICT 409); `RISK_TRANSITION_REASON_REQUIRED` gains
+  `details.reason` `fixed-reason-required` (`fixedTransitionReason`, FIX-RISK-003 H-5).
+- Tests: the unit tables of the resolver, the path, the schema and the intake, the adapter over
+  read doubles, and `policy-source.integration.test.ts` (geography resolution over committed rows
+  created only through the lifecycle units, PE-21, and the port-level contract cases of
+  `@fixora/platform-policy/testing` against the adapter, AC-08) and
+  `policy-version-read-repository.integration.test.ts`.
+
+Part B, the commands, the queries and the facade:
+
+- `application/commands/permissions.ts` (D3; ADR-0010 PE-18; ADR-0012 R11, R12, R16, R17): ten
+  permissions declared with `definePermission` (owner `trust-risk`, intended holder
+  `platform_admin`): `policy-version.create`, `.validate`, `.approve`, `.activate`, `.retire`
+  (retire also abandons), `policy-version.read` (`GetEffectivePolicy`, `ListPolicies`,
+  `ListPolicyVersions`), `policy-decision.read`, `retention-hold.place`, `.release` and `.read`.
+  `PERMISSION_TABLE` holds each key's resource type (`policy_version`, `policy_decision`,
+  `retention_hold`, or none where the request names no existing resource, R17), its holder and its
+  operations; a unit test holds every descriptor equal to it. The `identity.permissions` rows are
+  FIX-RISK-005's (H-9).
+- `application/commands/command-support.ts` (D2, D5, D19): every command and query is a frozen
+  descriptor `{ name, permission, resource(input), handle(tx, input) }` that runs inside the
+  route's transaction; the route authorizes with `permission` and `resource` (ADR-0011 S5). One
+  `trust_risk.command` line per outcome (`domain=trust-risk`, `operation`, `result` `ok` /
+  `refused` / `failed`, `error_code`, and `policy_name`, version or hold id where known; never a
+  value, context, subject or reason) and the counter `trust_risk.command.failed` (`command`,
+  `error_code`). The audit writer (`recordAuditEvent` by default), the clock and a test-only
+  `systemActors: { registry, keys, evaluateKeys? }` are injected.
+- Lifecycle commands (D4, D5), one module each, calling the FIX-RISK-003 lifecycle and writing one
+  audit row in the same transaction (action = the permission key, resource the version, the reason
+  where required, `before`/`after` summaries `{ state, operation, policyName, policyVersion }`):
+  `CreatePolicyVersion` (actor, declared name, scope and values checked before any write; the
+  declared definition registered on first use, never re-owned: `RISK_WRITE_REJECTED`),
+  `ValidatePolicyVersion` (the code definition from the declared set; the placeholders' decision
+  references in `after`), `ApprovePolicyVersion` (`environment` and `approverIsSoleHolder` as route
+  input; `selfApproval: true` only for the OD-0010-1 Development self-approval),
+  `ActivatePolicyVersion` (the window and the closed predecessor's `v<n>` in `after`) and
+  `RetirePolicyVersion` (`retire` for `ACTIVE`, `abandon` for a never-`ACTIVE` version; a system
+  actor only when listed in `RETIRE_SYSTEM_ACTOR_KEYS`, empty until FIX-RISK-004, and only with
+  `EFFECTIVE_WINDOW_CLOSED`, else `fixed-reason-required`, H-5). Each imports the PostgreSQL write
+  repository itself (ADR-0010 PE-12; D16).
+- Hold commands (D6, FD-14 F-6): `PlaceRetentionHold` and `ReleaseRetentionHold`, a `user` with a
+  reason, audited with `{ state, kind }` summaries and the reason. A subject id has one spelling
+  everywhere (`subjectReference`): a uuid-shaped id is lower-cased and an id with surrounding
+  whitespace is a `TypeError`, so a hold and the hold query always match.
+- `EvaluatePolicy` (`application/commands/evaluate-policy.ts`, D10; PE-22, PE-25; ADR-0011 S3):
+  request checks before any statement (`POLICY_NOT_DECLARED`, `TypeError`s, `POLICY_CONTEXT_INVALID`;
+  `application/queries/evaluation-request.ts`), then one transaction of its own: a repeated
+  operation id answers from the stored decision when the policy, subject, scope and context match
+  (`domain/value-objects/canonical-json.ts`, since `jsonb` reorders keys) and is
+  `POLICY_DECISION_OPERATION_MISMATCH` otherwise; else `evaluatePolicy` over the
+  transaction-bound adapter with the clock read once, the decision appended with
+  `service_version` and the unit of work's request, correlation and causation ids, an audit row
+  `policy-decision.record` for `deny` and `review`, commit. Counters
+  `trust_risk.policy_decision.recorded` (`outcome`) and `trust_risk.policy_evaluation.failed`
+  (`error_code`). A `system` actor is admitted only when listed in `EVALUATE_SYSTEM_ACTOR_KEYS`
+  (empty in Wave 1; ADR-0012), else `RISK_ACTOR_NOT_PERMITTED` before any statement (H-14).
+- Queries (`application/queries/`, D11): `GetEffectivePolicy` (path check before any read, the
+  resolver, `{ effective: null }` when none applies, values whole with placeholders as
+  references), `GetPolicyDecision` (`POLICY_DECISION_NOT_FOUND`), `ListPolicies` (declared and
+  registered policies by name in byte order, with their `ACTIVE` labels), `ListPolicyVersions`
+  (every state, by number, no values), `GetRetentionHolds` (`held` and the `ACTIVE` holds without
+  reasons or actors; any failure throws; the answer is a snapshot with no check-then-act guarantee
+  against a hold placed after it returns, OD-RISK-002-04 and H-15) and `previewPolicy` (the evaluation without persistence,
+  no caller in Wave 1, H-12). `policy-health.ts`: `countPoliciesWithActivePlaceholder` and the
+  sampler of the gauge `trust_risk.policy.placeholder_active` (D19).
+- `contracts/public.ts` (D7, D12, D19): `createTrustRiskFacade({ database, declared, logger,
+telemetry, serviceVersion, clock?, systemActors? })` returning `{ evaluatePolicy,
+getRetentionHolds }`, each in its own transaction on the given `Database`, never the caller's
+  (ADR-0011 T2); `createDeclaredPolicies`; `samplePolicyHealth`. It imports no `Transaction` and
+  re-exports no module that does (`public-facade.test.ts`, AC-12). The commands, queries and
+  permissions are not exported in Wave 1 (FIX-RISK-005, H-8).
+- Tests: unit tests of the permissions table, the runtime, the canonical comparison, the queries
+  over read doubles and the facade; integration suites `policy-commands`, `evaluate-policy`,
+  `retention-hold-commands` and `policy-queries` (versions only through the commands, PE-21;
+  fixture policies declared in the test files).
+
+Part C, the wiring, the four ADR-0010 checks and the documents:
+
+- Composition roots (D7, D19): `apps/api/src/policy-definitions.ts` and
+  `apps/worker/src/policy-definitions.ts` list the declared code policies (empty in Wave 1); each
+  bootstrap passes them through `createDeclaredPolicies` before anything opens, so an invalid entry
+  stops the deployable, and logs the count (`declared_policies`). The worker samples
+  `samplePolicyHealth` at its dispatch poll interval, one sample at a time, drained before close.
+- Checks of which FIX-RISK-002 is the single owner (ADR-0010 Verification): `ARCH_POLICY_PURITY`
+  (PE-23), `ARCH_POLICY_VERSION_WRITE_IMPORT` (PE-12: only the five lifecycle command modules, the
+  module itself and test files import `infrastructure/repositories/policy-version-repository`) and
+  `ARCH_POLICY_DEFINITION_SNAPSHOT` (PE-17, PE-25) in `pnpm test:architecture`;
+  `scripts/contracts/policy-definitions-history.test.mjs` (a snapshot entry on `origin/main` never
+  changes or disappears) and `src/domain/value-objects/policy-context-schemas.contract.test.ts`
+  (the PE-25 shape of every file under `contracts/schemas/policy-context/`, vacuous until a policy
+  is declared). See `tests/architecture/README.md` and `contracts/README.md`.
+- `src/policies/`: where a domain declares a code policy (ADR-0010 PE-17), flat `.ts` modules
+  admitted by the workspace validator; none exists in Wave 1.
+
+#### Permissions (ADR-0010 PE-18; ADR-0012 R11, R12, R16, R17)
+
+Declared in `application/commands/permissions.ts` (`PERMISSION_TABLE`), owner `trust-risk`. The
+`identity.permissions` rows and their `platform_admin` links are FIX-RISK-005's (H-9). The facade
+operations and `previewPolicy` declare none: the caller is another domain whose own route
+authorized its action.
+
+| Key                       | Resource type     | Intended holder  | Operations                                                 |
+| ------------------------- | ----------------- | ---------------- | ---------------------------------------------------------- |
+| `policy-version.create`   | none              | `platform_admin` | `CreatePolicyVersion`                                      |
+| `policy-version.validate` | `policy_version`  | `platform_admin` | `ValidatePolicyVersion`                                    |
+| `policy-version.approve`  | `policy_version`  | `platform_admin` | `ApprovePolicyVersion`                                     |
+| `policy-version.activate` | `policy_version`  | `platform_admin` | `ActivatePolicyVersion`                                    |
+| `policy-version.retire`   | `policy_version`  | `platform_admin` | `RetirePolicyVersion` (retire and abandon)                 |
+| `policy-version.read`     | none              | `platform_admin` | `GetEffectivePolicy`, `ListPolicies`, `ListPolicyVersions` |
+| `policy-decision.read`    | `policy_decision` | `platform_admin` | `GetPolicyDecision`                                        |
+| `retention-hold.place`    | none              | `platform_admin` | `PlaceRetentionHold`                                       |
+| `retention-hold.release`  | `retention_hold`  | `platform_admin` | `ReleaseRetentionHold`                                     |
+| `retention-hold.read`     | none              | `platform_admin` | `GetRetentionHolds`                                        |
+
+"None" means the request names no existing resource (create, place) or reads a catalogue, which
+R17 cannot bind to one. Listing `platform_admin` for the hold permissions does not decide FD-14
+F-6 (who may place or release a hold).
+
+#### Codes and observability
+
+- Codes the application layer raises: FIX-RISK-001 and FIX-RISK-003 codes (`RISK_ERRORS`),
+  `POLICY_CONTEXT_INVALID` and `POLICY_DECISION_OPERATION_MISMATCH` (owner FIX-RISK-002),
+  `POLICY_UNRESOLVED` and `POLICY_SOURCE_UNAVAILABLE` of `@fixora/platform-policy`, the platform
+  `VERSION_CONFLICT` and `DATABASE_*` codes. `risk-errors.contract.test.ts` pins every domain code.
+- Logs: `trust_risk.command` (one line per command and query outcome), the FIX-RISK-003 refusal
+  line, the resolver's `trust-risk policy resolution fault` and `trust-risk policy health sample
+failed`; never a value, context, subject, hold reason or personal data.
+- Metrics (closed labels, no policy name): `trust_risk.command.failed` (`command`, `error_code`),
+  `trust_risk.policy_decision.recorded` (`outcome`), `trust_risk.policy_evaluation.failed`
+  (`error_code`), `trust_risk.policy_source.lookup` (`result`) and the gauge
+  `trust_risk.policy.placeholder_active`; every recorder swallows a telemetry fault.
+- Correlation: the unit of work's request, correlation and causation identifiers on decision and
+  audit rows.
+
+No route, event or job is added (FIX-RISK-004, FIX-RISK-005). `manifest.yaml` is unchanged until the
+owner's specification amendment (OD-RISK-002-01): its `owns.entities` line
+follows the specification section 3 amendment for `RetentionHold` (PR #160). No policy definition,
+version, value or decision is created by this domain: every evaluation of a policy no one has
+activated fails closed with `POLICY_UNRESOLVED`.
 
 ## Boundary
 

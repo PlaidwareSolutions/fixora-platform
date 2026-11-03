@@ -9,6 +9,7 @@ import { createMemorySink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
 import { startApi } from './bootstrap.js';
+import { POLICY_DEFINITIONS } from './policy-definitions.js';
 
 /**
  * A fake database handle whose migration gate refuses, as the real one does against a ledger
@@ -66,6 +67,41 @@ describe('startApi', () => {
     expect(text).toContain('API_BODY_LIMIT_BYTES');
     expect(text).toContain('API_REQUEST_TIMEOUT_MS');
     expect(text).not.toContain('fixture-secret');
+  });
+
+  test('FIX-RISK-002 D7: the declared policies are empty in Wave 1, and an invalid entry is refused before anything opens', async () => {
+    expect(POLICY_DEFINITIONS).toEqual([]);
+    expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);
+    const fake = refusingDatabase();
+    let created = 0;
+    const error = await startApi({
+      source: {
+        APP_ENV: 'development',
+        NODE_ENV: 'test',
+        SERVICE_NAME: 'fixora-api',
+        SERVICE_VERSION: 'test',
+        DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(
+          ':',
+        ),
+        PORT: '0',
+        API_BODY_LIMIT_BYTES: '65536',
+        API_REQUEST_TIMEOUT_MS: '5000',
+        API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+        API_CORS_ALLOWED_ORIGINS: 'none',
+      },
+      signal: new AbortController().signal,
+      createDatabase: (...args) => {
+        created += 1;
+        return fake.create(...args);
+      },
+      policyDefinitions: [{ definition: { name: 'fixture.not-declared' }, contextSchema: {} }],
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toBe(
+      'createDeclaredPolicies: entry 1 definition must be declared with definePolicy',
+    );
+    expect(created).toBe(0);
+    expect(fake.calls).toEqual([]);
   });
 
   test('violation (FIX-DEP-007 D4): a refusing migration gate, with no wait, fails the start before listening, logged with the identity', async () => {

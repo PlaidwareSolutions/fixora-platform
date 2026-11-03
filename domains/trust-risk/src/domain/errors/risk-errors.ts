@@ -2,11 +2,13 @@ import { defineError } from '@fixora/platform-errors';
 
 const FOUNDATION = 'FIX-RISK-001';
 const LIFECYCLE = 'FIX-RISK-003';
+const APPLICATION = 'FIX-RISK-002';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
  * foundation's two codes; FIX-RISK-003 (decision D3) defines the lifecycle, invariant and not-found
- * codes, and each definition keeps its own `owner`. A stale save stays the platform
+ * codes; FIX-RISK-002 (decision D18) defines the evaluation codes; each definition keeps its own
+ * `owner`. A stale save stays the platform
  * `VERSION_CONFLICT` of FIX-API-004. Every code is non-retryable and every message is fixed text.
  * No definition here is raised with `details` naming a scope value, a parameter value, a reason, a
  * subject, an evaluation context or any caller-supplied name: details carry only codes from closed
@@ -135,12 +137,12 @@ export const RISK_TRANSITION_REASON_REQUIRED = defineError({
   message: 'A reason is required for this change.',
   owner: LIFECYCLE,
   description:
-    'details.reason is missing, too-long or control-character; the given text is never echoed.',
+    'details.reason is missing, too-long or control-character, or fixed-reason-required when the operation accepts only one fixed reason code from this actor (a system actor retiring a version: EFFECTIVE_WINDOW_CLOSED); the given text is never echoed.',
 });
 
 /**
  * ADR-0012: the actor may not perform this operation (a system actor only where the operation
- * lists it). PE-19: a `user` other than the creator may not edit a draft or roll back a version
+ * lists it: retire, and `EvaluatePolicy`). PE-19: a `user` other than the creator may not edit a draft or roll back a version
  * that was never approved.
  */
 export const RISK_ACTOR_NOT_PERMITTED = defineError({
@@ -151,7 +153,7 @@ export const RISK_ACTOR_NOT_PERMITTED = defineError({
   message: 'This actor may not make this change.',
   owner: LIFECYCLE,
   description:
-    'details.operation is the lifecycle operation and details.actorType is user or system (user: edit, or create by rollback of a never-approved version, by someone other than its creator); the actor id is never echoed.',
+    'details.operation is the lifecycle operation, or evaluate for a system actor EvaluatePolicy does not list, and details.actorType is user or system (user: edit, or create by rollback of a never-approved version, by someone other than its creator); the actor id is never echoed.',
 });
 
 /** No policy of that name is declared in code (ADR-0010 PE-17). */
@@ -215,6 +217,35 @@ export const RETENTION_HOLD_TRANSITION_INVALID = defineError({
   description: 'details.from is the hold state and details.operation is release.',
 });
 
+/**
+ * ADR-0010 PE-25: the evaluation context does not match the closed policy-context schema of the
+ * declared policy. Raised by `EvaluatePolicy` before the source is asked or anything is written.
+ */
+export const POLICY_CONTEXT_INVALID = defineError({
+  code: 'POLICY_CONTEXT_INVALID',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The policy evaluation input is not valid.',
+  owner: APPLICATION,
+  description:
+    'details.violation is one of not-object, unknown-property, missing-property, wrong-type, not-in-enum, malformed-identifier, malformed-date or out-of-bounds; no property name or value is echoed.',
+});
+
+/**
+ * ADR-0011 S3: an `EvaluatePolicy` operation identifier already holds a decision for another
+ * policy, subject, scope or context. The stored decision is never returned for a different request.
+ */
+export const POLICY_DECISION_OPERATION_MISMATCH = defineError({
+  code: 'POLICY_DECISION_OPERATION_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The operation identifier was already used for a different policy evaluation.',
+  owner: APPLICATION,
+  description: 'Raised with no details.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const RISK_ERRORS = Object.freeze([
   POLICY_SCOPE_INVALID,
@@ -233,4 +264,6 @@ export const RISK_ERRORS = Object.freeze([
   POLICY_DECISION_NOT_FOUND,
   RETENTION_HOLD_NOT_FOUND,
   RETENTION_HOLD_TRANSITION_INVALID,
+  POLICY_CONTEXT_INVALID,
+  POLICY_DECISION_OPERATION_MISMATCH,
 ] as const);

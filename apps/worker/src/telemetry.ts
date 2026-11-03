@@ -216,3 +216,39 @@ export function workflowHealthSampler(
     },
   });
 }
+
+export interface SingleFlightSamplerOptions {
+  /** Names the sample in the failure log line. */
+  readonly name: string;
+  /** One sample; expected to log its own read failures and resolve (`samplePolicyHealth`). */
+  readonly run: () => Promise<void>;
+  readonly logger: Logger;
+}
+
+/**
+ * Runs a self-contained sample at most once at a time (FIX-RISK-002 D19: the Trust & Risk
+ * placeholder gauge beside the workflow health): `sample()` starts a run unless one is still in
+ * flight and never throws or waits; an unexpected rejection is logged by its code, never a value;
+ * `drain()` resolves once the run in flight has settled, so no handle closes under it.
+ */
+export function singleFlightSampler(options: SingleFlightSamplerOptions): WorkflowHealthSampler {
+  const { name, run, logger } = options;
+  let running: Promise<void> | undefined;
+  return Object.freeze({
+    sample() {
+      if (running !== undefined) return;
+      // an async wrapper, so a synchronous throw of `run` becomes a rejection; `run` starts at once
+      const started = (async () => {
+        await run();
+      })();
+      running = started
+        .catch((error: unknown) => {
+          logger.error('fixora-worker sample failed', { sample: name, ...describeError(error) });
+        })
+        .finally(() => {
+          running = undefined;
+        });
+    },
+    drain: () => running ?? Promise.resolve(),
+  });
+}

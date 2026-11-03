@@ -143,4 +143,18 @@ describe('FIX-RISK-001 PolicyDefinitionRepository against a real PostgreSQL', ()
       expect(stored).toEqual(definition);
     },
   );
+
+  test('FIX-RISK-002 D9: list returns every definition in byte order of name, as a JavaScript sort', async () => {
+    // names a linguistic collation (glibc en_US.utf8 ignores punctuation) would order otherwise
+    const prefix = `sort${String(Date.now())}`;
+    const names = [`${prefix}.a-b`, `${prefix}.ab`, `${prefix}.a.b`, `${prefix}.a9`, `${prefix}.b`];
+    for (const name of names) {
+      await db().transaction((tx) => repository.register(tx, { name, owner: 'trust-risk' }));
+    }
+    const listed = await db().transaction((tx) => repository.list(tx));
+    expect(Object.isFrozen(listed)).toBe(true);
+    const all = listed.map((definition) => definition.name);
+    expect(all).toEqual([...all].sort());
+    expect(all.filter((name) => name.startsWith(`${prefix}.`))).toEqual([...names].sort());
+  });
 });

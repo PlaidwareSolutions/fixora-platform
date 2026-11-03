@@ -1,3 +1,4 @@
+import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { createDatabase, databaseSection } from '@fixora/platform-database';
@@ -17,6 +18,7 @@ import { apiSection, apiSettingsFrom } from './config.js';
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
+import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { apiRoutes } from './routes/index.js';
 
 export interface ApiBootstrapOptions {
@@ -30,6 +32,11 @@ export interface ApiBootstrapOptions {
   readonly onListening?: (address: ListeningAddress) => void;
   /** Creates the database handle; `createDatabase` by default (a test injects a fake, FIX-DEP-007 D4). */
   readonly createDatabase?: typeof createDatabase;
+  /**
+   * The declared code policies (FIX-RISK-002 D7); `POLICY_DEFINITIONS` by default. `main.ts` never
+   * passes it: a test passes an invalid entry, which is refused before anything opens.
+   */
+  readonly policyDefinitions?: readonly DeclaredPolicyEntry[];
 }
 
 /** Resolves when the signal aborts; at once when it already has. */
@@ -66,7 +73,9 @@ function causeCode(error: unknown): string | undefined {
  * request deadline, close the remaining connections and the database. A configuration error throws
  * before anything is opened; a stop signal during start-up ends the process without listening; a
  * start-up failure is logged as one, with its cause's code and never a value. Nothing here reads a
- * secret except the database adapter that needs it.
+ * secret except the database adapter that needs it. Since FIX-RISK-002 (D7) the declared code
+ * policies pass through `createDeclaredPolicies` right after the configuration, so an invalid
+ * entry also throws before anything is opened.
  */
 export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
@@ -74,6 +83,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     sections: [databaseSection, apiSection],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
+  // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens; the
+  // frozen set is what the first composer of the Trust & Risk facade or commands passes on (H-8)
+  const declaredPolicies = createDeclaredPolicies(options.policyDefinitions ?? POLICY_DEFINITIONS);
   const identity = serviceIdentityFrom(config.runtime);
   const logger = createLogger({
     identity,
@@ -147,6 +159,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         authorizer: DENY_ALL_AUTHORIZER.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
+        declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
       });
       logger.warn(
         'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',

@@ -11,6 +11,11 @@ import { describe, expect, test } from 'vitest';
 
 import { POLICY_SCOPE_CONFLICT, RISK_ACTOR_NOT_PERMITTED } from '../errors/risk-errors.js';
 import {
+  COMMAND_FAILED,
+  POLICY_DECISION_RECORDED,
+  POLICY_EVALUATION_FAILED,
+  POLICY_PLACEHOLDER_ACTIVE,
+  POLICY_SOURCE_LOOKUP,
   POLICY_TRANSITION_REFUSED,
   REFUSAL_MESSAGE,
   TRUST_RISK_INSTRUMENTS,
@@ -66,7 +71,36 @@ describe('trust_risk.policy_transition.refused', () => {
       unit: '1',
       labels: ['operation', 'error_code'],
     });
-    expect(TRUST_RISK_INSTRUMENTS).toEqual([POLICY_TRANSITION_REFUSED]);
+  });
+});
+
+describe('the Trust & Risk instrument list (FIX-RISK-003 D15, FIX-RISK-002 D19)', () => {
+  test('holds every instrument of the domain once, with closed labels and no policy name', () => {
+    expect(TRUST_RISK_INSTRUMENTS).toEqual([
+      POLICY_TRANSITION_REFUSED,
+      POLICY_SOURCE_LOOKUP,
+      COMMAND_FAILED,
+      POLICY_DECISION_RECORDED,
+      POLICY_EVALUATION_FAILED,
+      POLICY_PLACEHOLDER_ACTIVE,
+    ]);
+    expect(
+      TRUST_RISK_INSTRUMENTS.map((instrument) => [
+        instrument.name,
+        instrument.kind,
+        instrument.labels,
+      ]),
+    ).toEqual([
+      ['trust_risk.policy_transition.refused', 'counter', ['operation', 'error_code']],
+      ['trust_risk.policy_source.lookup', 'counter', ['result']],
+      ['trust_risk.command.failed', 'counter', ['command', 'error_code']],
+      ['trust_risk.policy_decision.recorded', 'counter', ['outcome']],
+      ['trust_risk.policy_evaluation.failed', 'counter', ['error_code']],
+      ['trust_risk.policy.placeholder_active', 'gauge', []],
+    ]);
+    for (const instrument of TRUST_RISK_INSTRUMENTS) {
+      expect(instrument.labels).not.toContain('policy_name');
+    }
   });
 });
 
