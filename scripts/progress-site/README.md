@@ -71,21 +71,22 @@ you** with up to three items, **momentum and CI on main** in one tile, with the 
 verdict against `STALL_AFTER_MS` and the latest run on `main` as two badges, and **report**
 freshness against `main`) and, last, the static **delivery timeline**, two cells wide from tablet
 width so its trend reads clearly (owner requests of 2026-11-01); the headline figures from the
-claims block and the derived visuals (Wave 0 progress, exit gate, whole plan, next up with the
-last merge and any work in progress, a Blocked tile only when something is blocked, founder
-decisions with the first ones needed and, last, the static **hosting spend** tile);
-one cell per roadmap wave. The summary, the progress tile and the exit gate tile follow the wave
+claims block and the derived visuals in one row: a combined **Progress** tile (the wave's
+progress, its exit gate and the whole plan, each a section with its own label and bar), a combined
+tile of **next up** (the last merge and any work in progress) and the **founder decisions** (the
+first ones needed), a Blocked tile only when something is blocked, the static **hosting spend**
+tile and, last, the **Now** tile, three cells wide from tablet width, only while an open pull
+request carries a status block (see "The Now tile" below; layout by owner request of 2026-11-02);
+then one cell per roadmap wave. The summary, the progress tile and the exit gate tile follow the wave
 the Current Wave Detail ledger covers: while it has work left they show the first wave with work
 left; once every one of its requirements is merged and the next wave has no ledger yet, they keep
 describing the completed wave ("complete", its gate all met) and name the next step: the report's
 optional `next_step` claim, plain text of at most 200 characters (the build fails closed otherwise),
 or, without it, the next wave's plan for the founder's approval; they never claim the next wave
-starts by itself. Under that row sits the **Now** tile,
-full width, only while an open pull request carries a status block (see "The Now tile" below);
-and links to the details (layout by owner request of 2026-11-01). The build writes two more
+starts by itself. Under the wave row come the links to the details (layout by owner request of 2026-11-01). The build writes two more
 placeholders, each with the same evidence-commit attribute: one for the live tiles
-(`id="live-status"`; without the Worker it shows a short note) and one for the Now tile under the
-wave row (`id="live-now"`, carrying the `hidden` attribute, so without the Worker, or without a
+(`id="live-status"`; without the Worker it shows a short note) and one for the Now tile at the
+end of the status tiles row (`id="live-now"`, carrying the `hidden` attribute, so without the Worker, or without a
 status block, nothing shows there). The rest of the view is complete without either. The live row
 is a `<div class="status-live-row">` grid holding the `live-status` slot and then the delivery
 timeline. The Worker replaces only the slot, so the timeline is never part of a Worker fragment:
@@ -381,7 +382,7 @@ response body or token text is shown.
 | `LIVE_FRAGMENT_REJECTED`                        | the rendered section failed the output guard (hostile GitHub text) | inspect recent pull-request titles, branch names and commit subjects  |
 | `LIVE_INTERNAL`                                 | an unexpected failure inside the Worker                            | check the Worker logs in the Cloudflare dashboard                     |
 
-The "Now" tile adds its own codes. They appear in a line in the Now slot under the wave row, name
+The "Now" tile adds its own codes. They appear in a line in the Now slot at the end of the status tiles row, name
 the pull request whose block cannot be read, and affect nothing else.
 
 | Code                          | Cause                                                                                 |
