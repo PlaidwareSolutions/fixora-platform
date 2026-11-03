@@ -52,9 +52,9 @@ const envelope = (eventType: string) =>
     event_type: eventType,
   }) as unknown as EventEnvelope;
 
-async function until(check: () => boolean, ms = 10_000): Promise<void> {
+async function until(check: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> {
   const deadline = Date.now() + ms;
-  while (!check()) {
+  while (!(await check())) {
     if (Date.now() > deadline) throw new Error('timed out waiting');
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -140,6 +140,55 @@ describe('FIX-ID-004 event job worker against a real Redis', () => {
     await publisher.publish(envelope('ok'));
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(attempts('ok')).toEqual([1]);
+    await publisher.close();
+  });
+
+  test('review A: when the failure record cannot be written the job is not completed; it is delivered again and recorded once the store is back', async () => {
+    if (connection === undefined || harness === undefined) throw new Error('not initialised');
+    const publisher = createBullmqEventPublisher({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: harness.createQueue,
+    });
+    let storeDown = true;
+    let deliveries = 0;
+    const recorded: string[] = [];
+    const worker = createEventJobWorker({
+      connection,
+      environment: 'development',
+      logger,
+      settings: { ...SETTINGS, maxAttempts: 1 },
+      prefix: harness.prefix,
+      process(job) {
+        // the first test's last publication (after its abort) may still be waiting: not ours
+        if ((job.data as { event_type: string }).event_type === 'lost-without-fix') deliveries += 1;
+        return Promise.reject(new Error('handler failed'));
+      },
+      onExhausted(job) {
+        if (storeDown) return Promise.reject(new Error('postgres is down'));
+        if ((job.data as { event_type: string }).event_type === 'lost-without-fix') {
+          recorded.push(job.id);
+        }
+        return Promise.resolve();
+      },
+    });
+    const controller = new AbortController();
+    const running = worker.run(controller.signal);
+    await publisher.publish(envelope('lost-without-fix'));
+    await until(() => deliveries >= 2);
+    // two deliveries failed to record, and the job is still in the queue, not completed
+    const during = await harness.counts('core-jobs');
+    expect(during.delayed).toBeGreaterThanOrEqual(1);
+    expect(during.failed).toBe(0);
+    expect(recorded).toEqual([]);
+    storeDown = false;
+    await until(() => recorded.length === 1);
+    await until(async () => (await harness?.counts('core-jobs'))?.delayed === 0);
+    expect((await harness.counts('core-jobs')).failed).toBe(0);
+    expect(recorded).toHaveLength(1);
+    controller.abort();
+    await running;
     await publisher.close();
   });
 });

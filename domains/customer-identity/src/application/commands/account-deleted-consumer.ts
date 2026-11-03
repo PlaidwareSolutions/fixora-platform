@@ -32,13 +32,15 @@ export function createAccountDeletedConsumer(
     versions: [USER_DELETION_DUE.version],
     async handle(tx, event: EventEnvelope) {
       const payload = event.payload as unknown as UserDeletionDuePayloadV1;
+      // the schema accepts an upper-case uuid; the commands and the database hold lower case
+      const userId = payload.user_id.toLowerCase();
       // S6: a rejection (unknown answer, timeout, the unresolved protocol) erases nothing and retries
       // anything but a plain "not held" is held: an unknown answer never deletes (S6)
-      const held: unknown = await holds.isHeld({ type: 'user', id: payload.user_id });
+      const held: unknown = await holds.isHeld({ type: 'user', id: userId });
       if (held !== false) return 'held';
       const result = await eraseUserPersonalData(runtime, tx, {
         actor: { type: 'system', id: systemActorId(ACCOUNT_DELETED_CONSUMER, registry) },
-        userId: payload.user_id,
+        userId,
       });
       return result.outcome === 'changed' ? 'applied' : 'skipped';
     },

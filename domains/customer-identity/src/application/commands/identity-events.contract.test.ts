@@ -319,6 +319,52 @@ describe('identifiers only (AC-03)', () => {
     }
   });
 
+  test('every example, as a whole, carries no e-mail address, phone number or personal name (AC-03)', () => {
+    const SHAPES = [
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/,
+    ];
+    const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+    const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+    const PHONE = /\+?\d[\d\s().-]{6,}\d/;
+    const NAME = /^\p{Lu}\p{Ll}+(?:[ '-]\p{Lu}\p{Ll}+)+$/u;
+    const checked: string[] = [];
+    const walk = (value: unknown, path: string): void => {
+      if (typeof value === 'string') {
+        if (SHAPES.some((shape) => shape.test(value))) return;
+        checked.push(path);
+        expect(EMAIL.test(value), `${path} looks like an e-mail address`).toBe(false);
+        // a scope embeds a uuid (`type:<uuid>`), whose digit runs are not a number
+        const bare = value.replace(UUID_IN_TEXT, '');
+        expect(PHONE.test(bare), `${path} looks like a phone number`).toBe(false);
+        expect(NAME.test(value), `${path} looks like a personal name`).toBe(false);
+      } else if (Array.isArray(value)) {
+        value.forEach((item, index) => {
+          walk(item, `${path}[${String(index)}]`);
+        });
+      } else if (typeof value === 'object' && value !== null) {
+        for (const [key, item] of Object.entries(value)) {
+          expect(FORBIDDEN.includes(key), `${path}.${key} is a personal field`).toBe(false);
+          walk(item, `${path}.${key}`);
+        }
+      }
+    };
+    let examples = 0;
+    for (const entry of entries) {
+      if (entry.examples === undefined) throw new Error(`${entry.constant} has no examples`);
+      for (const example of readJson(entry.examples) as unknown[]) {
+        examples += 1;
+        walk(example, entry.constant);
+      }
+    }
+    expect(examples).toBeGreaterThanOrEqual(entries.length);
+    expect(checked.length).toBeGreaterThan(0);
+    // the patterns do catch what they are for
+    expect(EMAIL.test('a@b.co') && PHONE.test('+1 713 555 0100') && NAME.test('Ada Lovelace')).toBe(
+      true,
+    );
+  });
+
   test('the free-form version identifier appears only in the three CONFIDENTIAL events (D5)', () => {
     const withVersion = entries
       .filter((entry) => JSON.stringify(schemaOf(entry.constant)).includes('\\\\P{Cc}'))

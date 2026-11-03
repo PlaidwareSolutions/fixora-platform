@@ -25,6 +25,7 @@ describe('violations', () => {
       'ARCH_POLICY_PURITY',
       'ARCH_POLICY_VERSION_WRITE_IMPORT',
       'ARCH_POLICY_DEFINITION_SNAPSHOT',
+      'ARCH_BULLMQ_IMPORT',
       'ARCH_WORKSPACE_INVALID',
       'ARCH_SCAN_FAILED',
     ]);

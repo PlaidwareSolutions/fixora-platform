@@ -33,8 +33,9 @@ export function createPropertyCreatedConsumer(runtime: CommandRuntime): EventCon
       const payload = event.payload as unknown as PropertyCreatedPayloadV1;
       const result = await grantPropertyAccessAsSystem(runtime, tx, {
         actor: { type: 'system', id: systemActorId(PROPERTY_CREATED_CONSUMER, registry) },
-        propertyId: payload.property_id,
-        grantee: { type: 'household', householdId: payload.household_id },
+        // the schema accepts an upper-case uuid; the commands and the database hold lower case
+        propertyId: payload.property_id.toLowerCase(),
+        grantee: { type: 'household', householdId: payload.household_id.toLowerCase() },
       });
       return result.outcome === 'unchanged' ? 'skipped' : 'applied';
     },

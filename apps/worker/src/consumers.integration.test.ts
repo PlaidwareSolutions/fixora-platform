@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import net from 'node:net';
 
 import {
   type CustomerIdentityApplication,
@@ -9,6 +10,7 @@ import {
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { createDeclaredPolicies, createTrustRiskFacade } from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
+import { AppError } from '@fixora/platform-errors';
 import { DECISION_POOL_SETTINGS, type Database, createDatabase } from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
@@ -37,6 +39,7 @@ import {
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 import {
+  EVENT_CONSUMER_TIMEOUT,
   type EventJob,
   type QueueConnection,
   createBullmqEventPublisher,
@@ -221,7 +224,7 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     );
 
   /** A runner over the given consumers: dispatcher, BullMQ and router, under the run prefix. */
-  function runner(consumers: readonly EventConsumer[]) {
+  function runner(consumers: readonly EventConsumer[], workerConnection?: QueueConnection) {
     if (connection === undefined || harness === undefined || recording === undefined) {
       throw new Error('not initialised');
     }
@@ -253,7 +256,7 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
       },
     });
     const worker = createEventJobWorker({
-      connection,
+      connection: workerConnection ?? connection,
       environment: 'development',
       logger,
       settings: SETTINGS,
@@ -544,6 +547,242 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     ]);
   });
 
+  /** The router and a durable event for the tests that drive `process` and `onExhausted` directly. */
+  async function directRouter(consumers: readonly EventConsumer[]) {
+    const router = createConsumerRouter({
+      database: db(),
+      contracts,
+      consumers,
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      statementTimeoutMs: SETTINGS.jobTimeoutMs,
+    });
+    const owner = await householdOwner();
+    const created = await appendPropertyCreated(owner.householdId, owner.userId);
+    const [row] = await ta().rows<{ envelope: unknown }>(ENVELOPE_SQL, [created.eventId]);
+    const job = (attempt: number, final = false): EventJob => ({
+      id: created.eventId,
+      name: 'event.dispatch',
+      data: row?.envelope,
+      attempt,
+      final,
+    });
+    return { router, owner, created, row: row?.envelope, job };
+  }
+  const fixtureConsumer = (
+    name: string,
+    handle: EventConsumer['handle'] = () => Promise.resolve('applied' as const),
+  ): EventConsumer =>
+    defineEventConsumer({
+      name,
+      eventType: 'fixora.home_intelligence.property_created',
+      versions: [1],
+      handle,
+    });
+
+  test('review B: a well-formed property_created job with no outbox row is refused and never applied; a tampered payload is too', async () => {
+    const identity = createCustomerIdentityWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      retentionHolds: UNRESOLVED_RETENTION_HOLDS,
+      accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+    });
+    const { router, owner, row, job, created } = await directRouter(identity.consumers);
+    const genuine = row as { event_id: string; payload: Record<string, unknown> };
+    // the same valid envelope under an id the outbox never recorded
+    const forgedId = randomUUID();
+    const forgedProperty = randomUUID();
+    const forged = {
+      ...genuine,
+      event_id: forgedId,
+      aggregate_id: forgedProperty,
+      payload: { ...genuine.payload, property_id: forgedProperty },
+    };
+    await router.process({ ...job(1), id: forgedId, data: forged });
+    expect(await grants(forgedProperty)).toEqual([]);
+    expect(await failures('event-router', forgedId)).toEqual([
+      { last_error_code: 'EVENT_CONTRACT_VIOLATION', status: 'open', attempt_count: 1 },
+    ]);
+    // a recorded id carrying a different household: the payload must equal the recorded one
+    const tamperedProperty = created.propertyId;
+    await router.process({
+      ...job(1),
+      data: { ...genuine, payload: { ...genuine.payload, household_id: randomUUID() } },
+    });
+    expect(await grants(tamperedProperty)).toEqual([]);
+    expect(await failures('event-router', created.eventId)).toHaveLength(1);
+    // the genuine job is still applied, and a re-ordered payload (jsonb equality) matches
+    const reordered = Object.fromEntries(Object.entries(genuine.payload).reverse());
+    await router.process({ ...job(1), data: { ...genuine, payload: reordered } });
+    expect(await grants(created.propertyId)).toHaveLength(1);
+    expect(owner.householdId).toBe((await grants(created.propertyId))[0]?.household_id);
+  });
+
+  test('review C: replaying a parked job resolves its job_failures row on the first delivery', async () => {
+    let failing = true;
+    const flaky = fixtureConsumer('customer-identity.fixture-flaky', () =>
+      failing ? Promise.reject(new Error('transient')) : Promise.resolve('applied' as const),
+    );
+    const { router, created, job } = await directRouter([flaky]);
+    const jobType = 'event-consumer:customer-identity.fixture-flaky';
+    await expect(router.process(job(2, true))).rejects.toThrow('transient');
+    await router.onExhausted(job(2, true), new Error('transient'));
+    expect(await failures(jobType, created.eventId)).toMatchObject([{ status: 'open' }]);
+    // the operator replays the parked job: BullMQ's attempt counter starts again at 1
+    failing = false;
+    await router.process(job(1));
+    expect(await failures(jobType, created.eventId)).toMatchObject([{ status: 'resolved' }]);
+  });
+
+  test('review I: a final-attempt timeout is recorded as EVENT_CONSUMER_TIMEOUT, and an abandoned attempt that commits late leaves no open row', async () => {
+    let behaviour: 'fail' | 'apply' = 'fail';
+    const slow = fixtureConsumer('customer-identity.fixture-slow', () =>
+      behaviour === 'fail'
+        ? Promise.reject(new Error('earlier cause'))
+        : Promise.resolve('applied' as const),
+    );
+    const { router, created, job } = await directRouter([slow]);
+    const jobType = 'event-consumer:customer-identity.fixture-slow';
+    await expect(router.process(job(1))).rejects.toThrow('earlier cause');
+    // the last attempt timed out: the earlier attempt's cause must not be recorded
+    await router.onExhausted(job(2, true), new AppError(EVENT_CONSUMER_TIMEOUT));
+    expect(await failures(jobType, created.eventId)).toEqual([
+      { last_error_code: 'EVENT_CONSUMER_TIMEOUT', status: 'open', attempt_count: 2 },
+    ]);
+    // the abandoned attempt commits after the record: its resolve closes the row
+    behaviour = 'apply';
+    await router.process(job(2, true));
+    expect(await failures(jobType, created.eventId)).toMatchObject([{ status: 'resolved' }]);
+    // and one that committed before the record is re-checked: no open row appears
+    const second = await directRouter([slow]);
+    await second.router.process(second.job(1));
+    await second.router.onExhausted(second.job(2, true), new AppError(EVENT_CONSUMER_TIMEOUT));
+    expect(await failures(jobType, second.created.eventId)).toEqual([]);
+  });
+
+  test('review F: Redis dropped during consumption and restored loses no grant and doubles none; consumption resumes', async () => {
+    if (connection === undefined || harness === undefined) throw new Error('not initialised');
+    const target = new URL(required('REDIS_URL'));
+    const proxyConnections = new Set<net.Socket>();
+    const makeProxy = (): net.Server =>
+      net.createServer((client) => {
+        const upstream = net.connect(Number(target.port || 6379), target.hostname);
+        for (const socket of [client, upstream]) {
+          proxyConnections.add(socket);
+          socket.on('error', () => undefined);
+          socket.on('close', () => {
+            proxyConnections.delete(socket);
+          });
+        }
+        client.pipe(upstream);
+        upstream.pipe(client);
+      });
+    let proxy = makeProxy();
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    const port = (proxy.address() as net.AddressInfo).port;
+    const cut = async (): Promise<void> => {
+      // stop accepting, then drop every live connection (close completes only once none is left)
+      const closed = new Promise<void>((resolve) =>
+        proxy.close(() => {
+          resolve();
+        }),
+      );
+      for (const socket of proxyConnections) socket.destroy();
+      await closed;
+    };
+    const restore = async (): Promise<void> => {
+      proxy = makeProxy();
+      await new Promise<void>((resolve) => proxy.listen(port, '127.0.0.1', resolve));
+    };
+    const proxied = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(`redis://127.0.0.1:${String(port)}${target.pathname}`) },
+      logger,
+    });
+    const identity = createCustomerIdentityWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      retentionHolds: UNRESOLVED_RETENTION_HOLDS,
+      accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+    });
+    const real = identity.consumers.find((c) => c.name === 'customer-identity.property-created');
+    if (real === undefined) throw new Error('no property-created consumer');
+    // the first delivery waits inside its transaction until Redis has been cut
+    let entered: () => void = () => undefined;
+    const inHandler = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let first = true;
+    const gated = defineEventConsumer({
+      name: real.name,
+      eventType: real.eventType,
+      versions: real.versions,
+      async handle(tx, event) {
+        if (first) {
+          first = false;
+          entered();
+          await gate;
+        }
+        return real.handle(tx, event);
+      },
+    });
+    const run = runner([gated], proxied);
+    try {
+      const owner = await householdOwner();
+      const created = [] as { propertyId: string; eventId: string }[];
+      for (let i = 0; i < 3; i += 1) {
+        created.push(await appendPropertyCreated(owner.householdId, owner.userId));
+      }
+      await run.dispatch();
+      await inHandler;
+      await cut();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      release();
+      // Redis stays away while the first grant commits and the worker fails to reach it
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await restore();
+      // the worker did lose its connection
+      expect(sink.records.some((r) => r.message === 'redis queue connection error')).toBe(true);
+      await until(async () => {
+        const counts = await Promise.all(
+          created.map(async (c) => (await grants(c.propertyId)).length),
+        );
+        return counts.every((n) => n === 1);
+      }, 30_000);
+      // every job, the unrelated events of the setup included, left the queue completed
+      await until(async () => {
+        const counts = await harness?.counts('core-jobs');
+        return counts?.waiting === 0 && counts.active === 0 && counts.delayed === 0;
+      }, 30_000);
+      expect((await harness.counts('core-jobs')).failed).toBe(0);
+      for (const c of created) {
+        expect(await grants(c.propertyId)).toHaveLength(1);
+        const grantId = (await grants(c.propertyId))[0]?.id ?? '';
+        await until(async () => (await outboxRows(grantId)).length === 1);
+        expect(await outboxRows(grantId)).toHaveLength(1);
+        expect(
+          await failures('event-consumer:customer-identity.property-created', c.eventId),
+        ).toEqual([]);
+      }
+      // consumption resumed: an event published after the restore is consumed too
+      const later = await appendPropertyCreated(owner.householdId, owner.userId);
+      await run.dispatch();
+      await until(async () => (await grants(later.propertyId)).length === 1, 30_000);
+    } finally {
+      release();
+      await run.stop();
+      await proxied.close();
+      await cut();
+    }
+  });
+
   test('AC-12: a household whose last member closed still gets the grant, and the grant gives nobody access', async () => {
     const identity = createCustomerIdentityWorker({
       database: db(),
@@ -659,9 +898,9 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     const realHolds = createRetentionHoldAdapter(facade);
     const throwingHolds = { isHeld: () => Promise.reject(new Error('hold query unavailable')) };
     const consumerOf = (holds: typeof realHolds) =>
-      (job(undefined, holds).consumers.find(
+      job(undefined, holds).consumers.find(
         (consumer) => consumer.name === 'customer-identity.account-deleted',
-      ) ?? defineEventConsumerNever());
+      ) ?? defineEventConsumerNever();
     const routerOf = (holds: typeof realHolds) =>
       createConsumerRouter({
         database: db(),

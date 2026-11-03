@@ -109,7 +109,7 @@ The worker runs a BullMQ consumer runner beside the dispatcher (`createEventJobW
 `@fixora/platform-queues`; routing in `src/consumers.ts`). Each `event.dispatch` job is validated against
 the loaded event contracts, then handed to every consumer registered for its type, each in its own
 transaction under `consumeOnce`, with the event's correlation and the event as causation. A final
-failure writes `platform.job_failures`; a job that is not a valid dispatched envelope is recorded at once and never applied. A type no consumer handles completes with no effect.
+failure writes `platform.job_failures`; a job that is not a valid dispatched envelope, or is well formed but has no matching row in `platform.outbox_events` (same id, type, version, aggregate and payload), is recorded at once under `event-router` and never applied (Redis is not authoritative). If the failure record itself cannot be written the job is delayed and delivered again, never completed. A type no consumer handles completes with no effect.
 Registered consumers: `customer-identity.property-created` (grants the household named in
 `PROPERTY_CREATED` access, through the registered schema) and `customer-identity.account-deleted`
 (asks the Trust & Risk hold query, then erases through the identity erase operation).
@@ -121,6 +121,8 @@ Metrics: `events.consumer.lag`, `events.consumer.failures`, `events.consumer.dup
 `EVENT_CONSUMER_BACKOFF_MAX_MS`, `EVENT_CONSUMER_JOB_TIMEOUT_MS`, `EVENT_CONSUMER_JOB_RETENTION_MS`,
 `ACCOUNT_DELETION_INTERVAL_MS`, `ACCOUNT_DELETION_RUN_BOUND_MS`. Redis loss is reported by the
 existing `/health/ready` Redis check.
+Open limitation (FIX-EVT-003, recorded by FIX-ID-004): a job lost from Redis after the dispatcher marked its
+outbox row published is not redispatched.
 
 ## What is deliberately not here
 

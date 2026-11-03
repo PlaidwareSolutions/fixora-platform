@@ -235,6 +235,9 @@ registered system actor: `customer-identity.property-created` (calls `GrantPrope
 household in the payload) and `customer-identity.account-deleted` (hold query through a declared port,
 then the erase operation; a failed or active hold means no deletion). `AccountDeletionWorkflow`
 publishes `USER_DELETION_DUE` only once the delay of OD-0011-2 is decided; until then it publishes nothing.
+Latent follow-up under OD-0011-2: a held user stays closed, unerased and due, so it is selected on every
+run; 100 or more held users (`ACCOUNT_DELETION_BATCH`, a code constant) would starve those behind them.
+The production predicate must decide how held users leave the batch; nothing publishes today.
 
 ## Errors
 

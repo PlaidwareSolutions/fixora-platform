@@ -18,7 +18,9 @@ import { DEFAULT_EVENT_QUEUE, type QueueName, isQueueName, queuePrefix } from '.
  *   is BullMQ's `attemptsStarted`, which a stalled redelivery also counts. A failure with attempts
  *   left moves the job to delayed for `min(base * 2^(attempt - 1), max)` ms and it is delivered
  *   again; the last attempt's failure calls `onExhausted` and the job then completes, so the
- *   authoritative record is the caller's (`platform.job_failures`), not BullMQ's failed set.
+ *   authoritative record is the caller's (`platform.job_failures`), not BullMQ's failed set. If
+ *   `onExhausted` throws (the record cannot be written) the job does not complete: it is delayed
+ *   for the maximum back-off and delivered again, so no event is lost without a record.
  * - **Timeout.** `process` is raced against `jobTimeoutMs`; a timeout is `EVENT_CONSUMER_TIMEOUT`
  *   and counts as an attempt. The abandoned promise is caught (no unhandled rejection); the caller
  *   bounds its own transaction (`SET LOCAL statement_timeout`), and a late commit is safe because
@@ -70,6 +72,9 @@ export interface EventJobWorker {
   /** Closes the worker; idempotent. */
   close(): Promise<void>;
 }
+
+const DELAY_TRIES = 3;
+const DELAY_RETRY_PAUSE_MS = 100;
 
 const positive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
@@ -142,6 +147,31 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
       final: attempt >= settings.maxAttempts,
     });
 
+  /**
+   * Moves the job to delayed and signals BullMQ that it was. A failing move (not only a dropped
+   * connection) is retried a few times; if it still fails the error propagates, the job fails in
+   * BullMQ's retained set and the `failed` listener records it (never a silent loss).
+   */
+  const delay = async (job: Job, token: string, ms: number): Promise<never> => {
+    let last: unknown;
+    for (let tries = 0; tries < DELAY_TRIES; tries += 1) {
+      try {
+        await job.moveToDelayed(Date.now() + ms, token);
+        throw new DelayedError();
+      } catch (error) {
+        if (error instanceof DelayedError) throw error;
+        last = error;
+        logger.warn('event worker could not delay a job', {
+          queue,
+          job_id: job.id ?? '',
+          ...describeError(error),
+        });
+        await new Promise((resolve) => setTimeout(resolve, DELAY_RETRY_PAUSE_MS));
+      }
+    }
+    throw last;
+  };
+
   const processor = async (job: Job, token?: string): Promise<void> => {
     const attempt = Math.max(job.attemptsStarted, 1);
     const current = view(job, attempt);
@@ -149,18 +179,22 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
       await withTimeout(options.process(current), settings.jobTimeoutMs);
     } catch (error) {
       if (!current.final && token !== undefined) {
-        await job.moveToDelayed(Date.now() + eventJobBackoffMs(settings, attempt), token);
-        throw new DelayedError();
+        await delay(job, token, eventJobBackoffMs(settings, attempt));
       }
       try {
         await options.onExhausted(current, error);
       } catch (recordError) {
-        // the job still completes: a second record attempt here could only duplicate or fail again
+        // the failure record could not be written (Postgres down): completing the job would lose
+        // the event with no job_failures row, so it is delayed and delivered again instead; the
+        // consumers are idempotent. Without a token, or if the delay itself fails, the job fails in
+        // BullMQ's set (retained) and the `failed` listener tries the record again.
         logger.error('event worker could not record an exhausted job', {
           queue,
           job_id: current.id,
           ...describeError(recordError),
         });
+        if (token === undefined) throw recordError;
+        await delay(job, token, settings.backoffMaxMs);
       }
     }
   };

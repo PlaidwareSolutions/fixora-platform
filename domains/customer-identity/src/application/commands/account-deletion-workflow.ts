@@ -108,10 +108,11 @@ export function createAccountDeletionWorkflowJob(deps: AccountDeletionWorkflowDe
         return { outcome: 'interrupted', summary: { published, failed, due: due.length } };
       }
       try {
-        await database.transaction(async (tx) => {
+        // counted only after the commit: a fault after the append rolls the event back
+        const appended = await database.transaction(async (tx) => {
           // re-read under a share lock: a user erased meanwhile is no longer due
           const [locked] = await runtime.store.lockUsersForShare(tx, [candidate.userId]);
-          if (locked === undefined || locked.erased || locked.status !== 'CLOSED') return;
+          if (locked === undefined || locked.erased || locked.status !== 'CLOSED') return false;
           await audit(runtime, tx, {
             actor,
             action: 'identity.user.deletion_due',
@@ -130,8 +131,9 @@ export function createAccountDeletionWorkflowJob(deps: AccountDeletionWorkflowDe
               facts: { user_id: candidate.userId, effective_at: asOf.toISOString() },
             },
           });
-          published += 1;
+          return true;
         });
+        if (appended) published += 1;
       } catch (error) {
         failed += 1;
         logger.error('account deletion publication failed', {

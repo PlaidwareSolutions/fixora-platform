@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { isAppError } from '@fixora/platform-errors';
+
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import {
@@ -17,6 +19,8 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
+import { createOutbox } from '@fixora/platform-outbox';
 import { type OutboxEventRow, readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -24,12 +28,17 @@ import { IDENTITY, TEST_SYSTEM_ACTORS, TEST_SYSTEM_ACTOR_ID } from './applicatio
 import {
   type Harness,
   TEST_SYSTEM,
+  EVENT_CONTRACTS,
   createHarness,
   newIdentity,
   userAt,
   valueOf,
 } from './application-integration.test-support.js';
-import { createCustomerIdentityApplication } from '../../contracts/application.js';
+import {
+  UNRESOLVED_RETENTION_HOLDS,
+  createCustomerIdentityApplication,
+  createCustomerIdentityWorker,
+} from '../../contracts/application.js';
 import { householdRepository } from '../../infrastructure/repositories/household-repository.js';
 import { connectTestDatabase } from '../../infrastructure/repositories/identity.test-support.js';
 
@@ -464,5 +473,378 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
       ),
     );
     expect(households.rows).toEqual([]);
+  });
+
+  /** A fingerprint of every Customer & Identity table, the audit log and the outbox: any change shows. */
+  async function fingerprint(): Promise<string> {
+    const tables = await db().transaction((tx) =>
+      tx.query<{ table_name: string }>(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE' ORDER BY table_name",
+      ),
+    );
+    const names = [
+      ...tables.rows.map((row) => `identity.${row.table_name}`),
+      'platform.audit_events',
+      'platform.outbox_events',
+    ];
+    const parts: string[] = [];
+    for (const name of names) {
+      const result = await db().transaction((tx) =>
+        tx.query<{ h: string }>(
+          `SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM ${name} x`,
+        ),
+      );
+      parts.push(`${name}=${result.rows[0]?.h ?? ''}`);
+    }
+    return parts.join('\n');
+  }
+  const countOf = async (tx: Transaction, table: string): Promise<number> =>
+    Number((await tx.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table}`)).rows[0]?.n);
+
+  test('AC-02: for every command family a failure after the append leaves no state, audit row or outbox row', async () => {
+    const app = h().app;
+    const operatorActor = as(operator);
+    interface Case {
+      readonly name: string;
+      readonly prepare: () => Promise<(tx: Transaction) => Promise<unknown>>;
+    }
+    const cases: readonly Case[] = [
+      {
+        name: 'verifyUser',
+        prepare: async () => {
+          const u = await userAt(h(), 'PENDING_VERIFICATION');
+          return (tx) =>
+            app.commands.verifyUser(tx, {
+              actor: TEST_SYSTEM,
+              userId: u.userId,
+              expectedVersion: u.version,
+            });
+        },
+      },
+      {
+        name: 'suspendUser',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          return (tx) =>
+            app.commands.suspendUser(tx, {
+              actor: operatorActor,
+              userId: u.userId,
+              body: { expected_version: u.version, reason: 'Fixture suspension' },
+            });
+        },
+      },
+      {
+        name: 'reinstateUser',
+        prepare: async () => {
+          const u = await userAt(h(), 'SUSPENDED', operator);
+          return (tx) =>
+            app.commands.reinstateUser(tx, {
+              actor: operatorActor,
+              userId: u.userId,
+              body: { expected_version: u.version, reason: 'Fixture reinstatement' },
+            });
+        },
+      },
+      {
+        name: 'closeOwnAccount',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          return (tx) =>
+            app.commands.closeOwnAccount(tx, {
+              actor: as(u.userId),
+              body: { expected_version: u.version },
+            });
+        },
+      },
+      {
+        name: 'grantConsent',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          return (tx) =>
+            app.commands.grantConsent(tx, { actor: as(u.userId), consentType: 'marketing' });
+        },
+      },
+      {
+        name: 'withdrawConsent',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          valueOf(
+            await h().run((tx) =>
+              app.commands.grantConsent(tx, { actor: as(u.userId), consentType: 'marketing' }),
+            ),
+          );
+          return (tx) =>
+            app.commands.withdrawConsent(tx, { actor: as(u.userId), consentType: 'marketing' });
+        },
+      },
+      {
+        name: 'acceptTerms',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          return (tx) =>
+            app.commands.acceptTerms(tx, {
+              actor: as(u.userId),
+              body: { document_type: 'terms_of_service', version: '2026.11' },
+            });
+        },
+      },
+      {
+        name: 'updateCommunicationPreference',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          valueOf(
+            await h().run((tx) =>
+              app.commands.grantConsent(tx, { actor: as(u.userId), consentType: 'marketing' }),
+            ),
+          );
+          return (tx) =>
+            app.commands.updateCommunicationPreference(tx, {
+              actor: as(u.userId),
+              channel: 'email',
+              topic: 'marketing',
+              body: { enabled: true },
+            });
+        },
+      },
+      {
+        name: 'assignRole',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          return (tx) =>
+            app.commands.assignRole(tx, {
+              actor: operatorActor,
+              userId: u.userId,
+              body: { role_key: 'platform_admin', scope: { type: 'platform' }, reason: 'On call' },
+            });
+        },
+      },
+      {
+        name: 'revokeRole',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          const assigned = valueOf(
+            await h().run((tx) =>
+              app.commands.assignRole(tx, {
+                actor: operatorActor,
+                userId: u.userId,
+                body: {
+                  role_key: 'platform_admin',
+                  scope: { type: 'platform' },
+                  reason: 'On call',
+                },
+              }),
+            ),
+          );
+          return (tx) =>
+            app.commands.revokeRole(tx, {
+              actor: operatorActor,
+              assignmentId: assigned.aggregateId,
+              body: { reason: 'Rotation' },
+            });
+        },
+      },
+      {
+        name: 'grantPropertyAccess',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          const household = valueOf(
+            await h().run((tx) => app.commands.createHousehold(tx, { actor: as(u.userId) })),
+          );
+          return (tx) =>
+            app.commands.grantPropertyAccess(tx, {
+              actor: operatorActor,
+              body: {
+                property_id: randomUUID(),
+                grantee_type: 'household',
+                grantee_id: household.data.household_id,
+              },
+            });
+        },
+      },
+      {
+        name: 'revokePropertyAccess',
+        prepare: async () => {
+          const u = await userAt(h(), 'ACTIVE');
+          const household = valueOf(
+            await h().run((tx) => app.commands.createHousehold(tx, { actor: as(u.userId) })),
+          );
+          const granted = valueOf(
+            await h().run((tx) =>
+              app.commands.grantPropertyAccess(tx, {
+                actor: operatorActor,
+                body: {
+                  property_id: randomUUID(),
+                  grantee_type: 'household',
+                  grantee_id: household.data.household_id,
+                },
+              }),
+            ),
+          );
+          return (tx) =>
+            app.commands.revokePropertyAccess(tx, {
+              actor: as(u.userId),
+              grantId: granted.aggregateId,
+            });
+        },
+      },
+    ];
+    for (const entry of cases) {
+      const command = await entry.prepare();
+      const before = await fingerprint();
+      let appended = false;
+      await expect(
+        inRequest(async (tx) => {
+          const auditsBefore = await countOf(tx, 'platform.audit_events');
+          const outboxBefore = await countOf(tx, 'platform.outbox_events');
+          await command(tx);
+          // not vacuous: the command did write its audit row and its event before the fault
+          appended =
+            (await countOf(tx, 'platform.audit_events')) > auditsBefore &&
+            (await countOf(tx, 'platform.outbox_events')) > outboxBefore;
+          throw new Error(`fault after the append (${entry.name})`);
+        }),
+      ).rejects.toThrow(`fault after the append (${entry.name})`);
+      expect(appended, `${entry.name} appended an audit row and an event`).toBe(true);
+      expect(await fingerprint(), `${entry.name} left state behind`).toBe(before);
+    }
+  });
+
+  test('AC-02: the deletion workflow appends USER_DELETION_DUE with its audit row, and a fault after the append rolls both back', async () => {
+    const closed = await userAt(h(), 'CLOSED');
+    let sawAppend = false;
+    // a database whose transactions fail after the outbox insert, as a lost connection would
+    const faulting = {
+      transaction: <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
+        db().transaction(async (tx) => {
+          const proxied: Transaction = {
+            query: (sql: string, params?: never) => {
+              if (/insert into platform\.outbox_events/i.test(sql)) sawAppend = true;
+              return tx.query(sql, params);
+            },
+          };
+          const value = await fn(proxied);
+          if (sawAppend) throw new Error('fault after the append');
+          return value;
+        }),
+    } as unknown as Database;
+    const worker = createCustomerIdentityWorker({
+      database: faulting,
+      logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
+      telemetry: NOOP_TELEMETRY,
+      outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
+      retentionHolds: UNRESOLVED_RETENTION_HOLDS,
+      accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+      fixtureDeletionRule: { delayMs: 0 },
+    });
+    const before = await fingerprint();
+    const result = await runWithContext({ correlation_id: randomUUID() }, () =>
+      worker.accountDeletionJob.run({
+        signal: new AbortController().signal,
+        correlationId: randomUUID(),
+        runBoundMs: 60_000,
+        boundReached: () => false,
+      }),
+    );
+    expect(sawAppend).toBe(true);
+    expect(result.summary).toMatchObject({ published: 0 });
+    expect((result.summary as { failed: number }).failed).toBeGreaterThanOrEqual(1);
+    expect(await fingerprint()).toBe(before);
+    expect(
+      (await rows(closed.userId)).filter((row) => row.event_type.endsWith('user_deletion_due')),
+    ).toEqual([]);
+  });
+
+  test('AC-09: against the production actor registry only customer-identity.property-created may grant property access as a system actor', async () => {
+    // no `systemActors` override: the production runtime reads SYSTEM_ACTORS itself
+    const production = createCustomerIdentityApplication({
+      database: db(),
+      logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
+      telemetry: NOOP_TELEMETRY,
+      outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
+    });
+    const user = await userAt(h(), 'ACTIVE');
+    const household = valueOf(
+      await h().run((tx) => h().app.commands.createHousehold(tx, { actor: as(user.userId) })),
+    );
+    const passed: string[] = [];
+    expect(SYSTEM_ACTORS.entries.length).toBeGreaterThan(1);
+    for (const entry of SYSTEM_ACTORS.entries) {
+      try {
+        await runWithContext({ correlation_id: randomUUID() }, () =>
+          db().transaction((tx) =>
+            production.commands.grantPropertyAccessAsSystem(tx, {
+              actor: { type: 'system', id: entry.actor_id },
+              propertyId: randomUUID(),
+              grantee: { type: 'household', householdId: household.data.household_id },
+            }),
+          ),
+        );
+        passed.push(entry.key);
+      } catch (error) {
+        expect(isAppError(error) || error instanceof TypeError, entry.key).toBe(true);
+      }
+    }
+    expect(passed).toEqual(['customer-identity.property-created']);
+    expect(systemActorId('customer-identity.property-created')).toBe(
+      SYSTEM_ACTORS.entries.find((e) => e.key === 'customer-identity.property-created')?.actor_id,
+    );
+  });
+
+  test('G: a schema-valid upper-case uuid in either consumer is applied, not retried to exhaustion', async () => {
+    const holdsAsked: string[] = [];
+    const worker = createCustomerIdentityWorker({
+      database: db(),
+      logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
+      telemetry: NOOP_TELEMETRY,
+      outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
+      retentionHolds: {
+        isHeld: (subject: { id: string }) => {
+          holdsAsked.push(subject.id);
+          return Promise.resolve(false);
+        },
+      },
+      accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+    });
+    const consumerOf = (name: string) => {
+      const found = worker.consumers.find((c) => c.name === name);
+      if (found === undefined) throw new Error(`no consumer ${name}`);
+      return found;
+    };
+    const envelope = (payload: Record<string, unknown>) =>
+      ({ event_id: randomUUID(), payload }) as never;
+    const owner = await userAt(h(), 'ACTIVE');
+    const household = valueOf(
+      await h().run((tx) => h().app.commands.createHousehold(tx, { actor: as(owner.userId) })),
+    );
+    const propertyId = randomUUID();
+    const outcome = await runWithContext({ correlation_id: randomUUID() }, () =>
+      db().transaction((tx) =>
+        consumerOf('customer-identity.property-created').handle(
+          tx,
+          envelope({
+            property_id: propertyId.toUpperCase(),
+            household_id: household.data.household_id.toUpperCase(),
+          }),
+        ),
+      ),
+    );
+    expect(outcome).toBe('applied');
+    const grant = await db().transaction((tx) =>
+      tx.query('SELECT 1 FROM identity.property_access_grants WHERE property_id = $1', [
+        propertyId,
+      ]),
+    );
+    expect(grant.rows).toHaveLength(1);
+    const gone = await userAt(h(), 'CLOSED');
+    const erased = await runWithContext({ correlation_id: randomUUID() }, () =>
+      db().transaction((tx) =>
+        consumerOf('customer-identity.account-deleted').handle(
+          tx,
+          envelope({ user_id: gone.userId.toUpperCase() }),
+        ),
+      ),
+    );
+    expect(erased).toBe('applied');
+    expect(holdsAsked).toEqual([gone.userId]);
   });
 });
