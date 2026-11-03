@@ -1,6 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
-
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -46,56 +43,5 @@ describe('FIX-HOME-006 geography values (D1, D14)', () => {
   });
 });
 
-/**
- * AC-02 (requirement invariant 1; FD-01 consequences): the time zone is market data, so the launch
- * market's zone name appears only in the seed migration `0017` and in tests. The walk covers every
- * source tree of the repository (not `docs/`, which records the decision); test files and
- * `test-support` modules are tests.
- */
-describe('AC-02: no source holds the launch time zone as a constant', () => {
-  const root = resolve(import.meta.dirname, '..', '..', '..', '..', '..');
-  const ZONE = ['America', 'Chicago'].join('/');
-  const TREES = [
-    'apps',
-    'contracts',
-    'deploy',
-    'domains',
-    'engineering',
-    'packages',
-    'platform',
-    'scripts',
-    'tests',
-  ];
-  const SKIP = new Set(['node_modules', 'dist', 'build', 'coverage', 'out']);
-  const TEXT = /\.(?:[cm]?[jt]sx?|json|ya?ml|sql|toml|md|css|html)$/;
-  const TEST = /(?:\.test\.[cm]?[jt]sx?$|\.test-support\.[cm]?[jt]sx?$|\/test-support\/)/;
-  const SEED = 'platform/database/migrations/0017_home-geography.sql';
-
-  function* walk(dir: string): Generator<string> {
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.name.startsWith('.') || SKIP.has(entry.name)) continue;
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) yield* walk(full);
-      else if (entry.isFile() && TEXT.test(entry.name)) yield full;
-    }
-  }
-
-  test('only the seed migration and tests name it', () => {
-    const found: string[] = [];
-    for (const tree of TREES) {
-      for (const file of walk(join(root, tree))) {
-        const rel = relative(root, file).split('\\').join('/');
-        if (rel === SEED || TEST.test(rel)) continue;
-        if (readFileSync(file, 'utf8').includes(ZONE)) found.push(rel);
-      }
-    }
-    expect(found).toEqual([]);
-    expect(readFileSync(join(root, SEED), 'utf8')).toContain(ZONE);
-  });
-});
+// AC-02 (the source scan for the launch time zone) is scripts/market-time-zone-source.test.mjs, which
+// runs under `pnpm test` outside the Turbo cache, so a change in any package is seen.
