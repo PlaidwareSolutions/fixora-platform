@@ -77,6 +77,32 @@ export function decorateCell({ text, html, header, line }) {
 const chip = (id) => `<code class="req">${escapeHtml(id)}</code>`;
 const chips = (ids) => (ids.length ? `<p class="chips">${ids.join(' ')}</p>` : '');
 
+/**
+ * One section of a combined tile: its own label, value, optional bar and hint. The first part
+ * leads (the hero value); the rest sit under a hairline. Owner request of 2026-11-02.
+ */
+function tilePart({ label, value, hint, bar = '', extra = '', id = '' }) {
+  return [
+    `<div class="tile-part"${id ? ` id="${id}"` : ''}>`,
+    `<p class="tile-label">${label}</p>`,
+    `<p class="tile-value">${value}</p>`,
+    bar,
+    extra,
+    hint ? `<p class="tile-hint">${hint}</p>` : '',
+    '</div>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function combinedTile(name, parts, hero = false) {
+  return [
+    `<div class="tile tile-combined${hero ? ' tile-hero' : ''}" role="group" aria-label="${name}">`,
+    ...parts.filter(Boolean),
+    '</div>',
+  ].join('\n');
+}
+
 function tile({ label, value, hint, bar = '', extra = '', hero = false }) {
   return [
     `<div class="tile${hero ? ' tile-hero' : ''}">`,
@@ -155,12 +181,12 @@ function spendTile(spend) {
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** The founder decisions tile: how many are open and which are needed first. */
-function decisionsTile(runway) {
+/** The founder decisions part: how many are open and which are needed first. */
+function decisionsPart(runway) {
   if (!runway) return null;
   const open = runway.open;
   if (open.length === 0) {
-    return tile({
+    return tilePart({
       label: 'Founder decisions',
       value: 'None open',
       hint: 'Every register decision is recorded',
@@ -175,7 +201,7 @@ function decisionsTile(runway) {
   if (first.wave === null) when = 'no wave named yet';
   else if (first.wave === runway.current) when = `needed now, for Wave ${first.wave}`;
   else when = `needed by Wave ${first.wave}, ${plural(first.runway, 'requirement')} from now`;
-  return tile({
+  return tilePart({
     label: 'Founder decisions',
     value: `${open.length} open`,
     hint: `First: ${ids}, ${when}. <a href="#decision-runway">Runway</a>.`,
@@ -212,9 +238,9 @@ const waveEndCount = ({ waveEnd }) =>
 /**
  * The status view at the top of the page: a one-line summary; the live row, holding the live
  * status slot the Worker fills in and, last, the static delivery timeline two cells wide; the
- * headline figures from the claims block and the derived visuals, ending with the founder
- * decisions and the static hosting spend tile; one cell per wave, and under it the "Now" slot the
- * Worker fills in. Apart from the timeline and the hosting spend, everything here also appears,
+ * headline figures from the claims block and the derived visuals in two combined tiles (progress,
+ * exit gate and whole plan; next up and founder decisions), the static hosting spend tile and,
+ * last, the "Now" slot the Worker fills in, three cells wide; then one cell per wave. Apart from the timeline and the hosting spend, everything here also appears,
  * in full, further down the page.
  */
 function renderStatus(model) {
@@ -268,40 +294,50 @@ function renderStatus(model) {
     ? `${counts['IN PROGRESS']} in progress, ${counts['NOT STARTED']} not started, ${counts.BLOCKED} blocked`
     : null;
 
+  // Two combined tiles (owner request of 2026-11-02): the wave, its exit gate and the whole plan
+  // in one; what comes next and the founder decisions in the other.
   const tiles = [
-    tile({
-      hero: true,
-      label: `Wave ${wave} progress`,
-      value: `<span class="hero-number">${waveDone}</span> <span class="hero-of">of ${waveTotal} merged</span>`,
-      bar: meter(waveDone, waveTotal, 'bar-hero'),
-      hint: completed ? 'Complete: every requirement merged' : countsHint,
-    }),
-    gate
-      ? tile({
-          label: 'Exit gate',
-          value: `${gate.met} of ${gate.total}`,
-          bar: meter(gate.met, gate.total),
-          hint: gateHint,
-        })
-      : null,
-    tile({
-      label: 'Whole plan',
-      value: `${claims.totalDone} of ${claims.catalogTotal}`,
-      bar: meter(claims.totalDone, claims.catalogTotal),
-      hint: progress
-        ? `Requirements merged across all ${progress.waves.length} waves`
-        : 'Requirements merged across the catalog',
-    }),
-    tile({
-      label: 'Next up',
-      value: claims.next ? chip(claims.next) : 'None',
-      hint: [
-        claims.lastCompleted ? `Last merged: ${chip(claims.lastCompleted)}` : null,
-        implementing.length ? `also in progress: ${implementing.map(chip).join(' ')}` : null,
-      ]
-        .filter(Boolean)
-        .join('; '),
-    }),
+    combinedTile(
+      'Progress',
+      [
+        tilePart({
+          label: `Wave ${wave} progress`,
+          value: `<span class="hero-number">${waveDone}</span> <span class="hero-of">of ${waveTotal} merged</span>`,
+          bar: meter(waveDone, waveTotal, 'bar-hero'),
+          hint: completed ? 'Complete: every requirement merged' : countsHint,
+        }),
+        gate
+          ? tilePart({
+              label: 'Exit gate',
+              value: `${gate.met} of ${gate.total}`,
+              bar: meter(gate.met, gate.total),
+              hint: gateHint,
+            })
+          : null,
+        tilePart({
+          label: 'Whole plan',
+          value: `${claims.totalDone} of ${claims.catalogTotal}`,
+          bar: meter(claims.totalDone, claims.catalogTotal),
+          hint: progress
+            ? `Requirements merged across all ${progress.waves.length} waves`
+            : 'Requirements merged across the catalog',
+        }),
+      ],
+      true,
+    ),
+    combinedTile('Next up and founder decisions', [
+      tilePart({
+        label: 'Next up',
+        value: claims.next ? chip(claims.next) : 'None',
+        hint: [
+          claims.lastCompleted ? `Last merged: ${chip(claims.lastCompleted)}` : null,
+          implementing.length ? `also in progress: ${implementing.map(chip).join(' ')}` : null,
+        ]
+          .filter(Boolean)
+          .join('; '),
+      }),
+      decisionsPart(visuals?.runway ?? null),
+    ]),
     // The summary line already says when nothing is blocked; a tile appears only when something is.
     claims.blocked.length
       ? tile({
@@ -311,7 +347,6 @@ function renderStatus(model) {
           hint: 'Stopped pending a decision or dependency',
         })
       : null,
-    decisionsTile(visuals?.runway ?? null),
     // The hosting spend sits beside the founder decisions (owner request of 2026-11-01).
     spendTile(spend),
   ].filter(Boolean);
@@ -330,11 +365,13 @@ function renderStatus(model) {
     renderLiveStatusSlot(claims.mainSha),
     ...[visuals?.timeline ? renderDeliveryTimeline(visuals.timeline) : null].filter(Boolean),
     '</div>',
+    // The "Now" slot ends the tile row, three cells wide (owner request of 2026-11-02); hidden
+    // until the Worker fills it, so the static tiles share the row on their own.
     '<div class="status-tiles">',
     ...tiles,
+    renderLiveNowSlot(claims.mainSha),
     '</div>',
     renderWaveStrip(progress),
-    renderLiveNowSlot(claims.mainSha),
     '<p class="status-links">Details below: ' +
       [
         `<a href="#${LIVE_ID}">Live activity</a>`,
