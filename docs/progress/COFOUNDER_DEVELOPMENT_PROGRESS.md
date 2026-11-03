@@ -190,7 +190,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 12 | FIX-HOME-004 | Home Intelligence: canonical events and consumers | NOT STARTED | requirement file on `main` (READY); waits for FIX-HOME-006 |
 | 13 | FIX-ID-004 | Customer & Identity: canonical events and consumers | NOT STARTED | requirement file on `main` (READY); waits for FIX-HOME-004 |
 | 14 | FIX-RISK-004 | Trust & Risk: canonical events and consumers | NOT STARTED | requirement file on `main` (READY); every dependency met; implementation begun on draft pull request #174, not merged and not counted |
-| 15 | FIX-ID-005 | Customer & Identity: authorization, policy, audit and failure tests | NOT STARTED | requirement file on `main` (READY); waits for FIX-ID-004 |
+| 15 | FIX-ID-005 | Customer & Identity: authorization, policy, audit and failure tests | IN PROGRESS | branch `req/FIX-ID-005-identity-authorization`, draft pull request #182; started 2026-11-03 beside FIX-HOME-004 and FIX-ID-004 by the founder's decision of 2026-11-03 (file-ownership map in the plan record); merges after FIX-ID-004 |
 | 16 | FIX-HOME-005 | Home Intelligence: authorization, policy, audit and failure tests | NOT STARTED | requirement file on `main` (READY); waits for FIX-HOME-004, FIX-HOME-006, FIX-ID-004, FIX-ID-005 |
 | 17 | FIX-RISK-005 | Trust & Risk: authorization, policy, audit and failure tests | NOT STARTED | requirement file on `main` (READY); waits for FIX-RISK-004, FIX-HOME-006, FIX-ID-005 |
 | 18 | FIX-HO-001 | Authentication and household entry | NOT STARTED | requirement file on `main` (READY); waits for FIX-ID-005; the identity provider founder round is held (pull request #170) |
