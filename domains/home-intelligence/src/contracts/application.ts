@@ -19,8 +19,31 @@ import {
   type Clock,
   type CommandResult,
   type PropertyCommandInput,
+  type SystemActorsOverride,
   createCommandRuntime,
 } from '../application/commands/command-support.js';
+import {
+  GEOGRAPHY_MANAGE,
+  type GeographyCommandInput,
+  closeServiceRegion,
+  openServiceRegion,
+  renameCommunity,
+  renameServiceRegion,
+  updateMarket,
+  updateServiceRegionCoverage,
+} from '../application/commands/geography-commands.js';
+import {
+  type JoinWaitlistCommandInput,
+  type LeaveWaitlistCommandInput,
+  type RemoveUserWaitlistEntriesInput,
+  HOME_WAITLIST_SIZE_GAUGE,
+  WAITLIST_JOIN,
+  WAITLIST_LEAVE,
+  joinWaitlist,
+  leaveWaitlist,
+  removeUserWaitlistEntries,
+} from '../application/commands/waitlist-commands.js';
+import type { WaitlistConsentPort } from '../application/ports/waitlist-consent.js';
 import {
   EQUIPMENT_WRITE,
   type IdentifyEquipmentCommandInput,
@@ -48,6 +71,16 @@ import {
   updatePropertyAddress,
 } from '../application/commands/property-commands.js';
 import type {
+  CommunityResponse,
+  MarketListResponse,
+  MarketResponse,
+  ServiceRegionResponse,
+  ServiceabilityResponse,
+  WaitlistDemandResponse,
+  WaitlistEntriesRemovedResponse,
+  WaitlistEntryLeftResponse,
+  WaitlistEntryListResponse,
+  WaitlistJoinedResponse,
   EquipmentAddedResponse,
   EquipmentDetailResponse,
   EquipmentIdentifiedResponse,
@@ -70,6 +103,19 @@ import {
   listEquipment,
   listPropertiesByIds,
 } from '../application/queries/property-queries.js';
+import {
+  GEOGRAPHY_READ,
+  HOME_SERVICEABILITY_COUNTER,
+  SERVICEABILITY_CHECK,
+  WAITLIST_READ,
+  WAITLIST_READ_DEMAND,
+  checkServiceability,
+  getWaitlistDemand,
+  listMarkets,
+  listMyWaitlistEntries,
+  observeWaitlistSize,
+} from '../application/queries/geography-queries.js';
+import { geographyRepository } from '../infrastructure/repositories/geography-repository.js';
 import { propertyRepository } from '../infrastructure/repositories/property-repository.js';
 
 export { HOME_ERRORS } from '../domain/errors/home-errors.js';
@@ -79,8 +125,28 @@ export type {
   CommandOutcome,
   CommandResult,
   PropertyCommandInput,
+  SystemActor,
+  SystemActorsOverride,
   UserActor,
 } from '../application/commands/command-support.js';
+export type { GeographyCommandInput } from '../application/commands/geography-commands.js';
+export type {
+  JoinWaitlistCommandInput,
+  LeaveWaitlistCommandInput,
+  RemoveUserWaitlistEntriesInput,
+} from '../application/commands/waitlist-commands.js';
+export {
+  HOME_WAITLIST_SIZE_GAUGE,
+  REMOVE_USER_WAITLIST_ENTRIES_KEYS,
+} from '../application/commands/waitlist-commands.js';
+export { HOME_SERVICEABILITY_COUNTER } from '../application/queries/geography-queries.js';
+export {
+  type StaticWaitlistConsent,
+  type WaitlistConsentPort,
+  type WaitlistConsentStatus,
+  WAITLIST_CONSENT_STATUSES,
+  createStaticWaitlistConsent,
+} from '../application/ports/waitlist-consent.js';
 export type { TransitionRecord } from '../domain/state-machines/operation-support.js';
 export type { HomePermission, HomeResourceType } from '../application/commands/permission.js';
 export type { CreatePropertyCommandInput } from '../application/commands/property-commands.js';
@@ -90,12 +156,19 @@ export type * from '../application/queries/dto.js';
 export {
   EQUIPMENT_WRITE,
   FACT_DISPUTE,
+  GEOGRAPHY_MANAGE,
+  GEOGRAPHY_READ,
   PROPERTY_ACTIVATE,
   PROPERTY_ARCHIVE,
   PROPERTY_CREATE,
   PROPERTY_LIST,
   PROPERTY_READ,
   PROPERTY_UPDATE,
+  SERVICEABILITY_CHECK,
+  WAITLIST_JOIN,
+  WAITLIST_LEAVE,
+  WAITLIST_READ,
+  WAITLIST_READ_DEMAND,
   readCreationHousehold,
 };
 
@@ -114,6 +187,21 @@ export const HOME_PERMISSIONS: readonly HomePermission[] = Object.freeze([
   FACT_DISPUTE,
 ]);
 
+/**
+ * Every permission FIX-HOME-006 declares (decision D4; the plan's section 1.2.2 table), each held
+ * equal to its `identity.permissions` row of migration `identity-home-geography-permissions`
+ * (AC-19).
+ */
+export const HOME_GEOGRAPHY_PERMISSIONS: readonly HomePermission[] = Object.freeze([
+  SERVICEABILITY_CHECK,
+  WAITLIST_JOIN,
+  WAITLIST_LEAVE,
+  WAITLIST_READ,
+  GEOGRAPHY_READ,
+  GEOGRAPHY_MANAGE,
+  WAITLIST_READ_DEMAND,
+]);
+
 export interface HomeIntelligenceApplicationOptions {
   /** The handle the queries read on, each in its own transaction. */
   readonly database: Database;
@@ -123,6 +211,13 @@ export interface HomeIntelligenceApplicationOptions {
   readonly telemetry: Telemetry;
   /** Test-only: a fixed clock for `observedAt` and `disputedAt`; production reads the time. */
   readonly clock?: Clock;
+  /**
+   * The waitlist-consent port (FIX-HOME-006 D8), built by the composition root over Customer &
+   * Identity's facade on the decision pool. Without it `JoinWaitlist` fails closed.
+   */
+  readonly waitlistConsent?: WaitlistConsentPort;
+  /** Test-only: the system-actor registry and keys of `RemoveUserWaitlistEntries` (D10). */
+  readonly systemActors?: SystemActorsOverride;
 }
 
 type Command<I, R> = (tx: Transaction, input: I) => Promise<CommandResult<R>>;
@@ -138,6 +233,19 @@ export interface HomeIntelligenceCommands {
   readonly identifyEquipment: Command<IdentifyEquipmentCommandInput, EquipmentIdentifiedResponse>;
   readonly disputePropertyFact: Command<FactCommandInput, FactDisputedResponse>;
   readonly supersedePropertyFact: Command<FactCommandInput, FactSupersededResponse>;
+  // FIX-HOME-006
+  readonly joinWaitlist: Command<JoinWaitlistCommandInput, WaitlistJoinedResponse>;
+  readonly leaveWaitlist: Command<LeaveWaitlistCommandInput, WaitlistEntryLeftResponse>;
+  readonly removeUserWaitlistEntries: Command<
+    RemoveUserWaitlistEntriesInput,
+    WaitlistEntriesRemovedResponse
+  >;
+  readonly updateMarket: Command<GeographyCommandInput, MarketResponse>;
+  readonly renameServiceRegion: Command<GeographyCommandInput, ServiceRegionResponse>;
+  readonly renameCommunity: Command<GeographyCommandInput, CommunityResponse>;
+  readonly updateServiceRegionCoverage: Command<GeographyCommandInput, ServiceRegionResponse>;
+  readonly openServiceRegion: Command<GeographyCommandInput, ServiceRegionResponse>;
+  readonly closeServiceRegion: Command<GeographyCommandInput, ServiceRegionResponse>;
 }
 
 /** The Wave 1 queries (requirement invariant 2), each on its own read transaction. */
@@ -154,11 +262,27 @@ export interface HomeIntelligenceQueries {
     factId: string,
   ) => Promise<ProvenanceHistoryResponse>;
   readonly listPropertiesByIds: (propertyIds: readonly string[]) => Promise<PropertyListResponse>;
+  // FIX-HOME-006
+  readonly checkServiceability: (postalCode: unknown) => Promise<ServiceabilityResponse>;
+  readonly listMyWaitlistEntries: (userId: string) => Promise<WaitlistEntryListResponse>;
+  readonly listMarkets: () => Promise<MarketListResponse>;
+  readonly getWaitlistDemand: () => Promise<WaitlistDemandResponse>;
+}
+
+/** Metrics read from committed data on their own transaction (FIX-HOME-006 D12, R2). */
+export interface HomeIntelligenceObservations {
+  /**
+   * Sets the `home.waitlist.size` gauge from the committed waitlist. The API route calls it in its
+   * `afterCommit` hook after a join or leave; a consumer that removes entries calls it after its own
+   * commit. Never fails.
+   */
+  readonly waitlistSize: () => Promise<void>;
 }
 
 export interface HomeIntelligenceApplication {
   readonly commands: HomeIntelligenceCommands;
   readonly queries: HomeIntelligenceQueries;
+  readonly observations: HomeIntelligenceObservations;
 }
 
 export function createHomeIntelligenceApplication(
@@ -173,11 +297,24 @@ export function createHomeIntelligenceApplication(
   }
   const runtime = createCommandRuntime({
     repository: propertyRepository,
+    geography: geographyRepository,
     logger: options.logger,
     telemetry: options.telemetry,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.waitlistConsent === undefined ? {} : { waitlistConsent: options.waitlistConsent }),
+    ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
   });
-  const reads = Object.freeze({ database, repository: propertyRepository });
+  const reads = Object.freeze({
+    database,
+    repository: propertyRepository,
+    geography: geographyRepository,
+  });
+  const geographyReads = Object.freeze({
+    database,
+    geography: geographyRepository,
+    checks: options.telemetry.counter(HOME_SERVICEABILITY_COUNTER),
+    waitlistSize: options.telemetry.gauge(HOME_WAITLIST_SIZE_GAUGE),
+  });
   const commands: HomeIntelligenceCommands = {
     createProperty: (tx, input) => createProperty(runtime, tx, input),
     updatePropertyAddress: (tx, input) => updatePropertyAddress(runtime, tx, input),
@@ -188,6 +325,15 @@ export function createHomeIntelligenceApplication(
     identifyEquipment: (tx, input) => identifyEquipment(runtime, tx, input),
     disputePropertyFact: (tx, input) => disputePropertyFact(runtime, tx, input),
     supersedePropertyFact: (tx, input) => supersedePropertyFact(runtime, tx, input),
+    joinWaitlist: (tx, input) => joinWaitlist(runtime, tx, input),
+    leaveWaitlist: (tx, input) => leaveWaitlist(runtime, tx, input),
+    removeUserWaitlistEntries: (tx, input) => removeUserWaitlistEntries(runtime, tx, input),
+    updateMarket: (tx, input) => updateMarket(runtime, tx, input),
+    renameServiceRegion: (tx, input) => renameServiceRegion(runtime, tx, input),
+    renameCommunity: (tx, input) => renameCommunity(runtime, tx, input),
+    updateServiceRegionCoverage: (tx, input) => updateServiceRegionCoverage(runtime, tx, input),
+    openServiceRegion: (tx, input) => openServiceRegion(runtime, tx, input),
+    closeServiceRegion: (tx, input) => closeServiceRegion(runtime, tx, input),
   };
   const queries: HomeIntelligenceQueries = {
     getProperty: (propertyId) => getProperty(reads, propertyId),
@@ -196,6 +342,17 @@ export function createHomeIntelligenceApplication(
     getEquipment: (propertyId, equipmentId) => getEquipment(reads, propertyId, equipmentId),
     getProvenanceHistory: (propertyId, factId) => getProvenanceHistory(reads, propertyId, factId),
     listPropertiesByIds: (propertyIds) => listPropertiesByIds(reads, propertyIds),
+    checkServiceability: (postalCode) => checkServiceability(geographyReads, postalCode),
+    listMyWaitlistEntries: (userId) => listMyWaitlistEntries(geographyReads, userId),
+    listMarkets: () => listMarkets(geographyReads),
+    getWaitlistDemand: () => getWaitlistDemand(geographyReads),
   };
-  return Object.freeze({ commands: Object.freeze(commands), queries: Object.freeze(queries) });
+  const observations: HomeIntelligenceObservations = {
+    waitlistSize: () => observeWaitlistSize(geographyReads),
+  };
+  return Object.freeze({
+    commands: Object.freeze(commands),
+    queries: Object.freeze(queries),
+    observations: Object.freeze(observations),
+  });
 }

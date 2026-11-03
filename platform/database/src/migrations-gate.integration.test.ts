@@ -331,8 +331,10 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         const result: Record<string, unknown> = {};
         for (const table of tables) {
           const key = table === 'properties' ? 'id' : 'property_id';
+          // FIX-HOME-006 (0017) adds the nullable market reference; the rest must not change
+          const row = table === 'properties' ? "to_jsonb(t) - 'market_id'" : 'to_jsonb(t)';
           result[table] = await ta().rows(
-            `SELECT to_jsonb(t) AS row FROM home.${table} t WHERE ${key} = $1 ORDER BY to_jsonb(t)::text COLLATE "C"`,
+            `SELECT ${row} AS row FROM home.${table} t WHERE ${key} = $1 ORDER BY (${row})::text COLLATE "C"`,
             [ids.property],
           );
         }
@@ -350,6 +352,13 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      // FIX-HOME-006 D2: no backfill; a property stored before 0017 has no market until its address changes
+      expect(
+        await ta().rows<{ market_id: string | null }>(
+          'SELECT market_id FROM home.properties WHERE id = $1',
+          [ids.property],
+        ),
+      ).toEqual([{ market_id: null }]);
       expect(
         await ta().rows<{ status: string }>(
           'SELECT status FROM home.facts WHERE property_id = $1 ORDER BY status COLLATE "C"',

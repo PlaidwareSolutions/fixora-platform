@@ -8,6 +8,12 @@ import {
   type Telemetry,
   defineCounter,
 } from '@fixora/platform-observability';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  actorViolation,
+  systemActorId,
+} from '@fixora/platform-events';
 import { type JsonObject, isRecord } from '@fixora/shared-types';
 
 import type { PropertyAggregate, PropertyRepository } from '../../domain/aggregates/property.js';
@@ -17,7 +23,15 @@ import type {
   TransitionRecord,
 } from '../../domain/state-machines/operation-support.js';
 import type { ProvenanceActor } from '../../domain/value-objects/actor.js';
+import { addressZipCode } from '../../domain/value-objects/geography.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
+import {
+  type GeographyRepository,
+  NO_GEOGRAPHY,
+  type PropertyGeography,
+  geographyRepository,
+} from '../../infrastructure/repositories/geography-repository.js';
+import { type WaitlistConsentPort, isWaitlistConsentPort } from '../ports/waitlist-consent.js';
 
 /**
  * What every Home Intelligence command shares (FIX-HOME-002 decisions D6 and D9): the closed-body
@@ -47,15 +61,42 @@ export interface UserActor {
   readonly userId: string;
 }
 
-export type CommandOutcome = 'created' | 'changed';
+/** A registered system actor (ADR-0012 R4), by its registry `actor_id` (FIX-HOME-006 D10). */
+export interface SystemActor {
+  readonly type: 'system';
+  readonly id: string;
+}
+
+/** The operations a system actor may invoke, each with the registry keys it names (FIX-HOME-006 D10). */
+export type SystemOperation = 'RemoveUserWaitlistEntries';
+
+/**
+ * Test-only (FIX-HOME-006 D10, in the FIX-ID-002 D10 pattern): a registry and per-operation keys
+ * that replace the production ones. Production compositions pass neither.
+ */
+export interface SystemActorsOverride {
+  readonly registry: SystemActorRegistry;
+  readonly keys: Readonly<Partial<Record<SystemOperation, readonly string[]>>>;
+}
+
+/**
+ * `created` and `changed` as before; `unchanged` when a command found its result already in place
+ * (a second `JoinWaitlist` for the same ZIP, FIX-HOME-006 D10); `deleted` when it removed rows.
+ */
+export type CommandOutcome = 'created' | 'changed' | 'unchanged' | 'deleted';
 
 /** What a command returns: the purpose-built DTO and the FIX-HOME-003 transition record. */
 export interface CommandResult<D> {
   readonly outcome: CommandOutcome;
   readonly aggregateId: string;
   readonly data: D;
-  /** Ids, statuses and the source type only (FIX-HOME-003 D9): FIX-HOME-004 builds events from it. */
-  readonly transition: TransitionRecord;
+  /**
+   * Ids, statuses and the source type only (FIX-HOME-003 D9): FIX-HOME-004 builds events from it.
+   * `null` for the geography and waitlist commands, which publish no event (FIX-HOME-006).
+   */
+  readonly transition: TransitionRecord | null;
+  /** The market the change concerns, when known: `market_id` on the domain log line (FIX-HOME-006 D12). */
+  readonly marketId?: string | null;
 }
 
 /** The clock the commands read for `observedAt` and `disputedAt`; a test fixes it. */
@@ -68,12 +109,25 @@ export interface CommandRuntimeOptions {
   readonly clock?: Clock;
   /** Server-generated ids (Data Architecture section 5); a test may fix them. */
   readonly newId?: () => string;
+  /** The geography and waitlist repository (FIX-HOME-006); the PostgreSQL one by default. */
+  readonly geography?: GeographyRepository;
+  /**
+   * The waitlist-consent port (FIX-HOME-006 D8), implemented by the composition root. Without it
+   * `JoinWaitlist` fails closed with `HOME_WAITLIST_CONSENT_UNAVAILABLE`.
+   */
+  readonly waitlistConsent?: WaitlistConsentPort;
+  /** Test-only: the system-actor registry and keys (FIX-HOME-006 D10). */
+  readonly systemActors?: SystemActorsOverride;
 }
 
 export interface CommandRuntime {
   readonly repository: PropertyRepository;
+  readonly geography: GeographyRepository;
+  readonly waitlistConsent: WaitlistConsentPort | undefined;
+  readonly systemActors: SystemActorsOverride | undefined;
   readonly logger: Logger;
   readonly counter: Counter;
+  readonly telemetry: Telemetry;
   readonly clock: Clock;
   readonly newId: () => string;
 }
@@ -90,10 +144,27 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
   if (!isRecord(telemetry) || typeof telemetry.counter !== 'function') {
     throw new TypeError('createCommandRuntime: telemetry must be a Telemetry');
   }
+  const { waitlistConsent, systemActors } = options;
+  if (waitlistConsent !== undefined && !isWaitlistConsentPort(waitlistConsent)) {
+    throw new TypeError('createCommandRuntime: waitlistConsent must be a WaitlistConsentPort');
+  }
+  if (
+    systemActors !== undefined &&
+    (!isRecord(systemActors) ||
+      !isRecord(systemActors.registry) ||
+      !Array.isArray(systemActors.registry.entries) ||
+      !isRecord(systemActors.keys))
+  ) {
+    throw new TypeError('createCommandRuntime: systemActors must be { registry, keys }');
+  }
   return Object.freeze({
     repository,
+    geography: options.geography ?? geographyRepository,
+    waitlistConsent,
+    systemActors,
     logger: logger.child({ domain: DOMAIN }),
     counter: telemetry.counter(HOME_COMMANDS_COUNTER),
+    telemetry,
     clock: options.clock ?? (() => new Date()),
     newId: options.newId ?? (() => crypto.randomUUID()),
   });
@@ -173,9 +244,46 @@ export async function loadForCommand(
   return aggregate;
 }
 
-/** Records the one audit row of a change in the caller's transaction (D9). */
-export async function audit(tx: Transaction, input: AuditEventInput): Promise<void> {
-  await recordAuditEvent(tx, input);
+/** Records the one audit row of a change in the caller's transaction (D9), with the test registry if any. */
+export async function audit(
+  tx: Transaction,
+  input: AuditEventInput,
+  registry?: SystemActorRegistry,
+): Promise<void> {
+  await recordAuditEvent(tx, input, registry === undefined ? {} : { registry });
+}
+
+/**
+ * FIX-HOME-006 D10 (ADR-0012, "System-actor registry": the operation names the system actors that
+ * may invoke it), in the FIX-ID-002 D10 form: the actor must be `system` with the `actor_id` of one
+ * of the operation's keys in the registry; anything else is a `TypeError` naming the rule, never
+ * the value, before any statement.
+ */
+export function assertSystemActor(
+  runtime: CommandRuntime,
+  operation: SystemOperation,
+  productionKeys: readonly string[],
+  value: unknown,
+): SystemActor {
+  const registry = runtime.systemActors?.registry ?? SYSTEM_ACTORS;
+  const keys = runtime.systemActors?.keys[operation] ?? productionKeys;
+  const candidate = isRecord(value) ? value : {};
+  const id = candidate.id;
+  if (
+    candidate.type !== 'system' ||
+    typeof id !== 'string' ||
+    actorViolation(candidate.type, id, registry) !== undefined ||
+    !keys.some(
+      (key) =>
+        registry.entries.some((entry) => entry.key === key) &&
+        systemActorId(key, registry).toLowerCase() === id.toLowerCase(),
+    )
+  ) {
+    throw new TypeError(
+      `${operation}: actor must be a registered system actor this operation names (ADR-0012; FIX-HOME-006 D10)`,
+    );
+  }
+  return Object.freeze({ type: 'system', id: id.toLowerCase() });
 }
 
 /** The D9 summary of the property root: status and version only. */
@@ -187,6 +295,8 @@ export interface ObservedCommand {
   readonly operation: string;
   /** The aggregate id when known before the command runs (a path id); for the log of a refusal. */
   readonly aggregateId?: string;
+  /** `property` unless named (FIX-HOME-006: `market`, `service_region`, `community`, `waitlist_entry`). */
+  readonly aggregateType?: string;
 }
 
 function observeOutcome(
@@ -195,6 +305,7 @@ function observeOutcome(
   result: string,
   aggregateId: string | undefined,
   errorCode: string | undefined,
+  marketId?: string | null,
 ): void {
   const labels: Record<string, string> = { operation: command.operation, result };
   if (errorCode !== undefined) labels.error_code = errorCode;
@@ -205,8 +316,9 @@ function observeOutcome(
   }
   const fields: LogFields = {
     operation: command.operation,
-    aggregate_type: 'property',
+    aggregate_type: command.aggregateType ?? 'property',
     ...(aggregateId === undefined ? {} : { aggregate_id: aggregateId }),
+    ...(typeof marketId === 'string' ? { market_id: marketId } : {}),
     result,
     ...(errorCode === undefined ? {} : { error_code: errorCode }),
   };
@@ -240,7 +352,7 @@ export async function observe<D>(
     );
     throw error;
   }
-  observeOutcome(runtime, command, result.outcome, result.aggregateId, undefined);
+  observeOutcome(runtime, command, result.outcome, result.aggregateId, undefined, result.marketId);
   return Object.freeze(result);
 }
 
@@ -272,8 +384,47 @@ export interface PropertyCommandSpec<P, D> {
   ) => OperationResult;
   /** The ids and statuses the audit summary adds to the root's status and version (D9). */
   readonly summary?: (transition: TransitionRecord) => JsonObject;
-  /** The response DTO, from the saved aggregate. */
-  readonly respond: (saved: PropertyAggregate, transition: TransitionRecord) => D;
+  /**
+   * FIX-HOME-006 D2: re-resolve and record the property's market from the saved address (the
+   * address command); every other command keeps the recorded market.
+   */
+  readonly resolveMarket?: boolean;
+  /** The response DTO, from the saved aggregate and the property's geography (FIX-HOME-006 D15). */
+  readonly respond: (
+    saved: PropertyAggregate,
+    transition: TransitionRecord,
+    geography: PropertyGeography,
+  ) => D;
+}
+
+/**
+ * FIX-HOME-006 D2: the market an address resolves to, `null` for no address, a non-US address or a
+ * ZIP no `ACTIVE` market covers; recorded on the property in the request transaction. Never
+ * refuses (OD-HOME-006-01).
+ */
+export async function recordPropertyMarket(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  propertyId: string,
+  address: { readonly countryCode: string; readonly postalCode: string } | null,
+): Promise<string | null> {
+  const zip = addressZipCode(address);
+  const marketId =
+    zip === undefined || address === null
+      ? null
+      : await runtime.geography.resolveMarketId(tx, address.countryCode, zip);
+  await runtime.geography.setPropertyMarket(tx, propertyId, marketId);
+  return marketId;
+}
+
+/** FIX-HOME-006 D15: the property's geography as stored now, in the request transaction. */
+export async function propertyGeography(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  propertyId: string,
+): Promise<PropertyGeography> {
+  const read = await runtime.geography.readPropertyGeography(tx, [propertyId]);
+  return read.get(propertyId) ?? NO_GEOGRAPHY;
 }
 
 /**
@@ -302,6 +453,10 @@ export function runOnProperty<P, D>(
       const loaded = await loadForCommand(runtime, tx, propertyId, expectedVersion);
       const result = spec.run(loaded, fields, provenanceActor(actor));
       const saved = await runtime.repository.saveProperty(tx, result.state);
+      if (spec.resolveMarket === true) {
+        await recordPropertyMarket(runtime, tx, propertyId, saved.address);
+      }
+      const geography = await propertyGeography(runtime, tx, propertyId);
       await audit(tx, {
         actor: provenanceActor(actor),
         action: spec.action,
@@ -312,8 +467,9 @@ export function runOnProperty<P, D>(
       return {
         outcome: spec.outcome,
         aggregateId: propertyId,
-        data: spec.respond(saved, result.transition),
+        data: spec.respond(saved, result.transition, geography),
         transition: result.transition,
+        marketId: geography.marketId,
       };
     },
   );

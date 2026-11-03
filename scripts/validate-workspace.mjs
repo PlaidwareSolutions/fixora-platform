@@ -320,7 +320,24 @@ const MANIFEST_SHAPE = Object.freeze({
   manual_fallback: 'list',
   observability: 'object',
   future_extraction: 'list',
+  ports: 'ports?',
 });
+
+/**
+ * ADR-0011 Verification, "Declared ports" (FIX-HOME-006 decision D9): the optional manifest key
+ * `ports` lists the synchronous cross-domain calls a domain makes, each `{ port, provider,
+ * operation, kind }`, in the consumer's vocabulary (S2). The provider is an approved domain other
+ * than the declaring one, and the operation is one of the provider manifest's queries (`kind:
+ * query`) or commands (`kind: command`). A synchronous command is allowed only on this list, which
+ * cites ADR-0011 S3: in Wave 1 it holds Trust & Risk `EvaluatePolicy` alone. That Trust & Risk
+ * declares no port, and that the declared port graph is acyclic (S4), are `ARCH_DOMAIN_CYCLE`'s.
+ */
+export const PORT_COMMAND_ALLOWLIST = Object.freeze([
+  Object.freeze({ provider: 'trust-risk', operation: 'EvaluatePolicy', adr: 'ADR-0011 S3' }),
+]);
+export const PORT_KINDS = Object.freeze(['query', 'command']);
+const PORT_KEYS = Object.freeze(['port', 'provider', 'operation', 'kind']);
+const PORT_NAME = /^[A-Z][A-Za-z0-9]*$/;
 
 const APP_PACKAGE_NAMES = new Set(APPROVED_DEPLOYABLES.map((app) => app.name));
 
@@ -614,9 +631,13 @@ function validateDomainManifest(domain, manifest, registry, fail) {
           ? typeof value === 'number'
           : kind === 'list'
             ? isStringList(value)
-            : typeof value === 'object' && value !== null && !Array.isArray(value);
+            : kind === 'ports'
+              ? Array.isArray(value)
+              : typeof value === 'object' && value !== null && !Array.isArray(value);
     if (!ok) {
-      invalid(`"${key}" must be a ${kind === 'list' ? 'list of non-empty strings' : kind}`);
+      invalid(
+        `"${key}" must be a ${kind === 'list' ? 'list of non-empty strings' : kind === 'ports' ? 'list of ports' : kind}`,
+      );
       shapeOk = false;
     }
   }
@@ -747,6 +768,7 @@ function validateDomains(root, fail) {
   }
 
   const registry = readEventRegistry(root, fail);
+  const manifests = new Map();
 
   for (const domain of APPROVED_DOMAINS) {
     const rel = `domains/${domain.dir}`;
@@ -914,6 +936,81 @@ function validateDomains(root, fail) {
       continue;
     }
     validateDomainManifest(domain, manifest, registry, fail);
+    manifests.set(domain.dir, manifest);
+  }
+  validateDomainPorts(manifests, fail);
+}
+
+/**
+ * ADR-0011 Verification, "Declared ports" (`REPO_DOMAIN_MANIFEST_PORT`; FIX-HOME-006 D9): each
+ * declared port is a map of exactly `port`, `provider`, `operation` and `kind`; the port name is
+ * PascalCase and unique in its manifest; the provider is an approved domain other than the
+ * declaring one; the operation is in the provider manifest's queries or commands, by kind; and a
+ * `kind: command` port is on `PORT_COMMAND_ALLOWLIST`.
+ */
+function validateDomainPorts(manifests, fail) {
+  for (const [dir, manifest] of manifests) {
+    if (!manifest || typeof manifest !== 'object' || !Array.isArray(manifest.ports)) continue;
+    const path = `domains/${dir}/manifest.yaml`;
+    const portFail = (message) => fail('REPO_DOMAIN_MANIFEST_PORT', message, path);
+    const names = new Set();
+    manifest.ports.forEach((entry, index) => {
+      const at = `ports[${String(index)}]`;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        portFail(`${at} must be a map of ${PORT_KEYS.join(', ')}`);
+        return;
+      }
+      const keys = Object.keys(entry);
+      if (keys.length !== PORT_KEYS.length || !PORT_KEYS.every((key) => keys.includes(key))) {
+        portFail(`${at} must have exactly the keys ${PORT_KEYS.join(', ')}`);
+        return;
+      }
+      const { port, provider, operation, kind } = entry;
+      if (typeof port !== 'string' || !PORT_NAME.test(port)) {
+        portFail(`${at}.port must be a PascalCase name`);
+      } else if (names.has(port)) {
+        portFail(`${at}.port ${port} is declared more than once`);
+      } else {
+        names.add(port);
+      }
+      if (!PORT_KINDS.includes(kind)) {
+        portFail(`${at}.kind must be one of ${PORT_KINDS.join(', ')}`);
+        return;
+      }
+      if (typeof provider !== 'string' || !DOMAIN_DIRS.has(provider)) {
+        portFail(`${at}.provider must be an approved domain (APPROVED_DOMAINS)`);
+        return;
+      }
+      if (provider === dir) {
+        portFail(`${at}.provider names the declaring domain; a port crosses to another domain`);
+        return;
+      }
+      const providerManifest = manifests.get(provider);
+      const operations =
+        providerManifest && typeof providerManifest.operations === 'object'
+          ? providerManifest.operations[kind === 'query' ? 'queries' : 'commands']
+          : undefined;
+      if (
+        typeof operation !== 'string' ||
+        !Array.isArray(operations) ||
+        !operations.includes(operation)
+      ) {
+        portFail(
+          `${at}.operation must be one of ${provider}'s ${kind === 'query' ? 'queries' : 'commands'} in its manifest`,
+        );
+        return;
+      }
+      if (
+        kind === 'command' &&
+        !PORT_COMMAND_ALLOWLIST.some(
+          (allowed) => allowed.provider === provider && allowed.operation === operation,
+        )
+      ) {
+        portFail(
+          `${at} is a synchronous command (kind: command) that is not on the ADR-0011 S3 allowlist (${PORT_COMMAND_ALLOWLIST.map((allowed) => `${allowed.provider} ${allowed.operation}`).join(', ')})`,
+        );
+      }
+    });
   }
 }
 
