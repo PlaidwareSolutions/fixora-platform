@@ -103,11 +103,27 @@ so an invalid entry stops the process (D7; ADR-0010 PE-17), and the start line c
 (`declared_policies`).
 The table of metrics and the convention later domains follow are in the observability package README.
 
+## Consumer runner (FIX-ID-004)
+
+The worker runs a BullMQ consumer runner beside the dispatcher (`createEventJobWorker` of
+`@fixora/platform-queues`; routing in `src/consumers.ts`). Each `event.dispatch` job is validated against
+the loaded event contracts, then handed to every consumer registered for its type, each in its own
+transaction under `consumeOnce`, with the event's correlation and the event as causation. A final
+failure writes `platform.job_failures`; a job that is not a valid dispatched envelope is recorded at once and never applied. A type no consumer handles completes with no effect.
+Registered consumers: `customer-identity.property-created` (grants the household named in
+`PROPERTY_CREATED` access, through the registered schema) and `customer-identity.account-deleted`
+(asks the Trust & Risk hold query, then erases through the identity erase operation).
+`AccountDeletionWorkflow` runs on the in-process scheduler; while founder decision OD-0011-2 is
+unresolved it publishes nothing and nothing is erased in any environment.
+Metrics: `events.consumer.lag`, `events.consumer.failures`, `events.consumer.duplicates`,
+`events.consumer.unknown_versions`. Configuration (required, no defaults):
+`EVENT_CONSUMER_CONCURRENCY`, `EVENT_CONSUMER_MAX_ATTEMPTS`, `EVENT_CONSUMER_BACKOFF_BASE_MS`,
+`EVENT_CONSUMER_BACKOFF_MAX_MS`, `EVENT_CONSUMER_JOB_TIMEOUT_MS`, `EVENT_CONSUMER_JOB_RETENTION_MS`,
+`ACCOUNT_DELETION_INTERVAL_MS`, `ACCOUNT_DELETION_RUN_BOUND_MS`. Redis loss is reported by the
+existing `/health/ready` Redis check.
+
 ## What is deliberately not here
 
-- The consumer runner: a BullMQ worker that routes `event.dispatch` jobs to registered consumers under
-  `consumeOnce` (`@fixora/platform-idempotency`), with its own attempts, back-off and failure records.
-  It arrives with the first requirement that registers a consumer.
 - A public health endpoint: the worker has no public ingress (Deployment Manifest section 11). Its
   private health listener (FIX-OBS-001) starts only when `WORKER_HEALTH_PORT` and
   `WORKER_HEALTH_CHECK_TIMEOUT_MS` are set: `GET /health/live` is 200 while the process and its dispatch

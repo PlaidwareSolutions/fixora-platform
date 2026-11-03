@@ -661,7 +661,7 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     const consumerOf = (holds: typeof realHolds) =>
       (job(undefined, holds).consumers.find(
         (consumer) => consumer.name === 'customer-identity.account-deleted',
-      ) ?? defineEventConsumerNever()) as EventConsumer;
+      ) ?? defineEventConsumerNever());
     const routerOf = (holds: typeof realHolds) =>
       createConsumerRouter({
         database: db(),

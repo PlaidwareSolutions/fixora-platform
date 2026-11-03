@@ -227,6 +227,15 @@ OD-ID-002-04.
 `identity.commands` (labels `operation`, `result`, `error_code`, `consent_type`) through the
 telemetry port; no personal data, no provider subject.
 
+## Events and consumers (FIX-ID-004)
+
+Every FIX-ID-002 command appends its events through the required outbox in the command transaction
+(promotions and disabled preferences are their own events). Two consumers run in the worker, each as a
+registered system actor: `customer-identity.property-created` (calls `GrantPropertyAccess` for the
+household in the payload) and `customer-identity.account-deleted` (hold query through a declared port,
+then the erase operation; a failed or active hold means no deletion). `AccountDeletionWorkflow`
+publishes `USER_DELETION_DUE` only once the delay of OD-0011-2 is decided; until then it publishes nothing.
+
 ## Errors
 
 `src/domain/errors/identity-errors.ts` (`IDENTITY_ERRORS`): `IDENTITY_ALREADY_MAPPED`,
