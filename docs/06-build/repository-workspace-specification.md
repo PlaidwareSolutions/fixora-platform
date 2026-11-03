@@ -157,6 +157,8 @@ domains/service-execution/
 └── manifest.yaml
 ```
 
+`src/policies/` - the domain's code policy definitions (`definePolicy`), frozen from their first merge to `main` and checked by `ARCH_POLICY_PURITY` and the definition snapshot (ADR-0010 PE-17, PE-23).
+
 # 6. Dependency Rules
 
 Allowed:
