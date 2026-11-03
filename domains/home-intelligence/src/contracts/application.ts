@@ -13,6 +13,7 @@
  */
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
 
 import {
@@ -205,6 +206,12 @@ export const HOME_GEOGRAPHY_PERMISSIONS: readonly HomePermission[] = Object.free
 export interface HomeIntelligenceApplicationOptions {
   /** The handle the queries read on, each in its own transaction. */
   readonly database: Database;
+  /**
+   * The transactional outbox the property commands append their canonical events through
+   * (FIX-HOME-004 D5, D6), built by the composition root over the loaded event contracts
+   * (`createOutbox({ contracts: loadEventContracts(...) })`). Required.
+   */
+  readonly outbox: Outbox;
   /** The domain log line of every command (D6), through the FIX-PLAT-002 logger port. */
   readonly logger: Logger;
   /** The `home.commands` counter (D6), through the FIX-OBS-002 telemetry port. */
@@ -297,6 +304,7 @@ export function createHomeIntelligenceApplication(
   }
   const runtime = createCommandRuntime({
     repository: propertyRepository,
+    outbox: options.outbox,
     geography: geographyRepository,
     logger: options.logger,
     telemetry: options.telemetry,

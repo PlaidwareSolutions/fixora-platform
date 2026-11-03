@@ -54,6 +54,7 @@ operations:
   queries:
     - GetEffectivePolicy
     - GetPolicyDecision
+    - GetPolicyVersion
     - ListPolicies
     - ListPolicyVersions
     - GetEligibilityBlocks

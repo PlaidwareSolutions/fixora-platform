@@ -1,10 +1,76 @@
 /**
- * @fixora/domain-home-intelligence - domain event contract (`contracts/events.ts`).
+ * @fixora/domain-home-intelligence - domain event contract (`contracts/events.ts`, the "./events" entry).
  *
- * FIX-REPO-004 establishes this domain package's structure and boundary only. This file is the
- * "./events" entry point of the exports map. The canonical events this domain publishes are
- * declared in `manifest.yaml` and registered in the canonical event registry; their envelope,
- * schemas and TypeScript types are owned by FIX-EVT-001 and the domain's foundation
- * requirements. Nothing is exported until they land.
+ * The canonical events Home Intelligence publishes in Wave 1 (FIX-HOME-004, decisions D1 to D4):
+ * their identities, producer and aggregate type, and the TypeScript shapes of their registered
+ * payloads, which live in `@fixora/event-types` (the requirement's step 3) and are re-exported here
+ * so both paths agree. The machine-readable contracts are
+ * `contracts/events/home-intelligence/*.v1.schema.json`, registered in
+ * `contracts/events/registry.json`; `@fixora/platform-events` validates a value against them, and
+ * these types never make a value trustworthy by themselves. The seven other events of
+ * `manifest.yaml` `publishes` stay `pending` until the requirement that adds their entity or job
+ * registers them. Home Intelligence consumes no event in Wave 1 (specification section 10 lists
+ * later waves' events; FIX-HOME-005 adds the consent and deletion consumers).
+ *
+ * Types and constants only: no runtime dependency, no `Transaction`.
  */
-export {};
+
+export type {
+  EquipmentAddedPayloadV1,
+  EquipmentIdentifiedPayloadV1,
+  FactSourceTypeV1,
+  FactStatusV1,
+  FactSubjectV1,
+  PropertyCreatedPayloadV1,
+  PropertyFactDisputedPayloadV1,
+  PropertyFactSupersededPayloadV1,
+  PropertyStatusV1,
+  PropertySystemAddedPayloadV1,
+  PropertyUpdatedPayloadV1,
+} from '@fixora/event-types';
+
+/** The identity of a registered event: its catalog constant, type and payload version. */
+export interface HomeIntelligenceEventIdentity {
+  readonly constant: string;
+  readonly eventType: string;
+  readonly version: number;
+}
+
+const identity = (constant: string): HomeIntelligenceEventIdentity =>
+  Object.freeze({
+    constant,
+    eventType: `fixora.home_intelligence.${constant.toLowerCase()}`,
+    version: 1,
+  });
+
+/** `CreateProperty`: a property record exists, `DRAFT`, for a household (ADR-0011 P-a). */
+export const PROPERTY_CREATED = identity('PROPERTY_CREATED');
+/** `UpdatePropertyAddress`, `ActivateProperty`, `ArchiveProperty`: the root changed. */
+export const PROPERTY_UPDATED = identity('PROPERTY_UPDATED');
+/** `AddPropertySystem`. */
+export const PROPERTY_SYSTEM_ADDED = identity('PROPERTY_SYSTEM_ADDED');
+/** `AddEquipment`. */
+export const EQUIPMENT_ADDED = identity('EQUIPMENT_ADDED');
+/** `IdentifyEquipment`: a model or serial identifier fact, never its value. */
+export const EQUIPMENT_IDENTIFIED = identity('EQUIPMENT_IDENTIFIED');
+/** `DisputePropertyFact`. */
+export const PROPERTY_FACT_DISPUTED = identity('PROPERTY_FACT_DISPUTED');
+/** `SupersedePropertyFact`. */
+export const PROPERTY_FACT_SUPERSEDED = identity('PROPERTY_FACT_SUPERSEDED');
+
+/** The seven Wave 1 events, in the requirement's order (rule 1). */
+export const HOME_INTELLIGENCE_EVENTS: readonly HomeIntelligenceEventIdentity[] = Object.freeze([
+  PROPERTY_CREATED,
+  PROPERTY_UPDATED,
+  PROPERTY_SYSTEM_ADDED,
+  EQUIPMENT_ADDED,
+  EQUIPMENT_IDENTIFIED,
+  PROPERTY_FACT_DISPUTED,
+  PROPERTY_FACT_SUPERSEDED,
+]);
+
+/** The `producer` and registry owner of every Home Intelligence event. */
+export const HOME_INTELLIGENCE_PRODUCER = 'home-intelligence';
+
+/** The `aggregate_type` of every Wave 1 Home Intelligence event: the Property aggregate root. */
+export const PROPERTY_AGGREGATE = 'Property';

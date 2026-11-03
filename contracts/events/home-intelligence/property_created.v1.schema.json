@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:property_created:v1",
+  "title": "fixora.home_intelligence.property_created payload, version 1",
+  "description": "A property record was created DRAFT by CreateProperty (Home Intelligence specification sections 5 and 9; ADR-0011 'Property creation', sub-decision P-a). Registered by FIX-HOME-004 (decisions D1 and D2). Customer & Identity's consumer (FIX-ID-004) grants the household in the payload access to the property. Identifiers, the status and the aggregate version only: never an address part, a name, an e-mail or a phone. The property's market is the envelope's market_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["property_id", "property_version", "household_id", "created_by_user_id", "status"],
+  "properties": {
+    "property_id": { "type": "string", "format": "uuid" },
+    "property_version": { "type": "integer", "minimum": 1 },
+    "household_id": { "type": "string", "format": "uuid" },
+    "created_by_user_id": { "type": "string", "format": "uuid" },
+    "status": { "type": "string", "enum": ["DRAFT"] }
+  }
+}

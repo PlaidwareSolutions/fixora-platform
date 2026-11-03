@@ -1,3 +1,8 @@
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { ConfigError } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import {
@@ -5,6 +10,7 @@ import {
   type Database,
   type createDatabase,
 } from '@fixora/platform-database';
+import { EventContractsError, findRepositoryRoot } from '@fixora/platform-events';
 import { createMemorySink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
@@ -102,6 +108,59 @@ describe('startApi', () => {
     );
     expect(created).toBe(0);
     expect(fake.calls).toEqual([]);
+  });
+
+  test('FIX-HOME-004 D6: a checkout without valid event contracts is refused before anything opens (fail closed)', async () => {
+    // a root with no contracts at all, and a root whose registry breaks its schema
+    const empty = mkdtempSync(join(tmpdir(), 'fixora-api-no-contracts-'));
+    const broken = mkdtempSync(join(tmpdir(), 'fixora-api-broken-contracts-'));
+    const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+    if (root === undefined) throw new Error('the repository root was not found');
+    cpSync(join(root, 'contracts/events'), join(broken, 'contracts/events'), { recursive: true });
+    writeFileSync(join(broken, 'contracts/events/registry.json'), '{ "events": "none" }');
+    try {
+      for (const repositoryRoot of [empty, broken]) {
+        const fake = refusingDatabase();
+        const sink = createMemorySink();
+        let created = 0;
+        let listening = false;
+        const error = await startApi({
+          source: {
+            APP_ENV: 'development',
+            NODE_ENV: 'test',
+            SERVICE_NAME: 'fixora-api',
+            SERVICE_VERSION: 'test',
+            DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(
+              ':',
+            ),
+            PORT: '0',
+            API_BODY_LIMIT_BYTES: '65536',
+            API_REQUEST_TIMEOUT_MS: '5000',
+            API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+            API_CORS_ALLOWED_ORIGINS: 'none',
+          },
+          signal: new AbortController().signal,
+          sink,
+          repositoryRoot,
+          createDatabase: (...args) => {
+            created += 1;
+            return fake.create(...args);
+          },
+          onListening: () => {
+            listening = true;
+          },
+        }).catch((e: unknown) => e);
+        expect(error, repositoryRoot).toBeInstanceOf(Error);
+        if (repositoryRoot === broken) expect(error).toBeInstanceOf(EventContractsError);
+        expect(created).toBe(0);
+        expect(fake.calls).toEqual([]);
+        expect(listening).toBe(false);
+        expect(sink.records.map((r) => r.message)).not.toContain('fixora-api started: listening');
+      }
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+      rmSync(broken, { recursive: true, force: true });
+    }
   });
 
   test('violation (FIX-DEP-007 D4): a refusing migration gate, with no wait, fails the start before listening, logged with the identity', async () => {

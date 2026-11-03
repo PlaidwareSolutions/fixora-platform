@@ -1,0 +1,56 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000000011",
+    "event_type": "fixora.home_intelligence.property_updated",
+    "event_version": 1,
+    "aggregate_type": "Property",
+    "aggregate_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000005011",
+    "occurred_at": "2026-11-06T16:00:00.000Z",
+    "recorded_at": "2026-11-06T16:00:00.045Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000005021",
+    "market_id": "acd061c7-60c3-4619-b6e2-c138cbb34abe",
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000000011",
+    "causation_id": null,
+    "payload": {
+      "property_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000005011",
+      "property_version": 2,
+      "changed": ["address"],
+      "status": {
+        "from": "DRAFT",
+        "to": "DRAFT"
+      }
+    },
+    "metadata": {
+      "producer": "home-intelligence",
+      "schema": "fixora.home_intelligence.property_updated.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000000012",
+    "event_type": "fixora.home_intelligence.property_updated",
+    "event_version": 1,
+    "aggregate_type": "Property",
+    "aggregate_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000005012",
+    "occurred_at": "2026-11-06T16:15:00.000Z",
+    "recorded_at": "2026-11-06T16:15:00.045Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000005021",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000000012",
+    "causation_id": null,
+    "payload": {
+      "property_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000005012",
+      "property_version": 3,
+      "changed": ["status"],
+      "status": {
+        "from": "DRAFT",
+        "to": "ACTIVE"
+      }
+    },
+    "metadata": {
+      "producer": "home-intelligence",
+      "schema": "fixora.home_intelligence.property_updated.v1"
+    }
+  }
+]

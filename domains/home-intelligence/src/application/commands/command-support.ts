@@ -14,6 +14,7 @@ import {
   actorViolation,
   systemActorId,
 } from '@fixora/platform-events';
+import type { Outbox, OutboxEventInput } from '@fixora/platform-outbox';
 import { type JsonObject, isRecord } from '@fixora/shared-types';
 
 import type { PropertyAggregate, PropertyRepository } from '../../domain/aggregates/property.js';
@@ -38,10 +39,13 @@ import { type WaitlistConsentPort, isWaitlistConsentPort } from '../ports/waitli
  * validation, the load with its expected-version check, the audit write in the caller's
  * transaction, and the outcome counter and domain log line. A command never opens, commits or rolls
  * back a transaction, never authorises (the route's `access` declaration did, ADR-0011 S5), never
- * evaluates a policy (none is declared in Wave 1, OD-HOME-006-01) and never appends to the outbox:
- * FIX-HOME-004 appends from the `transition` each command returns. Handler order (specification
- * section 7): load -> expected version -> invariants (the FIX-HOME-003 operation) -> mutate ->
- * persist state + audit in the request transaction -> stable result or error.
+ * evaluates a policy (none is declared in Wave 1, OD-HOME-006-01). Since FIX-HOME-004 (D5) every
+ * property command appends its one canonical event through the required `outbox`, built from the
+ * `transition` its operation returns, as the last write of the request transaction, so the state,
+ * the market record, the audit row and the event commit or roll back together. Handler order
+ * (specification section 7): load -> expected version -> invariants (the FIX-HOME-003 operation) ->
+ * mutate -> persist state + market + audit + event in the request transaction -> stable result or
+ * error.
  */
 
 export const DOMAIN = 'home-intelligence';
@@ -97,6 +101,8 @@ export interface CommandResult<D> {
   readonly transition: TransitionRecord | null;
   /** The market the change concerns, when known: `market_id` on the domain log line (FIX-HOME-006 D12). */
   readonly marketId?: string | null;
+  /** The type of the one event the command appended (FIX-HOME-004 D7): on the domain log line. */
+  readonly eventType?: string;
 }
 
 /** The clock the commands read for `observedAt` and `disputedAt`; a test fixes it. */
@@ -104,6 +110,12 @@ export type Clock = () => Date;
 
 export interface CommandRuntimeOptions {
   readonly repository: PropertyRepository;
+  /**
+   * The transactional outbox every property command appends its event through (FIX-HOME-004 D5),
+   * built by the composition root over the loaded event contracts. Required: an optional outbox
+   * would let a composition silently drop events.
+   */
+  readonly outbox: Outbox;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
   readonly clock?: Clock;
@@ -122,6 +134,7 @@ export interface CommandRuntimeOptions {
 
 export interface CommandRuntime {
   readonly repository: PropertyRepository;
+  readonly outbox: Outbox;
   readonly geography: GeographyRepository;
   readonly waitlistConsent: WaitlistConsentPort | undefined;
   readonly systemActors: SystemActorsOverride | undefined;
@@ -134,9 +147,12 @@ export interface CommandRuntime {
 
 export function createCommandRuntime(options: CommandRuntimeOptions): CommandRuntime {
   if (!isRecord(options)) throw new TypeError('createCommandRuntime: options must be an object');
-  const { repository, logger, telemetry } = options;
+  const { repository, outbox, logger, telemetry } = options;
   if (!isRecord(repository) || typeof repository.loadProperty !== 'function') {
     throw new TypeError('createCommandRuntime: repository must be a PropertyRepository');
+  }
+  if (!isRecord(outbox) || typeof outbox.append !== 'function') {
+    throw new TypeError('createCommandRuntime: outbox must be an Outbox');
   }
   if (!isRecord(logger) || typeof logger.child !== 'function') {
     throw new TypeError('createCommandRuntime: logger must be a Logger');
@@ -159,6 +175,7 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
   }
   return Object.freeze({
     repository,
+    outbox,
     geography: options.geography ?? geographyRepository,
     waitlistConsent,
     systemActors,
@@ -306,6 +323,7 @@ function observeOutcome(
   aggregateId: string | undefined,
   errorCode: string | undefined,
   marketId?: string | null,
+  eventType?: string,
 ): void {
   const labels: Record<string, string> = { operation: command.operation, result };
   if (errorCode !== undefined) labels.error_code = errorCode;
@@ -321,6 +339,8 @@ function observeOutcome(
     ...(typeof marketId === 'string' ? { market_id: marketId } : {}),
     result,
     ...(errorCode === undefined ? {} : { error_code: errorCode }),
+    // FIX-HOME-004 D7: that an event was appended, its type and count, never its payload
+    ...(eventType === undefined ? {} : { event_type: eventType, event_count: 1 }),
   };
   if (result === 'failed') runtime.logger.warn('home command', fields);
   else runtime.logger.info('home command', fields);
@@ -352,7 +372,15 @@ export async function observe<D>(
     );
     throw error;
   }
-  observeOutcome(runtime, command, result.outcome, result.aggregateId, undefined, result.marketId);
+  observeOutcome(
+    runtime,
+    command,
+    result.outcome,
+    result.aggregateId,
+    undefined,
+    result.marketId,
+    result.eventType,
+  );
   return Object.freeze(result);
 }
 
@@ -395,6 +423,30 @@ export interface PropertyCommandSpec<P, D> {
     transition: TransitionRecord,
     geography: PropertyGeography,
   ) => D;
+  /**
+   * FIX-HOME-004 D1, D5: the one canonical event of the change (`home-events.ts`), appended after
+   * the audit row in the request transaction. Every property command has one.
+   */
+  readonly event: (
+    saved: PropertyAggregate,
+    transition: TransitionRecord,
+    geography: PropertyGeography,
+  ) => OutboxEventInput;
+}
+
+/**
+ * Appends the command's event in the caller's transaction (FIX-HOME-004 D5) and returns its type for
+ * the domain log line. The outbox validates the envelope and the payload against the registered
+ * contracts before any statement; a refusal or a database failure throws here, inside the request
+ * transaction, which rolls the state change and the audit row back with it.
+ */
+export async function appendEvent(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  event: OutboxEventInput,
+): Promise<string> {
+  await runtime.outbox.append(tx, event);
+  return event.event_type;
 }
 
 /**
@@ -431,7 +483,8 @@ export async function propertyGeography(
  * A command on an existing property, in the section 7 order: the actor, the path id and the closed
  * body (`HOME_REQUEST_INVALID`), the command's fields, then the load at the expected version
  * (`HOME_PROPERTY_NOT_FOUND`, `VERSION_CONFLICT`), the operation (FIX-HOME-003's codes), the save
- * at the version read, one audit row and the DTO, all in the request transaction.
+ * at the version read, one audit row, one canonical event (FIX-HOME-004) and the DTO, all in the
+ * request transaction.
  */
 export function runOnProperty<P, D>(
   runtime: CommandRuntime,
@@ -464,12 +517,18 @@ export function runOnProperty<P, D>(
         before: rootSummary(loaded),
         after: { ...rootSummary(saved), ...(spec.summary?.(result.transition) ?? {}) },
       });
+      const eventType = await appendEvent(
+        runtime,
+        tx,
+        spec.event(saved, result.transition, geography),
+      );
       return {
         outcome: spec.outcome,
         aggregateId: propertyId,
         data: spec.respond(saved, result.transition, geography),
         transition: result.transition,
         marketId: geography.marketId,
+        eventType,
       };
     },
   );
