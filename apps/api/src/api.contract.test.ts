@@ -2,6 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { IDENTITY_ERRORS } from '@fixora/domain-customer-identity/application';
+import { HOME_ERRORS } from '@fixora/domain-home-intelligence/application';
 import { CONTRACT_GRAMMAR, PATH_PREFIXES, loadApiContract } from '@fixora/platform-api-contract';
 import { AUTHORIZATION_ERRORS, AUTH_ERRORS } from '@fixora/platform-auth';
 import { CONCURRENCY_ERRORS, DATABASE_ERRORS, TRANSACTION_ERRORS } from '@fixora/platform-database';
@@ -42,7 +43,7 @@ const ROUTES = apiRoutes(identity, HEALTH, stubApiDomains());
 /**
  * The error catalog the API publishes (FIX-ID-002 D13): every definition a route of this process can
  * answer, composed with `createErrorCatalog` from the platform packages, the API's own and the
- * Customer & Identity domain's, so a duplicate code across them fails here.
+ * Customer & Identity and Home Intelligence domains', so a duplicate code across them fails here.
  */
 const CATALOG = createErrorCatalog([
   INTERNAL_UNEXPECTED,
@@ -55,6 +56,7 @@ const CATALOG = createErrorCatalog([
   ...SECURITY_ERRORS,
   ...API_ERRORS,
   ...(IDENTITY_ERRORS as readonly ErrorDefinition[]),
+  ...(HOME_ERRORS as readonly ErrorDefinition[]),
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -132,7 +134,7 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(23);
+    expect(published).toBe(38);
   });
 
   test('the router and the contract pipeline share one grammar for paths and operation ids', () => {

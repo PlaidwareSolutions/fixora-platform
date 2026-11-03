@@ -6,6 +6,7 @@
  * loudly instead of touching anything. Test-only: excluded from the build.
  */
 import { createCustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
+import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import type { Database } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
 
@@ -16,18 +17,28 @@ const NO_DATABASE = Object.freeze({
 }) as unknown as Database;
 
 export function stubApiDomains(): ApiDomains {
+  const logger = createLogger({
+    identity: {
+      service_name: 'fixora-api',
+      service_version: 'test',
+      environment: 'development',
+    },
+    sink: createMemorySink(),
+  });
   return Object.freeze({
     customerIdentity: createCustomerIdentityApplication({
       database: NO_DATABASE,
-      logger: createLogger({
-        identity: {
-          service_name: 'fixora-api',
-          service_version: 'test',
-          environment: 'development',
-        },
-        sink: createMemorySink(),
-      }),
+      logger,
       telemetry: NOOP_TELEMETRY,
+    }),
+    homeIntelligence: Object.freeze({
+      application: createHomeIntelligenceApplication({
+        database: NO_DATABASE,
+        logger,
+        telemetry: NOOP_TELEMETRY,
+      }),
+      propertyAccess: () =>
+        Promise.reject(new Error('the route-table stub reads no property access')),
     }),
   });
 }

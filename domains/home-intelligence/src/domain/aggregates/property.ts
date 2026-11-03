@@ -226,6 +226,12 @@ export interface PropertyState {
 
 export type FactScope = 'current' | 'all';
 
+/** A property with its current address and nothing else: one row of the by-ids read (FIX-HOME-002). */
+export interface PropertySummary {
+  readonly property: Property;
+  readonly address: PropertyAddress | null;
+}
+
 /**
  * The Property repository (D9, D10). Every method takes the caller's `Transaction`, binds every
  * value, names only `home` tables and logs nothing; the `database.transaction` summary line is the
@@ -270,4 +276,13 @@ export interface PropertyRepository {
     propertyId: string,
     options: { readonly scope: FactScope },
   ): Promise<readonly CategorisedFact[]>;
+  /**
+   * The by-ids read behind the composed "my properties" list (FIX-HOME-002 decision D10; ADR-0011
+   * R1): each listed property with its address, by creation time then id. An id with no property is
+   * left out; duplicates count once. Primary-key lookups only. Takes no lock.
+   */
+  listProperties(
+    tx: Transaction,
+    propertyIds: readonly string[],
+  ): Promise<readonly PropertySummary[]>;
 }

@@ -13,10 +13,60 @@ tables (migrations `0008` and `0009` in `platform/database/migrations/`, owner
 domain-private `PropertyRepository` and its domain errors, tested against a real PostgreSQL.
 **FIX-HOME-003** added the lifecycles: the Property and fact transitions as eleven named, pure
 domain operations in `src/domain/state-machines/`, the same rules applied again by `saveProperty`
-and, for statuses and supersession, by the database (migration `0014`). Both contract entry points
-stay empty: commands, queries and routes are FIX-HOME-002's, events FIX-HOME-004's, authorization
-and the account-deletion consumer FIX-HOME-005's, geography FIX-HOME-006's. Records:
-`docs/implementation/FIX-HOME-001-plan.md`, `docs/implementation/FIX-HOME-003-plan.md`.
+and, for statuses and supersession, by the database (migration `0014`). **FIX-HOME-002** added the
+application layer (section "Application layer" below): the Wave 1 commands and queries, their
+permissions, the composition-root entry `./application` and the DTO types of the facade `.`.
+Events are FIX-HOME-004's, the full authorization matrix and the account-deletion consumer
+FIX-HOME-005's, geography FIX-HOME-006's. Records: `docs/implementation/FIX-HOME-001-plan.md`,
+`docs/implementation/FIX-HOME-003-plan.md`, `docs/implementation/FIX-HOME-002-plan.md`.
+
+## Application layer (FIX-HOME-002)
+
+Commands in `src/application/commands/`, queries in `src/application/queries/`, composed by
+`createHomeIntelligenceApplication({ database, logger, telemetry })` of the `./application` entry
+(`src/contracts/application.ts`; the pattern of OD-ID-002-04), which only the bootstraps and route
+modules of `apps/*` import. Commands take `(tx, input)` and run in the API request transaction;
+queries open their own read transaction. Nothing here authorises: each `apps/api` route declares
+its permission and resource (ADR-0011 S5), and the domain checks no permission and branches on no
+role.
+
+| Command                 | Operation (FIX-HOME-003)                  | Permission (resource)            | Audit action                   |
+| ----------------------- | ----------------------------------------- | -------------------------------- | ------------------------------ |
+| `CreateProperty`        | `createProperty`                          | `property.create` (`household`)  | `home.property.create`         |
+| `UpdatePropertyAddress` | `updatePropertyAddress` (never activates) | `property.update` (`property`)   | `home.property.address.update` |
+| `ActivateProperty`      | `activateProperty`                        | `property.activate` (`property`) | `home.property.activate`       |
+| `ArchiveProperty`       | `archiveProperty`                         | `property.archive` (`property`)  | `home.property.archive`        |
+| `AddPropertySystem`     | `addPropertySystem`                       | `property.update` (`property`)   | `home.property_system.add`     |
+| `AddEquipment`          | `addEquipment`                            | `equipment.write` (`property`)   | `home.equipment.add`           |
+| `IdentifyEquipment`     | `identifyEquipment`                       | `equipment.write` (`property`)   | `home.equipment.identify`      |
+| `DisputePropertyFact`   | `disputeFact`                             | `fact.dispute` (`property`)      | `home.fact.dispute`            |
+| `SupersedePropertyFact` | `supersedeFact`                           | `property.update` (`property`)   | `home.fact.supersede`          |
+
+Queries: `GetProperty`, `GetPropertyTwin`, `ListEquipment`, `GetEquipment`,
+`GetProvenanceHistory` (`property.read` on `property`) and `listPropertiesByIds`, the by-ids read
+behind the composed property list (`property.list`, no resource; ADR-0011 R1). Not exposed in Wave
+1: `ConfirmPropertyFact`, `recordFact` and the other section 7 commands.
+
+- **Order (specification section 7):** the closed body (`HOME_REQUEST_INVALID`, field names only),
+  the load (`HOME_PROPERTY_NOT_FOUND`), the expected version (`VERSION_CONFLICT`,
+  `details.current_version`), the operation (FIX-HOME-003 codes), `saveProperty`, one audit row
+  (`recordAuditEvent`) in the same transaction, the DTO and the operation's `TransitionRecord` for
+  FIX-HOME-004.
+- **Assertions:** every fact a command records is `USER_PROVIDED` (status `REPORTED`), by the
+  acting user, observed at the request time. No request field chooses a source or a status. A
+  dispute carries no reason in Wave 1 (follow-up HOME2-F1).
+- **Audit summaries:** status, version and new ids and statuses only; never an address line, a
+  category value, a serial, a model or a fact value.
+- **Observability:** one `home command` log line (`domain`, `operation`, `aggregate_type`,
+  `aggregate_id`, `result`, `error_code`) and the `home.commands` counter per command.
+- **DTOs** (`src/application/queries/dto.ts`, re-exported as types by `public.ts`): every fact shows
+  its provenance and its category; an identifier fact's value is `null`, the model and serial
+  appear only on an equipment item's `identifiers` in reads, never in a command response.
+- **Permission rows:** the eight keys of `HOME_PERMISSIONS` are landed in `identity.permissions`, with
+  `platform_admin` linked to each, by the Customer & Identity migration
+  `0016_identity-home-permissions.sql` (ADR-0012 R11). The `owner` and `member` cells (members view
+  and edit details; create, activate and archive stay with owners until OD-HOME-002-01) are an
+  input to FIX-ID-005, which defines where household-role grants are stored.
 
 ## Property aggregate
 
@@ -191,7 +241,9 @@ statement error on `cause`). Owner FIX-HOME-003 (`HOME_LIFECYCLE_ERRORS`): `HOME
 `current_status`, `target_status` and `operation` (`HOME_ERROR_DETAIL_KEYS`), each a closed-set
 value. A malformed input is a `TypeError` naming the field, never its value. `DATABASE_UNAVAILABLE`, `DATABASE_COMMIT_UNKNOWN`,
 `DATABASE_SERIALIZATION_FAILURE` and `VERSION_CONFLICT` pass through unchanged. The repository logs
-nothing; no address line, serial number or fact value reaches an error or a log line.
+nothing; no address line, serial number or fact value reaches an error or a log line. Owner
+FIX-HOME-002: `HOME_REQUEST_INVALID` (400), whose `details.fields` names the fields at fault (`body`
+for a field the operation does not define), never their values.
 
 ## Tests
 
@@ -203,12 +255,16 @@ fact transition tables, every operation's refusals and the redaction of error de
 `property-repository` (AC-02, AC-07), `provenance` (AC-03, AC-05), `supersession` (AC-06),
 `category` (AC-04) and `failure` (AC-10), sharing `home.test-support.ts`, and the FIX-HOME-003
 suites `transitions` (persisted transitions, both guard layers, concurrent transitions) and
-`one-current` (one current fact per subject and attribute, also under concurrency).
+`one-current` (one current fact per subject and attribute, also under concurrency). FIX-HOME-002 adds
+`src/application/commands/commands.test.ts` (request validation, handler order, assertions, DTO
+categories, the entry's surface); its API suites live in `apps/api` (`home-*.integration.test.ts`).
 
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-home-intelligence` resolves to
-  `src/contracts/public.ts` and `@fixora/domain-home-intelligence/events` to `src/contracts/events.ts`. The
+  `src/contracts/public.ts` (DTO types only), `@fixora/domain-home-intelligence/events` to
+  `src/contracts/events.ts` and `@fixora/domain-home-intelligence/application` to
+  `src/contracts/application.ts` (composition roots only; no repository is exported). The
   `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported
   by another package.
 - No dependency on another domain package is declared. Cross-domain interaction goes through public

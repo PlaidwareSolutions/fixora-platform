@@ -28,6 +28,7 @@ import type {
   PropertyRepository,
   PropertyState,
   PropertyStatus,
+  PropertySummary,
   PropertySystem,
   PropertySystemInput,
   ProvenanceInput,
@@ -193,6 +194,9 @@ export const INSERT_PROPERTY_SQL =
   'INSERT INTO home.properties (id, household_id, status) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3) RETURNING id';
 export const SELECT_PROPERTY_SQL = `SELECT ${PROPERTY_COLUMNS} FROM home.properties WHERE id = $1`;
 export const SELECT_ADDRESS_SQL = `SELECT ${ADDRESS_COLUMNS} FROM home.property_addresses WHERE property_id = $1`;
+// The by-ids read (FIX-HOME-002 D10): primary-key lookups, so no index beyond the two keys.
+export const SELECT_PROPERTIES_SQL = `SELECT ${PROPERTY_COLUMNS} FROM home.properties WHERE id = ANY($1::uuid[]) ORDER BY created_at, id`;
+export const SELECT_ADDRESSES_SQL = `SELECT property_id, ${ADDRESS_COLUMNS} FROM home.property_addresses WHERE property_id = ANY($1::uuid[])`;
 export const SELECT_SYSTEMS_SQL =
   'SELECT id, property_id, category_key, created_at, updated_at FROM home.property_systems WHERE property_id = $1 ORDER BY created_at, id';
 export const SELECT_EQUIPMENT_SQL =
@@ -1154,6 +1158,30 @@ export function createPropertyRepository(
       const sql = scope === 'current' ? SELECT_CURRENT_FACTS_SQL : SELECT_FACTS_SQL;
       const rows = await tx.query<FactRow>(sql, [propertyId]);
       return Object.freeze(rows.rows.map((row) => categorise(toFact(row))));
+    },
+
+    async listProperties(
+      tx: Transaction,
+      propertyIds: readonly string[],
+    ): Promise<readonly PropertySummary[]> {
+      const operation = 'listProperties';
+      assertTransaction(tx, operation);
+      const ids = assertArray(propertyIds, operation, 'propertyIds').map((id, index) =>
+        assertUuid(id, operation, `propertyIds[${String(index)}]`),
+      );
+      if (ids.length === 0) return Object.freeze([]);
+      const unique = [...new Set(ids)];
+      const properties = await tx.query<PropertyRow>(SELECT_PROPERTIES_SQL, [unique]);
+      const addresses = await tx.query<AddressRow & { readonly property_id: string }>(
+        SELECT_ADDRESSES_SQL,
+        [unique],
+      );
+      const byProperty = new Map(addresses.rows.map((row) => [row.property_id, toAddress(row)]));
+      return Object.freeze(
+        properties.rows.map((row) =>
+          Object.freeze({ property: toProperty(row), address: byProperty.get(row.id) ?? null }),
+        ),
+      );
     },
   });
 }

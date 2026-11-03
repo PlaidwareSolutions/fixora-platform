@@ -555,6 +555,15 @@ its resource type (none, `household`, `property` or `user`), with `recovery_allo
 seeds the matrix). It adds no table or function, so the shared drop lists are unchanged, and uses
 only SQL valid on PostgreSQL 16 and 18.
 
+`0016_identity-home-permissions.sql` (FIX-HOME-002, owner `customer-identity`; decisions D2 and
+D3) is expand only. It inserts the eight `identity.permissions` rows Home Intelligence declares
+(ADR-0012 R11, R17: `property.list` with no resource type, `property.create` bound to `household`,
+`property.read`, `property.update`, `property.activate`, `property.archive`, `equipment.write` and
+`fact.dispute` bound to `property`; none with the R18 mark) and one `identity.role_permissions` row
+linking `platform_admin` to each (R17 (b)). No other role is linked, and no household-role grant is
+stored: FIX-ID-005 defines that storage (the plan's input I-1). It adds no table, function or index,
+so the shared drop lists are unchanged, and uses only SQL valid on PostgreSQL 16 and 18.
+
 ### The ledger
 
 `platform.schema_versions` (named and placed by Initial Deployment Specification section 10) is

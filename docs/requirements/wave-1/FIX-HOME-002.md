@@ -111,6 +111,20 @@ This requirement declares no policy, as ADR-0010's Consequences require a requir
   | `property.create`, `property.archive` | yes | no (denied until OD-HOME-002-01 is decided) |
 
   `property.create` and `property.archive` are not viewing or editing a property's details, so they stay with owners, the least-privilege reading of OD-ID-005-01. Whether a member may create or archive a property is open owner decision OD-HOME-002-01; the member cell denies until it is decided. `homeowner` holds none of these keys directly, because they carry a resource type (R17).
+- **Permission keys as fixed by the plan** (`docs/implementation/FIX-HOME-002-plan.md` decisions D2 and D3, section 1.2.2; ADR-0012 R11). Rows: migration `0016_identity-home-permissions.sql` (owner `customer-identity`) lands each key with its resource type and links `platform_admin`; the `owner` and `member` cells are household-role grants that FIX-ID-005 stores and seeds (plan input I-1). No key carries the R18 recovery mark.
+
+  | Key | Resource type | Operations | `owner` | `member` | `platform_admin` | Other holder |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | `property.list` | none | the composed property list | - | - | yes | `homeowner` |
+  | `property.create` | `household` | `CreateProperty` | yes | no (OD-HOME-002-01) | yes | - |
+  | `property.read` | `property` | `GetProperty`, `GetPropertyTwin`, `ListEquipment`, `GetEquipment`, `GetProvenanceHistory` | yes | yes | yes | - |
+  | `property.update` | `property` | `UpdatePropertyAddress`, `AddPropertySystem`, `SupersedePropertyFact` | yes | yes | yes | - |
+  | `property.activate` | `property` | `ActivateProperty` | yes | no (OD-HOME-002-01) | yes | - |
+  | `property.archive` | `property` | `ArchiveProperty` | yes | no (OD-HOME-002-01) | yes | - |
+  | `equipment.write` | `property` | `AddEquipment`, `IdentifyEquipment` | yes | yes | yes | - |
+  | `fact.dispute` | `property` | `DisputePropertyFact` | yes | yes | yes | - |
+
+  `property.list` exists because a `property`-bound key cannot authorise a request that names no property (R17); `property.activate` is a lifecycle step, not "viewing or editing property details", so it stays with owners like create and archive, and OD-HOME-002-01 covers it too.
 - **Resource relationship:** each route declares `access: { permission, resource }` (household or property), and the pipeline authorizes before any transaction opens or the domain operation runs (ADR-0011 S5). Customer & Identity decides household membership and property access (ADR-0011). The domain code does not hold the `Authorizer`.
 - **Negative cases:** anonymous 401; no permission 403; a property not granted 404. Nothing is written in any of them. FIX-HOME-005 completes the full matrix; this requirement tests one negative per route.
 

@@ -4,6 +4,9 @@
 # business truth: change the specification first, then this file. Validated by
 # scripts/validate-workspace.mjs (REPO_DOMAIN_* rules) against the approved domain table and
 # the canonical event registry (docs/05-platform/canonical-event-registry.yaml).
+# Since FIX-HOME-002 the Wave 1 commands and queries of sections 7 and 8 that the plan exposes are
+# implemented in src/application/ and reached through the ./application entry; the others are
+# declared here by the specification and built by their own requirements.
 domain: home-intelligence
 # Manifest format version, not a business version.
 version: 1

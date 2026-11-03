@@ -13,6 +13,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
+import { composeHomeIntelligence } from './composition/home-intelligence.js';
 import { apiSection, apiSettingsFrom } from './config.js';
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
@@ -59,8 +60,9 @@ function causeCode(error: unknown): string | undefined {
  * configuration (runtime, database, api), create the logger, the database handle (asserting the
  * fourteen-schema baseline and, since FIX-DEP-007 D4, that the ledger holds every migration this
  * build carries, never creating structure), the Customer & Identity composition (FIX-ID-002: its
- * application and the actor resolver over its facade), the router with the API root, the health
- * routes and the identity routes, and the server with the unselected authentication provider, the deny-all
+ * application and the actor resolver over its facade) and the Home Intelligence composition
+ * (FIX-HOME-002), the router with the API root, the health routes, the identity routes and the
+ * home routes, and the server with the unselected authentication provider, the deny-all
  * authoriser and the cross-origin policy of `API_CORS_ALLOWED_ORIGINS` (FIX-SEC-002; no rate limiter
  * is composed while no route binds a bucket); listen until the signal aborts; then stop accepting, give in-flight requests the
  * request deadline, close the remaining connections and the database. A configuration error throws
@@ -103,6 +105,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // FIX-ID-002 D4, D5: the Customer & Identity application and the actor step over its facade;
     // no test-only system-actor override (D10)
     const customerIdentity = composeCustomerIdentity({ database, logger, telemetry });
+    // FIX-HOME-002 D1, D11: the Home Intelligence application; its composed property list reads
+    // the caller's property ids from the Customer & Identity facade (ADR-0011 R1)
+    const homeIntelligence = composeHomeIntelligence({ database, logger, telemetry });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -114,7 +119,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           checkTimeoutMs: settings.healthCheckTimeoutMs,
           draining: () => draining,
         },
-        { customerIdentity: customerIdentity.application },
+        {
+          customerIdentity: customerIdentity.application,
+          homeIntelligence: {
+            application: homeIntelligence,
+            propertyAccess: customerIdentity.propertyAccess,
+          },
+        },
       ),
     );
     const server = createApiServer({

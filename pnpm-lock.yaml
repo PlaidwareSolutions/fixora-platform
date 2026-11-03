@@ -299,6 +299,9 @@ importers:
       '@fixora/domain-customer-identity':
         specifier: workspace:*
         version: link:../../domains/customer-identity
+      '@fixora/domain-home-intelligence':
+        specifier: workspace:*
+        version: link:../../domains/home-intelligence
       '@fixora/platform-auth':
         specifier: workspace:*
         version: link:../../platform/auth
@@ -703,6 +706,12 @@ importers:
 
   domains/home-intelligence:
     dependencies:
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../../platform/auth
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
@@ -712,6 +721,9 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -722,9 +734,6 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
-      '@fixora/platform-observability':
-        specifier: workspace:*
-        version: link:../../platform/observability
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

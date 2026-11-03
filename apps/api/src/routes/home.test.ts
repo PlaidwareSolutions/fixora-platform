@@ -1,0 +1,181 @@
+import { HOME_PERMISSIONS } from '@fixora/domain-home-intelligence/application';
+import type { AuthorizationDecision, Authorizer } from '@fixora/platform-auth';
+import { isAppError } from '@fixora/platform-errors';
+import { describe, expect, test } from 'vitest';
+
+import type { ApiRequest } from '../http/router.js';
+import { stubApiDomains } from '../test-support/domains.js';
+import { homeRoutes, visibleProperty } from './home.js';
+
+/**
+ * FIX-HOME-002 route table (decisions D2, D4 and D5; the plan's section 1.2.1): each Home route with
+ * its permission, idempotency on every POST and the expected version on every command on an
+ * existing property; no route exposes ConfirmPropertyFact (AC-11); and the D5 resource function:
+ * a denied `property.read` is the property's 404, an authoriser outage fails closed.
+ */
+const ROUTES = homeRoutes(stubApiDomains().homeIntelligence);
+
+type Row = readonly [
+  method: string,
+  path: string,
+  operationId: string,
+  permission: string,
+  idempotent: boolean,
+  versioned: boolean,
+];
+
+const P = '/api/v1/properties';
+const TABLE: readonly Row[] = [
+  ['GET', P, 'listProperties', 'property.list', false, false],
+  ['POST', P, 'createProperty', 'property.create', true, false],
+  ['GET', `${P}/:propertyId`, 'getProperty', 'property.read', false, false],
+  ['GET', `${P}/:propertyId/twin`, 'getPropertyTwin', 'property.read', false, false],
+  ['POST', `${P}/:propertyId/address`, 'updatePropertyAddress', 'property.update', true, true],
+  ['POST', `${P}/:propertyId/activate`, 'activateProperty', 'property.activate', true, true],
+  ['POST', `${P}/:propertyId/archive`, 'archiveProperty', 'property.archive', true, true],
+  ['POST', `${P}/:propertyId/systems`, 'addPropertySystem', 'property.update', true, true],
+  ['GET', `${P}/:propertyId/equipment`, 'listEquipment', 'property.read', false, false],
+  ['POST', `${P}/:propertyId/equipment`, 'addEquipment', 'equipment.write', true, true],
+  ['GET', `${P}/:propertyId/equipment/:equipmentId`, 'getEquipment', 'property.read', false, false],
+  [
+    'POST',
+    `${P}/:propertyId/equipment/:equipmentId/identification`,
+    'identifyEquipment',
+    'equipment.write',
+    true,
+    true,
+  ],
+  [
+    'POST',
+    `${P}/:propertyId/facts/:factId/dispute`,
+    'disputePropertyFact',
+    'fact.dispute',
+    true,
+    true,
+  ],
+  [
+    'POST',
+    `${P}/:propertyId/facts/:factId/supersede`,
+    'supersedePropertyFact',
+    'property.update',
+    true,
+    true,
+  ],
+  [
+    'GET',
+    `${P}/:propertyId/facts/:factId/provenance`,
+    'getProvenanceHistory',
+    'property.read',
+    false,
+    false,
+  ],
+];
+
+const PROPERTY = '3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
+
+function request(authorizer: Authorizer, propertyId = PROPERTY): ApiRequest {
+  return {
+    params: { propertyId },
+    principal: { kind: 'authenticated', identity: { provider: 'fake', subject: 'subject-1' } },
+    authorizer,
+  } as unknown as ApiRequest;
+}
+
+function authorizer(
+  decide: () => Promise<AuthorizationDecision>,
+): Authorizer & { asked: string[] } {
+  const asked: string[] = [];
+  return {
+    name: 'unit-authorizer',
+    asked,
+    decide: (input) => {
+      asked.push(
+        `${input.permission.key} ${input.resource?.type ?? ''}:${input.resource?.id ?? ''}`,
+      );
+      return decide();
+    },
+  };
+}
+
+describe('FIX-HOME-002 routes', () => {
+  test('the composed routes are exactly the route table', () => {
+    expect(
+      ROUTES.map((route) => [
+        route.method,
+        route.path,
+        route.operationId,
+        route.access?.permission.key,
+        route.idempotency === 'required',
+        route.concurrency === 'expected-version',
+      ]),
+    ).toEqual(TABLE);
+  });
+
+  test('every route is authenticated, declares access, and lists its domain codes; every property route resolves through the D5 check', () => {
+    for (const route of ROUTES) {
+      expect(route.auth, route.operationId).toBe('authenticated');
+      expect(route.access?.allowUnregistered, route.operationId).toBe(false);
+      if (route.path.includes(':propertyId')) {
+        expect(route.access?.resource, route.operationId).toBe(visibleProperty);
+        expect(
+          route.errors.map((error) => error.code),
+          route.operationId,
+        ).toContain('HOME_PROPERTY_NOT_FOUND');
+      }
+      if (route.concurrency === 'expected-version') {
+        expect(
+          route.errors.map((error) => error.code),
+          route.operationId,
+        ).toContain('VERSION_CONFLICT');
+      }
+    }
+    // every declared permission is used by a route, and no route uses another
+    expect(new Set(ROUTES.map((route) => route.access?.permission.key))).toEqual(
+      new Set(HOME_PERMISSIONS.map((declared) => declared.permission.key)),
+    );
+  });
+
+  test('AC-11: no route exposes ConfirmPropertyFact or records an arbitrary fact', () => {
+    for (const route of ROUTES) {
+      expect(route.operationId).not.toMatch(/confirm|recordFact/i);
+      expect(route.path).not.toMatch(/confirm/);
+    }
+  });
+
+  test('D5: an allowed property.read returns the property resource', async () => {
+    const allowing = authorizer(() => Promise.resolve({ kind: 'allow' }));
+    expect(await visibleProperty(request(allowing))).toEqual({ type: 'property', id: PROPERTY });
+    expect(allowing.asked).toEqual([`property.read property:${PROPERTY}`]);
+  });
+
+  test('D5: a denied property.read is HOME_PROPERTY_NOT_FOUND, never AUTH_FORBIDDEN', async () => {
+    const denying = authorizer(() => Promise.resolve({ kind: 'deny' }));
+    const error: unknown = await visibleProperty(request(denying)).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(isAppError(error) && [error.code, error.status]).toEqual([
+      'HOME_PROPERTY_NOT_FOUND',
+      404,
+    ]);
+  });
+
+  test('D5: an authoriser outage fails closed with AUTH_AUTHORIZER_UNAVAILABLE', async () => {
+    const failing = authorizer(() => Promise.reject(new Error('down')));
+    const error: unknown = await visibleProperty(request(failing)).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(isAppError(error) && [error.code, error.status]).toEqual([
+      'AUTH_AUTHORIZER_UNAVAILABLE',
+      503,
+    ]);
+  });
+
+  test('D5: a malformed property id is HOME_REQUEST_INVALID before the authoriser is asked', async () => {
+    const allowing = authorizer(() => Promise.resolve({ kind: 'allow' }));
+    const error: unknown = await visibleProperty(request(allowing, 'not-an-id')).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(isAppError(error) && error.code).toBe('HOME_REQUEST_INVALID');
+    expect(allowing.asked).toEqual([]);
+  });
+});

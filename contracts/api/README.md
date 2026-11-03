@@ -40,9 +40,14 @@ The operations today are `getApiRoot` (`GET /api/v1`, FIX-API-001), the two heal
 (FIX-OBS-001) and, since FIX-ID-002, the 23 Customer & Identity operations: registration, the
 self-service operations under `/api/v1/me`, the household operations, invitation acceptance, the
 property access revocation and the privileged commands under `/api/v1/manage` (the route table of
-`docs/implementation/FIX-ID-002-plan.md` section 1.2.1). Each is authenticated with `bearerAuth`,
-each mutation declares the required `Idempotency-Key` header, the four account commands require
-`expected_version` and declare 409, each request and success body is a named `*Request` or
+`docs/implementation/FIX-ID-002-plan.md` section 1.2.1) and, since FIX-HOME-002, the 15 Home
+Intelligence operations under `/api/v1/properties`: the composed property list, creation, the reads
+of a property, its Digital Twin, its equipment and a fact's provenance history, and the commands on
+an existing property (address, activation, archiving, systems, equipment, identification, a fact's
+dispute and correction; `docs/implementation/FIX-HOME-002-plan.md` section 1.2.1). Each is
+authenticated with `bearerAuth`, each mutation declares the required `Idempotency-Key` header (kept
+30 days, FD-14 statement 8; a retry after that is a new request), the four account commands and the
+eleven Home commands on an existing property require `expected_version` and declare 409, each request and success body is a named `*Request` or
 `*Response` component, and each publishes its `x-fixora-error-codes` with a declared response for
 every code's status. Response bodies are checked against these schemas in the API's integration
 suites (`assertResponseMatchesSchema` of `@fixora/platform-api-contract/testing`). `ErrorBody.code`

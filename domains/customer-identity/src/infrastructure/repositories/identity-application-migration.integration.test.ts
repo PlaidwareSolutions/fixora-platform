@@ -86,12 +86,15 @@ describe('FIX-ID-002 identity-application migration against a real PostgreSQL (A
   });
 
   test('every declared permission has one row with its resource type; only account.close and consent.withdraw carry the recovery mark', async () => {
+    // the rows of this migration only: other requirements land their own keys in later Customer &
+    // Identity migrations (R11; FIX-HOME-002's identity-home-permissions), tested by their suites
     const rows = await select<{
       key: string;
       resource_type: string | null;
       recovery_allowed: boolean;
     }>(
-      'SELECT key, resource_type, recovery_allowed FROM identity.permissions ORDER BY key COLLATE "C"',
+      'SELECT key, resource_type, recovery_allowed FROM identity.permissions WHERE key = ANY($1::text[]) ORDER BY key COLLATE "C"',
+      [`{${EXPECTED_PERMISSIONS.map(([key]) => key).join(',')}}`],
     );
     expect(rows.map((row) => [row.key, row.resource_type, row.recovery_allowed])).toEqual(
       [...EXPECTED_PERMISSIONS].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
@@ -108,8 +111,10 @@ describe('FIX-ID-002 identity-application migration against a real PostgreSQL (A
       resource_type: string | null;
       recovery_allowed: boolean;
     }>(
-      'SELECT key, resource_type, recovery_allowed FROM identity.permissions ORDER BY key COLLATE "C"',
+      'SELECT key, resource_type, recovery_allowed FROM identity.permissions WHERE key = ANY($1::text[]) ORDER BY key COLLATE "C"',
+      [`{${IDENTITY_PERMISSIONS.map((declared) => declared.permission.key).join(',')}}`],
     );
+    expect(rows).toHaveLength(IDENTITY_PERMISSIONS.length);
     const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
     expect(
       IDENTITY_PERMISSIONS.map((declared) => [
@@ -123,10 +128,11 @@ describe('FIX-ID-002 identity-application migration against a real PostgreSQL (A
     );
   });
 
-  test('no role is linked to any permission and no assignment exists: FIX-ID-005 seeds the matrix', async () => {
+  test('no role is linked to any of these permissions and no assignment exists: FIX-ID-005 seeds the matrix', async () => {
     expect(
       await select(
-        'SELECT (SELECT count(*) FROM identity.role_permissions)::int AS links, (SELECT count(*) FROM identity.role_assignments)::int AS assignments',
+        'SELECT (SELECT count(*) FROM identity.role_permissions l JOIN identity.permissions p ON p.id = l.permission_id WHERE p.key = ANY($1::text[]))::int AS links, (SELECT count(*) FROM identity.role_assignments)::int AS assignments',
+        [`{${EXPECTED_PERMISSIONS.map(([key]) => key).join(',')}}`],
       ),
     ).toEqual([{ links: 0, assignments: 0 }]);
   });
