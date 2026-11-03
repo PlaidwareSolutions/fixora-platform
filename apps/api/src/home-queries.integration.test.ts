@@ -272,4 +272,119 @@ describe('FIX-HOME-002 queries through the API', () => {
       [otherId],
     );
   });
+
+  /**
+   * Review R2: a query reads the aggregate in several statements; a writer committing between them
+   * must not show through. The read stalls after its first statement while a writer runs; the
+   * answer must be one committed state, never a mix.
+   */
+  async function interleave(
+    marker: string,
+    read: () => Promise<CallResult>,
+    write: () => Promise<CallResult>,
+  ): Promise<{ readonly read: CallResult; readonly write: CallResult }> {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached: () => void = () => undefined;
+    const reaching = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let armed = true;
+    a().faults.onStatement(async (sql) => {
+      if (armed && sql.includes(marker)) {
+        armed = false;
+        reached();
+        await held;
+      }
+    });
+    try {
+      const reading = read();
+      await reaching;
+      const writing = write();
+      // give the writer time to commit if nothing holds it back
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      release();
+      return { read: await reading, write: await writing };
+    } finally {
+      a().faults.onStatement(undefined);
+    }
+  }
+
+  test('review R2: the twin is one committed state while an identification commits concurrently', async () => {
+    const { principal, householdId } = await homeowner(a());
+    allow(a(), [{ principal, keys: HOME_KEYS }]);
+    const created = await createPropertyCall(a(), principal, householdId);
+    const id = created.data.property_id as string;
+    const system = await post(principal, 'addPropertySystem', `/${id}/systems`, {
+      expected_version: 1,
+      category_key: 'water_heating',
+    });
+    const systemId = (system.data.system as { system_id: string }).system_id;
+    const item = await post(principal, 'addEquipment', `/${id}/equipment`, {
+      expected_version: 2,
+      system_id: systemId,
+      category_key: 'tank_water_heater',
+    });
+    const equipmentId = (item.data.equipment as { equipment_id: string }).equipment_id;
+    const outcome = await interleave(
+      'FROM home.property_systems WHERE property_id',
+      () => get(principal, 'getPropertyTwin', `/${id}/twin`),
+      () =>
+        post(principal, 'identifyEquipment', `/${id}/equipment/${equipmentId}/identification`, {
+          expected_version: 3,
+          identifier_type: 'serial',
+          value: 'RACE-SERIAL-1',
+        }),
+    );
+    expect(outcome.write.status).toBe(201);
+    const twin = outcome.read.data;
+    const version = (twin.property as { version: number }).version;
+    const serialFacts = (twin.facts as { attribute: string }[]).filter(
+      (fact) => fact.attribute === 'identifier.serial',
+    );
+    const serial = (twin.equipment as { identifiers: { serial: string | null } }[])[0]?.identifiers
+      .serial;
+    // the state before the identification (version 3) or after it (version 4), never a mix
+    expect([version, serialFacts.length, serial]).toEqual([3, 0, null]);
+  });
+
+  test('review R2: the property list is one committed state while an address update commits concurrently', async () => {
+    const { principal, householdId } = await homeowner(a());
+    allow(a(), [{ principal, keys: HOME_KEYS }]);
+    const created = await createPropertyCall(a(), principal, householdId);
+    const id = created.data.property_id as string;
+    await grantHousehold(a(), id, householdId);
+    const outcome = await interleave(
+      'FROM home.property_addresses WHERE property_id = ANY',
+      () =>
+        a().call({
+          operationId: 'listProperties',
+          method: 'GET',
+          path: '/api/v1/properties',
+          principal,
+        }),
+      () =>
+        post(principal, 'updatePropertyAddress', `/${id}/address`, {
+          expected_version: 1,
+          address: {
+            line1: '9 Race Condition Court',
+            city: 'Sugarbrook',
+            region_code: 'TX',
+            postal_code: '77479',
+            country_code: 'US',
+          },
+        }),
+    );
+    expect(outcome.write.status).toBe(200);
+    const [listed] = outcome.read.data.properties as {
+      version: number;
+      address: { line1: string } | null;
+    }[];
+    expect([listed?.version, listed?.address?.line1]).toEqual([
+      1,
+      created.data.address === null ? undefined : (created.data.address as { line1: string }).line1,
+    ]);
+  });
 });

@@ -449,6 +449,31 @@ describe('FIX-HOME-002 handler order (specification section 7)', () => {
     expect(h.events).toEqual(['load']);
   });
 
+  test('review R1: on an ARCHIVED property a supersede answers HOME_PROPERTY_ARCHIVED before any correction rule', async () => {
+    const { aggregate, ids } = fixture({ status: 'ARCHIVED' });
+    const systemCategory = aggregate.facts.find(
+      (fact) => fact.attribute === 'category' && fact.subject.type === 'system',
+    );
+    const cases: [string, unknown][] = [
+      [ids.serialFactId, 'NEW-SERIAL'],
+      [systemCategory?.id ?? '', 'furnace'],
+      [ids.roofFactId, 'slate'],
+    ];
+    for (const [factId, value] of cases) {
+      const h = harness(aggregate);
+      const error = await refusalOf(() =>
+        supersedePropertyFact(h.runtime, h.tx, {
+          actor,
+          propertyId: ids.propertyId,
+          factId,
+          body: { expected_version: 3, value },
+        }),
+      );
+      expect(error.code).toBe('HOME_PROPERTY_ARCHIVED');
+      expect(h.events).toEqual(['load']);
+    }
+  });
+
   test('CreateProperty creates DRAFT through the operation, then audits; no version is read', async () => {
     const propertyId = newId();
     const h = harness(undefined, [propertyId]);

@@ -55,8 +55,9 @@ export interface QueryRuntime {
 
 async function loaded(runtime: QueryRuntime, propertyId: string): Promise<PropertyAggregate> {
   const id = readId(propertyId, 'property_id');
+  // one committed state: the root row FOR SHARE first, so no writer commits in between (R2)
   const aggregate = await runtime.database.transaction((tx) =>
-    runtime.repository.loadProperty(tx, id),
+    runtime.repository.loadProperty(tx, id, { lock: 'share' }),
   );
   if (aggregate === undefined) throw new AppError(HOME_PROPERTY_NOT_FOUND);
   return aggregate;

@@ -226,6 +226,11 @@ export interface PropertyState {
 
 export type FactScope = 'current' | 'all';
 
+/** How `loadProperty` reads: `share` takes the root row `FOR SHARE` first (FIX-HOME-002 R2). */
+export interface LoadOptions {
+  readonly lock?: 'share';
+}
+
 /** A property with its current address and nothing else: one row of the by-ids read (FIX-HOME-002). */
 export interface PropertySummary {
   readonly property: Property;
@@ -246,8 +251,16 @@ export interface PropertyRepository {
    * Any other status is `HOME_PROPERTY_TRANSITION_INVALID` before any statement (FIX-HOME-003 D1).
    */
   createProperty(tx: Transaction, input: NewProperty): Promise<PropertyAggregate>;
-  /** The whole aggregate, or `undefined` when no property has the id. Takes no lock. */
-  loadProperty(tx: Transaction, propertyId: string): Promise<PropertyAggregate | undefined>;
+  /**
+   * The whole aggregate, or `undefined` when no property has the id. Takes no lock by default; with
+   * `lock: 'share'` it reads the root row `FOR SHARE` first, so the aggregate is one committed state
+   * (a writer's `saveProperty` waits for the reader's transaction; FIX-HOME-002 review R2).
+   */
+  loadProperty(
+    tx: Transaction,
+    propertyId: string,
+    options?: LoadOptions,
+  ): Promise<PropertyAggregate | undefined>;
   /**
    * Saves `next` at the version the caller read. The property row is read and locked first, so a
    * stale save writes nothing and raises `VERSION_CONFLICT`, and of two saves at one version
@@ -279,7 +292,8 @@ export interface PropertyRepository {
   /**
    * The by-ids read behind the composed "my properties" list (FIX-HOME-002 decision D10; ADR-0011
    * R1): each listed property with its address, by creation time then id. An id with no property is
-   * left out; duplicates count once. Primary-key lookups only. Takes no lock.
+   * left out; duplicates count once. Primary-key lookups only. The property rows are read `FOR
+   * SHARE`, so each address is the one committed with its property's version (review R2).
    */
   listProperties(
     tx: Transaction,

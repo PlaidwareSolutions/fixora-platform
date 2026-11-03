@@ -5,6 +5,7 @@ import {
   disputeFact as disputeFactOperation,
   supersedeFact as supersedeFactOperation,
 } from '../../domain/state-machines/fact-operations.js';
+import { refuseArchived } from '../../domain/state-machines/operation-support.js';
 import { isEquipmentCategory, isSystemCategory } from '../../domain/value-objects/categories.js';
 import {
   CATEGORY_ATTRIBUTE,
@@ -79,7 +80,8 @@ export function disputePropertyFact(
 
 /**
  * The input rules of a correction that depend on the stored fact (D6), checked on the loaded
- * aggregate before the operation, so none surfaces as the operation's `TypeError`: an identifier
+ * aggregate before the operation, so none surfaces as the operation's `TypeError`. An `ARCHIVED`
+ * property is refused first (`HOME_PROPERTY_ARCHIVED`), in the operation's own order. An identifier
  * fact is corrected through `IdentifyEquipment` (`fact_id`); a `category` correction holds a
  * category of its subject's kind (`value`). An unknown fact is left to the operation
  * (`HOME_FACT_NOT_FOUND`), and a category of the wrong system to it too
@@ -90,6 +92,9 @@ export function checkCorrection(
   factId: string,
   value: FactValue,
 ): void {
+  // invariant 7 first, as every FIX-HOME-003 operation does: an ARCHIVED property answers
+  // HOME_PROPERTY_ARCHIVED whatever the correction (review R1)
+  refuseArchived(aggregate);
   const target = aggregate.facts.find((fact) => fact.id === factId);
   if (target === undefined) return;
   if (identifierTypeOf(target.attribute) !== undefined) throw requestInvalid(['fact_id']);
