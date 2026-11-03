@@ -193,6 +193,12 @@ The lead's three-lens review (correctness, governance, deployment) with a verifi
 | R5: `bootstrap.ts` documented a fail-closed test that did not exist | `bootstrap.test.ts` "a checkout without valid event contracts is refused before anything opens": an empty root and a root with a schema-breaking registry (`EventContractsError`), no database created, nothing listening | New test, 1 of 1 passed; without the D6 load the start would reach `createDatabase` and fail the `created === 0` assertion |
 | Refuted: the `home command` log line reports `event_type` before commit | No change: refuted by its verifier, D7 holds (the line records that the command appended its event in the request transaction, the same point at which it already reports the command's result and `market_id`) | - |
 
+**CI finding on `343bd5a`** (run 41667066488): `apps/api/src/home-waitlist.integration.test.ts` AC-13 ("no log line and no audit row of a waitlist action carries a ZIP code") failed with `not to contain '99811'`. The CI log truncates the offending line. Findings:
+- The suite's log content does not come from this branch: it runs no property command, so no D7 field appears; the outbox writes no log line; the error lines carry sanitised codes only.
+- A local run captured 513 records with 143 distinct random uuids, about 4,000 five-character windows. For the three five-digit fixture ZIPs that gives roughly a 1% chance per run that a random uuid holds one of them; a plain substring check over `JSON.stringify(records)` therefore fails at random. The same holds for the R1 idempotency-record check.
+- **Fix:** the check masks uuids and hex digests of 32 or more characters before searching, and checks one record at a time, so a real leak names its line. A ZIP anywhere else (a field, free text, a number, a database error detail, an identifier-like string that is not a uuid) is still found.
+- **Regression check:** a new test proves that a uuid holding the fixture ZIP passes, while five leak shapes are caught. Under the old substring check the uuid case would fail. The suite passed 13 of 13.
+
 ### 2.6 Open decisions and hand-offs
 
 No open decision. FD-14 F-1 (counsel review) stands as in 1.4 and blocks nothing.

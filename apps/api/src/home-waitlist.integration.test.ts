@@ -31,6 +31,20 @@ const ZIP_IN_NONE = '99812';
 const ZIP_SERVED = '99813';
 const WAITLIST_KEYS = ['serviceability.check', 'waitlist.join', 'waitlist.leave', 'waitlist.read'];
 
+/**
+ * Identifiers a log line, an audit row or an idempotency record carries by design: uuids and long
+ * hex digests (migration checksums). A random uuid holds a given five-digit run about once in
+ * 30,000 draws, so a plain substring check over hundreds of them fails at random (about 1% of runs
+ * of this suite); they are masked first, and every other character is still searched, so a ZIP in
+ * any text, field or number is still found.
+ */
+const IDENTIFIER = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi;
+
+/** The text with its identifiers masked holds the ZIP code. */
+function holdsZip(text: string, zip: string): boolean {
+  return text.replace(IDENTIFIER, '<id>').includes(zip);
+}
+
 describe('FIX-HOME-006 waitlist through the API', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
@@ -329,8 +343,9 @@ describe('FIX-HOME-006 waitlist through the API', () => {
     );
     expect(records.length).toBeGreaterThan(0);
     for (const record of records) {
-      expect(`${record.snapshot ?? ''}${record.reference ?? ''}`).not.toContain(ZIP_IN_CLOSED);
-      expect(`${record.snapshot ?? ''}${record.reference ?? ''}`).not.toContain(ZIP_IN_NONE);
+      const text = `${record.snapshot ?? ''}${record.reference ?? ''}`;
+      expect(holdsZip(text, ZIP_IN_CLOSED), text).toBe(false);
+      expect(holdsZip(text, ZIP_IN_NONE), text).toBe(false);
     }
     // the ZIP is still read from current data, which the deletion path removes
     expect(await mine(principal)).toMatchObject([{ postal_code: ZIP_IN_CLOSED }]);
@@ -433,16 +448,38 @@ describe('FIX-HOME-006 waitlist through the API', () => {
     expect(Object.keys(demand.data).sort()).toEqual(['by_market', 'by_postal_code']);
   });
 
-  test('AC-13: no log line and no audit row of a waitlist action carries a ZIP code', async () => {
-    const lines = JSON.stringify(a().sink.records);
-    const audits = JSON.stringify(
-      await a().admin.rows(
-        "SELECT before_summary, after_summary, reason FROM platform.audit_events WHERE resource_type = 'waitlist_entry'",
+  test('AC-13: the ZIP check masks identifiers only: a uuid holding the digits passes, the ZIP in any text or number does not', () => {
+    // a uuid whose last group holds the fixture ZIP, as a random one does about once in 30,000
+    const uuid = `0b8c0b1e-6c2a-4c55-9a43-5f1f${ZIP_IN_CLOSED}0a8`;
+    expect(uuid).toContain(ZIP_IN_CLOSED);
+    expect(
+      holdsZip(
+        JSON.stringify({ request_id: uuid, checksum: `ab${ZIP_IN_CLOSED}`.padEnd(64, 'c') }),
+        ZIP_IN_CLOSED,
       ),
+    ).toBe(false);
+    for (const leak of [
+      { postal_code: ZIP_IN_CLOSED },
+      { message: `joined ${ZIP_IN_CLOSED}` },
+      { zip: Number(ZIP_IN_CLOSED) },
+      { reference: `zip${ZIP_IN_CLOSED}x` },
+      { request_id: uuid, detail: `Key (postal_code)=(${ZIP_IN_CLOSED})` },
+    ]) {
+      expect(holdsZip(JSON.stringify(leak), ZIP_IN_CLOSED), JSON.stringify(leak)).toBe(true);
+    }
+  });
+
+  test('AC-13: no log line and no audit row of a waitlist action carries a ZIP code', async () => {
+    const audits = await a().admin.rows(
+      "SELECT before_summary, after_summary, reason FROM platform.audit_events WHERE resource_type = 'waitlist_entry'",
     );
+    expect(audits.length).toBeGreaterThan(0);
+    // one record at a time, so a failure names the line or row that carries the ZIP
     for (const zip of [ZIP_IN_CLOSED, ZIP_IN_NONE, ZIP_SERVED]) {
-      expect(lines).not.toContain(zip);
-      expect(audits).not.toContain(zip);
+      for (const record of [...a().sink.records, ...audits]) {
+        const text = JSON.stringify(record);
+        expect(holdsZip(text, zip), text).toBe(false);
+      }
     }
     // the domain log line names the market when one is known (D12)
     expect(
