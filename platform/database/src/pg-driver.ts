@@ -1,6 +1,7 @@
 import { DatabaseError, Pool } from 'pg';
 
 import { type Driver, type DriverConnection, DriverQueryError } from './driver.js';
+import type { DatabasePoolSettings } from './pools.js';
 
 /**
  * The `pg` (node-postgres) adapter behind the internal `Driver` seam. `pg` was selected by
@@ -8,9 +9,11 @@ import { type Driver, type DriverConnection, DriverQueryError } from './driver.j
  * `platform/database`; it is not Fixora's complete long-term query layer. Nothing else in the
  * package imports `pg` (the test-only administration under `test-support/` excepted).
  *
- * Pool construction is lazy: no connection exists until the first `connect()`. Pool sizing,
- * connection and statement timeouts are the driver's own defaults; Fixora sets no value and none
- * is policy (S-9). The connection string is handed to the pool and not retained here.
+ * Pool construction is lazy: no connection exists until the first `connect()`. Without `pool`
+ * settings, sizing and timeouts are the driver's own defaults (S-9); since FIX-HOME-006 (D7;
+ * ADR-0011 P1 to P3) a caller may pass a size and an acquire bound (`pools.ts`), which become
+ * `max` and `connectionTimeoutMillis`, the latter bounding the wait for a pooled connection too.
+ * No statement timeout is set. The connection string is handed to the pool and not retained here.
  *
  * Since FIX-DATA-003 (S-7) every rejection of a statement is translated into a `DriverQueryError`
  * before it leaves the seam, so no caller ever sees a raw `pg` error: a `DatabaseError` keeps its
@@ -44,8 +47,15 @@ export function toDriverQueryError(error: unknown): DriverQueryError {
 export function createPgDriver(
   connectionString: string,
   onIdleError: (error: unknown) => void,
+  settings?: DatabasePoolSettings,
 ): Driver {
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({
+    connectionString,
+    ...(settings === undefined ? {} : { max: settings.max }),
+    ...(settings?.acquireTimeoutMs === undefined
+      ? {}
+      : { connectionTimeoutMillis: settings.acquireTimeoutMs }),
+  });
   // An idle client that errors emits on the pool; without a listener the process crashes.
   pool.on('error', onIdleError);
   return {

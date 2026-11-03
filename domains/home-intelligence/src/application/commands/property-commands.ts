@@ -18,9 +18,11 @@ import {
   assertUserActor,
   audit,
   observe,
+  propertyGeography,
   provenanceActor,
   readBody,
   readId,
+  recordPropertyMarket,
   requestInvalid,
   rootSummary,
   runOnProperty,
@@ -131,6 +133,10 @@ export function createProperty(
     );
     const created = await runtime.repository.createProperty(tx, result.state);
     const { property } = created;
+    // FIX-HOME-006 D2: the market the address ZIP resolves to, or null; never a refusal
+    // (OD-HOME-006-01)
+    await recordPropertyMarket(runtime, tx, property.id, created.address);
+    const geography = await propertyGeography(runtime, tx, property.id);
     await audit(tx, {
       actor: provenanceActor(actor),
       action: 'home.property.create',
@@ -140,8 +146,9 @@ export function createProperty(
     return {
       outcome: 'created',
       aggregateId: property.id,
-      data: toPropertyResponse(property, created.address),
+      data: toPropertyResponse(property, created.address, geography),
       transition: result.transition,
+      marketId: geography.marketId,
     };
   });
 }
@@ -159,7 +166,10 @@ export function updatePropertyAddress(
     read: (body) => readAddress(body.address),
     run: (aggregate, address, actor) =>
       updatePropertyAddressOperation(aggregate, { address }, actor),
-    respond: (saved) => toPropertyResponse(saved.property, saved.address),
+    // FIX-HOME-006 D2: a new address re-resolves the market; never a refusal (OD-HOME-006-01)
+    resolveMarket: true,
+    respond: (saved, _transition, geography) =>
+      toPropertyResponse(saved.property, saved.address, geography),
   });
 }
 
@@ -175,7 +185,8 @@ export function activateProperty(
     fields: [],
     read: () => undefined,
     run: (aggregate, _fields, actor) => activatePropertyOperation(aggregate, actor),
-    respond: (saved) => toPropertyResponse(saved.property, saved.address),
+    respond: (saved, _transition, geography) =>
+      toPropertyResponse(saved.property, saved.address, geography),
   });
 }
 
@@ -191,6 +202,7 @@ export function archiveProperty(
     fields: [],
     read: () => undefined,
     run: (aggregate, _fields, actor) => archivePropertyOperation(aggregate, actor),
-    respond: (saved) => toPropertyResponse(saved.property, saved.address),
+    respond: (saved, _transition, geography) =>
+      toPropertyResponse(saved.property, saved.address, geography),
   });
 }

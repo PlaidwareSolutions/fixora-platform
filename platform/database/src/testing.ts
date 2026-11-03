@@ -41,6 +41,12 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0017_home-geography.sql (FIX-HOME-006); home.markets follows home.properties, which references it
+  'home.waitlist_entries',
+  'home.communities',
+  'home.service_region_coverage_versions',
+  'home.service_region_postal_codes',
+  'home.service_regions',
   // 0014_home-fact-lifecycle.sql (FIX-HOME-003)
   'home.fact_disputes',
   // 0011_platform-retention.sql (FIX-DATA-007)
@@ -61,6 +67,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'home.system_categories',
   'home.property_addresses',
   'home.properties',
+  // 0017_home-geography.sql (FIX-HOME-006), after the properties that reference it
+  'home.markets',
   // 0006_identity-foundation.sql (FIX-ID-001)
   'identity.role_assignments',
   'identity.role_permissions',

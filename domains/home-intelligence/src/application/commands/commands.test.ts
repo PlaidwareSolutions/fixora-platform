@@ -30,6 +30,7 @@ import {
   withStored,
 } from '../../domain/state-machines/operations.test-support.js';
 import { toFactResponse } from '../queries/mapping.js';
+import type { GeographyRepository } from '../../infrastructure/repositories/geography-repository.js';
 import { type CommandRuntime, createCommandRuntime, readBody } from './command-support.js';
 import { addEquipment, addPropertySystem, identifyEquipment } from './equipment-commands.js';
 import { checkCorrection, disputePropertyFact, supersedePropertyFact } from './fact-commands.js';
@@ -112,8 +113,18 @@ function harness(aggregate: PropertyAggregate | undefined, ids: string[] = []): 
     listProperties: () => Promise.resolve([]),
   };
   const queue = [...ids];
+  // FIX-HOME-006: no market is known to the unit harness (the geography integration suites cover it)
+  const geography = {
+    resolveMarketId: () => Promise.resolve(null),
+    setPropertyMarket: () => {
+      events.push('market');
+      return Promise.resolve();
+    },
+    readPropertyGeography: () => Promise.resolve(new Map()),
+  } as unknown as GeographyRepository;
   const runtime = createCommandRuntime({
     repository,
+    geography,
     logger: createLogger({
       identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
       sink: createMemorySink(),
@@ -481,7 +492,7 @@ describe('FIX-HOME-002 handler order (specification section 7)', () => {
     const result = await inRequest(() =>
       createProperty(h.runtime, h.tx, { actor, body: { household_id: household } }),
     );
-    expect(h.events).toEqual(['create', 'audit']);
+    expect(h.events).toEqual(['create', 'market', 'audit']);
     expect(result.data).toMatchObject({
       property_id: propertyId,
       household_id: household,
@@ -632,18 +643,31 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
       'addEquipment',
       'addPropertySystem',
       'archiveProperty',
+      'closeServiceRegion',
       'createProperty',
       'disputePropertyFact',
       'identifyEquipment',
+      'joinWaitlist',
+      'leaveWaitlist',
+      'openServiceRegion',
+      'removeUserWaitlistEntries',
+      'renameCommunity',
+      'renameServiceRegion',
       'supersedePropertyFact',
+      'updateMarket',
       'updatePropertyAddress',
+      'updateServiceRegionCoverage',
     ]);
     expect(Object.keys(application.queries).sort()).toEqual([
+      'checkServiceability',
       'getEquipment',
       'getProperty',
       'getPropertyTwin',
       'getProvenanceHistory',
+      'getWaitlistDemand',
       'listEquipment',
+      'listMarkets',
+      'listMyWaitlistEntries',
       'listPropertiesByIds',
     ]);
     expect(() =>

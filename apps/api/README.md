@@ -23,7 +23,11 @@ domain's application through its `./application` entry, and the pipeline's `Acto
 domain facade's `resolveActor`; never the test-only `systemActors` override, D10; since
 FIX-HOME-002 also the `propertyAccess` lookup over the facade's `getPropertyAccess`), the Home
 Intelligence composition (`src/composition/home-intelligence.ts`, FIX-HOME-002 D1, D11: the domain's
-application through its `./application` entry, never the test-only fixed clock), the
+application through its `./application` entry, never the test-only fixed clock; since FIX-HOME-006
+D8 with the waitlist-consent adapter of `src/composition/waitlist-consent.ts` over Customer &
+Identity's facade on the **decision pool**, a second database handle opened with
+`DECISION_POOL_SETTINGS` once the migration gate passed and closed at shutdown, while the request
+pool uses `REQUEST_POOL_SETTINGS`; ADR-0011 P1 to P3), the
 router and the server (still the unselected provider and the deny-all authoriser until the identity
 vendor and FIX-ID-005 arrive), listens on `PORT` until the signal aborts, then stops accepting connections,
 closes each connection as its response finishes, waits at most the request deadline for the rest,
@@ -274,6 +278,22 @@ Identity for the caller's property ids through the `propertyAccess` function the
 over that domain's facade and Home Intelligence for those properties (ADR-0011 R1); the route
 module imports only Home Intelligence's application entry (`ARCH_ROUTE_SINGLE_APPLICATION`).
 
+FIX-HOME-006 (decisions D4, D8, D10; the route table of `docs/implementation/FIX-HOME-006-plan.md`
+section 1.2.1) adds 12 authenticated routes in the same module, each permission with no resource
+type (ADR-0012 R17): `GET /api/v1/serviceability?postal_code=` (`serviceability.check`), `POST` and
+`GET /api/v1/waitlist-entries` and `POST /api/v1/waitlist-entries/{entryId}/leave` (`waitlist.join`,
+`waitlist.read`, `waitlist.leave`; the handlers act on the actor's own entries), and on the
+management surface `GET /api/v1/manage/markets` (`geography.read`), the versioned `POST`s that update
+a market, rename a region or a community, replace a region's coverage and open or close a region
+(`geography.manage`), and `GET /api/v1/manage/waitlist-demand` (`waitlist.read-demand`). `JoinWaitlist`
+reads the consent through the Home port inside the request transaction, on the decision pool; a
+decision-pool acquire timeout answers `HOME_WAITLIST_CONSENT_UNAVAILABLE` (503, retryable).
+Its response and `LeaveWaitlist`'s carry identifiers only, never the ZIP, because an idempotent
+success body is kept in `platform.idempotency_records` for 30 days. Both routes register the
+waitlist-size gauge read with `request.afterCommit`, a pipeline hook (`src/http/pipeline.ts`) that
+runs once the request transaction has committed and the result was applied (never on a rollback or
+a replay), after the response is written; a failing hook is logged and changes nothing.
+
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
 `API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted;
 `API_CORS_ALLOWED_ORIGINS`, required and undefaulted: `none` or exact `https` origins, `http` only
@@ -391,7 +411,12 @@ under T1, replay and key reuse, version conflicts, illegal transitions and the a
 the member cells and the authoriser outage (`home-access`); the twin, the history and the composed
 list against Customer & Identity's grants (`home-queries`); the `0016` permission rows
 (`home-permissions`); and the database outage, a failure after the audit write and a request
-deadline whose late commit a retry replays (`home-failures`).
+deadline whose late commit a retry replays (`home-failures`). FIX-HOME-006 adds `home-geography`
+(serviceability, the property's market and geography, the privileged commands, their audit rows and
+refusals), `home-waitlist` (consent granted, refused and unavailable, duplicate joins, leave and the
+removal path, demand, no ZIP in logs or audit rows), the `0018` rows in `home-permissions`, the port
+contract suite `waitlist-consent-port` (the fake and the real adapter on a one-connection decision
+pool) and the P1 pool-saturation test `waitlist-pools`.
 Every response they read is checked against its schema with `assertResponseMatchesSchema`
 (`@fixora/platform-api-contract/testing`) and every error code against the operation's catalog.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap

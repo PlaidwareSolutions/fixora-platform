@@ -210,10 +210,107 @@ export const HOME_REQUEST_INVALID = defineError({
     'details.fields lists the names of the missing or malformed fields, never their values; a body with a field the operation does not define is reported as "body", never by the key sent.',
 });
 
+// Geography and the waitlist (FIX-HOME-006 decision D4) ----------------------------------------
+
+const GEOGRAPHY_OWNER = 'FIX-HOME-006';
+
+/**
+ * The homeowner has not granted the waitlist consent (FD-14 amendment of 2026-11-02; OD-0011-3):
+ * nothing is written. Granting it is a Customer & Identity command.
+ */
+export const HOME_WAITLIST_CONSENT_REQUIRED = defineError({
+  code: 'HOME_WAITLIST_CONSENT_REQUIRED',
+  category: 'CONFLICT',
+  status: 422,
+  retryable: false,
+  message: 'Joining the waitlist needs the waitlist consent first.',
+  owner: GEOGRAPHY_OWNER,
+});
+
+/**
+ * The waitlist consent could not be read: the Customer & Identity query failed, timed out, could
+ * not get a decision-pool connection in time, or answered something unknown (ADR-0011 S6, P1).
+ * Fail closed, nothing written; a retry with the same key may succeed.
+ */
+export const HOME_WAITLIST_CONSENT_UNAVAILABLE = defineError({
+  code: 'HOME_WAITLIST_CONSENT_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'The waitlist consent could not be checked. Try again.',
+  owner: GEOGRAPHY_OWNER,
+});
+
+/** The ZIP code is in an open service region: the homeowner is served, so there is nothing to wait for. */
+export const HOME_WAITLIST_AREA_SERVED = defineError({
+  code: 'HOME_WAITLIST_AREA_SERVED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'Fixora already serves this area.',
+  owner: GEOGRAPHY_OWNER,
+});
+
+/** No waitlist entry of the acting user has the given id (another user's entry answers the same). */
+export const HOME_WAITLIST_ENTRY_NOT_FOUND = defineError({
+  code: 'HOME_WAITLIST_ENTRY_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The waitlist entry was not found.',
+  owner: GEOGRAPHY_OWNER,
+});
+
+/** No market, service region or community has the given id. */
+export const HOME_GEOGRAPHY_NOT_FOUND = defineError({
+  code: 'HOME_GEOGRAPHY_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The market, service region or community was not found.',
+  owner: GEOGRAPHY_OWNER,
+});
+
+/** Opening an open service region, or closing a closed one. `details.current_status`. */
+export const HOME_SERVICE_REGION_TRANSITION_INVALID = defineError({
+  code: 'HOME_SERVICE_REGION_TRANSITION_INVALID',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The service region cannot move to that state.',
+  owner: GEOGRAPHY_OWNER,
+  description: 'details.current_status names the region state (OPEN or CLOSED).',
+});
+
+/**
+ * A ZIP code of the new coverage already belongs to another service region (D1): a ZIP is in at
+ * most one region. The value is never echoed.
+ */
+export const HOME_POSTAL_CODE_COVERED = defineError({
+  code: 'HOME_POSTAL_CODE_COVERED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'A ZIP code in the list already belongs to another service region.',
+  owner: GEOGRAPHY_OWNER,
+});
+
+/** The FIX-HOME-006 definitions, in D4 order. */
+export const HOME_GEOGRAPHY_ERRORS = Object.freeze([
+  HOME_WAITLIST_CONSENT_REQUIRED,
+  HOME_WAITLIST_CONSENT_UNAVAILABLE,
+  HOME_WAITLIST_AREA_SERVED,
+  HOME_WAITLIST_ENTRY_NOT_FOUND,
+  HOME_GEOGRAPHY_NOT_FOUND,
+  HOME_SERVICE_REGION_TRANSITION_INVALID,
+  HOME_POSTAL_CODE_COVERED,
+] as const);
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const HOME_ERRORS = Object.freeze([
   HOME_PROPERTY_NOT_FOUND,
   HOME_WRITE_REJECTED,
   ...HOME_LIFECYCLE_ERRORS,
   HOME_REQUEST_INVALID,
+  ...HOME_GEOGRAPHY_ERRORS,
 ] as const);

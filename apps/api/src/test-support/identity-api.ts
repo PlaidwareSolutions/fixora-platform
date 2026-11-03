@@ -21,8 +21,12 @@ import {
 } from '@fixora/domain-customer-identity/application';
 import {
   type HomeIntelligenceApplication,
+  type SystemActorsOverride as HomeSystemActorsOverride,
+  type WaitlistConsentPort,
+  type WaitlistConsentStatus,
   createHomeIntelligenceApplication,
 } from '@fixora/domain-home-intelligence/application';
+import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { type ApiContract, loadApiContract } from '@fixora/platform-api-contract';
 import { assertResponseMatchesSchema } from '@fixora/platform-api-contract/testing';
 import type {
@@ -38,7 +42,9 @@ import {
 } from '@fixora/platform-auth/testing';
 import { SecretValue } from '@fixora/platform-config';
 import {
+  DECISION_POOL_SETTINGS,
   type Database,
+  type DatabasePoolSettings,
   type QueryParam,
   type Transaction,
   createDatabase,
@@ -56,12 +62,15 @@ import type { SystemActorRegistry } from '@fixora/platform-events';
 import {
   type MemorySink,
   NOOP_TELEMETRY,
+  type TelemetryRecord,
   createLogger,
   createMemorySink,
+  createTelemetry,
   runWithContext,
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import type { ActorResolver } from '../http/actor.js';
 import { createRouter } from '../http/router.js';
 import { type ApiServer, createApiServer } from '../http/server.js';
@@ -80,6 +89,8 @@ export const PROVIDER = 'fake';
 
 /** A test system actor registered only in the suites' registry (D10), never in `SYSTEM_ACTORS`. */
 export const TEST_SYSTEM_ACTOR_ID = '8b0f9e1a-8a07-47f8-9e8d-167c19a0a08d';
+/** A registered test system actor that no operation names (FIX-HOME-006 AC-07). */
+export const TEST_UNNAMED_SYSTEM_ACTOR_ID = '5e2f6c41-3d0b-4a8e-9c71-2b6d0f4a9e13';
 const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
   version: 1,
   entries: Object.freeze([
@@ -91,7 +102,22 @@ const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
       since: 1,
       description: 'A test-only system actor of the FIX-ID-002 API suites.',
     }),
+    Object.freeze({
+      key: 'fixture-api-unnamed-system',
+      actor_id: TEST_UNNAMED_SYSTEM_ACTOR_ID,
+      kind: 'job' as const,
+      owner: 'FIX-HOME-006',
+      since: 1,
+      description: 'A test-only system actor no operation names (FIX-HOME-006 AC-07).',
+    }),
   ]),
+});
+/** FIX-HOME-006 D10: the test actor may remove a user's waitlist entries; the unnamed one may not. */
+const TEST_HOME_SYSTEM_ACTORS: HomeSystemActorsOverride = Object.freeze({
+  registry: TEST_REGISTRY,
+  keys: Object.freeze({
+    RemoveUserWaitlistEntries: Object.freeze(['fixture-api-identity-system']),
+  }),
 });
 const TEST_SYSTEM_ACTORS: SystemActorsOverride = Object.freeze({
   registry: TEST_REGISTRY,
@@ -240,10 +266,23 @@ export interface IdentityApi {
   readonly application: CustomerIdentityApplication;
   /** The Home Intelligence application the home routes run (FIX-HOME-002). */
   readonly home: HomeIntelligenceApplication;
+  /** The decision pool (FIX-HOME-006 D7): the consent port's facade reads here. */
+  readonly decision: Database;
+  /**
+   * The waitlist-consent port the home application uses (FIX-HOME-006 D8): the real adapter over
+   * the Customer & Identity facade on the decision pool unless a suite passed its own; it counts
+   * reads and can be made to fail.
+   */
+  readonly consent: WaitlistConsentPort & {
+    readonly reads: number;
+    fail(error: Error | undefined): void;
+  };
   readonly authorizer: SwitchableAuthorizer;
   readonly provider: FakeAuthenticationProvider;
   readonly resolver: ActorResolver & { fail(error: Error | undefined): void };
   readonly sink: MemorySink;
+  /** Every telemetry record the Home Intelligence application emitted (FIX-HOME-006 R2: gauges). */
+  readonly metrics: readonly TelemetryRecord[];
   readonly contract: ApiContract;
   /** An unused principal of the pool. */
   principal(): Principal;
@@ -258,6 +297,12 @@ const POOL = 120;
 export interface StartIdentityApiOptions {
   /** The request deadline; 10 seconds by default (a deadline test shortens it). */
   readonly requestTimeoutMs?: number;
+  /** FIX-HOME-006: the request pool's settings; the driver default when absent. */
+  readonly requestPool?: DatabasePoolSettings;
+  /** FIX-HOME-006: the decision pool's settings; `DECISION_POOL_SETTINGS` when absent. */
+  readonly decisionPool?: DatabasePoolSettings;
+  /** FIX-HOME-006: a pause inside each decision-pool transaction, holding its connection. */
+  readonly decisionDelayMs?: number;
 }
 
 /** Starts the API over the test database; `assertDedicated`, tear-down and set-up first. */
@@ -269,7 +314,26 @@ export async function startIdentityApi(
   const database = createDatabase({
     config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
     logger,
+    ...(options.requestPool === undefined ? {} : { pool: options.requestPool }),
   });
+  // FIX-HOME-006 D7: the decision pool the consent port reads on (ADR-0011 P1)
+  const decisionHandle = createDatabase({
+    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    logger,
+    pool: options.decisionPool ?? DECISION_POOL_SETTINGS,
+  });
+  const delay = options.decisionDelayMs;
+  const decision: Database =
+    delay === undefined
+      ? decisionHandle
+      : {
+          ...decisionHandle,
+          transaction: <T>(fn: (tx: Transaction) => Promise<T>) =>
+            decisionHandle.transaction(async (tx) => {
+              await new Promise((resolve) => setTimeout(resolve, delay));
+              return fn(tx);
+            }),
+        };
   const admin = createDatabaseTestAdmin(database, {
     applyBundledMigrations: true,
     tables: BUNDLED_MIGRATION_TABLES,
@@ -316,11 +380,42 @@ export async function startIdentityApi(
     telemetry: NOOP_TELEMETRY,
     systemActors: TEST_SYSTEM_ACTORS,
   });
+  // FIX-HOME-006 D8: the real consent adapter over the facade on the decision pool, counted and
+  // switchable to a failure
+  const adapter = createWaitlistConsentAdapter(
+    createCustomerIdentityFacade({ database: decision }),
+  );
+  let consentFailure: Error | undefined;
+  let consentReads = 0;
+  const consent = {
+    get reads() {
+      return consentReads;
+    },
+    readWaitlistConsent(userId: string): Promise<WaitlistConsentStatus> {
+      consentReads += 1;
+      return consentFailure === undefined
+        ? adapter.readWaitlistConsent(userId)
+        : Promise.reject(consentFailure);
+    },
+    fail(error: Error | undefined) {
+      consentFailure = error;
+    },
+  };
   // FIX-HOME-002: the home routes too, with the composed list over the identity facade
+  const metrics: TelemetryRecord[] = [];
   const home = createHomeIntelligenceApplication({
     database: faults,
     logger,
-    telemetry: NOOP_TELEMETRY,
+    telemetry: createTelemetry({
+      identity: IDENTITY,
+      exporter: {
+        export(record) {
+          metrics.push(record);
+        },
+      },
+    }),
+    waitlistConsent: consent,
+    systemActors: TEST_HOME_SYSTEM_ACTORS,
   });
   const server: ApiServer = createApiServer({
     router: createRouter(
@@ -384,10 +479,13 @@ export async function startIdentityApi(
     faults,
     application,
     home,
+    decision,
+    consent,
     authorizer,
     provider,
     resolver,
     sink,
+    metrics,
     contract,
     expiredToken,
     principal() {
@@ -402,6 +500,7 @@ export async function startIdentityApi(
         await server.close(1000);
         await admin.tearDown();
       } finally {
+        await decisionHandle.close();
         await database.close();
       }
     },
