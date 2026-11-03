@@ -153,11 +153,20 @@ describe('FIX-RISK-001 RetentionHoldRepository against a real PostgreSQL', () =>
 
   test('AC-10: with two holds the subject stays held until both are released', async () => {
     const subject = newSubject();
-    const first = await place(subject);
-    const second = await place(subject, { kind: 'claim' });
+    // The contract is "held while any ACTIVE hold names the subject"; holds placed at the same
+    // millisecond have no promised order. Both share one placement time and the first-placed
+    // hold takes the larger id, so the listing's tie order is the reverse of insertion every run.
+    const placedAt = new Date(Date.now() - 1000);
+    const a = newId();
+    const b = newId();
+    const [low, high] = a < b ? [a, b] : [b, a];
+    const first = await place(subject, { id: high, placedAt });
+    const second = await place(subject, { kind: 'claim', id: low, placedAt });
     expect(
-      (await inTx((tx) => repository.listActiveBySubject(tx, subject))).map((hold) => hold.id),
-    ).toEqual([first.id, second.id]);
+      (await inTx((tx) => repository.listActiveBySubject(tx, subject)))
+        .map((hold) => hold.id)
+        .sort(),
+    ).toEqual([first.id, second.id].sort());
     await release(first);
     expect(await isHeld(subject)).toBe(true);
     await release(second);
