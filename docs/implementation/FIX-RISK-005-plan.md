@@ -204,4 +204,12 @@ For the lead's `needs-owner` documentation pull request, in the PR #172 form (ro
 
 ## 2. Phase 2 implementation record
 
-Written at the end of implementation, when the lead releases a build slot.
+Written 2026-11-03 at the end of implementation.
+
+**Deviations from the Phase 1 plan.**
+- Migration number: the founder decision of 2026-11-03 gives FIX-ID-005 `0019`, so the permission rows are `0020_identity-risk-permissions.sql` (the plan text above says `0019` throughout; read `0020`). `db:validate` needs contiguous versions, so this set validates only once FIX-ID-005 has merged; locally the suites ran with an uncommitted no-op `0019` placeholder.
+- The planned separate `risk-concurrency` suite is folded into `risk-failures.integration.test.ts` (concurrent activation; job and retire race); stale `expected_version` is in `risk-routes`.
+- Test support: the fixture policy lives in `test-support/risk-fixture-policy.test-support.ts` (`ARCH_POLICY_DEFINITION_SNAPSHOT` permits `definePolicy` only in policy modules and `*.test-support.*`), and `risk-api.ts` uses `node:assert` (`ARCH_APP_EXTERNAL_IMPORT` forbids `vitest` outside `*.test.ts`).
+- Sole-holder port recorded as `isSoleActivePlatformHolder(userId, permissionKey): Promise<boolean>`; the stub `REFUSING_SOLE_HOLDER_QUERY` always answers `false`, so Development self-approval is refused until FIX-ID-005 provides the real query.
+
+**Status.** AC-06 to AC-11, AC-13, AC-14, AC-16 and AC-17 met; AC-01 to AC-05, AC-12, AC-15 and AC-18 partly met until FIX-ID-005 (re-run against the real `Authorizer` and facade query after it merges). OD-RISK-005-01 (specification text) and FD-14 F-6 remain open for the owner.

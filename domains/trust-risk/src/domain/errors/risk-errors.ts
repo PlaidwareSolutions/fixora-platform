@@ -3,13 +3,15 @@ import { defineError } from '@fixora/platform-errors';
 const FOUNDATION = 'FIX-RISK-001';
 const LIFECYCLE = 'FIX-RISK-003';
 const APPLICATION = 'FIX-RISK-002';
+const AUTHORING = 'FIX-RISK-005';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
  * foundation's two codes; FIX-RISK-003 (decision D3) defines the lifecycle, invariant and not-found
  * codes; FIX-RISK-002 (decision D18) defines the evaluation codes; each definition keeps its own
- * `owner`. A stale save stays the platform
- * `VERSION_CONFLICT` of FIX-API-004. Every code is non-retryable and every message is fixed text.
+ * `owner`; FIX-RISK-005 (decisions D7, D8) defines the two authoring-route codes. A stale save stays
+ * the platform `VERSION_CONFLICT` of FIX-API-004. Every code but `RISK_INPUT_SOURCE_UNAVAILABLE` is
+ * non-retryable and every message is fixed text.
  * No definition here is raised with `details` naming a scope value, a parameter value, a reason, a
  * subject, an evaluation context or any caller-supplied name: details carry only codes from closed
  * sets, names of parameters declared in a policy's code definition, counts and `v<n>` labels.
@@ -28,7 +30,7 @@ export const POLICY_SCOPE_INVALID = defineError({
   message: 'The policy scope is not valid.',
   owner: FOUNDATION,
   description:
-    'details.reason is one of missing-ancestor, malformed-country, malformed-state, state-outside-country, malformed-identifier, trade-not-supported or unknown-level; no input value is echoed.',
+    'details.reason is one of missing-ancestor, malformed-country, malformed-state, state-outside-country, malformed-identifier, trade-not-supported, unknown-level or unknown-node (FIX-RISK-005: the authoring route found no Market or Service Region of that identifier and level in Home Intelligence); no input value is echoed.',
 });
 
 /**
@@ -246,6 +248,38 @@ export const POLICY_DECISION_OPERATION_MISMATCH = defineError({
   description: 'Raised with no details.',
 });
 
+/**
+ * FIX-RISK-005 decision D7: an authoring request whose body, path or query parameters do not have
+ * the closed shape of its route (an unknown key, a wrong type, a malformed identifier or instant).
+ * Raised by the request readers of the composition-root entry before any command runs.
+ */
+export const RISK_REQUEST_INVALID = defineError({
+  code: 'RISK_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The request is not valid.',
+  owner: AUTHORING,
+  description:
+    'details.fields lists the request field names at fault (body for an unknown key or a body that is not an object); no value or client-sent key is echoed.',
+});
+
+/**
+ * FIX-RISK-005 decision D8 (ADR-0011 S4, S6): a fact an authoring route reads from another domain
+ * as command input could not be read, so the command did not run and nothing was written: the
+ * scope's geography path from Home Intelligence, or the approver's sole-holder fact from Customer &
+ * Identity. Retryable.
+ */
+export const RISK_INPUT_SOURCE_UNAVAILABLE = defineError({
+  code: 'RISK_INPUT_SOURCE_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'A fact the change depends on could not be read; try again later.',
+  owner: AUTHORING,
+  description: 'details.source is geography or sole-holder.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const RISK_ERRORS = Object.freeze([
   POLICY_SCOPE_INVALID,
@@ -266,4 +300,6 @@ export const RISK_ERRORS = Object.freeze([
   RETENTION_HOLD_TRANSITION_INVALID,
   POLICY_CONTEXT_INVALID,
   POLICY_DECISION_OPERATION_MISMATCH,
+  RISK_REQUEST_INVALID,
+  RISK_INPUT_SOURCE_UNAVAILABLE,
 ] as const);

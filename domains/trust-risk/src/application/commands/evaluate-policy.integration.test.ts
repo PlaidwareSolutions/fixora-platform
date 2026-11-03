@@ -645,4 +645,111 @@ describe('FIX-RISK-002 EvaluatePolicy against a real PostgreSQL', () => {
     );
     expect(version?.state).toBe('ACTIVE');
   });
+  describe('FIX-RISK-005 AC-09: every fail-closed path, none returns allow or writes caller state', () => {
+    /** The decision rows: the state an evaluation could leave behind (audit rows read by actor). */
+    async function decisionCount(): Promise<number> {
+      return db().transaction(async (tx) => {
+        const { rows } = await tx.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM risk.policy_decisions',
+        );
+        return rows[0]?.n ?? -1;
+      });
+    }
+
+    test('no version, a placeholder, an ambiguous scope, the source unavailable and a persist failure', async () => {
+      const unversioned = declaredJobPolicies();
+      const placeholder = await activePolicy({ limit: unresolved('FD-99') });
+      const healthy = await activePolicy();
+      const seen = observed();
+      const ambiguousRead: PolicySourceReads = {
+        definitions: policyDefinitionRepository,
+        versions: {
+          listByPolicyAndState: () =>
+            Promise.reject(new AppError(POLICY_UNRESOLVED, { cause: new Error('incomparable') })),
+        },
+      };
+      const unavailableRead: PolicySourceReads = {
+        definitions: policyDefinitionRepository,
+        versions: {
+          listByPolicyAndState: () => Promise.reject(new AppError(DATABASE_UNAVAILABLE)),
+        },
+      };
+      const failingDecisions: PolicyDecisionRepository = {
+        ...createPolicyDecisionRepository(),
+        append: () => Promise.reject(new Error('decision store full')),
+      };
+      const base = {
+        logger: seen.logger,
+        telemetry: seen.telemetry,
+        serviceVersion: SERVICE_VERSION,
+      };
+      const [unversionedPolicy] = unversioned.policies;
+      if (unversionedPolicy === undefined) throw new Error('no fixture policy');
+      const actor = newUser();
+      const ask = (policy: JobPolicy) => request(policy, 1, { actor });
+      const cases: readonly [string, () => Promise<unknown>, string][] = [
+        [
+          'no version',
+          () => facadeFor(unversioned.declared).evaluatePolicy(ask(unversionedPolicy)),
+          POLICY_UNRESOLVED.code,
+        ],
+        [
+          'a placeholder',
+          () => facadeFor(placeholder.declared).evaluatePolicy(ask(placeholder.policy)),
+          POLICY_UNRESOLVED.code,
+        ],
+        [
+          'an ambiguous scope',
+          () =>
+            createEvaluatePolicy({
+              ...base,
+              declared: healthy.declared,
+              read: ambiguousRead,
+            }).evaluate(db(), ask(healthy.policy)),
+          POLICY_UNRESOLVED.code,
+        ],
+        [
+          'the source unavailable',
+          () =>
+            createEvaluatePolicy({
+              ...base,
+              declared: healthy.declared,
+              read: unavailableRead,
+            }).evaluate(db(), ask(healthy.policy)),
+          'POLICY_SOURCE_UNAVAILABLE',
+        ],
+        [
+          'a persist failure',
+          () =>
+            createEvaluatePolicy({
+              ...base,
+              declared: healthy.declared,
+              decisions: failingDecisions,
+            }).evaluate(db(), ask(healthy.policy)),
+          'Error',
+        ],
+      ];
+      for (const [name, run, code] of cases) {
+        const before = await decisionCount();
+        let outcome: unknown;
+        let failure: unknown;
+        try {
+          outcome = await inUnitOfWork(run);
+        } catch (error) {
+          failure = error;
+        }
+        expect(outcome, name).toBeUndefined();
+        expect(failure, name).toBeInstanceOf(Error);
+        const failureCode =
+          failure instanceof AppError ? failure.code : (failure as Error | undefined)?.name;
+        expect(failureCode, name).toBe(code);
+        expect(await decisionCount(), name).toBe(before);
+        expect(await readAuditEvents(db(), { actorId: actor.id }), name).toEqual([]);
+      }
+      // the healthy policy still answers allow, so the refusals above are the paths, not the fixture
+      await expect(
+        inUnitOfWork(() => facadeFor(healthy.declared).evaluatePolicy(request(healthy.policy, 1))),
+      ).resolves.toMatchObject({ outcome: 'allow' });
+    });
+  });
 });

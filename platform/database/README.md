@@ -578,6 +578,13 @@ R11) is expand only: seven `identity.permissions` rows with no resource type and
 `identity.role_permissions` links, `homeowner` to `serviceability.check`, `waitlist.join`,
 `waitlist.leave` and `waitlist.read`, `platform_admin` to all seven.
 
+`0020_identity-risk-permissions.sql` (FIX-RISK-005, owner `customer-identity`; ADR-0012 R11, R12,
+R17) is expand only: the ten Trust & Risk `identity.permissions` rows with their resource types
+(`policy_version`, `policy_decision`, `retention_hold` or none) and their `identity.role_permissions`
+links, `platform_admin` to all ten and no other role to any. FIX-ID-005 holds `0019`
+(founder decision 2026-11-03); versions must be contiguous (`db:validate`), so this set validates once
+FIX-ID-005 has merged.
+
 ### Connection pools (FIX-HOME-006 D7; ADR-0011 P1 to P3)
 
 `createDatabase({ config, logger, pool })` takes an optional size and acquire bound

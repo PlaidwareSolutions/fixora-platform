@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { IDENTITY_ERRORS } from '@fixora/domain-customer-identity/application';
 import { HOME_ERRORS } from '@fixora/domain-home-intelligence/application';
+import { RISK_ERRORS } from '@fixora/domain-trust-risk/application';
 import { CONTRACT_GRAMMAR, PATH_PREFIXES, loadApiContract } from '@fixora/platform-api-contract';
 import { AUTHORIZATION_ERRORS, AUTH_ERRORS } from '@fixora/platform-auth';
 import { CONCURRENCY_ERRORS, DATABASE_ERRORS, TRANSACTION_ERRORS } from '@fixora/platform-database';
@@ -43,7 +44,7 @@ const ROUTES = apiRoutes(identity, HEALTH, stubApiDomains());
 /**
  * The error catalog the API publishes (FIX-ID-002 D13): every definition a route of this process can
  * answer, composed with `createErrorCatalog` from the platform packages, the API's own and the
- * Customer & Identity and Home Intelligence domains', so a duplicate code across them fails here.
+ * Customer & Identity, Home Intelligence and Trust & Risk domains', so a duplicate code across them fails here.
  */
 const CATALOG = createErrorCatalog([
   INTERNAL_UNEXPECTED,
@@ -57,6 +58,7 @@ const CATALOG = createErrorCatalog([
   ...API_ERRORS,
   ...(IDENTITY_ERRORS as readonly ErrorDefinition[]),
   ...(HOME_ERRORS as readonly ErrorDefinition[]),
+  ...(RISK_ERRORS as readonly ErrorDefinition[]),
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -134,7 +136,20 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(50);
+    expect(published).toBe(61);
+  });
+
+  test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
+    const contract = loadApiContract({ repositoryRoot, baseline: false });
+    const risk = ROUTES.filter((route) => route.access?.permission.owner === 'trust-risk');
+    expect(risk).toHaveLength(11);
+    for (const route of risk) {
+      const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+      const statuses = declaredStatuses(contract.document, route.method, path);
+      expect(statuses, route.operationId).toContain('401');
+      expect(statuses, route.operationId).toContain('403');
+      expect(statuses.includes('404'), route.operationId).toBe(path.includes('{'));
+    }
   });
 
   test('the router and the contract pipeline share one grammar for paths and operation ids', () => {

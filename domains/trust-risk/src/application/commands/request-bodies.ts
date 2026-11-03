@@ -1,0 +1,196 @@
+import { AppError } from '@fixora/platform-errors';
+import { isRecord } from '@fixora/shared-types';
+
+import { policyConditions } from '../../domain/aggregates/policy-version.js';
+import { isRetentionHoldKind } from '../../domain/aggregates/retention-hold.js';
+import { RISK_REQUEST_INVALID } from '../../domain/errors/risk-errors.js';
+import { isSubjectReference, isUuid } from '../../domain/value-objects/identifiers.js';
+
+/**
+ * The closed request readers of the Trust & Risk authoring routes (FIX-RISK-005 decision D7). Each
+ * reads one route's path parameter, body or query parameters and returns the command's input
+ * fields, or throws `RISK_REQUEST_INVALID` with `details.fields` naming the fields at fault (`body`
+ * for a body that is not an object or holds a key outside the route's closed set), never a value or
+ * a key the client sent. So a command's own input checks (`TypeError`) stay programming errors of a
+ * composition, never a 500 answered to a malformed request. A reason's presence, length and content
+ * stay the lifecycle's (`RISK_TRANSITION_REASON_REQUIRED`); a scope's form stays `PolicyScope`'s
+ * (`POLICY_SCOPE_INVALID`); whether a Market or Service Region exists is read by the route from
+ * Home Intelligence (ADR-0010 PE-15; ADR-0011 S4). The actor never comes from a body: the route
+ * passes the request's internal user.
+ */
+
+/** `RISK_REQUEST_INVALID` naming the fields at fault, sorted and unique, never their values. */
+export function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(RISK_REQUEST_INVALID, {
+    details: { fields: [...new Set(fields)].sort() },
+  });
+}
+
+function readBody(body: unknown, allowed: readonly string[]): Readonly<Record<string, unknown>> {
+  if (body === undefined) return Object.freeze({});
+  if (!isRecord(body) || Array.isArray(body)) throw requestInvalid(['body']);
+  if (Object.keys(body).some((key) => !allowed.includes(key))) throw requestInvalid(['body']);
+  return body;
+}
+
+/** A path or body identifier: a uuid, lower-cased, or `RISK_REQUEST_INVALID` naming `field`. */
+export function readId(value: unknown, field: string): string {
+  if (!isUuid(value)) throw requestInvalid([field]);
+  return value.toLowerCase();
+}
+
+/** An RFC 3339 instant with an explicit offset. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** An absent instant is `undefined`, `null` is kept, a string must be an RFC 3339 instant. */
+function readInstant(value: unknown, field: string): Date | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== 'string' || !INSTANT.test(value)) throw requestInvalid([field]);
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) throw requestInvalid([field]);
+  return at;
+}
+
+/** The one node a version's scope names (D3); the route turns it into the full path. */
+export type ScopeNode =
+  | { readonly kind: 'global' }
+  | { readonly kind: 'country'; readonly country: string }
+  | { readonly kind: 'state'; readonly country: string; readonly state: string }
+  | { readonly kind: 'market'; readonly id: string }
+  | { readonly kind: 'service_region'; readonly id: string };
+
+function readScopeNode(value: unknown): ScopeNode {
+  if (value === undefined || !isRecord(value) || Array.isArray(value)) {
+    throw requestInvalid(['scope']);
+  }
+  const keys = Object.keys(value).sort();
+  const text = (key: string): string => {
+    const found = value[key];
+    if (typeof found !== 'string') throw requestInvalid(['scope']);
+    return found;
+  };
+  const shape = keys.join(',');
+  if (shape === '') return Object.freeze({ kind: 'global' });
+  if (shape === 'country') return Object.freeze({ kind: 'country', country: text('country') });
+  if (shape === 'country,state') {
+    return Object.freeze({ kind: 'state', country: text('country'), state: text('state') });
+  }
+  if (shape === 'market')
+    return Object.freeze({ kind: 'market', id: readId(value.market, 'scope') });
+  if (shape === 'service_region') {
+    return Object.freeze({ kind: 'service_region', id: readId(value.service_region, 'scope') });
+  }
+  // any other key or combination, a trade node included, names no single geography node (D3)
+  throw requestInvalid(['scope']);
+}
+
+/** The body of `POST /manage/policies/{policyName}/versions`. */
+export interface CreateVersionRequest {
+  readonly policyName: string;
+  readonly scope: ScopeNode;
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly effectiveFrom: Date | null;
+  readonly effectiveTo: Date | null;
+}
+
+/** A policy name in the path: a non-empty string of at most 128 characters; its form is the lifecycle's. */
+function readPolicyName(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 128) {
+    throw requestInvalid(['policy_name']);
+  }
+  return value;
+}
+
+export function readCreateVersion(policyName: unknown, body: unknown): CreateVersionRequest {
+  const name = readPolicyName(policyName);
+  const fields = readBody(body, ['scope', 'values', 'effective_from', 'effective_to']);
+  const scope = readScopeNode(fields.scope);
+  const values: unknown = fields.values;
+  if (!isRecord(values) || Array.isArray(values)) throw requestInvalid(['values']);
+  try {
+    policyConditions(values);
+  } catch {
+    throw requestInvalid(['values']);
+  }
+  const effectiveFrom = readInstant(fields.effective_from, 'effective_from') ?? null;
+  const effectiveTo = readInstant(fields.effective_to, 'effective_to') ?? null;
+  if (
+    effectiveTo !== null &&
+    (effectiveFrom === null || effectiveTo.getTime() < effectiveFrom.getTime())
+  ) {
+    throw requestInvalid(['effective_to']);
+  }
+  return Object.freeze({ policyName: name, scope, values, effectiveFrom, effectiveTo });
+}
+
+/** A transition body: `expected_version` (read by the pipeline) and the route's own fields. */
+export interface TransitionRequest {
+  readonly reason: unknown;
+  /** Activate only: `undefined` keeps the stored start. */
+  readonly effectiveFrom?: Date;
+  /** Activate only: `undefined` keeps the stored end, `null` opens it. */
+  readonly effectiveTo?: Date | null;
+}
+
+export type TransitionKind = 'validate' | 'reasoned' | 'activate';
+
+const TRANSITION_FIELDS: Readonly<Record<TransitionKind, readonly string[]>> = Object.freeze({
+  validate: ['expected_version'],
+  reasoned: ['expected_version', 'reason'],
+  activate: ['expected_version', 'reason', 'effective_from', 'effective_to'],
+});
+
+export function readTransition(kind: TransitionKind, body: unknown): TransitionRequest {
+  const allowed = TRANSITION_FIELDS[kind];
+  const fields = readBody(body, allowed);
+  if (kind !== 'activate') return Object.freeze({ reason: fields.reason });
+  const from = readInstant(fields.effective_from, 'effective_from');
+  if (from === null) throw requestInvalid(['effective_from']);
+  const to = readInstant(fields.effective_to, 'effective_to');
+  return Object.freeze({
+    reason: fields.reason,
+    ...(from === undefined ? {} : { effectiveFrom: from }),
+    ...(to === undefined ? {} : { effectiveTo: to }),
+  });
+}
+
+/** A subject reference of a hold body or query. */
+export interface SubjectRequest {
+  readonly type: string;
+  readonly id: string;
+}
+
+function readSubject(type: unknown, id: unknown): SubjectRequest {
+  const candidate = { type, id };
+  if (!isSubjectReference(candidate)) {
+    const fields: string[] = [];
+    if (!isSubjectReference({ type, id: 'x' })) fields.push('subject_type');
+    if (!isSubjectReference({ type: 'x', id })) fields.push('subject_id');
+    throw requestInvalid(fields.length === 0 ? ['subject_type', 'subject_id'] : fields);
+  }
+  return Object.freeze({ type: candidate.type, id: candidate.id });
+}
+
+/** The body of `POST /manage/retention-holds`. */
+export interface PlaceHoldRequest {
+  readonly subject: SubjectRequest;
+  readonly kind: 'legal' | 'claim';
+  readonly reason: unknown;
+}
+
+export function readPlaceHold(body: unknown): PlaceHoldRequest {
+  const fields = readBody(body, ['subject_type', 'subject_id', 'kind', 'reason']);
+  const subject = readSubject(fields.subject_type, fields.subject_id);
+  if (!isRetentionHoldKind(fields.kind)) throw requestInvalid(['kind']);
+  return Object.freeze({ subject, kind: fields.kind, reason: fields.reason });
+}
+
+/** The query of `GET /manage/retention-holds?subject_type=&subject_id=`. */
+export function readHoldQuery(query: URLSearchParams): SubjectRequest {
+  const unknown = [...query.keys()].some((key) => key !== 'subject_type' && key !== 'subject_id');
+  if (unknown) throw requestInvalid(['query']);
+  if (query.getAll('subject_type').length > 1 || query.getAll('subject_id').length > 1) {
+    throw requestInvalid(['query']);
+  }
+  return readSubject(query.get('subject_type') ?? undefined, query.get('subject_id') ?? undefined);
+}
