@@ -161,16 +161,29 @@ export function deriveSequenceBoard({ claims, sections }, fail) {
   return { wave, total: items.length, sectionId: section.id, line: table.line, items, counts };
 }
 
+const LEDGER_COLUMNS = ['seq', 'requirement', 'status', 'evidence'];
+
+/** Every wave ledger in the report: Seq, Requirement, Status and Evidence columns. */
+function ledgerTables(sections) {
+  return sections.flatMap((section) =>
+    section.tokens.filter(
+      (token) =>
+        token.type === 'table' &&
+        LEDGER_COLUMNS.every((name) => token.header.some((cell) => normal(cell) === name)),
+    ),
+  );
+}
+
 /**
- * Cumulative merges of the current wave over time, from the dated merge evidence of every DONE
- * row in the Current Wave Detail ledger (its Evidence column). The DONE set must match the
- * sequence board and the claims block exactly. Returns null after reporting findings.
+ * Cumulative merges across the whole plan over time, from the dated merge evidence of every DONE
+ * row in every wave ledger the report keeps: the current wave in Current Wave Detail and each
+ * completed wave in the appendix. The DONE set must match the claims block exactly, and the
+ * total is the whole catalog. Returns null after reporting findings.
  */
 export function deriveDeliveryTimeline({ claims, identity, sections }, board, fail) {
   const section = sections.find((candidate) => candidate.key === 'waveDetail');
   if (!section) return null;
-  const table = findTable(section, ['seq', 'requirement', 'status', 'evidence']);
-  if (!table) {
+  if (!findTable(section, LEDGER_COLUMNS)) {
     fail(
       'SITE_TIMELINE_TABLE_MISSING',
       'the Current Wave Detail ledger must have an Evidence column beside Seq, Requirement and Status',
@@ -178,6 +191,8 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
     );
     return null;
   }
+  const tables = ledgerTables(sections);
+  const table = tables[0];
   const end = identity.find((row) => row.label.toLowerCase() === 'last updated')?.text ?? '';
   if (!isCalendarDate(end)) {
     fail(
@@ -187,60 +202,60 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
     );
     return null;
   }
-  const wave = board ? board.wave : 0;
-  const idColumn = columnIndex(table, 'requirement');
-  const statusColumn = columnIndex(table, 'status');
-  const evidenceColumn = columnIndex(table, 'evidence');
-
   let ok = true;
   const merges = [];
-  for (const row of table.rows) {
-    const id = plain(row.cells[idColumn]);
-    if (plain(row.cells[statusColumn]) !== 'DONE') continue;
-    const matches = [...plain(row.cells[evidenceColumn]).matchAll(MERGE_EVIDENCE)];
-    if (matches.length === 0) {
-      fail(
-        'SITE_EVIDENCE_DATE_MISSING',
-        `${id} is DONE but its Evidence cell has no "merged via pull request #N on YYYY-MM-DD"`,
-        row.line,
-      );
-      ok = false;
-      continue;
+  for (const ledger of tables) {
+    const idColumn = columnIndex(ledger, 'requirement');
+    const statusColumn = columnIndex(ledger, 'status');
+    const evidenceColumn = columnIndex(ledger, 'evidence');
+    for (const row of ledger.rows) {
+      const id = plain(row.cells[idColumn]);
+      if (plain(row.cells[statusColumn]) !== 'DONE') continue;
+      const matches = [...plain(row.cells[evidenceColumn]).matchAll(MERGE_EVIDENCE)];
+      if (matches.length === 0) {
+        fail(
+          'SITE_EVIDENCE_DATE_MISSING',
+          `${id} is DONE but its Evidence cell has no "merged via pull request #N on YYYY-MM-DD"`,
+          row.line,
+        );
+        ok = false;
+        continue;
+      }
+      if (matches.length > 1) {
+        fail(
+          'SITE_EVIDENCE_DATE_INVALID',
+          `${id} names ${matches.length} merge dates; exactly one is required`,
+          row.line,
+        );
+        ok = false;
+        continue;
+      }
+      const [, pullRequest, date] = matches[0];
+      if (!isCalendarDate(date) || date > end) {
+        fail(
+          'SITE_EVIDENCE_DATE_INVALID',
+          `${id} merge date ${date} is not a calendar date on or before the report's Last updated date ${end}`,
+          row.line,
+        );
+        ok = false;
+        continue;
+      }
+      merges.push({ id, pullRequest: Number(pullRequest), date, line: row.line });
     }
-    if (matches.length > 1) {
-      fail(
-        'SITE_EVIDENCE_DATE_INVALID',
-        `${id} names ${matches.length} merge dates; exactly one is required`,
-        row.line,
-      );
-      ok = false;
-      continue;
-    }
-    const [, pullRequest, date] = matches[0];
-    if (!isCalendarDate(date) || date > end) {
-      fail(
-        'SITE_EVIDENCE_DATE_INVALID',
-        `${id} merge date ${date} is not a calendar date on or before the report's Last updated date ${end}`,
-        row.line,
-      );
-      ok = false;
-      continue;
-    }
-    merges.push({ id, pullRequest: Number(pullRequest), date, line: row.line });
   }
   if (!ok) return null;
 
+  // The sequence board already checks the current wave against the claims block; across all
+  // ledgers, the DONE rows must be exactly the claims block's done list.
+  void board;
   const doneIds = merges.map((merge) => merge.id);
-  const expected = board
-    ? board.items.filter((item) => item.status === 'DONE').map((item) => item.id)
-    : claims.done;
-  const missing = expected.filter((id) => !doneIds.includes(id));
-  const unexpected = doneIds.filter((id) => !expected.includes(id) || !claims.done.includes(id));
+  const missing = claims.done.filter((id) => !doneIds.includes(id));
+  const unexpected = doneIds.filter((id) => !claims.done.includes(id));
   const duplicated = doneIds.filter((id, index) => doneIds.indexOf(id) !== index);
   if (missing.length || unexpected.length || duplicated.length) {
     fail(
       'SITE_TIMELINE_INCOMPLETE',
-      `the DONE rows of the wave ${wave} ledger must match the claims block: missing [${missing.join(', ')}], unexpected [${unexpected.join(', ')}], duplicated [${duplicated.join(', ')}]`,
+      `the DONE rows of the wave ledgers must match the claims block: missing [${missing.join(', ')}], unexpected [${unexpected.join(', ')}], duplicated [${duplicated.join(', ')}]`,
       table.line,
     );
     return null;
@@ -264,8 +279,8 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
   }
   const start = steps[0]?.date ?? end;
   return {
-    wave,
-    total: board ? board.total : (claims.waveTotals[wave] ?? 0),
+    total: claims.catalogTotal,
+    ledgers: tables.length,
     start,
     end,
     final: cumulative,

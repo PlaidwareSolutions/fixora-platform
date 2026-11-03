@@ -86,10 +86,12 @@ describe('the authoritative report satisfies the model', () => {
     if (wave === 0) assert.equal(board.counts.DONE, claims.wave0Done);
     assert.ok(board.items.every((item, index) => item.order === index + 1));
     assert.ok(board.items.every((item) => item.title.length > 0));
-    assert.equal(timeline.wave, wave);
-    assert.equal(timeline.total, claims.waveTotals[wave]);
-    assert.equal(timeline.final, merged);
-    assert.equal(timeline.merges.length, merged);
+    // the timeline spans the whole plan: every ledger's merges, out of the whole catalog
+    void merged;
+    assert.equal(timeline.total, claims.catalogTotal);
+    assert.equal(timeline.final, claims.done.length);
+    assert.equal(timeline.merges.length, claims.done.length);
+    assert.ok(timeline.ledgers >= 1);
     assert.equal(
       timeline.end,
       result.model.identity.find((row) => row.label === 'Last updated').text,
@@ -165,7 +167,7 @@ describe('the fixture mirrors the real structure', () => {
     assert.equal(visuals.timeline.start, '2026-09-27');
     assert.equal(visuals.timeline.end, '2026-09-28');
     assert.equal(visuals.timeline.final, 2);
-    assert.equal(visuals.timeline.total, 4);
+    assert.equal(visuals.timeline.total, 10, 'the whole catalog, not the wave');
     assert.equal(visuals.timeline.spanDays, 1);
   });
 

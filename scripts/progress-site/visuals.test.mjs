@@ -167,7 +167,7 @@ describe('renderDeliveryTimeline', () => {
     );
     assert.ok(
       longHtml.endsWith(
-        '</ol>\n<figcaption class="tile-hint">Wave 0 merges, 2026-09-27 to 2026-10-31</figcaption>\n</figure>',
+        '</ol>\n<figcaption class="tile-hint">Whole plan, all waves: 2026-09-27 to 2026-10-31</figcaption>\n</figure>',
       ),
     );
     assert.ok(!longHtml.includes('<h3'));
@@ -187,7 +187,7 @@ describe('renderDeliveryTimeline', () => {
     );
     assert.ok(
       longHtml.includes(
-        '<title id="delivery-timeline-title">Cumulative Wave 0 requirements merged, 2026-09-27 to 2026-10-31</title>',
+        '<title id="delivery-timeline-title">Cumulative requirements merged across the whole plan, 2026-09-27 to 2026-10-31</title>',
       ),
     );
     assert.ok(
@@ -225,17 +225,18 @@ describe('renderDeliveryTimeline', () => {
 
   test('a one-day span still spans the plot from the first to the last date', () => {
     assertSafe(fixtureHtml);
-    assert.ok(fixtureHtml.includes('<p class="tile-value">2 of 4</p>'));
-    assert.ok(fixtureHtml.includes('>Wave 0 merges, 2026-09-27 to 2026-09-28</figcaption>'));
-    assert.ok(fixtureHtml.includes('<circle class="timeline-point" cx="395" cy="37.5" r="3">'));
-    assert.ok(fixtureHtml.includes('Step chart rising from 0 to 2 of 4 across 2 merge dates'));
+    assert.ok(fixtureHtml.includes('<p class="tile-value">2 of 10</p>'));
+    assert.ok(
+      fixtureHtml.includes('>Whole plan, all waves: 2026-09-27 to 2026-09-28</figcaption>'),
+    );
+    assert.ok(fixtureHtml.includes('<circle class="timeline-point" cx="395" cy="57" r="3">'));
+    assert.ok(fixtureHtml.includes('Step chart rising from 0 to 2 of 10 across 2 merge dates'));
     const path = /<path class="timeline-line" d="([^"]+)"/.exec(fixtureHtml)[1];
-    assert.equal(path, 'M2 70 V53.8 H395 V37.5 H395');
+    assert.equal(path, 'M2 70 V63.5 H395 V57 H395');
   });
 
   test('an empty wave still renders a flat baseline', () => {
     const empty = {
-      wave: 1,
       total: 23,
       start: '2026-11-01',
       end: '2026-11-01',
@@ -250,8 +251,11 @@ describe('renderDeliveryTimeline', () => {
     assert.ok(html.includes('across 0 merge dates'));
     assert.ok(!html.includes('<rect class="timeline-hit"'));
     assert.ok(html.includes('<path class="timeline-line" d="M2 70 H2"></path>'));
-    assert.ok(html.includes('>Wave 1 merges, 2026-11-01</figcaption>'), 'one date, not "x to x"');
-    assert.ok(html.includes('requirements merged, 2026-11-01</title>'));
+    assert.ok(
+      html.includes('>Whole plan, all waves: 2026-11-01</figcaption>'),
+      'one date, not "x to x"',
+    );
+    assert.ok(html.includes('merged across the whole plan, 2026-11-01</title>'));
   });
 });
 

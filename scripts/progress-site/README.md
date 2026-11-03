@@ -141,11 +141,15 @@ now", and one with no wave named stays last. The **execution sequence board** li
 read from that heading), with its status badge, a link to its requirement file and the claims
 block's `next` requirement flagged. The **delivery timeline** (the last tile of the status view's live
 row, labelled "Delivery timeline" and two cells wide from tablet width, owner requests of
-2026-11-01) shows the merged count over the wave total, a wide inline SVG step sparkline of
-cumulative merges and,
-under it, the first and last dates: for every DONE row of the Current Wave Detail ledger, the date
-in `merged via pull request #N on YYYY-MM-DD` is the merge date; same-day merges form one step;
-the sparkline runs from the first merge to the "Last updated" date and from 0 to the wave total.
+2026-11-01; whole plan since 2026-11-02) shows the merged count over the whole catalog
+(`catalog_total`, every wave), a wide inline SVG step sparkline of cumulative merges and, under it,
+the first and last dates. The merges come from every wave ledger in the report: the current wave's
+in Current Wave Detail and each completed wave's, kept with its evidence in the completed-work
+appendix. For every DONE row, the date in `merged via pull request #N on YYYY-MM-DD` is the merge
+date; same-day merges form one step; the DONE rows across all ledgers must be exactly the claims
+block's `done` list; the sparkline runs from the first merge to the "Last updated" date and from 0
+to the catalog total. A completed wave's ledger must therefore keep its dated evidence when it
+moves to the appendix.
 Its text is HTML, never SVG text, so it stays legible at tile size, and the SVG keeps its aspect
 ratio at the tile's width so it cannot overflow. The SVG carries an accessible title and
 description, each step a hover title, and a visually hidden list repeats every step in text. Every plotted value traces to a report row and is cross-checked against the claims block,
@@ -327,7 +331,7 @@ The build writes nothing unless every check passes. Findings print as
 | `SITE_TIMELINE_TABLE_MISSING`  | the Current Wave Detail ledger has no Evidence column beside Seq, Requirement and Status                         | restore the Evidence column                                                         |
 | `SITE_EVIDENCE_DATE_MISSING`   | a DONE row of the current wave has no `merged via pull request #N on YYYY-MM-DD`                                 | add the merge date to the Evidence cell                                             |
 | `SITE_EVIDENCE_DATE_INVALID`   | a merge date is not a calendar date or is after "Last updated", a row names two, or "Last updated" is not a date | fix the date at the reported line                                                   |
-| `SITE_TIMELINE_INCOMPLETE`     | the DONE rows of the ledger do not match the claims block                                                        | list every DONE requirement of the wave exactly once                                |
+| `SITE_TIMELINE_INCOMPLETE`     | the DONE rows of the wave ledgers do not match the claims block                                                  | list every DONE requirement exactly once, in its wave's ledger                      |
 | `SITE_ROADMAP_TABLE_MISSING`   | the roadmap section has no Wave/Requirements/Status table                                                        | restore the table                                                                   |
 | `SITE_ROADMAP_ROW_INVALID`     | a roadmap row lacks a wave number, a count or an `N / M` status matching the count                               | fix the row at the reported line                                                    |
 | `SITE_ROADMAP_MISMATCH`        | the roadmap's waves, totals or merged counts disagree with the claims block                                      | reconcile the roadmap with `node scripts/progress-metrics.mjs`                      |
