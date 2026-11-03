@@ -378,16 +378,16 @@ Proved in `apps/api` (`home-matrix`, `home-audit`, `home-concurrency`, `home-fai
 `home-policy-review`; plan `docs/implementation/FIX-HOME-005-plan.md` sections 1.2.1 to 1.2.4).
 Every non-2xx cell writes no `home`, audit, outbox or idempotency row.
 
-| Routes | anonymous | stranger | `market`-only | member | owner | admin |
-| --- | --- | --- | --- | --- | --- | --- |
-| `GET /properties` | 401 | 200 | 403 | 200 | 200 | 200 |
-| `POST /properties` | 401 | 403 | 403 | 403 (OD-HOME-002-01) | 201 | 201 |
-| 5 property reads | 401 | 404 | 404 | 200 | 200 | 200 |
-| 6 property detail commands | 401 | 404 | 404 | 2xx | 2xx | 2xx |
-| activate, archive | 401 | 404 | 404 | 403 (OD-HOME-002-01) | 200 | 200 |
-| any command on an `ARCHIVED` property | 401 | 404 | 404 | 409, or 403 where refused | 409 | 409 |
-| serviceability, waitlist self-service | 401 | 2xx (own entries; another's 404) | 403 | 2xx | 2xx | 2xx |
-| 8 administration routes | 401 | 403 | 403 (ADR-0012 R9) | 403 | 403 | 200 |
+| Routes                                | anonymous | stranger                         | `market`-only     | member                    | owner | admin |
+| ------------------------------------- | --------- | -------------------------------- | ----------------- | ------------------------- | ----- | ----- |
+| `GET /properties`                     | 401       | 200                              | 403               | 200                       | 200   | 200   |
+| `POST /properties`                    | 401       | 403                              | 403               | 403 (OD-HOME-002-01)      | 201   | 201   |
+| 5 property reads                      | 401       | 404                              | 404               | 200                       | 200   | 200   |
+| 6 property detail commands            | 401       | 404                              | 404               | 2xx                       | 2xx   | 2xx   |
+| activate, archive                     | 401       | 404                              | 404               | 403 (OD-HOME-002-01)      | 200   | 200   |
+| any command on an `ARCHIVED` property | 401       | 404                              | 404               | 409, or 403 where refused | 409   | 409   |
+| serviceability, waitlist self-service | 401       | 2xx (own entries; another's 404) | 403               | 2xx                       | 2xx   | 2xx   |
+| 8 administration routes               | 401       | 403                              | 403 (ADR-0012 R9) | 403                       | 403   | 200   |
 
 A caller who may see a property but lacks a command's key answers 403; on the read routes the key is
 the visibility check, so the refusal is 404 (OD-HOME-002-02, open, kept). The authoriser unavailable
