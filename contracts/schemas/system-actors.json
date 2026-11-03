@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "entries": [
     {
       "key": "anonymous",
@@ -24,6 +24,14 @@
       "owner": "FIX-RISK-004",
       "since": 3,
       "description": "The scheduled PolicyEffectiveDateActivation job of fixora-worker (FIX-RISK-004, ADR-0010 PE-16, ADR-0012): retires ACTIVE policy versions whose effective window has closed through RetirePolicyVersion with the fixed reason EFFECTIVE_WINDOW_CLOSED; the only system actor RetirePolicyVersion accepts."
+    },
+    {
+      "key": "customer-identity.registration",
+      "actor_id": "5d2c7e14-9b3a-4f6e-8a1d-2c4b6e8f0a13",
+      "kind": "automation",
+      "owner": "FIX-ID-005",
+      "since": 4,
+      "description": "The automatic homeowner role assignment at registration (FIX-ID-005 D8; founder decision OD-ID-002-03 of 2026-11-03, ADR-0012 R8): the recorded actor of the identity.role_assignment.assign audit row RegisterUser writes for the new user, and the only system actor that assignment names."
     }
   ]
 }

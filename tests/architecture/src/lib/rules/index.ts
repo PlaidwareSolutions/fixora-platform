@@ -20,6 +20,7 @@ import { policyDefinitionSnapshotRule } from './policy-definition-snapshot.js';
 import { policyPurityRule } from './policy-purity.js';
 import { policyVersionWriteImportRule } from './policy-version-write-import.js';
 import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
+import { roleLiteralComparisonRule } from './role-literal-comparison.js';
 
 export interface ArchitectureRule {
   readonly code: ArchCode;
@@ -131,6 +132,12 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     title:
       'the committed policy-definition snapshot and context schemas equal the code definitions (ADR-0010 PE-17, PE-25)',
     run: policyDefinitionSnapshotRule,
+  },
+  {
+    code: 'ARCH_ROLE_LITERAL_COMPARISON',
+    title:
+      'outside domains/customer-identity no module compares a role or household-role member with a string literal (ADR-0012 R10)',
+    run: roleLiteralComparisonRule,
   },
 ]);
 

@@ -5,7 +5,7 @@
  * `ARCH_DOMAIN_CROSS_IMPORT`, `ARCH_FACADE_TRANSACTION`, `ARCH_FACADE_ROLE_KEY`,
  * `ARCH_DOMAIN_APPLICATION_IMPORT` and `ARCH_ROUTE_SINGLE_APPLICATION` by FIX-ID-002;
  * `ARCH_POLICY_PURITY`, `ARCH_POLICY_VERSION_WRITE_IMPORT` and `ARCH_POLICY_DEFINITION_SNAPSHOT`
- * by FIX-RISK-002). CI and humans act on the code; the message explains the rule and names its
+ * by FIX-RISK-002; `ARCH_ROLE_LITERAL_COMPARISON` by FIX-ID-005). CI and humans act on the code; the message explains the rule and names its
  * source.
  */
 export const ARCH_CODES = Object.freeze([
@@ -29,6 +29,7 @@ export const ARCH_CODES = Object.freeze([
   'ARCH_POLICY_PURITY',
   'ARCH_POLICY_VERSION_WRITE_IMPORT',
   'ARCH_POLICY_DEFINITION_SNAPSHOT',
+  'ARCH_ROLE_LITERAL_COMPARISON',
   'ARCH_WORKSPACE_INVALID',
   'ARCH_SCAN_FAILED',
 ] as const);

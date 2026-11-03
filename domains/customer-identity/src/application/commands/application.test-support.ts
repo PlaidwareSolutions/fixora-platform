@@ -1,6 +1,6 @@
 import { INSERT_AUDIT_EVENT_SQL } from '@fixora/platform-audit';
 import type { QueryParam, QueryResult, QueryRow, Transaction } from '@fixora/platform-database';
-import type { SystemActorRegistry } from '@fixora/platform-events';
+import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
 import {
   type MemorySink,
   type TelemetryRecord,
@@ -39,11 +39,17 @@ export const PROPERTY_ID = '4e7f5bed-5fd4-44f5-bb6f-0349f6ffd75a';
 export const ROLE_ID = '5f8f6cfe-6fe5-45f6-8c7f-045af7ffe86b';
 export const CONTEXT = Object.freeze({ correlation_id: 'fixture-command-correlation' });
 
-/** A test system actor, registered only in `TEST_REGISTRY` (never in `SYSTEM_ACTORS`). */
+/**
+ * A test system actor, registered only in `TEST_REGISTRY` (never in `SYSTEM_ACTORS`). Since
+ * FIX-ID-005 (D8) the test registry is the production registry plus this fixture, at the
+ * production version, so the registration actor `customer-identity.registration` validates under
+ * it and `retention-expiry` stays a registered actor no identity operation names.
+ */
 export const TEST_SYSTEM_ACTOR_ID = '7a9f8d0f-7ff6-46f7-9d8f-056b08fff97c';
 export const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
-  version: 1,
+  version: SYSTEM_ACTORS.version,
   entries: Object.freeze([
+    ...SYSTEM_ACTORS.entries,
     Object.freeze({
       key: 'fixture-identity-system',
       actor_id: TEST_SYSTEM_ACTOR_ID,
@@ -51,14 +57,6 @@ export const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
       owner: 'FIX-ID-002',
       since: 1,
       description: 'A test-only system actor of the FIX-ID-002 suites.',
-    }),
-    Object.freeze({
-      key: 'retention-expiry',
-      actor_id: 'c4be69ce-95d0-43c4-a059-98de6da62645',
-      kind: 'job' as const,
-      owner: 'FIX-DATA-007',
-      since: 2,
-      description: 'The real retention actor, registered but named by no identity operation.',
     }),
   ]),
 });

@@ -1,6 +1,11 @@
-import type { AuthorizationResource } from '@fixora/platform-auth';
+import {
+  AUTH_FORBIDDEN,
+  type AuthorizationResource,
+  type PermissionDefinition,
+  authorize,
+} from '@fixora/platform-auth';
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
-import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
+import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 import type { JsonValue } from '@fixora/shared-types';
 
 import {
@@ -168,6 +173,63 @@ function pathResource(
   return (request) => ({ type, id: pathId(request, param, field) });
 }
 
+/** Whether the authoriser allows `permission` on `resource`; a denial is `false`, anything else throws. */
+async function allows(
+  request: ApiRequest,
+  permission: PermissionDefinition,
+  resource: AuthorizationResource,
+): Promise<boolean> {
+  try {
+    await authorize(
+      { principal: request.principal, permission, resource },
+      { authorizer: request.authorizer },
+    );
+    return true;
+  } catch (error) {
+    if (isAppError(error) && error.code === AUTH_FORBIDDEN.code) return false;
+    throw error;
+  }
+}
+
+/**
+ * The 404 rule of the household routes (FIX-ID-005 decision D7; specification invariant 2, the
+ * ADR-0011 rule that a denied resource answers as unknown): the household is visible when the
+ * actor may read it (`household.read`) or may perform the route's own permission on it (a
+ * `platform_admin` revoking a grant, R17 (b)). Otherwise `notFound`, the body of an unknown id,
+ * so possessing an id reveals nothing; the pipeline then authorises the route's own key, so a
+ * member who may see the household but not invite gets 403. An authoriser outage throws through
+ * unchanged (503).
+ */
+async function visibleHousehold(
+  request: ApiRequest,
+  householdId: string,
+  routePermission: PermissionDefinition,
+  notFound: ErrorDefinition,
+): Promise<AuthorizationResource> {
+  const resource: AuthorizationResource = Object.freeze({ type: 'household', id: householdId });
+  if (await allows(request, HOUSEHOLD_READ.permission, resource)) return resource;
+  if (
+    routePermission !== HOUSEHOLD_READ.permission &&
+    (await allows(request, routePermission, resource))
+  ) {
+    return resource;
+  }
+  throw new AppError(notFound);
+}
+
+/** A household route's resource: the path's household, visible to the actor or 404 (D7). */
+function householdPath(
+  routePermission: IdentityPermission,
+): (request: ApiRequest) => Promise<AuthorizationResource> {
+  return (request) =>
+    visibleHousehold(
+      request,
+      pathId(request, 'householdId', 'household_id'),
+      routePermission.permission,
+      HOUSEHOLD_NOT_FOUND,
+    );
+}
+
 function access(
   declared: IdentityPermission,
   resource?: RouteAccess['resource'],
@@ -221,12 +283,19 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
   const { commands, queries, resources } = application;
 
   /**
-   * The revoke route's resource (D2, reading R-2): the household holding the grant. An unknown grant
-   * names none, so the authoriser decides (R17 denies an omitted resource) and an unauthorised caller
-   * cannot tell whether the grant exists (requirement, Failure Flows; review finding).
+   * The revoke route's resource (FIX-ID-002 D2, reading R-2): the household holding the grant.
+   * Since FIX-ID-005 (D7) an unknown grant and a grant of a household the actor cannot see both
+   * answer `IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND`, one body, so an unauthorised caller cannot
+   * tell whether the grant exists (requirement, Failure Flows); a member who may see the household
+   * but not revoke gets 403 from the pipeline.
    */
-  const grantHolder = (request: ApiRequest): Promise<AuthorizationResource | undefined> =>
-    resources.propertyAccessGrantHolder(pathId(request, 'grantId', 'property_access_grant_id'));
+  const grantHolder = async (request: ApiRequest): Promise<AuthorizationResource> => {
+    const holder = await resources.propertyAccessGrantHolder(
+      pathId(request, 'grantId', 'property_access_grant_id'),
+    );
+    if (holder?.type !== 'household') throw new AppError(GRANT_NOT_FOUND);
+    return visibleHousehold(request, holder.id, PROPERTY_ACCESS_REVOKE.permission, GRANT_NOT_FOUND);
+  };
 
   return [
     route({
@@ -393,7 +462,7 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       method: 'GET',
       path: '/households/:householdId',
       operationId: 'getHousehold',
-      access: access(HOUSEHOLD_READ, pathResource('household', 'householdId', 'household_id')),
+      access: access(HOUSEHOLD_READ, householdPath(HOUSEHOLD_READ)),
       errors: [REQUEST_INVALID, HOUSEHOLD_NOT_FOUND, STATE_INVALID],
       handle: async (request) =>
         ok(await queries.getHousehold(pathId(request, 'householdId', 'household_id'))),
@@ -402,10 +471,7 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       method: 'GET',
       path: '/households/:householdId/members',
       operationId: 'listHouseholdMembers',
-      access: access(
-        HOUSEHOLD_MEMBER_LIST,
-        pathResource('household', 'householdId', 'household_id'),
-      ),
+      access: access(HOUSEHOLD_MEMBER_LIST, householdPath(HOUSEHOLD_MEMBER_LIST)),
       errors: [REQUEST_INVALID, HOUSEHOLD_NOT_FOUND, STATE_INVALID],
       handle: async (request) =>
         ok(await queries.listHouseholdMembers(pathId(request, 'householdId', 'household_id'))),
@@ -416,8 +482,8 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       operationId: 'inviteHouseholdMember',
       body: 'json',
       idempotency: 'required',
-      access: access(HOUSEHOLD_INVITE, pathResource('household', 'householdId', 'household_id')),
-      errors: [REQUEST_INVALID, INVITATIONS_UNAVAILABLE],
+      access: access(HOUSEHOLD_INVITE, householdPath(HOUSEHOLD_INVITE)),
+      errors: [REQUEST_INVALID, HOUSEHOLD_NOT_FOUND, INVITATIONS_UNAVAILABLE],
       handle: async (request) =>
         answer(
           await commands.inviteHouseholdMember(transactionOf(request), {

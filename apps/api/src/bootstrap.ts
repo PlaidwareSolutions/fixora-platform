@@ -1,6 +1,5 @@
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
-import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
@@ -177,8 +176,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       database,
       provider: UNSELECTED_PROVIDER,
-      // FIX-ID-005 provides the Customer & Identity authoriser; until then every route is denied
-      authorizer: DENY_ALL_AUTHORIZER,
+      // FIX-ID-005 D15: the Customer & Identity authoriser decides every protected route
+      authorizer: customerIdentity.authorizer,
       actorResolver: customerIdentity.actorResolver,
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
@@ -198,7 +197,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         health_check_timeout_ms: settings.healthCheckTimeoutMs,
         log_level: settings.logLevel,
         auth_provider: UNSELECTED_PROVIDER.name,
-        authorizer: DENY_ALL_AUTHORIZER.name,
+        authorizer: customerIdentity.authorizer.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
         declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
