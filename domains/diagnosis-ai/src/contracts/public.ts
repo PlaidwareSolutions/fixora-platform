@@ -1,10 +1,37 @@
 /**
- * @fixora/domain-diagnosis-ai - public application contract (`contracts/public.ts`).
+ * @fixora/domain-diagnosis-ai - the cross-domain facade (`contracts/public.ts`, entry `.`).
  *
- * FIX-REPO-004 establishes this domain package's structure and boundary only. This file is the
- * domain's sole public entry point ("." in the exports map): other domains and applications can
- * import nothing else from this package. The application facade, commands, queries and DTOs it
- * will expose are defined by the domain's foundation requirements against
- * docs/04-domains/03-diagnosis-ai.md. Nothing is exported until they land.
+ * FIX-DIAG-001 decision D-20: identifiers, the closed vocabularies and the response DTOs, as types
+ * and constants only. No repository, row, SQL, `Transaction` or persistence type is exported (AC-8);
+ * the contract test holds the runtime export list. The commands and queries arrive with FIX-DIAG-002.
  */
-export {};
+export {
+  ANALYSIS_OUTCOMES,
+  CASE_STATUSES,
+  MEDIA_DELETION_STATUSES,
+  MEDIA_OBJECT_CLASSES,
+  MEDIA_PROCESSING_STATUSES,
+  MEDIA_RETENTION_POLICIES,
+  REVIEW_STATUSES,
+} from '../domain/vocabulary.js';
+export type {
+  AnalysisOutcome,
+  CaseStatus,
+  MediaDeletionStatus,
+  MediaObjectClass,
+  MediaProcessingStatus,
+  MediaRetentionPolicy,
+  ReviewStatus,
+} from '../domain/vocabulary.js';
+export type {
+  AIAnalysisDto,
+  DiagnosticCaseDto,
+  HumanReviewDto,
+  MediaAssetDto,
+} from '../domain/dto.js';
+
+/** Opaque identifiers: the domain's records are referred to by uuid strings. */
+export type DiagnosticCaseId = string;
+export type MediaAssetId = string;
+export type AIAnalysisId = string;
+export type HumanReviewId = string;

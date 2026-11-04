@@ -1,0 +1,300 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  type QueryParam,
+  type Transaction,
+  jsonParam,
+  versionedUpdate,
+} from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import {
+  assertThat,
+  isBucket,
+  isCommandName,
+  isConfidence,
+  isContentType,
+  isChecksum,
+  isDate,
+  isRecord,
+  isSizeBytes,
+  isToken,
+  isUuid,
+  isText,
+} from '../../domain/checks.js';
+import { DIAGNOSIS_CASE_NOT_FOUND } from '../../domain/errors.js';
+import { mediaObjectKey } from '../../domain/media-key.js';
+import type {
+  DiagnosticCase,
+  DiagnosticCaseAggregate,
+  DiagnosticCaseRepository,
+  DiagnosticCaseState,
+  MediaAssetChange,
+  NewDiagnosticCase,
+  NewMediaAsset,
+  Transcript,
+} from '../../domain/model.js';
+import {
+  isCaseStatus,
+  isMediaDeletionStatus,
+  isMediaObjectClass,
+  isMediaProcessingStatus,
+  isMediaRetentionPolicy,
+  isTranscriptSource,
+} from '../../domain/vocabulary.js';
+import {
+  type AnswerRow,
+  type CaseRow,
+  type MediaRow,
+  type TranscriptRow,
+  CASE_COLUMNS,
+  MEDIA_COLUMNS,
+  TRANSCRIPT_COLUMNS,
+  toAnswer,
+  toCase,
+  toMedia,
+  toTranscript,
+} from './rows.js';
+import { assertLimit, assertTransaction, translateWriteFailure, write } from './sql.js';
+
+/**
+ * The DiagnosticCase repository (FIX-DIAG-001 decisions D-3, D-4, D-12, D-14, D-19): the case, its
+ * intake answers, media asset metadata and transcripts over the `diagnosis` tables of migration
+ * `0021`. The case row is compare-and-set first, so a stale save writes nothing; the children are
+ * written under that row's lock. Server-set columns (`created_at`, `updated_at`,
+ * `status_changed_at`) are written by PostgreSQL. No statement logs a parameter.
+ */
+
+export const INSERT_CASE_SQL = `INSERT INTO diagnosis.diagnostic_cases
+  (id, user_id, household_id, property_id, equipment_id, status)
+  VALUES ($1, $2, $3, $4, $5, 'DRAFT') RETURNING ${CASE_COLUMNS}`;
+export const SELECT_CASE_SQL = `SELECT ${CASE_COLUMNS} FROM diagnosis.diagnostic_cases WHERE id = $1`;
+export const UPDATE_CASE_SQL = `UPDATE diagnosis.diagnostic_cases SET status = $2,
+  status_changed_at = CASE WHEN status = $2 THEN status_changed_at ELSE now() END,
+  updated_at = now(), version = version + 1 WHERE id = $1 AND version = $3 RETURNING version`;
+export const SELECT_CASE_VERSION_SQL = 'SELECT version FROM diagnosis.diagnostic_cases WHERE id = $1';
+const SELECT_ANSWERS_SQL = `SELECT question_key, answer, answered_at FROM diagnosis.intake_answers
+  WHERE diagnostic_case_id = $1 ORDER BY question_key COLLATE "C"`;
+const SELECT_MEDIA_SQL = `SELECT ${MEDIA_COLUMNS} FROM diagnosis.media_assets
+  WHERE owner_entity_id = $1 ORDER BY created_at, id`;
+const SELECT_TRANSCRIPTS_SQL = `SELECT ${TRANSCRIPT_COLUMNS} FROM diagnosis.transcripts
+  WHERE diagnostic_case_id = $1 ORDER BY recorded_at, id`;
+const UPSERT_ANSWER_SQL = `INSERT INTO diagnosis.intake_answers
+  (diagnostic_case_id, question_key, answer, answered_at) VALUES ($1, $2, $3, $4)
+  ON CONFLICT (diagnostic_case_id, question_key)
+  DO UPDATE SET answer = EXCLUDED.answer, answered_at = EXCLUDED.answered_at, updated_at = now()`;
+const INSERT_MEDIA_SQL = `INSERT INTO diagnosis.media_assets
+  (id, owner_entity_id, bucket, object_key, content_type, size_bytes, checksum, retention_policy, uploaded_by)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`;
+const INSERT_TRANSCRIPT_SQL = `INSERT INTO diagnosis.transcripts
+  (id, diagnostic_case_id, media_asset_id, transcript_text, source_type, model_version_id, confidence, recorded_at)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`;
+export const INSERT_OPERATION_SQL = `INSERT INTO diagnosis.case_operations
+  (diagnostic_case_id, operation_id, command) VALUES ($1, $2, $3)
+  ON CONFLICT (diagnostic_case_id, operation_id) DO NOTHING`;
+const LIST_BY_STATUS_SQL = `SELECT ${CASE_COLUMNS} FROM diagnosis.diagnostic_cases
+  WHERE status = $1 ORDER BY created_at, id LIMIT $2`;
+
+/** The columns an update of a stored media asset may set, by field. */
+const MEDIA_UPDATE_COLUMNS = Object.freeze({
+  checksum: 'checksum',
+  sizeBytes: 'size_bytes',
+  retentionPolicy: 'retention_policy',
+  deletionStatus: 'deletion_status',
+  processingStatus: 'processing_status',
+  uploadedAt: 'uploaded_at',
+  verifiedAt: 'verified_at',
+} as const);
+
+function checkNewMedia(media: NewMediaAsset, operation: string): void {
+  assertThat(isRecord(media), operation, 'a media asset', 'an object');
+  assertThat(isUuid(media.id), operation, 'mediaAssets.id', 'a lowercase uuid');
+  assertThat(isMediaObjectClass(media.objectClass), operation, 'mediaAssets.objectClass', 'a known object class');
+  assertThat(isBucket(media.bucket), operation, 'mediaAssets.bucket', 'a bucket name');
+  assertThat(isContentType(media.contentType), operation, 'mediaAssets.contentType', 'a type/subtype');
+  assertThat(isSizeBytes(media.sizeBytes), operation, 'mediaAssets.sizeBytes', 'a positive integer');
+  assertThat(media.checksum === undefined || media.checksum === null || isText(media.checksum, 256), operation, 'mediaAssets.checksum', 'text of at most 256 characters or null');
+  assertThat(isMediaRetentionPolicy(media.retentionPolicy), operation, 'mediaAssets.retentionPolicy', 'a known retention policy');
+  assertThat(isUuid(media.uploadedBy), operation, 'mediaAssets.uploadedBy', 'a lowercase uuid');
+}
+
+function mediaUpdate(
+  change: Extract<MediaAssetChange, { kind: 'update' }>,
+  operation: string,
+): { readonly sql: string; readonly params: QueryParam[] } {
+  assertThat(isUuid(change.id), operation, 'mediaAssets.id', 'a lowercase uuid');
+  assertThat(isRecord(change.changes), operation, 'mediaAssets.changes', 'an object');
+  const sets: string[] = [];
+  const params: QueryParam[] = [change.id];
+  for (const [field, column] of Object.entries(MEDIA_UPDATE_COLUMNS)) {
+    const value: unknown = (change.changes as Record<string, unknown>)[field];
+    if (value === undefined) continue;
+    const ok =
+      (field === 'checksum' && (value === null || isText(value, 256))) ||
+      (field === 'sizeBytes' && isSizeBytes(value)) ||
+      (field === 'retentionPolicy' && isMediaRetentionPolicy(value)) ||
+      (field === 'deletionStatus' && isMediaDeletionStatus(value)) ||
+      (field === 'processingStatus' && isMediaProcessingStatus(value)) ||
+      ((field === 'uploadedAt' || field === 'verifiedAt') && (value === null || isDate(value)));
+    assertThat(ok, operation, `mediaAssets.changes.${field}`, 'a valid value');
+    params.push(value as QueryParam);
+    sets.push(`${column} = $${String(params.length)}`);
+  }
+  assertThat(sets.length > 0, operation, 'mediaAssets.changes', 'not empty');
+  return {
+    sql: `UPDATE diagnosis.media_assets SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 AND owner_entity_id = $${String(params.length + 1)}`,
+    params,
+  };
+}
+
+function checkTranscript(transcript: Transcript, operation: string): void {
+  assertThat(isRecord(transcript), operation, 'a transcript', 'an object');
+  assertThat(isUuid(transcript.id), operation, 'transcripts.id', 'a lowercase uuid');
+  assertThat(isUuid(transcript.mediaAssetId), operation, 'transcripts.mediaAssetId', 'a lowercase uuid');
+  assertThat(isText(transcript.text, 200_000), operation, 'transcripts.text', 'non-empty text');
+  assertThat(isTranscriptSource(transcript.sourceType), operation, 'transcripts.sourceType', 'a known source');
+  assertThat(transcript.modelVersionId === null || isUuid(transcript.modelVersionId), operation, 'transcripts.modelVersionId', 'a uuid or null');
+  assertThat(transcript.confidence === null || isConfidence(transcript.confidence), operation, 'transcripts.confidence', 'null or 0..1');
+  assertThat(isDate(transcript.recordedAt), operation, 'transcripts.recordedAt', 'a Date');
+}
+
+export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
+  async function load(tx: Transaction, id: string): Promise<DiagnosticCaseAggregate | undefined> {
+    const root = (await tx.query<CaseRow>(SELECT_CASE_SQL, [id])).rows[0];
+    if (root === undefined) return undefined;
+    const [answers, media, transcripts] = await Promise.all([
+      tx.query<AnswerRow>(SELECT_ANSWERS_SQL, [id]),
+      tx.query<MediaRow>(SELECT_MEDIA_SQL, [id]),
+      tx.query<TranscriptRow>(SELECT_TRANSCRIPTS_SQL, [id]),
+    ]);
+    return Object.freeze({
+      case: toCase(root),
+      intakeAnswers: Object.freeze(answers.rows.map(toAnswer)),
+      mediaAssets: Object.freeze(media.rows.map(toMedia)),
+      transcripts: Object.freeze(transcripts.rows.map(toTranscript)),
+    });
+  }
+
+  return Object.freeze<DiagnosticCaseRepository>({
+    async createCase(tx: Transaction, input: NewDiagnosticCase): Promise<DiagnosticCaseAggregate> {
+      const operation = 'createCase';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      const id = input.id ?? randomUUID();
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isUuid(input.userId), operation, 'userId', 'a lowercase uuid');
+      assertThat(input.householdId === undefined || input.householdId === null || isUuid(input.householdId), operation, 'householdId', 'a uuid or null');
+      assertThat(isUuid(input.propertyId), operation, 'propertyId', 'a lowercase uuid');
+      assertThat(input.equipmentId === undefined || input.equipmentId === null || isUuid(input.equipmentId), operation, 'equipmentId', 'a uuid or null');
+      await write(tx, INSERT_CASE_SQL, [
+        id,
+        input.userId,
+        input.householdId ?? null,
+        input.propertyId,
+        input.equipmentId ?? null,
+      ]);
+      const created = await load(tx, id);
+      if (created === undefined) throw new Error(`${operation}: the inserted case cannot be read`);
+      return created;
+    },
+
+    loadCase(tx: Transaction, id: string): Promise<DiagnosticCaseAggregate | undefined> {
+      assertTransaction(tx, 'loadCase');
+      assertThat(isUuid(id), 'loadCase', 'id', 'a lowercase uuid');
+      return load(tx, id);
+    },
+
+    async saveCase(tx: Transaction, next: DiagnosticCaseState): Promise<DiagnosticCaseAggregate> {
+      const operation = 'saveCase';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(next) && isRecord(next.case), operation, 'next.case', 'an object');
+      const { id, status, version } = next.case;
+      assertThat(isUuid(id), operation, 'case.id', 'a lowercase uuid');
+      assertThat(isCaseStatus(status), operation, 'case.status', 'a known status');
+      assertThat(typeof version === 'number' && Number.isSafeInteger(version) && version >= 1, operation, 'case.version', 'a positive integer');
+      for (const answer of next.intakeAnswers ?? []) {
+        assertThat(isToken(answer.questionKey), operation, 'intakeAnswers.questionKey', 'a lower-case token');
+        assertThat(answer.answer !== undefined, operation, 'intakeAnswers.answer', 'JSON');
+        assertThat(isDate(answer.answeredAt), operation, 'intakeAnswers.answeredAt', 'a Date');
+      }
+      for (const change of next.mediaAssets ?? []) {
+        if (change.kind === 'new') checkNewMedia(change.asset, operation);
+        else mediaUpdate(change, operation);
+      }
+      for (const transcript of next.transcripts ?? []) checkTranscript(transcript, operation);
+
+      // The case row first: a stale version writes nothing (AC: compare-and-set conflict).
+      let outcome;
+      try {
+        outcome = await versionedUpdate(tx, {
+          update: { sql: UPDATE_CASE_SQL, params: [id, status, version] },
+          current: { sql: SELECT_CASE_VERSION_SQL, params: [id] },
+        });
+      } catch (error) {
+        throw translateWriteFailure(error);
+      }
+      if (outcome.outcome === 'not-found') throw new AppError(DIAGNOSIS_CASE_NOT_FOUND);
+      if (outcome.outcome === 'not-applied') {
+        throw new Error(`${operation}: the update has no condition besides the version, yet did not apply`);
+      }
+
+      for (const answer of next.intakeAnswers ?? []) {
+        await write(tx, UPSERT_ANSWER_SQL, [id, answer.questionKey, jsonParam(answer.answer), answer.answeredAt]);
+      }
+      for (const change of next.mediaAssets ?? []) {
+        if (change.kind === 'new') {
+          const media = change.asset;
+          await write(tx, INSERT_MEDIA_SQL, [
+            media.id,
+            id,
+            media.bucket,
+            mediaObjectKey(id, media.objectClass, media.id),
+            media.contentType,
+            media.sizeBytes,
+            media.checksum ?? null,
+            media.retentionPolicy,
+            media.uploadedBy,
+          ]);
+        } else {
+          const update = mediaUpdate(change, operation);
+          const result = await write(tx, update.sql, [...update.params, id]);
+          if (result.rowCount !== 1) throw new TypeError(`${operation}: mediaAssets.id names no asset of this case`);
+        }
+      }
+      for (const transcript of next.transcripts ?? []) {
+        await write(tx, INSERT_TRANSCRIPT_SQL, [
+          transcript.id,
+          id,
+          transcript.mediaAssetId,
+          transcript.text,
+          transcript.sourceType,
+          transcript.modelVersionId,
+          transcript.confidence,
+          transcript.recordedAt,
+        ]);
+      }
+      const saved = await load(tx, id);
+      if (saved === undefined) throw new Error(`${operation}: the saved case cannot be read`);
+      return saved;
+    },
+
+    async listCasesByStatus(tx: Transaction, status, limit): Promise<readonly DiagnosticCase[]> {
+      assertTransaction(tx, 'listCasesByStatus');
+      assertThat(isCaseStatus(status), 'listCasesByStatus', 'status', 'a known status');
+      const rows = (await tx.query<CaseRow>(LIST_BY_STATUS_SQL, [status, assertLimit(limit, 'listCasesByStatus')])).rows;
+      return Object.freeze(rows.map(toCase));
+    },
+
+    async recordOperation(tx: Transaction, caseId, operationId, command) {
+      const operation = 'recordOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(caseId), operation, 'caseId', 'a lowercase uuid');
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isCommandName(command), operation, 'command', 'a command name');
+      const result = await write(tx, INSERT_OPERATION_SQL, [caseId, operationId, command]);
+      return Object.freeze({ recorded: result.rowCount === 1 });
+    },
+  });
+}
+
+export const diagnosticCaseRepository: DiagnosticCaseRepository = createDiagnosticCaseRepository();
