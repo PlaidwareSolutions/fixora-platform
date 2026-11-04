@@ -8,7 +8,7 @@ import {
   createStubActorResolver,
 } from '../test-support/access.js';
 import type { ResolvedActor } from './actor.js';
-import { type AccountVerifier } from './pipeline.js';
+import type { AccountVerifier } from './pipeline.js';
 import { createRouter, defineRoute } from './router.js';
 import { type ApiServer, createApiServer } from './server.js';
 

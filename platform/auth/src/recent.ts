@@ -36,9 +36,9 @@ export function requireRecentAuthentication(
  * ADR-0014 decision 3: `'multi'` is satisfied when the session shows two distinct factor kinds.
  * A passkey counts as one factor (engineering's default, an open founder decision in the ADR).
  */
-export function requireFactors(principal: AuthenticatedPrincipal, required: 'multi'): void {
+export function requireMultiFactor(principal: AuthenticatedPrincipal): void {
   const factors = principal.authentication?.factors ?? [];
-  if (required === 'multi' && new Set(factors).size < 2) {
+  if (new Set(factors).size < 2) {
     throw new AppError(AUTH_MULTI_FACTOR_REQUIRED);
   }
 }

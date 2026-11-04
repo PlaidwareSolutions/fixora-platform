@@ -40,7 +40,7 @@ export type {
 } from './provider.js';
 export {
   RECENT_AUTHENTICATION_WINDOW_MS,
-  requireFactors,
+  requireMultiFactor,
   requireRecentAuthentication,
 } from './recent.js';
 export type { RecentAuthenticationOptions } from './recent.js';

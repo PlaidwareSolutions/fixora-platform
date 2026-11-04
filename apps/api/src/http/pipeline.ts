@@ -7,7 +7,7 @@ import {
   type Authorizer,
   type Principal,
   authorize,
-  requireFactors,
+  requireMultiFactor,
   requireRecentAuthentication,
 } from '@fixora/platform-auth';
 import { type Database, readExpectedVersion } from '@fixora/platform-database';
@@ -530,8 +530,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         // client's claim is never consulted, only what the provider reported
         const access = matched.access;
         if (access !== undefined && verified.kind === 'authenticated') {
-          if (access.requiredFactors !== undefined)
-            requireFactors(verified, access.requiredFactors);
+          if (access.requiredFactors !== undefined) requireMultiFactor(verified);
           if (access.recentAuthentication) {
             requireRecentAuthentication(verified, { now: wallClock() });
           }

@@ -6,7 +6,7 @@ import { AUTH_ERRORS } from './errors.js';
 import { authenticatedPrincipal } from './principal.js';
 import {
   RECENT_AUTHENTICATION_WINDOW_MS,
-  requireFactors,
+  requireMultiFactor,
   requireRecentAuthentication,
 } from './recent.js';
 
@@ -67,23 +67,23 @@ describe('requireRecentAuthentication (ADR-0014 decision 2)', () => {
   });
 });
 
-describe('requireFactors (ADR-0014 decision 3)', () => {
+describe('requireMultiFactor (ADR-0014 decision 3)', () => {
   test('multi needs two distinct factor kinds', () => {
     const two = authenticatedPrincipal(identity, facts(at(0), ['email_code', 'totp']));
     const one = authenticatedPrincipal(identity, facts(at(0), ['passkey']));
     expect(
       codeOf(() => {
-        requireFactors(two, 'multi');
+        requireMultiFactor(two);
       }),
     ).toBeUndefined();
     expect(
       codeOf(() => {
-        requireFactors(one, 'multi');
+        requireMultiFactor(one);
       }),
     ).toBe('AUTH_MULTI_FACTOR_REQUIRED');
     expect(
       codeOf(() => {
-        requireFactors(authenticatedPrincipal(identity), 'multi');
+        requireMultiFactor(authenticatedPrincipal(identity));
       }),
     ).toBe('AUTH_MULTI_FACTOR_REQUIRED');
   });

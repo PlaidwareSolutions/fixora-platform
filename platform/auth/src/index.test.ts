@@ -53,7 +53,7 @@ describe('the entry points', () => {
       'parseAuthorizationHeader',
       'readAuthenticationFacts',
       'requireAuthenticated',
-      'requireFactors',
+      'requireMultiFactor',
       'requireRecentAuthentication',
     ]);
   });
