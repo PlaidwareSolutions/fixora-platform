@@ -494,3 +494,7 @@ It also runs in `pnpm --filter @fixora/api test:integration` and in CI's
   `access`, which the pipeline authorises before any transaction or handler (ADR-0011 S5); a handler
   authorises only a further resource it discovers.
 - Dependencies are declared only for what the process actually imports.
+
+### Step-up and email verification (ADR-0014, FIX-HO-001)
+
+A route may declare `access.recentAuthentication: true` (sign-in within 15 minutes, else `AUTH_RECENT_SIGN_IN_REQUIRED`) and `access.requiredFactors: 'multi'` (else `AUTH_MULTI_FACTOR_REQUIRED`); the pipeline checks both after the rate limit and before the actor step, from the provider's facts and the pipeline's clock. When a `PENDING_VERIFICATION` account's provider reports the email verified, the pipeline's `accountVerifier` (composed by `composeCustomerIdentity`) runs `VerifyUser` as the system actor `identity.email-verification`; a failure leaves the account pending and never fails the request.

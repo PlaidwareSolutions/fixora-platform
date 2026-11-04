@@ -339,3 +339,7 @@ internal `actor_id` enters once the identity mapping exists.
   duties and system principals (no owner assigned); policy (FIX-PLAT-006); audit and the audit `actor` (FIX-SEC-003);
   the identity mapping and `identity` persistence (Customer & Identity, FIX-ID-001); metrics
   (FIX-OBS-002); adapter conventions (FIX-PLAT-008).
+
+## Authentication facts and step-up (ADR-0014, FIX-HO-001)
+
+An `authenticated` verdict may carry the closed `authentication` facts `{ authenticatedAt, factors, emailVerified }` (factors from `AUTH_FACTORS`); `readVerdict` refuses any other shape, so a malformed report is `AUTH_PROVIDER_UNAVAILABLE`, never a guess. `AuthenticatedPrincipal.authentication` carries them (metadata only, never identity or authority). `requireRecentAuthentication(principal, { now })` (window `RECENT_AUTHENTICATION_WINDOW_MS`, 15 minutes, OD-HO-001-04 item 6) throws `AUTH_RECENT_SIGN_IN_REQUIRED`; `requireMultiFactor(principal)` throws `AUTH_MULTI_FACTOR_REQUIRED` unless two distinct factor kinds are shown. Both fail closed when the provider reported nothing. Routes opt in through `access.recentAuthentication` and `access.requiredFactors` in `apps/api`.

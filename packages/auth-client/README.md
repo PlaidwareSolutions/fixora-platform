@@ -34,3 +34,7 @@ Each adapter is on its own entry, so a client bundles only the one it composes:
   `AuthenticationProvider` port.
 - The transport of the credential to the API is ADR-0013 (Accepted 2026-11-03); only `credential()` and the API
   client's credential hook know it.
+
+## Password creation and passkey registration (FIX-HO-001, additive)
+
+`SignInRequest` `{ method: 'password', create: true }` creates the password and starts the session at sign-up (the provider's strength rule answers `weak_password`); `SignInProvider.registerPasskey?()` and `SessionController.registerPasskey()` add a passkey for a signed-in person (`not_supported` otherwise). The Stytch adapter implements both through the SDK's documented `passwords.create` and `webauthn.register`; unverified against a live project.
