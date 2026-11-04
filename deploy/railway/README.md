@@ -578,6 +578,22 @@ Staging API, which needs an uploading feature and is assigned to FIX-HO-005 (OD-
 bucket-level `r2.mjs prove` result of FIX-DEP-002 section 2.2 is the interim evidence), Operations
 and Management (unbound), and any authenticated or mutating request.
 
+**A proven skip.** When a merge touches no path a service watches, Railway marks that service's
+deployment at the commit `SKIPPED` and keeps the previous one serving. The smoke accepts that only
+when it proves it: it finds the running deployment (the newest SUCCESS, or SLEEPING for a client
+that sleeps) and its commit; the commit must be a full SHA, present in the local git (`git fetch
+origin` first) and an ancestor of the target; `git diff --name-only` between the two is matched
+against the service's `build.watchPatterns` in the manifest, and any match fails (a real deploy was
+missed). Every migration file lives under `/platform/**`, which every service watches, so a
+migration in the range fails every skipped service (a migration no pattern covers fails too). An
+unknown, absent or non-ancestor running commit refuses (exit 2); nothing is inferred. The per-service
+checks then read the running deployment instead: the request-answered-by check (4), the gate line
+(6, which for a skip must also match the highest migration in the repository at the target) and the
+start line (7, carrying the running commit), and check (5) for a worker. The line is
+`PASS (1) <service>: skipped at <sha>, serving <running sha> (deployment ..), no watched path
+changed`, and the summary adds `proven_skips=N` when N is above zero. Only SKIPPED qualifies: FAILED,
+CRASHED, BUILDING and REMOVED at the commit are unchanged.
+
 **Exit codes.** 0 every check passed; 1 a check failed; 2 refused or ambiguous: usage, an off-`main`
 or CI-failed commit, a superseded service, a status description or deployment state it does not
 recognise (Railway's wording is undocumented: a new wording stops the smoke until it is added to

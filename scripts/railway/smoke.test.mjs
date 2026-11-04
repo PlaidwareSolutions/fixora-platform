@@ -139,6 +139,9 @@ function world(options = {}) {
     httpRaw = () => undefined,
     fetchOverride = () => undefined,
     tls = () => 'TLSv1.3',
+    git = () => {
+      throw new Error('git is only read to prove a skipped deployment');
+    },
     resolvesNames = [],
     unresolvable = [],
     ghLoggedIn = true,
@@ -305,6 +308,7 @@ function world(options = {}) {
       gh,
       railway,
       railwayConfig: configPath,
+      git,
       fetch: fetchImpl,
       tlsProtocol: async (host) => tls(host),
       resolves: async (name) =>
@@ -925,7 +929,8 @@ describe('smoke.mjs deliberate failures and ambiguities', () => {
       const listReads = w.calls.railway.filter(
         (a) => a[0] === 'deployment' && a.includes('fixora-worker'),
       );
-      assert.equal(listReads.length, 1);
+      // check (1) reads the list to see whether the commit's deployment was skipped; check (5) rereads
+      assert.equal(listReads.length, 2);
     });
   }
 
@@ -1146,4 +1151,164 @@ describe('the release step is unchanged (D2, OD-DEP-007-01)', () => {
     }
     assert.match(PRE_DEPLOY_COMMAND, /db:migrate --plan && .* db:migrate$/);
   });
+});
+
+describe('a deployment skipped at the commit (proven watch-path skip)', () => {
+  const RUNNING = 'e'.repeat(40);
+  const MIGRATIONS = [1, 2, 3, 4, 5].map((n) => `platform/database/migrations/000${n}_x.sql`);
+
+  /** A fake `git`: which commits exist, which is an ancestor, the changed files, the migrations. */
+  function fakeGit({
+    known = [SHA, RUNNING],
+    ancestor = true,
+    files = ['apps/api/src/x.ts', 'tests/x.test.ts', 'docs/a.md'],
+    migrations = MIGRATIONS,
+  } = {}) {
+    return (args) => {
+      if (args[0] === 'cat-file') {
+        return { status: known.includes(args[2].replace('^{commit}', '')) ? 0 : 128, stdout: '' };
+      }
+      if (args[0] === 'merge-base') return { status: ancestor ? 0 : 1, stdout: '' };
+      if (args[0] === 'diff') return { status: 0, stdout: files.map((f) => `${f}\0`).join('') };
+      if (args[0] === 'ls-tree') return { status: 0, stdout: `${migrations.join('\n')}\n` };
+      throw new Error(`unexpected git call ${args.join(' ')}`);
+    };
+  }
+
+  /** `skipped` services have a SKIPPED deployment at the commit and RUNNING serving. */
+  function skipWorld(skipped, { git = fakeGit(), running = RUNNING, ...rest } = {}) {
+    const deployments = {};
+    const deployLogs = {};
+    const httpAnswers = {};
+    for (const service of skipped) {
+      deployments[service] = [
+        { id: deploymentId(service), status: 'SKIPPED', meta: { commitHash: SHA } },
+        {
+          id: deploymentId(service, 2),
+          status: 'SUCCESS',
+          meta: running === null ? {} : { commitHash: running },
+        },
+      ];
+      deployLogs[deploymentId(service, 2)] = deployLog(service, { version: RUNNING });
+      httpAnswers[`req-${service}`] = deploymentId(service, 2);
+    }
+    return world({
+      git,
+      deployments: { ...deployments, ...rest.deployments },
+      deployLogs,
+      httpAnswers,
+      ...Object.fromEntries(Object.entries(rest).filter(([key]) => key !== 'deployments')),
+    });
+  }
+
+  const ALL_BACKENDS = ['fixora-worker', 'fixora-ai-worker'];
+
+  test('a legitimate skip passes with its own line, the running deployment checked, and the summary counts it', async () => {
+    const w = skipWorld(['homeowner-web', ...ALL_BACKENDS]);
+    assert.equal(await w.run(), 0, w.text());
+    assert.ok(
+      w.lines.includes(
+        `railway-smoke PASS (1) fixora-worker: skipped at ${SHA}, serving ${RUNNING} (deployment ${deploymentId('fixora-worker', 2)}, SUCCESS), no watched path changed`,
+      ),
+      w.text(),
+    );
+    assert.match(w.lines.at(-1), / refused=0 proven_skips=3 at=/);
+    // the worker's gate and start line were read from the running deployment, carrying its version
+    assert.equal(linesOf(w, 'PASS', 6).filter((l) => l.includes('fixora-worker')).length, 1);
+    assert.equal(linesOf(w, 'PASS', 7).filter((l) => l.includes(`version ${RUNNING}`)).length, 2);
+    assertReadOnlyRailway(w);
+  });
+
+  test('a web service answered by the running deployment passes (4); the commit deployment answering would not', async () => {
+    const w = skipWorld(['homeowner-web']);
+    assert.equal(await w.run(), 0, w.text());
+    assert.ok(
+      linesOf(w, 'PASS', 4).some((l) =>
+        l.includes(`answered by deployment ${deploymentId('homeowner-web', 2)}`),
+      ),
+      w.text(),
+    );
+    const wrong = skipWorld(['homeowner-web'], {
+      httpAnswers: { 'req-homeowner-web': deploymentId('homeowner-web') },
+    });
+    assert.notEqual(await wrong.run(), 0);
+  });
+
+  test('a watched file changed since the running commit fails: a real deploy was missed', async () => {
+    const w = skipWorld(['homeowner-web'], {
+      git: fakeGit({ files: ['tests/x.ts', 'apps/homeowner/src/page.tsx'] }),
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(
+      w.text(),
+      /FAIL \(1\) homeowner-web: .*apps\/homeowner\/src\/page\.tsx.*real deploy was missed/,
+    );
+    assert.match(w.lines.at(-1), /result=FAIL/);
+    assert.doesNotMatch(w.lines.at(-1), /proven_skips/);
+  });
+
+  test('a path the service does not watch passes for it but fails for the service that watches it', async () => {
+    const files = ['apps/api/src/server.ts'];
+    const web = skipWorld(['homeowner-web'], { git: fakeGit({ files }) });
+    assert.equal(await web.run(), 0, web.text());
+    const api = skipWorld(['fixora-api'], { git: fakeGit({ files }) });
+    assert.equal(await api.run(), 1, api.text());
+    assert.match(api.text(), /FAIL \(1\) fixora-api: .*apps\/api\/src\/server\.ts/);
+  });
+
+  test('a new migration in the range fails the workers (/platform/** covers it)', async () => {
+    const files = ['platform/database/migrations/0006_new.sql'];
+    const w = skipWorld(ALL_BACKENDS, { git: fakeGit({ files }) });
+    assert.equal(await w.run(), 1, w.text());
+    for (const worker of ALL_BACKENDS) {
+      assert.match(
+        w.text(),
+        new RegExp(`FAIL \\(1\\) ${worker}: .*0006_new\\.sql.*/platform/\\*\\*`),
+      );
+    }
+  });
+
+  test('an unknown running commit refuses (exit 2)', async () => {
+    for (const running of [null, 'not-a-sha']) {
+      const w = skipWorld(['homeowner-web'], { running });
+      assert.equal(await w.run(), 2, w.text());
+      assert.match(w.text(), /REFUSED \(1\) homeowner-web: .*records no full commit/);
+    }
+  });
+
+  test('a running commit missing from git refuses (exit 2)', async () => {
+    const w = skipWorld(['homeowner-web'], { git: fakeGit({ known: [SHA] }) });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(1\) homeowner-web: .*not in the local git/);
+  });
+
+  test('a running commit that is not an ancestor refuses (exit 2)', async () => {
+    const w = skipWorld(['homeowner-web'], { git: fakeGit({ ancestor: false }) });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(1\) homeowner-web: .*not an ancestor/);
+  });
+
+  test('the running deployment is not trusted blindly: a stale ledger in its gate line fails (6)', async () => {
+    const w = skipWorld(ALL_BACKENDS, {
+      git: fakeGit({ migrations: [...MIGRATIONS, 'platform/database/migrations/0006_y.sql'] }),
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(w.text(), /FAIL \(6\) fixora-worker: .*expects 0006/);
+  });
+
+  for (const state of ['FAILED', 'BUILDING', 'CRASHED', 'REMOVED']) {
+    test(`a deployment at the commit that is ${state} is not a skip: git is never read`, async () => {
+      const w = world({
+        deployments: {
+          'homeowner-web': [
+            { id: deploymentId('homeowner-web'), status: state, meta: { commitHash: SHA } },
+            { id: deploymentId('homeowner-web', 2), status: 'SUCCESS', meta: { commitHash: OLD } },
+          ],
+        },
+      });
+      await w.run();
+      assert.doesNotMatch(w.text(), /proven|skipped at/);
+      assert.doesNotMatch(w.text(), /railway-smoke PASS \(1\) homeowner-web: skipped/);
+    });
+  }
 });
