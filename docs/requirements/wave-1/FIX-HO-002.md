@@ -37,7 +37,7 @@ The homeowner chooses "add your home" on the authenticated home (FIX-HO-001) or 
 1. The app shows an address form: street, unit (optional), city, state and ZIP code. The client checks only format and completeness (Client Standard section 21).
 2. The app calls the FIX-HOME-006 zone-check operation with the ZIP code only. The check is ZIP-first (FD-01 statement 6; Initial Deployment Specification section 44); the client holds no zone or ZIP list.
 3. **Inside an open zone:** the app shows the market and region the server names and calls the FIX-HOME-002 property creation operation for the household. The server records the address and links the property to its market; Customer & Identity grants the household access asynchronously when it consumes `PROPERTY_CREATED` (ADR-0011 option P-a). The client does none of this itself. It shows the property from the creation response; if a later read of the new property answers 404, it retries for a bounded time and then shows a pending state. FIX-VS-001 measures and records the bound.
-4. The app offers the optional systems and equipment step: the homeowner adds what they know (system type, equipment type, brand, model, approximate age) through the FIX-HOME-002 operations, or skips it. Facts the homeowner enters are stored by the server as user-provided (Constitution section 8, `USER_PROVIDED`); the client sends no provenance claim of its own.
+4. *(Partly met in Wave 1, amended 2026-11-04: the published contract records no brand and no approximate age of equipment, so the step offers system type, equipment type, model and serial; brand and age wait for the Home Intelligence owner's change request HO2-F1.)* The app offers the optional systems and equipment step: the homeowner adds what they know (system type, equipment type, brand, model, approximate age) through the FIX-HOME-002 operations, or skips it. Facts the homeowner enters are stored by the server as user-provided (Constitution section 8, `USER_PROVIDED`); the client sends no provenance claim of its own.
 5. The app lands on the property dashboard (FIX-HO-003), or on a confirmation screen with the property summary until FIX-HO-003 merges.
 
 ## Alternative Flows
@@ -197,7 +197,7 @@ Every operation the screens call exists in `contracts/api/openapi.yaml` with the
 
 ## E2E Tests
 
-AC-01 to AC-04 and AC-09 in `tests/e2e` (the FIX-HO-001 harness), against the API composed with the test provider, real PostgreSQL, the worker with Redis running the FIX-ID-004 `PROPERTY_CREATED` consumer, and fixture zones opened through the FIX-HOME-006 privileged command.
+AC-01 to AC-04 and AC-09 in `tests/e2e` (the FIX-HO-001 harness), against the API composed with the test provider, real PostgreSQL, the real outbox dispatcher and the FIX-ID-004 `PROPERTY_CREATED` consumer running in-process in the E2E composition (`drainOutbox()` waits for it; amended 2026-11-04: the worker and Redis are not started here, FIX-VS-001 proves the worker-stopped and redelivery cases), and fixture zones opened through the FIX-HOME-006 privileged command.
 
 ## Failure Tests
 
