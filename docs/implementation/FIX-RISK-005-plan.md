@@ -204,9 +204,18 @@ For the lead's `needs-owner` documentation pull request, in the PR #172 form (ro
 
 **Seams to re-check at implementation and at the rebase:** `apps/api/src/bootstrap.ts` (the authoriser line, the outbox, the decision pool, the Trust & Risk lines), `routes/index.ts` (`ApiDomains`), `test-support/identity-api.ts` and `domains.ts`, `apps/api/package.json` and `pnpm-lock.yaml`, `seeds.integration.test.ts` counts, `home-permissions.integration.test.ts`, `api.contract.test.ts` and `bootstrap.integration.test.ts` counts, `platform/database/migrations/` numbering and `platform/database/README.md`.
 
-## 2. Phase 2 implementation record
+## 2. Completion evidence
 
-Written 2026-11-03 at the end of implementation.
+Written at the end of implementation (2026-11-03), on this branch, for PR #183. FIX-ID-005 (#182) has merged and `origin/main` was merged here, so the criteria that were partly met until then were re-run against the real Customer & Identity `Authorizer` and facade query. This branch sets no row of the progress report: DONE there means merged to `main`, and the post-merge reconciliation sets the row. The requirement file is marked DONE here as the completion step, as FIX-HOME-004's was, with the boxes ticked that this record proves; the progress-report box stays open for the reconciliation.
+
+### 2.1 What was built
+
+- **Authoring routes** (`apps/api/src/routes/trust-risk.ts`): eleven Trust & Risk routes under `/api/v1/manage/` (list policies, create, read, validate, approve, activate and retire a policy version; read a decision; place, release and read retention holds), each declaring `access`, requiring `Idempotency-Key` and `expected_version` on mutations, with hidden resources answering 404. Contract version 1.0.0; `contracts:validate` OK for 64 operations.
+- **Composition:** Trust & Risk composed in the API bootstrap; geography read from Home Intelligence in the API layer; the sole-holder query is the Customer & Identity facade's `isSoleActivePlatformHolder` on the decision pool (fails closed).
+- **Migration `0020_identity-risk-permissions.sql`:** the ten Trust & Risk `identity.Permission` rows, linked to `platform_admin` only. It takes the ledger to 20. The requirement's "Migrations tested (none expected)" line did not foresee it: the migration exists and was tested (`db:validate` OK on 0001..0020; `platform-database` integration 54 of 54; the seeds and `authorization-matrix` suites pin 48 permissions and the ten keys).
+- **Observability:** counter `trust_risk.route.refused` (operation and error code) and the retire route's `retired{path=command}` after commit (D9), asserted in `risk-access.integration.test.ts`.
+- **Suites:** `risk-access`, `risk-approval`, `risk-audit`, `risk-failures`, `risk-permissions`, `risk-routes`, `risk-real-authorizer` (apps/api), the AC-09 block in `evaluate-policy.integration.test.ts` and `policy-decision-replay.integration.test.ts` (domain), `routes/trust-risk.test.ts` and `composition/trust-risk.test.ts`.
+- No ADR, no new Railway variable, no specification change on this branch (OD-RISK-005-01 closed by PR #187).
 
 **Deviations from the Phase 1 plan.**
 - Migration number: the founder decision of 2026-11-03 gives FIX-ID-005 `0019`, so the permission rows are `0020_identity-risk-permissions.sql` (the plan text above says `0019` throughout; read `0020`). FIX-ID-005 has merged; `db:validate` passes on 20 migrations (0001..0020), so migration `0020` takes the ledger to 20.
@@ -214,7 +223,7 @@ Written 2026-11-03 at the end of implementation.
 - Test support: the fixture policy lives in `test-support/risk-fixture-policy.test-support.ts` (`ARCH_POLICY_DEFINITION_SNAPSHOT` permits `definePolicy` only in policy modules and `*.test-support.*`), and `risk-api.ts` uses `node:assert` (`ARCH_APP_EXTERNAL_IMPORT` forbids `vitest` outside `*.test.ts`).
 - Sole-holder port recorded as `isSoleActivePlatformHolder(userId, permissionKey): Promise<boolean>`. Since the FIX-ID-005 merge the bootstrap composes the Customer & Identity facade's query on the decision pool (`identityFacade.isSoleActivePlatformHolder`), so Development self-approval works only for a true sole holder and other environments still refuse; the read stays advisory and fails closed. `REFUSING_SOLE_HOLDER_QUERY` remains only as the route-table and test-support stand-in.
 
-**Status.** AC-01 to AC-16 and AC-18 met; AC-17 is left for the lead. The criteria that were partly met until FIX-ID-005 (AC-01 to AC-05, AC-12, AC-15, AC-18) were re-run after it merged against the real Customer & Identity `Authorizer` and facade query (see "Re-run after FIX-ID-005" below). OD-RISK-005-01 is closed by PR #187 (the specification amendment); only FD-14 F-6 remains open for the owner, with the retention-hold release/read coupling below.
+**Status.** AC-01 to AC-18 met (AC-17 closed by this section). The criteria that were partly met until FIX-ID-005 (AC-01 to AC-05, AC-12, AC-15, AC-18) were re-run after it merged against the real Customer & Identity `Authorizer` and facade query (see "Re-run after FIX-ID-005" below). OD-RISK-005-01 is closed by PR #187 (the specification amendment); only FD-14 F-6 remains open for the owner, with the retention-hold release/read coupling below.
 
 **Re-run after FIX-ID-005 (2026-11-03).**
 - **Merge.** `origin/main` (19f22d3) merged; conflicts in `apps/api/README.md`, `platform/database/README.md` and `seeds.integration.test.ts` resolved by keeping both sides; `bootstrap.ts` merged without a textual conflict (ID-005's `customerIdentity.authorizer` kept, Trust & Risk composition added). The local stand-in `0019` was deleted; the real `0019_identity-authorization-matrix.sql` precedes `0020`.
@@ -224,8 +233,62 @@ Written 2026-11-03 at the end of implementation.
 - **No defect found** in the real authoriser or the facade query.
 - **Railway.** Migration `0020` takes the ledger to 20; no new Railway variables; smoke on both environments after merge; FD-14 F-6 and the retention-hold release/read coupling stay open.
 
-**Review follow-up (2026-11-03).**
+### 2.2 Battery (branch head `17a5441`, 2026-11-03)
+
+Logs are kept in the lead's scratchpad `risk005-battery` directory. Every command exited 0 except the two named below.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` (77 tasks), `typecheck` (75 tasks), `build` (51 tasks), `contracts:validate` (64 operations, contract version 1.0.0), `events:validate` (164 catalogued event types, 27 registered contracts with valid examples), `db:validate` (20 migrations, 0001..0020), `bundles:check`, `format:check`, planning docs (64 files) | all exit 0 |
+| `pnpm test:architecture` | 25 passed (25 tasks) |
+| `pnpm test` | 55 Turbo tasks; root `node:test` 1,267 pass, 0 fail; Vitest 2,858 passed across the packages, 1 skipped (pre-existing, `platform-policy`); Trust & Risk 627, API 194 |
+| `pnpm test:contract` (31 tasks) | 59 passed (7 packages), of which Trust & Risk 22, API 4, Customer & Identity 9, Home Intelligence 8 |
+| `pnpm test:integration`, local PostgreSQL, first run | **FAILED**: 37 of 38 tasks; `platform-database` 12 failed, 42 passed (54), all in `migrations.integration.test.ts`. Every other package passed (1,112 tests). |
+| `pnpm test:integration:recovery`, local PostgreSQL, first run | **FAILED**: 9 tests, 6 pass, 3 fail (the restore drill) |
+| `pnpm test:integration`, PostgreSQL 18, same commit | 38 of 38 tasks; 1,124 passed; `platform-database` 54, Trust & Risk 338, API 179, Customer & Identity 243, Home Intelligence 212 |
+| Both failed commands re-run alone on the local cluster at `17a5441` | `platform-database` 54 of 54; `test:integration:recovery` exit 0 |
+
+**Cause of the two first-run failures.** The battery ran at the same time as another lane's battery on the same local PostgreSQL cluster. The migration test asserts that no other advisory-lock holders exist, and the restore drill shares the cluster, so both failed on interference, not on code. The same suite passed on PostgreSQL 18 at the same commit, and both passed alone on the local cluster. CI will re-prove it on a clean cluster; this record does not count the first run as a pass.
+
+### 2.3 Acceptance criteria to proof
+
+The per-criterion tests are mapped in section 1.5. Outcomes at `17a5441`:
+
+| AC | Proof |
+| --- | --- |
+| AC-01, AC-02, AC-03, AC-05 | `risk-access.integration.test.ts` (route-table driven; row counts unchanged on every refusal) and, with the real `Authorizer`, `risk-real-authorizer.integration.test.ts` (401, 403, hidden 404 with the unknown-id body, `market`-scoped assignment refused, claims-only identity refused) |
+| AC-04, AC-18 | `risk-approval.integration.test.ts`; real re-proof in `risk-real-authorizer`: staging creator 409 `POLICY_APPROVAL_SEPARATION_REQUIRED` and a second administrator approves; development sole holder self-approves with a reason and the audit row marks it, no reason 400, a second active holder refuses, a failed read fails closed |
+| AC-06 | `evaluate-policy.integration.test.ts:507-530` and `actor-reference.test.ts:31` (existing cases; the new case planned in Phase 1 was not needed) |
+| AC-07 | `routes/trust-risk.test.ts` |
+| AC-08 | `risk-audit.integration.test.ts` |
+| AC-09 | `evaluate-policy.integration.test.ts`, block "FIX-RISK-005 AC-09" |
+| AC-10 | `policy-decision-replay.integration.test.ts` |
+| AC-11 | `risk-failures.integration.test.ts` |
+| AC-12 | The lexical test over the Trust & Risk sources with a violating fixture; real re-proof in `risk-real-authorizer` |
+| AC-13, AC-14 | `risk-routes.integration.test.ts`, `risk-access`, `api.contract.test.ts`, `pnpm contracts:validate` |
+| AC-15 | `risk-permissions.integration.test.ts` and `authorization-matrix.integration.test.ts` (ten keys, `platform_admin` only); real re-proof in `risk-real-authorizer` |
+| AC-16 | `pnpm test:architecture` |
+| AC-17 | Sections 1.2.2, 1.2.3 and 1.4 (permission table, hold permissions as open founder decision FD-14 F-6); the checks above; this section as the completion report |
+
+The real-Authorizer re-proof is `apps/api/src/risk-real-authorizer.integration.test.ts`: 10 tests covering AC-01 to AC-05, AC-12, AC-15 and AC-18.
+
+### 2.4 Review record
+
+Independent security/architecture and correctness reviews ran at tier HIGH. Neither found a blocker. They closed at `d07c383`: one medium finding (a test gap, the administrator assertion), closed with a mutation proof (the stricter assertion fails when the guarded behaviour is removed), and the rest low, each fixed or recorded in section 2.5.
+
+### 2.5 Open limitations and decisions, stated plainly
+
 - **Corrective, counts and AC-06.** The Phase 1 text "one new facade case for an unknown type" was not added: existing cases prove AC-06 (`evaluate-policy.integration.test.ts:507-530` and `actor-reference.test.ts:31`). The real counts are 11 routes and 61 operations (the "ten" above counts the requirement's authoring routes before `GET /manage/policy-versions/{id}`, D2).
 - **Release depends on the read permission (tied to FD-14 F-6).** `releaseRetentionHold` resolves its resource through `visibleHold` (`routes/trust-risk.ts`), which first requires `retention-hold.read` and answers 404 `RETENTION_HOLD_NOT_FOUND` otherwise (D5). A role holding `retention-hold.release` without `retention-hold.read` therefore gets 404 on release, not 403. Today only `platform_admin` holds both, so nothing observable changes. When FD-14 F-6 decides who may release a hold, either grant `read` together with `release` or change this route to a 403 for a caller that holds release only. No behaviour change here. The OpenAPI description of `releaseRetentionHold` states the coupling.
 - **ID-005 hand-off, sole-holder check.** The sole-holder read (`isSoleActivePlatformHolder`) runs outside the approval's transaction, so its answer is advisory at read time: a holder could be added or removed before the approval commits. If FIX-ID-005 or a later requirement needs it exact, re-check inside the transaction.
 - **Activation may change the approved window (read, not changed).** `activate` in `policy-version-transitions.ts` (`activationWindow`) accepts optional `effectiveFrom`/`effectiveTo` and the activate route passes them, so the window can differ from the one approved. This is intended: ADR-0010 PE-16 says "Activation sets `effective_from` at or after the activation time (no back-dating) and an optional `effective_to`", and FIX-RISK-003 section 1.1 and D7 read the window as not content (PE-13) and chosen at activation, defaulting to the stored value. The requirement's invariant 2 ("after DRAFT only state and a shortening of effective_to change") is narrower; RISK-003 applied PE-13 as the accepted ADR states it. The Trust & Risk domain specification itself is silent on the point; ADR-0010 settles it. Open design question only if the founder wants approval to bind the window (FD-14 or a later ADR).
+- **FD-14 F-6 stays open.** Who may place or release a legal or claim hold, and whether release needs a second person, is a founder decision with counsel. Until then only `platform_admin` holds the hold permissions and no second-person rule is invented.
+
+### 2.6 Lifecycle and after merge
+
+- **Lifecycle.** The requirement file is marked DONE on this branch, with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation.
+- **After merge.**
+  1. Migration `0020` takes the ledger to 20; the deploy applies it.
+  2. No new Railway variables.
+  3. The smoke check must pass on Development and Staging.
+  4. CI re-proves the two first-run battery failures on a clean cluster (section 2.2).

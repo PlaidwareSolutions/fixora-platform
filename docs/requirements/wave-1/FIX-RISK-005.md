@@ -1,6 +1,6 @@
 # FIX-RISK-005 - Trust & Risk: authorization, policy, audit and failure tests
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 17 of 21  
 **Priority:** P0  
@@ -234,7 +234,7 @@ None. A flag never replaces authorization or policy (Constitution section 13).
 - [x] AC-14: Every mutating route requires `Idempotency-Key`; a retry returns the stored result and writes no second audit or outbox row; a reused key with another body is `IDEMPOTENCY_KEY_REUSED`; a stale `expected_version` is `VERSION_CONFLICT`.
 - [x] AC-15: Every Trust & Risk permission a route authorizes has a matching `identity.Permission` row with its resource type, held by `platform_admin` (the FIX-ID-005 integration test passes with these routes).
 - [x] AC-16: The ADR-0011 port-graph check shows no Trust & Risk port (ADR-0010 Verification).
-- [ ] AC-17: The plan records the permission table and the hold permissions as an open founder decision; checks green; completion report written.
+- [x] AC-17: The plan records the permission table and the hold permissions as an open founder decision; checks green; completion report written.
 - [x] AC-18: In Development configuration, a sole `platform_admin` approves their own version through the route with a reason, and the audit row marks it as a self-approval; without a reason, or once a second `ACTIVE` `platform_admin` exists, the same approval is refused; a failed sole-holder read fails closed and writes nothing (OD-0010-1).
 
 ## Unit Tests
@@ -280,11 +280,11 @@ AC-09 and AC-11, plus a geography read timeout, stale version and concurrent act
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied
-- [ ] Migrations tested (none expected)
-- [ ] Contracts updated (OpenAPI routes and error responses)
-- [ ] Tests pass
-- [ ] Observability added
-- [ ] Failure/Ops behavior implemented
-- [ ] Docs updated
+- [x] Architecture rules satisfied
+- [x] Migrations tested (none expected; one exists and was tested: `0020_identity-risk-permissions.sql` lands the ten Trust & Risk permission rows and takes the ledger to 20; `db:validate` OK on 0001..0020, `platform-database` integration 54 of 54 and the seeds and authorization-matrix suites pin the rows)
+- [x] Contracts updated (OpenAPI routes and error responses)
+- [x] Tests pass
+- [x] Observability added
+- [x] Failure/Ops behavior implemented
+- [x] Docs updated
 - [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation)
