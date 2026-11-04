@@ -193,3 +193,69 @@ No finding reveals a reserved decision that blocks part A.
 ### 1.8 Hand-offs: what this requirement needs from and gives to other lanes
 
 **From FIX-ID-005 (#182), for provider B on the rebase:** (1) the composed `Authorizer` factory's name and inputs in `apps/api/src/composition/customer-identity.ts`, so `identity-api.ts` (or this lane's `home-actors.ts`) can build it over the test database and pass it to `api.authorizer.use(...)`; (2) test-support fixtures for a household **`member`** (invitations fail closed in Wave 1, so a fixture path is needed), a **`platform_admin`** holder (the first assignment has no admin to make it) and a user holding **only a `market`-scoped assignment** (no market role is seeded, R12; FIX-ID-005's AC-03 needs the same fixture); (3) the seed migration landing FIX-HOME-002 input I-1 (`owner`/`member` grants on the 8 FIX-HOME-002 keys as the requirement's table states; `homeowner -> property.list`) and the matching update of `home-permissions.integration.test.ts` "platform_admin is linked to every Home key and no other role to any", which that seed breaks; (4) the name of the role-literal architecture rule, so this lane's source scan cites it; (5) the `Authorizer` port contract suite, which this lane does not duplicate. **From FIX-HOME-004 (#180):** the seven Home events `registered` in `contracts/events/registry.json` (D8's guard), the mapping of its D1 unchanged, and `homeRowCounts`'s `outbox` count becoming non-vacuous; this lane adds no line to `identity-api.ts` or the command modules before #180 merges (D9). **To FIX-HO-002 and FIX-HO-003:** the matrix as the merge-before-release proof (founder Q5); FIX-HO-003 re-runs its E2E AC-06/AC-07 after this merges. **To part B (Wave 2, beside FIX-ID-006):** everything D1 lists, plus FIX-HOME-006 H-1 and H-2, FIX-HOME-004 H-3, FIX-RISK-002 H-15 (OD-RISK-002-04), OD-0011-2, and the ADR-0011 Verification items "`USER_CLOSED` deletes nothing", "a deletion event deletes nothing while a hold is active or the hold query fails" and "`CONSENT_WITHDRAWN` removes the entry".
+
+## 2. Completion evidence
+
+Written at the end of part A (2026-11-04), on this branch, for draft PR #185. The matrix first ran against the test authoriser, then against the real Customer & Identity `Authorizer` after FIX-ID-005 (#182) merged and `origin/main` was merged into this branch. This branch sets no row of the progress report: DONE there means merged to `main`, and the post-merge reconciliation sets the row. The requirement file is marked DONE (part A) here as the completion step, as FIX-HOME-004's and FIX-ID-004's were, with the boxes ticked that this record proves.
+
+### 2.1 What was built
+
+- **Tests (`apps/api/src`):** `home-matrix.integration.test.ts` (the 27-route authorization matrix over every actor kind, under two actor providers, 32 tests in all), `home-audit.integration.test.ts` (18 material actions, one audit row each), `home-concurrency.integration.test.ts`, `home-policy-review.test.ts`, additions to `home-failures.integration.test.ts`, `routes/home.test.ts` (the deliberate-violation fixture) and `api.contract.test.ts` (the published negative responses), and the support files `test-support/home-actors.ts` and `home-api.ts`.
+- **Contract:** the negative responses of the 27 Home operations are in `contracts/api/openapi.yaml` and the generated artefacts.
+- **Docs:** this record, the requirement file, `domains/home-intelligence/README.md`.
+- **No production behaviour change, no migration, no ADR, no specification amendment.** No new Railway variable.
+- **Not built (part B, deferred to Wave 2, founder decision 2026-11-03 Q4):** the consumers `home-intelligence.consent-withdrawn` and `home-intelligence.account-deleted`, the hold query and the specification section 10 amendment.
+
+### 2.2 Battery (branch head `2d09358`, 2026-11-04)
+
+Logs are kept in the lead's scratchpad `home005-battery` directory. Every command below exited 0.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` (77 tasks), `typecheck` (75 tasks), `build` (51 tasks), `contracts:validate` (53 operations, contract version 1.0.0, generated artefacts current, baseline compared), `events:validate` (164 catalogued event types, 27 registered contracts with valid examples), `db:validate`, `bundles:check`, `format:check`, planning docs (64 files) | all exit 0 |
+| `pnpm test:architecture` | 25 passed |
+| `pnpm test` | 55 Turbo tasks; root `node:test` 1,267 pass, 0 fail; Vitest 2,841 passed across the packages, 1 skipped (pre-existing, `platform-policy`); API 183 |
+| `pnpm test:contract` (31 tasks) | 59 passed, of which Customer & Identity 9, Home Intelligence 8, API 4 |
+| `pnpm test:integration --concurrency=1 --continue`, local PostgreSQL | 38 tasks; 1,114 passed; API 174, Home Intelligence 212, Customer & Identity 243, Trust & Risk 333 |
+| `pnpm test:integration`, PostgreSQL 18 | 38 tasks; 1,114 passed (the same per-package counts) |
+| `pnpm test:integration:recovery` | 9 pass, 0 fail |
+| Real-authoriser re-proof at `2d09358` | the matrix runs 32 tests over two providers (the test authoriser and the real `Authorizer`), including a real outage |
+
+### 2.3 Acceptance criteria to proof
+
+| AC | Proof | Outcome |
+| --- | --- | --- |
+| AC-01 | `home-matrix` "AC-01": the table is the 27 Home routes and the contract's operations; every actor-by-route cell is asserted under both providers; archived-property cells answer 409 | Ticked |
+| AC-02 | `home-matrix` "AC-02": 401 for anonymous and 403 (404 on the five reads, reading R-1, OD-HOME-002-02) without the permission; `homeRowCounts` (home, audit, outbox, idempotency) unchanged | Ticked |
+| AC-03 | `home-matrix` "AC-03": a hidden property and an allowed id with no row answer exactly as an unknown id on the 13 property routes; foreign system, equipment and fact ids answer as unknown ids and write nothing (mutation-proved, section 2.4) | Ticked |
+| AC-04 | `home-matrix` "AC-04": another user's waitlist entry 404 and kept; demand body without user ids; "AC-04, R9": a real `market`-only assignment grants no Home key (403 on `GET /properties`) | Ticked |
+| AC-05 | `home-matrix` "AC-05": authoriser unavailable and malformed answer, 503 `AUTH_AUTHORIZER_UNAVAILABLE` on all 27 routes, nothing written; the real `Authorizer`'s own outage (injected permission-lookup failure), same result; `home-waitlist` "AC-05, S6": the consent read unavailable gives `HOME_WAITLIST_CONSENT_UNAVAILABLE`, nothing written, a retry with the key succeeds once; `home-failures`: database failures write nothing | **Unticked.** The command-side halves are proved; the consumer and hold-query half is part B, deferred to Wave 2 |
+| AC-06 | `home-audit` "every material action leaves exactly one audit row (18 actions)"; "AC-06" internal actor, request, correlation and resource per row; "AC-06" forbidden-content scan (address parts, ZIP code, serial, fact and category values, provider subject, e-mail) | Ticked |
+| AC-07 | Every negative cell and "refused and failed commands write no audit row, outbox row or idempotency record" assert no outbox row; "AC-07" per command appends one outbox row of the FIX-HOME-004 type, none for geography and waitlist commands; "D8" confirms the seven events are registered, so the positive half runs | Ticked |
+| AC-08 | `home-commands` AC-02 (replay returns the same body, writes nothing; another body gives `IDEMPOTENCY_KEY_REUSED`); `home-failures` (a retry after a failed handler runs again; a deadline-outliving request is replayed by a retry with the same key; geography and waitlist failures after the audit write leave nothing); `home-concurrency` (two commands at one `expected_version`, one commits; two archives; two coverage replacements); `home-waitlist` "AC-05" (two concurrent joins leave one entry) | Ticked |
+| AC-09 | `home-policy-review` (manifest has no `EvaluatePolicy` port or Trust & Risk provider; no policy or flag package import); `home-geography` "AC-04, AC-15" (an out-of-area address is created with a null market); plan section 1.2.3 records the 21 commands "no decided policy" | Ticked |
+| AC-10 | `routes/home.test.ts` "a Home route without a permission": `defineRoute` and `createRouter` refuse it, the composed table is accepted, a resource function exists exactly where a key has a resource type, no declared key is unused | Ticked |
+| AC-11 | `api.contract.test.ts` "the Home Intelligence negative responses in the contract": 401, 403 and 503 on all 27 operations, 404, 409s and the waitlist codes published with their error codes; `pnpm contracts:validate` exit 0 | Ticked |
+| AC-12, AC-13 | - | Unticked: part B, deferred to Wave 2 (founder 2026-11-03 Q4) |
+| AC-14 | `home-matrix` member and owner cells under both providers; the real `Authorizer` supplies a `household_members` row for the member and the creating household for the owner | Ticked |
+
+### 2.4 Review record
+
+Independent reviews ran under three lenses: correctness, security and architecture. They found low-severity test and document gaps only; no authorization, audit or data defect. The 8 findings were closed at `8185568` (body assertions, foreign-id cells, permission-use check, log scan, plan and requirement notes).
+
+- **Mutation proof.** The foreign-id test (another property's system, equipment and fact ids) failed when the ownership check was removed, and passes with it.
+- **Real-authoriser re-proof** at `2d09358`: 32 matrix tests over the two providers, including a real outage.
+
+### 2.5 Open limitations and decisions, stated plainly
+
+- **Part B is deferred** to Wave 2 beside FIX-ID-006: AC-12, AC-13, and the consumer and hold-query half of AC-05. They wait on OD-0011-2 and OD-RISK-002-04. Until then a waitlist entry is removed by the owner through `LeaveWaitlist`; section 1.8 lists part B's inputs.
+- **HOME6-F3 stays open and undecided.** The address kept in the idempotency snapshot of `CreateProperty` and `UpdatePropertyAddress` (30 days) is a retention question for FD-14 F-1; no period is chosen here and no production code changed. The log scan covers log lines only.
+- **OD-HOME-002-01 and -02 stay open.** The member cell denies create and archive until decided; read routes answer 404, not 403.
+- **Definition of Done, last box.** Left unticked as in FIX-HOME-004: the progress report row and the reconciliation follow the merge.
+
+### 2.6 Lifecycle and after merge
+
+- No migration and no new Railway variable. The change is in `apps/api` tests and documents.
+- The post-merge smoke check runs on Development and Staging (one per merge batch).
+- Merge order: after FIX-ID-005 (merged), beside FIX-RISK-005. The progress report row is set by reconciliation after the merge.
+- FIX-HO-002 and FIX-HO-003 treat the matrix as their merge-before-release proof (founder Q5); FIX-HO-003 re-runs its E2E AC-06 and AC-07 after this merges.
