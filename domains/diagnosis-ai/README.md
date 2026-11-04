@@ -56,13 +56,24 @@ the media objects themselves, which live in private R2 and are never stored here
 the section 17 metadata only). No DTO carries a bucket, an object key, a checksum, a transcript, an
 answer or reviewer notes.
 
+## State machine (FIX-DIAG-003)
+
+`domain/state-machines` holds the transition table (`transitions.ts`) and the pure operations that
+are the only code allowed to choose a case status: the case operations, `startHumanReview` and
+`completeHumanReview`, `classifyProviderOutput`, `guardEstimateVersionInput`, the governed settings
+(`maxEvidenceReturns`, `maxWaitSeconds`, both `null` and not for release until OD-DIAG-003-01) and the
+`diagnosis.case_transition` counter. `application/commands/transition-service.ts` runs one operation in the
+caller's transaction with an operation id and a compare-and-set save. A completed review cannot be
+saved over. `SERVICE_REQUESTED`, `DIY_RESOLVED` and `ESCALATED` are not reachable. No migration. The
+record is [docs/implementation/FIX-DIAG-003-plan.md](../../docs/implementation/FIX-DIAG-003-plan.md).
+
 ## Open decisions this package leaves open
 
 OD-W2-01 (AI vendor: `provider_key` is an opaque token), OD-W2-02 (media limits: none checked),
 OD-W2-03 (trades), OD-W2-04 (hazards and recommendations are opaque codes; no threshold),
 OD-DIAG-001-01 (whether a transcript can ever be an anonymised property fact; account deletion
 deletes the transcript, and no deletion path is written here), OD-DIAG-001-02 (photos and the
-extracted audio track in `DIAGNOSTIC_RAW_MEDIA`, which means original video and audio until confirmed). Proposed amendments A-1 to A-3 are in the plan.
+extracted audio track in `DIAGNOSTIC_RAW_MEDIA`, which means original video and audio until confirmed). Proposed amendments A-1 to A-3 are in the plan. FIX-DIAG-003 adds OD-DIAG-003-01 and keeps OD-W2-04 open (who may clear a safety escalation; routing of safety and unsupported review outcomes).
 
 ## Tests
 

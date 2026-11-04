@@ -8,15 +8,15 @@ import type {
   DiagnosticCaseRepository,
   HumanReview,
   HumanReviewRepository,
-} from '../domain/aggregates/model.js';
+} from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_CASE_NOT_FOUND,
   DIAGNOSIS_RECORD_MISMATCH,
   DIAGNOSIS_REVIEW_NOT_FOUND,
-} from '../domain/errors/diagnosis-errors.js';
-import { isUuid } from '../domain/value-objects/checks.js';
-import type { AnalysisOutcome } from '../domain/value-objects/vocabulary.js';
-import type { AnalysisFailureReason } from '../domain/state-machines/analysis-input.js';
+} from '../../domain/errors/diagnosis-errors.js';
+import { isUuid } from '../../domain/value-objects/checks.js';
+import type { AnalysisOutcome } from '../../domain/value-objects/vocabulary.js';
+import type { AnalysisFailureReason } from '../../domain/state-machines/analysis-input.js';
 import {
   type CaseOperationResult,
   applyAnalysisFailure,
@@ -27,19 +27,19 @@ import {
   startAnalysis,
   startMediaProcessing,
   submitCase,
-} from '../domain/state-machines/case-operations.js';
-import { CASE_TRANSITION, type TransitionResult } from '../domain/state-machines/metrics.js';
+} from '../../domain/state-machines/case-operations.js';
+import { CASE_TRANSITION, type TransitionResult } from '../../domain/state-machines/metrics.js';
 import type {
   CaseTransitionRecord,
   SafetyPolicyRef,
-} from '../domain/state-machines/operation-support.js';
+} from '../../domain/state-machines/operation-support.js';
 import {
   type ReviewOperationResult,
   completeHumanReview,
   startHumanReview,
-} from '../domain/state-machines/review-operations.js';
-import { type DiagnosisSettings, assertSettings } from '../domain/state-machines/settings.js';
-import type { CaseOperation } from '../domain/state-machines/transitions.js';
+} from '../../domain/state-machines/review-operations.js';
+import { type DiagnosisSettings, assertSettings } from '../../domain/state-machines/settings.js';
+import type { CaseOperation } from '../../domain/state-machines/transitions.js';
 
 /**
  * Runs one FIX-DIAG-003 operation inside the caller's transaction (decisions D-12 to D-14): records

@@ -4,13 +4,13 @@ import { createTelemetry } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import type { AnalysisOutcome } from '../domain/value-objects/vocabulary.js';
+import type { AnalysisOutcome } from '../../domain/value-objects/vocabulary.js';
 import {
   type DiagnosisSettings,
   GOVERNED_SETTINGS_PLACEHOLDER,
-} from '../domain/state-machines/settings.js';
-import { analysisRepository } from '../infrastructure/repositories/analysis-repository.js';
-import { diagnosticCaseRepository } from '../infrastructure/repositories/case-repository.js';
+} from '../../domain/state-machines/settings.js';
+import { analysisRepository } from '../../infrastructure/repositories/analysis-repository.js';
+import { diagnosticCaseRepository } from '../../infrastructure/repositories/case-repository.js';
 import {
   type TestHandle,
   appRejection,
@@ -19,8 +19,8 @@ import {
   newId,
   openTestDatabase,
   recordAnalysis,
-} from '../infrastructure/repositories/diagnosis.test-support.js';
-import { humanReviewRepository } from '../infrastructure/repositories/review-repository.js';
+} from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { humanReviewRepository } from '../../infrastructure/repositories/review-repository.js';
 import {
   type CaseCommand,
   type TransitionOutcome,
