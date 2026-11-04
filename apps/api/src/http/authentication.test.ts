@@ -58,4 +58,11 @@ describe('selectAuthenticationProvider (FIX-HO-001, decision D5)', () => {
       expect((error as ConfigError).message).not.toContain('fixture-stytch-secret-0000');
     }
   });
+
+  test('stytch test environment with APP_ENV production is a ConfigError at start-up (review 21)', () => {
+    expect(() => selectAuthenticationProvider(STYTCH, { appEnv: 'production' })).toThrow(
+      ConfigError,
+    );
+    expect(selectAuthenticationProvider(STYTCH, { appEnv: 'staging' }).name).toBe('stytch');
+  });
 });

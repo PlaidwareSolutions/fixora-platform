@@ -101,6 +101,8 @@ export const SELECT_MAPPING_SQL =
 export const INSERT_IDENTITY_SQL =
   'INSERT INTO identity.auth_identity_references (user_id, provider, subject) VALUES ($1, $2, $3) ON CONFLICT (provider, subject) DO NOTHING RETURNING id';
 export const UPSERT_PREFERENCE_SQL = `INSERT INTO identity.communication_preferences (user_id, channel, topic, enabled) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, channel, topic) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now() RETURNING ${PREFERENCE_COLUMNS}`;
+export const SELECT_CLOSED_UNERASED_SQL =
+  "SELECT id, status_changed_at FROM identity.users WHERE status = 'CLOSED' AND erased_at IS NULL AND status_changed_at <= $1 ORDER BY status_changed_at, id LIMIT $2";
 export const LOCK_USER_FOR_ERASE_SQL =
   'SELECT erased_at IS NOT NULL AS erased FROM identity.users WHERE id = $1 FOR UPDATE';
 const LOCK_USERS_COLUMNS =
@@ -351,6 +353,28 @@ export const userAccountRepository: UserAccountRepository = Object.freeze({
       input.enabled,
     ]);
     return toPreference(onlyRow(result, operation));
+  },
+
+  async listClosedUnerasedUsers(
+    tx: Transaction,
+    closedBefore: Date,
+    limit: number,
+  ): Promise<readonly { readonly userId: string; readonly closedAt: Date }[]> {
+    const operation = 'listClosedUnerasedUsers';
+    assertTransaction(tx, operation);
+    if (!(closedBefore instanceof Date) || !Number.isFinite(closedBefore.getTime())) {
+      throw new TypeError(`${operation}: closedBefore must be a valid Date`);
+    }
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+      throw new TypeError(`${operation}: limit must be an integer from 1 to 1000`);
+    }
+    const result = await tx.query<{ id: string; status_changed_at: Date }>(
+      SELECT_CLOSED_UNERASED_SQL,
+      [closedBefore.toISOString(), limit],
+    );
+    return Object.freeze(
+      result.rows.map((row) => Object.freeze({ userId: row.id, closedAt: row.status_changed_at })),
+    );
   },
 
   async erasePersonalData(tx: Transaction, userId: string): Promise<EraseOutcome> {

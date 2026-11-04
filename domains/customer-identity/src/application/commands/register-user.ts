@@ -1,5 +1,6 @@
 import { type AuthIdentity, isAuthIdentity } from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
+import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import { isRecord } from '@fixora/shared-types';
 
 import type { User } from '../../domain/aggregates/user-account.js';
@@ -11,22 +12,37 @@ import {
   readBody,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `RegisterUser` (FIX-ID-002 decision D7; AC-02, AC-14): one transaction creates the `User`
  * (`PENDING_VERIFICATION`), its `AuthIdentityReference`, the minimal profile and one audit row.
- * Registration creates no household (`CreateHousehold` is a separate call) and writes no role
- * assignment (OD-ID-002-03 is open; the amendment of 2026-11-02 creates assignments through
- * `AssignRole`). It calls no screening policy (OD-0011-1). A transaction-scoped advisory lock on the
+ * Registration creates no household (`CreateHousehold` is a separate call). Since FIX-ID-005 (D8;
+ * founder decision OD-ID-002-03 of 2026-11-03) the same transaction assigns the `homeowner` role in
+ * `platform` scope through the FIX-ID-003 runner with the `system` actor, recorded in a second audit
+ * row whose actor is the registered system actor `customer-identity.registration`, and returns the
+ * `ROLE_ASSIGNED` facts in `additionalEvents` for FIX-ID-004. It calls no screening policy
+ * (OD-0011-1). A transaction-scoped advisory lock on the
  * principal serialises concurrent registrations of one `(provider, subject)`, so a principal
  * already mapped gets its existing User and nothing is written.
  */
 
 export const ACCOUNT_REGISTER = declareIdentityPermission({
   key: 'account.register',
+  ownContext: true,
   description:
     'Register the authenticated principal as a Fixora user (RegisterUser). Allowed to a principal no user maps yet.',
 });
+
+/** The role every registered user holds (ADR-0012 R12; OD-ID-002-03). */
+export const REGISTRATION_ROLE_KEY = 'homeowner';
+
+/** The registry key of the system actor recorded on the automatic assignment (D8). */
+export const REGISTRATION_SYSTEM_ACTOR_KEY = 'customer-identity.registration';
+
+/** The fixed reason of the automatic assignment's audit row: an engineering value, not a founder one. */
+export const REGISTRATION_ASSIGNMENT_REASON =
+  'Automatic homeowner assignment at registration (OD-ID-002-03)';
 
 export interface RegisterUserInput {
   /** The verified identity the pipeline authenticated; stored only in the identity reference. */
@@ -69,6 +85,12 @@ export function registerUser(
         event: null,
       };
     }
+    // the recorded actor of the assignment must be registered before any row is written (fail closed)
+    const registry = runtime.systemActors?.registry ?? SYSTEM_ACTORS;
+    const assignmentActor = {
+      type: 'system' as const,
+      id: systemActorId(REGISTRATION_SYSTEM_ACTOR_KEY, registry),
+    };
     const { user } = await store.createAccount(tx, { status: 'PENDING_VERIFICATION' });
     await store.addIdentityReference(tx, user.id, input.identity);
     await audit(runtime, tx, {
@@ -78,16 +100,64 @@ export function registerUser(
       before: { user_id: null, status: null },
       after: { user_id: user.id, status: user.status },
     });
-    return {
-      outcome: 'created',
-      aggregateId: user.id,
-      data: userAccountDto(user),
-      event: {
-        eventType: 'USER_REGISTERED',
-        aggregateType: 'user',
-        aggregateId: user.id,
-        facts: { user_id: user.id, account_status: user.status },
+    // OD-ID-002-03: the homeowner role, through the runner (no status rule for the system actor;
+    // the subject rule allows a PENDING_VERIFICATION subject), audited as the registration actor
+    const role = await store.findRoleByKey(tx, REGISTRATION_ROLE_KEY);
+    if (role === undefined) throw new Error('RegisterUser: the registration role is not seeded');
+    const assigned = await store.runAssignRole(tx, {
+      actor: { type: 'system' },
+      userId: user.id,
+      roleId: role.id,
+      scope: { type: 'platform' },
+    });
+    if (assigned.outcome === 'refused') throw assigned.error;
+    const assignmentId = assigned.state.id;
+    await audit(runtime, tx, {
+      actor: assignmentActor,
+      action: 'identity.role_assignment.assign',
+      resource: { type: 'role_assignment', id: assignmentId },
+      reason: REGISTRATION_ASSIGNMENT_REASON,
+      before: { ...assigned.audit.before },
+      after: {
+        ...assigned.audit.after,
+        user_id: user.id,
+        role_key: role.key,
+        scope_type: 'platform',
+        scope_id: null,
       },
-    };
+    });
+    // FIX-ID-004 D6: the registering user is the actor of USER_REGISTERED; ROLE_ASSIGNED is
+    // recorded as the registered system actor, in the same transaction
+    return appendCommandEvents(
+      runtime,
+      tx,
+      { type: 'user', id: user.id },
+      {
+        outcome: 'created',
+        aggregateId: user.id,
+        data: userAccountDto(user),
+        event: {
+          eventType: 'USER_REGISTERED',
+          aggregateType: 'user',
+          aggregateId: user.id,
+          facts: { user_id: user.id, account_status: user.status },
+        },
+        additionalEvents: [
+          {
+            eventType: 'ROLE_ASSIGNED',
+            aggregateType: 'role_assignment',
+            aggregateId: assignmentId,
+            facts: {
+              role_assignment_id: assignmentId,
+              user_id: user.id,
+              role_key: role.key,
+              scope_type: 'platform',
+              scope_id: null,
+            },
+          },
+        ],
+      },
+      assignmentActor,
+    );
   });
 }

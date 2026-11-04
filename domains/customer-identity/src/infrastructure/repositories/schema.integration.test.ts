@@ -35,6 +35,7 @@ const WAVE_1_TABLES = [
   'consents',
   'household_invitations',
   'household_members',
+  'household_role_permissions',
   'household_roles',
   'households',
   'permissions',

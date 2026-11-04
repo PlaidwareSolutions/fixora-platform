@@ -23,7 +23,9 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fixora/domain-customer-identity": "workspace:*",
     "@fixora/domain-trust-risk": "workspace:*",
+    "@fixora/event-types": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
@@ -33,6 +35,7 @@
     "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-queues": "workspace:*",
     "@fixora/platform-retention": "workspace:*",
-    "@fixora/platform-scheduler": "workspace:*"
+    "@fixora/platform-scheduler": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
   }
 }

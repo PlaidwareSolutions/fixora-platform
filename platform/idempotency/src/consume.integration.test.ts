@@ -142,9 +142,12 @@ describe('FIX-EVT-004 consumer idempotency against a real PostgreSQL', () => {
       request_hash: null,
       result_reference: null,
       response_snapshot_or_hash: null,
-      expires_at: null,
     });
-    expect(markers[0]?.created_at).toBeInstanceOf(Date);
+    // FIX-ID-004 D13: stamped 30 days (the consumer-dedupe-marker window) after the claim
+    const createdAt = markers[0]?.created_at as Date;
+    const expiresAt = markers[0]?.expires_at as Date;
+    expect(createdAt).toBeInstanceOf(Date);
+    expect(expiresAt.getTime() - createdAt.getTime()).toBe(30 * 86_400_000);
   });
 
   test('AC-01: a failed handler rolls the marker back with its effect, and the next delivery applies exactly once', async () => {

@@ -115,6 +115,15 @@ export interface UserAccountRepository {
   /** The whole aggregate, or `undefined` when no user has the id. Takes no lock. */
   loadAccount(tx: Transaction, userId: string): Promise<UserAccount | undefined>;
   /**
+   * FIX-ID-004 D10 (a test fixture's deletion rule while OD-0011-2 is open): `CLOSED`, not erased
+   * users whose closure is at or before `closedBefore`, oldest closure first, at most `limit`.
+   */
+  listClosedUnerasedUsers(
+    tx: Transaction,
+    closedBefore: Date,
+    limit: number,
+  ): Promise<readonly { readonly userId: string; readonly closedAt: Date }[]>;
+  /**
    * Saves the root's status at the version the caller read (`user.version`) and returns the new
    * version; `status_changed_at` moves only when the status changes. A stale version is
    * `IDENTITY_USER_VERSION_CONFLICT`, an absent user `IDENTITY_USER_NOT_FOUND`, an erased one

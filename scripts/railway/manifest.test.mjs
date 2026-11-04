@@ -550,6 +550,30 @@ describe('deploy/railway/development.json', () => {
         file,
       );
     }
+    // FIX-ID-004 D16: the consumer runner and account deletion sections, required in both manifests
+    const consumerRunner = [
+      'EVENT_CONSUMER_CONCURRENCY',
+      'EVENT_CONSUMER_MAX_ATTEMPTS',
+      'EVENT_CONSUMER_BACKOFF_BASE_MS',
+      'EVENT_CONSUMER_BACKOFF_MAX_MS',
+      'EVENT_CONSUMER_JOB_TIMEOUT_MS',
+      'EVENT_CONSUMER_JOB_RETENTION_MS',
+      'ACCOUNT_DELETION_INTERVAL_MS',
+      'ACCOUNT_DELETION_RUN_BOUND_MS',
+    ];
+    for (const key of consumerRunner) {
+      assert.ok(context.keys.get('fixora-worker').required.has(key), key);
+      assert.equal(context.keys.get('fixora-api').allowed.has(key), false, key);
+    }
+    for (const file of ['development.json', 'staging.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      const worker = manifest.services.find((service) => service.name === 'fixora-worker');
+      assert.deepEqual(
+        consumerRunner.map((key) => worker.variables[key]),
+        ['4', '8', '1000', '60000', '30000', '86400000', '86400000', '60000'],
+        file,
+      );
+    }
     assert.ok(context.keys.get('fixora-ai-worker').required.has('REDIS_URL'));
     assert.equal(context.keys.get('fixora-api').allowed.has('R2_SECRET_KEY'), false);
   });
@@ -954,6 +978,29 @@ describe('deploy/railway/development.json', () => {
     [
       'a missing policy effective-date key (FIX-RISK-004 D9)',
       (m) => delete byName(m, 'fixora-worker').variables.POLICY_EFFECTIVE_DATE_INTERVAL_MS,
+      'RAILWAY_VARIABLE_MISSING fixora-worker',
+    ],
+    [
+      'a consumer back-off maximum below its base (FIX-ID-004 D16)',
+      (m) =>
+        Object.assign(byName(m, 'fixora-worker').variables, {
+          EVENT_CONSUMER_BACKOFF_BASE_MS: '2000',
+          EVENT_CONSUMER_BACKOFF_MAX_MS: '1000',
+        }),
+      'RAILWAY_VARIABLE_INVALID fixora-worker',
+    ],
+    [
+      'an account deletion run bound not shorter than its interval (FIX-ID-004 D16)',
+      (m) =>
+        Object.assign(byName(m, 'fixora-worker').variables, {
+          ACCOUNT_DELETION_INTERVAL_MS: '60000',
+          ACCOUNT_DELETION_RUN_BOUND_MS: '60000',
+        }),
+      'RAILWAY_VARIABLE_INVALID fixora-worker',
+    ],
+    [
+      'a missing consumer runner key (FIX-ID-004 D16)',
+      (m) => delete byName(m, 'fixora-worker').variables.EVENT_CONSUMER_JOB_TIMEOUT_MS,
       'RAILWAY_VARIABLE_MISSING fixora-worker',
     ],
     [

@@ -52,11 +52,25 @@ export function readResource(value: unknown): AuthorizationResource | undefined 
   }
 }
 
+/**
+ * Why a caller asks, when it is not the route's own decision (FIX-ID-005 review R2): `visibility`
+ * marks a probe of the 404 rule (may the caller see this resource at all?). It is an
+ * observability hint only: an implementation decides exactly as it would without it and may only
+ * record the probe apart from the real decisions, so probes never mask a matrix regression.
+ */
+export type AuthorizationPurpose = 'visibility';
+
+export function isAuthorizationPurpose(value: unknown): value is AuthorizationPurpose {
+  return value === 'visibility';
+}
+
 /** What an `Authorizer` is asked: may this authenticated principal use this permission, on this resource if given? */
 export interface AuthorizationRequest {
   readonly principal: AuthenticatedPrincipal;
   readonly permission: PermissionDefinition;
   readonly resource?: AuthorizationResource;
+  /** Present only for a probe (`visibility`); never changes the decision. */
+  readonly purpose?: AuthorizationPurpose;
 }
 
 /**

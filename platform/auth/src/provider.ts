@@ -12,9 +12,79 @@ import { isSubject } from './principal.js';
  * through this type.
  */
 export type AuthenticationVerdict =
-  | { readonly kind: 'authenticated'; readonly subject: string }
+  | {
+      readonly kind: 'authenticated';
+      readonly subject: string;
+      /** ADR-0014 decision 1: absent when the adapter cannot tell; absent means "not recent". */
+      readonly authentication?: AuthenticationFacts;
+    }
   | { readonly kind: 'invalid' }
   | { readonly kind: 'expired' };
+
+/**
+ * ADR-0014 decision 1: the closed set of sign-in factor kinds an adapter maps its vendor's factors
+ * to. Vendor names never pass the adapter.
+ */
+export const AUTH_FACTORS = Object.freeze([
+  'email_code',
+  'password',
+  'passkey',
+  'oauth',
+  'totp',
+  'other',
+] as const);
+export type AuthFactor = (typeof AUTH_FACTORS)[number];
+
+/**
+ * ADR-0014 decision 1: what the provider says about how and when the session was authenticated.
+ * `authenticatedAt` is the latest factor time (ISO 8601 UTC, `Z`), `factors` the distinct factor
+ * kinds, `emailVerified` whether the provider verified the person's email address. Authentication
+ * metadata only: no business rule may treat it as identity or authority.
+ */
+export interface AuthenticationFacts {
+  readonly authenticatedAt: string;
+  readonly factors: readonly AuthFactor[];
+  readonly emailVerified: boolean;
+}
+
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+
+/**
+ * Reads provider-returned facts into a frozen copy, or `undefined` when they are not exactly the
+ * closed shape (a timestamp that does not parse, an unknown factor, a stray key). Never throws.
+ */
+export function readAuthenticationFacts(value: unknown): AuthenticationFacts | undefined {
+  try {
+    if (!isRecord(value) || !hasExactKeys(value, ['authenticatedAt', 'factors', 'emailVerified'])) {
+      return undefined;
+    }
+    const { authenticatedAt, factors, emailVerified } = value;
+    if (
+      typeof authenticatedAt !== 'string' ||
+      !ISO_UTC.test(authenticatedAt) ||
+      Number.isNaN(Date.parse(authenticatedAt)) ||
+      typeof emailVerified !== 'boolean' ||
+      !Array.isArray(factors) ||
+      factors.length > AUTH_FACTORS.length
+    ) {
+      return undefined;
+    }
+    const kinds: AuthFactor[] = [];
+    for (const factor of factors as unknown[]) {
+      if (typeof factor !== 'string' || !(AUTH_FACTORS as readonly string[]).includes(factor)) {
+        return undefined;
+      }
+      if (!kinds.includes(factor as AuthFactor)) kinds.push(factor as AuthFactor);
+    }
+    return Object.freeze({
+      authenticatedAt,
+      factors: Object.freeze(kinds),
+      emailVerified,
+    });
+  } catch {
+    return undefined;
+  }
+}
 
 const INVALID: AuthenticationVerdict = Object.freeze({ kind: 'invalid' });
 const EXPIRED: AuthenticationVerdict = Object.freeze({ kind: 'expired' });
@@ -27,8 +97,8 @@ function hasExactKeys(value: Record<string, unknown>, expected: readonly string[
 /**
  * Reads a value a provider returned as a verdict, or `undefined` when it is not exactly one. An
  * adapter is the one place a vendor SDK is allowed, so its output is not trusted by its type:
- * the value must be a plain object whose own keys are exactly `kind`, or `kind` and `subject` for
- * `authenticated`, and the subject must satisfy the identity bounds. Each property is read once
+ * the value must be a plain object whose own keys are exactly `kind`, or `kind` and `subject` (and
+ * optionally the closed `authentication` facts of ADR-0014) for `authenticated`, and the subject must satisfy the identity bounds. Each property is read once
  * and a fresh frozen verdict is returned, so nothing else the adapter attached (a raw vendor
  * response, an echoed credential) survives, and a property that changes between reads cannot
  * slip through. Never throws: a hostile value counts as "not a verdict".
@@ -41,10 +111,15 @@ export function readVerdict(value: unknown): AuthenticationVerdict | undefined {
       if (!hasExactKeys(value, ['kind'])) return undefined;
       return kind === 'invalid' ? INVALID : EXPIRED;
     }
-    if (kind !== 'authenticated' || !hasExactKeys(value, ['kind', 'subject'])) return undefined;
+    if (kind !== 'authenticated') return undefined;
+    const withFacts = hasExactKeys(value, ['kind', 'subject', 'authentication']);
+    if (!withFacts && !hasExactKeys(value, ['kind', 'subject'])) return undefined;
     const subject: unknown = value.subject;
     if (!isSubject(subject)) return undefined;
-    return Object.freeze({ kind: 'authenticated', subject });
+    if (!withFacts) return Object.freeze({ kind: 'authenticated', subject });
+    const authentication = readAuthenticationFacts(value.authentication);
+    if (authentication === undefined) return undefined;
+    return Object.freeze({ kind: 'authenticated', subject, authentication });
   } catch {
     return undefined;
   }

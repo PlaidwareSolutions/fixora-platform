@@ -12,6 +12,10 @@
     "./events": {
       "types": "./dist/contracts/events.d.ts",
       "default": "./dist/contracts/events.js"
+    },
+    "./application": {
+      "types": "./dist/contracts/application.d.ts",
+      "default": "./dist/contracts/application.js"
     }
   },
   "files": [

@@ -1,0 +1,26 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004201",
+    "event_type": "fixora.customer_identity.property_access_revoked",
+    "event_version": 1,
+    "aggregate_type": "PropertyAccessGrant",
+    "aggregate_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000004211",
+    "occurred_at": "2026-11-05T09:15:00.000Z",
+    "recorded_at": "2026-11-05T09:15:00.030Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004001",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004201",
+    "causation_id": null,
+    "payload": {
+      "property_access_grant_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000004211",
+      "property_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000004201",
+      "grantee_type": "household",
+      "grantee_id": "8e7d6c5b-4a39-4281-9f0e-000000004101"
+    },
+    "metadata": {
+      "producer": "customer-identity",
+      "schema": "fixora.customer_identity.property_access_revoked.v1"
+    }
+  }
+]

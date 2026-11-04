@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
+import { SessionNotice } from '../components/session-notice';
 import { StateView } from '../components/state-view';
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
@@ -23,6 +24,7 @@ export default function EntryPage() {
     <>
       <h1>Take care of your home with Fixora</h1>
       <p>Sign in to see your household and add your home.</p>
+      <SessionNotice />
       {status === 'unavailable' ? (
         <StateView
           state="provider_unavailable"

@@ -16,10 +16,22 @@
  *   cache, so a revocation takes effect on the next request.
  * - `getEffectiveConsent`: the effective status of each of the five consent types on the user's
  *   account scope (FD-14 statement 1), `NOT_GRANTED` where no record exists (fail closed).
+ * - `isSoleActivePlatformHolder(userId, permissionKey)` (FIX-ID-005 D9; ADR-0010 PE-19,
+ *   OD-0010-1): whether the user is the only `ACTIVE` user holding a platform-scope permission; the
+ *   FIX-RISK-005 approval route injects it. It names no role.
+ *
+ * `createCustomerIdentityAuthorizer({ database, telemetry })` (FIX-ID-005 D2) is the domain's
+ * implementation of the `@fixora/platform-auth` `Authorizer` port, composed by the `apps/api`
+ * bootstrap in place of `DENY_ALL_AUTHORIZER`; it reads the same data on its own transaction.
  */
 import type { Database } from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
+import {
+  type IdentityAuthorizerOptions,
+  createIdentityAuthorizer,
+  isSoleActivePlatformHolder,
+} from '../application/queries/authorizer.js';
 import { getEffectiveConsent } from '../application/queries/consents.js';
 import { resolveActor } from '../application/queries/current-user.js';
 import { getPropertyAccess } from '../application/queries/property-access.js';
@@ -49,6 +61,7 @@ export interface CustomerIdentityFacade {
   resolveActor(provider: string, subject: string): Promise<CustomerIdentityActor>;
   getPropertyAccess(userId: string): Promise<PropertyAccessView>;
   getEffectiveConsent(userId: string): Promise<EffectiveConsentView>;
+  isSoleActivePlatformHolder(userId: string, permissionKey: string): Promise<boolean>;
 }
 
 export interface CustomerIdentityFacadeOptions {
@@ -73,6 +86,8 @@ export function createCustomerIdentityFacade(
       const access = await getPropertyAccess(database, userId);
       return Object.freeze({ userId, propertyIds: access.property_ids });
     },
+    isSoleActivePlatformHolder: (userId: string, permissionKey: string) =>
+      isSoleActivePlatformHolder(database, userId, permissionKey),
     async getEffectiveConsent(userId: string): Promise<EffectiveConsentView> {
       const effective = await getEffectiveConsent(database, userId);
       return Object.freeze({
@@ -89,4 +104,11 @@ export function createCustomerIdentityFacade(
       });
     },
   });
+}
+
+export type CustomerIdentityAuthorizerOptions = IdentityAuthorizerOptions;
+
+/** The Customer & Identity `Authorizer` (FIX-ID-005 D2), for the composition root. */
+export function createCustomerIdentityAuthorizer(options: CustomerIdentityAuthorizerOptions) {
+  return createIdentityAuthorizer(options);
 }

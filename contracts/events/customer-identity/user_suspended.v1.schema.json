@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:user_suspended:v1",
+  "title": "fixora.customer_identity.user_suspended payload, version 1",
+  "description": "A privileged user suspended an account (SuspendUser): ACTIVE to SUSPENDED. The reason stays in the audit row, never in the event. Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_id", "account_status", "user_version"],
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "account_status": {
+      "type": "string",
+      "enum": ["SUSPENDED"]
+    },
+    "user_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

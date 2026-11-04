@@ -6,6 +6,8 @@
  * never make a value trustworthy by themselves.
  */
 
+import type { ConsentPayloadV1 } from './customer-identity.js';
+
 /** The envelope version this package describes. */
 export const EVENT_ENVELOPE_VERSION = 1;
 
@@ -53,16 +55,30 @@ export interface EventEnvelope<Payload extends object = Record<string, unknown>>
   readonly metadata: EventMetadata;
 }
 
-/** The payload of `fixora.customer_identity.consent_granted` version 1, the first registered contract. */
-export interface ConsentGrantedPayloadV1 {
-  readonly user_id: string;
-  readonly household_id: string | null;
-  readonly consent_type: string;
-  readonly scope: string;
-  readonly status: 'granted';
-  readonly policy_or_terms_version?: string;
-  readonly effective_at: string;
-}
+/**
+ * The payload of `fixora.customer_identity.consent_granted` version 1, the first registered contract,
+ * tightened by FIX-ID-004 (D4) to the five consent types.
+ */
+export type ConsentGrantedPayloadV1 = ConsentPayloadV1<'granted'>;
+
+// FIX-ID-004 D3: the registered Customer & Identity payloads
+export type {
+  AccountStatusV1,
+  CommunicationPreferenceChangedPayloadV1,
+  ConsentPayloadV1,
+  ConsentTypeV1,
+  ConsentWithdrawnPayloadV1,
+  HouseholdCreatedPayloadV1,
+  HouseholdMemberInvitedPayloadV1,
+  HouseholdMemberJoinedPayloadV1,
+  HouseholdOwnerPromotedPayloadV1,
+  PropertyAccessPayloadV1,
+  RoleAssignmentPayloadV1,
+  TermsAcceptedPayloadV1,
+  UserAccountPayloadV1,
+  UserClosedPayloadV1,
+  UserDeletionDuePayloadV1,
+} from './customer-identity.js';
 
 // FIX-HOME-004 D4: the seven registered Home Intelligence payloads
 export type {

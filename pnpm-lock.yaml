@@ -366,6 +366,9 @@ importers:
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
       '@fixora/platform-queues':
         specifier: workspace:*
         version: link:../../platform/queues
@@ -560,9 +563,15 @@ importers:
 
   apps/worker:
     dependencies:
+      '@fixora/domain-customer-identity':
+        specifier: workspace:*
+        version: link:../../domains/customer-identity
       '@fixora/domain-trust-risk':
         specifier: workspace:*
         version: link:../../domains/trust-risk
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
@@ -593,6 +602,9 @@ importers:
       '@fixora/platform-scheduler':
         specifier: workspace:*
         version: link:../../platform/scheduler
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
     devDependencies:
       '@fixora/eslint-config':
         specifier: workspace:*
@@ -633,6 +645,9 @@ importers:
 
   domains/customer-identity:
     dependencies:
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
@@ -648,9 +663,21 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
+      '@fixora/platform-scheduler':
+        specifier: workspace:*
+        version: link:../../platform/scheduler
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

@@ -1,11 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import { StateView } from '../../../components/state-view';
+import { StateView, type ViewState } from '../../../components/state-view';
 import { useServices } from '../../../lib/app-context';
 import { ROUTES } from '../../../lib/routes';
+import { stateOfSignInFailure } from '../../../lib/sign-in-reasons';
 
 /**
  * `/auth/callback`: completes an OAuth return. The query string is read once, removed from the
@@ -14,7 +16,7 @@ import { ROUTES } from '../../../lib/routes';
 export default function AuthCallbackPage() {
   const { session, destinations } = useServices();
   const router = useRouter();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<ViewState | undefined>(undefined);
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
@@ -23,8 +25,17 @@ export default function AuthCallbackPage() {
     window.history.replaceState(null, '', ROUTES.authCallback);
     void session.signIn({ method: 'oauth', step: 'complete', search }).then((outcome) => {
       if (outcome.kind === 'signed_in') router.replace(destinations.take() ?? ROUTES.home);
-      else setFailed(true);
+      else
+        setFailed(outcome.kind === 'failed' ? stateOfSignInFailure(outcome.reason) : 'validation');
     });
   }, [session, destinations, router]);
-  return failed ? <StateView state="validation" /> : <StateView state="loading" />;
+  if (failed === undefined) return <StateView state="loading" />;
+  return (
+    <>
+      <StateView state={failed} />
+      <p>
+        <Link href={ROUTES.signIn}>Back to sign in</Link>
+      </p>
+    </>
+  );
 }

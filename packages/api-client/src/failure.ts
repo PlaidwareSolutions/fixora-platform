@@ -49,6 +49,10 @@ const BY_CODE: Readonly<Record<string, ClientState>> = Object.freeze({
   AUTH_REQUIRED: 'session_expired',
   AUTH_CREDENTIAL_INVALID: 'session_expired',
   AUTH_CREDENTIAL_EXPIRED: 'session_expired',
+  // ADR-0014: the person must sign in again (or add a factor); not a validation problem. Both end in
+  // `_REQUIRED`, which the family rule below would otherwise read as validation.
+  AUTH_RECENT_SIGN_IN_REQUIRED: 'session_expired',
+  AUTH_MULTI_FACTOR_REQUIRED: 'session_expired',
   AUTH_PROVIDER_UNAVAILABLE: 'provider_unavailable',
   AUTH_FORBIDDEN: 'forbidden',
   AUTH_AUTHORIZER_UNAVAILABLE: 'unavailable',

@@ -2,7 +2,7 @@ import type { EventEnvelope } from '@fixora/event-types';
 import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
-import { actorViolation } from './actors.js';
+import { type SystemActorRegistry, actorViolation } from './actors.js';
 import { EVENT_CONTRACT_VIOLATION } from './errors.js';
 import type { EventContracts } from './types.js';
 
@@ -55,6 +55,15 @@ const fail = (issues: readonly EventIssue[]): EventValidationResult => ({
 });
 
 /**
+ * Test-only (FIX-ID-004): a system-actor registry replacing `SYSTEM_ACTORS` for the actor rule, in
+ * the manner of `recordAuditEvent`'s `{ registry }`, so a suite's fixture system actor can append.
+ * Production callers pass none.
+ */
+export interface EventValidationOptions {
+  readonly registry?: SystemActorRegistry;
+}
+
+/**
  * Validates a candidate against the loaded contracts. Pure and synchronous; never throws, whatever
  * the candidate is.
  *
@@ -68,6 +77,7 @@ const fail = (issues: readonly EventIssue[]): EventValidationResult => ({
 export function validateEvent(
   contracts: EventContracts,
   candidate: unknown,
+  options: EventValidationOptions = {},
 ): EventValidationResult {
   try {
     const copy: unknown = structuredClone(candidate);
@@ -77,7 +87,7 @@ export function validateEvent(
     }
     if (!isRecord(copy)) return fail([{ code: 'EVENT_ENVELOPE_INVALID', path: '' }]);
     // The schema holds actor_type to ADR-0012 R2 and actor_id to a uuid; the registry rules are here.
-    if (actorViolation(copy.actor_type, copy.actor_id) !== undefined) {
+    if (actorViolation(copy.actor_type, copy.actor_id, options.registry) !== undefined) {
       return fail([{ code: 'EVENT_ACTOR_INVALID', path: '/actor_id' }]);
     }
     const eventType = String(copy.event_type);
@@ -122,8 +132,12 @@ export function validateEvent(
  * The throwing form for producers: returns the validated event or throws `EVENT_CONTRACT_VIOLATION`
  * whose `details` list the issues (codes and pointers only).
  */
-export function assertValidEvent(contracts: EventContracts, candidate: unknown): EventEnvelope {
-  const result = validateEvent(contracts, candidate);
+export function assertValidEvent(
+  contracts: EventContracts,
+  candidate: unknown,
+  options: EventValidationOptions = {},
+): EventEnvelope {
+  const result = validateEvent(contracts, candidate, options);
   if (result.ok) return result.event;
   throw new AppError(EVENT_CONTRACT_VIOLATION, {
     details: {

@@ -101,14 +101,12 @@ export async function homeowner(api: IdentityApi): Promise<{
   readonly householdId: string;
 }> {
   const user = await activeUser(api);
-  const household = await runWithContext(
-    { correlation_id: `fixture-household-${randomUUID()}` },
-    () =>
-      api.faults.transaction((tx) =>
-        api.application.commands.createHousehold(tx, {
-          actor: { type: 'user', userId: user.userId },
-        }),
-      ),
+  const household = await runWithContext({ correlation_id: randomUUID() }, () =>
+    api.faults.transaction((tx) =>
+      api.application.commands.createHousehold(tx, {
+        actor: { type: 'user', userId: user.userId },
+      }),
+    ),
   );
   return {
     principal: user.principal,
@@ -126,7 +124,7 @@ export async function grantHousehold(
   propertyId: string,
   householdId: string,
 ): Promise<void> {
-  await runWithContext({ correlation_id: `fixture-grant-${randomUUID()}` }, () =>
+  await runWithContext({ correlation_id: randomUUID() }, () =>
     api.faults.transaction((tx) =>
       api.application.commands.grantPropertyAccessAsSystem(tx, {
         actor: { type: 'system', id: TEST_SYSTEM_ACTOR_ID },
@@ -157,11 +155,15 @@ export function createPropertyCall(
   });
 }
 
-/** Row counts of every `home` table, the audit table and the idempotency table. */
+/**
+ * Row counts of every `home` table, the audit table, the idempotency table and (FIX-HOME-005 D8) the
+ * outbox table, so a refused or failed command is shown to append no event.
+ */
 export interface HomeRowCounts {
   readonly home: number;
   readonly audit: number;
   readonly idempotency: number;
+  readonly outbox: number;
 }
 
 export async function homeRowCounts(admin: DatabaseTestAdmin): Promise<HomeRowCounts> {
@@ -180,10 +182,14 @@ export async function homeRowCounts(admin: DatabaseTestAdmin): Promise<HomeRowCo
   const [idempotency] = await admin.rows<{ n: string }>(
     'SELECT count(*)::text AS n FROM platform.idempotency_records',
   );
+  const [outbox] = await admin.rows<{ n: string }>(
+    'SELECT count(*)::text AS n FROM platform.outbox_events',
+  );
   return {
     home,
     audit: Number(audit?.n ?? '0'),
     idempotency: Number(idempotency?.n ?? '0'),
+    outbox: Number(outbox?.n ?? '0'),
   };
 }
 

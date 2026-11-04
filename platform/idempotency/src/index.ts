@@ -16,11 +16,15 @@ export {
   MAX_CONSUMER_NAME_LENGTH,
   consumeOnce,
   consumerOperation,
+  defineEventConsumer,
   isConsumerName,
+  isEventProcessed,
 } from './consume.js';
 export type {
   ConsumeOnceInput,
+  EventConsumer,
   ConsumeOutcome,
+  ConsumerEffect,
   ConsumerHandler,
   ProcessedEvent,
 } from './consume.js';
@@ -79,4 +83,4 @@ export type { ReceiveOnceInput, ReceiveOutcome } from './webhook.js';
  * records through this operation as the system actor retention-expiry. Consumer and webhook markers
  * are deferred classes and never expire here.
  */
-export { HTTP_IDEMPOTENCY_RETENTION } from './retention.js';
+export { CONSUMER_MARKER_RETENTION, HTTP_IDEMPOTENCY_RETENTION } from './retention.js';

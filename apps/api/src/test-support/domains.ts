@@ -7,17 +7,20 @@
  */
 import { createCustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
 import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
+import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 
+import { REFUSING_SOLE_HOLDER_QUERY } from '../composition/trust-risk.js';
 import type { ApiDomains } from '../routes/index.js';
 
 const NO_DATABASE = Object.freeze({
   transaction: () => Promise.reject(new Error('the route-table stub runs no transaction')),
 }) as unknown as Database;
 
-// FIX-HOME-004 D5: the application needs an outbox; the stub's rejects like its database
+// FIX-HOME-004 D5, FIX-ID-004 D6: the applications need an outbox; the stub's rejects like its database
 const NO_OUTBOX = Object.freeze({
   append: () => Promise.reject(new Error('the route-table stub appends no event')),
 }) as unknown as Outbox;
@@ -34,6 +37,7 @@ export function stubApiDomains(): ApiDomains {
   return Object.freeze({
     customerIdentity: createCustomerIdentityApplication({
       database: NO_DATABASE,
+      outbox: NO_OUTBOX,
       logger,
       telemetry: NOOP_TELEMETRY,
     }),
@@ -46,6 +50,19 @@ export function stubApiDomains(): ApiDomains {
       }),
       propertyAccess: () =>
         Promise.reject(new Error('the route-table stub reads no property access')),
+    }),
+    // FIX-RISK-005 D1: the Trust & Risk entry over the same refusing database and outbox
+    trustRisk: Object.freeze({
+      application: createTrustRiskApplication({
+        database: NO_DATABASE,
+        declared: createDeclaredPolicies([]),
+        outbox: NO_OUTBOX,
+        logger,
+        telemetry: NOOP_TELEMETRY,
+      }),
+      geography: () => Promise.reject(new Error('the route-table stub reads no geography')),
+      isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
+      environment: 'development' as const,
     }),
   });
 }

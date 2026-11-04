@@ -51,7 +51,7 @@ describe('FIX-ID-002 registration and the actor step through the API', () => {
       )[0]?.n ?? '0',
     );
 
-  test('AC-02, AC-10: one transaction writes user, reference, profile, one audit row and the idempotency record, and no role assignment', async () => {
+  test('AC-02, AC-10; FIX-ID-005 D8: one transaction writes user, reference, profile, the automatic homeowner assignment, one audit row per change and the idempotency record', async () => {
     const principal = a().principal();
     a().authorizer.allow([grant(principal, 'account.register')]);
     const first = await a().call({
@@ -66,22 +66,30 @@ describe('FIX-ID-002 registration and the actor step through the API', () => {
     const writes = a().recording.writes.at(-1);
     expect(writes?.tables).toEqual([
       'identity.auth_identity_references',
+      'identity.role_assignments',
       'identity.user_profiles',
       'identity.users',
       'platform.audit_events',
       'platform.idempotency_records',
+      'platform.outbox_events',
     ]);
     if (writes !== undefined) assertSingleDomainWrites(writes, { domain: 'identity' });
     const userId = first.data.user_id as string;
-    const roles = await a().admin.rows<{ n: string }>(
-      'SELECT count(*)::text AS n FROM identity.role_assignments WHERE user_id = $1',
+    // OD-ID-002-03: one active platform-scope assignment, recorded by the registration actor
+    const roles = await a().admin.rows<{ id: string; scope_type: string }>(
+      'SELECT id, scope_type FROM identity.role_assignments WHERE user_id = $1 AND revoked_at IS NULL',
       [userId],
     );
-    expect(roles[0]?.n).toBe('0');
+    expect(roles.map((row) => row.scope_type)).toEqual(['platform']);
     const audit = await readAuditEvents(a().database, { actorId: userId });
     expect(audit.map((row) => [row.actor_type, row.action, row.resource_id])).toEqual([
       ['user', 'identity.user.register', userId],
     ]);
+    const system = await a().admin.rows<{ actor_type: string; action: string }>(
+      'SELECT actor_type, action FROM platform.audit_events WHERE resource_id = $1',
+      [roles[0]?.id ?? ''],
+    );
+    expect(system).toEqual([{ actor_type: 'system', action: 'identity.role_assignment.assign' }]);
   });
 
   test('AC-02: a replay returns the same user; a new key returns the existing user with 200 and writes no identity or audit row', async () => {
@@ -275,8 +283,10 @@ describe('FIX-ID-002 registration and the actor step through the API', () => {
       account_status: 'PENDING_VERIFICATION',
       version: 1,
       households: [],
-      permissions: [],
+      // FIX-ID-005 D8: the automatic homeowner assignment's keys, in bytewise order
+      permissions: (await a().application.queries.getPermissions(userId)).permissions,
     });
+    expect(context.data.permissions).toEqual(expect.arrayContaining(['consent.read']));
   });
 
   test('a closed request body refuses unknown fields as "body", never echoing the key or its value to the client or the request log (review finding)', async () => {

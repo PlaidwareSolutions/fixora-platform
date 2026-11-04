@@ -221,4 +221,188 @@ describe('the provider browser adapter (structural, unverified against a live pr
     expect(await provider.credential()).toBeUndefined();
     expect(await provider.restore()).toBe('signed_out');
   });
+
+  describe('password creation and passkey registration (structural, unverified against a live project)', () => {
+    function creationSdk(signedIn: boolean) {
+      const calls: string[] = [];
+      let tokens: { session_token: string; session_jwt: string } | null = signedIn
+        ? { session_token: 'st', session_jwt: 'a.b.c' }
+        : null;
+      const sdk = {
+        session: {
+          getTokens: () => tokens,
+          getSync: () => (tokens === null ? null : { started_at: new Date(STARTED).toISOString() }),
+          authenticate: () => Promise.resolve({}),
+          revoke: () => Promise.resolve({}),
+        },
+        passwords: {
+          create: (o: { email: string; password: string; session_duration_minutes: number }) => {
+            calls.push(`create:${o.email}:${String(o.session_duration_minutes)}`);
+            if (o.password === 'weak')
+              return Promise.reject(
+                Object.assign(new Error('x'), { status_code: 400, error_type: 'weak_password' }),
+              );
+            tokens = { session_token: 'st', session_jwt: 'a.b.c' };
+            return Promise.resolve({});
+          },
+          authenticate: () => {
+            calls.push('authenticate');
+            return Promise.resolve({});
+          },
+        },
+        webauthn: {
+          register: (o: { domain: string; is_passkey: boolean }) => {
+            calls.push(`register:${o.domain}:${String(o.is_passkey)}`);
+            return Promise.resolve({});
+          },
+        },
+      };
+      return { calls, load: () => Promise.resolve({ createStytchHeadlessClient: () => sdk }) };
+    }
+    const make = (load: () => Promise<{ createStytchHeadlessClient: () => unknown }>) =>
+      createStytchSignInProvider({
+        publicToken: TOKEN,
+        sessionMinutes: 43_200,
+        passkeyDomain: 'app.test',
+        load,
+        now: () => STARTED + DAY,
+      });
+
+    it('creates a password at sign-up with the 30-day duration; sign-in without create still authenticates', async () => {
+      const { calls, load } = creationSdk(false);
+      const provider = make(load);
+      expect(
+        await provider.signIn({
+          method: 'password',
+          email: 'a@example.test',
+          password: 'good',
+          create: true,
+        }),
+      ).toEqual({ kind: 'signed_in' });
+      await provider.signIn({ method: 'password', email: 'a@example.test', password: 'good' });
+      expect(calls).toEqual(['create:a@example.test:43200', 'authenticate']);
+    });
+
+    it("reports the provider's weak-password refusal as its own reason", async () => {
+      const { load } = creationSdk(false);
+      expect(
+        await make(load).signIn({ method: 'password', email: 'e', password: 'weak', create: true }),
+      ).toEqual({ kind: 'failed', reason: 'weak_password' });
+    });
+
+    it('registers a passkey only for a live session, never starting one', async () => {
+      const signedIn = creationSdk(true);
+      expect(await make(signedIn.load).registerPasskey?.()).toEqual({ kind: 'registered' });
+      expect(signedIn.calls).toEqual(['register:app.test:true']);
+      const signedOut = creationSdk(false);
+      expect(await make(signedOut.load).registerPasskey?.()).toEqual({
+        kind: 'failed',
+        reason: 'invalid',
+      });
+      expect(signedOut.calls).toEqual([]);
+    });
+  });
+});
+
+describe('the passkey domain (FIX-HO-001 review 1)', () => {
+  it('is read when a passkey is used, never when the provider is composed', async () => {
+    let reads = 0;
+    const passkeyDomain = () => {
+      reads += 1;
+      return 'app.test';
+    };
+    const used: string[] = [];
+    const { load } = fakeSdk({
+      webauthn: {
+        authenticate: (o: { domain: string }) => (used.push(o.domain), Promise.resolve({})),
+      },
+    });
+    const provider = createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 1,
+      passkeyDomain,
+      load,
+    });
+    expect(reads).toBe(0);
+    expect(await provider.signIn({ method: 'passkey' })).toEqual({ kind: 'signed_in' });
+    expect(used).toEqual(['app.test']);
+    expect(reads).toBe(1);
+  });
+});
+
+describe('the provider user id (FIX-HO-001 review 16)', () => {
+  it('is the local session user id once the SDK is loaded, never a credential', async () => {
+    const { load } = fakeSdk();
+    const provider = createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 1,
+      passkeyDomain: 'h',
+      load,
+    });
+    expect(provider.subject?.()).toBeUndefined();
+    await provider.restore();
+    expect(provider.subject?.()).toBeUndefined(); // no local session in this fake
+
+    const withUser = fakeSdk({
+      session: {
+        getTokens: () => ({ session_token: 's', session_jwt: 'a.b.c' }),
+        getSync: () => ({ started_at: '2026-11-01T00:00:00Z', user_id: 'user-test-1' }),
+        authenticate: () => Promise.resolve({}),
+        revoke: () => Promise.resolve({}),
+      },
+    });
+    const live = createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 60 * 24 * 365,
+      passkeyDomain: 'h',
+      load: withUser.load,
+      now: () => Date.parse('2026-11-02T00:00:00Z'),
+    });
+    await live.restore();
+    expect(live.subject?.()).toBe('user-test-1');
+  });
+});
+
+describe('a refusal that is the deployment, not the person (FIX-HO-001 review 18)', () => {
+  const rejecting = (status: number, type?: string) =>
+    fakeSdk({
+      passwords: {
+        authenticate: () =>
+          Promise.reject(
+            Object.assign(new Error('x'), {
+              status_code: status,
+              ...(type === undefined ? {} : { error_type: type }),
+            }),
+          ),
+      },
+    });
+  const reasonFor = async (status: number, type?: string) => {
+    const provider = createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 1,
+      passkeyDomain: 'h',
+      load: rejecting(status, type).load,
+    });
+    return provider.signIn({ method: 'password', email: 'e', password: 'p' });
+  };
+
+  it.each([
+    [401, 'unauthorized_domain'],
+    [401, 'redirect_url_not_allowed'],
+    [403, 'invalid_public_token'],
+    [401, undefined],
+  ] as const)('%i %s is reported as the service being unavailable', async (status, type) => {
+    expect(await reasonFor(status, type)).toEqual({ kind: 'failed', reason: 'unavailable' });
+  });
+
+  it('still reads a wrong password or code as invalid', async () => {
+    expect(await reasonFor(401, 'unauthorized_credentials')).toEqual({
+      kind: 'failed',
+      reason: 'invalid',
+    });
+    expect(await reasonFor(400, 'otp_code_not_found')).toEqual({
+      kind: 'failed',
+      reason: 'invalid',
+    });
+  });
 });

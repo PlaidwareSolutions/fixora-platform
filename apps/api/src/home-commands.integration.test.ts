@@ -114,6 +114,7 @@ describe('FIX-HOME-002 commands through the API', () => {
       home: before.home + 2,
       audit: before.audit + 1,
       idempotency: before.idempotency + 1,
+      outbox: before.outbox + 1,
     });
     const propertyId = created.data.property_id as string;
     const audit = await auditRows(a(), propertyId);

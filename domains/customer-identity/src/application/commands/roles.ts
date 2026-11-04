@@ -21,6 +21,7 @@ import {
   requestInvalid,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `AssignRole` and `RevokeRole` (FIX-ID-002 decision D2; ADR-0012 R8 to R12; AC-09): privileged,
@@ -116,23 +117,28 @@ export function assignRole(
         role_key: role.key,
         scope: Object.freeze(scope.id === undefined ? { type: scope.type } : { ...scope }),
       });
-      return {
-        outcome: 'created',
-        aggregateId: assignmentId,
-        data,
-        event: {
-          eventType: 'ROLE_ASSIGNED',
-          aggregateType: 'role_assignment',
+      return appendCommandEvents(
+        runtime,
+        tx,
+        { type: 'user', id: actor.userId },
+        {
+          outcome: 'created',
           aggregateId: assignmentId,
-          facts: {
-            role_assignment_id: assignmentId,
-            user_id: userId,
-            role_key: role.key,
-            scope_type: scope.type,
-            scope_id: scopeId,
+          data,
+          event: {
+            eventType: 'ROLE_ASSIGNED',
+            aggregateType: 'role_assignment',
+            aggregateId: assignmentId,
+            facts: {
+              role_assignment_id: assignmentId,
+              user_id: userId,
+              role_key: role.key,
+              scope_type: scope.type,
+              scope_id: scopeId,
+            },
           },
         },
-      };
+      );
     },
   );
 }
@@ -168,6 +174,8 @@ export function revokeRole(
       const actor = assertUserActor(input.actor, 'RevokeRole');
       const assignmentId = readPathId(input.assignmentId, 'role_assignment_id');
       const reason = readReason(readBody(input.body, ['reason']));
+      // D3: the revocation event names the assignment's user, role and scope, read before the change
+      const existing = await runtime.store.loadAssignmentFacts(tx, assignmentId);
       const result = await runtime.store.runRevokeRole(tx, { actor, assignmentId });
       if (result.outcome === 'refused') throw result.error;
       await audit(runtime, tx, {
@@ -178,17 +186,30 @@ export function revokeRole(
         before: { ...result.audit.before },
         after: { ...result.audit.after },
       });
-      return {
-        outcome: 'changed',
-        aggregateId: assignmentId,
-        data: Object.freeze({ role_assignment_id: assignmentId, state: 'revoked' as const }),
-        event: {
-          eventType: 'ROLE_REVOKED',
-          aggregateType: 'role_assignment',
+      if (existing === undefined)
+        throw new Error('RevokeRole: a revoked assignment was not readable');
+      return appendCommandEvents(
+        runtime,
+        tx,
+        { type: 'user', id: actor.userId },
+        {
+          outcome: 'changed',
           aggregateId: assignmentId,
-          facts: { role_assignment_id: assignmentId },
+          data: Object.freeze({ role_assignment_id: assignmentId, state: 'revoked' as const }),
+          event: {
+            eventType: 'ROLE_REVOKED',
+            aggregateType: 'role_assignment',
+            aggregateId: assignmentId,
+            facts: {
+              role_assignment_id: assignmentId,
+              user_id: existing.userId,
+              role_key: existing.roleKey,
+              scope_type: existing.scopeType,
+              scope_id: existing.scopeId,
+            },
+          },
         },
-      };
+      );
     },
   );
 }

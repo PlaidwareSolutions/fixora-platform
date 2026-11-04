@@ -52,3 +52,12 @@ export async function failProvider(): Promise<void> {
 export async function restoreProvider(): Promise<void> {
   await post('/provider/available');
 }
+
+/**
+ * Runs the outbox dispatcher until nothing is due, so the real consumers (today
+ * `customer-identity.property-created`, which grants a household access to a property it created)
+ * have applied every event recorded so far. FIX-HO-002 and FIX-HO-003 call it after creating a property.
+ */
+export async function drainOutbox(): Promise<void> {
+  await post('/outbox/drain');
+}

@@ -26,6 +26,8 @@ const baselinePath = createRequire(import.meta.url).resolve(
   '@fixora/platform-security/edge/baseline.json',
 );
 const REAL: unknown = JSON.parse(readFileSync(baselinePath, 'utf8'));
+/** The API's role in the edge baseline (a deployment-manifest role, not an authorisation role). */
+const API_BASELINE_ROLE = 'fixora-api';
 
 const identity = {
   service_name: 'fixora-api',
@@ -54,7 +56,7 @@ function fits(route: RouteDefinition, surface: EdgeSurface): boolean {
 
 /** Every way the baseline and the API's routes disagree; empty when they agree. */
 function coverageProblems(value: unknown, routes: readonly RouteDefinition[]): string[] {
-  const role = parsed(value).roles.find((candidate) => candidate.role === 'fixora-api');
+  const role = parsed(value).roles.find((candidate) => candidate.role === API_BASELINE_ROLE);
   if (role === undefined) return ['the baseline has no fixora-api role'];
   const problems: string[] = [];
 
@@ -97,7 +99,7 @@ interface Draft {
 }
 const draft = (): Draft => structuredClone(REAL) as Draft;
 const apiSurfaces = (doc: Draft): Draft['roles'][number] => {
-  const role = doc.roles.find((candidate) => candidate.role === 'fixora-api');
+  const role = doc.roles.find((candidate) => candidate.role === API_BASELINE_ROLE);
   if (role === undefined) throw new Error('the baseline has no fixora-api role');
   return role;
 };

@@ -84,6 +84,16 @@ export interface RouteAccess {
     request: ApiRequest,
   ) => AuthorizationResource | undefined | Promise<AuthorizationResource | undefined>;
   readonly allowUnregistered?: boolean;
+  /**
+   * ADR-0014 decision 2: the route needs a sign-in within `RECENT_AUTHENTICATION_WINDOW_MS`
+   * (15 minutes, OD-HO-001-04 item 6); a stale session or one the provider did not time is refused
+   * `AUTH_RECENT_SIGN_IN_REQUIRED` before anything is read. The founder's list of such actions
+   * (staff power actions, account closure, sign-in changes, money) is declared by the requirement
+   * that builds each route.
+   */
+  readonly recentAuthentication?: boolean;
+  /** ADR-0014 decision 3: `'multi'` needs two distinct factor kinds (staff consoles). */
+  readonly requiredFactors?: 'multi';
 }
 
 /** The access declaration as composed: `allowUnregistered` resolved to a boolean. */
@@ -95,6 +105,10 @@ export interface RouteAccessDefinition {
       ) => AuthorizationResource | undefined | Promise<AuthorizationResource | undefined>)
     | undefined;
   readonly allowUnregistered: boolean;
+  /** ADR-0014 decision 2, resolved to a boolean. */
+  readonly recentAuthentication: boolean;
+  /** ADR-0014 decision 3. */
+  readonly requiredFactors: 'multi' | undefined;
 }
 
 /** A webhook route as composed: its marker source (`<namespace>.<provider>`) resolved once. */
@@ -469,10 +483,21 @@ function defineAccess(
   if (access.allowUnregistered !== undefined && typeof access.allowUnregistered !== 'boolean') {
     throw new TypeError('defineRoute: access.allowUnregistered must be a boolean when given');
   }
+  if (
+    access.recentAuthentication !== undefined &&
+    typeof access.recentAuthentication !== 'boolean'
+  ) {
+    throw new TypeError('defineRoute: access.recentAuthentication must be a boolean when given');
+  }
+  if (access.requiredFactors !== undefined && access.requiredFactors !== 'multi') {
+    throw new TypeError("defineRoute: access.requiredFactors must be 'multi' when given");
+  }
   return Object.freeze({
     permission: access.permission,
     resource: access.resource as RouteAccessDefinition['resource'],
     allowUnregistered: access.allowUnregistered === true,
+    recentAuthentication: access.recentAuthentication === true,
+    requiredFactors: access.requiredFactors,
   });
 }
 
@@ -768,7 +793,10 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
       (isRecord(value.access) &&
         isPermissionDefinition(value.access.permission) &&
         (value.access.resource === undefined || typeof value.access.resource === 'function') &&
-        typeof value.access.allowUnregistered === 'boolean')) &&
+        typeof value.access.allowUnregistered === 'boolean' &&
+        typeof value.access.recentAuthentication === 'boolean' &&
+        (value.access.requiredFactors === undefined ||
+          value.access.requiredFactors === 'multi'))) &&
     Array.isArray(value.errors) &&
     typeof value.handle === 'function'
   );

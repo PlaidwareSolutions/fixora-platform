@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:user_closed:v1",
+  "title": "fixora.customer_identity.user_closed payload, version 1",
+  "description": "An account was closed (CloseAccount); it deletes nothing (ADR-0011). Lists the household memberships the closure ended and the members it promoted to owner (ADR-0012 R20). Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_id", "account_status", "user_version", "ended_memberships", "promotions"],
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "account_status": {
+      "type": "string",
+      "enum": ["CLOSED"]
+    },
+    "user_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "ended_memberships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["household_id", "household_member_id"],
+        "properties": {
+          "household_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "household_member_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      }
+    },
+    "promotions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["household_id", "household_member_id", "user_id"],
+        "properties": {
+          "household_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "household_member_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      }
+    }
+  }
+}

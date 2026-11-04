@@ -99,6 +99,18 @@ variable `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` (the project's public token). Then 
 `apply`; `verify` then reports any sealed variable still missing. The adapter is unverified against
 a live Stytch project until this is done (`platform/auth-stytch/README.md`).
 
+**Stytch dashboard steps, per Test environment (state on 2026-11-04).** Already done on both the
+Development and Staging Test environments: authorised domains and redirect URLs (including
+`<homeowner origin>/auth/callback`), email one-time codes, passwords, OAuth and passkeys enabled,
+and the maximum session length set to 43200 minutes (30 days). Left off on purpose: "Manage user
+data" and TOTP. Google and Apple OAuth also need provider credentials entered in the dashboard,
+which nobody has yet; the app does not offer those buttons until they are configured.
+
+**Do not flip `AUTH_PROVIDER` or `PUBLIC_AUTH_PROVIDER` to `stytch` before the FIX-HO-001 review fix
+for the server render is deployed** (the browser provider read `window` during server rendering, so
+every page answered 500 with `stytch`). The fix is on the FIX-HO-001 branch; flip only after it has
+merged and released.
+
 ### Development values
 
 The required keys without defaults get operational Development values. None is a founder, legal or
@@ -123,6 +135,14 @@ section's validator, which the manifest test reads from the source.
 | `RETENTION_EXPIRY_RUN_BOUND_MS`        | `600000`              | A run stops between batches after 10 minutes and records `interrupted`; its lease lasts 20 minutes. Shorter than the interval (`RAILWAY_VARIABLE_INVALID` otherwise).                                                                                                                                   |
 | `POLICY_EFFECTIVE_DATE_INTERVAL_MS`    | `300000`              | FIX-RISK-004 (D9): the Trust & Risk policy effective-date job runs five minutes after the previous run ended; 60000 to 86400000.                                                                                                                                                                        |
 | `POLICY_EFFECTIVE_DATE_RUN_BOUND_MS`   | `60000`               | A run stops between versions after one minute and records `interrupted`; its lease lasts two minutes. Shorter than the interval (`RAILWAY_VARIABLE_INVALID` otherwise).                                                                                                                                 |
+| `EVENT_CONSUMER_CONCURRENCY`           | `4`                   | FIX-ID-004 (D8, D16): the consumer runner processes four `event.dispatch` jobs at once; 1 to 64.                                                                                                                                                                                                        |
+| `EVENT_CONSUMER_MAX_ATTEMPTS`          | `8`                   | Attempts of one job before its failing consumers are recorded in `platform.job_failures`; 1 to 100.                                                                                                                                                                                                     |
+| `EVENT_CONSUMER_BACKOFF_BASE_MS`       | `1000`                | Retry delay after the first failed attempt, doubling per attempt; 100 to 3600000.                                                                                                                                                                                                                       |
+| `EVENT_CONSUMER_BACKOFF_MAX_MS`        | `60000`               | Upper bound of the retry delay; not below the base (`RAILWAY_VARIABLE_INVALID` otherwise). With the dispatcher's settings the redelivery horizon stays far below the 30-day consumer marker window (D13; the worker refuses to start otherwise).                                                        |
+| `EVENT_CONSUMER_JOB_TIMEOUT_MS`        | `30000`               | Upper bound on one attempt, also the consumer transaction's statement and lock timeout; the BullMQ lock lasts twice this.                                                                                                                                                                               |
+| `EVENT_CONSUMER_JOB_RETENTION_MS`      | `86400000`            | BullMQ keeps completed and failed consumer jobs one day; `platform.job_failures` is the lasting record.                                                                                                                                                                                                 |
+| `ACCOUNT_DELETION_INTERVAL_MS`         | `86400000`            | FIX-ID-004 (D10): `AccountDeletionWorkflow` runs a day after the previous run ended; it publishes nothing while OD-0011-2 is open. 60000 to 604800000.                                                                                                                                                  |
+| `ACCOUNT_DELETION_RUN_BOUND_MS`        | `60000`               | A run stops between users after one minute; shorter than the interval (`RAILWAY_VARIABLE_INVALID` otherwise).                                                                                                                                                                                           |
 | `WORKER_HEALTH_PORT`, `PORT`           | `8080`                | The worker's private health listener and Railway's check port, the same (D9).                                                                                                                                                                                                                           |
 | `PORT` (custom-domain services)        | `8080`                | `homeowner-web`, `technician-web`, `contractor-web` and `fixora-api`: the port the process listens on and each custom domain's `targetPort` (FIX-DEP-004 D8). `8080` is the port Railway injected before; the API's start line logged `port=8080`.                                                      |
 | `WORKER_HEALTH_CHECK_TIMEOUT_MS`       | `2000`                | Bound on the database and Redis pings of `/health/ready`; minimum 100.                                                                                                                                                                                                                                  |
