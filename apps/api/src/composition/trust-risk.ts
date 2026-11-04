@@ -18,12 +18,10 @@ import { isRecord } from '@fixora/shared-types';
 export type SoleHolderQuery = (userId: string, permissionKey: string) => Promise<boolean>;
 
 /**
- * The sole-holder query the bootstrap composes until FIX-ID-005 merges (FIX-RISK-005 decision D4;
- * founder decision 2026-11-03): it answers `false` for every user, so a Development self-approval
- * is refused `POLICY_APPROVAL_SEPARATION_REQUIRED` (`self-approval-not-sole-holder`) in every
- * deployed environment, and Staging and Production keep two-person approval as always. It never
- * answers `true`. At the final rebase after FIX-ID-005 the Trust & Risk composition lines of the
- * bootstrap replace it with the Customer & Identity facade's query on the decision pool.
+ * The refusing sole-holder query (FIX-RISK-005 decision D4): it answers `false` for every user and
+ * never `true`. The bootstrap no longer composes it (since FIX-ID-005 it passes the Customer &
+ * Identity facade's `isSoleActivePlatformHolder` on the decision pool); it is the route-table and
+ * test-support stand-in, the safe default of a composition that has no facade.
  */
 export const REFUSING_SOLE_HOLDER_QUERY: SoleHolderQuery = Object.freeze((): Promise<boolean> =>
   Promise.resolve(false),

@@ -103,8 +103,8 @@ export interface TrustRiskRoutesOptions {
   /** Built by the bootstrap over Home Intelligence's facade on the decision pool (D3). */
   readonly geography: GeographyLookup;
   /**
-   * Built by the bootstrap: `REFUSING_SOLE_HOLDER_QUERY` until FIX-ID-005, then the Customer &
-   * Identity facade's query on the decision pool (D4).
+   * Built by the bootstrap over the Customer & Identity facade's `isSoleActivePlatformHolder` on
+   * the decision pool (D4); advisory, and the route fails closed.
    */
   readonly isSoleActivePlatformHolder: SoleHolderQuery;
   /** The deployment environment from configuration (`APP_ENV`). */
