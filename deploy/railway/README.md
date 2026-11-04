@@ -99,6 +99,18 @@ variable `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` (the project's public token). Then 
 `apply`; `verify` then reports any sealed variable still missing. The adapter is unverified against
 a live Stytch project until this is done (`platform/auth-stytch/README.md`).
 
+**Stytch dashboard steps, per Test environment (state on 2026-11-04).** Already done on both the
+Development and Staging Test environments: authorised domains and redirect URLs (including
+`<homeowner origin>/auth/callback`), email one-time codes, passwords, OAuth and passkeys enabled,
+and the maximum session length set to 43200 minutes (30 days). Left off on purpose: "Manage user
+data" and TOTP. Google and Apple OAuth also need provider credentials entered in the dashboard,
+which nobody has yet; the app does not offer those buttons until they are configured.
+
+**Do not flip `AUTH_PROVIDER` or `PUBLIC_AUTH_PROVIDER` to `stytch` before the FIX-HO-001 review fix
+for the server render is deployed** (the browser provider read `window` during server rendering, so
+every page answered 500 with `stytch`). The fix is on the FIX-HO-001 branch; flip only after it has
+merged and released.
+
 ### Development values
 
 The required keys without defaults get operational Development values. None is a founder, legal or
