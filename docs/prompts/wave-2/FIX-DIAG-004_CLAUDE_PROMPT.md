@@ -2,15 +2,15 @@
 
 IMPLEMENT **FIX-DIAG-004 - Diagnosis & AI: canonical events and consumers**
 
-Wave 2 sequence: **04/12**
+Wave 2 sequence: **04/20**
 
 ## Dependencies
 
-FIX-DIAG-002, FIX-ID-004, FIX-HOME-004, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004, FIX-DATA-007, FIX-DEP-005, FIX-PLAT-008, FIX-RISK-002
+FIX-DIAG-002, FIX-ID-004, FIX-HOME-004, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004, FIX-RISK-002 (Part A). Parts B to D have their own rows and dependencies (FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008).
 
 Do not start until every dependency is DONE on `main` and every named ADR is Accepted on `main`, and the Wave 2 entry gates of `docs/execution/wave-2/execution-sequence.md` hold. The owner has approved no early start; unless a decision record says otherwise, the Wave 1 exit gate (FIX-VS-001) is an entry gate. If one is not met, stop and report which.
 
-**Start analysis:** PART A (events and the property consumers) CAN START before the Wave 1 exit gate, after FIX-DIAG-002 merges: FIX-ID-004 and FIX-HOME-004 are DONE, so the consumer runner and the Home event contracts exist. PART B (media jobs) CAN START on a fake provider. PART C (AI provider adapter) CANNOT START until the AI vendor is chosen (OD-W2-01) and its ADR accepted. PART D (retention and deletion) CANNOT START until OD-W2-11 (hold protocol) is decided.
+**Start analysis:** PART A (this row, events and the property consumers) CAN START before the Wave 1 exit gate, after FIX-DIAG-002 merges: FIX-ID-004 and FIX-HOME-004 are DONE, so the consumer runner and the Home event contracts exist. PART B (FIX-DIAG-006, media jobs) CAN START on a fake provider. PART C (AI provider adapter) CANNOT START until the AI vendor is chosen (OD-W2-01) and its ADR accepted. PART D (retention and deletion) CANNOT START until OD-W2-11 (hold protocol) is decided.
 
 ## Required Reading
 
@@ -26,7 +26,7 @@ Do not start until every dependency is DONE on `main` and every named ADR is Acc
 
 ## Objective
 
-Publish Diagnosis's material state changes as registered canonical events through the outbox, consume the events it needs, and run the media and AI pipeline as idempotent jobs in the AI worker, with raw-media retention and deletion. This is the largest Wave 2 requirement: the catalog row says "events and consumers", but specification section 16 puts all eight jobs here too and no other row owns them. It is therefore delivered in four parts, each its own pull request, as FIX-HOME-005 was split (proposed catalog correction C-1).
+Publish Diagnosis's material state changes as registered canonical events through the outbox, consume the events it needs, and run the media and AI pipeline as idempotent jobs in the AI worker, with raw-media retention and deletion. This is the largest Wave 2 requirement: the catalog row says "events and consumers", but specification section 16 puts all eight jobs here too and no other row owns them. It is therefore delivered as four catalog rows, each its own pull request: this row is Part A (events and the property consumers); Part B is FIX-DIAG-006 (media jobs), Part C FIX-DIAG-007 (AI provider), Part D FIX-DIAG-008 (retention and deletion). IMPLEMENT ONLY THE PART YOU ARE ASKED FOR; this row is DONE when Part A is. Diagnosis photos are kept with the home record like key frames and deleted with personal media on account deletion; the extracted audio track stays open (OD-DIAG-001-02).
 
 ## Non-Negotiable Rules
 

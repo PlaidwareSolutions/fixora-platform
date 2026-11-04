@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-DIAG-005 - Diagnosis & AI: authorization, policy, audit and failure tests**
 
-Wave 2 sequence: **06/12**
+Wave 2 sequence: **07/20**
 
 ## Dependencies
 

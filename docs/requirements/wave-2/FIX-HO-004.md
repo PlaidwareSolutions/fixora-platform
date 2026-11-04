@@ -2,7 +2,7 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 07 of 12  
+**Sequence:** 08 of 20  
 **Priority:** P0  
 **Owner:** client/homeowner  
 **Participating domains:** Diagnosis & AI (commands and queries); Home Intelligence (property to diagnose); Trust & Risk (server-evaluated safety check, never called by the client)  

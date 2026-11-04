@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-DIAG-001 - Diagnosis & AI: schema, aggregate and repository foundation**
 
-Wave 2 sequence: **01/12**
+Wave 2 sequence: **01/20**
 
 ## Dependencies
 

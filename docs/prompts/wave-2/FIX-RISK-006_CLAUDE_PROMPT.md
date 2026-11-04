@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-RISK-006 - Trust & Risk: risk findings**
 
-Wave 2 sequence: **05/12**
+Wave 2 sequence: **06/20**
 
 ## Dependencies
 

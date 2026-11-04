@@ -2,7 +2,7 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 06 of 12  
+**Sequence:** 07 of 20  
 **Priority:** P0  
 **Owner:** diagnosis-ai  
 **Participating domains:** Diagnosis & AI; Customer & Identity (the composed `Authorizer`); Trust & Risk (policy and hold query)  
@@ -26,7 +26,7 @@ Test actors: anonymous, homeowner, household member, a user of another household
 
 ## Trigger
 
-FIX-DIAG-005 reaches sequence position 6.
+FIX-DIAG-005 reaches sequence position 7.
 
 ## Primary Flow
 

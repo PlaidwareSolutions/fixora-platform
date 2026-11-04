@@ -18,7 +18,7 @@ Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE a
 | 10 | FIX-HO-007 | Diagnostic result and safety guidance | Cannot | OD-W2-04, OD-W2-07 (OD-W2-06 decided 2026-11-03: no figures) |
 | 11 | FIX-ID-006 | Customer & Identity: homeowner privacy controls and data export | Cannot (as a whole) | OD-0011-2, OD-W2-08, OD-W2-11 |
 | 12 | FIX-VS-002 | Video-first Diagnose end-to-end | Cannot | OD-W2-01, OD-W2-09 (real provider part); beta checklist |
-| carried | FIX-HOME-005B | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | Cannot until OD-0011-2 and OD-RISK-002-04 are decided | OD-0011-2, OD-RISK-002-04 |
+| carried | FIX-HOME-007 | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | Cannot until OD-0011-2 and OD-RISK-002-04 are decided | OD-0011-2, OD-RISK-002-04 |
 | carried | FIX-EVT-003B (proposed ID; needs a catalog row) | Events: redispatch of a job lost from Redis after publication | Cannot until FIX-ID-004 is DONE on `main` | None (decided 2026-11-03, item 2); merges before the first invited users and before FIX-VS-002 |
 | carried | FIX-OPSW-001 | Authentication/role-gated shell (catalog Wave 8, moved forward) | Cannot; requirement file not yet written | OD-W2-05 decided 2026-11-03: before the invited beta |
 | carried | FIX-OPSW-005 | AI review queue/workbench (catalog Wave 8, moved forward) | Cannot; requirement file not yet written | OD-W2-05 decided 2026-11-03: before the invited beta |
