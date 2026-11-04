@@ -5,9 +5,15 @@ import { guardEstimateVersionInput } from './estimate-guard.js';
 
 describe('guardEstimateVersionInput (invariant 5, D-9)', () => {
   test('an absent or NON_FINAL finality passes', () => {
-    expect(() => { guardEstimateVersionInput({}); }).not.toThrow();
-    expect(() => { guardEstimateVersionInput({ finality: undefined }); }).not.toThrow();
-    expect(() => { guardEstimateVersionInput({ finality: 'NON_FINAL' }); }).not.toThrow();
+    expect(() => {
+      guardEstimateVersionInput({});
+    }).not.toThrow();
+    expect(() => {
+      guardEstimateVersionInput({ finality: undefined });
+    }).not.toThrow();
+    expect(() => {
+      guardEstimateVersionInput({ finality: 'NON_FINAL' });
+    }).not.toThrow();
   });
 
   test.each(['FINAL', 'final', 'CONFIRMED', '', null, false, true, 0, 1, {}])(
@@ -25,6 +31,8 @@ describe('guardEstimateVersionInput (invariant 5, D-9)', () => {
   );
 
   test('a non-object is a TypeError', () => {
-    expect(() => { guardEstimateVersionInput(null); }).toThrow(TypeError);
+    expect(() => {
+      guardEstimateVersionInput(null);
+    }).toThrow(TypeError);
   });
 });

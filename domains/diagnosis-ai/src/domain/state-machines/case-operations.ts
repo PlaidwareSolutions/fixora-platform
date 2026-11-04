@@ -81,7 +81,7 @@ export const closeCase = (c: DiagnosticCase): CaseOperationResult =>
  */
 export function cancelCase(
   c: DiagnosticCase,
-  openReview?: Pick<HumanReview, 'id' | 'status'>  ,
+  openReview?: Pick<HumanReview, 'id' | 'status'>,
 ): CaseOperationResult {
   assertCase(c, 'cancelCase');
   requireLegalOperation(c, 'cancelCase');
