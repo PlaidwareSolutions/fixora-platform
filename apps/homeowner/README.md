@@ -121,3 +121,37 @@ entries) and this README (one section each); they own their own route directorie
 - Only public, non-secret configuration may reach the browser bundle.
 - Dependencies are declared only when the skeleton actually imports them; shared packages are
   added by the requirements that use them.
+
+## Property dashboard (FIX-HO-003)
+
+Read-only view of the Property Digital Twin. All server data lives in component state only (no
+shared query cache, no storage, no URL).
+
+- **Routes:** `/property` (the dashboard; the picker when the household has several homes; the
+  selection is `?property=<uuid>`), `/property/equipment?property=` (list),
+  `/property/equipment/:id?property=` (one item, with each fact's history fetched only on request).
+  A malformed or unknown id reads the same not-found state; a uuid is always asked of the server.
+- **Provenance labels** (`src/lib/property-dashboard/provenance.ts`): the label is the server's
+  `category` (`USER_PROVIDED` "Provided by you", `INFERRED`, `TEMPLATE_DERIVED`, `CONFIRMED`); the
+  client maps no source type to a category and never upgrades one. One client rule, fail-closed:
+  the confirmed icon and style are used only for `CONFIRMED` with status `HUMAN_REVIEWED` or
+  `TECHNICIAN_CONFIRMED`. `CONFIRMED` that is `DISPUTED` or `SUPERSEDED` keeps the "Confirmed" text
+  without the icon or style, beside its status badge, and is not reported. `CONFIRMED` with a live
+  non-confirming status is "Other source" and reported (`provenance_unknown`, state `mismatch`); an
+  unknown category, status or source type is "Other source" and reported (`category`, `status`,
+  `source_type`). A contract test fails when an enumerated value has no label.
+- **Times** are shown in the property's `geography.time_zone`; with none (or one the runtime does
+  not accept) in UTC with a visible "UTC" suffix. No zone literal exists in the client.
+- **Data rules** (`revalidating-load.ts`, `use-revalidating-load.ts`): refetch on a new key, on
+  return to the app, on `online` and on retry; data is dropped on 403, 404, an ended session and
+  sign-out; it is kept, labelled "This may be out of date", only through a retryable failure.
+  Reads run through `session.withRenewal`; the epoch remount of `Protected` starts a new person afresh.
+- **Just-created property:** a 404 for an id in the in-memory recent-creation store waits on
+  `ACCESS_GRANT_WAIT` (engineering default, FIX-VS-001 measures it) then shows the pending state; a
+  404 for any other id is final at once; a 403 never waits.
+- **Funnel events** (console sink in development only until OD-HO-001-05): `property_dashboard_viewed`,
+  `equipment_list_viewed`, `fact_provenance_viewed`, each with `marketId` when the server names one.
+- **Not shown:** no warranty, coverage, document, manual or photo (a source test enforces it).
+- **Boundaries:** inferred, template-derived and confirmed facts cannot be created by a Wave 1
+  operation, so they are proved by schema-validated fixtures, component tests and a mocked API
+  origin in Playwright (residual HO3-F1).
