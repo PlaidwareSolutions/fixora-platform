@@ -1,6 +1,6 @@
 # FIX-ID-004 - Customer & Identity: canonical events and consumers
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 13 of 21  
 **Priority:** P0  
@@ -199,19 +199,19 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-01: Each of the eighteen events has a registered v1 schema and examples. `pnpm events:validate` and the registry mirror test pass. No event of this domain stays `pending` if a Wave 1 command produces it.
-- [ ] AC-02: Each FIX-ID-002 command that changes state appends its event in the same transaction. A forced failure after the append rolls back the state change, the audit row and the outbox row together (integration test per command family).
-- [ ] AC-03: No payload contains a name, e-mail address, phone number or provider subject (schema `additionalProperties: false`, plus a test over every example).
-- [ ] AC-04: `consent_granted` v1 accepts only the FIX-ID-001 consent-type keys, and its examples validate.
-- [ ] AC-05: A `PROPERTY_CREATED` dispatched through the real outbox dispatcher, BullMQ and the runner produces one active `PropertyAccessGrant` for the payload's household and one `PROPERTY_ACCESS_GRANTED` outbox row, in one Customer & Identity transaction (integration test with PostgreSQL and Redis).
-- [ ] AC-06: The same `PROPERTY_CREATED` delivered twice, including concurrently, produces one grant. The second delivery reports `duplicate` (ADR-0011 Verification).
-- [ ] AC-07: A consumer handler failure rolls back the grant and the marker, the job retries, and after the last attempt a `platform.job_failures` row exists.
-- [ ] AC-08: The consumer's audit and outbox rows carry the originating `correlation_id`, its `causation_id` is the consumed `event_id`, and its actor is its registered `system` actor.
-- [ ] AC-09: `GrantPropertyAccess` invoked by an unlisted system actor is refused (ADR-0012 Verification).
-- [ ] AC-10: BullMQ is imported only inside `platform/queues` (`pnpm test:architecture`), and the consumer reads `PROPERTY_CREATED` through its registered schema with no import of a Home Intelligence package.
-- [ ] AC-11: The consumer log line is written for `applied`, `duplicate` and `failed`, and the four reserved `events.consumer.*` metrics are recorded, including `unknown_versions` for an event version no consumer supports (memory exporter test).
-- [ ] AC-12: A `PROPERTY_CREATED` naming a closed household writes the grant, and that grant gives no access (ADR-0011 Verification, P-a).
-- [ ] AC-13: While OD-0011-2 is unresolved, `AccountDeletionWorkflow` publishes nothing and nothing is erased. With a fixture delay, the deletion consumer erases the profile and identity links, keeps the anonymous User id and every audit row, and deletes nothing while a hold is active or while the hold query fails (ADR-0011 Verification).
+- [x] AC-01: Each of the eighteen events has a registered v1 schema and examples. `pnpm events:validate` and the registry mirror test pass. No event of this domain stays `pending` if a Wave 1 command produces it.
+- [x] AC-02: Each FIX-ID-002 command that changes state appends its event in the same transaction. A forced failure after the append rolls back the state change, the audit row and the outbox row together (integration test per command family).
+- [x] AC-03: No payload contains a name, e-mail address, phone number or provider subject (schema `additionalProperties: false`, plus a test over every example).
+- [x] AC-04: `consent_granted` v1 accepts only the FIX-ID-001 consent-type keys, and its examples validate.
+- [x] AC-05: A `PROPERTY_CREATED` dispatched through the real outbox dispatcher, BullMQ and the runner produces one active `PropertyAccessGrant` for the payload's household and one `PROPERTY_ACCESS_GRANTED` outbox row, in one Customer & Identity transaction (integration test with PostgreSQL and Redis).
+- [x] AC-06: The same `PROPERTY_CREATED` delivered twice, including concurrently, produces one grant. The second delivery reports `duplicate` (ADR-0011 Verification).
+- [x] AC-07: A consumer handler failure rolls back the grant and the marker, the job retries, and after the last attempt a `platform.job_failures` row exists.
+- [x] AC-08: The consumer's audit and outbox rows carry the originating `correlation_id`, its `causation_id` is the consumed `event_id`, and its actor is its registered `system` actor.
+- [x] AC-09: `GrantPropertyAccess` invoked by an unlisted system actor is refused (ADR-0012 Verification).
+- [x] AC-10: BullMQ is imported only inside `platform/queues` (`pnpm test:architecture`), and the consumer reads `PROPERTY_CREATED` through its registered schema with no import of a Home Intelligence package.
+- [x] AC-11: The consumer log line is written for `applied`, `duplicate` and `failed`, and the four reserved `events.consumer.*` metrics are recorded, including `unknown_versions` for an event version no consumer supports (memory exporter test).
+- [x] AC-12: A `PROPERTY_CREATED` naming a closed household writes the grant, and that grant gives no access (ADR-0011 Verification, P-a).
+- [x] AC-13: While OD-0011-2 is unresolved, `AccountDeletionWorkflow` publishes nothing and nothing is erased. With a fixture delay, the deletion consumer erases the profile and identity links, keeps the anonymous User id and every audit row, and deletes nothing while a hold is active or while the hold query fails (ADR-0011 Verification).
 
 ## Unit Tests
 
@@ -262,10 +262,10 @@ None here. FIX-VS-001 runs the path end to end. After merge, the worker change t
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied (ADR-0011 T1, T3, E1; BullMQ confined to `platform/queues`; `pnpm test:architecture`).
-- [ ] Migrations tested (none expected; `pnpm db:validate` still passes).
-- [ ] Contracts updated (event schemas, examples, registry and its YAML mirror, `consent_granted` tightening, system-actor registry entry).
-- [ ] Tests pass (all root commands of operating model section 4 at the PR head, with PostgreSQL and Redis integration suites).
-- [ ] Observability added (consumer log line, the four reserved `events.consumer.*` metrics, correlation and causation).
+- [x] Architecture rules satisfied (ADR-0011 T1, T3, E1; BullMQ confined to `platform/queues`; `pnpm test:architecture`).
+- [x] Migrations tested (none expected; `pnpm db:validate` still passes).
+- [x] Contracts updated (event schemas, examples, registry and its YAML mirror, `consent_granted` tightening, system-actor registry entry).
+- [x] Tests pass (all root commands of operating model section 4 at the PR head, with PostgreSQL and Redis integration suites).
+- [x] Observability added (consumer log line, the four reserved `events.consumer.*` metrics, correlation and causation).
 - [ ] Failure/Ops behavior implemented (retries, `platform.job_failures`, readiness on Redis loss).
-- [ ] Docs updated (`apps/worker/README.md` runner section, `platform/queues/README.md`, `contracts/events/README.md`, domain README and manifest).
+- [x] Docs updated (`apps/worker/README.md` runner section, `platform/queues/README.md`, `contracts/events/README.md`, domain README and manifest).

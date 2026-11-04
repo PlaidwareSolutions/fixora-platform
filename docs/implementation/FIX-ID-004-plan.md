@@ -167,3 +167,78 @@ Validated against the Architecture Constitution: sections 6 (state and event com
 - **I (timeouts).** A final-attempt timeout records `EVENT_CONSUMER_TIMEOUT` for the consumers not yet applied, not the earlier attempt's cause. Exhaustion records are written, then the marker is re-read and the row resolved if the consumer applied: an abandoned attempt that commits after the record resolves it itself, one that committed before is caught by the re-read.
 - **D to G, J, K.** Tests added: rollback of state, audit and outbox together for every command family and the deletion workflow; the production registry against `grantPropertyAccessAsSystem`; Redis dropped and restored during consumption (a small TCP proxy, no grant lost or doubled); upper-case uuids lowercased in both consumers; every example scanned for e-mail, phone and name patterns; `ARCH_BULLMQ_IMPORT` (bullmq only under `platform/queues`). The workflow's `published` count is now taken after the commit, which the rollback test showed counted a rolled-back event.
 - **N, open limitation (from FIX-EVT-003, not fixed here).** A job lost from Redis after the dispatcher marked its outbox row published is not redispatched, although the requirement (Redis Usage) says a lost job is redispatched from the outbox. The dispatcher selects only unpublished rows, and `published_at` is set when the job is accepted by Redis. Closing it needs a reconciliation of published rows against queue state or a different publication mark: a FIX-EVT-003 follow-up. Until then Redis loss between publication and consumption can lose an event; the consumers' markers and the outbox rows stay as the record of what was sent.
+
+## 2. Completion evidence
+
+Written at the end of implementation (2026-11-03), on this branch, for PR #191. The implementation began after FIX-HOME-004 (PR #180) merged and `origin/main` was merged into this branch, as section 1 required. This branch sets no row of the progress report: DONE there means merged to `main`, and the post-merge reconciliation sets the row. The requirement file is marked DONE here as the completion step, as FIX-HOME-004's was, with the boxes ticked that this record proves.
+
+### 2.1 What was built
+
+- **Contracts:** eighteen Customer & Identity events registered under `contracts/events/customer-identity/` (schemas and examples), each with `pii_classification` and `retention_class` (D5); `consent_granted` v1 tightened in place (D4); the registry mirror `docs/05-platform/canonical-event-registry.yaml`; `contracts/schemas/system-actors.json` version 4 with three entries (D12).
+- **Domain** (`domains/customer-identity`): pure builders and `appendCommandEvents` (`identity-events.ts`); every FIX-ID-002 and FIX-ID-005 command appends its events in its own transaction; `property-created-consumer.ts`, `account-deleted-consumer.ts`, `erase-user.ts`, `account-deletion-workflow.ts`, and the hold port `retention-holds.ts`.
+- **Platform:** `platform/queues` gains the event job worker, the only new BullMQ import site (D8); `platform/idempotency` gains the `EventConsumer` shape and the consumer-marker retention (D13); `platform/events` gains the actor registry entries; the architecture suite gains the `ARCH_BULLMQ_IMPORT` rule.
+- **Worker** (`apps/worker`): the consumer router with its outbox check (review B), the decision pool for the hold port, eight new required variables (D16), `.env.example`, `deploy/railway/{development,staging}.json` and their README.
+- **API:** `composeCustomerIdentity` takes the process's one outbox (D7, H-2).
+- **Specification text:** `docs/04-domains/01-customer-identity.md` gains "Amendment 2026-11-03: Customer & Identity events", which transcribes plan D2 (the two event names) and decides nothing new; Catalog section 11 and the registry mirror carry the same names.
+- No migration (D14), no ADR.
+
+### 2.2 Battery (branch head `862da74`, 2026-11-03)
+
+Logs are kept in the lead's scratchpad `id004-battery` directory. Every command below exited 0.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` (77 tasks), `typecheck` (75 tasks), `build` (51 tasks), `contracts:validate` (53 operations, contract version 1.0.0), `events:validate` (164 catalogued event types, 27 registered contracts with valid examples), `db:validate`, `bundles:check`, `format:check`, planning docs (62 files) | all exit 0 |
+| `pnpm test:architecture` | 24 passed (25 tasks) |
+| `pnpm test` | 55 Turbo tasks; root `node:test` 1,267 pass, 0 fail; Vitest 2,801 passed across the packages, 1 skipped (pre-existing, `platform-policy`) |
+| `pnpm test:contract` (31 tasks) | 58 passed, of which Customer & Identity 9, Home Intelligence 8 |
+| `pnpm test:integration --concurrency=1 --continue`, local PostgreSQL | 38 tasks; 1,028 passed; Customer & Identity 219, worker 13, `platform-queues` 11, `platform-outbox` 16, API 112 |
+| `pnpm test:integration`, PostgreSQL 18 | 38 tasks; 1,028 passed (the same per-package counts) |
+| `pnpm test:integration:recovery` | 9 pass, 0 fail |
+| Redis-loss test, 10 runs in the battery | 10 of 10 passed (one test per run) |
+
+### 2.3 Acceptance criteria to proof
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `pnpm events:validate`, `pnpm test:contract` and the mirror test exit 0; `identity-events.contract.test.ts`: eighteen entries registered with both fields, examples validate, a missing or extra field refused; a producer contract test per event and a consumer contract test over the registered `PROPERTY_CREATED` example |
+| AC-02 | Domain `identity-events.integration.test.ts` per command family: one row per event with the mapped type, aggregate, actor and correlation; a throw after the append rolls back state, audit and outbox together, including the deletion workflow's rollback test |
+| AC-03 | Contract suite redaction walk over every schema and example (uuid, closed enum, snake key, version rule, date-time only; no forbidden property name; no e-mail, phone or name pattern in any example) |
+| AC-04 | Contract suite: the five FIX-ID-001 consent keys accepted, `marketing_email` refused; schema bounds equal the domain rules |
+| AC-05 | Worker `consumers.integration.test.ts` "AC-05, AC-08, AC-11": `PROPERTY_CREATED` through the real outbox, dispatcher, BullMQ and runner gives one grant and one `PROPERTY_ACCESS_GRANTED` in one identity transaction |
+| AC-06 | Same suite "AC-06, AC-11": the job delivered again and concurrently grants once; the repeats are `duplicate` |
+| AC-07 | Same suite "AC-07, AC-11": a failing consumer rolls back its effect and marker, retries, and after the last attempt leaves one failure record |
+| AC-08 | Same suite (AC-05 test): audit and outbox rows carry the originating correlation, causation is the consumed event id, the actor is the registered system actor |
+| AC-09 | Unit test: `grantPropertyAccessAsSystem` with an unlisted registered actor is refused before any statement; the production registry is checked against it (review G) |
+| AC-10 | `pnpm test:architecture` (`ARCH_BULLMQ_IMPORT`, no Home package import in the domain); consumer contract test over the registered example |
+| AC-11 | Same suite: the log line for `applied`, `duplicate` and `failed`; the four `events.consumer.*` metrics, `unknown_versions` for a version no consumer lists |
+| AC-12 | Same suite "AC-12": a household whose last member closed gets the grant, and the grant gives nobody access |
+| AC-13 | Same suite "AC-13": the workflow publishes nothing while OD-0011-2 is open; with a fixture rule the consumer erases the profile and references, and erases nothing while a hold is active or the hold query fails |
+
+Failure tests besides: an invalid payload refused by `outbox.append` rolls the command back; a job that is not a dispatched envelope is recorded and never applied; review B, C, F and I tests (below).
+
+### 2.4 Review record
+
+Independent security/architecture and correctness reviews ran; their findings A to N are in section 1.11 and are all closed or recorded.
+
+- **Mutation proofs.** Findings B, C and I each failed the intended test when the fix was removed. Findings A and G, and the deletion-workflow rollback test, were shown to fail against the original code.
+- **Redis-loss test.** An initial 1-in-10 timeout was root-caused: BullMQ's default 30 s stall check is longer than the test's wait. It was not a lost event: the grants ended exactly once. The fix is a test-only `stalledIntervalMs`; the test then passed 30 of 30, and 10 of 10 in the battery run.
+
+### 2.5 Open limitations and decisions, stated plainly
+
+- **Open limitation N (from FIX-EVT-003).** A job lost from Redis after the dispatcher marked its outbox row published is not redispatched, contrary to the requirement's Redis Usage line. A lost event is possible until it is closed, which needs a FIX-EVT-003 follow-up (section 1.11).
+- **Recovery time in production.** Recovery after a Redis drop can take up to about 30 s, because of BullMQ's stall check.
+- **OD-0011-2 stays unresolved.** The deletion workflow publishes nothing and erases nothing without a rule; the production composition passes neither the delay nor the selection predicate. Follow-up M (section 1.4) stays with whoever decides the production predicate.
+- **Worker variables.** Eight, not nine: the batch size stays the code constant `ACCOUNT_DELETION_BATCH = 100` (D16, review L).
+- **Specification amendment.** `docs/04-domains/01-customer-identity.md` carries a dated amendment that transcribes plan D2 and decides nothing new.
+- **Hand-offs.** H-1' closed (D5); H-2 closed (D7).
+
+### 2.6 Lifecycle and after merge
+
+- **Lifecycle.** The requirement file is marked DONE on this branch, with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation.
+- **After merge.**
+  1. Apply the eight worker variables (`EVENT_CONSUMER_*` and `ACCOUNT_DELETION_*`) on `fixora-worker` in Development and Staging before the merge, so the worker starts.
+  2. Count the waiting jobs in `core-jobs` on Development and Staging before the first deploy: every event published since FIX-EVT-003 is still there and is consumed when the runner starts.
+  3. The smoke check must pass on Development and Staging.
+  4. The FIX-HOME-004 D8 count: `SELECT count(*) FROM home.properties` on Development and Staging, expecting 0 as recorded for that requirement.
+  5. Old `consent_granted` jobs carrying `marketing_email` will be recorded as `EVENT_CONTRACT_VIOLATION`, and so will any job whose outbox row is gone (refused by the review-B check). The deployment evidence states both.
