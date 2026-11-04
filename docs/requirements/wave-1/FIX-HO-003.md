@@ -186,7 +186,7 @@ The queries and the provenance and status enumerations the screens rely on exist
 
 ## E2E Tests
 
-AC-01, AC-06, AC-07 and AC-08 in `tests/e2e` (the FIX-HO-001 harness), with the worker and Redis running the FIX-ID-004 `PROPERTY_CREATED` consumer so that the access grant arrives. Facts of each provenance kind are created only through Home Intelligence operations or the domain's own test fixtures, never by writing `home` tables from the client or the E2E suite.
+AC-01, AC-06, AC-07 and AC-08 in `tests/e2e` (the FIX-HO-001 harness), with the real outbox dispatcher and the FIX-ID-004 `PROPERTY_CREATED` consumer running in-process in the E2E composition (`drainOutbox()` waits for it; amended 2026-11-04: no worker or Redis is started here) so that the access grant arrives. Facts of each provenance kind are created only through Home Intelligence operations or the domain's own test fixtures, never by writing `home` tables from the client or the E2E suite.
 
 ## Failure Tests
 
