@@ -1,0 +1,277 @@
+import type { Page } from '@playwright/test';
+
+import {
+  FIXTURE_ADDRESS,
+  FIXTURE_ZIPS,
+  api,
+  createHouseholdFor,
+  createPropertyFor,
+  ensureFixtureZone,
+  expect,
+  getEffectiveConsent,
+  mintMember,
+  test,
+} from '../harness/index.js';
+
+/**
+ * FIX-HO-002 journeys against the real API composition (real Authorizer, real outbox dispatcher with
+ * the real PROPERTY_CREATED consumer, no worker and no Redis): in-area onboarding, the optional
+ * equipment step and its skip, the out-of-area waitlist with its separate consent, leave and
+ * withdraw, a member refused, a foreign property id, the zone check failing, geolocation never used.
+ */
+test.beforeAll(async () => {
+  await ensureFixtureZone();
+});
+
+async function fillAddress(page: Page, postal: string): Promise<void> {
+  await page.goto('/property/onboard');
+  await page.getByLabel('Street address').fill(FIXTURE_ADDRESS.line1);
+  await page.getByLabel('City').fill(FIXTURE_ADDRESS.city);
+  await page.getByLabel('State (two letters)').fill(FIXTURE_ADDRESS.region_code);
+  await page.getByLabel('ZIP code').fill(postal);
+}
+
+test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives, the equipment step is optional', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const reports: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('[fixora report]')) reports.push(message.text());
+  });
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('created')).toBeVisible();
+  await expect(page.getByTestId('property-status')).toHaveText('DRAFT');
+  await expect(page.getByTestId('market-name')).not.toBeEmpty();
+  await expect(page.getByRole('link', { name: 'Add equipment details' })).toBeVisible();
+  await checkAccessibility();
+
+  await page.getByRole('link', { name: 'Add equipment details' }).click();
+  await expect(page.getByRole('heading', { name: 'Tell us about your equipment' })).toBeVisible();
+  await checkAccessibility();
+  await page.getByLabel('Kind of system').selectOption('heating_cooling');
+  await page.getByRole('button', { name: 'Add system' }).click();
+  await expect(page.getByTestId('added-list')).toContainText('Heating and cooling');
+  await page.getByLabel('Type of equipment').selectOption('furnace');
+  await page.getByLabel('Model number (optional)').fill('FX-100');
+  await page.getByRole('button', { name: 'Add equipment' }).click();
+  await expect(page.getByTestId('added-list')).toContainText('Furnace');
+  await page.getByRole('button', { name: 'Finish' }).click();
+  await expect(page.getByTestId('done')).toBeVisible();
+  await expect(page.getByTestId('property-status')).toHaveText('DRAFT');
+  await checkAccessibility();
+
+  // what was recorded is the user's own report (AC-07), and the property is still a draft (D4)
+  const list = await api<{ property_ids: string[] }>(principal, 'GET', '/me/property-access');
+  const propertyId = list.body.data?.property_ids[0] ?? '';
+  const twin = await api<{
+    property: { status: string };
+    facts: { category: string; status: string }[];
+  }>(principal, 'GET', `/properties/${propertyId}/twin`);
+  expect(twin.body.data?.property.status).toBe('DRAFT');
+  expect(twin.body.data?.facts.length).toBeGreaterThan(0);
+  for (const fact of twin.body.data?.facts ?? []) {
+    expect(fact).toMatchObject({ category: 'USER_PROVIDED', status: 'REPORTED' });
+  }
+  // AC-10: nothing the screens reported carries the address, the ZIP or an identifier
+  for (const text of reports) {
+    expect(text).not.toContain(FIXTURE_ADDRESS.line1);
+    expect(text).not.toContain(FIXTURE_ZIPS.open[0]);
+    expect(text).not.toContain('FX-100');
+  }
+  expect(reports.some((text) => text.includes('property_created_viewed'))).toBe(true);
+});
+
+test('AC-07: skipping the equipment step writes nothing after the creation', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await fillAddress(page, FIXTURE_ZIPS.open[1]);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('link', { name: 'Add equipment details' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page.getByTestId('done')).toBeVisible();
+  const access = await api<{ property_ids: string[] }>(principal, 'GET', '/me/property-access');
+  const propertyId = access.body.data?.property_ids[0] ?? '';
+  const twin = await api<{ systems: unknown[]; equipment: unknown[] }>(
+    principal,
+    'GET',
+    `/properties/${propertyId}/twin`,
+  );
+  expect(twin.body.data?.systems).toEqual([]);
+  expect(twin.body.data?.equipment).toEqual([]);
+});
+
+test('AC-02, AC-03, AC-04, AC-12: out of area, the waitlist needs its own consent, Leave keeps it, Withdraw removes both', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await fillAddress(page, FIXTURE_ZIPS.uncovered);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('out-of-area')).toBeVisible();
+  await expect(page.getByTestId('created')).toHaveCount(0);
+  const consent = page.getByLabel('Contact me when Fixora serves my area');
+  await expect(consent).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Join the waitlist' })).toBeDisabled();
+  await checkAccessibility();
+  expect(await getEffectiveConsent(principal)).toEqual(
+    expect.not.arrayContaining([expect.objectContaining({ status: 'GRANTED' })]),
+  );
+
+  await consent.check();
+  await page.getByRole('button', { name: 'Join the waitlist' }).click();
+  await expect(page.getByTestId('waitlist-joined')).toBeVisible();
+  expect(await getEffectiveConsent(principal)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ consent_type: 'waitlist', status: 'GRANTED' }),
+    ]),
+  );
+
+  await page.goto('/waitlist');
+  await expect(page.getByText(`ZIP ${FIXTURE_ZIPS.uncovered}`)).toBeVisible();
+  await checkAccessibility();
+  await page.getByRole('button', { name: /Leave the waitlist/ }).click();
+  await expect(page.getByTestId('no-entries')).toBeVisible();
+  // leaving does not change the consent (AC-04)
+  await expect(page.getByTestId('consent-state')).toContainText('You agreed');
+
+  // join again by the API, then Withdraw leaves the entry first and then withdraws
+  await api(principal, 'POST', '/waitlist-entries', { postal_code: FIXTURE_ZIPS.uncovered });
+  await page.reload();
+  await expect(page.getByText(`ZIP ${FIXTURE_ZIPS.uncovered}`)).toBeVisible();
+  await page.getByRole('button', { name: 'Withdraw my consent' }).click();
+  await expect(page.getByTestId('no-entries')).toBeVisible();
+  await expect(page.getByTestId('consent-state')).toContainText('You have not agreed');
+  const after = await getEffectiveConsent(principal);
+  expect(after.find((c) => c.consent_type === 'waitlist')?.status).toBe('WITHDRAWN');
+  const entries = await api<{ entries: unknown[] }>(principal, 'GET', '/waitlist-entries');
+  expect(entries.body.data?.entries).toEqual([]);
+});
+
+test('AC-11: out of area without joining, the address is saved with no market and no service action', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await fillAddress(page, FIXTURE_ZIPS.uncovered);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Save this address as my home' }).click();
+  await expect(page.getByTestId('created')).toBeVisible();
+  await expect(page.getByTestId('market-name')).toHaveCount(0);
+  await expect(page.getByText('does not serve this area yet')).toBeVisible();
+  expect(await getEffectiveConsent(principal)).toEqual(
+    expect.not.arrayContaining([expect.objectContaining({ status: 'GRANTED' })]),
+  );
+});
+
+test('AC-09: a household member is refused creation and the screen says so', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const householdId = await createHouseholdFor(owner);
+  const member = await mintMember(householdId);
+  await page.goto('/health');
+  await page.evaluate((token) => {
+    sessionStorage.setItem('fixora.fixture-session', token);
+  }, member.token);
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Your account cannot add a home to this household.')).toBeVisible();
+  const memberAccess = await api<{ property_ids: string[] }>(member, 'GET', '/me/property-access');
+  expect(memberAccess.body.data?.property_ids).toEqual([]);
+});
+
+test("AC-09: another household's property id shows not-found and no data", async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const householdId = await createHouseholdFor(owner);
+  const propertyId = await createPropertyFor(owner, householdId);
+  const stranger = await signInAs('homeowner');
+  await createHouseholdFor(stranger);
+  await page.goto(`/property/onboard/equipment?property=${propertyId}`);
+  await expect(page.getByText('We could not find what you asked for.')).toBeVisible();
+  await expect(page.getByText(FIXTURE_ADDRESS.line1)).toHaveCount(0);
+});
+
+test('AC-06: a zone check that fails shows neither outcome, only the retry', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await page.route('**/api/v1/serviceability*', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true },
+      }),
+    }),
+  );
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByTestId('out-of-area')).toHaveCount(0);
+  await expect(page.getByTestId('created')).toHaveCount(0);
+});
+
+test('AC-13: the app never uses the Geolocation API', async ({ page, signInAs }) => {
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    (window as unknown as { __geo: string[] }).__geo = calls;
+    const record = (name: string) => () => {
+      calls.push(name);
+    };
+    Object.defineProperty(navigator, 'geolocation', {
+      value: {
+        getCurrentPosition: record('getCurrentPosition'),
+        watchPosition: record('watchPosition'),
+        clearWatch: record('clearWatch'),
+      },
+    });
+  });
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('created')).toBeVisible();
+  await page.goto('/waitlist');
+  expect(await page.evaluate(() => (window as unknown as { __geo: string[] }).__geo)).toEqual([]);
+});
+
+test('AC-14: a property read that answers 404 until the bound shows the pending state, never not-found', async ({
+  page,
+  signInAs,
+}) => {
+  test.setTimeout(90_000);
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await page.route(/\/api\/v1\/properties\/[0-9a-f-]{36}\/twin/, (route) =>
+    route.fulfill({
+      status: 404,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: { code: 'HOME_PROPERTY_NOT_FOUND', message: 'x', retryable: false },
+      }),
+    }),
+  );
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('access-waiting')).toBeVisible();
+  await expect(page.getByTestId('access-pending')).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText('We could not find what you asked for.')).toHaveCount(0);
+});
