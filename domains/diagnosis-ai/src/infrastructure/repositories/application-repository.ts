@@ -4,7 +4,7 @@ import { assertThat, isPositiveInt, isRecord, isUuid } from '../../domain/value-
 import { assertTransaction, requireNumber, write } from './sql.js';
 
 /**
- * The two records of migration `0022` (FIX-DIAG-002 decisions D-9 and D-10): the property-context
+ * The two records of migration `0023` (FIX-DIAG-002 decisions D-9 and D-10): the property-context
  * version a case was opened against, and the append-only submit-time safety checks. Domain-private:
  * `contracts/application.ts` exports neither the interface nor an implementation. The repository
  * opens no transaction, writes no audit row and logs nothing.
@@ -37,7 +37,7 @@ export interface NewSafetyCheck {
 
 export interface ApplicationRepository {
   recordOpening(tx: Transaction, caseId: string, propertyContextVersion: number): Promise<void>;
-  /** The property-context version the case was opened against, or `undefined` (a case opened before `0022`). */
+  /** The property-context version the case was opened against, or `undefined` (a case opened before `0023`). */
   findOpeningVersion(tx: Transaction, caseId: string): Promise<number | undefined>;
   /** Appends the check; a repeat of `(case, operation)` returns the stored one (a retried command). */
   recordSafetyCheck(tx: Transaction, input: NewSafetyCheck): Promise<SafetyCheck>;

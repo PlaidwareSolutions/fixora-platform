@@ -1,4 +1,4 @@
--- 0023_identity-diagnosis-permissions.sql (FIX-DIAG-002)
+-- 0024_identity-diagnosis-permissions.sql (FIX-DIAG-002)
 -- owner: customer-identity
 --
 -- The permissions Diagnosis & AI declares for its case and review routes (FIX-DIAG-002 decision

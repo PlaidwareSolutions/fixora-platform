@@ -84,7 +84,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'retention-hold.place',
     'retention-hold.release',
     'retention-hold.read',
-    // FIX-DIAG-002 (0023): the three reviewer keys
+    // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
     'diagnostic.review.complete',
     'diagnostic.evidence.read',
@@ -104,7 +104,7 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'property.archive',
     'equipment.write',
     'fact.dispute',
-    // FIX-DIAG-002 (0023): R20, a member may open cases on a property they can edit
+    // FIX-DIAG-002 (0024): R20, a member may open cases on a property they can edit
     'diagnostic.create',
     'diagnostic.read',
     'diagnostic.submit',
@@ -118,7 +118,7 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'property.update',
     'equipment.write',
     'fact.dispute',
-    // FIX-DIAG-002 (0023): R20, a member may open cases on a property they can edit
+    // FIX-DIAG-002 (0024): R20, a member may open cases on a property they can edit
     'diagnostic.create',
     'diagnostic.read',
     'diagnostic.submit',

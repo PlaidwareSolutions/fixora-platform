@@ -206,7 +206,7 @@ export async function observed<T>(
   }
 }
 
-/** The declaration of a Diagnosis permission (D-5); the row it equals is in migration 0023. */
+/** The declaration of a Diagnosis permission (D-5); the row it equals is in migration 0024. */
 export interface DiagnosisPermission {
   readonly permission: PermissionDefinition;
   readonly resourceType: 'property' | 'diagnostic_case' | null;

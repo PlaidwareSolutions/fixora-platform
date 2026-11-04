@@ -13,7 +13,7 @@ import {
 const MIGRATION = readFileSync(
   fileURLToPath(
     new URL(
-      '../../../../../platform/database/migrations/0023_identity-diagnosis-permissions.sql',
+      '../../../../../platform/database/migrations/0024_identity-diagnosis-permissions.sql',
       import.meta.url,
     ),
   ),

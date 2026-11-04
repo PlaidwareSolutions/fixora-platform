@@ -88,7 +88,7 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
       [
         ...Object.values(ENTITY_TABLES),
         'case_operations',
-        // 0022 (FIX-DIAG-002)
+        // 0023 (FIX-DIAG-002)
         'case_openings',
         'safety_checks',
       ].sort(),

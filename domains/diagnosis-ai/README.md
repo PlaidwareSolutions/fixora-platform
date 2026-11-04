@@ -93,7 +93,7 @@ refusal must roll back (FIX-DIAG-003 D-18).
 - **Governed placeholders** (not for release): `MediaLimits` is `null` (OD-W2-02), so
   `RequestMediaUpload` refuses; `maxEvidenceReturns` is `null` (OD-DIAG-003-01). A production
   composition (`release: true`) refuses both.
-- **Migrations**: `0022` (`case_openings`, `safety_checks`) and `0023` (the seven permission rows,
+- **Migrations**: `0023` (`case_openings`, `safety_checks`) and `0024` (the seven permission rows,
   owned by Customer & Identity).
 - **Not here**: events (FIX-DIAG-004), the AI provider, media processing, the version list (empty
   until OD-W2-01 and OD-W2-04), any estimate figure (OD-W2-06). Plan and decisions:

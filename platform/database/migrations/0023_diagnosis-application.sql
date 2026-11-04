@@ -1,4 +1,4 @@
--- 0022_diagnosis-application.sql (FIX-DIAG-002)
+-- 0023_diagnosis-application.sql (FIX-DIAG-002)
 -- owner: diagnosis-ai
 --
 -- Two small records the command layer needs and FIX-DIAG-001 did not create (FIX-DIAG-002 plan
