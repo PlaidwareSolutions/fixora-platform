@@ -1,7 +1,7 @@
 'use client';
 
 import type { ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
 import { submitCommand } from '../commands';
@@ -16,7 +16,9 @@ export function useCommandBook(refetch?: () => void) {
   const { session } = useServices();
   const book = useRef(createIntentBook());
   const reload = useRef(refetch);
-  reload.current = refetch;
+  useEffect(() => {
+    reload.current = refetch;
+  });
   const [pending, setPending] = useState<string | undefined>(undefined);
   const run = useCallback(
     async <T>(
