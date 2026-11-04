@@ -9,6 +9,7 @@ import {
   createPropertyFor,
   ensureFixtureZone,
   expect,
+  mintPrincipal,
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
@@ -130,7 +131,7 @@ test("AC-06: another household's property id reads exactly like an unknown id, w
 }) => {
   const { propertyId: mine } = await setup(signInAs);
   // a second household with its own property, created with its own token
-  const other = await (await import('../harness/index.js')).mintPrincipal('homeowner');
+  const other = await mintPrincipal('homeowner');
   const otherHousehold = await createHouseholdFor(other);
   const theirs = await createPropertyFor(other, otherHousehold, {
     ...FIXTURE_ADDRESS,
@@ -237,4 +238,76 @@ test('AC-12: a just-created property whose read answers 404 first shows the sett
   await expect(page.getByText(FIXTURE_ADDRESS.line1)).toBeVisible({ timeout: 15_000 });
   expect(reads).toBeGreaterThan(2);
   await expect(page.locator('[data-state="not_found"]')).toHaveCount(0);
+});
+
+test('AC-07: a property created through the screens, once read, is dropped at once after a revoke (no 30 s wait, no pending)', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await onboardThroughScreens(page);
+  // client-side navigation keeps the in-memory recent-creation id; the first read removes it
+  await page.getByRole('link', { name: 'See your home' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Your home', level: 1, exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(FIXTURE_ADDRESS.line1)).toBeVisible();
+  const access = await api<{ grants: { property_access_grant_id: string }[] }>(
+    principal,
+    'GET',
+    '/me/property-access',
+  );
+  const grantId = access.body.data?.grants[0]?.property_access_grant_id ?? '';
+  expect((await api(principal, 'POST', `/property-access-grants/${grantId}/revoke`)).status).toBe(
+    200,
+  );
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  // well inside the 30 s bound: not the pending state, the not-found state
+  await expect(page.locator('[data-state="not_found"], [data-state="forbidden"]')).toBeVisible({
+    timeout: 5_000,
+  });
+  await expect(
+    page.locator('[data-state="access_pending"], [data-state="access_setting_up"]'),
+  ).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(FIXTURE_ADDRESS.line1);
+});
+
+test('two properties in one household: the picker lists only its own, each opens its dashboard', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const principal = await signInAs('homeowner');
+  const householdId = await createHouseholdFor(principal);
+  const address = (line1: string, zip: string): typeof FIXTURE_ADDRESS =>
+    ({ ...FIXTURE_ADDRESS, line1, postal_code: zip }) as unknown as typeof FIXTURE_ADDRESS;
+  const first = await createPropertyFor(
+    principal,
+    householdId,
+    address('11 Alpha Row', FIXTURE_ZIPS.open[0]),
+  );
+  const second = await createPropertyFor(
+    principal,
+    householdId,
+    address('22 Beta Row', FIXTURE_ZIPS.open[1]),
+  );
+  const other = await mintPrincipal('homeowner');
+  const otherHousehold = await createHouseholdFor(other);
+  await createPropertyFor(other, otherHousehold, address('33 Gamma Row', FIXTURE_ZIPS.open[0]));
+  await page.goto('/property');
+  const picker = page.getByRole('list', { name: 'Your homes' });
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('li')).toHaveCount(2);
+  await expect(picker.getByText('11 Alpha Row')).toBeVisible();
+  await expect(picker.getByText('22 Beta Row')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('33 Gamma Row');
+  await checkAccessibility();
+  await picker.getByRole('link', { name: /22 Beta Row/ }).click();
+  await expect(page).toHaveURL(new RegExp(`property=${second}`));
+  await expect(page.getByRole('heading', { name: 'Your home', level: 1 })).toBeVisible();
+  await expect(page.getByText('22 Beta Row')).toBeVisible();
+  expect(first).not.toBe(second);
 });

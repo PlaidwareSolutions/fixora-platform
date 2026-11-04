@@ -59,3 +59,34 @@ export function reduceData<T>(state: DataState<T>, event: DataEvent<T>): DataSta
 export function dropsData(state: ClientState): boolean {
   return !KEEP_THROUGH.has(state);
 }
+
+/** The data of a screen held WITH the key it belongs to, and how many loads succeeded under it. */
+export interface Keyed<T> {
+  readonly key: string;
+  readonly value: DataState<T>;
+  readonly loads: number;
+}
+
+export function initialKeyed<T>(key: string): Keyed<T> {
+  return { key, value: INITIAL, loads: 0 };
+}
+
+/** An event for `key`: data held under another key is never the base of the new state. */
+export function reduceKeyed<T>(
+  current: Keyed<T>,
+  action: { readonly key: string; readonly event: DataEvent<T> },
+): Keyed<T> {
+  const base = current.key === action.key ? current : initialKeyed<T>(action.key);
+  return {
+    key: action.key,
+    value: reduceData(base.value, action.event),
+    loads: base.loads + (action.event.type === 'loaded' ? 1 : 0),
+  };
+}
+
+/** What a render under `key` may show: another key's data is loading, never one frame of the old data. */
+export function viewKeyed<T>(keyed: Keyed<T>, key: string): { state: DataState<T>; loads: number } {
+  return keyed.key === key
+    ? { state: keyed.value, loads: keyed.loads }
+    : { state: INITIAL, loads: 0 };
+}

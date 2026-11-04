@@ -1,7 +1,15 @@
 import type { ApiFailure } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { INITIAL, type DataState, dropsData, reduceData } from './revalidating-load';
+import {
+  INITIAL,
+  type DataState,
+  dropsData,
+  initialKeyed,
+  reduceData,
+  reduceKeyed,
+  viewKeyed,
+} from './revalidating-load';
 
 const failure = { kind: 'network', correlationId: 'c' } as unknown as ApiFailure;
 const loaded: DataState<string> = { phase: 'success', data: 'home', stale: false };
@@ -53,5 +61,42 @@ describe('revalidating load (AC-07, AC-09)', () => {
     expect(
       reduceData(INITIAL as DataState<string>, { type: 'failed', state: 'offline', failure }).phase,
     ).toBe('error');
+  });
+});
+
+describe('keyed data (no frame of the previous property)', () => {
+  it('shows loading under a new key at once and starts its state from nothing', () => {
+    const a = reduceKeyed(initialKeyed<string>('a'), {
+      key: 'a',
+      event: { type: 'loaded', data: 'home A' },
+    });
+    expect(viewKeyed(a, 'a')).toEqual({
+      state: { phase: 'success', data: 'home A', stale: false },
+      loads: 1,
+    });
+    expect(viewKeyed(a, 'b')).toEqual({ state: { phase: 'loading' }, loads: 0 });
+    const b = reduceKeyed(a, { key: 'b', event: { type: 'failed', state: 'offline', failure } });
+    // a failure under B must not keep A's data as stale data
+    expect(b.value.phase).toBe('error');
+    expect(JSON.stringify(b)).not.toContain('home A');
+  });
+
+  it('counts successful loads under one key so children holding fetched data can be re-keyed', () => {
+    let k = initialKeyed<string>('a');
+    k = reduceKeyed(k, { key: 'a', event: { type: 'loaded', data: '1' } });
+    k = reduceKeyed(k, { key: 'a', event: { type: 'loaded', data: '2' } });
+    expect(k.loads).toBe(2);
+  });
+
+  it('drops the data when a child reports a 404', () => {
+    const k = reduceKeyed(initialKeyed<string>('a'), {
+      key: 'a',
+      event: { type: 'loaded', data: 'x' },
+    });
+    const gone = reduceKeyed(k, {
+      key: 'a',
+      event: { type: 'failed', state: 'not_found', failure },
+    });
+    expect(gone.value.phase).toBe('error');
   });
 });

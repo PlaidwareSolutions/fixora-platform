@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 import type { EquipmentResponse, PropertyResponse } from '@fixora/api-client';
 
 import { addressLine, geographyRows, type PickerItem } from '../../lib/property-dashboard/views';
@@ -32,7 +34,7 @@ export function PropertyPicker({
     <ul aria-label="Your homes">
       {items.map((item) => (
         <li key={item.propertyId}>
-          <a href={hrefFor(item.propertyId)}>{item.address}</a> ({item.status})
+          <Link href={hrefFor(item.propertyId)}>{item.address}</Link> ({item.status})
         </li>
       ))}
     </ul>
@@ -60,7 +62,7 @@ export function EquipmentTable({
         {equipment.map((item) => (
           <tr key={item.equipment_id}>
             <th scope="row">
-              <a href={hrefFor(item.equipment_id)}>{attributeLabel(item.category_key)}</a>
+              <Link href={hrefFor(item.equipment_id)}>{attributeLabel(item.category_key)}</Link>
             </th>
             <td>{item.identifiers.model ?? 'Not stated'}</td>
             <td>{item.identifiers.serial ?? 'Not stated'}</td>
@@ -78,7 +80,7 @@ export function EmptyTwin({ addHref }: { readonly addHref: string }) {
       <h2>Nothing is recorded yet</h2>
       <p>No systems or equipment are recorded for this home.</p>
       <p>
-        <a href={addHref}>Add equipment</a>
+        <Link href={addHref}>Add equipment</Link>
       </p>
     </section>
   );

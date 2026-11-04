@@ -3,20 +3,23 @@
 import {
   type ApiFailure,
   type ApiResult,
+  type ClientState,
   type EquipmentDetailResponse,
   type EquipmentListResponse,
   type FactResponse,
   type PropertyTwinResponse,
+  classifyFailure,
+  createCorrelation,
   isUuid,
 } from '@fixora/api-client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { isExpiredAnswer } from '../../lib/commands';
-import { waitForPropertyAccess } from '../../lib/property/grant-wait';
 import { propertyStores } from '../../lib/property/stores';
+import { gatedRead } from '../../lib/property-dashboard/gated-read';
 import { factDetail, historyView } from '../../lib/property-dashboard/fact-detail';
 import type { DataState } from '../../lib/property-dashboard/revalidating-load';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -98,48 +101,52 @@ function useDropOnRevoke(propertyId: string, state: DataState<unknown>): void {
   }, [state, propertyId, session]);
 }
 
-/** Reads a property resource through the bounded 404 wait (only for an id this tab created). */
+/**
+ * Reads a property resource through the bounded 404 wait (only for an id this tab created). The
+ * wait message is shown only while a retry is actually in progress (D7), never before the first answer.
+ */
 function useGatedRead<T>(
   propertyId: string,
   key: string,
   read: (correlationId: string) => Promise<ApiResult<T>>,
 ) {
   const { session } = useServices();
-  const expectGrant = propertyStores(session).recentCreation.has(propertyId);
-  const loaded = useRevalidatingLoad<T>(async (correlationId, signal) => {
-    // wait only for an id this tab created; any other 404 is final at once (D7)
-    const outcome = await waitForPropertyAccess(() => read(correlationId), { expectGrant, signal });
-    switch (outcome.kind) {
-      case 'ready':
-        return { ok: true, data: outcome.data };
-      case 'pending':
-      case 'aborted':
-        return 'pending';
-      default:
-        return outcome.result;
-    }
-  }, key);
-  return { ...loaded, waiting: expectGrant };
+  const [retryingKey, setRetryingKey] = useState<string | null>(null);
+  const loaded = useRevalidatingLoad<T>(
+    (correlationId, signal) =>
+      gatedRead({
+        propertyId,
+        store: propertyStores(session).recentCreation,
+        read: () => read(correlationId),
+        signal,
+        onRetrying: () => {
+          setRetryingKey(key);
+        },
+      }),
+    key,
+  );
+  return { ...loaded, waiting: retryingKey === key && loaded.state.phase === 'loading' };
 }
 
+/** Funnel and drift reports once per property view, not once per revalidation. */
 function useViewedReports(
+  propertyId: string,
   facts: readonly FactResponse[],
   marketId: string | null,
   event: string,
 ): void {
   const { reporter } = useServices();
+  const reported = useRef<string | null>(null);
   useEffect(() => {
+    if (reported.current === propertyId) return;
+    reported.current = propertyId;
     const route = window.location.pathname;
-    reporter.report({
-      kind: 'funnel',
-      name: event,
-      route,
-      ...(marketId === null ? {} : { marketId }),
-    });
+    const market = marketId === null ? {} : { marketId };
+    reporter.report({ kind: 'funnel', name: event, route, ...market });
     for (const report of provenanceReports(facts, route, 'client')) {
-      reporter.report({ ...report, ...(marketId === null ? {} : { marketId }) });
+      reporter.report({ ...report, ...market });
     }
-  }, [facts, marketId, event, reporter]);
+  }, [propertyId, facts, marketId, event, reporter]);
 }
 
 function NotFound() {
@@ -169,7 +176,12 @@ function Twin({ propertyId }: { readonly propertyId: string }) {
 function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
   const { property } = twin;
   const zone = property.geography.time_zone;
-  useViewedReports(twin.facts, property.geography.market_id, 'property_dashboard_viewed');
+  useViewedReports(
+    property.property_id,
+    twin.facts,
+    property.geography.market_id,
+    'property_dashboard_viewed',
+  );
   const empty = twin.systems.length === 0 && twin.equipment.length === 0;
   const groups = groupFacts(twin);
   return (
@@ -306,11 +318,14 @@ function HistoryButton({
   factId,
   timeZone,
   equipment,
+  onDenied,
 }: {
   readonly propertyId: string;
   readonly factId: string;
   readonly timeZone: string | null;
   readonly equipment: EquipmentDetailResponse['equipment'][];
+  /** A 403 or 404 on the history read: the parent drops the screen's data (the failure flow). */
+  readonly onDenied: (state: ClientState, failure: ApiFailure) => void;
 }) {
   const { api, session, reporter } = useServices();
   const [phase, setPhase] = useState<
@@ -321,9 +336,10 @@ function HistoryButton({
   >({ kind: 'idle' });
   const load = () => {
     setPhase({ kind: 'loading' });
+    const { correlationId } = createCorrelation();
     void session
       .withRenewal(
-        () => api.call('getProvenanceHistory', { params: { propertyId, factId } }),
+        () => api.call('getProvenanceHistory', { params: { propertyId, factId }, correlationId }),
         isExpiredAnswer,
       )
       .then((answer) => {
@@ -334,7 +350,14 @@ function HistoryButton({
             route: window.location.pathname,
           });
           setPhase({ kind: 'shown', facts: answer.data.facts });
-        } else setPhase({ kind: 'failed', failure: answer.failure });
+          return;
+        }
+        const failureState = classifyFailure(answer.failure);
+        if (failureState === 'not_found' || failureState === 'forbidden') {
+          onDenied(failureState, answer.failure);
+          return;
+        }
+        setPhase({ kind: 'failed', failure: answer.failure });
       });
   };
   return (
@@ -351,6 +374,11 @@ function HistoryButton({
   );
 }
 
+interface ItemWithZone {
+  readonly item: EquipmentDetailResponse;
+  readonly zone: string | null;
+}
+
 function EquipmentItemScreen({
   propertyId,
   equipmentId,
@@ -359,17 +387,25 @@ function EquipmentItemScreen({
   readonly equipmentId: string;
 }) {
   const { api } = useServices();
-  const { state, retry, waiting } = useGatedRead<EquipmentDetailResponse>(
+  // the property's time zone is read in the same load as the item, so one answer carries both, under
+  // one correlation id, and a 403 or 404 on either drops both
+  const { state, retry, waiting, revision, fail } = useGatedRead<ItemWithZone>(
     propertyId,
     `item:${propertyId}:${equipmentId}`,
-    (cid) => api.call('getEquipment', { params: { propertyId, equipmentId }, correlationId: cid }),
+    async (cid) => {
+      const [item, property] = await Promise.all([
+        api.call('getEquipment', { params: { propertyId, equipmentId }, correlationId: cid }),
+        api.call('getProperty', { params: { propertyId }, correlationId: cid }),
+      ]);
+      if (!item.ok) return item;
+      if (!property.ok) return property;
+      return { ...item, data: { item: item.data, zone: property.data.geography.time_zone } };
+    },
   );
   useDropOnRevoke(propertyId, state);
-  // the time zone is the property's; the item read does not carry it, so a second small read supplies it
-  const zone = useZone(propertyId);
   return (
     <Gate state={state} retry={retry} waiting={waiting}>
-      {(data) => (
+      {({ item: data, zone }) => (
         <>
           <h1>Equipment details</h1>
           <EquipmentTable
@@ -387,10 +423,12 @@ function EquipmentItemScreen({
                     facts={[factDetail(fact, zone, [data.equipment])]}
                   />
                   <HistoryButton
+                    key={`${fact.fact_id}#${String(revision)}`}
                     propertyId={propertyId}
                     factId={fact.fact_id}
                     timeZone={zone}
                     equipment={[data.equipment]}
+                    onDenied={fail}
                   />
                 </li>
               ))}
@@ -403,23 +441,6 @@ function EquipmentItemScreen({
       )}
     </Gate>
   );
-}
-
-function useZone(propertyId: string): string | null {
-  const { api, session } = useServices();
-  const [zone, setZone] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    void session
-      .withRenewal(() => api.call('getProperty', { params: { propertyId } }), isExpiredAnswer)
-      .then((answer) => {
-        if (live && answer.ok) setZone(answer.data.geography.time_zone);
-      });
-    return () => {
-      live = false;
-    };
-  }, [api, session, propertyId]);
-  return zone;
 }
 
 function WithProperty({ render }: { readonly render: (propertyId: string) => React.ReactNode }) {

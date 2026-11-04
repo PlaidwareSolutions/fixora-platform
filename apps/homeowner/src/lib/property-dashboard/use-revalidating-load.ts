@@ -1,10 +1,21 @@
 'use client';
 
-import { type ApiFailure, classifyFailure, createCorrelation } from '@fixora/api-client';
+import {
+  type ApiFailure,
+  type ClientState,
+  classifyFailure,
+  createCorrelation,
+} from '@fixora/api-client';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
-import { INITIAL, type DataEvent, type DataState, reduceData } from './revalidating-load';
+import {
+  type DataEvent,
+  type DataState,
+  initialKeyed,
+  reduceKeyed,
+  viewKeyed,
+} from './revalidating-load';
 
 /**
  * Server data of one screen (FIX-HO-003 D6): component state only, no shared cache, no storage.
@@ -20,11 +31,25 @@ export type LoadAnswer<T> =
 export function useRevalidatingLoad<T>(
   load: (correlationId: string, signal: AbortSignal) => Promise<LoadAnswer<T>>,
   key: string,
-): { readonly state: DataState<T>; readonly retry: () => void } {
+): {
+  readonly state: DataState<T>;
+  readonly retry: () => void;
+  /** Counts successful loads: a child that holds its own fetched data is keyed by it. */
+  readonly revision: number;
+  /** A failure a child saw (a history read answering 404): drops the data like any failed load. */
+  readonly fail: (state: ClientState, failure: ApiFailure) => void;
+} {
   const { session, reporter } = useServices();
-  const [state, dispatch] = useReducer(
-    (current: DataState<T>, event: DataEvent<T>) => reduceData(current, event),
-    INITIAL as DataState<T>,
+  // the data is held WITH the key it belongs to: a render under another key shows loading at once,
+  // never one frame of the previous key's data
+  const [keyed, dispatchKeyed] = useReducer(reduceKeyed<T>, initialKeyed<T>(key));
+  const view = viewKeyed(keyed, key);
+  const state = view.state;
+  const dispatch = useCallback(
+    (event: DataEvent<T>) => {
+      dispatchKeyed({ key, event });
+    },
+    [key],
   );
   const [attempt, setAttempt] = useState(0);
   const loader = useRef(load);
@@ -45,7 +70,7 @@ export function useRevalidatingLoad<T>(
           run();
         }
       }),
-    [session, run],
+    [session, run, dispatch],
   );
   useEffect(() => {
     const again = () => {
@@ -58,11 +83,6 @@ export function useRevalidatingLoad<T>(
       window.removeEventListener('online', run);
     };
   }, [run]);
-
-  // another screen key (another property) never shows the previous key's data
-  useEffect(() => {
-    dispatch({ type: 'signed_out' });
-  }, [key]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -99,7 +119,13 @@ export function useRevalidatingLoad<T>(
     return () => {
       controller.abort();
     };
-  }, [key, attempt, session, reporter]);
+  }, [key, attempt, session, reporter, dispatch]);
 
-  return { state, retry: run };
+  const fail = useCallback(
+    (failureState: ClientState, failure: ApiFailure) => {
+      dispatch({ type: 'failed', state: failureState, failure });
+    },
+    [dispatch],
+  );
+  return { state, retry: run, revision: view.loads, fail };
 }

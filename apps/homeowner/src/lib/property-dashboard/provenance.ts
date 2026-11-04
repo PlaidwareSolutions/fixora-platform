@@ -89,7 +89,7 @@ export interface FactPresentation {
   readonly label: ProvenanceLabel;
   /** The status badge text, shown prominently for a disputed or superseded fact. */
   readonly statusBadge: string | undefined;
-  /** The plain status words of the detail view; the raw value when the status is unknown. */
+  /** The plain status words of the detail view; "Other status" when the status is unknown. */
   readonly statusText: string;
   /** Set when the data is outside the contract or contradicts itself: report it, once. */
   readonly report: ReportToken | undefined;

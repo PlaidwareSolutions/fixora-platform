@@ -4,7 +4,8 @@ import type { IconName, ProvenanceLabel } from '../../lib/property-dashboard/pro
 
 /**
  * Provenance label: text plus an icon with a text alternative; colour never carries the meaning
- * (FIX-HO-003 D3, D12). The shapes and border patterns differ per tone so they read in grayscale.
+ * (FIX-HO-003 D3, D12). The icon shapes differ per category, and `globals.css` gives each tone its own border pattern
+ * (solid, dashed, dotted, double), so the four read apart in grayscale.
  */
 const ICONS: Readonly<Record<IconName, ReactNode>> = {
   person: <circle cx="8" cy="5" r="3" />,

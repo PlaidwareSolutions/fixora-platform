@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 
 /** AC-10 (no warranty or document claim) and AC-05 (no zone literal) as source scans. */
 const TOKENS = ['warranty', 'coverage', 'document', 'manual', 'photo'] as const;
-const ZONE = /\b(?:America|Europe|Asia|Africa|Australia|Pacific|Atlantic|Indian)\/[A-Z][A-Za-z_]+/;
+const ZONE =
+  /\b(?:America|Europe|Asia|Africa|Australia|Pacific|Atlantic|Indian|Antarctica|Arctic|Etc|US)\/[A-Z][A-Za-z_+-]+/;
 const roots = [
   resolve(import.meta.dirname),
   resolve(import.meta.dirname, '../../components/property'),
+  resolve(import.meta.dirname, '../../app/property'),
 ];
 
 function sources(dir: string): string[] {
@@ -20,6 +22,10 @@ function sources(dir: string): string[] {
   });
 }
 
+/**
+ * AC-05 is proved here as a SOURCE scan of the modules under test (and by `formatInstant`'s unit test
+ * with two fixture zones); the built-bundle check is `scripts/check-homeowner-geography.mjs` (K1).
+ */
 describe('source scans', () => {
   const files = roots.flatMap(sources);
   it('finds the modules it is meant to scan', () => {
