@@ -19,6 +19,7 @@ export type { Cache, CacheOptions } from './cache.js';
 export { redisSection } from './config.js';
 export type { RedisConfig } from './config.js';
 export {
+  EVENT_CONSUMER_TIMEOUT,
   QUEUE_PUBLISH_FAILED,
   REDIS_COMMAND_FAILED,
   REDIS_ERRORS,
@@ -26,6 +27,13 @@ export {
   normalizeRedisFailure,
 } from './errors.js';
 export { createBullmqEventPublisher, createLoggedQueueFactory } from './bullmq-publisher.js';
+export { createEventJobWorker, eventJobBackoffMs } from './event-worker.js';
+export type {
+  EventJob,
+  EventJobWorker,
+  EventJobWorkerOptions,
+  EventJobWorkerSettings,
+} from './event-worker.js';
 export type {
   BullmqEventPublisherOptions,
   EventQueuePublisher,

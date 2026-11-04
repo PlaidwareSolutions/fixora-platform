@@ -11,6 +11,7 @@ import {
   readBody,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `RegisterUser` (FIX-ID-002 decision D7; AC-02, AC-14): one transaction creates the `User`
@@ -78,16 +79,22 @@ export function registerUser(
       before: { user_id: null, status: null },
       after: { user_id: user.id, status: user.status },
     });
-    return {
-      outcome: 'created',
-      aggregateId: user.id,
-      data: userAccountDto(user),
-      event: {
-        eventType: 'USER_REGISTERED',
-        aggregateType: 'user',
+    // FIX-ID-004 D6: the registering user is the actor (FIX-ID-005 passes the additional actor)
+    return appendCommandEvents(
+      runtime,
+      tx,
+      { type: 'user', id: user.id },
+      {
+        outcome: 'created',
         aggregateId: user.id,
-        facts: { user_id: user.id, account_status: user.status },
+        data: userAccountDto(user),
+        event: {
+          eventType: 'USER_REGISTERED',
+          aggregateType: 'user',
+          aggregateId: user.id,
+          facts: { user_id: user.id, account_status: user.status },
+        },
       },
-    };
+    );
   });
 }

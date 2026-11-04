@@ -18,7 +18,13 @@ import {
 } from '@fixora/platform-retention';
 import { isRecord } from '@fixora/shared-types';
 
-import { EXPIRE_HTTP_LEGACY_SQL, EXPIRE_HTTP_STAMPED_SQL, OLDEST_HTTP_OVERDUE_SQL } from './sql.js';
+import {
+  EXPIRE_CONSUMER_MARKERS_SQL,
+  EXPIRE_HTTP_LEGACY_SQL,
+  EXPIRE_HTTP_STAMPED_SQL,
+  OLDEST_CONSUMER_MARKER_OVERDUE_SQL,
+  OLDEST_HTTP_OVERDUE_SQL,
+} from './sql.js';
 
 /** The retention class of HTTP idempotency records (FIX-DATA-007 registry). */
 export const HTTP_IDEMPOTENCY_CLASS_ID = 'http-idempotency-key';
@@ -41,6 +47,29 @@ export function httpRecordWindow(
   }
   return entry.status === 'active' ? windowParams(entry.window) : null;
 }
+
+/** The retention class of consumer markers (FIX-DATA-007 registry; activated by FIX-ID-004 D13). */
+export const CONSUMER_MARKER_CLASS_ID = 'consumer-dedupe-marker';
+
+/**
+ * The bind parameters of the consumer-marker window in a registry, or `null` while the class is
+ * deferred: `consumeOnce` then stamps no `expires_at` and nothing expires (FIX-ID-004 D13). A
+ * registry without the class is a programming error.
+ */
+export function consumerMarkerWindow(
+  registry: RetentionRegistry = RETENTION_CLASSES,
+): WindowParams | null {
+  const entry = registry.find((candidate) => candidate.id === CONSUMER_MARKER_CLASS_ID);
+  if (entry === undefined) {
+    throw new TypeError(
+      `consumerMarkerWindow: the registry holds no class ${CONSUMER_MARKER_CLASS_ID}`,
+    );
+  }
+  return entry.status === 'active' ? windowParams(entry.window) : null;
+}
+
+/** The consumer-marker window read once from the registry, or `null` while the class is deferred. */
+export const CONSUMER_MARKER_WINDOW: WindowParams | null = consumerMarkerWindow(RETENTION_CLASSES);
 
 /**
  * The HTTP window read once from the registry, the only place the 30 days exist (decision D5), or
@@ -162,6 +191,54 @@ export function createHttpIdempotencyRetention(
     },
   });
 }
+
+/**
+ * The expiry operation of `consumer-dedupe-marker` (FIX-ID-004 D13): `expire` deletes, within one
+ * batch, `event-consumer:` markers past their `expires_at`; HTTP records, webhook receipts and
+ * markers without an expiry (none exist outside tests: no consumer ran before FIX-ID-004) are never
+ * touched. The marker keeps the event applied-once for the 30 days of FD-14 statement 8, longer than
+ * any redelivery the dispatcher and the runner can make (the worker checks its horizon at start-up).
+ */
+export function createConsumerMarkerRetention(
+  options: HttpIdempotencyRetentionOptions = {},
+): RetentionOperation {
+  const registry = options.registry ?? SYSTEM_ACTORS;
+  return Object.freeze({
+    async expire(tx: Transaction, input: RetentionExpireInput) {
+      const where = 'CONSUMER_MARKER_RETENTION.expire';
+      assertRetentionActor(isRecord(input) ? input.actor : undefined, where, registry);
+      assertTransaction(tx, where);
+      assertTimes(input, where);
+      const { batchSize } = input;
+      if (
+        !Number.isSafeInteger(batchSize) ||
+        batchSize < 1 ||
+        batchSize > MAX_RETENTION_BATCH_SIZE
+      ) {
+        throw new TypeError(
+          `${where}: batchSize must be an integer from 1 to ${String(MAX_RETENTION_BATCH_SIZE)}`,
+        );
+      }
+      const deleted = await tx.query(EXPIRE_CONSUMER_MARKERS_SQL, [
+        input.asOf.toISOString(),
+        batchSize,
+      ]);
+      return Object.freeze({ deleted: deleted.rowCount });
+    },
+    async oldestOverdue(tx: Transaction, input: RetentionOverdueInput) {
+      const where = 'CONSUMER_MARKER_RETENTION.oldestOverdue';
+      assertTransaction(tx, where);
+      assertTimes(input, where);
+      const result = await tx.query<{ stamped: Date | null }>(OLDEST_CONSUMER_MARKER_OVERDUE_SQL, [
+        input.asOf.toISOString(),
+      ]);
+      return result.rows[0]?.stamped ?? null;
+    },
+  });
+}
+
+/** The expiry operation the worker binds to `consumer-dedupe-marker`; accepts only `retention-expiry`. */
+export const CONSUMER_MARKER_RETENTION: RetentionOperation = createConsumerMarkerRetention();
 
 /** The expiry operation the worker binds to `http-idempotency-key`; accepts only `retention-expiry`. */
 export const HTTP_IDEMPOTENCY_RETENTION: RetentionOperation = createHttpIdempotencyRetention();

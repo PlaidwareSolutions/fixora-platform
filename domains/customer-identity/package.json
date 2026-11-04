@@ -26,6 +26,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
@@ -33,8 +34,13 @@
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
+    "@fixora/event-types": "workspace:*",
     "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-idempotency": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
+    "@fixora/platform-policy": "workspace:*",
+    "@fixora/platform-scheduler": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {

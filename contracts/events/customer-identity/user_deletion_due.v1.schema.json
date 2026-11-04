@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:user_deletion_due:v1",
+  "title": "fixora.customer_identity.user_deletion_due payload, version 1",
+  "description": "A user's account deletion became due (AccountDeletionWorkflow, ADR-0011 Account deletion): each domain holding the user's data deletes or anonymises its own rows. Published nothing while OD-0011-2 is open. Carries no closure or request fields: the trigger's shape is OD-0011-2's. Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_id", "effective_at"],
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "effective_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

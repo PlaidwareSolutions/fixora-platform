@@ -8,6 +8,7 @@ import {
   createMemorySink,
   createTelemetry,
 } from '@fixora/platform-observability';
+import type { Outbox, OutboxEventInput } from '@fixora/platform-outbox';
 
 import {
   type CommandRuntime,
@@ -142,6 +143,10 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
     'loadAccount',
     'findRoleByKey',
     'loadGrant',
+    'findActiveGrant',
+    'loadAssignmentFacts',
+    'erasePersonalData',
+    'listClosedUnerasedUsers',
     'loadHousehold',
     'lockUsersForShare',
     'actorRefusal',
@@ -161,10 +166,32 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
   return { store, calls, members: () => calls.map((call) => call.member) };
 }
 
+/**
+ * A recording `Outbox` (FIX-ID-004 D6): the unit harness's fake transaction accepts only the audit
+ * statement and its correlation is not a uuid, so a real outbox cannot run here; the inputs are
+ * recorded in order instead and validated by the contract suite.
+ */
+export interface RecordingOutbox extends Outbox {
+  readonly appended: OutboxEventInput[];
+}
+
+export function createRecordingOutbox(): RecordingOutbox {
+  const appended: OutboxEventInput[] = [];
+  return {
+    appended,
+    append(_tx, input) {
+      appended.push(input);
+      return Promise.resolve({} as never);
+    },
+  };
+}
+
 export interface TestRuntime {
   readonly runtime: CommandRuntime;
   readonly sink: MemorySink;
   readonly metrics: TelemetryRecord[];
+  /** The events the commands appended (FIX-ID-004 D6). */
+  readonly outbox: RecordingOutbox;
 }
 
 export function testRuntime(
@@ -173,8 +200,11 @@ export function testRuntime(
 ): TestRuntime {
   const sink = createMemorySink();
   const metrics: TelemetryRecord[] = [];
+  const outbox = createRecordingOutbox();
   const runtime = createCommandRuntime({
     store,
+    outbox,
+    clock: () => new Date('2026-11-05T09:15:00.000Z'),
     logger: createLogger({ identity: IDENTITY, sink, level: 'debug' }),
     telemetry: createTelemetry({
       identity: IDENTITY,
@@ -182,7 +212,7 @@ export function testRuntime(
     }),
     ...(systemActors === undefined ? {} : { systemActors }),
   });
-  return { runtime, sink, metrics };
+  return { runtime, sink, metrics, outbox };
 }
 
 /** The domain log lines a runtime wrote. */

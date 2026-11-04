@@ -70,6 +70,7 @@ describe('FIX-ID-002 registration and the actor step through the API', () => {
       'identity.users',
       'platform.audit_events',
       'platform.idempotency_records',
+      'platform.outbox_events',
     ]);
     if (writes !== undefined) assertSingleDomainWrites(writes, { domain: 'identity' });
     const userId = first.data.user_id as string;

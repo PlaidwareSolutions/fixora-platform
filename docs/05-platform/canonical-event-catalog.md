@@ -164,10 +164,12 @@ Use IDs/object references.
 | `USER_REGISTERED` | `customer-identity` | v1 | Business fact |
 | `USER_VERIFIED` | `customer-identity` | v1 | Business fact |
 | `USER_SUSPENDED` | `customer-identity` | v1 | Business fact |
+| `USER_REINSTATED` | `customer-identity` | v1 | Business fact |
 | `USER_CLOSED` | `customer-identity` | v1 | Business fact |
 | `HOUSEHOLD_CREATED` | `customer-identity` | v1 | Business fact |
 | `HOUSEHOLD_MEMBER_INVITED` | `customer-identity` | v1 | Business fact |
 | `HOUSEHOLD_MEMBER_JOINED` | `customer-identity` | v1 | Business fact |
+| `HOUSEHOLD_OWNER_PROMOTED` | `customer-identity` | v1 | Business fact |
 | `PROPERTY_ACCESS_GRANTED` | `customer-identity` | v1 | Business fact |
 | `PROPERTY_ACCESS_REVOKED` | `customer-identity` | v1 | Business fact |
 | `CONSENT_GRANTED` | `customer-identity` | v1 | Business fact |
@@ -176,6 +178,7 @@ Use IDs/object references.
 | `COMMUNICATION_PREFERENCE_CHANGED` | `customer-identity` | v1 | Business fact |
 | `ROLE_ASSIGNED` | `customer-identity` | v1 | Business fact |
 | `ROLE_REVOKED` | `customer-identity` | v1 | Business fact |
+| `USER_DELETION_DUE` | `customer-identity` | v1 | Business fact |
 | `PROPERTY_CREATED` | `home-intelligence` | v1 | Business fact |
 | `PROPERTY_UPDATED` | `home-intelligence` | v1 | Business fact |
 | `PROPERTY_SYSTEM_ADDED` | `home-intelligence` | v1 | Business fact |

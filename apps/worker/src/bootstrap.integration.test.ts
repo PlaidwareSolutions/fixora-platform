@@ -73,6 +73,14 @@ const SOURCE = (): Record<string, string> => ({
   RETENTION_EXPIRY_RUN_BOUND_MS: '600000',
   POLICY_EFFECTIVE_DATE_INTERVAL_MS: '300000',
   POLICY_EFFECTIVE_DATE_RUN_BOUND_MS: '60000',
+  EVENT_CONSUMER_CONCURRENCY: '2',
+  EVENT_CONSUMER_MAX_ATTEMPTS: '3',
+  EVENT_CONSUMER_BACKOFF_BASE_MS: '100',
+  EVENT_CONSUMER_BACKOFF_MAX_MS: '200',
+  EVENT_CONSUMER_JOB_TIMEOUT_MS: '5000',
+  EVENT_CONSUMER_JOB_RETENTION_MS: '60000',
+  ACCOUNT_DELETION_INTERVAL_MS: '86400000',
+  ACCOUNT_DELETION_RUN_BOUND_MS: '60000',
 });
 
 interface RunStateRow {
@@ -237,8 +245,13 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(messages).toContain('fixora-worker scheduler running');
     // D11: start-up lists the active and the deferred classes, ids only
     expect(sink.records.find((r) => r.message === 'retention expiry job ready')).toMatchObject({
-      active_classes: ['http-idempotency-key', 'delivered-outbox-event', 'resolved-job-failure'],
-      deferred_classes: ['consumer-dedupe-marker', 'webhook-receipt-marker'],
+      active_classes: [
+        'http-idempotency-key',
+        'delivered-outbox-event',
+        'resolved-job-failure',
+        'consumer-dedupe-marker', // FIX-ID-004 D13
+      ],
+      deferred_classes: ['webhook-receipt-marker'],
     });
     const finished = sink.records.find(
       (r) => r.message === 'scheduled job finished' && r.job === RETENTION_EXPIRY_JOB_NAME,
@@ -272,17 +285,20 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 3,
+      batches: 4,
       deleted: 0,
-      classes: ['http-idempotency-key', 'delivered-outbox-event', 'resolved-job-failure'].map(
-        (data_class) => ({
-          data_class,
-          outcome: 'completed',
-          batches: 1,
-          deleted: 0,
-          limited: false,
-        }),
-      ),
+      classes: [
+        'http-idempotency-key',
+        'delivered-outbox-event',
+        'resolved-job-failure',
+        'consumer-dedupe-marker',
+      ].map((data_class) => ({
+        data_class,
+        outcome: 'completed',
+        batches: 1,
+        deleted: 0,
+        limited: false,
+      })),
     });
     expect(JSON.stringify(sink.records)).not.toContain(required('REDIS_URL'));
   });
@@ -337,15 +353,18 @@ describe('fixora-worker bootstrap against real services', () => {
           deleted: 0,
           limited: false,
         },
-        ...['http-idempotency-key', 'delivered-outbox-event', 'resolved-job-failure'].map(
-          (data_class) => ({
-            data_class,
-            outcome: 'not_run',
-            batches: 0,
-            deleted: 0,
-            limited: false,
-          }),
-        ),
+        ...[
+          'http-idempotency-key',
+          'delivered-outbox-event',
+          'resolved-job-failure',
+          'consumer-dedupe-marker',
+        ].map((data_class) => ({
+          data_class,
+          outcome: 'not_run',
+          batches: 0,
+          deleted: 0,
+          limited: false,
+        })),
       ],
     });
     const messages = memory.records.map((r) => r.message);

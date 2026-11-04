@@ -1,6 +1,7 @@
 import type { ScanResult } from '../scan.js';
 import type { ArchCode, Violation } from '../violation.js';
 import { appExternalImportRule } from './app-external-import.js';
+import { bullmqImportRule } from './bullmq-import.js';
 import { browserEnvReadRule, clientBuildTimeEnvRule } from './browser-env.js';
 import { browserServerImportRule } from './browser-server-import.js';
 import { clientDatabaseImportRule } from './client-database-import.js';
@@ -131,6 +132,11 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     title:
       'the committed policy-definition snapshot and context schemas equal the code definitions (ADR-0010 PE-17, PE-25)',
     run: policyDefinitionSnapshotRule,
+  },
+  {
+    code: 'ARCH_BULLMQ_IMPORT',
+    title: 'bullmq is imported only under platform/queues (FIX-ID-004 AC-10)',
+    run: bullmqImportRule,
   },
 ]);
 

@@ -1,6 +1,7 @@
 import type { AuthIdentity } from '@fixora/platform-auth';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
@@ -16,6 +17,8 @@ export interface CustomerIdentityCompositionDependencies {
   readonly database: Database;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
+  /** FIX-ID-004 D7: the process's one outbox (FIX-HOME-004 H-2), built by the bootstrap. */
+  readonly outbox: Outbox;
 }
 
 export interface CustomerIdentityComposition {
@@ -32,7 +35,7 @@ export interface CustomerIdentityComposition {
 
 /**
  * The options the production composition passes to `createCustomerIdentityApplication`: the
- * database, the logger and the telemetry, and nothing else. In particular never `systemActors`,
+ * database, the logger, the telemetry and the process's outbox (FIX-ID-004 D7), and nothing else. In particular never `systemActors`,
  * the test-only registry override (FIX-ID-002 D10): in production each system-actor operation
  * keeps its own key list over the registry of `contracts/schemas/system-actors.json`.
  */
@@ -43,6 +46,7 @@ export function customerIdentityApplicationOptions(
     database: deps.database,
     logger: deps.logger,
     telemetry: deps.telemetry,
+    outbox: deps.outbox,
   });
 }
 

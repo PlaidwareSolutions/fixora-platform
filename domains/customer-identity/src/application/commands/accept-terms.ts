@@ -14,6 +14,7 @@ import {
   requestInvalid,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `AcceptTerms` (FIX-ID-002 decisions D11 and D12; invariant 3): records which document the acting
@@ -77,17 +78,22 @@ export function acceptTerms(
         version: acceptance.termsVersion,
         accepted_at: iso(acceptance.acceptedAt),
       });
-      return {
-        outcome: 'created',
-        aggregateId: acceptance.id,
-        data,
-        event: {
-          eventType: 'TERMS_ACCEPTED',
-          aggregateType: 'terms_acceptance',
+      return appendCommandEvents(
+        runtime,
+        tx,
+        { type: 'user', id: actor.userId },
+        {
+          outcome: 'created',
           aggregateId: acceptance.id,
-          facts: { ...data, user_id: actor.userId },
+          data,
+          event: {
+            eventType: 'TERMS_ACCEPTED',
+            aggregateType: 'terms_acceptance',
+            aggregateId: acceptance.id,
+            facts: { ...data, user_id: actor.userId },
+          },
         },
-      };
+      );
     },
   );
 }

@@ -94,7 +94,7 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
     payload: {
       user_id: '4d2c1b1a-0c9e-4a7f-8e2b-00000000d010',
       household_id: null,
-      consent_type: 'marketing_email',
+      consent_type: 'marketing',
       scope: 'homeowner_account',
       status: 'granted',
       effective_at: `2026-10-31T09:15:0${String(n)}Z`,

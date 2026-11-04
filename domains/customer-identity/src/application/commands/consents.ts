@@ -20,6 +20,7 @@ import {
   requestInvalid,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `GrantConsent` and `WithdrawConsent` (FIX-ID-002 decisions D6 and D11; FD-14 statement 1;
@@ -134,28 +135,47 @@ function consentCommand(
           ...(disabled.length === 0 ? {} : { disabled_preferences: disabled }),
         },
       });
-      return {
-        outcome: 'changed',
-        aggregateId: actor.userId,
-        data: state,
-        event: {
-          eventType: operation === 'GrantConsent' ? 'CONSENT_GRANTED' : 'CONSENT_WITHDRAWN',
-          aggregateType: 'consent',
-          aggregateId: record.id,
-          facts: {
-            consent_id: record.id,
-            user_id: actor.userId,
-            consent_type: record.consentType,
-            scope: record.scope,
-            household_id: record.householdId,
-            status: record.status,
-            policy_or_terms_version: record.policyOrTermsVersion,
-            effective_at: iso(record.effectiveAt),
-            recorded_at: iso(record.recordedAt),
-            disabled_preferences: disabled,
+      const eventActor = { type: 'user' as const, id: actor.userId };
+      return appendCommandEvents(
+        runtime,
+        tx,
+        eventActor,
+        {
+          outcome: 'changed',
+          aggregateId: actor.userId,
+          data: state,
+          // D1: each preference the withdrawal disabled (invariant 4) is its own state change
+          additionalEvents: disabledPreferences.map((preference) => ({
+            eventType: 'COMMUNICATION_PREFERENCE_CHANGED',
+            aggregateType: 'communication_preference',
+            aggregateId: preference.id,
+            facts: {
+              user_id: actor.userId,
+              channel: preference.channel,
+              topic: preference.topic,
+              enabled: preference.enabled,
+            },
+          })),
+          event: {
+            eventType: operation === 'GrantConsent' ? 'CONSENT_GRANTED' : 'CONSENT_WITHDRAWN',
+            aggregateType: 'consent',
+            aggregateId: record.id,
+            facts: {
+              consent_id: record.id,
+              user_id: actor.userId,
+              consent_type: record.consentType,
+              scope: record.scope,
+              household_id: record.householdId,
+              status: record.status,
+              policy_or_terms_version: record.policyOrTermsVersion,
+              effective_at: iso(record.effectiveAt),
+              recorded_at: iso(record.recordedAt),
+              disabled_preferences: disabled,
+            },
           },
         },
-      };
+        eventActor,
+      );
     },
   );
 }

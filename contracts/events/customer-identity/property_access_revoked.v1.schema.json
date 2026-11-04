@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:property_access_revoked:v1",
+  "title": "fixora.customer_identity.property_access_revoked payload, version 1",
+  "description": "A household's property access grant was revoked (RevokePropertyAccess); effective on the next request. Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["property_access_grant_id", "property_id", "grantee_type", "grantee_id"],
+  "properties": {
+    "property_access_grant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "grantee_type": {
+      "type": "string",
+      "enum": ["household"]
+    },
+    "grantee_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

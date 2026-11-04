@@ -51,6 +51,10 @@ v1, with their payload types in the owning domain's `src/contracts/events.ts` (t
 step 3), not in `@fixora/event-types`. FIX-HOME-004 registered the seven Wave 1 Home Intelligence
 events (`fixora.home_intelligence.property_created` first) and the two metadata fields below.
 
+## Customer & Identity events (FIX-ID-004)
+
+Eighteen v1 events under `customer-identity/` (producer `customer-identity`), identifiers only, `additionalProperties: false`: `USER_REGISTERED`, `USER_VERIFIED`, `USER_SUSPENDED`, `USER_CLOSED`, `USER_REINSTATED`, `HOUSEHOLD_CREATED`, `HOUSEHOLD_MEMBER_INVITED`, `HOUSEHOLD_MEMBER_JOINED`, `HOUSEHOLD_OWNER_PROMOTED`, `PROPERTY_ACCESS_GRANTED`, `PROPERTY_ACCESS_REVOKED`, `CONSENT_GRANTED` (type restricted to the five FIX-ID-001 consent types), `CONSENT_WITHDRAWN`, `TERMS_ACCEPTED`, `COMMUNICATION_PREFERENCE_CHANGED`, `ROLE_ASSIGNED`, `ROLE_REVOKED` and the account-deletion trigger `USER_DELETION_DUE`.
+
 ## Registry metadata: `pii_classification` and `retention_class`
 
 Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the

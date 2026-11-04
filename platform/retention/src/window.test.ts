@@ -33,6 +33,7 @@ describe('the window reading (FIX-DATA-007 D3)', () => {
       'http-idempotency-key': { years: 0, days: 30 },
       'delivered-outbox-event': { years: 0, days: 30 },
       'resolved-job-failure': { years: 1, days: 0 },
+      'consumer-dedupe-marker': { years: 0, days: 30 },
     });
     expect(Object.isFrozen(windowParams({ days: 30 }))).toBe(true);
   });
