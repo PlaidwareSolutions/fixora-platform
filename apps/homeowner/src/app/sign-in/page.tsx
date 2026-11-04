@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
+import { SessionNotice } from '../../components/session-notice';
 import { SignInMethods } from '../../components/sign-in-methods';
 import { useServices, useSessionStatus } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
@@ -18,6 +19,7 @@ export default function SignInPage() {
   return (
     <>
       <h1>Sign in</h1>
+      <SessionNotice />
       <SignInMethods />
     </>
   );

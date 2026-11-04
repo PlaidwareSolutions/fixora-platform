@@ -303,3 +303,29 @@ describe('the provider browser adapter (structural, unverified against a live pr
     });
   });
 });
+
+describe('the passkey domain (FIX-HO-001 review 1)', () => {
+  it('is read when a passkey is used, never when the provider is composed', async () => {
+    let reads = 0;
+    const passkeyDomain = () => {
+      reads += 1;
+      return 'app.test';
+    };
+    const used: string[] = [];
+    const { load } = fakeSdk({
+      webauthn: {
+        authenticate: (o: { domain: string }) => (used.push(o.domain), Promise.resolve({})),
+      },
+    });
+    const provider = createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 1,
+      passkeyDomain,
+      load,
+    });
+    expect(reads).toBe(0);
+    expect(await provider.signIn({ method: 'passkey' })).toEqual({ kind: 'signed_in' });
+    expect(used).toEqual(['app.test']);
+    expect(reads).toBe(1);
+  });
+});

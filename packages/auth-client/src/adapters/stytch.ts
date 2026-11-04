@@ -108,8 +108,11 @@ export interface StytchSignInOptions {
    * (OD-HO-001-04 item 7), passed by the composing app; the provider caps it.
    */
   readonly sessionMinutes: number;
-  /** The passkey relying-party domain: the app's host name. */
-  readonly passkeyDomain: string;
+  /**
+   * The passkey relying-party domain: the app's host name. A function is read only when a passkey
+   * is used, so a server render (no `window`) can compose the provider.
+   */
+  readonly passkeyDomain: string | (() => string);
   /** Told when sign-out could not revoke the session at the provider (the local session is cleared anyway). */
   readonly onRevokeFailed?: () => void;
   /** Test seam: the clock. */
@@ -161,6 +164,8 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
   // FIX-HO-001 review, adopted under the owner's 2026-11-03 rule)
   const minutes = { session_duration_minutes: options.sessionMinutes };
   const now = options.now ?? Date.now;
+  const passkeyDomain = (): string =>
+    typeof options.passkeyDomain === 'function' ? options.passkeyDomain() : options.passkeyDomain;
   const maxAgeMs = options.sessionMinutes * 60_000;
   /** The absolute cap, counted from the session's start: an older session is ended here. */
   const beyondCap = (sdk: VendorClient): boolean => {
@@ -223,7 +228,7 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
           return { kind: 'signed_in' };
         }
         case 'passkey':
-          await sdk.webauthn.authenticate({ domain: options.passkeyDomain, ...minutes });
+          await sdk.webauthn.authenticate({ domain: passkeyDomain(), ...minutes });
           return { kind: 'signed_in' };
         case 'fixture':
           return { kind: 'failed', reason: 'not_supported' };
@@ -260,7 +265,7 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
         if (sdk.session.getTokens() === null || beyondCap(sdk)) {
           return { kind: 'failed', reason: 'invalid' };
         }
-        await sdk.webauthn.register({ domain: options.passkeyDomain, is_passkey: true });
+        await sdk.webauthn.register({ domain: passkeyDomain(), is_passkey: true });
         return { kind: 'registered' };
       } catch (error) {
         return { kind: 'failed', reason: reasonOf(error) };
