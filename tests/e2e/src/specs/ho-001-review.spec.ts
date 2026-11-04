@@ -170,8 +170,13 @@ test('AC-08: input typed into the sign-in again panel survives a failed attempt'
   await expect(page).toHaveURL(/\/onboarding\/terms$/);
   await page.getByRole('button', { name: 'Accept and continue' }).click();
   await expect(page).toHaveURL(/\/onboarding\/household$/);
+  // The screen's own context load must have finished before the credential expires: the button only
+  // exists after it. Expiring on the URL change alone races that load, which then fails with 401 and
+  // the screen shows the session-ended error in place of the button (the panel is still correct).
+  const create = page.getByRole('button', { name: 'Create my household' });
+  await expect(create).toBeVisible();
   await expirePrincipal(principal);
-  await page.getByRole('button', { name: 'Create my household' }).click();
+  await create.click();
   const panel = page.getByRole('region', { name: 'Your session has ended' });
   await expect(panel).toBeVisible();
   const field = panel.getByLabel('Test sign-in token (development only)');
