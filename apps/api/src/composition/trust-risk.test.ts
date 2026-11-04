@@ -71,7 +71,7 @@ describe('composeTrustRisk', () => {
     ).toThrow(TypeError);
   });
 
-  test('the refusing stub answers false and the bootstrap composes the identity facade's sole-holder query', async () => {
+  test('the refusing stub answers false and the bootstrap composes the identity facade sole-holder query', async () => {
     expect(
       await REFUSING_SOLE_HOLDER_QUERY(
         '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
@@ -84,7 +84,9 @@ describe('composeTrustRisk', () => {
       'utf8',
     );
     expect(bootstrap).not.toMatch(/REFUSING_SOLE_HOLDER_QUERY/);
-    expect(bootstrap).toMatch(/identityFacade\.isSoleActivePlatformHolder\(userId, permissionKey\)/);
+    expect(bootstrap).toMatch(
+      /identityFacade\.isSoleActivePlatformHolder\(userId, permissionKey\)/,
+    );
     expect(bootstrap).toMatch(/createCustomerIdentityFacade\(\{ database: decisionDatabase \}\)/);
     expect(bootstrap).toMatch(/createHomeIntelligenceFacade\(\{ database: decisionDatabase \}\)/);
   });
