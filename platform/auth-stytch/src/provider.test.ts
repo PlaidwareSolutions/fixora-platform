@@ -327,3 +327,78 @@ describe('stytchSettingsFrom', () => {
     ]);
   });
 });
+
+describe('authentication facts (ADR-0014 decision 1; vendor field names unverified live)', () => {
+  const verifyWith = async (answer: Answer) => {
+    const { provider } = providerFor(answer);
+    return provider.verify(new BearerCredential(SESSION_TOKEN));
+  };
+  const session = (factors: unknown[]) => ({ user_id: USER_ID, authentication_factors: factors });
+
+  test('maps the latest factor time, the closed factor kinds and the verified email', async () => {
+    const verdict = await verifyWith(
+      json({
+        session: session([
+          { type: 'otp', delivery_method: 'email', last_authenticated_at: '2026-11-03T10:00:00Z' },
+          {
+            type: 'webauthn',
+            delivery_method: 'webauthn_registration',
+            last_authenticated_at: '2026-11-03T10:05:00Z',
+          },
+          { type: 'otp', delivery_method: 'sms', last_authenticated_at: '2026-11-03T09:00:00Z' },
+          {
+            type: 'oauth',
+            delivery_method: 'oauth_google',
+            last_authenticated_at: '2026-11-03T08:00:00Z',
+          },
+          {
+            type: 'password',
+            delivery_method: 'knowledge',
+            last_authenticated_at: '2026-11-03T08:00:00Z',
+          },
+          {
+            type: 'sso',
+            delivery_method: 'sso_saml',
+            last_authenticated_at: '2026-11-03T08:00:00Z',
+          },
+        ]),
+        user: { emails: [{ email: 'a@example.test', verified: true }] },
+      }),
+    );
+    expect(verdict).toEqual({
+      kind: 'authenticated',
+      subject: USER_ID,
+      authentication: {
+        authenticatedAt: '2026-11-03T10:05:00.000Z',
+        factors: ['email_code', 'passkey', 'other', 'oauth', 'password'],
+        emailVerified: true,
+      },
+    });
+  });
+
+  test('an unverified email is not verified, and a missing user object is not verified', async () => {
+    const factors = [
+      {
+        type: 'magic_link',
+        delivery_method: 'email',
+        last_authenticated_at: '2026-11-03T10:00:00Z',
+      },
+    ];
+    const unverified = await verifyWith(
+      json({ session: session(factors), user: { emails: [{ verified: false }] } }),
+    );
+    const noUser = await verifyWith(json({ session: session(factors) }));
+    for (const verdict of [unverified, noUser]) {
+      expect(verdict).toMatchObject({ authentication: { emailVerified: false } });
+    }
+  });
+
+  test('no readable factor time means no facts at all (not recent)', async () => {
+    for (const factors of [undefined, [], [{ type: 'password', delivery_method: 'knowledge' }]]) {
+      const verdict = await verifyWith(
+        json({ session: { user_id: USER_ID, authentication_factors: factors } }),
+      );
+      expect(verdict).toEqual({ kind: 'authenticated', subject: USER_ID });
+    }
+  });
+});
