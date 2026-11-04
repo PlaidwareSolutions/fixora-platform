@@ -180,6 +180,69 @@ The table in section 1.9 of `docs/implementation/FIX-HO-002-plan.md` is the agre
 | K1 files | from `main` after the K1 shared PR, not edited |
 | `contracts/api`, `src/generated`, `routes.ts`, `reporting.ts`, harness core | untouched |
 
-## 2. Phase 2 implementation record
+## 2. Completion evidence
 
-Not started. Filled in at Phase 2 (commits, deviations, review, battery, acceptance criteria to proof, lifecycle).
+Written at the end of implementation (2026-11-04), on this branch, for PR #193 (base `main`). This branch sets no row of the progress report: DONE there means merged to `main`, and the post-merge reconciliation sets the row. The requirement file is marked DONE here as the completion step, as FIX-HOME-004's was, with the boxes ticked that this record proves; the progress-report box stays open for the reconciliation.
+
+### 2.1 What was built
+
+- **Homeowner app** (`apps/homeowner`): the routes `/property`, `/property/equipment` and `/property/equipment/[equipmentId]`; a Property navigation entry; the modules under `src/lib/property-dashboard/` (provenance labels with the "Other source" fallback and the downgrade rule, view models, fact detail, time-zone rendering from server data, the bounded 404 wait in `gated-read.ts`, the revalidating load that drops data on 403, 404 and sign-out); the components under `src/components/property/`; the three funnel events and the drift report through `src/lib/reporting.ts`; the README section "Property dashboard (FIX-HO-003)".
+- **Tests:** unit and component tests in `apps/homeowner` (184 tests in 30 files in the package); `apps/api/src/ho-003-queries.integration.test.ts` (the six queries through `@fixora/api-client`: 401, 403, 404, revoked access); E2E `ho-003-dashboard.spec.ts` (real flow) and `ho-003-mocked.spec.ts` (mocked twin with axe), with `twin-fixtures.ts` in the harness.
+- **E2E composition** (`apps/api/src/test-support/e2e-server.ts`): the in-process outbox dispatcher and `PROPERTY_CREATED` consumer, with every tick now going through one serial queue (section 2.4).
+- No migration, no operation, no event, no new variable, no ADR. The requirement's E2E paragraph carries the 2026-11-04 amendment (in-process dispatcher, no worker or Redis).
+
+### 2.2 Battery (branch head `2889abc`, 2026-11-04)
+
+Logs are kept in the lead's scratchpad `ho003-battery` directory. All 16 steps passed.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` (82 tasks), `typecheck` (80), `build` (53), `contracts:validate` (64 operations, contract version 1.0.0, generated artefacts current), `events:validate` (164 catalogued event types, 27 registered contracts), `db:validate`, `bundles:check` (5 web clients, 63 files, 0 findings; geography check 100 files, 0 findings), `format:check`, planning docs (71 files) | all passed |
+| `pnpm test:architecture` | 28 tasks passed (the `architecture-tests` package's 194 tests also run in `pnpm test`) |
+| `pnpm test` | 63 tasks successful; 3,425 Vitest tests passed, 1 skipped (pre-existing, `platform-policy`); `homeowner-web` 184, `api-client` 34, `auth-client` 36, `api` 226 |
+| `pnpm test:contract` | 35 tasks; 63 passed |
+| `pnpm test:integration`, local PostgreSQL | 42 of 42 tasks; 1,250 tests passed |
+| `pnpm test:integration`, PostgreSQL 18 | 42 of 42 tasks; 1,250 tests passed |
+| `pnpm test:integration:recovery` | 9 pass, 0 fail |
+| `pnpm test:e2e` | 42 of 42 passed (Chromium, 1.4 min), of which 14 are this requirement's |
+
+### 2.3 Acceptance criteria to proof
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | E2E "AC-01, AC-11": a property created over HTTP, `drainOutbox()`, then the address and the server's market and community names shown, axe clean |
+| AC-02 | `provenance.test.ts`, `property-components.test.tsx`, `contract.test.ts` and the mocked E2E "AC-02, AC-11". HO3-F1: no Wave 1 operation produces inferred, template-derived or confirmed facts, so these are proven by schema-validated fixtures, mocked specs and component tests |
+| AC-03 | The same unit and component tests, the mocked E2E "AC-03" and the real-flow "AC-03" (Disputed badge). HO3-F1 applies to the categories other than user-provided |
+| AC-04 | `fact-detail.test.ts`, component tests and the real-flow E2E "AC-04" (item page, history on request) |
+| AC-05 | `time.test.ts` (two zones differ; `UTC` fallback), the source scan in `source-scan.test.ts` and `pnpm bundles:check`. This is a source scan plus the bundle check |
+| AC-06 | Real-flow E2E "AC-06", the two-property picker spec and the mocked "AC-06" |
+| AC-07 | Real-flow E2E "AC-07" and the same-tab created-property E2E; `revalidating-load.test.ts` |
+| AC-08 | Real-flow and mocked E2E "AC-08": sign-in state, zero property calls |
+| AC-09 | Component tests, mocked E2E "AC-09", `revalidating-load.test.ts` |
+| AC-10 | `source-scan.test.ts` (no warranty, coverage, document, manual or photo wording) |
+| AC-11 | Axe WCAG 2.2 AA in the E2E specs; text plus an icon with an accessible name, in the component tests |
+| AC-12 | `gated-read.test.ts` (scripted clock), the pending-state component test and the real-flow E2E "AC-12" |
+
+Failure tests besides: twin unavailable (503 retry), access revoked mid-session, unknown enumeration value, empty twin. The `@fixora/api-client` integration test covers 401, 403 and 404 for the six queries.
+
+### 2.4 Review record
+
+An independent STANDARD review ran. It found one MEDIUM-HIGH item and eight smaller ones; all nine were closed at `73c8450`.
+
+- **MEDIUM-HIGH: a revoked property created in the same tab kept its data on screen and ended pending, breaking AC-07.** The recent-creation id stayed in the store after the first successful read, so a later 404 was treated as "grant not yet arrived". Fixed by dropping the recent-creation id after the first read. Proof: a unit test that fails without the fix, and the E2E "AC-07 ... created through the screens" (no 30-second wait, no pending state).
+- **Harness race (found by running the E2E suite).** `drainOutbox()` could return before the access grant committed, because two tick sources ran: the dispatcher's timer and the drain. The outbox claim is `FOR UPDATE SKIP LOCKED`, so a drain that ran while the timer's tick held the rows claimed nothing and returned early. Reproduced by injection. Fixed at `3c51300` with a serial queue for every tick. Proof: 50 of 50 runs of the reproducing check, and two full E2E runs of 42 of 42. The fix is in shared test support, so it also protects the other lanes that use `drainOutbox()`.
+
+### 2.5 Open limitations and decisions, stated plainly
+
+- **HO3-F1.** Inferred, template-derived and confirmed facts come from no Wave 1 operation. Their rendering is proven by schema-validated fixtures, mocked specs and component tests, not by facts created through Home Intelligence operations.
+- **The real 30-second bound is not E2E-tested on the dashboard.** The bounded wait is proven with a scripted clock in `gated-read.test.ts`; the real-flow AC-12 spec shows the setting-up message, then the dashboard, without waiting out the bound.
+- **AC-06 address cast.** The second property and the second household's property in the picker and AC-06 specs are created with a varied address cast `as unknown as` the fixture address type (`ho-003-dashboard.spec.ts`), to give each its own address. It is a test-only cast.
+- **AC-10 scan.** The scan strips the contract key `DOCUMENT_EXTRACTED` and `document.` (the browser global) before matching, so those two are not checked by it.
+- **Owner glance.** The label for source type `DOCUMENT_EXTRACTED` is "Read from a record". It avoids the word "document" (AC-10) but is worth an owner look.
+- **AC-05** is a source scan plus the bundle check, not a runtime proof.
+- **Tier.** STANDARD held: the dashboard keeps data in component memory only. `/security-review` did not run, so no box claims it.
+
+### 2.6 Lifecycle and after merge
+
+- The requirement file is marked DONE on this branch, with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation.
+- **After merge:** no migration, no new Railway variables. Smoke on both environments (Development and Staging) once the merge deploys.

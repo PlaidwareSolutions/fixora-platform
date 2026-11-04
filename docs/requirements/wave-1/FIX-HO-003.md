@@ -1,6 +1,6 @@
 # FIX-HO-003 - Property dashboard / Digital Twin
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 20 of 21  
 **Priority:** P0  
@@ -159,18 +159,18 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02).
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The dashboard shows the address and the market and community names the server returns for a property created through FIX-HO-002 (E2E).
-- [ ] AC-02: With a twin fixture containing user-provided, inferred, template-derived and confirmed facts, each is labelled distinctly, and no inferred or template-derived fact uses the confirmed label, icon or style (component tests over every enumerated provenance category; the client shows the category the server returns).
-- [ ] AC-03: Disputed and superseded facts are labelled as such; an unknown provenance or status value is shown as "other source" and never as confirmed (component test).
-- [ ] AC-04: Each fact detail shows source type, observed or effective time and confidence or status (component test).
-- [ ] AC-05: Times are rendered in the time zone named by the server data; changing the fixture's market time zone changes the rendering and no time-zone literal exists in the client (unit test and bundle check).
-- [ ] AC-06: A household with several properties sees only its own in the picker; another household's property identifier shows the not-found state (E2E against FIX-HOME-005's authorization).
-- [ ] AC-07: After the household's access to a property is revoked through the server operation, the next view load shows the not-found or access-denied state and no cached data of that property remains (E2E).
-- [ ] AC-08: Anonymous access shows the sign-in state and fetches nothing (E2E).
-- [ ] AC-09: A property with no equipment shows the empty state; a twin query failure shows the retry state (component tests).
-- [ ] AC-10: No warranty coverage statement and no document is shown (review checklist; FD-13 and FD-14 F-4 stay open).
-- [ ] AC-11: Each screen passes automated accessibility checks for WCAG 2.2 AA rules that tooling can test; provenance is conveyed by text, not colour alone.
-- [ ] AC-12: A read of a just-created property that answers 404 is retried for a bounded time and then shows a pending state, never the not-found state of another household's property (component test; ADR-0011 option P-a).
+- [x] AC-01: The dashboard shows the address and the market and community names the server returns for a property created through FIX-HO-002 (E2E). Proof: E2E `ho-003-dashboard.spec.ts` "AC-01, AC-11" (a property created over HTTP, `drainOutbox()` before the first read; the address and the server's market and community names shown; axe clean); passed in the battery at `2889abc`. The address fixture is cast (see the plan, section 2.5).
+- [x] AC-02: With a twin fixture containing user-provided, inferred, template-derived and confirmed facts, each is labelled distinctly, and no inferred or template-derived fact uses the confirmed label, icon or style (component tests over every enumerated provenance category; the client shows the category the server returns). Proof: `provenance.test.ts` (exhaustive over the four categories, the confirmed token used by no other), `property-components.test.tsx`, `contract.test.ts` (typed fixtures validated against the generated schema) and the mocked E2E "AC-02, AC-11" (four distinct labels, only the confirmed fact has the confirmed icon, axe clean). Proof limit (HO3-F1): no Wave 1 operation produces inferred, template-derived or confirmed facts, so these categories are proven by schema-validated fixtures, mocked specs and component tests, not by facts created through Home Intelligence operations.
+- [x] AC-03: Disputed and superseded facts are labelled as such; an unknown provenance or status value is shown as "other source" and never as confirmed (component test). Proof: unit and component tests for `DISPUTED` and `SUPERSEDED`, unknown category, status and source type ("Other source", never "Confirmed"), the mocked E2E "AC-03" and the real-flow "AC-03" (Disputed badge). Proof limit (HO3-F1): no Wave 1 operation produces inferred, template-derived or confirmed facts, so these categories are proven by schema-validated fixtures, mocked specs and component tests, not by facts created through Home Intelligence operations.
+- [x] AC-04: Each fact detail shows source type, observed or effective time and confidence or status (component test). Proof: `fact-detail.test.ts`, component tests and the real-flow E2E "AC-04" (item page: source, times, status; history on request). Facts in the real flow are limited to what Wave 1 operations create; other categories follow HO3-F1 (fixtures).
+- [x] AC-05: Times are rendered in the time zone named by the server data; changing the fixture's market time zone changes the rendering and no time-zone literal exists in the client (unit test and bundle check). Proof: `time.test.ts` (one instant under two fixture zones differs; `UTC` fallback), the source scan in `source-scan.test.ts` (no zone literal in the dashboard modules) and `pnpm bundles:check` (`check-homeowner-geography.mjs`, 100 files, 0 findings). Limit: the no-literal part is a source scan plus the bundle check, not a runtime proof.
+- [x] AC-06: A household with several properties sees only its own in the picker; another household's property identifier shows the not-found state (E2E against FIX-HOME-005's authorization). Proof: real-flow E2E "AC-06" (another household's id reads exactly like an unknown id), the two-property picker spec and the mocked "AC-06" (same not-found copy for any id). Limit: the second property in the picker spec is created with a varied address cast `as unknown as` the fixture address type (plan, section 2.5).
+- [x] AC-07: After the household's access to a property is revoked through the server operation, the next view load shows the not-found or access-denied state and no cached data of that property remains (E2E). Proof: real-flow E2E "AC-07" (revoke through the server operation; next revalidation shows no data) and "AC-07 ... created through the screens" (a property created in the same tab and read once is dropped at once after a revoke); `revalidating-load.test.ts`. The second spec and its test came from the review finding in the plan, section 2.4.
+- [x] AC-08: Anonymous access shows the sign-in state and fetches nothing (E2E). Proof: real-flow E2E "AC-08" and mocked "AC-08" (sign-in state, zero property calls).
+- [x] AC-09: A property with no equipment shows the empty state; a twin query failure shows the retry state (component tests). Proof: component tests and mocked E2E "AC-09" (a 503 shows the retry state and retrying works; an empty twin shows the empty state with the equipment link); `revalidating-load.test.ts` (stale data kept only through a retryable failure).
+- [x] AC-10: No warranty coverage statement and no document is shown (review checklist; FD-13 and FD-14 F-4 stay open). Proof: `source-scan.test.ts` (no warranty, coverage, document, manual or photo wording). Limit: the scan strips the contract key `DOCUMENT_EXTRACTED` and `document.` (browser global) before matching, and the label "Read from a record" for that source type is worth an owner glance.
+- [x] AC-11: Each screen passes automated accessibility checks for WCAG 2.2 AA rules that tooling can test; provenance is conveyed by text, not colour alone. Proof: axe (WCAG 2.2 AA) in the E2E specs on the states they cover (dashboard, provenance categories, item page, retry and empty states); labels are text plus an icon with an accessible name, tested in the component tests.
+- [x] AC-12: A read of a just-created property that answers 404 is retried for a bounded time and then shows a pending state, never the not-found state of another household's property (component test; ADR-0011 option P-a). Proof: `gated-read.test.ts` (scripted clock: 404 for a recent-creation id waits then pends; another id is not-found at once; 403 never waits), component test of the pending state and real-flow E2E "AC-12" (404 first, then the dashboard). Limit: the real 30-second bound is not E2E-tested on the dashboard; the unit test uses a scripted clock.
 
 ## Unit Tests
 
@@ -209,12 +209,12 @@ Twin query unavailable; access revoked mid-session; session expiry; unknown enum
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: provenance and access are server-side; the client never upgrades a fact
-- [ ] Migrations tested (none; stated)
-- [ ] Contracts updated: generated client current
-- [ ] Tests pass: unit, integration, contract, E2E, failure, accessibility
-- [ ] Observability added
-- [ ] Failure/Ops behavior implemented
-- [ ] Docs updated: `apps/homeowner/README.md` (routes, events, states)
-- [ ] Independent review recorded at tier STANDARD
+- [x] Architecture rules satisfied: provenance and access are server-side; the client never upgrades a fact
+- [x] Migrations tested (none; stated)
+- [x] Contracts updated: generated client current
+- [x] Tests pass: unit, integration, contract, E2E, failure, accessibility
+- [x] Observability added
+- [x] Failure/Ops behavior implemented
+- [x] Docs updated: `apps/homeowner/README.md` (routes, events, states)
+- [x] Independent review recorded at tier STANDARD
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
