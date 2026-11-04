@@ -3,17 +3,15 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { diagnosticCaseRepository as repository } from './case-repository.js';
 import {
-  type TestHandle,
   SHA,
   appRejection,
-  closeTestDatabase,
   constraintOf,
   createCase,
   newId,
-  openTestDatabase,
   rejection,
   registerVersions,
 } from './diagnosis.test-support.js';
+import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * AC-7 for the DiagnosticCase aggregate against a real PostgreSQL (FIX-DIAG-001 D-3, D-4, D-12,
@@ -191,7 +189,7 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
       newMedia({ retentionPolicy: 'FOREVER' }),
     ];
     for (const asset of badInput) {
-      const error = await rejection(inTx((tx) => repository.saveCase(tx, { case: { id: created.case.id, status: 'DRAFT', version: 2 }, mediaAssets: [{ kind: 'new', asset: asset as never }] })));
+      const error = await rejection(inTx((tx) => repository.saveCase(tx, { case: { id: created.case.id, status: 'DRAFT', version: 2 }, mediaAssets: [{ kind: 'new', asset: asset }] })));
       expect(error).toBeInstanceOf(TypeError);
     }
   });

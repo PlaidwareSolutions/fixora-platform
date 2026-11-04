@@ -14,7 +14,6 @@ import {
   isCommandName,
   isConfidence,
   isContentType,
-  isChecksum,
   isDate,
   isRecord,
   isSizeBytes,
@@ -213,7 +212,6 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
       assertThat(typeof version === 'number' && Number.isSafeInteger(version) && version >= 1, operation, 'case.version', 'a positive integer');
       for (const answer of next.intakeAnswers ?? []) {
         assertThat(isToken(answer.questionKey), operation, 'intakeAnswers.questionKey', 'a lower-case token');
-        assertThat(answer.answer !== undefined, operation, 'intakeAnswers.answer', 'JSON');
         assertThat(isDate(answer.answeredAt), operation, 'intakeAnswers.answeredAt', 'a Date');
       }
       for (const change of next.mediaAssets ?? []) {

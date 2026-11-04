@@ -10,13 +10,11 @@ import {
   REVIEW_STATUSES,
 } from '../../domain/vocabulary.js';
 import {
-  type TestHandle,
-  closeTestDatabase,
   constraintOf,
   newId,
-  openTestDatabase,
   rejection,
 } from './diagnosis.test-support.js';
+import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * AC-1, AC-2, AC-5 and AC-6 of FIX-DIAG-001 against a real PostgreSQL: migration `0021` creates all
@@ -137,8 +135,7 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
   });
 
   test('the domain vocabularies equal their named CHECK constraints (D-1, D-9, D-13)', async () => {
-    const same = async (constraint: string, list: readonly string[]) =>
-      expect((await literalsOf(constraint)).sort(), constraint).toEqual([...list].sort());
+    const same = async (constraint: string, list: readonly string[]) => { expect((await literalsOf(constraint)).sort(), constraint).toEqual([...list].sort()); };
     await same('diagnostic_cases_status_check', CASE_STATUSES);
     await same('ai_analyses_outcome_check', ANALYSIS_OUTCOMES);
     await same('human_reviews_outcome_check', ANALYSIS_OUTCOMES);

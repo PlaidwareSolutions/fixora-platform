@@ -9,9 +9,9 @@ import { versionedUpdateProblems } from '@fixora/platform-database';
 
 describe('FIX-DIAG-001 repository helpers (D-19)', () => {
   test('a call without a Transaction is a TypeError', () => {
-    expect(() => assertTransaction(undefined, 'op')).toThrow(TypeError);
-    expect(() => assertTransaction({ query: 1 }, 'op')).toThrow(TypeError);
-    expect(() => assertTransaction({ query: () => undefined }, 'op')).not.toThrow();
+    expect(() => { assertTransaction(undefined, 'op'); }).toThrow(TypeError);
+    expect(() => { assertTransaction({ query: 1 }, 'op'); }).toThrow(TypeError);
+    expect(() => { assertTransaction({ query: () => undefined }, 'op'); }).not.toThrow();
   });
 
   test('a constraint violation becomes DIAGNOSIS_WRITE_REJECTED with the cause kept; availability is unchanged', () => {

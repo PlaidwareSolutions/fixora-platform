@@ -372,7 +372,7 @@ export interface NewPreliminaryScope {
   readonly diagnosticCaseId: string;
   readonly scopeVersion: number;
   readonly recommendationId?: string | null;
-  readonly content: { readonly [key: string]: JsonValue };
+  readonly content: Readonly<Record<string, JsonValue>>;
 }
 
 export interface Estimate {
@@ -397,7 +397,7 @@ export interface NewEstimateVersion {
   readonly estimateId: string;
   readonly versionNumber: number;
   readonly preliminaryScopeId?: string | null;
-  readonly content: { readonly [key: string]: JsonValue };
+  readonly content: Readonly<Record<string, JsonValue>>;
 }
 
 /** Recommendations, scopes and estimates; scopes and estimate versions are append-only. */

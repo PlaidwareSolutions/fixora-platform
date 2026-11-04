@@ -3,19 +3,17 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { analysisRepository as repository } from './analysis-repository.js';
 import {
-  type TestHandle,
   analysisInput,
   appRejection,
-  closeTestDatabase,
   columnOf,
   constraintOf,
   createCase,
   newId,
-  openTestDatabase,
   recordAnalysis,
   registerVersions,
   rejection,
 } from './diagnosis.test-support.js';
+import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * AC-3 and AC-5 of FIX-DIAG-001 (invariants 1 and 2): an AIAnalysis cannot be stored without the
@@ -86,7 +84,7 @@ describe('FIX-DIAG-001 AC-3: the AIAnalysis repository and table', () => {
       { hypotheses: [{ rank: 1, hypothesisCode: 'lower' }] },
     ];
     for (const fields of bad) {
-      const error = await rejection(inTx((tx) => repository.recordAnalysis(tx, { ...analysisInput(c.case.id, versions), ...fields } as never)));
+      const error = await rejection(inTx((tx) => repository.recordAnalysis(tx, { ...analysisInput(c.case.id, versions), ...fields })));
       expect(error, JSON.stringify(fields)).toBeInstanceOf(TypeError);
     }
   });
@@ -109,8 +107,7 @@ describe('FIX-DIAG-001 AC-3: the AIAnalysis repository and table', () => {
     };
     await insert({ ...full, id: newId() });
     for (const column of ['provider_key', 'model_version_id', 'prompt_version_id', 'rule_version_id', 'input_references', 'property_context_version']) {
-      const { [column]: _omitted, ...without } = full;
-      void _omitted;
+      const without = Object.fromEntries(Object.entries(full).filter(([key]) => key !== column));
       const error = await rejection(insert({ ...without, id: newId() }));
       expect(columnOf(error), column).toBe(column);
     }
