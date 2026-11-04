@@ -523,6 +523,18 @@ DATABASE_URL=postgres://... REDIS_URL=redis://... \
 It also runs in `pnpm --filter @fixora/api test:integration` and in CI's
 `pnpm test:integration --concurrency=1`.
 
+### FIX-VS-001 part 1: the server-side vertical slice
+
+`src/vertical-slice.integration.test.ts` runs the Account + Property journey over the real pipeline
+and routes of this API (test composition, test provider, real Customer & Identity `Authorizer`), a
+real PostgreSQL and the real `fixora-worker` as a child process of `apps/worker/dist/main.js`
+(`test-support/worker-process.ts`; run `pnpm build` first, CI does). It asserts one correlation
+identifier across the response, request log line, audit row, outbox row and envelope and the
+worker's `event consumer` line, the grant through `getPropertyAccess`, replay, atomicity, the worker
+stopped and restarted, a consumer that fails once, redelivery, 401/403/404 with no rows written, the
+waitlist consent path and a log scan. Part 2 (browser, Staging) is separate; see
+`docs/implementation/FIX-VS-001-plan.md`.
+
 ## Boundaries
 
 - This application is a deployable, not a library: `exports` is closed and no workspace package
