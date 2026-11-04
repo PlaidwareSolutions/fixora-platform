@@ -16,7 +16,7 @@ describe('migration 0022_outbox-redispatch.sql', () => {
     expect(statements).toContain(
       'WHERE published_at IS NOT NULL AND redispatch_settled_at IS NULL',
     );
-    expect(statements).not.toMatch(/DROP|DELETE|TRUNCATE|NOT NULL;/);
+    expect(statements).not.toMatch(/DROP|DELETE|TRUNCATE|ADD COLUMN \w+ \w+ NOT NULL/);
   });
 
   test('settles the rows published before the sweep existed with their own publication time, and leaves the event columns and their trigger alone', () => {

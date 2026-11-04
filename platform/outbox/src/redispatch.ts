@@ -82,7 +82,7 @@ export async function settleRedispatch(
   }
   if (eventIds.length === 0) return 0;
   const result = await tx.query(SETTLE_REDISPATCH_SQL, [eventIds, settledAt.toISOString()]);
-  return result.rowCount ?? 0;
+  return result.rowCount;
 }
 
 /**

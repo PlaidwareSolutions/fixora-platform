@@ -440,13 +440,16 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       );
       const [watched] = await db().transaction((tx) => readWatchedEvents(tx, { limit: 50 }));
       expect(watched?.envelope.event_id).toBe(created.eventId);
-      await run.bull.publish((watched as NonNullable<typeof watched>).envelope);
-      await until(async () =>
-        sink.records.some(
-          (r) =>
-            r.message === 'event consumer' &&
-            r.event_id === created.eventId &&
-            r.outcome === 'duplicate',
+      if (watched === undefined) throw new Error('the row is not watched');
+      await run.bull.publish(watched.envelope);
+      await until(() =>
+        Promise.resolve(
+          sink.records.some(
+            (r) =>
+              r.message === 'event consumer' &&
+              r.event_id === created.eventId &&
+              r.outcome === 'duplicate',
+          ),
         ),
       );
       expect(await grants(created.propertyId)).toHaveLength(1);

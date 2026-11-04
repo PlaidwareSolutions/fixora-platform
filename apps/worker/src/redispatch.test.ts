@@ -138,8 +138,8 @@ function build(
     level: 'debug',
   });
   const job = createRedispatchJob({
-    database: db.database as never,
-    publisher: pub.publisher as never,
+    database: db.database,
+    publisher: pub.publisher,
     consumers: extra.consumers ?? [consumer(PROPERTY_CONSUMER)],
     logger,
     telemetry: NOOP_TELEMETRY,

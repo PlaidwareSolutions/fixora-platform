@@ -148,7 +148,8 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
         );
         if (page.length === 0) break;
         totals.scanned += page.length;
-        const last = page.at(-1) as WatchedEvent;
+        const last = page[page.length - 1];
+        if (last === undefined) break;
         after = { publishedAt: last.publishedAt, eventId: last.envelope.event_id };
         const ids = page.map((e) => e.envelope.event_id);
         const names = [...new Set(page.flatMap((e) => readers(e).map((c) => c.name)))];
