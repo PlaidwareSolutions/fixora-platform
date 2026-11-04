@@ -356,3 +356,13 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendments 2026-11-04 (FIX-DIAG-002)
+
+These amendments transcribe what FIX-DIAG-002 built (pull request #207) under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with them. Any decision they leave open is named and not decided here.
+
+- **A-2. Version records are registered by a reviewed seed.** No command in section 7 creates `ModelVersion`, `PromptVersion` or `RuleVersion`; the reviewed list is registered idempotently at deployment (`registerReviewedVersions`). The list is empty until the AI vendor (OD-W2-01) and the safety rules (OD-W2-04) are decided.
+- **A-5. Intake answers have a route.** `RecordIntakeAnswer` is exposed as `POST /api/v1/diagnostics/{id}/intake-answers` (permission `diagnostic.create`, at the version the client read, while the case is a draft). The case response returns the household's own answers; they are never logged, audited or published.
+- **A-6. Two commands the state machine needs.** `StartMediaProcessing` (`SUBMITTED` to `MEDIA_PROCESSING`, the AI worker) and `StartHumanReview` (`REVIEW_REQUIRED` to `REVIEWING`, a reviewer, route `POST /api/v1/manage/diagnostic-reviews/{id}/start`) are added to section 7.
+- **A-7. A held case is not analysed.** A submit stores the outcome of the deterministic safety check. A case whose latest stored check is not `allow` (including "no active policy") is refused `StartAnalysis` (`DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED`) and waits. **Open, not applied:** whether a reviewer may take such a case, which would add a transition from `MEDIA_PROCESSING` to `REVIEW_REQUIRED` (OD-W2-04, founder).
+- **A-8. Abandoning an upload.** `AbandonMediaUpload` (`POST /api/v1/diagnostics/{id}/media/{assetId}/abandon`, permission `diagnostic.media.upload`) rejects an unverified asset, which frees its slot; a submit is refused while any non-rejected asset is unverified (`DIAGNOSIS_MEDIA_UNVERIFIED`). How much verified evidence a case needs before it may be submitted is open (OD-DIAG-002-02, founder) and no minimum is set.

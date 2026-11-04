@@ -47,6 +47,11 @@ operations:
     - PublishPreliminaryResult
     - CreateEstimateVersion
     - CloseDiagnosticCase
+    # Amendment A-6 (2026-11-04): the two transitions the specification names no command for
+    - StartMediaProcessing
+    - StartHumanReview
+    # Amendment A-8 (2026-11-04): the way out of an upload that will not be completed
+    - AbandonMediaUpload
   # Section 8
   queries:
     - GetDiagnosticCase

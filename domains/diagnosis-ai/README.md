@@ -95,6 +95,8 @@ refusal must roll back (FIX-DIAG-003 D-18).
   composition (`release: true`) refuses both.
 - **Migrations**: `0023` (`case_openings`, `safety_checks`) and `0024` (the seven permission rows,
   owned by Customer & Identity).
+- **A production API cannot start** until OD-W2-02 (media limits) and OD-DIAG-003-01 (evidence returns) are answered and the governed values are wired into the composition: with `release: true` (`APP_ENV` production) the placeholders are refused.
+- **Links**: upload links live 900 seconds and evidence links 300, or less when the store is configured shorter. A replay of an upload request through the HTTP idempotency record returns the same link; it mints none. A held case (stored safety check not `allow`) is not analysed. The upload surface of the edge baseline is `active`: that means a route reaches it, nothing is enforced at the edge until OD-SEC-002 is answered.
 - **Not here**: events (FIX-DIAG-004), the AI provider, media processing, the version list (empty
   until OD-W2-01 and OD-W2-04), any estimate figure (OD-W2-06). Plan and decisions:
   `docs/implementation/FIX-DIAG-002-plan.md`.

@@ -101,9 +101,11 @@ Routes (6 of API section 13, 5 under `/manage`; nothing else is exposed): `POST 
 
 ## 5. Files
 
-New: `domains/diagnosis-ai/src/application/**`, `src/policies/safety-check.ts`, `src/contracts/application.ts`, `src/infrastructure/repositories/application-repository.ts`; `platform/database/migrations/0023_diagnosis-application.sql`, `0024_identity-diagnosis-permissions.sql`; `contracts/schemas/policy-context/diagnosis.safety-check.schema.json`; `apps/api/src/routes/diagnosis.ts`, `composition/diagnosis.ts` and tests. Changed: `domains/diagnosis-ai/{package.json,manifest.yaml,README.md}`, `src/domain/errors/diagnosis-errors.ts`, `src/domain/state-machines/settings.ts`, `contracts/schemas/{system-actors.json,policy-definitions.json}`, `platform/events/src/actors.ts`, `platform/database/src/testing.ts` (the migration registry), `apps/api/src/{bootstrap.ts,policy-definitions.ts,routes/index.ts}`, `apps/worker/src/policy-definitions.ts`, `contracts/api/openapi.yaml` and the generated client.
+New (as built): `domains/diagnosis-ai/src/application/commands/{runtime,case-commands,media-commands,worker-commands,review-commands,versions}.ts` and their tests (`application.integration.test.ts`, `review-fixes.integration.test.ts`, `runtime.test.ts`); `src/application/queries/{dto,diagnosis-queries}.ts`; `src/application/ports/{media-consent,safety-policy,retention-hold}.ts`; `src/contracts/application.ts`; `src/policies/safety-check.ts`; `src/infrastructure/repositories/application-repository.ts`; `src/domain/value-objects/{figures-guard,analysis-submission}.ts` and tests; `platform/database/migrations/0023_diagnosis-application.sql` and `0024_identity-diagnosis-permissions.sql`; `contracts/schemas/policy-context/diagnosis.safety-check.schema.json`; `apps/api/src/routes/diagnosis.ts`, `composition/diagnosis.ts`, `test-support/diagnosis-api.ts`, `diagnosis-access.integration.test.ts`.
 
-Shared-file ownership with lanes running now: the migration numbers (0023 and 0024 are the next on `main`; a collision with another open branch is resolved by renumbering at merge), the `system-actors.json` version, `routes/index.ts` and `bootstrap.ts`. Nothing of the Wave 1 files owned by a lane in flight is changed beyond one added member each.
+Changed: `domains/diagnosis-ai/{package.json,manifest.yaml,README.md}`, `src/domain/errors/diagnosis-errors.ts`, `src/domain/state-machines/settings.ts` and the release-gate test, the schema suite; `contracts/schemas/{system-actors.json,policy-definitions.json}`, `platform/events/src/actors.ts`, `platform/database/src/testing.ts`, `platform/security/{edge/baseline.json,README.md}`; `apps/api/src/{bootstrap.ts,policy-definitions.ts,routes/index.ts}` and the suites that enumerate seeds, routes and policies; `apps/worker/src/policy-definitions.ts`; `domains/customer-identity` seed expectations; `contracts/api/openapi.yaml`, its generated artefacts and the generated client; the Diagnosis specification (amendments, section 9 below).
+
+Shared-file ownership with lanes running now: the migration numbers (FIX-EVT-003B keeps 0022; this requirement is 0023 and 0024), the `system-actors.json` version, `routes/index.ts` and `bootstrap.ts`.
 
 ## 6. Plan critique (fresh pass before code)
 
@@ -129,6 +131,31 @@ Shared-file ownership with lanes running now: the migration numbers (0023 and 00
 | OD-DIAG-002-01 | permission key names and the reviewer mapping | Engineering | decided in D-5 |
 
 Proposed amendments (specifications untouched): A-5 a `RecordIntakeAnswer` route; A-6 `StartMediaProcessing` and `StartHumanReview` as commands; A-7 `SUBMITTED` to `REVIEW_REQUIRED` when the submit-time safety check is not `allow` (FIX-DIAG-003's table).
+
+## 9. Review fixes (independent reviews at 162bba9, 2026-11-04)
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| F1 | an issued link was treated as an upload | `SubmitDiagnosticCase` refuses while any non-rejected asset is unverified (`DIAGNOSIS_MEDIA_UNVERIFIED`); a confirmation needs a `DRAFT` case; the safety context counts verified assets only. A minimum-evidence rule is open item OD-DIAG-002-02 (founder) and is not invented |
+| F2 | a retry got 409 because the version pre-check ran before the replay | `checkVersion` skips the pre-check for a committed operation id; `RecordAIAnalysis` replays with the case's real newest analysis id; tested for submit, media, analysis, publish |
+| 3 | `FIX-DIAG-004` relied on a comment | `StartAnalysis` reads the latest stored check and refuses `DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED` unless `allowsResult`; a held case waits (OD-W2-04, A-7) |
+| M2, M3 | links lived the store default | explicit 900 s upload and 300 s evidence lifetimes, shortened by the store if it is shorter; a replay returns the same link (the idempotency record), it mints none |
+| F5 | audio sent as `diagnostic_original` skipped the audio consent | the audio content family only with `diagnostic_audio`, and none other |
+| F3, F4 | reviewer had no case version; untested commands | `case_version` on the review and the queue; tests for escalate, request review, request more evidence, start, complete, trace over HTTP |
+| F7 | escalation audited by command name | audited on outcome `SAFETY_ESCALATION` |
+| F8 | foreign `media_asset` references | a `media_asset` reference must name an asset of the case |
+| F12 | no intake route, answers not returned | `POST /diagnostics/{id}/intake-answers`; answers in the case DTO; none in a log or audit row (tested) |
+| F13 | duplicate estimate versions | operation id and `expectedEstimateVersion` |
+| L3 | equipment of another property, archived property | the composed Home reads decide both at create and submit |
+| L2 | existence oracle on review ids | the resource of an unknown review resolves to a resource nobody holds; non-reviewers get 403 either way |
+| F9, L1 | figures in prose | a string leaf with a digit or a number word is refused; comment corrected |
+| AC-06, AC-07 | vacuous assertions | review persists after `accepted: false`; a fresh operation id re-evaluates after a policy failure; the `Set` assertion replaced |
+| F11 | storage 503 was retryable | `DIAGNOSIS_STORAGE_UNAVAILABLE` (not configured) is not retryable; wrong content type and provider error on confirm tested |
+| L4 | evidence readable at will | `REVIEW_REQUIRED`, `REVIEWING` or an open review |
+| 17 | `runtime` exposed | the application object holds `commands`, `queries`, `permissions`, `retentionHold` only (tested) |
+| F10 | abandoned upload held a slot and blocked the case | a mismatching object rejects its asset; `AbandonMediaUpload` (route `POST .../media/{assetId}/abandon`, amendment A-8) rejects any unverified one; a rejected asset holds no slot |
+
+Amendments landed in the Diagnosis specification on 2026-11-04 because they transcribe what was built: A-2 (versions registered by a reviewed seed), A-5 (the intake route), A-6 (`StartMediaProcessing`, `StartHumanReview`), A-7 as built (a case whose stored check is not `allow` is not analysed), A-8 (`AbandonMediaUpload`). The decision they leave open, whether a reviewer may take a held case, is under OD-W2-04 and is **not** applied.
 
 ## 8. As built, battery and review
 
