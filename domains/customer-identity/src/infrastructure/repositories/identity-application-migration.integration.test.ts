@@ -128,13 +128,13 @@ describe('FIX-ID-002 identity-application migration against a real PostgreSQL (A
     );
   });
 
-  test('no role is linked to any of these permissions and no assignment exists: FIX-ID-005 seeds the matrix', async () => {
+  test('only the FIX-ID-005 matrix links these permissions (homeowner eleven, platform_admin seven) and no assignment exists', async () => {
     expect(
       await select(
         'SELECT (SELECT count(*) FROM identity.role_permissions l JOIN identity.permissions p ON p.id = l.permission_id WHERE p.key = ANY($1::text[]))::int AS links, (SELECT count(*) FROM identity.role_assignments)::int AS assignments',
         [`{${EXPECTED_PERMISSIONS.map(([key]) => key).join(',')}}`],
       ),
-    ).toEqual([{ links: 0, assignments: 0 }]);
+    ).toEqual([{ links: 18, assignments: 0 }]);
   });
 
   test('terms_acceptances.document_type is required, has no default, follows the key grammar and is indexed with the user and seq', async () => {

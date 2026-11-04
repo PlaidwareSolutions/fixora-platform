@@ -1,3 +1,8 @@
+import {
+  DENY_ALL_AUTHORIZER,
+  authenticatedPrincipal,
+  definePermission,
+} from '@fixora/platform-auth';
 import { AppError } from '@fixora/platform-errors';
 import { DATABASE_UNAVAILABLE, type Database, type Transaction } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
@@ -45,6 +50,28 @@ const RECORDING_OUTBOX = Object.freeze({
 });
 
 describe('composeCustomerIdentity', () => {
+  test('FIX-ID-005 AC-01, D15: the composition carries the Customer & Identity authoriser, failing closed', async () => {
+    const { authorizer } = composeCustomerIdentity({
+      database: database(() => new Error('connection lost')),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox: RECORDING_OUTBOX,
+    });
+    expect(authorizer.name).toBe('customer-identity');
+    expect(authorizer.name).not.toBe(DENY_ALL_AUTHORIZER.name);
+    const failure = await authorizer
+      .decide({
+        principal: authenticatedPrincipal({ provider: 'fake', subject: 'subject-c1' }),
+        permission: definePermission({
+          key: 'consent.read',
+          owner: 'customer-identity',
+          description: 'A permission under test.',
+        }),
+      })
+      .catch((error: unknown) => error);
+    expect((failure as { code?: string }).code).toBe('AUTH_AUTHORIZER_UNAVAILABLE');
+  });
+
   test('the application options are exactly database, logger, telemetry and the outbox: no system-actor override', () => {
     const deps = {
       database: database(() => []),

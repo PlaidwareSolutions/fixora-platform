@@ -3,9 +3,11 @@ import { isRecord } from '@fixora/shared-types';
 
 import { AUTH_AUTHORIZER_UNAVAILABLE, AUTH_FORBIDDEN } from './authorization-errors.js';
 import {
+  type AuthorizationPurpose,
   type AuthorizationRequest,
   type AuthorizationResource,
   type Authorizer,
+  isAuthorizationPurpose,
   readDecision,
   readResource,
 } from './authorizer.js';
@@ -26,6 +28,8 @@ export interface AuthorizeInput {
   readonly permission: PermissionDefinition;
   /** What the action targets, when it targets something specific. */
   readonly resource?: AuthorizationResource;
+  /** `visibility` for a 404-rule probe (FIX-ID-005 review R2); omitted for the route's own decision. */
+  readonly purpose?: AuthorizationPurpose;
 }
 
 export interface AuthorizeDependencies {
@@ -128,13 +132,19 @@ export async function authorize(
     }
   }
 
+  const purpose: unknown = input.purpose;
+  if (purpose !== undefined && !isAuthorizationPurpose(purpose)) {
+    throw new TypeError('authorize: input.purpose must be omitted or "visibility"');
+  }
+
   if (principal.kind === 'anonymous') throw new AppError(AUTH_REQUIRED);
   const authenticated = authenticatedPrincipal(principal.identity);
-  const request: AuthorizationRequest = Object.freeze(
-    resource === undefined
-      ? { principal: authenticated, permission }
-      : { principal: authenticated, permission, resource },
-  );
+  const request: AuthorizationRequest = Object.freeze({
+    principal: authenticated,
+    permission,
+    ...(resource === undefined ? {} : { resource }),
+    ...(purpose === undefined ? {} : { purpose }),
+  });
 
   let returned: unknown;
   try {
@@ -154,5 +164,11 @@ export async function authorize(
     );
   }
   if (decision.kind === 'deny') throw new AppError(AUTH_FORBIDDEN);
-  return request;
+  if (purpose === undefined) return request;
+  // the purpose hint is not part of the authority an audit record names
+  return Object.freeze({
+    principal: authenticated,
+    permission,
+    ...(resource === undefined ? {} : { resource }),
+  });
 }

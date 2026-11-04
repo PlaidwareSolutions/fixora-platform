@@ -1,5 +1,6 @@
 import { VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
+import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import { runWithContext } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
@@ -38,7 +39,12 @@ import {
   grantPropertyAccessAsSystem,
   revokePropertyAccess,
 } from './property-access.js';
-import { registerUser } from './register-user.js';
+import {
+  REGISTRATION_ASSIGNMENT_REASON,
+  REGISTRATION_ROLE_KEY,
+  REGISTRATION_SYSTEM_ACTOR_KEY,
+  registerUser,
+} from './register-user.js';
 import { assignRole, revokeRole } from './roles.js';
 import {
   IDENTITY_ACCOUNT_RESTRICTED,
@@ -72,9 +78,27 @@ async function appError(promise: Promise<unknown>): Promise<AppError> {
 const inContext = <T>(fn: () => Promise<T>): Promise<T> => runWithContext(CONTEXT, fn);
 
 describe('RegisterUser (D7; AC-02, AC-14)', () => {
-  test('a new principal: user, identity reference and one audit row, no household, no role, no policy', async () => {
+  const registrationRole = {
+    id: ROLE_ID,
+    key: REGISTRATION_ROLE_KEY,
+    kind: 'customer' as const,
+    scopeType: 'platform' as const,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  test('a new principal: user, identity reference, the automatic homeowner assignment (FIX-ID-005 D8) and one audit row per change; no household, no policy', async () => {
     const created = userAt('PENDING_VERIFICATION', 1);
     const { store, members, calls } = fakeStore({
+      findRoleByKey: () => Promise.resolve(registrationRole),
+      runAssignRole: () =>
+        Promise.resolve(
+          changed(
+            { id: GRANT_ID },
+            { id: GRANT_ID, state: 'none' },
+            { id: GRANT_ID, state: 'active' },
+          ),
+        ),
       lockRegistration: () => Promise.resolve(),
       findUserIdByIdentity: () => Promise.resolve({ mapped: false }),
       createAccount: () =>
@@ -94,8 +118,17 @@ describe('RegisterUser (D7; AC-02, AC-14)', () => {
       'findUserIdByIdentity',
       'createAccount',
       'addIdentityReference',
+      'findRoleByKey',
+      'runAssignRole',
     ]);
     expect(calls[2]?.args[1]).toEqual({ status: 'PENDING_VERIFICATION' });
+    expect(calls[4]?.args[1]).toBe(REGISTRATION_ROLE_KEY);
+    expect(calls[5]?.args[1]).toEqual({
+      actor: { type: 'system' },
+      userId: USER_ID,
+      roleId: ROLE_ID,
+      scope: { type: 'platform' },
+    });
     expect(result).toEqual({
       outcome: 'created',
       aggregateId: USER_ID,
@@ -106,13 +139,35 @@ describe('RegisterUser (D7; AC-02, AC-14)', () => {
         aggregateId: USER_ID,
         facts: { user_id: USER_ID, account_status: 'PENDING_VERIFICATION' },
       },
+      additionalEvents: [
+        {
+          eventType: 'ROLE_ASSIGNED',
+          aggregateType: 'role_assignment',
+          aggregateId: GRANT_ID,
+          facts: {
+            role_assignment_id: GRANT_ID,
+            user_id: USER_ID,
+            role_key: REGISTRATION_ROLE_KEY,
+            scope_type: 'platform',
+            scope_id: null,
+          },
+        },
+      ],
     });
-    const [row] = audits();
-    expect(audits()).toHaveLength(1);
+    const [row, assignment] = audits();
+    expect(audits()).toHaveLength(2);
     expect(row?.slice(0, 5)).toEqual(['user', USER_ID, 'identity.user.register', 'user', USER_ID]);
     expect(summary(row?.[6])).toEqual({ user_id: USER_ID, status: 'PENDING_VERIFICATION' });
+    expect(assignment?.slice(0, 5)).toEqual([
+      'system',
+      systemActorId(REGISTRATION_SYSTEM_ACTOR_KEY, SYSTEM_ACTORS),
+      'identity.role_assignment.assign',
+      'role_assignment',
+      GRANT_ID,
+    ]);
+    expect(assignment).toContain(REGISTRATION_ASSIGNMENT_REASON);
     // AC-03: the provider subject reaches no audit column and no log line
-    expect(JSON.stringify(row)).not.toContain(IDENTITY.subject);
+    expect(JSON.stringify(audits())).not.toContain(IDENTITY.subject);
     expect(JSON.stringify(sink.records)).not.toContain(IDENTITY.subject);
     expect(commandLines(sink)).toEqual([
       expect.objectContaining({
@@ -130,6 +185,28 @@ describe('RegisterUser (D7; AC-02, AC-14)', () => {
         labels: { operation: 'RegisterUser', result: 'created' },
       }),
     ]);
+  });
+
+  test('FIX-ID-005 AC-07: a registry without the registration actor fails closed before any write', async () => {
+    const { store, members } = fakeStore({
+      lockRegistration: () => Promise.resolve(),
+      findUserIdByIdentity: () => Promise.resolve({ mapped: false }),
+    });
+    const { runtime } = testRuntime(store, {
+      ...TEST_SYSTEM_ACTORS,
+      registry: Object.freeze({
+        version: 1,
+        entries: TEST_SYSTEM_ACTORS.registry.entries.filter(
+          (entry) => entry.key !== REGISTRATION_SYSTEM_ACTOR_KEY,
+        ),
+      }),
+    });
+    const { tx, calls } = fakeTransaction();
+    await expect(
+      inContext(() => registerUser(runtime, tx, { identity: IDENTITY })),
+    ).rejects.toThrow();
+    expect(members()).toEqual(['lockRegistration', 'findUserIdByIdentity']);
+    expect(calls).toEqual([]);
   });
 
   test('a mapped principal gets its existing user and nothing is written', async () => {

@@ -1,10 +1,13 @@
-import type { AuthIdentity } from '@fixora/platform-auth';
+import type { AuthIdentity, Authorizer } from '@fixora/platform-auth';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
 
-import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import {
+  createCustomerIdentityAuthorizer,
+  createCustomerIdentityFacade,
+} from '@fixora/domain-customer-identity';
 import {
   type CustomerIdentityApplication,
   type CustomerIdentityApplicationOptions,
@@ -31,6 +34,12 @@ export interface CustomerIdentityComposition {
    * the composed Home Intelligence property list asks Customer & Identity (FIX-HOME-002 D11).
    */
   readonly propertyAccess: (userId: string) => Promise<readonly string[]>;
+  /**
+   * The Customer & Identity `Authorizer` (FIX-ID-005 D2, D15): the platform authorisation port's
+   * implementation over current `identity` rows, which the bootstrap passes to the server in place
+   * of `DENY_ALL_AUTHORIZER`.
+   */
+  readonly authorizer: Authorizer;
 }
 
 /**
@@ -74,5 +83,9 @@ export function composeCustomerIdentity(
   });
   const propertyAccess = async (userId: string): Promise<readonly string[]> =>
     (await facade.getPropertyAccess(userId)).propertyIds;
-  return Object.freeze({ application, actorResolver, propertyAccess });
+  const authorizer = createCustomerIdentityAuthorizer({
+    database: deps.database,
+    telemetry: deps.telemetry,
+  });
+  return Object.freeze({ application, actorResolver, propertyAccess, authorizer });
 }

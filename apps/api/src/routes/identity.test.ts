@@ -1,4 +1,5 @@
 import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
+import { type Authorizer, authenticatedPrincipal } from '@fixora/platform-auth';
 import { describe, expect, test } from 'vitest';
 
 import type { ApiRequest, RouteDefinition } from '../http/router.js';
@@ -171,10 +172,27 @@ const TABLE: readonly Row[] = [
 const USER = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
 const OTHER = '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b';
 
+/** An authoriser allowing exactly the listed keys on any resource; every decision is recorded. */
+function allowing(keys: readonly string[]): Authorizer & { readonly asked: string[] } {
+  const asked: string[] = [];
+  return {
+    name: 'fixture',
+    asked,
+    decide: (decision) => {
+      asked.push(decision.permission.key);
+      return Promise.resolve({ kind: keys.includes(decision.permission.key) ? 'allow' : 'deny' });
+    },
+  };
+}
+
+let currentAuthorizer: Authorizer = allowing(['household.read']);
+
 function request(params: Record<string, string>, body?: unknown, registered = true): ApiRequest {
   return {
     params,
     body,
+    principal: authenticatedPrincipal({ provider: 'fake', subject: 'subject-r1' }),
+    authorizer: currentAuthorizer,
     ...(registered
       ? { actor: { kind: 'user', id: USER, status: 'ACTIVE' } }
       : { actor: { kind: 'unregistered' } }),
@@ -283,15 +301,38 @@ describe('the Customer & Identity route table (AC-01)', () => {
 
   test('household, user and property routes pass their resource; a malformed id is refused before authorisation', async () => {
     for (const operationId of ['getHousehold', 'listHouseholdMembers', 'inviteHouseholdMember']) {
+      currentAuthorizer = allowing(['household.read']);
       expect(await resourceOf(operationId, { householdId: OTHER })).toEqual({
         type: 'household',
         id: OTHER,
       });
+      const silent = allowing([]);
+      currentAuthorizer = silent;
       await expect(resourceOf(operationId, { householdId: 'nope' })).rejects.toMatchObject({
         code: 'IDENTITY_REQUEST_INVALID',
         details: { fields: ['household_id'] },
       });
+      expect(silent.asked).toEqual([]);
+      // FIX-ID-005 D7: a household the actor may not see answers as unknown, never 403
+      await expect(resourceOf(operationId, { householdId: OTHER })).rejects.toMatchObject({
+        code: 'IDENTITY_HOUSEHOLD_NOT_FOUND',
+      });
     }
+    // the route's own key also makes the household visible (R17 (b))
+    currentAuthorizer = allowing(['household.invite']);
+    expect(await resourceOf('inviteHouseholdMember', { householdId: OTHER })).toEqual({
+      type: 'household',
+      id: OTHER,
+    });
+    // an authoriser outage is never a 404
+    currentAuthorizer = {
+      name: 'outage',
+      decide: () => Promise.reject(new Error('fixture outage')),
+    };
+    await expect(resourceOf('getHousehold', { householdId: OTHER })).rejects.toMatchObject({
+      code: 'AUTH_AUTHORIZER_UNAVAILABLE',
+    });
+    currentAuthorizer = allowing(['household.read']);
     for (const operationId of ['suspendUser', 'reinstateUser', 'closeUserAccount']) {
       expect(await resourceOf(operationId, { userId: OTHER })).toEqual({ type: 'user', id: OTHER });
     }
