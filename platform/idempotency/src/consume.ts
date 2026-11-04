@@ -181,10 +181,7 @@ export function defineEventConsumer(consumer: EventConsumer): EventConsumer {
  * no lock (FIX-ID-004 D8): the consumer runner records an exhausted job only for the consumers that
  * have not, when BullMQ's stall limit failed the job before any consumer ran.
  */
-export async function isEventProcessed(
-  tx: Transaction,
-  input: ConsumeOnceInput,
-): Promise<boolean> {
+export async function isEventProcessed(tx: Transaction, input: ConsumeOnceInput): Promise<boolean> {
   if (!isTransaction(tx)) throw new TypeError('isEventProcessed: tx must be a Transaction');
   if (!isRecord(input) || !isConsumerName(input.consumer)) {
     throw new TypeError('isEventProcessed: input.consumer must be a consumer name');

@@ -373,3 +373,13 @@ The domain foundation is complete when:
   - `HouseholdInvitation`: an invitation to join a household with a household role (ADR-0012 R13, R20). It is part of the Household aggregate, because the invitation state machine (section 5) and the invitation commands (section 7) operate on a household.
   - `RoleAssignment`: a `Role` assigned to a user with its scope (ADR-0012 R8), created by `AssignRole` and ended by `RevokeRole` (section 7). It is part of the Role catalog aggregate with `Role`, `Permission` and `RolePermission`; a unique index, not an aggregate version, prevents a duplicate active assignment.
 - **Requirements.** FIX-ID-001 creates the tables, FIX-ID-002 the commands and FIX-ID-003 the invitation state machine and assignment invariants.
+
+# Amendment 2026-11-03: Customer & Identity events
+
+**Names fixed by the FIX-ID-004 plan (decision D2), under the requirement's step 10 and ADR-0011 ("Account deletion"), which delegate the names to that plan.** This amendment transcribes those names; it decides nothing new. It adds to sections 9, 10 and 16; the text above is unchanged and reads together with it.
+
+- **Section 9, Published canonical events.** `HOUSEHOLD_OWNER_PROMOTED` v1 is published through the outbox for each member promoted to owner when a last owner closes their account (ADR-0012 R20).
+- **Section 9, Published canonical events.** `USER_DELETION_DUE` v1 is published through the outbox by `AccountDeletionWorkflow` when a user's deletion has become due. It states a fact (deletion is due), not a command to other domains; the name is a recorded exception to the past-tense rule of the canonical event catalog, on the precedent of `MAINTENANCE_DUE`. While OD-0011-2 is open the workflow publishes nothing.
+- **Section 10, Consumed events.** `USER_DELETION_DUE` is consumed by this domain (consumer `customer-identity.account-deleted`), which erases the user's personal data unless a retention hold applies (ADR-0011).
+- **Section 16, Background jobs.** `AccountDeletionWorkflow` publishes `USER_DELETION_DUE`; its delay and selection predicate stay governed placeholders (OD-0011-2).
+- **Requirements.** FIX-ID-004 registers the events and implements the publisher and the consumer.

@@ -261,6 +261,9 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
       logger,
       settings: SETTINGS,
       prefix: harness.prefix,
+      // a job whose pickup reply Redis loses while it is away is redelivered at BullMQ's stall
+      // check, 30 s by default: checked every second here, so recovery is bounded by the lock
+      stalledIntervalMs: 1_000,
       process: (job) => router.process(job),
       onExhausted: (job, error) => router.onExhausted(job, error),
     });

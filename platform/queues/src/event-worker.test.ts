@@ -41,5 +41,8 @@ describe('the event job worker (FIX-ID-004 D8)', () => {
       expect(() => createEventJobWorker({ ...base, settings: bad })).toThrow(TypeError);
     }
     expect(() => createEventJobWorker({ ...base, queue: 'other' as never })).toThrow(TypeError);
+    for (const bad of [0, -1, 1.5, Number.NaN]) {
+      expect(() => createEventJobWorker({ ...base, stalledIntervalMs: bad })).toThrow(TypeError);
+    }
   });
 });

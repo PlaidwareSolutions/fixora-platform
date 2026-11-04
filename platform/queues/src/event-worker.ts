@@ -64,6 +64,12 @@ export interface EventJobWorkerOptions {
   onExhausted(job: EventJob, error: unknown): Promise<void>;
   /** Test-only: a prefix replacing `fixora:{environment}:queue`, so a suite runs under its own. */
   readonly prefix?: string;
+  /**
+   * Test-only: how often BullMQ looks for stalled jobs, replacing its 30 s default. A job whose
+   * lock lapsed (for example its pickup reply was lost while Redis was away) is redelivered at
+   * that check, so this bounds the recovery time; a positive integer in milliseconds.
+   */
+  readonly stalledIntervalMs?: number;
 }
 
 export interface EventJobWorker {
@@ -133,6 +139,9 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
     throw new TypeError('createEventJobWorker: process and onExhausted must be functions');
   }
   assertSettings(options.settings);
+  if (options.stalledIntervalMs !== undefined && !positive(options.stalledIntervalMs)) {
+    throw new TypeError('createEventJobWorker: stalledIntervalMs must be a positive integer');
+  }
   const queue = options.queue ?? DEFAULT_EVENT_QUEUE;
   if (!isQueueName(queue)) throw new TypeError('createEventJobWorker: queue must be approved');
   const prefix = options.prefix ?? queuePrefix(options.environment);
@@ -205,6 +214,9 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
     autorun: false,
     concurrency: settings.concurrency,
     lockDuration: settings.jobTimeoutMs * 2,
+    ...(options.stalledIntervalMs === undefined
+      ? {}
+      : { stalledInterval: options.stalledIntervalMs }),
     maxStalledCount: settings.maxAttempts,
     removeOnComplete: { age: Math.ceil(settings.jobRetentionMs / 1000) },
     removeOnFail: { age: Math.ceil(settings.jobRetentionMs / 1000) },
