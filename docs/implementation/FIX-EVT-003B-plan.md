@@ -62,7 +62,10 @@ Unit (scripted transaction and publisher): the detection rule (marker, open fail
 6. *Migration safety:* the column and index are additive; an older worker ignores the column; the new worker waits at the migration gate (FIX-DEP-007 D4) until 0022 is applied. The `UPDATE` backfill touches only published rows at migration time. Renumber if another migration lands first.
 7. *The mark could hide a loss:* a row is settled only when nothing is owed, or recorded for an operator; never because Redis was unreachable.
 8. *Horizon arithmetic is shared:* `maxAgeMs` uses `redeliveryHorizonMs`, the function `assertRedeliveryHorizon` uses, so the two cannot drift. The sweep adds no redelivery longer than one horizon after its decision.
-9. *Log content:* ids, event type, consumer name, outcome and code only; asserted by a test that the household and property ids do not appear.
+9. *Migration locking and the backfill's reach:* the `ADD COLUMN`, the backfill `UPDATE` and the `CREATE INDEX` run in one migration transaction, and the `ADD COLUMN` holds `ACCESS EXCLUSIVE` on `platform.outbox_events` while it runs. Acceptable at pre-launch scale (a handful of rows in Development and Staging); a table of real volume would need the steps split (column, batched backfill, concurrent index). The backfill marks every row published before the migration as settled, so **a job already lost from Redis before this migration stays lost**: the sweep never looks at those rows. The reason is that the sweep's mark did not exist for them and nothing real depends on them; the limit is named in section 2.5.
+10. *Starvation behind a stuck head:* rows stay unsettled while their job is in Redis, and the scan is oldest first, so a large number of stuck old rows could delay newer ones. Keyset paging walks past them within one run, and the run bound ends the run; at current volume this is theoretical. Follow-up if volume grows: a per-run fairness cap or a retry-after mark.
+11. *A consumer added later:* while a row is unsettled (a consumer is still owed it, or the job is in flight), a consumer registered afterwards that reads its type and version is owed it too and can receive an event published before the consumer existed. A settled row is never revisited, so the exposure is limited to rows still being worked at deploy time; consumers must tolerate an older event (they already apply under `consumeOnce` from the stored envelope).
+12. *Log content:* ids, event type, consumer name, outcome and code only; asserted by a test that the household and property ids do not appear.
 
 ### 1.7 What is raised with the owner
 
@@ -71,14 +74,17 @@ Unit (scripted transaction and publisher): the detection rule (marker, open fail
 - **Contract change:** none (no event, OpenAPI, registry or consumer change). **ADR:** none needed: this adds a scheduled job and a delivery column to the platform's own table inside the Day-4 outbox design (Constitution sections 11, 14, 20, 21, 31); it changes no boundary, vendor or consistency rule.
 - **Founder, legal, commercial values:** none invented. The 60 s / 30 s / 200 values are engineering constants.
 
-## 2. Phase 2 implementation record
+## 2. Completion evidence
+
+Written at the end of implementation (2026-11-04), on this branch, for PR #208. This branch sets no row of the progress report: DONE there means merged to `main`, and the post-merge reconciliation sets the row. The requirement file is marked DONE here as the completion record, with only the proven boxes ticked. **The full battery is not claimed here:** the lead runs it at the PR head and records it in the pull request.
 
 ### 2.1 What was built
 
-- `platform/database/migrations/0022_outbox-redispatch.sql`: `redispatch_settled_at`, the partial index, the backfill (D2).
+- `platform/database/migrations/0022_outbox-redispatch.sql`: `redispatch_settled_at`, the partial index, the backfill (D2). This lane merges first and keeps 0022; FIX-DIAG-002 renumbers after it.
 - `@fixora/platform-outbox`: `readWatchedEvents`, `settleRedispatch`, `readOpenJobFailureKeys`. `@fixora/platform-idempotency`: `readProcessedEvents`. `@fixora/platform-queues`: `hasJob` on the publisher (`getJob` on `QueueLike`), `EVENT_REDISPATCH_EXPIRED`.
 - `apps/worker/src/redispatch.ts`: `createRedispatchJob`, registered on the scheduler in `bootstrap.ts` beside the retention, policy and account deletion jobs. `maxAgeMs` is `MARKER_WINDOW_MS - redeliveryHorizonMs(dispatch, consumer settings)`.
 - READMEs of the worker, outbox, queues and database; the worker README no longer lists limitation N as open.
+- **No new worker variable.** The interval (60 s), run bound (30 s) and page size (200) are code constants; the scheduler registers the job by name, so nothing is added to `.env.example`, `deploy/railway/*.json` or the Railway variables. No contract change, no ADR.
 
 ### 2.2 Implementation choices the plan left open
 
@@ -86,24 +92,34 @@ Unit (scripted transaction and publisher): the detection rule (marker, open fail
 - A failed lookup, send or read ends the run as `failed` with the stable code; rows already settled in that run stay settled.
 - The bootstrap smoke test waited for "two jobs finished"; with a fourth, fast job that raced the retention run (outcome `interrupted`), so it now waits for the retention and policy jobs by name.
 
-### 2.3 Validation (local; PostgreSQL 16-class local server, Redis, fresh database per package)
+### 2.3 Validation (local, branch head before the review commit)
 
-Unit, typecheck, lint and `test:architecture` for `platform-outbox`, `platform-queues`, `platform-idempotency`, `platform-database` and `worker`: all passed. Integration: `platform-database` (6 files), `platform-queues` (2), `platform-outbox` (3), `platform-idempotency` (4 files, 28 tests), `worker` (3 files, 17 tests, run twice). `events:validate` and the workspace, secret and format checks passed. The full battery was not run. Acceptance criteria:
+Unit, typecheck, lint and `test:architecture` for `platform-outbox`, `platform-queues`, `platform-idempotency`, `platform-database` and `worker` passed. Integration on a fresh local PostgreSQL and Redis, one package at a time: `platform-database` (6 files), `platform-queues` (2), `platform-outbox` (3), `platform-idempotency` (4 files, 28 tests), `worker` (3 files). `events:validate`, format, workspace and secret checks passed. After review, two tests were added (below). Integration suites must run on a fresh database per package. Not run by this lane: the full battery, contract, E2E, PostgreSQL 18 and the recovery drill.
+
+### 2.4 Acceptance criteria to proof
 
 | AC | Proof |
 | --- | --- |
-| AC-01 | `redispatch.integration.test.ts`: dispatcher publishes and marks the row; every Redis key of the run is deleted; with the runner up and no sweep nothing is applied; one sweep later one access grant and one marker exist, one publish |
-| AC-02 | same file: all consumers applied, the sweep sends nothing and settles; a forced redelivery of the same envelope logs `duplicate` and leaves grant, marker and outbox row counts unchanged |
-| AC-03 | same file: three sweeps, one publish, one grant. Unit: the page loop and the settle are idempotent |
-| AC-04 | integration (row 29 days old: one open `event-redispatch` failure, not sent, not applied, second sweep records nothing) and unit (just inside and just past the cutoff, and past the window) |
-| AC-05 | integration log capture: event id, consumer and correlation id present; household id and property id absent; unit: payload text absent |
-| AC-06 | integration: Redis reported down, then a failing lookup: `failed`, row unmarked, nothing applied; then a healthy sweep applies it. Unit: nothing is read when down |
-| AC-07 | no event, registry, consumer or OpenAPI file changed; `events:validate` passed |
-| AC-08 | FIX-ID-004 plan section 1.11, item N, is closed by this requirement (worker README updated) |
+| AC-01 | `redispatch.integration.test.ts` AC-01: the dispatcher publishes and marks the row; every Redis key of the run is deleted; with the runner up and no sweep nothing is applied; one sweep later one access grant and one marker exist, one publish |
+| AC-02 | Same file AC-02: all consumers applied, the sweep sends nothing and settles; a forced redelivery of the same envelope logs `duplicate` and leaves grant, marker and outbox row counts unchanged |
+| AC-03 | Same file AC-01 test (three sweeps, one publish, one grant) and the Concurrency test (two sweeps at once through `Promise.all`: both succeed, one grant, one marker; the job id makes a second add a no-op) |
+| AC-04 | Same file AC-04 (row 29 days old: one open `event-redispatch` failure, not sent, not applied, second sweep records nothing); unit tests around the cutoff and past the window; the `events.redispatch.expired` counter asserted in the unit counters test |
+| AC-05 | Integration log capture: event id, consumer, correlation id, event type present; household and property ids absent; unit: payload text absent |
+| AC-06 | Same file AC-06: Redis reported down, then a failing lookup: `failed`, row unmarked, nothing applied; then a healthy sweep applies it. Unit: nothing is read when down |
+| AC-07 | No event, registry, consumer or OpenAPI file changed; `events:validate` passed; the contract suite was not run by this lane |
+| AC-08 | This section 2.5 and the worker README: FIX-ID-004 plan section 1.11, item N, is closed |
+| Failure test | Same file Failure test: a redispatched job whose consumer always fails retries, exhausts and leaves one open `event-consumer:operations.always-fails` record and no marker; the next sweep sends nothing and settles the row on that record |
 
-The failed-consumer flow is the existing FIX-ID-004 retry and exhaustion path, unchanged; the unit test shows that a consumer with an open failure row is not owed.
+### 2.5 Review record and limitations, stated plainly
 
-### 2.4 Not done here
+- **Review.** The independent STANDARD review of head `dec46fd` found no blocker. Its findings are closed here: the two missing tests (concurrency, consumer failure) and the `EVENTS_REDISPATCH_EXPIRED` counter assertion were added; the migration locking and backfill reach (critique item 9) and the two follow-ups (items 10 and 11) are recorded.
+- **Limitation N is closed for every row published after migration 0022 ships, with this limit:** the backfill marks every row published before the migration as settled, so a job that was already lost from Redis before 0022 stays lost. The sweep never examines those rows. Development and Staging hold no real events, and no homeowner outside the team has used the platform.
+- **Locking.** The migration's `ADD COLUMN`, backfill and index run in one transaction under `ACCESS EXCLUSIVE`; acceptable at pre-launch scale only.
+- **Follow-ups, not blockers.** Starvation behind a stuck head of old unsettled rows is theoretical at current volume. A consumer added later can receive an event published before it existed while the row is unsettled.
+- **Retention.** A row is deleted 30 days after publication whether or not it was settled; if the sweep were down for 30 days that row is gone.
+- `/security-review` did not run and no box claims it.
 
-The progress report row and the independent STANDARD review are the delivery steps after this record. No Railway change, no ADR, no variable.
+### 2.6 Lifecycle and after merge
 
+- The requirement file is marked DONE on this branch with the proven boxes ticked; the progress report is not edited here.
+- **After merge:** the worker applies 0022 through the pre-deploy migration step; the smoke check must pass on Development and Staging (ledger 0022). No Railway variable to add. FIX-DIAG-002 renumbers its migration after 0022.

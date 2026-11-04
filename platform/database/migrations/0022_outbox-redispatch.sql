@@ -13,6 +13,13 @@
 -- Rows already published when this migration runs take their own published_at: the sweep did not
 -- exist for them, and no homeowner outside the team has used the platform yet (FIX-EVT-003B). The
 -- column lives and dies with its row, so the retention class delivered-outbox-event covers it.
+-- Locking and the backfill's limit: the ADD COLUMN, the backfill UPDATE and the CREATE INDEX run in
+-- this one migration transaction, and the ADD COLUMN takes ACCESS EXCLUSIVE on platform.outbox_events
+-- for its length. At pre-launch scale (Development and Staging hold a handful of rows, no homeowner
+-- outside the team) that is milliseconds and acceptable; a table of real volume would need the steps
+-- split (add the column, backfill in batches, build the index concurrently). Because the backfill
+-- marks every existing published row settled, a job already lost from Redis before this migration
+-- stays lost: the sweep never examines those rows. Accepted because nothing real depends on them.
 ALTER TABLE platform.outbox_events ADD COLUMN redispatch_settled_at timestamptz;
 
 UPDATE platform.outbox_events SET redispatch_settled_at = published_at WHERE published_at IS NOT NULL;

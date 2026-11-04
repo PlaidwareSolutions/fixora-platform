@@ -1,6 +1,13 @@
 import { AppError } from '@fixora/platform-errors';
 import { consumerOperation, defineEventConsumer } from '@fixora/platform-idempotency';
-import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
+import {
+  NOOP_TELEMETRY,
+  type Telemetry,
+  createLogger,
+  createMemorySink,
+  createTelemetry,
+} from '@fixora/platform-observability';
+import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { REDIS_UNAVAILABLE } from '@fixora/platform-queues';
 import { describe, expect, test } from 'vitest';
 
@@ -129,7 +136,11 @@ const MAX_AGE = MARKER_WINDOW_MS - 2 * DAY;
 function build(
   db: ReturnType<typeof script>,
   pub: ReturnType<typeof publisherFake>,
-  extra: { consumers?: ReturnType<typeof consumer>[]; pageSize?: number } = {},
+  extra: {
+    consumers?: ReturnType<typeof consumer>[];
+    pageSize?: number;
+    telemetry?: Telemetry;
+  } = {},
 ) {
   const sink = createMemorySink();
   const logger = createLogger({
@@ -142,7 +153,7 @@ function build(
     publisher: pub.publisher,
     consumers: extra.consumers ?? [consumer(PROPERTY_CONSUMER)],
     logger,
-    telemetry: NOOP_TELEMETRY,
+    telemetry: extra.telemetry ?? NOOP_TELEMETRY,
     settings: { ...EVENT_REDISPATCH_SETTINGS, pageSize: extra.pageSize ?? 50 },
     maxAgeMs: MAX_AGE,
     clock: () => NOW,
@@ -258,6 +269,32 @@ describe('the window arithmetic', () => {
     await job.run(context);
     expect(db.recorded).toEqual([]);
     expect(db.settled).toEqual([idOf(1)]);
+  });
+});
+
+describe('the counters', () => {
+  test('events.redispatch.expired counts a row recorded for an operator and events.redispatch.redispatched counts each consumer sent again', async () => {
+    const exporter = createMemoryExporter();
+    const telemetry = createTelemetry({
+      identity: { service_name: 'fixora-worker', service_version: 't', environment: 'development' },
+      exporter,
+    });
+    const db = script([
+      { n: 1, ageMs: MAX_AGE + 1_000 },
+      { n: 2, ageMs: MAX_AGE + 2_000 },
+      { n: 3 },
+    ]);
+    const { job, context } = build(db, publisherFake(), {
+      consumers: [consumer(PROPERTY_CONSUMER), consumer(OTHER_CONSUMER)],
+      telemetry,
+    });
+    await job.run(context);
+    const total = (name: string): number =>
+      exporter.records
+        .filter((r) => r.kind === 'metric' && r.name === name)
+        .reduce((sum, r) => sum + (r.kind === 'metric' ? r.value : 0), 0);
+    expect(total('events.redispatch.expired')).toBe(2);
+    expect(total('events.redispatch.redispatched')).toBe(2); // row 3, two consumers
   });
 });
 

@@ -14,6 +14,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { type EventConsumer, defineEventConsumer } from '@fixora/platform-idempotency';
 import {
   SYSTEM_ACTORS,
   type SystemActorRegistry,
@@ -211,7 +212,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
     if (keys !== undefined && keys.length > 0) await conn().client.del(...keys);
   }
 
-  function parts() {
+  function parts(only?: readonly EventConsumer[]) {
     if (harness === undefined) throw new Error('not initialised');
     const identity = createCustomerIdentityWorker({
       database: db(),
@@ -221,6 +222,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       retentionHolds: UNRESOLVED_RETENTION_HOLDS,
       accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
     });
+    const consumers = only ?? identity.consumers;
     const bull = createBullmqEventPublisher({
       connection: conn(),
       environment: 'development',
@@ -251,7 +253,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
     const router = createConsumerRouter({
       database: db(),
       contracts,
-      consumers: identity.consumers,
+      consumers,
       logger,
       telemetry: NOOP_TELEMETRY,
       statementTimeoutMs: SETTINGS.jobTimeoutMs,
@@ -271,7 +273,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       createRedispatchJob({
         database: db(),
         publisher,
-        consumers: identity.consumers,
+        consumers,
         logger,
         telemetry: NOOP_TELEMETRY,
         settings: SWEEP,
@@ -517,6 +519,62 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
       await until(async () => (await grants(created.propertyId)).length === 1);
       expect(run.published).toEqual([created.eventId]);
+    } finally {
+      await run.stop();
+    }
+  });
+
+  test('Concurrency: two sweeps at once send the lost event and it is applied once per consumer', async () => {
+    const run = parts();
+    try {
+      const { created } = await publishedThenLost(run);
+      run.start();
+      const results = await Promise.all([
+        run.sweep().run(run.context()),
+        run.sweep().run(run.context()),
+      ]);
+      expect(results.map((r) => r.outcome)).toEqual(['succeeded', 'succeeded']);
+      await until(async () => (await grants(created.propertyId)).length === 1);
+      await until(async () => (await markers(created.eventId)).length === 1);
+      // both may have sent (in production the scheduler lease allows one at a time); the job id
+      // makes the second add a no-op, so Redis holds one job and the consumer applied once
+      expect(run.published.length).toBeLessThanOrEqual(2);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await grants(created.propertyId)).toHaveLength(1);
+      expect(await markers(created.eventId)).toHaveLength(1);
+      await run.sweep().run(run.context());
+      expect((await settledAt(created.eventId))?.redispatch_settled_at).not.toBeNull();
+    } finally {
+      await run.stop();
+    }
+  });
+
+  test('Failure: a redispatched job that fails in a consumer takes the existing retry and exhaustion path, and the row settles on the open record', async () => {
+    const failing = defineEventConsumer({
+      name: 'operations.always-fails',
+      eventType: 'fixora.home_intelligence.property_created',
+      versions: [1],
+      handle: () => Promise.reject(new Error('consumer failure')),
+    });
+    const run = parts([failing]);
+    try {
+      const { created } = await publishedThenLost(run);
+      run.start();
+      expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
+      expect(run.published).toEqual([created.eventId]);
+      // SETTINGS allow two attempts; the last failure writes the record under the consumer's name
+      await until(async () => {
+        const rows = await ta().rows<{ status: string; last_error_code: string }>(
+          'SELECT status, last_error_code FROM platform.job_failures WHERE job_type = $1 AND job_id = $2',
+          ['event-consumer:operations.always-fails', created.eventId],
+        );
+        return rows.length === 1 && rows[0]?.status === 'open';
+      });
+      expect(await markers(created.eventId)).toHaveLength(0);
+      // the open record owns it now: the next sweep sends nothing and settles the row
+      expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
+      expect(run.published).toEqual([created.eventId]);
+      expect((await settledAt(created.eventId))?.redispatch_settled_at).not.toBeNull();
     } finally {
       await run.stop();
     }
