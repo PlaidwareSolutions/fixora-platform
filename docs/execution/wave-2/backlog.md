@@ -22,4 +22,4 @@ Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE a
 
 ## Founder and counsel items by register ID
 
-See `founder-decisions-needed.md`: OD-W2-01 to OD-W2-13 (Wave 2) and OD-W3-01 to OD-W3-13 (Wave 3).
+See `founder-decisions-needed.md`: OD-W2-01 to OD-W2-13 (Wave 2) and OD-W3-01 to OD-W3-14 (Wave 3).

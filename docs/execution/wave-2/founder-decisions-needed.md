@@ -251,10 +251,18 @@ The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due bef
 
 - Not needed to build Wave 3; the `SUSPENDED` state exists, manual only. Needed before the paid pilot.
 
+### OD-W3-14 Invitation delivery before Engagement exists (founder; sequence)
+
+- **Question.** How does an invited technician or contractor receive the invitation before the email service exists (Wave 7)?
+- **Why it matters.** Wave 1 deferred invitations for the same family of reasons; Wave 3 ships them (FIX-CON-004).
+- **Blocks.** FIX-CON-004 in practice.
+- **Options.** (A) The inviter copies a one-time link and sends it themselves: no vendor, fine at pilot scale. (B) The identity provider sends it: ties invitations to the vendor. (C) Pull an Engagement email slice forward: a new provider and a catalog change.
+- **Recommendation.** A for the pilot; it needs no vendor or spend.
+
 ## 5. Asks in order
 
 1. Send the counsel engagement now (OD-W2-07), because counsel is the longest lead time.
 2. Round B: OD-W2-01 and OD-W2-02 together; OD-W2-12 right after.
 3. Round C: OD-W2-03, OD-W2-04, OD-W2-05, OD-W2-06.
-4. Round D: OD-W3-01 to OD-W3-12, starting with OD-W3-12, OD-W3-07, OD-W3-06.
+4. Round D: OD-W3-01 to OD-W3-14, starting with OD-W3-12, OD-W3-07, OD-W3-06.
 5. Catalog corrections OD-W2-13.
