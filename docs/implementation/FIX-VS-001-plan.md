@@ -119,3 +119,106 @@ Domain ownership (section 5): the suite writes no domain table; fixtures go thro
 - **Stale worker build.** The suite runs `apps/worker/dist/main.js`. A missing build fails closed, but a stale `dist` from an earlier commit runs silently against current sources. CI builds (`pnpm build`) immediately before `test:integration`, so CI always runs the current worker; locally, rebuild the worker before trusting a green run.
 - **Not carried by their tables.** `platform.audit_events` has no causation column and the consumer's processed marker (`platform.idempotency_records`) has no correlation column; causation is asserted on the worker log line and the marker is tied to the event by its key.
 - **Merge shape.** Part 1 merges alone as test-only work; part 2 is a new branch and PR. FIX-VS-001 stays IN_PROGRESS.
+
+## Part 2 (browser and Staging proof)
+
+**Branch and PR:** `req/FIX-VS-001-part-2` from `main` `11aebd2`, worktree `/Users/nawaz/projects/fixora-vs002p`, draft PR. **Review tier: HIGH.** FIX-VS-001 stays IN_PROGRESS on this branch; the reconciliation after merge alone marks it DONE, and only with the Staging evidence posted.
+**Founder decisions of 2026-11-04 (recorded in the progress report):** OD-VS-001-01 the owner creates the Staging test users and keeps their details in a password manager; OD-VS-001-02 synthetic Staging records approved, with read-only checks through `railway ssh` into the `postgres` service, counts and identifiers only; OD-VS-001-03 a `platform_admin` may open synthetic non-pilot coverage on Staging for the run, then close it and remove the coverage.
+
+### 2.1 What part 2 delivers, split by who can do it
+
+| Item                                                | State                                                                                                                                                        |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| AC-01 (CI browser flow) and the browser end of AC-02 | **Built on this branch** (`tests/e2e/src/specs/vs-001-slice.spec.ts`), section 2.2                                                                         |
+| AC-16 client bound                                  | **Set from CI** in `apps/homeowner/README.md`, marked pending the Staging figure, section 2.3                                                                |
+| AC-14, AC-15, Staging half of AC-10 and AC-17       | **Runbook below; not run.** Needs the owner (section 2.5) and one decision the owner has not made (section 2.4: the first `platform_admin`)               |
+
+### 2.2 The CI browser spec
+
+One test, through the screens only: the sign-in screen with a minted fixture token, the placeholder terms, the household, "Add your home", the address in the open fixture zone, the zone check ("served"), the saved property, the equipment step (one system, one furnace), "See your home", the dashboard (address, market, "Provided by you"), axe clean. The spec records every API answer the tab received and asserts:
+
+- every call the browser made carries `x-correlation-id`, and the API echoed the same value; for `POST /properties` the value also equals `meta.correlation_id` (AC-02, browser to API);
+- through a new read-only control route `GET /rows/by-correlation?id=` (E2E composition only, `apps/api/src/test-support/e2e-server.ts`; ids, action and event names only, never a payload): the request's audit row names the internal user identifier returned by `GET /me` and not the provider subject (AC-04); the `PROPERTY_CREATED` outbox row (published) carries the same correlation and a `market_id` equal to the property read's market and present in `listMarkets` (AC-05); the consumer's effect, the `property_access_grant.grant` audit row (system actor) and the `property_access_granted` event, carries the same correlation too (AC-02, to the consumer).
+
+Harness limit, recorded: the E2E composition runs the outbox dispatcher in-process and does not use Redis or the `fixora-worker` process (FIX-HO-001 D14, FIX-HO-002 D11). The queue, worker log line and processed-marker hops of AC-02 stay proven by the part 1 suite (`apps/api/src/vertical-slice.integration.test.ts`) and are proven on Staging by AC-14. AC-01's wording "against the worker and Redis" is therefore met by the two suites together, not by one; this is stated here rather than widened silently. No production code changed.
+
+### 2.3 AC-16, the client retry bound
+
+CI measurement (part 1, CI run 41914863056 on `main`): creation response to the grant visible in `getPropertyAccess`, 9 samples, min 71 ms, median 107 ms, max 245 ms (the worker there polls on a short test interval). Staging differs by design: `deploy/railway/staging.json` sets `OUTBOX_DISPATCH_POLL_INTERVAL_MS=1000`, so the expected Staging figure is the 1 s dispatcher tick plus queue and consumer time, about 1 to 2 s. The existing client wait (`ACCESS_GRANT_WAIT`: first read after 500 ms, doubling to a 4 s ceiling, 30 s in all) reads at about 0.5, 1.5, 3.5, 7.5 s, so it already sees a 1 to 2 s grant on its second or third read and leaves a 10x margin to 30 s. **Decision: keep the three numbers, remove the "engineering default FIX-VS-001 replaces" caveat, and mark the bound "confirmed in CI, pending the Staging figure"**. If the Staging figure exceeds 8 s the bound is revisited in a follow-up, not guessed here. The Staging figure is taken in step S12.
+
+### 2.4 The first `platform_admin` on Staging (answer: there is no legitimate path today)
+
+Facts read in the repository:
+
+- `assignRole` requires `role.assign`, which migration `0019` links only to `platform_admin`; the operator must already be a registered user holding that role. The first administrator therefore has no operator. Registration assigns `homeowner` only.
+- No migration, seed, script, CLI, worker job or ADR creates or assigns a first administrator (`0007` seeds the role without a holder; ADR-0012 R12 says `platform_admin` is seeded, not who holds it; FIX-ID-005 and FIX-RISK-005 seed theirs by fixture). The CI fixture (`POST /principals/{token}/platform-admin` on the E2E control server) inserts the `identity.role_assignments` row directly, and that server never runs outside CI.
+- Architecture Constitution section 5: state changes go through the owning domain. A direct insert into `identity.role_assignments` from outside Customer & Identity writes no audit row, and OD-VS-001-02 approved read-only access through `railway ssh`, not writes.
+
+**So without a decision, nothing on Staging can open the placeholder region, and AC-14 (primary flow, which needs an open zone) and AC-17 cannot run.** This is a decision for the owner and nothing was written to Staging. Options, with the engineering recommendation first:
+
+- **A (recommended, interim, Staging only).** The owner approves one scripted, logged, one-row insert into `identity.role_assignments` for the Staging admin test user, run through `railway ssh` into the `postgres` service (exact SQL in S5), plus its removal (`revoked_at` set) at cleanup in S16. It mirrors the CI fixture, touches synthetic data only and is the same row the fixture writes; it is a deliberate, owner-approved exception to "no writes" and "state changes through the owning domain", recorded on the PR, and it leaves no audit row for the grant (the SQL also writes one `platform.audit_events` row naming the owner as reason, so the grant is not invisible; see S5). It does not decide how production gets its first administrator.
+- **B.** A small new requirement, "first platform administrator", through Customer & Identity (an audited, one-time operation run by the worker or a script, needing an ADR because it changes who may grant authority). Correct for production, adds a requirement and delays the Wave 2 readiness evidence.
+- **C.** Run Staging without an administrator: only the out-of-area path (no zone needed) and the negative paths. Honest but it does not prove the primary flow, so AC-14 stays open.
+
+Recorded as **OD-VS-001-04** (owner, blocks AC-14 and AC-17 on Staging). Production's first administrator stays an open item for the production-readiness work either way.
+
+### 2.5 Staging runbook
+
+**Roles.** O = the owner, by hand. E = the engineering lead, from the local machine (as the smoke check is, FIX-DEP-007 D7); no credential goes to GitHub or into the repository. Every output posted to the PR is stripped of tokens, codes and email addresses.
+
+**Sign-in with an email code (how it works).** Staging offers the email one-time code only (Stytch Test environment of the Fixora Staging project; FIX-HO-021 owns every other method). The code is mailed to the address typed at the sign-in screen, so a human must read it. Whether Stytch's Test environment has a fixed sandbox address and code is **not verified** (the vendor's documentation could not be read in this session): O checks the Stytch dashboard (Test environment, documentation "sandbox values") and, if a fixed code exists, says so in S1; otherwise the plan uses real mailboxes. Recommended addresses use plus-addressing on the mailbox the owner already controls (Gmail on `plaidware.com`: `solutions+fixora-vs-admin@`, `+homeowner1@`, `+homeowner2@`), so no new mailbox is needed. The code is typed in the browser by O (or by E when O reads it out in the same sitting); no automation reads mail. Codes are short-lived: O requests the code only when the browser is open and ready. Addresses and any password-manager entries stay with O and are never written to the repository, the PR or a log; the PR says "test user A/H1/H2".
+
+**Test users (OD-VS-001-01).** Three: `A` (administrator), `H1` (homeowner in the open synthetic zone, primary flow), `H2` (homeowner outside every open zone, waitlist path). Users are created by Stytch on first sign-in; O only chooses the addresses and records them.
+
+**Synthetic data marking.** The coverage command has no test-data flag (`UpdateServiceRegionCoverageRequest` has `expected_version` and `postal_codes` only), so "marked as test data" means: the fixed fixture ZIPs of the CI suite (`99701`, `99702` open; `99799` never covered), the invented street names of the CI fixture (`100 Fixture Row`, `Fixtureville`, state `XX`), and the run record on the PR. No pilot ZIP is used (FD-01 F-4). If the owner wants a flag on the record itself, that is a contract change and a new requirement.
+
+| Step | Who | Action (exact) | Evidence |
+| ---- | --- | -------------- | -------- |
+| S0 | E | Decide the commit: `git fetch origin && git rev-parse origin/main`; confirm it is the commit Staging runs (`node scripts/railway/smoke.mjs --environment staging --sha <sha>`); wait for any newer deploy to finish first. | smoke output line per check, commit and UTC time (this is also AC-15 for Staging) |
+| S1 | O | Confirm `AUTH_PROVIDER=stytch` (`fixora-api`) and `PUBLIC_AUTH_PROVIDER=stytch` (`homeowner-web`) are live on Staging and the sealed Stytch variables are set (already in progress); choose the three addresses; check the Stytch sandbox question above; decide OD-VS-001-04. | O's message: "ready" and the OD-VS-001-04 answer |
+| S2 | E | Run the smoke check for Development at the same `<sha>` (AC-15): `node scripts/railway/smoke.mjs --environment development --sha <sha>`. | output posted |
+| S3 | E | Baseline row counts (read-only): `railway ssh --service postgres`, from the Staging link directory `.railway-link/staging/` (never `railway link` in the repository root), then the SQL of S3b. | counts only |
+| S4 | O | In a browser at `https://fixora-staging-homeowner.nawazcoded.me`, sign in as `A` with the email code, accept the placeholder terms and create the household (the app registers the user). Sign out. | none (no credential posted) |
+| S5 | E (after OD-VS-001-04 = A) | Grant `A` the role, in the `postgres` container: `psql -X -v ON_ERROR_STOP=1` with one transaction: `BEGIN; INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT u.id, r.id, 'platform' FROM identity.users u, identity.roles r WHERE r.key='platform_admin' AND r.scope_type='platform' AND u.id = '<A internal user id>' RETURNING id; INSERT INTO platform.audit_events (actor_type, actor_id, action, resource_type, resource_id, reason, correlation_id) VALUES ('system','ops-bootstrap','identity.role_assignment.assign','user','<A internal user id>','OD-VS-001-04 option A, owner-approved, FIX-VS-001 Staging run','<fresh uuid>'); COMMIT;` The internal id of `A` is read first (S5a, read-only: `SELECT user_id FROM identity.auth_identity_references` joined to users created in the last hour, ids only). The action name is the one `assignRole` writes (`identity.role_assignment.assign`); the reason and the `ops-bootstrap` actor tell it apart. | the two returned ids and the correlation uuid |
+| S6 | O | Sign in as `A` again. In DevTools, Application, Cookies, copy `stytch_session_jwt` (valid about 5 minutes, ADR-0013 option A) to the clipboard; do not paste it anywhere but the terminal. | none |
+| S7 | O or E on the same machine | In a terminal: `API=https://fixora-staging-api.nawazcoded.me/api/v1; TOKEN=$(pbpaste)` (never echoed, never in shell history: start the line with a space), then `curl -sS -H "authorization: Bearer $TOKEN" $API/manage/markets` to read the region id and its `version`; `curl -sS -X POST -H "authorization: Bearer $TOKEN" -H "content-type: application/json" -H "idempotency-key: $(uuidgen)" -d '{"expected_version":<v>,"postal_codes":["99701","99702"]}' $API/manage/service-regions/<rid>/coverage`; re-read the version; `.../open` with the new `expected_version`. Re-copy the cookie if it expires (401). | HTTP statuses and the `x-correlation-id` of each call (AC-17 first half) |
+| S8 | O | As `H1` (fresh private window): sign in with the email code, terms, household, "Add your home" with `100 Fixture Row`, `Fixtureville`, `XX`, `99701`; the zone check answers served; save; add one furnace; open "See your home". DevTools, Network: select `POST …/api/v1/properties`; copy its request header `x-correlation-id`, the request time and the time of the first successful property read (the measurement of S12). Screenshot the dashboard without the address bar's email. | correlation id C1, timestamps |
+| S9 | O | As `H2`: sign in, terms, household, address `100 Fixture Row`, `Fixtureville`, `XX`, `99799`; the app offers the waitlist, no service. Try "Join" before ticking the consent (disabled); tick it, join. Then "Leave the waitlist" and "Withdraw my consent". (AC-10, Staging half.) | screenshots of the offer and the join; correlation id C2 of the join |
+| S10 | E | Logs, from `.railway-link/staging/`: list deployments (`railway deployment list --service fixora-api --json`, the same for `fixora-worker`) and take those that served the run; `railway logs <deploymentId> --deployment --lines 2000 --json` for each, then keep only lines containing C1 (`grep` on the correlation id, never printing other lines). Expect: the `api request` line(s) for C1 on `fixora-api`; the `event consumer` line (`outcome: processed`, same `event_id`, `correlation_id` C1) on `fixora-worker`. If a log line is not found after two retries, record it as a failed hop (do not conclude). | the matching lines, redacted |
+| S11 | E | Read-only rows, `railway ssh --service postgres`, one `BEGIN READ ONLY` transaction: audit rows for C1 (`action`, `actor_type`, `actor_id`, `request_id`, `correlation_id`), outbox rows for C1 (`event_type`, `published_at IS NOT NULL`, `market_id`, `correlation_id`), the processed marker (`platform.idempotency_records` key for the event id), the grant (`identity.property_access_grants` count for the property). The audit `actor_id` is compared with the internal id of `H1` (read in S5a style), never with the provider subject, which is not selected. Ids and counts only. | the rows as ids |
+| S12 | E | AC-16: compute the difference between the `POST /properties` response time and the first successful read (from S8, or the `recorded_at` and the grant row's `created_at` from S11 for a server-side figure). Repeat S8 once more with a second property or note the one sample honestly. | the figure, ms |
+| S13 | E | Negative paths on Staging by API (no credentials in the PR): anonymous `curl -X POST $API/properties` returns 401 and the S3 counts are unchanged. | statuses, counts |
+| S14 | O | As `A`: close the region and remove the coverage with a fresh cookie (S6): `.../close`, then `.../coverage` with `{"expected_version":<v>,"postal_codes":[]}`. | statuses (AC-17 second half) |
+| S15 | E | Read-only: the region is `CLOSED` with no codes (`GET $API/manage/markets`, as `A`, or the SQL); counts after the run versus S3 explained row by row. | before and after counts |
+| S16 | E (after OD-VS-001-04 = A) | Revoke the bootstrap role: `UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = '<A internal user id>' AND revoked_at IS NULL;` in the same logged way (a second owner-approved write), and verify `SELECT count(*)` of active assignments for `A` is 0. | the count |
+| S17 | E | Post the evidence block to the PR (AC-14, AC-15, AC-16, AC-10, AC-17), update the progress report and the plan's measurement figure, set the PR ready. | PR comment |
+
+**Cleanup, in full.** Closed region and empty coverage (S14); the bootstrap role revoked (S16); the waitlist entry left and the consent withdrawn (S9). What stays, by design and with the owner's approval (OD-VS-001-02): the synthetic users, households, properties, the property and its equipment, the audit rows and the outbox rows (append-only, permanent), idempotency records (30 days), and the Stytch Test users. Nothing is deleted from `platform.audit_events` or `platform.outbox_events`. No R2 object is written.
+
+**Failure handling.** A missing hop is a failed run, not an ambiguity to smooth over: record the correlation id, the failing hop and open a defect with the owning requirement (Ops Fallback). If the account stays `PENDING_VERIFICATION` after the email code, the verifier path (ADR-0014) has not accepted the Stytch factor: stop, record, defect against FIX-HO-001.
+
+**Read-only SQL used in S3b and S11.** All run inside `BEGIN READ ONLY; … ROLLBACK;` with the container's own `psql` settings, `-X -A -t -v ON_ERROR_STOP=1`, and print counts and identifiers only (never an address, an email, a payload or a subject). `railway ssh`'s exit status is not trusted (FIX-DATA-006 drill lesson): every script prints a `RUN step=<n> done` sentinel line, and a missing sentinel is a failed step.
+
+### 2.6 What the owner must do by hand (short)
+
+1. Decide OD-VS-001-04 (the first administrator; recommendation A, or B, or C).
+2. Choose three mailboxes for `A`, `H1`, `H2` and keep them in the password manager; confirm Staging sign-in is live; check whether Stytch Test has a fixed sandbox code.
+3. Sit with engineering for the run (about 45 minutes): sign in as `A`, `H1` and `H2` by typing the emailed codes, do the browser steps S4, S6, S8, S9, S14 and copy the correlation ids and the admin cookie as described. Nothing else needs the owner.
+
+### 2.7 Test matrix (part 2)
+
+| AC | State on this branch |
+| -- | -------------------- |
+| AC-01 | CI browser spec (section 2.2); with part 1, the worker and Redis hops |
+| AC-02 | CI browser end done; Staging end in S10 and S11 |
+| AC-10, AC-14, AC-15, AC-17 (Staging) | Runbook S0 to S17; not run |
+| AC-16 | CI figure recorded; Staging figure in S12 |
+
+### 2.8 Decisions (part 2)
+
+| ID | Decision | Adopted | Alternative |
+| -- | -------- | ------- | ----------- |
+| D8 | How the browser sees rows | A read-only control route in the E2E composition (ids and names only) | A `pg` dependency in `tests/e2e` (new dependency) |
+| D9 | Client bound | Keep `ACCESS_GRANT_WAIT` as measured, marked pending Staging | Invent a new figure |
+| D10 | Staging browser run | By hand with a human reading the emailed code | Automation that reads the owner's mailbox (a credential and a new integration) |
+| D11 | First administrator | Not decided; OD-VS-001-04 with A recommended | A silent direct insert (refused) |

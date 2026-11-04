@@ -442,6 +442,30 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, 204, {});
           return;
         }
+        // FIX-VS-001 part 2: read-only evidence of one correlation identifier (AC-02), the audit and
+        // outbox rows the browser's request left. Ids and names only, never a payload.
+        if (request.method === 'GET' && url.pathname === '/rows/by-correlation') {
+          const correlation = url.searchParams.get('id') ?? '';
+          if (!/^[0-9a-f-]{36}$/.test(correlation)) {
+            send(response, 400, {});
+            return;
+          }
+          const rows = await database.transaction(async (tx) => {
+            const audit = await tx.query(
+              `SELECT action, actor_type, actor_id, request_id, correlation_id
+                 FROM platform.audit_events WHERE correlation_id = $1 ORDER BY occurred_at`,
+              [correlation],
+            );
+            const outbox = await tx.query(
+              `SELECT id, event_type, correlation_id, market_id, actor_id, (published_at IS NOT NULL) AS published
+                 FROM platform.outbox_events WHERE correlation_id = $1 ORDER BY recorded_at`,
+              [correlation],
+            );
+            return { audit: audit.rows, outbox: outbox.rows };
+          });
+          send(response, 200, rows);
+          return;
+        }
         if (request.method === 'GET' && url.pathname === '/ready') {
           send(response, 200, { ready: true });
           return;

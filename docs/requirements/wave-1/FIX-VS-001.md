@@ -1,6 +1,6 @@
 # FIX-VS-001 - Account + Property end-to-end
 
-**Status:** IN_PROGRESS (part 1, the server-side proof, merged on PR #200; part 2, the browser and Staging proof, has not started)  
+**Status:** IN_PROGRESS (part 1, the server-side proof, merged on PR #200; part 2, the browser and Staging proof: the CI browser spec and the runbook are on its draft PR, the Staging run waits for the owner, plan section 2.4 and OD-VS-001-04)  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 21 of 21  
 **Priority:** P0  
@@ -225,6 +225,7 @@ Worker stopped and restarted; consumer failing once; HTTP retry with the same ke
 | OD-VS-001-01 | Staging test identities at the chosen provider and where their credentials are held (outside the repository and GitHub) | Founder (owner action) | AC-14 |
 | OD-VS-001-02 | Approval to create synthetic records in Staging, including permanent append-only audit and outbox rows, and the read-only access path used to check those rows on Staging | Founder | AC-14 |
 | OD-VS-001-03 | Approval for a `platform_admin` to set synthetic, non-pilot coverage on Staging and open the placeholder region for the run, then close it | Founder | AC-14, AC-17 |
+| OD-VS-001-04 | The first `platform_admin` on Staging: no application path creates one (`assignRole` needs a registered operator), so the owner chooses an approved one-time, logged insert for the run (recommended), a new first-administrator requirement, or a run without the primary flow (`docs/implementation/FIX-VS-001-plan.md`, section 2.4) | Founder (owner action) | AC-14, AC-17 on Staging |
 | OD-0011-3 | Which consent covers keeping waitlist details. Decided by the founder on 2026-11-02: a fifth FD-14 consent type | Founder | Nothing; AC-10 |
 | OD-0012-1 | Household roles. Decided by the founder on 2026-11-02 (`owner` and `member`, ADR-0012 R20) | Founder | Nothing; the person who creates the household is its `owner` |
 | OD-DATA-006-05 | How long deleted data may survive in backups and what a restore must re-apply | Founder with counsel | Nothing here; before beta |
