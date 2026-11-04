@@ -24,8 +24,11 @@ describe('the entry points', () => {
       'AUTH_CREDENTIAL_EXPIRED',
       'AUTH_CREDENTIAL_INVALID',
       'AUTH_ERRORS',
+      'AUTH_FACTORS',
       'AUTH_FORBIDDEN',
+      'AUTH_MULTI_FACTOR_REQUIRED',
       'AUTH_PROVIDER_UNAVAILABLE',
+      'AUTH_RECENT_SIGN_IN_REQUIRED',
       'AUTH_REQUIRED',
       'BearerCredential',
       'DENY_ALL_AUTHORIZER',
@@ -35,6 +38,7 @@ describe('the entry points', () => {
       'MAX_RESOURCE_ID_LENGTH',
       'MAX_RESOURCE_TYPE_LENGTH',
       'MAX_SUBJECT_LENGTH',
+      'RECENT_AUTHENTICATION_WINDOW_MS',
       'authenticate',
       'authenticatedPrincipal',
       'authorize',
@@ -47,7 +51,10 @@ describe('the entry points', () => {
       'isPermissionDefinition',
       'isPrincipal',
       'parseAuthorizationHeader',
+      'readAuthenticationFacts',
       'requireAuthenticated',
+      'requireFactors',
+      'requireRecentAuthentication',
     ]);
   });
 
