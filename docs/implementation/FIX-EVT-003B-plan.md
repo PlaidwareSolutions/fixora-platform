@@ -73,4 +73,37 @@ Unit (scripted transaction and publisher): the detection rule (marker, open fail
 
 ## 2. Phase 2 implementation record
 
-(Completed after implementation.)
+### 2.1 What was built
+
+- `platform/database/migrations/0022_outbox-redispatch.sql`: `redispatch_settled_at`, the partial index, the backfill (D2).
+- `@fixora/platform-outbox`: `readWatchedEvents`, `settleRedispatch`, `readOpenJobFailureKeys`. `@fixora/platform-idempotency`: `readProcessedEvents`. `@fixora/platform-queues`: `hasJob` on the publisher (`getJob` on `QueueLike`), `EVENT_REDISPATCH_EXPIRED`.
+- `apps/worker/src/redispatch.ts`: `createRedispatchJob`, registered on the scheduler in `bootstrap.ts` beside the retention, policy and account deletion jobs. `maxAgeMs` is `MARKER_WINDOW_MS - redeliveryHorizonMs(dispatch, consumer settings)`.
+- READMEs of the worker, outbox, queues and database; the worker README no longer lists limitation N as open.
+
+### 2.2 Implementation choices the plan left open
+
+- The sweep does not settle a row it has just sent again; the next run settles it once the markers exist, so a sweep never hides a send that did not take effect.
+- A failed lookup, send or read ends the run as `failed` with the stable code; rows already settled in that run stay settled.
+- The bootstrap smoke test waited for "two jobs finished"; with a fourth, fast job that raced the retention run (outcome `interrupted`), so it now waits for the retention and policy jobs by name.
+
+### 2.3 Validation (local; PostgreSQL 16-class local server, Redis, fresh database per package)
+
+Unit, typecheck, lint and `test:architecture` for `platform-outbox`, `platform-queues`, `platform-idempotency`, `platform-database` and `worker`: all passed. Integration: `platform-database` (6 files), `platform-queues` (2), `platform-outbox` (3), `platform-idempotency` (4 files, 28 tests), `worker` (3 files, 17 tests, run twice). `events:validate` and the workspace, secret and format checks passed. The full battery was not run. Acceptance criteria:
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `redispatch.integration.test.ts`: dispatcher publishes and marks the row; every Redis key of the run is deleted; with the runner up and no sweep nothing is applied; one sweep later one access grant and one marker exist, one publish |
+| AC-02 | same file: all consumers applied, the sweep sends nothing and settles; a forced redelivery of the same envelope logs `duplicate` and leaves grant, marker and outbox row counts unchanged |
+| AC-03 | same file: three sweeps, one publish, one grant. Unit: the page loop and the settle are idempotent |
+| AC-04 | integration (row 29 days old: one open `event-redispatch` failure, not sent, not applied, second sweep records nothing) and unit (just inside and just past the cutoff, and past the window) |
+| AC-05 | integration log capture: event id, consumer and correlation id present; household id and property id absent; unit: payload text absent |
+| AC-06 | integration: Redis reported down, then a failing lookup: `failed`, row unmarked, nothing applied; then a healthy sweep applies it. Unit: nothing is read when down |
+| AC-07 | no event, registry, consumer or OpenAPI file changed; `events:validate` passed |
+| AC-08 | FIX-ID-004 plan section 1.11, item N, is closed by this requirement (worker README updated) |
+
+The failed-consumer flow is the existing FIX-ID-004 retry and exhaustion path, unchanged; the unit test shows that a consumer with an open failure row is not owed.
+
+### 2.4 Not done here
+
+The progress report row and the independent STANDARD review are the delivery steps after this record. No Railway change, no ADR, no variable.
+
