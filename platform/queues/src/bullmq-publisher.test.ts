@@ -25,7 +25,7 @@ const logger = createLogger({
 });
 
 /** A scripted queue factory: records what is created and added, fails on request. */
-function fakeQueues(failure?: Error) {
+function fakeQueues(failure?: Error, held: ReadonlySet<string> = new Set()) {
   const created: { name: string; prefix: string }[] = [];
   const added: { queue: string; name: string; data: unknown; jobId: string }[] = [];
   const closed: string[] = [];
@@ -37,7 +37,10 @@ function fakeQueues(failure?: Error) {
         added.push({ queue: name, name: jobName, data, jobId: opts.jobId });
         return Promise.resolve({ id: opts.jobId });
       },
-      getJob: () => Promise.resolve(undefined),
+      getJob: (jobId) => {
+        if (failure !== undefined) return Promise.reject(failure);
+        return Promise.resolve(held.has(jobId) ? { id: jobId } : undefined);
+      },
       close: () => {
         closed.push(name);
         return Promise.resolve();
@@ -78,6 +81,35 @@ describe('createBullmqEventPublisher over a scripted queue', () => {
     await publisher.close();
     expect(queues.closed).toEqual(['core-jobs']);
     await expect(publisher.publish(envelope)).rejects.toThrow(TypeError);
+  });
+
+  test('hasJob (FIX-EVT-003B) is true while Redis holds the job in any state and false once it is gone; a Redis failure is an error, never false', async () => {
+    const held = fakeQueues(undefined, new Set([ID]));
+    const publisher = createBullmqEventPublisher({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: held.factory,
+    });
+    await expect(publisher.hasJob(envelope)).resolves.toBe(true);
+    await expect(
+      publisher.hasJob({ ...envelope, event_id: '0f6a9a3e-6c2b-4f0e-9b1a-00000000e002' }),
+    ).resolves.toBe(false);
+    await expect(publisher.hasJob({ event_id: 'bad', event_type: 'x' } as never)).rejects.toThrow(
+      TypeError,
+    );
+    await publisher.close();
+    await expect(publisher.hasJob(envelope)).rejects.toThrow(TypeError);
+    const failing = createBullmqEventPublisher({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: fakeQueues(new Error('ECONNREFUSED 10.0.0.9:6379')).factory,
+    });
+    const error = await failing.hasJob(envelope).catch((e: unknown) => e);
+    expect(isAppError(error) && error.code).toBe('REDIS_UNAVAILABLE');
+    expect(JSON.stringify(error)).not.toContain('10.0.0.9');
+    await failing.close();
   });
 
   test('a queue failure is QUEUE_PUBLISH_FAILED with the cause kept off the wire; a bad envelope or connection is a TypeError', async () => {

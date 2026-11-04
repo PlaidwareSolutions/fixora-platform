@@ -149,6 +149,14 @@ its own correlation, so none depends on another's order. `DATABASE_URL=postgres:
 database shared with the database and audit suites, under the same marker guard; CI runs it with
 the other integration suites one task at a time.
 
+## Redispatch support (FIX-EVT-003B)
+
+`readWatchedEvents(tx, { after?, limit })` returns published rows the worker's redispatch sweep still
+watches (`published_at` set, `redispatch_settled_at` null, oldest first, keyset on `(published_at, id)`)
+with the stored envelope; `settleRedispatch(tx, eventIds, at)` sets `redispatch_settled_at` (never
+`published_at`); `readOpenJobFailureKeys(tx, { jobTypes, jobIds })` answers which `(job type, job id)` pairs
+have an open `platform.job_failures` row. The sweep itself is in `apps/worker`.
+
 ## Dispatch (FIX-EVT-003)
 
 `createOutboxDispatcher({ database, publisher, logger, settings })` is what `fixora-worker` runs.

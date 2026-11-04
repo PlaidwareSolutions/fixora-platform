@@ -142,6 +142,13 @@ unacknowledged, which BullMQ delivers again; `close()` obliterates the four appr
 the run prefix and `remainingKeys()` proves nothing is left. It is a test instrument for the Wave 1
 readiness proof (`apps/api/src/readiness.integration.test.ts`), not a consumer runner.
 
+## Lost-job lookup (FIX-EVT-003B)
+
+`publisher.hasJob(envelope)` is a read-only lookup of the job whose id is the event id, in any state
+(waiting, delayed, active, completed or failed within the retention): `false` means Redis lost it. A
+Redis failure is `REDIS_UNAVAILABLE` or `REDIS_COMMAND_FAILED`, never `false`. `EVENT_REDISPATCH_EXPIRED`
+is the code the worker records for a published row too old to resend.
+
 ## The queue topology (FIX-EVT-003)
 
 `QUEUE_NAMES` are the four physical queues of Initial Deployment Specification section 16
