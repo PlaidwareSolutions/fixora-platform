@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+
+import { securityHeaders } from './security-headers';
+
+const NONCE = 'MDEyMzQ1Njc4OWFiY2RlZg==';
+
+describe('securityHeaders (AC-14)', () => {
+  it('sends a nonce CSP with strict-dynamic, the API and provider origins, and the other headers', () => {
+    const headers = securityHeaders({
+      nonce: NONCE,
+      apiOrigin: 'https://api.example.test',
+      provider: { connect: ['https://idp.example.test'], frame: [], script: [] },
+      developmentRuntime: false,
+    });
+    const csp = headers['content-security-policy'] ?? '';
+    expect(csp).toContain(`script-src 'self' 'nonce-${NONCE}' 'strict-dynamic'`);
+    expect(csp).toContain("connect-src 'self' https://api.example.test https://idp.example.test");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("frame-src 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain('upgrade-insecure-requests');
+    expect(csp).not.toContain('unsafe-eval');
+    expect(headers).toMatchObject({
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+      'cache-control': 'no-store',
+    });
+  });
+
+  it("allows Next's development runtime only when asked, and refuses a malformed nonce", () => {
+    const development = securityHeaders({
+      nonce: NONCE,
+      apiOrigin: 'http://127.0.0.1:4310',
+      provider: { connect: [], frame: [], script: [] },
+      developmentRuntime: true,
+    });
+    expect(development['content-security-policy']).toContain("'unsafe-eval'");
+    expect(() =>
+      securityHeaders({
+        nonce: "x' 'unsafe-inline",
+        apiOrigin: 'a',
+        provider: { connect: [], frame: [], script: [] },
+        developmentRuntime: false,
+      }),
+    ).toThrow();
+  });
+});

@@ -1,0 +1,81 @@
+/**
+ * Client reporting (FIX-HO-001 D12; OD-HO-001-05 keeps the vendor open): a vendor-neutral port with
+ * a redacting composer. Reports carry a kind, a name, the route, a stable code, the correlation id
+ * and a state, never personal data or session material: a field whose name looks like a credential,
+ * a key, an email address or a provider subject is refused before any sink sees it.
+ */
+
+export type ReportKind = 'error' | 'funnel';
+
+/** The funnel events of FIX-HO-001 (no personal data; the app README lists them). */
+export const FUNNEL_EVENTS = Object.freeze([
+  'sign_in_started',
+  'sign_in_completed',
+  'terms_accepted_viewed',
+  'household_created_viewed',
+  // FIX-HO-002 (property onboarding)
+  'property_onboarding_started',
+  'zone_check_completed',
+  'property_created_viewed',
+  'equipment_step_completed',
+  'equipment_step_skipped',
+  'waitlist_offer_viewed',
+  'waitlist_joined_viewed',
+  // FIX-HO-003 (property dashboard)
+  'property_dashboard_viewed',
+  'equipment_list_viewed',
+  'fact_provenance_viewed',
+] as const);
+
+export interface ClientReport {
+  readonly kind: ReportKind;
+  readonly name: string;
+  readonly route: string;
+  readonly code?: string;
+  readonly correlationId?: string;
+  readonly state?: string;
+  /** The market the server named for the property (uuid only; K1, FIX-HO-002 D12). */
+  readonly marketId?: string;
+}
+
+export type ReportSink = (report: ClientReport) => void;
+
+export interface ClientReporter {
+  report(fields: Readonly<Record<string, unknown>>): void;
+}
+
+const ALLOWED = new Set(['kind', 'name', 'route', 'code', 'correlationId', 'state', 'marketId']);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const FORBIDDEN =
+  /token|credential|secret|password|authorization|cookie|session|key|email|subject|code_value/i;
+const SAFE_VALUE = /^[A-Za-z0-9._:/\-[\]]{0,200}$/;
+
+/** Builds a reporter over a sink; an unknown or forbidden field, or an unsafe value, drops the report. */
+export function createReporter(sink: ReportSink): ClientReporter {
+  return Object.freeze({
+    report(fields: Readonly<Record<string, unknown>>) {
+      for (const [name, value] of Object.entries(fields)) {
+        if (!ALLOWED.has(name) || FORBIDDEN.test(name)) return;
+        if (typeof value !== 'string' || !SAFE_VALUE.test(value)) return;
+        // the market is an identifier: only a uuid may travel in its field
+        if (name === 'marketId' && !UUID.test(value)) return;
+      }
+      if (fields.kind !== 'error' && fields.kind !== 'funnel') return;
+      if (typeof fields.name !== 'string' || typeof fields.route !== 'string') return;
+      try {
+        sink(fields as unknown as ClientReport);
+      } catch {
+        // reporting never breaks a screen
+      }
+    },
+  });
+}
+
+/** Development only: the browser console, nothing leaves the device. */
+export const consoleSink: ReportSink = (report) => {
+  // eslint-disable-next-line no-console -- the development sink is the console by design
+  console.info('[fixora report]', report);
+};
+
+/** Production until OD-HO-001-05 picks a vendor: nothing is sent. */
+export const silentSink: ReportSink = () => undefined;

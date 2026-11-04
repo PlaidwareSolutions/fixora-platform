@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+
+import { ROUTES } from './routes';
+
+const id = '11111111-1111-4111-8111-111111111111';
+
+describe('the homeowner routes (K1)', () => {
+  it('builds the FIX-HO-002 routes', () => {
+    expect(ROUTES.propertyOnboarding).toBe('/property/onboard');
+    expect(ROUTES.propertyOnboardEquipment(id)).toBe(`/property/onboard/equipment?property=${id}`);
+    expect(ROUTES.propertyOnboardDone(id)).toBe(`/property/onboard/done?property=${id}`);
+    expect(ROUTES.waitlist).toBe('/waitlist');
+  });
+
+  it('builds the FIX-HO-003 routes', () => {
+    expect(ROUTES.property).toBe('/property');
+    expect(ROUTES.propertyFor(id)).toBe(`/property?property=${id}`);
+    expect(ROUTES.propertyEquipmentList(id)).toBe(`/property/equipment?property=${id}`);
+    expect(ROUTES.propertyEquipmentItem(id, 'e1')).toBe(`/property/equipment/e1?property=${id}`);
+  });
+
+  it('encodes identifiers so they cannot add path or query parts', () => {
+    expect(ROUTES.propertyOnboardEquipment('a&b=c')).toBe(
+      '/property/onboard/equipment?property=a%26b%3Dc',
+    );
+    expect(ROUTES.propertyEquipmentItem(id, '../x')).toContain('/equipment/..%2Fx?');
+  });
+});

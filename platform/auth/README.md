@@ -129,9 +129,11 @@ type AuthenticationVerdict =
   | { readonly kind: 'expired' };
 ```
 
-- The identity vendor is an unresolved decision (Constitution section 33). An adapter implements
-  this port behind the boundary and owns its own timeout and retry policy (adapter conventions,
-  FIX-PLAT-008). No adapter, configuration key or vendor type exists in this requirement.
+- The identity vendor is Stytch (founder decision OD-HO-001-04, 2026-11-03). Its server adapter is
+  `@fixora/platform-auth-stytch` (FIX-HO-001), which implements this port behind the boundary and
+  owns its own timeout policy (adapter conventions, FIX-PLAT-008); `apps/api` selects it with
+  `AUTH_PROVIDER` (`unselected` until the owner sets the sealed variables). This package itself
+  still holds no adapter, configuration key or vendor type.
 - **Operational failure is not a verdict.** An adapter that cannot reach or trust its provider
   throws; `authenticate` turns that into `AUTH_PROVIDER_UNAVAILABLE`.
 - **The verdict is closed at runtime too.** `authenticate` accepts only a plain object whose own
@@ -323,12 +325,12 @@ internal `actor_id` enters once the identity mapping exists.
   enforce the package contract. It imports no domain (`ARCH_FOUNDATION_DOMAIN_IMPORT`), no vendor
   SDK and nothing from `@fixora/platform-database` or `@fixora/platform-observability`.
 - Server-only: browser-bound code of the web clients may import neither entry
-  (`ARCH_BROWSER_SERVER_IMPORT`). `@fixora/auth-client` stays a skeleton; no browser authentication
-  behaviour exists.
-- No configuration section and no environment variable. Provider selection and the first real
-  adapter are deferred; selecting the identity vendor is an unresolved decision (Constitution
-  section 33) and a material security/auth change that needs an Architecture Decision Record
-  (section 31).
+  (`ARCH_BROWSER_SERVER_IMPORT`). The browser side is `@fixora/auth-client` (FIX-HO-001: the sign-in
+  port, the session controller and one adapter per entry).
+- No configuration section and no environment variable here; the provider's keys belong to its
+  adapter package. Authentication time and factors on the verdict (recent sign-in, staff MFA,
+  email verification) are ADR-0014 (Accepted 2026-11-03, not yet implemented); the browser session transport is
+  ADR-0013 (Accepted 2026-11-03).
 - Not here, with owners: HTTP wiring, request pipeline and anonymous-route policy (FIX-API-001);
   OpenAPI security schemes and the codes in the contract (FIX-API-002); roles, permissions as
   data, memberships and access grants (Customer & Identity, FIX-ID-001) and the `Authorizer`
@@ -337,3 +339,7 @@ internal `actor_id` enters once the identity mapping exists.
   duties and system principals (no owner assigned); policy (FIX-PLAT-006); audit and the audit `actor` (FIX-SEC-003);
   the identity mapping and `identity` persistence (Customer & Identity, FIX-ID-001); metrics
   (FIX-OBS-002); adapter conventions (FIX-PLAT-008).
+
+## Authentication facts and step-up (ADR-0014, FIX-HO-001)
+
+An `authenticated` verdict may carry the closed `authentication` facts `{ authenticatedAt, factors, emailVerified }` (factors from `AUTH_FACTORS`); `readVerdict` refuses any other shape, so a malformed report is `AUTH_PROVIDER_UNAVAILABLE`, never a guess. `AuthenticatedPrincipal.authentication` carries them (metadata only, never identity or authority). `requireRecentAuthentication(principal, { now })` (window `RECENT_AUTHENTICATION_WINDOW_MS`, 15 minutes, OD-HO-001-04 item 6) throws `AUTH_RECENT_SIGN_IN_REQUIRED`; `requireMultiFactor(principal)` throws `AUTH_MULTI_FACTOR_REQUIRED` unless two distinct factor kinds are shown. Both fail closed when the provider reported nothing. Routes opt in through `access.recentAuthentication` and `access.requiredFactors` in `apps/api`.

@@ -1,0 +1,283 @@
+# FIXORA
+# Founder Decisions Needed for Wave 2 and Wave 3
+
+**Status:** Merged to `main` on the founder's decision of 2026-11-04; open decisions stay as named placeholders. This file asks nothing by itself: the owner answers in question rounds, not in pull request approvals, and an answer is then recorded in a founder-decision record (`docs/01-business/founder-decisions/`).
+**Covers:** Wave 2 (Diagnosis) and Wave 3 (Supply / Technician Onboarding).
+**Rule:** this file invents no value and chooses no vendor (Architecture Constitution section 33; `CLAUDE.md`, "Core Rules"). Where a recommendation is given it is about the order, the process or a safe default, never a threshold or a vendor.
+
+Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn, OD-nnnn-n) keep their own.
+
+## 1. Already decided: do not ask again
+
+| Subject | Decision | Source |
+| --- | --- | --- |
+| Launch corridor | West / Southwest Greater Houston (Katy, Fulshear, Richmond, Sugar Land); two pilot communities, one newer master-planned with an HOA and one established; same corridor; named before Wave 3 supply onboarding; a service zone is a ZIP list | FD-01 statements 1 to 6 |
+| Out-of-area homeowners | Account plus waitlist; keeping details follows FD-14 | FD-01 statement 7; ADR-0011 OD-0011-3 |
+| Consents | Four separate, individually withdrawable consents (media capture, audio narration, AI training and evaluation, marketing) plus a fifth for the waitlist; without media capture a homeowner can still book without video intake; without AI training consent the data serves only that customer | FD-14 statement 1 and the amendment of 2026-11-02 |
+| Account deletion | Personal data and personal media deleted; the property keeps anonymised service history; legally required records kept with personal data removed where possible | FD-14 statement 2 |
+| Audit records | Unchanged; the identity link is erased on deletion | FD-14 statement 3 |
+| People in media | Capture screens say to keep people out of frame; the homeowner confirms permission for anyone visible; reviewers can flag and restrict; no automatic blurring | FD-14 statement 4 |
+| Raw diagnosis media | Raw video and audio deleted one year after the job closes; key frames, transcript and confirmed findings kept with the home record; a legal or claim hold overrides | FD-14 statement 5 |
+| Home sale | Facts pass to the next owner; photos and video only if the seller agrees | FD-14 statement 6 |
+| AI vendors | At most 30 days of safety and abuse retention, under contract, never for training; the privacy notice discloses it | FD-14 statement 7 |
+| Technical records | Outbox and duplicate markers 30 days, resolved failures one year, idempotency keys 30 days | FD-14 statement 8 |
+| Identity provider | Stytch; sign-in methods; staff MFA; 15-minute recent sign-in for account closure, deletion and sign-in email change; session lengths | `docs/01-business/founder-decisions/OD-HO-001-04-identity-provider.md` |
+| Browser session transport | Option A (Bearer) now; revisit before the invited homeowner beta | ADR-0013 |
+| Household roles | `owner` and `member`; several owners; last owner closing promotes the earliest member | ADR-0012 R20; OD-0012-1 |
+| Registration screening | None in Wave 1; revisited before beta | ADR-0011 OD-0011-1 |
+| Out-of-area property creation | Allowed | OD-HOME-006-01 |
+| Policy self-approval | Sole `platform_admin` in Development only | ADR-0010 OD-0010-1 |
+| Release path | Sandbox, internal alpha, invited homeowner beta, controlled paid pilot | `docs/01-business/master-business-plan.md` section 14.1 |
+| Homeowner diagnosis screens | FIX-HO-004 to 007 are Wave 2; FIX-ID-006 and FIX-RISK-006 are Wave 2 rows | Wave 1 execution sequence, founder decisions of 2026-11-02 |
+| FIX-HOME-005 part B | Ships in Wave 2 with FIX-ID-006, after OD-0011-2 and OD-RISK-002-04 | Wave 1 execution sequence, 2026-11-03 Q4 |
+| Signed-upload smoke | FIX-HO-005 adds the Staging signed-upload check (OD-DEP-007-04) | `docs/implementation/FIX-DEP-007-plan.md` D8 |
+| Hosting | Railway Development and Staging in the existing workspace, $50 monthly monitored budget; Cloudflare account of solutions@plaidware.com | Progress report; Railway decisions of 2026-11-01 |
+| Contractor roles (proposed default only) | One `contractor_admin` per organization, a sole proprietor holds both roles: proposed in ADR-0012 OD-0012-2, not yet decided | ADR-0012 (listed in section 4 as OD-W3-07) |
+| Wave 2 early start (lane A) | `FIX-DIAG-001` and `FIX-DIAG-003` start alongside Wave 1 as one lane. Wave 1 merges always come first; this lane pauses first if usage limits bite | Founder decision round 1, 2026-11-03, item 1 |
+| Lost-job redispatch | A job lost from Redis after its outbox row was marked published is redispatched from the outbox. This closes open limitation N (`docs/implementation/FIX-ID-004-plan.md` section 1.11) as the new Wave 2 item `FIX-EVT-003B` (proposed ID, needs a catalog row), delivered before the first invited users; its design is in its own plan | Founder decision round 1, 2026-11-03, item 2 |
+| Case review, alpha and beta (OD-W2-05) | Internal alpha: an audited script or API client run by a named engineer. Before the invited beta: `FIX-OPSW-001` and `FIX-OPSW-005` move forward into Wave 2 (correction C-3). The turnaround target stays open and is the founder's number | Founder decision round 1, 2026-11-03, item 3 |
+| Estimates in Wave 2 (OD-W2-06) | Build the versioned estimate record (FIX-DIAG-001 to 003); show no figures in Wave 2 | Founder decision round 1, 2026-11-03, item 4 |
+| Plan merges now (round 2, item 1) | The Wave 2 plan merges to `main` now; open decisions stay as named placeholders | Founder decision round 2, 2026-11-04, item 1 |
+| Password and passkey sign-up (round 2, item 2) | Password sign-up with email verification, password reset and passkey registration become one new Wave 2 item, `FIX-HO-021`, delivered before the first invited users. It covers: a password created in the SDK has an unverified email so an account can stick at `/account/pending`; `Manage user data` is off in Stytch and may need turning on (OD-HO-021-02); the `HOMEOWNER_OFFERED` configuration brings the hidden buttons back; Google and Apple need provider credentials and Apple needs a paid developer account, which stays a spend decision (OD-HO-021-01) | Founder decision round 2, 2026-11-04, item 2 |
+| Catalog corrections (round 2, item 3) | Approved and applied: FIX-DIAG-004 split into four rows (FIX-DIAG-004, -006, -007, -008); FIX-HOME-007 for FIX-HOME-005 part B; FIX-EVT-003B; FIX-HO-021; the real dependencies in place of `-` for the Wave 2 rows; FIX-OPSW-001 and FIX-OPSW-005 moved to Wave 2 (round 1, C-3). Catalog now 225 rows, 20 in Wave 2. Whether FIX-OPS-001 to 005 must also move: no, per the analysis in the sequence; they are not moved. Wave 3 corrections are not approved and stay proposed | Founder decision round 2, 2026-11-04, item 3 |
+| Diagnosis photos (round 2, item 4) | Treated like key frames: kept with the home record, deleted with personal media on account deletion (FIX-DIAG-001 OD-DIAG-001-02; FIX-DIAG-004 and FIX-DIAG-008). The extracted audio track stays open: FD-14 statement 5 names raw audio deleted one year after close and lists key frames, transcript and findings as kept, but does not name the extracted track (default reading: deleted with the raw media). Counsel may still review | Founder decision round 2, 2026-11-04, item 4; FD-14 statements 2 and 5 |
+
+## 2. How the decisions are grouped
+
+Decisions go to the owner in a few rounds, one subject per round, each question with its trade-offs (the interview format of FD-01, FD-14 and OD-HO-001-04). Suggested order: round A (counsel's brief, no founder choice, send now), round B (AI vendor, in one sitting with media limits), round C (safety, review and intake content), round D (Wave 3 supply rules, held until Wave 2 is under way).
+
+Who decides: **Founder** (a business position), **Counsel** (a legal answer the founder then records), **Vendor choice** (founder selects after engineering has filtered by criteria, as in OD-HO-001-04).
+
+## 3. Wave 2 decisions
+
+### OD-W2-01 AI vendor and model (vendor choice)
+
+- **Question.** Which company's AI service reads the homeowner's video, audio and photos, and which model?
+- **Why it matters.** It is the largest recurring cost and the largest privacy exposure: home interiors, voices and people may be sent to it (`docs/04-domains/03-diagnosis-ai.md` section 18). FD-14 statement 7 already limits it: at most 30 days' safety retention, under contract, never training. The Constitution (section 11, rule 6) requires every provider SDK to sit behind an adapter, so the choice stays replaceable.
+- **Who.** Vendor choice by the founder; engineering filters by criteria and records the evidence, makes no recommendation of a vendor.
+- **Blocks.** FIX-DIAG-004 Part C (provider adapter and orchestrator), the real analysis in FIX-HO-006/007, FIX-VS-002. Everything else builds on a fake provider.
+- **Options.**
+
+| Option | Trade-off |
+| --- | --- |
+| A. One multimodal provider for video, audio and reasoning | Fewest contracts and adapters; one data processor to disclose; less choice per task |
+| B. Separate providers for transcription, vision and reasoning (the five interfaces of Initial Deployment Specification section 42) | Best tool per task; several contracts, several disclosures, more cost tracking |
+| C. Self-hosted open models | Media never leaves Fixora; needs GPU hosting, a new service and therefore an ADR (Constitution section 31) and spend approval |
+
+- **Recommendation.** Decide the criteria now, the vendor later: a contract that meets FD-14 statement 7 in writing, US processing, a data-processing agreement, no training on inputs, a documented deletion route, a price Fixora can model against the $50 budget plus a to-be-set AI budget. Run a short bake-off on non-customer test media before the round. Engineering recommends no vendor. Record the choice in an ADR (FD-14 consequences table, "Media sent to AI vendors").
+- **Related.** A monthly AI spend ceiling is a separate commercial value (OD-W2-12).
+
+### OD-W2-02 Media rules: length, size, types, number of clips (founder, engineering proposes)
+
+- **Question.** How long, how large and what kind of video, audio and photo may a homeowner upload for one case?
+- **Why it matters.** It sets upload failure rates on mobile networks, AI cost per case and storage. `docs/05-platform/` and the storage package choose no limit (`platform/storage/README.md`, "Boundaries"); Initial Deployment Specification section 66 requires validation before expensive processing but sets no number.
+- **Who.** Founder, on an engineering proposal built from the chosen vendor's limits (so it depends on OD-W2-01).
+- **Blocks.** `RequestMediaUpload` validation in FIX-DIAG-002, FIX-HO-005 capture screens and compression.
+- **Options.** Strict limits (cheap, more re-captures); generous limits (better evidence, higher cost); strict first with a flag-free server setting that can change without a release.
+- **Recommendation.** Keep every limit in server configuration or governed data, never in code or in the client alone; start strict for internal alpha. The numbers wait for the founder.
+
+### OD-W2-03 Trades and supported job types (FD-02, founder)
+
+- **Question.** Which trades and problem types does the diagnosis cover at the start?
+- **Why it matters.** Intake questions, safety rules and the AI's coverage are all per trade (`docs/01-business/master-business-plan.md` sections 8.3, 11.2); an out-of-scope case must come back as `UNSUPPORTED` (domain specification section 5).
+- **Blocks.** Real intake question sets (FIX-HO-004), the supported list used by `StartAnalysis`. Placeholders keep the build going.
+- **Options.** One or two trades first (cheapest to test and review); a wider list (more demand, thinner quality); trades chosen from the supply side after the pilot communities are named (FD-01 F-1).
+- **Recommendation.** A narrow list, chosen together with the supply conversation of Wave 3, since a diagnosis for a trade with no technician cannot be served. The list is the founder's.
+
+### OD-W2-04 Safety rules, review thresholds and do-it-yourself guidance (FD-03, FD-04, founder; counsel for wording)
+
+- **Question.** Which conditions always stop automation (gas smell, smoke, arcing, active flooding, possible structural problems are given only as examples in the business plan section 4.5), when must a person review, and is any "you may fix this yourself" guidance allowed at all?
+- **Why it matters.** Safety decisions must not rest on model confidence alone (Constitution section 11, rule 4) and thresholds may not be invented (section 33, "DIY eligibility thresholds", "AI auto-approval thresholds"). Wrong reassurance is the first owner-stated risk (business plan section 4.2).
+- **Who.** Founder for the rules; counsel for the homeowner-facing wording and liability (FD-13 for warranty and insurance language).
+- **Blocks.** Activating any real safety policy version; FIX-HO-007 wording; the "approved low-risk DIY" outcome.
+- **Options.** (A) No DIY outcome in Wave 2, every non-trivial case reviewed by a person; (B) a small approved DIY catalog from the start; (C) wait for counsel before showing any guidance.
+- **Recommendation.** Option A for the internal alpha and the invited beta: with no active policy the system already fails closed to human review, so nothing needs inventing. The hazard list, if the founder wants it automatic, is data in an approved policy version, drafted by engineering from the business-plan examples and approved by the founder.
+
+### OD-W2-05 Who reviews cases, and with what tool (founder; sequence change)
+
+- **Question.** Who reads cases that need a person, how fast, and on what screen?
+- **Why it matters.** Human review is mandatory where the specifications identify uncertainty or safety (Constitution section 11, rule 8). The catalog places the Operations domain and its AI review workbench in Wave 8 (FIX-OPS-001 to 005, FIX-OPSW-001 and 005), but the Wave 2 exit gate is an invited real user receiving a result "with no unsafe automation" (revised roadmap section 10). With no reviewer tool, every case waits.
+- **Who.** Founder (staffing, turnaround: FD-15 support hours and roster; the sequence change is the owner's).
+- **Blocks.** FIX-DIAG-005 operational proof, FIX-HO-006 wait messages, FIX-VS-002 and the invited beta.
+- **Options.**
+
+| Option | Trade-off |
+| --- | --- |
+| A. Reviews by an audited script or API client run by a named engineer in internal alpha only | No new client; fine for a handful of internal cases; cannot serve invited users |
+| B. Pull FIX-OPSW-001 and FIX-OPSW-005 (shell and AI review workbench) forward into Wave 2 | A real tool for the beta; moves two Wave 8 rows, needs staff MFA and the Operations app earlier |
+| C. Delay the invited beta to the Operations wave | Safest scope; the first real user comes much later |
+
+- **Recommendation.** A for the internal alpha, B before the invited beta. This is a catalog and sequence change and needs the owner (catalog correction C-3 in the Wave 2 execution sequence). The turnaround target is the founder's number and is not proposed here.
+- **Decided 2026-11-03 (founder, round 1, item 3).** Option A for the internal alpha: an audited script run by a named engineer. Option B before the invited beta: `FIX-OPSW-001` and `FIX-OPSW-005` move forward into Wave 2 (correction C-3). The turnaround target stays open and is the founder's number. The options above stay as the record of what was considered.
+
+### OD-W2-06 Estimates in Wave 2 (FD-12 pricing inputs, founder)
+
+- **Question.** Does the homeowner see any price range from the diagnosis in the beta, and where would the numbers come from?
+- **Why it matters.** The estimate is separate from diagnosis and scope and has no price commitment until a technician confirms (business plan section 8.7; domain specification section 6 invariant 5). Labour rates, parts and minimum ticket are unresolved commercial values (FD-12).
+- **Blocks.** Showing any range in FIX-HO-007; the estimate content of `CreateEstimateVersion`.
+- **Options.** (A) Build the versioned estimate record and show no figures; (B) show a range from a founder-approved rate table; (C) show a range from AI output unreviewed (not offered: it would put an unreviewed number in front of a homeowner).
+- **Recommendation.** A for Wave 2.
+- **Decided 2026-11-03 (founder, round 1, item 4).** Option A: the versioned estimate record is built (FIX-DIAG-001 to 003) and no figure is shown in Wave 2 (FIX-HO-007). Options B and C are not taken for Wave 2.
+
+### OD-W2-07 Counsel's questions for Wave 2 (counsel)
+
+- **Question.** The answers a lawyer must give before invited homeowners upload media. The existing brief (`docs/01-business/founder-decisions/counsel-brief-2026-11.md`) covers eight questions; Wave 2 makes four of them urgent and needs additions.
+- **Who.** Counsel; the founder records the answers.
+- **Blocks.** Release of any consent text; FIX-HO-005 in any real environment; FIX-ID-006 deletion and export; the invited beta.
+- **What must be answered first, in this order.**
+  1. Brief question 8 (FD-14 F-1), the checklist items on audio recording consent, images of children and guests, and AI-vendor disclosure: they decide whether the capture screen can ask for media at all.
+  2. Brief question 1 (OD-0011-2): when deleted data is erased, whether closing an account is a deletion request, and the consumer rights the app must offer (access, copy, correction, deletion) with their deadlines; it decides FIX-ID-006 and FIX-HOME-005 part B.
+  3. Brief question 3 (OD-ID-001-01): terms and privacy notice text.
+  4. Brief question 4 (FD-14 F-6): when a hold applies to raw media, who may place it.
+  5. Wording of the five consents (brief question 2 and 8).
+  6. **Additions proposed for the brief:** the homeowner-facing wording of safety guidance and disclaimers (FD-13); liability for AI-assisted guidance and for any DIY outcome (FD-04); whether voice or face in media is a biometric concern under Texas law (the brief's state-law list item 3 covers it as a question; ask for an answer); whether media may be shown to Fixora reviewers and to the AI vendor under the consents as worded; export format and deadline.
+- **Recommendation.** One counsel engagement, as the brief already suggests, sent as soon as the founder agrees; the brief's own priority order above.
+
+### OD-W2-08 Data export: scope, format, deadline (counsel, then founder)
+
+- **Question.** What does "a copy of my data" contain, in what format, and how quickly?
+- **Why it matters.** FIX-ID-006 builds it; `PrivacyExportPreparation` is named in the Customer & Identity specification (section 16) but its content and timing are not. The export has to reach several domains, which is a design question (see proposed amendment A-5 in the Wave 2 execution sequence).
+- **Blocks.** FIX-ID-006's export part.
+- **Options.** Machine-readable archive with a media list (JSON plus signed links); human-readable PDF summary; both.
+- **Recommendation.** Wait for counsel's list of rights (OD-W2-07 item 2); build the request and status flow meanwhile with an empty, clearly marked placeholder export.
+
+### OD-W2-09 AI vendor contract terms (founder with counsel)
+
+- **Question.** Will the chosen vendor sign terms that match FD-14 statement 7 (30 days, no training, deletion on request)?
+- **Blocks.** Sending any real customer media to the vendor (beta). Test media may be sent earlier.
+- **Recommendation.** Make the signed terms a hard entry condition of the invited beta, recorded as a checklist item in FIX-VS-002.
+
+### OD-W2-10 Items already due to be revisited before the invited beta (founder)
+
+- ADR-0013: keep Bearer transport, move to the cookie mode or a backend-for-frontend (ADR-0013 consequence 3).
+- ADR-0011 OD-0011-1: is registration screened by risk before beta.
+- Both are scheduled by their own records; they are listed here so the beta checklist has one place.
+- **Recommendation.** Ask them in the same round as the beta checklist, after Wave 2 is built, not now.
+
+### OD-W2-11 Hold check for raw-media deletion and account deletion (engineering proposes; ADR-level)
+
+- **Question.** The protocol by which a deletion job asks the Trust & Risk hold query and then deletes without a race (OD-RISK-002-04, "check-then-act").
+- **Blocks.** FIX-HOME-005 part B, the raw-media retention class in FIX-DIAG-004, the Diagnosis deletion consumer.
+- **Who.** Founder on an engineering ADR amendment (an ADR rule change, not delegated).
+- **Recommendation.** Settle it once for Home, Identity and Diagnosis in a single amendment.
+
+### OD-W2-12 AI monthly spend ceiling (founder; spend)
+
+- **Question.** How much may Fixora spend on AI per month in Development, Staging and the beta?
+- **Why it matters.** Initial Deployment Specification section 65 requires cost tracking and budget alerts but sets no number; the $50 hosting budget excludes it.
+- **Blocks.** Production-grade enabling of the AI worker with a real provider.
+- **Recommendation.** Ask after OD-W2-01, with the vendor's price sheet in hand.
+
+### OD-W2-13 Child IDs for the catalog corrections (owner)
+
+- **Decided 2026-11-04 (round 2, item 3).** C-1, C-2, C-3, C-4 and C-6 are approved and applied to the catalog, with FIX-HO-021 added: new IDs FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B and FIX-HO-021; FIX-OPSW-001 and FIX-OPSW-005 now Wave 2. Totals: 225 rows, Wave 2 = 20, Wave 8 = 30. See the execution sequence, "Catalog corrections". Wave 3 corrections (`docs/execution/wave-3/outline.md`) are not approved.
+
+### OD-HO-021-01 and OD-HO-021-02 Sign-in provider setup for FIX-HO-021 (owner)
+
+- **OD-HO-021-01.** Credentials for Sign in with Google (an OAuth client) and Sign in with Apple (a paid Apple Developer Program membership). Apple's membership is a spend decision and stays the founder's. Blocks only offering Google or Apple in `HOMEOWNER_OFFERED`.
+- **OD-HO-021-02.** Turn on `Manage user data` (and any other SDK setting the plan names) in the Stytch project, with the sealed variables of OD-HO-001-03. Blocks the live proof and password and passkey in a real environment.
+- **OD-HO-021-03.** Any password rule beyond the provider's policy is a founder value; none is proposed.
+
+## 4. Wave 3 decisions
+
+The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due before Wave 3 supply onboarding. None of the decisions below blocks Wave 2.
+
+### OD-W3-01 Contractor legal classification (FD-05, counsel)
+
+- **Question.** Are contractors independent businesses, and what agreement binds them?
+- **Why.** It shapes the invitation flow, the terms shown, who is the account holder and what Fixora may control (business plan section 16). Counsel must agree before supply activation.
+- **Blocks.** FIX-CON-001, 002, FIX-SUP activation, FIX-VS-003.
+- **Options.** Independent-contractor model with a signed marketplace agreement; employment-style control (not the plan's position).
+- **Recommendation.** Counsel first; engineering builds the agreement acceptance as a versioned placeholder record.
+
+### OD-W3-02 Licence and credential requirements by trade and jurisdiction (FD-06, founder with counsel)
+
+- **Blocks.** The policy version behind credential eligibility (FIX-RISK-010, 013), FIX-CON-005, FIX-SUP-003 states.
+- **Recommendation.** Founder lists required credentials per supported trade (depends on OD-W2-03). Software enforces the configuration; engineering invents none.
+
+### OD-W3-03 Insurance minimums and additional-insured status (FD-07, founder with counsel and broker)
+
+- **Question.** What coverage must a contractor hold? The business plan only records the owner exhibit's proposal; broker and counsel approval is required.
+- **Blocks.** FIX-CON-006, FIX-RISK-013, activation. Needed before the paid pilot per the register; needed earlier if any real technician is activated.
+- **Options.** The exhibit's proposal; a different minimum by trade; manual verification only for the first technicians.
+- **Recommendation.** Manual verification with placeholder values in Development; real values from the broker before the first real invitation.
+
+### OD-W3-04 Background checks: provider, scope, re-screening (FD-08, vendor choice and counsel)
+
+- **Question.** Which screening company, which checks, how often. A consumer-reporting law question for counsel.
+- **Why.** `BackgroundCheck` is an owned entity (supply specification section 3) and `BackgroundCheckStatusSync` a job; a vendor is a new data processor.
+- **Blocks.** Part of FIX-SUP-002 and 004 (adapter), the REVIEW and APPROVED states for real people.
+- **Recommendation.** Port and fake provider in Wave 3; vendor selected in a round like OD-HO-001-04 only when real onboarding is near. Engineering recommends no vendor.
+
+### OD-W3-05 Payment readiness and payout reporting (FD-10, FD-11, FD-12; founder, counsel, tax adviser)
+
+- **Question.** What does a contractor see about money, and what must be set up for them to be paid?
+- **Why.** The onboarding state machine has a `PAYMENT_PENDING` step (supply specification section 5) and the contractor app has earnings and payout reports (FIX-CON-010, FIX-TECH-013), but Commerce arrives in Wave 6, and the merchant of record, payment provider, take rate and payout timing are unresolved (Constitution section 33). The contractor specification says Commerce remains financial truth and the portal only reports.
+- **Blocks.** `PAYMENT_PENDING` for real activation; FIX-CON-010.
+- **Options.**
+
+| Option | Trade-off |
+| --- | --- |
+| A. Wave 3 builds the state and a manual "payment readiness confirmed by Operations" step; reports wait for Wave 6 | Honest scope; onboarding completes without a provider |
+| B. Pull payment onboarding forward with the provider adapter | Real readiness check; needs FD-11 and a provider choice now |
+| C. Skip the state until Commerce | Changes the specified state machine (specification amendment) |
+
+- **Recommendation.** A, and move FIX-CON-010 and FIX-TECH-013 to Wave 6 (catalog correction W3-C4).
+
+### OD-W3-06 Pilot communities and ZIP coverage (FD-01 F-1 and F-4, founder)
+
+- Already decided as a process; the names and codes are the open values. Needed before Wave 3 supply onboarding begins.
+- **Blocks.** FIX-CON-007 real coverage, SUP service zones in Staging with real data, FIX-VS-003 on real data.
+
+### OD-W3-07 Partner roles (OD-0012-2, founder) and organization authorization (ADR-0012 R9)
+
+- **Question.** Is the contractor admin a distinct role from the technician; are owner and office manager separate; is a sole proprietor both? Proposed default in the ADR: one `contractor_admin` per organization, a sole proprietor holds both roles.
+- **Blocks.** FIX-SUP-001, FIX-CON-001, FIX-CON-011, the organization-scope part of the `Authorizer` (R9 needs an ADR amendment by the first requirement that seeds such a role).
+- **Recommendation.** Adopt the proposed default; the R9 amendment is an ADR change for the founder.
+
+### OD-W3-08 Invitations to organizations (OD-ID-002-01, OD-ID-003-01, founder)
+
+- **Question.** How long an invitation is valid and what marks it as sent.
+- **Blocks.** FIX-CON-004 and technician invitation (`InviteTechnician`); Wave 1 deferred invitations for this reason (Wave 1 FIX-HO-001, Open Decisions).
+- **Recommendation.** Ask with the Wave 3 round; engineering proposes values only as placeholders in configuration.
+
+### OD-W3-09 Retention of credential and insurance documents (FD-14 F-4, founder with counsel)
+
+- **Question.** How long are licence, insurance and background-check documents kept, and what happens when a technician leaves?
+- **Blocks.** The retention class for `contractors/*/credentials` and `technicians/*/credentials` objects; deletion rules for technicians (they are users too).
+- **Recommendation.** Keep, delete nothing, until the founder decides (the safe default used in Wave 1).
+
+### OD-W3-10 Training and sandbox test (founder)
+
+- **Question.** What training modules and what sandbox test does a technician complete (`TRAINING_PENDING`, `SANDBOX_TEST`)? No source defines the content.
+- **Recommendation.** Build the states and a manual attestation; the content is the founder's.
+
+### OD-W3-11 How credentials are reviewed before the Operations app exists (founder; sequence change)
+
+- Same shape as OD-W2-05: credential review workbench is FIX-OPSW-007 in Wave 8, but the Wave 3 exit is "Operations fallback" (revised roadmap section 11). Options: audited script (small numbers), pull forward the Operations shell, or pre-activate by hand in Development only.
+- **Recommendation.** Decide together with OD-W2-05, since one Operations shell could serve both.
+
+### OD-W3-12 Rows that cannot be finished in Wave 3 (owner; catalog change)
+
+- FIX-TECH-002, 003, 004 (offers, accept or decline, schedule) read Marketplace Fulfillment, which is Wave 4 (FIX-FUL-001 to 005); FIX-CON-009 (jobs and performance) reads Fulfillment and Service Execution; FIX-CON-010 reads Commerce. See the Wave 3 outline, section 4.
+- **Recommendation.** Move FIX-TECH-002 to 004 to Wave 4, FIX-CON-009 to Wave 5 and FIX-CON-010 to Wave 6; Wave 3 keeps empty-state screens only if the owner prefers to keep them.
+
+### OD-W3-13 Quality thresholds for suspension (FD-09, founder)
+
+- Not needed to build Wave 3; the `SUSPENDED` state exists, manual only. Needed before the paid pilot.
+
+### OD-W3-14 Invitation delivery before Engagement exists (founder; sequence)
+
+- **Question.** How does an invited technician or contractor receive the invitation before the email service exists (Wave 7)?
+- **Why it matters.** Wave 1 deferred invitations for the same family of reasons; Wave 3 ships them (FIX-CON-004).
+- **Blocks.** FIX-CON-004 in practice.
+- **Options.** (A) The inviter copies a one-time link and sends it themselves: no vendor, fine at pilot scale. (B) The identity provider sends it: ties invitations to the vendor. (C) Pull an Engagement email slice forward: a new provider and a catalog change.
+- **Recommendation.** A for the pilot; it needs no vendor or spend.
+
+## 5. Asks in order
+
+1. Send the counsel engagement now (OD-W2-07), because counsel is the longest lead time.
+2. Round B: OD-W2-01 and OD-W2-02 together; OD-W2-12 right after.
+3. Round C: OD-W2-03, OD-W2-04. OD-W2-05 and OD-W2-06 are decided (2026-11-03, section 1).
+4. Round D: OD-W3-01 to OD-W3-14, starting with OD-W3-12, OD-W3-07, OD-W3-06.
+5. Catalog corrections OD-W2-13: decided 2026-11-04 (Wave 3 corrections still to ask).

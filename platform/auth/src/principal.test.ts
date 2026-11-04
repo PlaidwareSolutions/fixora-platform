@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
+import type { AuthenticationFacts } from './provider.js';
+
 import {
   ANONYMOUS,
   type AuthIdentity,
@@ -56,6 +58,7 @@ describe('Principal', () => {
       | {
           readonly kind: 'authenticated';
           readonly identity: { readonly provider: string; readonly subject: string };
+          readonly authentication?: AuthenticationFacts;
         }
     >();
   });
