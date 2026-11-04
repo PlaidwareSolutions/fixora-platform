@@ -40,7 +40,7 @@ export interface AppServices {
   readonly notices: NoticeStore;
 }
 
-const AppContext = createContext<AppServices | null>(null);
+export const AppContext = createContext<AppServices | null>(null);
 
 function tabStorage(): Storage | undefined {
   try {
