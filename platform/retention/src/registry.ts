@@ -67,9 +67,9 @@ export type RetentionRegistry = readonly RetentionClass[];
 const FD14_STATEMENT_8 = 'FD-14 statement 8';
 
 /**
- * The registered classes, in run order: the three FD-14 statement 8 windows that are decided, then
- * the two duplicate-check markers whose 30 days FD-14 makes conditional on a redelivery horizon
- * nothing bounds yet. Frozen to the leaves.
+ * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
+ * markers since FIX-ID-004 stated the redelivery horizon), then the webhook receipt markers, whose
+ * 30 days FD-14 makes conditional on a provider's redelivery horizon nothing bounds yet. Frozen to the leaves.
  */
 export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
   Object.freeze({
@@ -117,11 +117,14 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     owner: '@fixora/platform-idempotency',
     table: 'platform.idempotency_records',
     classification: 'INTERNAL',
-    description: 'Processed-event markers of event consumers (operation event-consumer:*).',
-    status: 'deferred',
-    reason:
-      "FD-14 keeps a marker 30 days only provided the dispatcher's redelivery horizon is shorter; no source bounds that horizon yet, so markers keep a null expires_at and are never deleted.",
-    blockedBy: 'FIX-ID-004, which runs the first consumer and states the redelivery horizon',
+    description:
+      'Processed-event markers of event consumers (operation event-consumer:*), stamped at the claim; expire 30 days after it. Activated by FIX-ID-004 (D13): the dispatcher and the consumer runner redeliver within minutes, and a delivered outbox row expires 30 days after delivery, before any marker written at or after it.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText:
+      'Delivered outbox rows and consumer and webhook duplicate-check markers are kept 30 days',
+    operation: 'CONSUMER_MARKER_RETENTION',
   }),
   Object.freeze({
     id: 'webhook-receipt-marker',

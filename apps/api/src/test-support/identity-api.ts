@@ -27,6 +27,12 @@ import {
   createHomeIntelligenceApplication,
 } from '@fixora/domain-home-intelligence/application';
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
+import { type DeclaredPolicies, createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import {
+  type TrustRiskApplication,
+  createTrustRiskApplication,
+} from '@fixora/domain-trust-risk/application';
 import { type ApiContract, loadApiContract } from '@fixora/platform-api-contract';
 import { assertResponseMatchesSchema } from '@fixora/platform-api-contract/testing';
 import type {
@@ -40,7 +46,7 @@ import {
   createFakeAuthenticationProvider,
   createFakeAuthorizer,
 } from '@fixora/platform-auth/testing';
-import { SecretValue } from '@fixora/platform-config';
+import { type AppEnvironment, SecretValue } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
   type Database,
@@ -58,7 +64,11 @@ import {
   createDatabaseTestAdmin,
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
-import { type SystemActorRegistry, loadEventContracts } from '@fixora/platform-events';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  loadEventContracts,
+} from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
 import {
   type MemorySink,
@@ -71,6 +81,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import type { ActorResolver } from '../http/actor.js';
 import { createRouter } from '../http/router.js';
@@ -88,13 +99,18 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '.
 /** The fake provider's label: every identity of these suites is `{ provider: 'fake', subject }`. */
 export const PROVIDER = 'fake';
 
-/** A test system actor registered only in the suites' registry (D10), never in `SYSTEM_ACTORS`. */
+/**
+ * A test system actor registered only in the suites' registry (D10), never in `SYSTEM_ACTORS`.
+ * Since FIX-ID-005 (D8) the registry is the production one plus the two fixtures, at the production
+ * version, so the registration actor `customer-identity.registration` validates under it.
+ */
 export const TEST_SYSTEM_ACTOR_ID = '8b0f9e1a-8a07-47f8-9e8d-167c19a0a08d';
 /** A registered test system actor that no operation names (FIX-HOME-006 AC-07). */
 export const TEST_UNNAMED_SYSTEM_ACTOR_ID = '5e2f6c41-3d0b-4a8e-9c71-2b6d0f4a9e13';
 const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
-  version: 1,
+  version: SYSTEM_ACTORS.version,
   entries: Object.freeze([
+    ...SYSTEM_ACTORS.entries,
     Object.freeze({
       key: 'fixture-api-identity-system',
       actor_id: TEST_SYSTEM_ACTOR_ID,
@@ -146,10 +162,17 @@ export interface SwitchableAuthorizer extends Authorizer {
   allow(grants: readonly FakeAuthorizationGrant[]): void;
   /** Every request rejects with `error`: the authoriser-unavailable path. */
   fail(error: Error): void;
+  /**
+   * The real Customer & Identity `Authorizer` (FIX-ID-005 D15) over the suite's database, composed
+   * exactly as production composes it; it stays in use until `use` or `allow` replaces it.
+   */
+  useReal(): void;
+  /** Whether the real authoriser is in use. */
+  readonly real: boolean;
   readonly decisions: number;
 }
 
-function createSwitchableAuthorizer(): SwitchableAuthorizer {
+function createSwitchableAuthorizer(realAuthorizer: Authorizer): SwitchableAuthorizer {
   let current: Authorizer | undefined;
   let failure: Error | undefined;
   let decisions = 0;
@@ -157,6 +180,13 @@ function createSwitchableAuthorizer(): SwitchableAuthorizer {
     name: 'switchable-test-authorizer',
     get decisions() {
       return decisions;
+    },
+    get real() {
+      return current === realAuthorizer;
+    },
+    useReal() {
+      failure = undefined;
+      current = realAuthorizer;
     },
     decide(request: AuthorizationRequest): Promise<AuthorizationDecision> {
       decisions += 1;
@@ -278,12 +308,39 @@ export interface IdentityApi {
     readonly reads: number;
     fail(error: Error | undefined): void;
   };
+  /** FIX-RISK-005: the Trust & Risk application the authoring routes run. */
+  readonly risk: TrustRiskApplication;
+  /** FIX-RISK-005: the declared policies the Trust & Risk application was given. */
+  readonly declared: DeclaredPolicies;
+  /**
+   * FIX-RISK-005 D3: the geography lookup the create route reads, the real Home Intelligence facade
+   * on the decision pool unless replaced; it counts reads and can fail or answer a fixed value.
+   */
+  readonly geography: {
+    readonly reads: number;
+    fail(error: Error | undefined): void;
+    answer(value: unknown): void;
+    real(): void;
+  };
+  /**
+   * FIX-RISK-005 D4: the switchable sole-holder double the approve route reads; it answers `false`
+   * (the bootstrap's `REFUSING_SOLE_HOLDER_QUERY`) until a test sets it.
+   */
+  readonly soleHolder: {
+    readonly reads: readonly { readonly userId: string; readonly permissionKey: string }[];
+    answer(value: unknown): void;
+    fail(error: Error | undefined): void;
+    /** Reads the real Customer & Identity facade query on the decision pool (production's). */
+    real(): void;
+  };
   readonly authorizer: SwitchableAuthorizer;
   readonly provider: FakeAuthenticationProvider;
   readonly resolver: ActorResolver & { fail(error: Error | undefined): void };
   readonly sink: MemorySink;
   /** Every telemetry record the Home Intelligence application emitted (FIX-HOME-006 R2: gauges). */
   readonly metrics: readonly TelemetryRecord[];
+  /** Every telemetry record the identity composition emitted (FIX-ID-005 D14: the authoriser). */
+  readonly identityMetrics: readonly TelemetryRecord[];
   readonly contract: ApiContract;
   /** An unused principal of the pool. */
   principal(): Principal;
@@ -304,6 +361,10 @@ export interface StartIdentityApiOptions {
   readonly decisionPool?: DatabasePoolSettings;
   /** FIX-HOME-006: a pause inside each decision-pool transaction, holding its connection. */
   readonly decisionDelayMs?: number;
+  /** FIX-RISK-005: the deployment environment the approve route passes; `development` by default. */
+  readonly environment?: AppEnvironment;
+  /** FIX-RISK-005: the declared policies of the Trust & Risk application; none by default. */
+  readonly declared?: DeclaredPolicies;
 }
 
 /** Starts the API over the test database; `assertDedicated`, tear-down and set-up first. */
@@ -358,12 +419,30 @@ export async function startIdentityApi(
       [expiredToken]: { subject: `expired-${run}`, expired: true },
     },
   });
-  const authorizer = createSwitchableAuthorizer();
+  // FIX-HOME-004 D6 and FIX-ID-004 D7: one real outbox over the repository's event contracts, as the
+  // bootstrap composes it; the application with the test system actor appends through a second
+  // one that also accepts the suites' registry (production composes no override)
+  const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
+  const testActorOutbox = createOutbox({
+    contracts: loadEventContracts({ repositoryRoot }),
+    registry: TEST_SYSTEM_ACTORS.registry,
+  });
+  // FIX-ID-005 D14: the identity composition records its telemetry (the authoriser's counters)
+  const identityMetrics: TelemetryRecord[] = [];
   const composition = composeCustomerIdentity({
     database: faults,
     logger,
-    telemetry: NOOP_TELEMETRY,
+    telemetry: createTelemetry({
+      identity: IDENTITY,
+      exporter: {
+        export(record) {
+          identityMetrics.push(record);
+        },
+      },
+    }),
+    outbox,
   });
+  const authorizer = createSwitchableAuthorizer(composition.authorizer);
   let resolverFailure: Error | undefined;
   const resolver = {
     resolve: (...args: Parameters<ActorResolver['resolve']>) =>
@@ -379,13 +458,13 @@ export async function startIdentityApi(
     database: faults,
     logger,
     telemetry: NOOP_TELEMETRY,
+    outbox: testActorOutbox,
     systemActors: TEST_SYSTEM_ACTORS,
   });
   // FIX-HOME-006 D8: the real consent adapter over the facade on the decision pool, counted and
   // switchable to a failure
-  const adapter = createWaitlistConsentAdapter(
-    createCustomerIdentityFacade({ database: decision }),
-  );
+  const identityFacade = createCustomerIdentityFacade({ database: decision });
+  const adapter = createWaitlistConsentAdapter(identityFacade);
   let consentFailure: Error | undefined;
   let consentReads = 0;
   const consent = {
@@ -405,7 +484,6 @@ export async function startIdentityApi(
   // FIX-HOME-002: the home routes too, with the composed list over the identity facade;
   // FIX-HOME-004 D6: over a real outbox on the repository's event contracts, as the bootstrap does
   const metrics: TelemetryRecord[] = [];
-  const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
   const home = createHomeIntelligenceApplication({
     database: faults,
     outbox,
@@ -421,11 +499,89 @@ export async function startIdentityApi(
     waitlistConsent: consent,
     systemActors: TEST_HOME_SYSTEM_ACTORS,
   });
+  // FIX-RISK-005 D1, D8: the Trust & Risk application over the same outbox and telemetry
+  const declared = options.declared ?? createDeclaredPolicies([]);
+  const riskTelemetry = createTelemetry({
+    identity: IDENTITY,
+    exporter: {
+      export(record) {
+        metrics.push(record);
+      },
+    },
+  });
+  const risk = createTrustRiskApplication({
+    database: faults,
+    declared,
+    outbox,
+    logger,
+    telemetry: riskTelemetry,
+  });
+  // D3: the real geography query on the decision pool, counted and replaceable
+  const homeFacade = createHomeIntelligenceFacade({ database: decision });
+  let geographyFailure: Error | undefined;
+  let geographyAnswer: { readonly value: unknown } | undefined;
+  let geographyReads = 0;
+  const geography = {
+    get reads() {
+      return geographyReads;
+    },
+    fail(error: Error | undefined) {
+      geographyFailure = error;
+    },
+    answer(value: unknown) {
+      geographyAnswer = { value };
+    },
+    real() {
+      geographyFailure = undefined;
+      geographyAnswer = undefined;
+    },
+  };
+  const lookup = (id: string): Promise<unknown> => {
+    geographyReads += 1;
+    if (geographyFailure !== undefined) return Promise.reject(geographyFailure);
+    if (geographyAnswer !== undefined) return Promise.resolve(geographyAnswer.value);
+    return homeFacade.getGeographyPath(id);
+  };
+  // D4: the sole-holder double, `false` (the refusing stub) until a test sets it
+  let soleAnswer: unknown = false;
+  let soleFailure: Error | undefined;
+  let soleReal = false;
+  const soleReads: { userId: string; permissionKey: string }[] = [];
+  const soleHolder = {
+    get reads() {
+      return soleReads;
+    },
+    answer(value: unknown) {
+      soleReal = false;
+      soleFailure = undefined;
+      soleAnswer = value;
+    },
+    fail(error: Error | undefined) {
+      soleFailure = error;
+    },
+    real() {
+      soleReal = true;
+      soleFailure = undefined;
+    },
+  };
+  const isSoleActivePlatformHolder: SoleHolderQuery = (userId, permissionKey) => {
+    soleReads.push({ userId, permissionKey });
+    if (soleFailure !== undefined) return Promise.reject(soleFailure);
+    if (soleReal) return identityFacade.isSoleActivePlatformHolder(userId, permissionKey);
+    return Promise.resolve(soleAnswer as boolean);
+  };
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
         customerIdentity: application,
         homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+        trustRisk: {
+          application: risk,
+          geography: lookup,
+          isSoleActivePlatformHolder,
+          environment: options.environment ?? 'development',
+          telemetry: riskTelemetry,
+        },
       }),
     ),
     logger,
@@ -485,11 +641,16 @@ export async function startIdentityApi(
     home,
     decision,
     consent,
+    risk,
+    declared,
+    geography,
+    soleHolder,
     authorizer,
     provider,
     resolver,
     sink,
     metrics,
+    identityMetrics,
     contract,
     expiredToken,
     principal() {
@@ -555,18 +716,33 @@ export interface RowCounts {
   readonly identity: number;
   readonly audit: number;
   readonly idempotency: number;
+  /** FIX-RISK-005: every row of the `risk` schema. */
+  readonly risk: number;
+  /** FIX-RISK-005: the platform outbox rows. */
+  readonly outbox: number;
 }
 
 export async function rowCounts(admin: DatabaseTestAdmin): Promise<RowCounts> {
-  const tables = await admin.rows<{ name: string }>(
-    "SELECT format('%I.%I', schemaname, relname) AS name FROM pg_stat_user_tables WHERE schemaname = 'identity' ORDER BY relname COLLATE \"C\"",
-  );
-  let identity = 0;
-  for (const table of tables) {
-    // the names come from the catalog, never from input
-    const [row] = await admin.rows<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`);
-    identity += Number(row?.n ?? '0');
+  async function schemaRows(schema: string): Promise<number> {
+    const tables = await admin.rows<{ name: string }>(
+      'SELECT format(\'%I.%I\', schemaname, relname) AS name FROM pg_stat_user_tables WHERE schemaname = $1 ORDER BY relname COLLATE "C"',
+      [schema],
+    );
+    let total = 0;
+    for (const table of tables) {
+      // the names come from the catalog, never from input
+      const [row] = await admin.rows<{ n: string }>(
+        `SELECT count(*)::text AS n FROM ${table.name}`,
+      );
+      total += Number(row?.n ?? '0');
+    }
+    return total;
   }
+  const identity = await schemaRows('identity');
+  const risk = await schemaRows('risk');
+  const [outbox] = await admin.rows<{ n: string }>(
+    'SELECT count(*)::text AS n FROM platform.outbox_events',
+  );
   const [audit] = await admin.rows<{ n: string }>(
     'SELECT count(*)::text AS n FROM platform.audit_events',
   );
@@ -577,6 +753,8 @@ export async function rowCounts(admin: DatabaseTestAdmin): Promise<RowCounts> {
     identity,
     audit: Number(audit?.n ?? '0'),
     idempotency: Number(idempotency?.n ?? '0'),
+    risk,
+    outbox: Number(outbox?.n ?? '0'),
   };
 }
 
@@ -585,7 +763,8 @@ export async function register(
   api: IdentityApi,
   principal: Principal = api.principal(),
 ): Promise<{ readonly principal: Principal; readonly userId: string; readonly version: number }> {
-  api.authorizer.allow([grant(principal, 'account.register')]);
+  // the real authoriser allows registration to every principal (FIX-ID-005 D3)
+  if (!api.authorizer.real) api.authorizer.allow([grant(principal, 'account.register')]);
   const registered = await api.call({
     operationId: 'registerUser',
     method: 'POST',
@@ -607,7 +786,7 @@ export async function register(
 /** Verifies a user through the application as the test system actor (`VerifyUser` has no route). */
 export async function verify(api: IdentityApi, userId: string, version: number): Promise<number> {
   // a system command runs in a job's unit of work: its audit row carries the job's correlation
-  const result = await runWithContext({ correlation_id: `fixture-verify-${randomUUID()}` }, () =>
+  const result = await runWithContext({ correlation_id: randomUUID() }, () =>
     api.faults.transaction((tx) =>
       api.application.commands.verifyUser(tx, {
         actor: { type: 'system', id: TEST_SYSTEM_ACTOR_ID },

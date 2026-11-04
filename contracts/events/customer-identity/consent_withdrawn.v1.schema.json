@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:consent_withdrawn:v1",
+  "title": "fixora.customer_identity.consent_withdrawn payload, version 1",
+  "description": "A person withdrew a consent (WithdrawConsent; FD-14 statement 1). A marketing withdrawal's disabled preferences are separate COMMUNICATION_PREFERENCE_CHANGED events. Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_id", "household_id", "consent_type", "scope", "status", "effective_at"],
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "household_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "consent_type": {
+      "type": "string",
+      "enum": [
+        "media_capture",
+        "audio_narration",
+        "ai_training_evaluation",
+        "marketing",
+        "waitlist"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(?::[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$",
+      "maxLength": 128
+    },
+    "status": {
+      "type": "string",
+      "enum": ["withdrawn"]
+    },
+    "policy_or_terms_version": {
+      "type": "string",
+      "pattern": "^(?=[\\s\\S]*\\S)\\P{Cc}+$",
+      "maxLength": 64
+    },
+    "effective_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

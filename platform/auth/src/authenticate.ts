@@ -116,7 +116,10 @@ export async function authenticate(
     case 'expired':
       throw new AppError(AUTH_CREDENTIAL_EXPIRED);
     case 'authenticated':
-      return authenticatedPrincipal({ provider: provider.name, subject: verdict.subject });
+      return authenticatedPrincipal(
+        { provider: provider.name, subject: verdict.subject },
+        verdict.authentication,
+      );
   }
 }
 

@@ -1,5 +1,10 @@
 import type { DestinationStore } from './destination.js';
-import type { SignInOutcome, SignInProvider, SignInRequest } from './port.js';
+import type {
+  RegisterPasskeyOutcome,
+  SignInOutcome,
+  SignInProvider,
+  SignInRequest,
+} from './port.js';
 
 /**
  * The session controller (FIX-HO-001 D3, frozen): the one place a web client's session state lives.
@@ -23,6 +28,11 @@ export interface SessionState {
    * page they signed out from as a deep link for the next person on the tab.
    */
   readonly signedOutByUser?: boolean;
+  /**
+   * Counts the times a different person signed in over an expired session in place; a screen
+   * keyed on it starts fresh instead of showing the first person's data.
+   */
+  readonly epoch?: number;
 }
 
 export type SessionListener = (state: SessionState) => void;
@@ -32,10 +42,19 @@ export interface SessionController {
   subscribe(listener: SessionListener): () => void;
   restore(): Promise<SessionState>;
   signIn(request: SignInRequest): Promise<SignInOutcome>;
+  /** Adds a passkey for the signed-in person; `not_supported` unless signed in and the provider can. */
+  registerPasskey(): Promise<RegisterPasskeyOutcome>;
   /** For the API client's credential hook; `undefined` unless signed in. */
   credential(): Promise<string | undefined>;
   /** Called by the app when the API answers `session_expired`; the screen keeps its input. */
   markExpired(): void;
+  /**
+   * Runs an API call and, if it answers "session expired", renews the session where the provider
+   * allows it: `provider.restore()` once and, if that signs the person in, the call once more.
+   * Only if the answer is still "expired" is the session marked expired (the person signs in
+   * again). Never more than one renewal and one resend per call: no loop.
+   */
+  withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T>;
   /** Ends the session at the provider, forgets the deep link, runs the sign-out cleanups. */
   signOut(): Promise<void>;
   /** Registers a cleanup run at sign-out (the app clears its in-memory copies of user data). */
@@ -52,13 +71,63 @@ export function createSessionController(options: SessionControllerOptions): Sess
   let state: SessionState = Object.freeze({ status: 'restoring' });
   const listeners = new Set<SessionListener>();
   const cleanups = new Set<() => void>();
+  let epoch = 0;
+  /** The provider's id of the person last signed in, for the in-place re-sign-in comparison. */
+  let person: string | undefined;
+  let renewing: Promise<boolean> | undefined;
 
-  function set(status: SessionStatus, signedOutByUser = false): SessionState {
-    if (state.status !== status || state.signedOutByUser !== (signedOutByUser || undefined)) {
-      state = Object.freeze(signedOutByUser ? { status, signedOutByUser: true } : { status });
+  function set(status: SessionStatus, signedOutByUser = false, bump = false): SessionState {
+    if (bump) epoch += 1;
+    if (
+      bump ||
+      state.status !== status ||
+      state.signedOutByUser !== (signedOutByUser || undefined)
+    ) {
+      state = Object.freeze({
+        status,
+        ...(signedOutByUser ? { signedOutByUser: true } : {}),
+        ...(epoch > 0 ? { epoch } : {}),
+      });
       for (const listener of [...listeners]) listener(state);
     }
     return state;
+  }
+
+  const subjectOf = (): string | undefined => {
+    try {
+      return provider.subject?.();
+    } catch {
+      return undefined;
+    }
+  };
+
+  function runCleanups(): void {
+    for (const cleanup of [...cleanups]) {
+      try {
+        cleanup();
+      } catch {
+        // a failing cleanup never keeps the person signed in
+      }
+    }
+  }
+
+  function markExpired(): void {
+    if (state.status === 'signed_in') set('session_expired');
+  }
+
+  /** One renewal at a time, however many calls found the session expired together. */
+  function renew(): Promise<boolean> {
+    if (state.status !== 'signed_in') return Promise.resolve(false);
+    renewing ??= (async () => {
+      try {
+        return (await provider.restore()) === 'signed_in';
+      } catch {
+        return false;
+      } finally {
+        renewing = undefined;
+      }
+    })();
+    return renewing;
   }
 
   return Object.freeze({
@@ -76,6 +145,7 @@ export function createSessionController(options: SessionControllerOptions): Sess
       } catch {
         outcome = 'unavailable' as const;
       }
+      if (outcome === 'signed_in') person = subjectOf();
       return set(
         outcome === 'signed_in'
           ? 'signed_in'
@@ -94,12 +164,35 @@ export function createSessionController(options: SessionControllerOptions): Sess
       } catch {
         outcome = { kind: 'failed', reason: 'unavailable' };
       }
-      if (outcome.kind === 'signed_in') set('signed_in');
-      else if (outcome.kind !== 'redirecting') {
+      if (outcome.kind === 'signed_in') {
+        const now = subjectOf();
+        // a different person over an expired session: nothing of the first person stays (review 16)
+        const other =
+          before === 'session_expired' &&
+          person !== undefined &&
+          now !== undefined &&
+          now !== person;
+        if (now !== undefined) person = now;
+        if (other) {
+          options.destinations?.clear();
+          runCleanups();
+        }
+        set('signed_in', false, other);
+      } else if (outcome.kind !== 'redirecting') {
         // a provider outage neither signs in nor signs out (AC-08): the earlier state stands
         set(before === 'signing_in' || before === 'restoring' ? 'signed_out' : before);
       }
       return outcome;
+    },
+    async registerPasskey() {
+      if (state.status !== 'signed_in' || provider.registerPasskey === undefined) {
+        return { kind: 'failed', reason: 'not_supported' } as const;
+      }
+      try {
+        return await provider.registerPasskey();
+      } catch {
+        return { kind: 'failed', reason: 'unavailable' } as const;
+      }
     },
     async credential() {
       if (state.status !== 'signed_in') return undefined;
@@ -109,20 +202,20 @@ export function createSessionController(options: SessionControllerOptions): Sess
         return undefined;
       }
     },
-    markExpired() {
-      if (state.status === 'signed_in') set('session_expired');
+    markExpired,
+    async withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean) {
+      let answer = await call();
+      if (!isExpired(answer)) return answer;
+      if (await renew()) answer = await call();
+      if (isExpired(answer)) markExpired();
+      return answer;
     },
     async signOut() {
       set('signing_out');
       await provider.signOut().catch(() => undefined);
       options.destinations?.clear();
-      for (const cleanup of [...cleanups]) {
-        try {
-          cleanup();
-        } catch {
-          // a failing cleanup never keeps the person signed in
-        }
-      }
+      person = undefined;
+      runCleanups();
       set('signed_out', true);
     },
     onSignOut(cleanup: () => void) {

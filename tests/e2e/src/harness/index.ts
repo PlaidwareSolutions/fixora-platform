@@ -3,6 +3,7 @@ export { HOMEOWNER_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
 export {
   expirePrincipal,
+  drainOutbox,
   failProvider,
   mintPrincipal,
   renewPrincipal,

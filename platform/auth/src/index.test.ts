@@ -24,10 +24,14 @@ describe('the entry points', () => {
       'AUTH_CREDENTIAL_EXPIRED',
       'AUTH_CREDENTIAL_INVALID',
       'AUTH_ERRORS',
+      'AUTH_FACTORS',
       'AUTH_FORBIDDEN',
+      'AUTH_MULTI_FACTOR_REQUIRED',
       'AUTH_PROVIDER_UNAVAILABLE',
+      'AUTH_RECENT_SIGN_IN_REQUIRED',
       'AUTH_REQUIRED',
       'BearerCredential',
+      'CLOCK_SKEW_TOLERANCE_MS',
       'DENY_ALL_AUTHORIZER',
       'MAX_AUTHORIZATION_HEADER_LENGTH',
       'MAX_PERMISSION_KEY_LENGTH',
@@ -35,6 +39,7 @@ describe('the entry points', () => {
       'MAX_RESOURCE_ID_LENGTH',
       'MAX_RESOURCE_TYPE_LENGTH',
       'MAX_SUBJECT_LENGTH',
+      'RECENT_AUTHENTICATION_WINDOW_MS',
       'authenticate',
       'authenticatedPrincipal',
       'authorize',
@@ -43,19 +48,28 @@ describe('the entry points', () => {
       'isAuthenticatedPrincipal',
       'isAuthenticationVerdict',
       'isAuthorizationDecision',
+      'isAuthorizationPurpose',
       'isPermissionDefinition',
       'isPrincipal',
       'parseAuthorizationHeader',
+      'readAuthenticationFacts',
       'requireAuthenticated',
+      'requireMultiFactor',
+      'requireRecentAuthentication',
     ]);
   });
 
-  test('the testing entry exposes only the two fakes, and the root entry never does', () => {
+  test('the testing entry exposes only the two fakes and the port contract cases, and the root entry never does', () => {
     expect(Object.keys(testing).sort()).toEqual([
+      'authorizerPortContractCases',
       'createFakeAuthenticationProvider',
       'createFakeAuthorizer',
     ]);
-    for (const name of ['createFakeAuthenticationProvider', 'createFakeAuthorizer']) {
+    for (const name of [
+      'authorizerPortContractCases',
+      'createFakeAuthenticationProvider',
+      'createFakeAuthorizer',
+    ]) {
       expect(entry).not.toHaveProperty(name);
     }
     expect(Object.values(entry)).not.toContain(testing.createFakeAuthenticationProvider);

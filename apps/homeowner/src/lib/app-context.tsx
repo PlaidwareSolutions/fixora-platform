@@ -19,6 +19,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
 import { createSignInProvider } from './sign-in-provider';
@@ -36,9 +37,10 @@ export interface AppServices {
   readonly destinations: DestinationStore;
   readonly api: ApiClient;
   readonly reporter: ClientReporter;
+  readonly notices: NoticeStore;
 }
 
-const AppContext = createContext<AppServices | null>(null);
+export const AppContext = createContext<AppServices | null>(null);
 
 function tabStorage(): Storage | undefined {
   try {
@@ -50,7 +52,12 @@ function tabStorage(): Storage | undefined {
 
 function build(settings: ClientSettings): AppServices {
   const storage = tabStorage();
-  const provider = createSignInProvider(settings, storage);
+  const notices = createNoticeStore();
+  const provider = createSignInProvider(settings, storage, {
+    onRevokeFailed: () => {
+      notices.raise('provider_session_may_be_live');
+    },
+  });
   const destinations = createDestinationStore(storage);
   const session = createSessionController({ provider, destinations });
   const api = createApiClient({
@@ -59,7 +66,7 @@ function build(settings: ClientSettings): AppServices {
     credential: () => session.credential(),
   });
   const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
-  return { settings, provider, session, destinations, api, reporter };
+  return { settings, provider, session, destinations, api, reporter, notices };
 }
 
 export function AppProviders({
@@ -103,3 +110,13 @@ export function useSessionState(): SessionState {
 }
 
 const RESTORING: SessionState = Object.freeze({ status: 'restoring' });
+
+/** Whether a notice is raised (see `lib/notices.ts`); empty during the server render. */
+export function useNotice(name: NoticeName): boolean {
+  const { notices } = useServices();
+  return useSyncExternalStore(
+    (listener) => notices.subscribe(listener),
+    () => notices.has(name),
+    () => false,
+  );
+}

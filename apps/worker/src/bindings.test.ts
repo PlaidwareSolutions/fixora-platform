@@ -36,6 +36,7 @@ describe('fixora-worker retention bindings (FIX-DATA-007 AC-01, D2, D4)', () => 
       'http-idempotency-key',
       'delivered-outbox-event',
       'resolved-job-failure',
+      'consumer-dedupe-marker',
     ]);
     expect(Object.keys(RETENTION_BINDINGS).sort()).toEqual(active.map((entry) => entry.id).sort());
     for (const entry of active) {

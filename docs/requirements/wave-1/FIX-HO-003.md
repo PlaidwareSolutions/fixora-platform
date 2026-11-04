@@ -7,7 +7,7 @@
 **Owner:** client/homeowner  
 **Participating domains:** Home Intelligence (property, systems, equipment, facts and their provenance, market and community); Customer & Identity (property access, checked by Home Intelligence per ADR-0011 and never by the client)  
 **Client applications:** Homeowner (`apps/homeowner`, Railway service `homeowner-web`)  
-**Dependencies:** FIX-HO-001, FIX-HOME-002, FIX-HOME-005  
+**Dependencies:** FIX-HO-001, FIX-HOME-002, FIX-HOME-005, FIX-HOME-006  
 **Required reading:** Homeowner App Specification (sections 3 to 5, 7 "Onboard Home", 8, 9, 11, 14, 16, 17); Client & Experience Architecture Standard (sections 3, 7, 8, 10, 20, 22, 24, 25, 28); Home Intelligence Domain Specification (sections 3, 5, 6, 8, 11); Architecture Constitution sections 8 and 16; revised roadmap Phase C exit gate (`docs/02-architecture/revised-roadmap.md`, section 9); FD-14 (statements 2 and 6, follow-up F-4); `docs/requirements/wave-1/FIX-HO-001.md`, `FIX-HOME-002.md` and `FIX-HOME-005.md`
 
 ## Business Objective

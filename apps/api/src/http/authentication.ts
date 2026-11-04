@@ -39,11 +39,12 @@ export const UNSELECTED_PROVIDER: AuthenticationProvider = Object.freeze({
  */
 export function selectAuthenticationProvider(
   config: StytchConfig,
-  options: { readonly fetch?: typeof fetch } = {},
+  options: { readonly fetch?: typeof fetch; readonly appEnv?: string } = {},
 ): AuthenticationProvider {
   if (config.AUTH_PROVIDER === 'unselected') return UNSELECTED_PROVIDER;
   return createStytchAuthenticationProvider({
     config,
+    ...(options.appEnv === undefined ? {} : { appEnv: options.appEnv }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
 }

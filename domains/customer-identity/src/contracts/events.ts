@@ -1,10 +1,93 @@
 /**
- * @fixora/domain-customer-identity - domain event contract (`contracts/events.ts`).
+ * @fixora/domain-customer-identity - domain event contract (`contracts/events.ts`, the "./events" entry).
  *
- * FIX-REPO-004 establishes this domain package's structure and boundary only. This file is the
- * "./events" entry point of the exports map. The canonical events this domain publishes are
- * declared in `manifest.yaml` and registered in the canonical event registry; their envelope,
- * schemas and TypeScript types are owned by FIX-EVT-001 and the domain's foundation
- * requirements. Nothing is exported until they land.
+ * The canonical events Customer & Identity publishes (FIX-ID-004, decisions D1 to D3): their
+ * identities, producer and aggregate types, and the TypeScript shapes of their registered payloads,
+ * which live in `@fixora/event-types` and are re-exported here so both paths agree. The
+ * machine-readable contracts are `contracts/events/customer-identity/*.v1.schema.json`, registered
+ * in `contracts/events/registry.json`. A consumer in another domain reads a payload through the
+ * registered schema (ADR-0011 E1), never through this entry. Types and constants only: no runtime
+ * dependency, no `Transaction`.
  */
-export {};
+
+export type {
+  AccountStatusV1,
+  CommunicationPreferenceChangedPayloadV1,
+  ConsentGrantedPayloadV1,
+  ConsentPayloadV1,
+  ConsentTypeV1,
+  ConsentWithdrawnPayloadV1,
+  HouseholdCreatedPayloadV1,
+  HouseholdMemberInvitedPayloadV1,
+  HouseholdMemberJoinedPayloadV1,
+  HouseholdOwnerPromotedPayloadV1,
+  PropertyAccessPayloadV1,
+  RoleAssignmentPayloadV1,
+  TermsAcceptedPayloadV1,
+  UserAccountPayloadV1,
+  UserClosedPayloadV1,
+  UserDeletionDuePayloadV1,
+} from '@fixora/event-types';
+
+/** The identity of a registered event: its catalog constant, type and payload version. */
+export interface CustomerIdentityEventIdentity {
+  readonly constant: string;
+  readonly eventType: string;
+  readonly version: number;
+}
+
+const identity = (constant: string): CustomerIdentityEventIdentity =>
+  Object.freeze({
+    constant,
+    eventType: `fixora.customer_identity.${constant.toLowerCase()}`,
+    version: 1,
+  });
+
+export const USER_REGISTERED = identity('USER_REGISTERED');
+export const USER_VERIFIED = identity('USER_VERIFIED');
+export const USER_SUSPENDED = identity('USER_SUSPENDED');
+/** `ReinstateUser` (specification amendment of 2026-11-02). */
+export const USER_REINSTATED = identity('USER_REINSTATED');
+export const USER_CLOSED = identity('USER_CLOSED');
+export const HOUSEHOLD_CREATED = identity('HOUSEHOLD_CREATED');
+/** Registered; no Wave 1 producer (invitations fail closed: OD-ID-002-01, OD-ID-003-01). */
+export const HOUSEHOLD_MEMBER_INVITED = identity('HOUSEHOLD_MEMBER_INVITED');
+/** Registered; no Wave 1 producer (invitations fail closed: OD-ID-002-01, OD-ID-003-01). */
+export const HOUSEHOLD_MEMBER_JOINED = identity('HOUSEHOLD_MEMBER_JOINED');
+/** The ADR-0012 R20 promotion when a last owner closes their account (D2). */
+export const HOUSEHOLD_OWNER_PROMOTED = identity('HOUSEHOLD_OWNER_PROMOTED');
+export const PROPERTY_ACCESS_GRANTED = identity('PROPERTY_ACCESS_GRANTED');
+export const PROPERTY_ACCESS_REVOKED = identity('PROPERTY_ACCESS_REVOKED');
+export const CONSENT_GRANTED = identity('CONSENT_GRANTED');
+export const CONSENT_WITHDRAWN = identity('CONSENT_WITHDRAWN');
+export const TERMS_ACCEPTED = identity('TERMS_ACCEPTED');
+export const COMMUNICATION_PREFERENCE_CHANGED = identity('COMMUNICATION_PREFERENCE_CHANGED');
+export const ROLE_ASSIGNED = identity('ROLE_ASSIGNED');
+export const ROLE_REVOKED = identity('ROLE_REVOKED');
+/** `AccountDeletionWorkflow` (ADR-0011 "Account deletion"; D2, D10): nothing publishes it while OD-0011-2 is open. */
+export const USER_DELETION_DUE = identity('USER_DELETION_DUE');
+
+/** The eighteen registered events, in registry order. */
+export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] = Object.freeze([
+  USER_REGISTERED,
+  USER_VERIFIED,
+  USER_SUSPENDED,
+  USER_REINSTATED,
+  USER_CLOSED,
+  HOUSEHOLD_CREATED,
+  HOUSEHOLD_MEMBER_INVITED,
+  HOUSEHOLD_MEMBER_JOINED,
+  HOUSEHOLD_OWNER_PROMOTED,
+  PROPERTY_ACCESS_GRANTED,
+  PROPERTY_ACCESS_REVOKED,
+  CONSENT_GRANTED,
+  CONSENT_WITHDRAWN,
+  TERMS_ACCEPTED,
+  COMMUNICATION_PREFERENCE_CHANGED,
+  ROLE_ASSIGNED,
+  ROLE_REVOKED,
+  USER_DELETION_DUE,
+]);
+
+/** The `producer` and registry owner of every Customer & Identity event. */
+export const CUSTOMER_IDENTITY_PRODUCER = 'customer-identity';

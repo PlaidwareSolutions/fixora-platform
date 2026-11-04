@@ -21,6 +21,8 @@ export type CommandOutcome<Data> =
       readonly intent: Intent;
       /** `VERSION_CONFLICT` only: the version the server holds, for the refetch. */
       readonly currentVersion?: number;
+      /** The wait the server asked for, when it was too long to sit through: the screen shows it. */
+      readonly retryAfterMs?: number;
     };
 
 export interface RunCommandOptions {
@@ -33,6 +35,12 @@ export interface RunCommandOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly generateId?: IdGenerator;
 }
+
+/**
+ * The longest `Retry-After` the runner sleeps through (review 14). A longer wait ends the run at
+ * once with the state and the wait, so a screen never sits silent for a minute or more.
+ */
+export const MAX_RETRY_AFTER_SLEEP_MS = 10_000;
 
 const RETRIED: ReadonlySet<ClientState> = new Set([
   'timeout',
@@ -60,12 +68,10 @@ export async function runCommand<Data>(
     if (result.ok) return { ok: true, data: result.data, replayed: result.replayed, intent };
     const failure = result.failure;
     const state = classifyFailure(failure);
-    if (RETRIED.has(state) && attempt < attempts) {
-      await sleep(
-        failure.kind === 'api' && failure.retryAfterMs !== undefined
-          ? failure.retryAfterMs
-          : backoff,
-      );
+    const asked = failure.kind === 'api' ? failure.retryAfterMs : undefined;
+    const tooLong = asked !== undefined && asked > MAX_RETRY_AFTER_SLEEP_MS;
+    if (RETRIED.has(state) && attempt < attempts && !tooLong) {
+      await sleep(asked ?? backoff);
       backoff *= 2;
       continue;
     }
@@ -76,6 +82,7 @@ export async function runCommand<Data>(
       failure,
       intent,
       ...(state === 'conflict' && typeof current === 'number' ? { currentVersion: current } : {}),
+      ...(tooLong ? { retryAfterMs: asked } : {}),
     };
   }
 }

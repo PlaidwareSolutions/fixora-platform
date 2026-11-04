@@ -8,19 +8,30 @@
  *
  * Environment: `DATABASE_URL` (required; a dedicated test database, torn down at start),
  * `E2E_API_PORT` (4310), `E2E_CONTROL_PORT` (4311), `E2E_WEB_ORIGIN` (the homeowner origin CORS
- * allows, `http://127.0.0.1:3101`). Every account it registers for the `homeowner` profile is
- * verified on its next request through the test system actor, in its own transaction (plan D6):
- * the real path waits on ADR-0014.
+ * allows, `http://127.0.0.1:3101`). Authorisation is the real Customer & Identity `Authorizer`
+ * (the re-proof after FIX-ID-005) and account verification is the real ADR-0014 step: a `homeowner`
+ * principal is minted with the provider fact "email verified", so the API itself verifies its
+ * account on the next request as the `identity.email-verification` system actor; no test-only
+ * system actor remains. Property access is granted by the real `customer-identity.property-created`
+ * consumer, fed by the real outbox dispatcher in-process (see `startE2eApi`); tests call
+ * `drainOutbox()` of the harness to wait for it.
  */
 import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
+import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import {
-  type SystemActorsOverride,
-  createCustomerIdentityApplication,
+  PROPERTY_CREATED_CONSUMER,
+  UNRESOLVED_RETENTION_HOLDS,
+  createCustomerIdentityWorker,
 } from '@fixora/domain-customer-identity/application';
-import type { AuthCredential, AuthenticationProvider } from '@fixora/platform-auth';
+import type {
+  AuthCredential,
+  AuthenticationFacts,
+  AuthenticationProvider,
+} from '@fixora/platform-auth';
 import {
   type FakeAuthenticationProvider,
   type FakeIdentityRecord,
@@ -33,26 +44,19 @@ import {
   BUNDLED_MIGRATION_TABLES,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import {
-  type SystemActorRegistry,
-  findRepositoryRoot,
-  loadEventContracts,
-} from '@fixora/platform-events';
-import {
-  NOOP_TELEMETRY,
-  createLogger,
-  createStdoutSink,
-  runWithContext,
-} from '@fixora/platform-observability';
-import { createOutbox } from '@fixora/platform-outbox';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { NOOP_TELEMETRY, createLogger, createStdoutSink } from '@fixora/platform-observability';
+import { consumeOnce } from '@fixora/platform-idempotency';
+import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
+import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
-import type { ActorResolver, ResolvedActor } from '../http/actor.js';
 import { parseCorsOrigins } from '../http/cors.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
+import { POLICY_DEFINITIONS } from '../policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 
@@ -60,29 +64,6 @@ const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
   service_version: 'e2e',
   environment: 'development' as const,
-});
-
-/** The test system actor that verifies E2E accounts; registered only in this composition's registry. */
-const E2E_SYSTEM_ACTOR_ID = '5d1f6c0e-3b0a-4c47-9a51-0e2f4b7d9c21';
-const E2E_REGISTRY: SystemActorRegistry = Object.freeze({
-  version: 1,
-  entries: Object.freeze([
-    Object.freeze({
-      key: 'fixture-e2e-verification',
-      actor_id: E2E_SYSTEM_ACTOR_ID,
-      kind: 'job' as const,
-      owner: 'FIX-HO-001',
-      since: 1,
-      description: 'A test-only system actor of the FIX-HO-001 E2E composition (plan D6).',
-    }),
-  ]),
-});
-const E2E_SYSTEM_ACTORS: SystemActorsOverride = Object.freeze({
-  registry: E2E_REGISTRY,
-  keys: Object.freeze({
-    VerifyUser: Object.freeze(['fixture-e2e-verification']),
-    GrantPropertyAccess: Object.freeze(['fixture-e2e-verification']),
-  }),
 });
 
 function repositoryRoot(): string {
@@ -106,6 +87,18 @@ function databaseUrl(): string {
   const outcome = databaseSection.fields.DATABASE_URL.spec.parse(raw);
   if (!outcome.ok) throw new Error(`DATABASE_URL ${outcome.reason}`);
   return outcome.value;
+}
+
+/**
+ * What the fixture provider reports about a fresh sign-in (ADR-0014 decision 1): just now, by email
+ * code, the address verified for every profile but `homeowner-unverified`.
+ */
+function factsFor(profile: E2eProfile): AuthenticationFacts {
+  return {
+    authenticatedAt: new Date().toISOString(),
+    factors: ['email_code'],
+    emailVerified: profile !== 'homeowner-unverified',
+  };
 }
 
 /** The fake provider, rebuilt as principals are minted; one switch for the provider-unavailable path. */
@@ -134,7 +127,7 @@ function createMintingProvider(): MintingProvider {
       const id = randomUUID();
       const token = `fixture-${id}`;
       const subject = `e2e-${profile}-${id}`;
-      credentials.set(token, { subject });
+      credentials.set(token, { subject, authentication: factsFor(profile) });
       profiles.set(subject, profile);
       rebuild();
       return { token, subject };
@@ -142,7 +135,7 @@ function createMintingProvider(): MintingProvider {
     expire(token: string) {
       const record = credentials.get(token);
       if (record === undefined) return false;
-      credentials.set(token, { subject: record.subject, expired: true });
+      credentials.set(token, { ...record, expired: true });
       rebuild();
       return true;
     },
@@ -150,7 +143,10 @@ function createMintingProvider(): MintingProvider {
       const record = credentials.get(token);
       if (record === undefined) return undefined;
       const next = `fixture-${randomUUID()}`;
-      credentials.set(next, { subject: record.subject });
+      credentials.set(next, {
+        subject: record.subject,
+        authentication: factsFor(profiles.get(record.subject) ?? 'homeowner'),
+      });
       rebuild();
       return { token: next, subject: record.subject };
     },
@@ -190,55 +186,77 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   await admin.tearDown();
   await admin.setUp();
   const provider = createMintingProvider();
-  const composition = composeCustomerIdentity({ database, logger, telemetry: NOOP_TELEMETRY });
-  const application = createCustomerIdentityApplication({
+  // as the bootstrap: the process's one outbox over the repository's event contracts (FIX-ID-004 D7,
+  // FIX-HOME-004 D6)
+  const outbox = createOutbox({
+    contracts: loadEventContracts({ repositoryRoot: repositoryRoot() }),
+  });
+  const composition = composeCustomerIdentity({
     database,
     logger,
     telemetry: NOOP_TELEMETRY,
-    systemActors: E2E_SYSTEM_ACTORS,
+    outbox,
   });
+  const application = composition.application;
   // as the bootstrap: the waitlist consent is read through the facade on its own pool (FIX-HOME-006 D8)
   const decisionDatabase = createDatabase({
     config: { DATABASE_URL: new SecretValue(databaseUrl()) },
     logger,
   });
+  const identityFacade = createCustomerIdentityFacade({ database: decisionDatabase });
   const home = composeHomeIntelligence({
     database,
     logger,
     telemetry: NOOP_TELEMETRY,
-    // FIX-HOME-004 D6: a real outbox over the repository's event contracts, as the bootstrap does
-    outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot: repositoryRoot() }) }),
-    waitlistConsent: createWaitlistConsentAdapter(
-      createCustomerIdentityFacade({ database: decisionDatabase }),
-    ),
+    outbox,
+    waitlistConsent: createWaitlistConsentAdapter(identityFacade),
   });
+  const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
 
-  // D6: a `homeowner` account is verified on its next request, in its own transaction, by the test
-  // system actor; `homeowner-unverified` stays PENDING_VERIFICATION
-  const resolver: ActorResolver = {
-    async resolve(identity, signal): Promise<ResolvedActor> {
-      const actor = await composition.actorResolver.resolve(identity, signal);
-      if (actor.kind !== 'user' || actor.status !== 'PENDING_VERIFICATION') return actor;
-      if (provider.profileOf(identity.subject) !== 'homeowner') return actor;
-      const context = await application.queries.getCurrentUserContext(identity);
-      if (!context.registered || context.version === undefined) return actor;
-      const version = context.version;
-      await runWithContext({ correlation_id: randomUUID() }, () =>
-        database.transaction((tx) =>
-          application.commands.verifyUser(tx, {
-            actor: { type: 'system', id: E2E_SYSTEM_ACTOR_ID },
-            userId: actor.id,
-            expectedVersion: version,
-          }),
-        ),
-      );
-      return { kind: 'user', id: actor.id, status: 'ACTIVE' };
+  // What grants property access after a property is created: Home Intelligence's PROPERTY_CREATED
+  // event goes through the outbox, and Customer & Identity's real consumer
+  // (`customer-identity.property-created`, run by `fixora-worker` in a deployment) calls
+  // GrantPropertyAccess as its registered system actor. Here the real outbox dispatcher hands each
+  // event to that consumer in-process through `consumeOnce` (no Redis, no queue), on a short timer
+  // and on demand (`POST /outbox/drain`), so a test never depends on timing.
+  const identityWorker = createCustomerIdentityWorker({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    retentionHolds: UNRESOLVED_RETENTION_HOLDS,
+    accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+  });
+  const consumers = identityWorker.consumers.filter((c) => c.name === PROPERTY_CREATED_CONSUMER);
+  const dispatcher = createOutboxDispatcher({
+    database,
+    logger,
+    publisher: {
+      async publish(event) {
+        for (const consumer of consumers) {
+          if (consumer.eventType !== event.event_type) continue;
+          if (!consumer.versions.includes(event.event_version)) continue;
+          await database.transaction((tx) =>
+            consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
+              consumer.handle(handlerTx, event),
+            ),
+          );
+        }
+      },
     },
-  };
+    settings: {
+      batchSize: 50,
+      maxAttempts: 3,
+      backoffBaseMs: 100,
+      backoffMaxMs: 1_000,
+      publishTimeoutMs: 10_000,
+    },
+  });
+  const dispatching = new AbortController();
+  const dispatchLoop = dispatcher.run(dispatching.signal, 250);
+
   const authorizer = createE2eAuthorizer({
-    resolver: composition.actorResolver,
-    application,
-    propertyAccess: composition.propertyAccess,
+    real: composition.authorizer,
     profileOf: (subject) => provider.profileOf(subject),
   });
   const webOrigin = process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101';
@@ -250,6 +268,20 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         {
           customerIdentity: application,
           homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+          trustRisk: {
+            application: composeTrustRisk({
+              database,
+              declared: createDeclaredPolicies(POLICY_DEFINITIONS),
+              logger,
+              telemetry: NOOP_TELEMETRY,
+              outbox,
+            }),
+            geography: (id) => homeGeography.getGeographyPath(id),
+            isSoleActivePlatformHolder: (userId, permissionKey) =>
+              identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
+            environment: 'development',
+            telemetry: NOOP_TELEMETRY,
+          },
         },
       ),
     ),
@@ -258,7 +290,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     database,
     provider,
     authorizer,
-    actorResolver: resolver,
+    actorResolver: composition.actorResolver,
+    accountVerifier: composition.accountVerifier,
     settings: {
       bodyLimitBytes: 16_384,
       requestTimeoutMs: 10_000,
@@ -302,6 +335,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, 204, {});
           return;
         }
+        if (request.method === 'POST' && url.pathname === '/outbox/drain') {
+          // ticks until nothing is due, so every event recorded so far has reached its consumer
+          for (let pass = 0; pass < 20; pass += 1) {
+            if ((await dispatcher.tick()).claimed === 0) break;
+          }
+          send(response, 204, {});
+          return;
+        }
         if (request.method === 'GET' && url.pathname === '/ready') {
           send(response, 200, { ready: true });
           return;
@@ -324,6 +365,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           resolve();
         });
       });
+      dispatching.abort();
+      await dispatchLoop;
       await server.close(1000);
       await admin.tearDown();
       await decisionDatabase.close();

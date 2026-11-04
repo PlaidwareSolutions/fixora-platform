@@ -44,6 +44,12 @@ export interface PropertyAccessRepository {
   grantAccess(tx: Transaction, input: NewPropertyAccessGrant): Promise<GrantOutcome>;
   revokeAccess(tx: Transaction, grantId: string): Promise<RevokeOutcome>;
   loadGrant(tx: Transaction, grantId: string): Promise<PropertyAccessGrant | undefined>;
+  /** The id of the active grant of a property to a grantee, `undefined` when none (FIX-ID-004 D9). */
+  findActiveGrant(
+    tx: Transaction,
+    propertyId: string,
+    grantee: Grantee,
+  ): Promise<string | undefined>;
   /** The active grants of one property, oldest first. */
   listActiveGrants(tx: Transaction, propertyId: string): Promise<readonly PropertyAccessGrant[]>;
 }

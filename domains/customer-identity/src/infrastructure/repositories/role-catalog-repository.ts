@@ -10,6 +10,7 @@ import type {
   RevokeAssignmentOutcome,
   Role,
   RoleAssignment,
+  RoleAssignmentFacts,
   RoleCatalogRepository,
   RoleKind,
   RoleScope,
@@ -80,6 +81,8 @@ export const SELECT_ACTIVE_ASSIGNMENT_SQL =
 export const REVOKE_ASSIGNMENT_SQL =
   'UPDATE identity.role_assignments SET revoked_at = GREATEST(now(), assigned_at), updated_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING id';
 export const SELECT_ASSIGNMENT_SQL = 'SELECT id FROM identity.role_assignments WHERE id = $1';
+export const SELECT_ASSIGNMENT_FACTS_SQL =
+  'SELECT a.user_id, r.key AS role_key, a.scope_type, a.scope_id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.id = $1';
 export const SELECT_ACTIVE_ASSIGNMENTS_SQL = `SELECT ${ASSIGNMENT_COLUMNS} FROM identity.role_assignments WHERE user_id = $1 AND revoked_at IS NULL ORDER BY assigned_at, id`;
 
 function toRole(row: RoleRow): Role {
@@ -262,6 +265,31 @@ export const roleCatalogRepository: RoleCatalogRepository = Object.freeze({
     if ((await write(tx, REVOKE_ASSIGNMENT_SQL, [assignmentId])).rowCount === 1) return 'revoked';
     const exists = (await tx.query(SELECT_ASSIGNMENT_SQL, [assignmentId])).rows.length > 0;
     return exists ? 'already-revoked' : 'not-found';
+  },
+
+  /** The user, role key and scope of an assignment, for its events (FIX-ID-004 D3); `undefined` when unknown. */
+  async loadAssignmentFacts(
+    tx: Transaction,
+    assignmentId: string,
+  ): Promise<RoleAssignmentFacts | undefined> {
+    const operation = 'loadAssignmentFacts';
+    assertTransaction(tx, operation);
+    assertUuid(assignmentId, operation, 'assignmentId');
+    const row = (
+      await tx.query<{
+        user_id: string;
+        role_key: string;
+        scope_type: string;
+        scope_id: string | null;
+      }>(SELECT_ASSIGNMENT_FACTS_SQL, [assignmentId])
+    ).rows[0];
+    if (row === undefined) return undefined;
+    return Object.freeze({
+      userId: row.user_id,
+      roleKey: row.role_key,
+      scopeType: row.scope_type,
+      scopeId: row.scope_id,
+    });
   },
 
   async listActiveAssignments(tx: Transaction, userId: string): Promise<readonly RoleAssignment[]> {

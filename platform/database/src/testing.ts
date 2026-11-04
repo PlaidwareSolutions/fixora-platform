@@ -69,6 +69,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'home.properties',
   // 0017_home-geography.sql (FIX-HOME-006), after the properties that reference it
   'home.markets',
+  // 0019_identity-authorization-matrix.sql (FIX-ID-005), before the permissions and household roles it references
+  'identity.household_role_permissions',
   // 0006_identity-foundation.sql (FIX-ID-001)
   'identity.role_assignments',
   'identity.role_permissions',

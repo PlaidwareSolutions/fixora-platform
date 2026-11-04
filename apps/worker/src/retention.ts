@@ -1,4 +1,7 @@
-import { HTTP_IDEMPOTENCY_RETENTION } from '@fixora/platform-idempotency';
+import {
+  CONSUMER_MARKER_RETENTION,
+  HTTP_IDEMPOTENCY_RETENTION,
+} from '@fixora/platform-idempotency';
 import {
   DELIVERED_OUTBOX_RETENTION,
   RESOLVED_JOB_FAILURE_RETENTION,
@@ -26,6 +29,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'http-idempotency-key': HTTP_IDEMPOTENCY_RETENTION,
   'delivered-outbox-event': DELIVERED_OUTBOX_RETENTION,
   'resolved-job-failure': RESOLVED_JOB_FAILURE_RETENTION,
+  // FIX-ID-004 D13: the consumer markers, activated with the first consumer runner
+  'consumer-dedupe-marker': CONSUMER_MARKER_RETENTION,
 });
 
 /**

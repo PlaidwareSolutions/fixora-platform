@@ -7,6 +7,8 @@ import {
 } from '@fixora/platform-adapters';
 import type {
   AuthCredential,
+  AuthFactor,
+  AuthenticationFacts,
   AuthenticationProvider,
   AuthenticationVerdict,
 } from '@fixora/platform-auth';
@@ -70,6 +72,8 @@ export interface StytchAuthenticationProviderOptions {
   readonly fetch?: typeof fetch;
   /** Upper bound on one verification, in milliseconds; `STYTCH_DEFAULT_TIMEOUT_MS` by default. */
   readonly timeoutMs?: number;
+  /** `APP_ENV` of the process; `production` refuses `STYTCH_ENV=test` at creation. */
+  readonly appEnv?: string;
 }
 
 const failure = (definition: ErrorDefinition): Error =>
@@ -96,6 +100,64 @@ function readRefusal(text: string | undefined): Record<string, unknown> | undefi
   } catch {
     return undefined;
   }
+}
+
+/**
+ * ADR-0014 decision 1: the vendor's session factor types to the port's closed set. From the vendor's
+ * public API reference (session `authentication_factors[].type`, `delivery_method`); unverified
+ * against a live project until OD-HO-001-03. `otp` and `email_otp` by email are an email code; an
+ * `otp` by another channel and every type not listed are `other`.
+ */
+function factorOf(type: unknown, deliveryMethod: unknown): AuthFactor {
+  switch (type) {
+    case 'magic_link':
+    case 'email_otp':
+      return 'email_code';
+    case 'otp':
+      return deliveryMethod === 'email' ? 'email_code' : 'other';
+    case 'password':
+      return 'password';
+    case 'webauthn':
+      return 'passkey';
+    case 'oauth':
+      return 'oauth';
+    case 'totp':
+      return 'totp';
+    default:
+      return 'other';
+  }
+}
+
+/**
+ * Reads the session and user of a `200` answer into the port's authentication facts, or `undefined`
+ * when the time cannot be established (the principal is then "not recent": fail closed). The time is
+ * the latest `last_authenticated_at` of the factors; "email verified" is any user email the vendor
+ * marks verified.
+ */
+function factsOf(session: Record<string, unknown>, user: unknown): AuthenticationFacts | undefined {
+  const raw: unknown = session.authentication_factors;
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  let latest = Number.NaN;
+  const factors: AuthFactor[] = [];
+  for (const entry of raw as unknown[]) {
+    if (!isRecord(entry)) continue;
+    factors.push(factorOf(entry.type, entry.delivery_method));
+    const at =
+      typeof entry.last_authenticated_at === 'string'
+        ? Date.parse(entry.last_authenticated_at)
+        : Number.NaN;
+    if (!Number.isNaN(at) && !(at <= latest)) latest = at;
+  }
+  if (Number.isNaN(latest)) return undefined;
+  const emails: unknown = isRecord(user) ? user.emails : undefined;
+  const emailVerified =
+    Array.isArray(emails) &&
+    (emails as unknown[]).some((email) => isRecord(email) && email.verified === true);
+  return Object.freeze({
+    authenticatedAt: new Date(latest).toISOString(),
+    factors: Object.freeze([...new Set(factors)]),
+    emailVerified,
+  });
 }
 
 function basicAuthorization(settings: StytchSettings): string {
@@ -129,7 +191,7 @@ export function createStytchAuthenticationProvider(
   if (!isRecord(options)) {
     throw new TypeError('createStytchAuthenticationProvider: options must be an object');
   }
-  const selected = stytchSettingsFrom(options.config);
+  const selected = stytchSettingsFrom(options.config, options.appEnv);
   if (selected === undefined) {
     throw new TypeError('createStytchAuthenticationProvider: AUTH_PROVIDER is not stytch');
   }
@@ -199,7 +261,14 @@ export function createStytchAuthenticationProvider(
       const session = isRecord(answer) ? answer.session : undefined;
       const userId = isRecord(session) ? session.user_id : undefined;
       if (!isUserId(userId)) throw failure(PROVIDER_INVALID_RESPONSE);
-      return Object.freeze({ kind: 'authenticated', subject: userId });
+      const authentication = isRecord(session)
+        ? factsOf(session, isRecord(answer) ? answer.user : undefined)
+        : undefined;
+      return Object.freeze({
+        kind: 'authenticated',
+        subject: userId,
+        ...(authentication === undefined ? {} : { authentication }),
+      });
     }
     if (status >= 400 && status < 500) {
       // only the vendor's documented credential refusals are a verdict (review finding D): a 408, an

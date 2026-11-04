@@ -16,7 +16,7 @@ function CreateHousehold() {
     (correlationId) => api.call('getCurrentUserContext', { correlationId }),
     'me',
   );
-  const creation = useCommand();
+  const creation = useCommand(retry);
   const context = result.phase === 'success' ? result.data : undefined;
   useEffect(() => {
     if (context === undefined) return;
@@ -58,6 +58,7 @@ function CreateHousehold() {
         <StateView
           state={creation.outcome.state}
           reference={creation.outcome.failure.correlationId}
+          retryAfterMs={creation.outcome.retryAfterMs}
           onRetry={create}
         />
       ) : null}

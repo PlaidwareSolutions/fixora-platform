@@ -55,7 +55,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
       [
         'consumer-dedupe-marker',
-        'deferred',
+        'active',
         '@fixora/platform-idempotency',
         'platform.idempotency_records',
         'INTERNAL',
@@ -77,6 +77,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['http-idempotency-key', { days: 30 }, 'FD-14 statement 8', 'HTTP_IDEMPOTENCY_RETENTION'],
       ['delivered-outbox-event', { days: 30 }, 'FD-14 statement 8', 'DELIVERED_OUTBOX_RETENTION'],
       ['resolved-job-failure', { years: 1 }, 'FD-14 statement 8', 'RESOLVED_JOB_FAILURE_RETENTION'],
+      ['consumer-dedupe-marker', { days: 30 }, 'FD-14 statement 8', 'CONSUMER_MARKER_RETENTION'],
     ]);
     for (const entry of active) {
       expect(statement8, entry.id).toContain(entry.sourceText);
@@ -84,10 +85,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     expect(statement8).toContain('**supersedes**');
   });
 
-  test('the consumer and webhook markers are deferred with a reason and the decision that blocks them', () => {
+  test('the webhook markers stay deferred with a reason and the decision that blocks them (consumer markers active since FIX-ID-004)', () => {
     const deferred = RETENTION_CLASSES.filter((entry) => entry.status === 'deferred');
     expect(deferred.map((entry) => [entry.id, entry.blockedBy])).toEqual([
-      ['consumer-dedupe-marker', expect.stringContaining('FIX-ID-004')],
       ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
     ]);
     for (const entry of deferred) {

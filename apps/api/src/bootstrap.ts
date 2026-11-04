@@ -2,8 +2,8 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
-import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { stytchSection } from '@fixora/platform-auth-stytch';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
@@ -28,6 +28,7 @@ import { createOutbox } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
+import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
 import { apiSection, apiSettingsFrom } from './config.js';
 import { selectAuthenticationProvider } from './http/authentication.js';
@@ -159,7 +160,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const telemetry = createTelemetry({ identity, exporter: createLogExporter(logger) });
     // FIX-ID-002 D4, D5: the Customer & Identity application and the actor step over its facade;
     // no test-only system-actor override (D10)
-    const customerIdentity = composeCustomerIdentity({ database, logger, telemetry });
+    // FIX-ID-004 D7: the identity commands append through the same one outbox (FIX-HOME-004 H-2)
+    const customerIdentity = composeCustomerIdentity({ database, logger, telemetry, outbox });
     // FIX-HOME-006 D7, D8 (ADR-0011 P1, S2): the decision pool, on which the cross-domain reads a
     // request makes while it holds a request connection run; its acquire wait is bounded
     decisionDatabase = openDatabase({
@@ -167,9 +169,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       pool: DECISION_POOL_SETTINGS,
     });
-    const waitlistConsent = createWaitlistConsentAdapter(
-      createCustomerIdentityFacade({ database: decisionDatabase }),
-    );
+    const identityFacade = createCustomerIdentityFacade({ database: decisionDatabase });
+    const waitlistConsent = createWaitlistConsentAdapter(identityFacade);
     // FIX-HOME-002 D1, D11: the Home Intelligence application; its composed property list reads
     // the caller's property ids from the Customer & Identity facade (ADR-0011 R1); FIX-HOME-006 D8:
     // its waitlist reads the consent through the port over the decision pool; FIX-HOME-004 D6: its
@@ -181,6 +182,19 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       waitlistConsent,
       outbox,
     });
+    // FIX-RISK-005 D1, D8: the Trust & Risk application over the request transaction, with the
+    // declared policies and the process outbox (FIX-RISK-004 H-2); D3: its create route reads the
+    // scope's geography path from Home Intelligence's facade on the decision pool (ADR-0011 P1,
+    // S4); D4: its approve route reads the sole-holder fact, refused (always false) until FIX-ID-005
+    // provides the Customer & Identity facade query, which then replaces the stub here
+    const trustRisk = composeTrustRisk({
+      database,
+      declared: declaredPolicies,
+      logger,
+      telemetry,
+      outbox,
+    });
+    const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -198,6 +212,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             application: homeIntelligence,
             propertyAccess: customerIdentity.propertyAccess,
           },
+          trustRisk: {
+            application: trustRisk,
+            geography: (id) => homeGeography.getGeographyPath(id),
+            // FIX-RISK-005 D4 (ADR-0011 P1): the sole-holder fact is read from the Customer & Identity
+            // facade on the decision pool; advisory, and the route fails closed when it cannot answer
+            isSoleActivePlatformHolder: (userId, permissionKey) =>
+              identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
+            environment: config.runtime.APP_ENV,
+            telemetry,
+          },
         },
       ),
     );
@@ -206,10 +230,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       database,
-      provider: selectAuthenticationProvider(config.stytch),
-      // FIX-ID-005 provides the Customer & Identity authoriser; until then every route is denied
-      authorizer: DENY_ALL_AUTHORIZER,
+      provider: selectAuthenticationProvider(config.stytch, { appEnv: config.runtime.APP_ENV }),
+      // FIX-ID-005 D15: the Customer & Identity authoriser decides every protected route
+      authorizer: customerIdentity.authorizer,
       actorResolver: customerIdentity.actorResolver,
+      // FIX-HO-001, ADR-0014 decision 4: verifies the account on the provider's email-verified report
+      accountVerifier: customerIdentity.accountVerifier,
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
         requestTimeoutMs: settings.requestTimeoutMs,
@@ -228,7 +254,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         health_check_timeout_ms: settings.healthCheckTimeoutMs,
         log_level: settings.logLevel,
         auth_provider: config.stytch.AUTH_PROVIDER,
-        authorizer: DENY_ALL_AUTHORIZER.name,
+        authorizer: customerIdentity.authorizer.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
         declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7

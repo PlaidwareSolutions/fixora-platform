@@ -13,6 +13,9 @@
 import type { AuthIdentity } from '@fixora/platform-auth';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { EventConsumer } from '@fixora/platform-idempotency';
+import type { Outbox } from '@fixora/platform-outbox';
+import type { ScheduledJob } from '@fixora/platform-scheduler';
 import { isRecord } from '@fixora/shared-types';
 
 import {
@@ -90,6 +93,17 @@ import {
   revokeRole,
 } from '../application/commands/roles.js';
 import { IDENTITY_STORE } from '../application/commands/store.js';
+import { createAccountDeletedConsumer } from '../application/commands/account-deleted-consumer.js';
+import {
+  type AccountDeletionSettings,
+  type FixtureDeletionRule,
+  createAccountDeletionWorkflowJob,
+} from '../application/commands/account-deletion-workflow.js';
+import { createPropertyCreatedConsumer } from '../application/commands/property-created-consumer.js';
+import {
+  type RetentionHoldPort,
+  isRetentionHoldPort,
+} from '../application/ports/retention-holds.js';
 import {
   COMMUNICATION_PREFERENCE_READ,
   getCommunicationPreferences,
@@ -243,6 +257,13 @@ export interface CustomerIdentityApplicationOptions {
   /** The `identity.commands` counter (D14), through the FIX-OBS-002 telemetry port. */
   readonly telemetry: Telemetry;
   /**
+   * FIX-ID-004 D6, D7: the process's one outbox (FIX-HOME-004 H-2), through which every command
+   * appends its events in the caller's transaction. Required: no composition can drop events.
+   */
+  readonly outbox: Outbox;
+  /** The events' `occurred_at` clock; the system clock by default. */
+  readonly clock?: () => Date;
+  /**
    * Test-only (D10): a registry and per-operation key lists that replace the production ones for
    * `VerifyUser` and the system `GrantPropertyAccess`. Production compositions never pass it.
    */
@@ -349,6 +370,8 @@ export function createCustomerIdentityApplication(
     store: IDENTITY_STORE,
     logger: options.logger,
     telemetry: options.telemetry,
+    outbox: options.outbox,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
   });
   const commands: CustomerIdentityCommands = {
@@ -387,5 +410,99 @@ export function createCustomerIdentityApplication(
     commands: Object.freeze(commands),
     queries: Object.freeze(queries),
     resources: Object.freeze(resources),
+  });
+}
+
+export type { RetentionHoldPort } from '../application/ports/retention-holds.js';
+export {
+  HOLD_PROTOCOL_DECISION,
+  UNRESOLVED_RETENTION_HOLDS,
+  isRetentionHoldPort,
+} from '../application/ports/retention-holds.js';
+export { ACCOUNT_DELETED_CONSUMER } from '../application/commands/account-deleted-consumer.js';
+export {
+  PROPERTY_CREATED_CONSUMER,
+  PROPERTY_CREATED_EVENT_TYPE,
+} from '../application/commands/property-created-consumer.js';
+export {
+  ACCOUNT_DELETION_ACTOR_KEY,
+  ACCOUNT_DELETION_BATCH,
+  ACCOUNT_DELETION_JOB_NAME,
+  DELETION_TIMING_DECISION,
+} from '../application/commands/account-deletion-workflow.js';
+export type {
+  AccountDeletionSettings,
+  FixtureDeletionRule,
+} from '../application/commands/account-deletion-workflow.js';
+export { ERASE_USER_SYSTEM_ACTOR_KEYS } from '../application/commands/erase-user.js';
+
+export interface CustomerIdentityWorkerOptions {
+  /** The worker's request pool: each consumer and workflow transaction runs on it. */
+  readonly database: Database;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  /** The worker's one outbox (FIX-HOME-004 H-2): the consumers' and the workflow's events. */
+  readonly outbox: Outbox;
+  /**
+   * The hold port of the deletion consumer (D11): production passes `UNRESOLVED_RETENTION_HOLDS`
+   * until OD-RISK-002-04 is decided; tests pass the real adapter over the Trust & Risk facade.
+   */
+  readonly retentionHolds: RetentionHoldPort;
+  readonly accountDeletion: AccountDeletionSettings;
+  /** Test-only: a fixture rule standing in for OD-0011-2 (D10). Production passes none. */
+  readonly fixtureDeletionRule?: FixtureDeletionRule;
+  readonly clock?: () => Date;
+  /** Test-only: a registry replacing `SYSTEM_ACTORS` (D10). Production passes none. */
+  readonly systemActors?: SystemActorsOverride;
+}
+
+/** What `fixora-worker` runs for Customer & Identity (FIX-ID-004 D8 to D11). */
+export interface CustomerIdentityWorker {
+  /** `customer-identity.property-created` and `customer-identity.account-deleted`. */
+  readonly consumers: readonly EventConsumer[];
+  /** `AccountDeletionWorkflow`, for the FIX-DATA-007 scheduler. */
+  readonly accountDeletionJob: ScheduledJob;
+}
+
+/**
+ * The Customer & Identity side of `fixora-worker` (FIX-ID-004 D8 to D11): its event consumers and
+ * its scheduled job, over one command runtime. Imported only by the worker's bootstrap
+ * (`ARCH_DOMAIN_APPLICATION_IMPORT`). A missing or wrong dependency is a `TypeError` at
+ * construction, so the worker fails at start-up rather than at the first event.
+ */
+export function createCustomerIdentityWorker(
+  options: CustomerIdentityWorkerOptions,
+): CustomerIdentityWorker {
+  if (!isRecord(options)) {
+    throw new TypeError('createCustomerIdentityWorker: options must be an object');
+  }
+  const { database } = options;
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError('createCustomerIdentityWorker: database must be a Database');
+  }
+  if (!isRetentionHoldPort(options.retentionHolds)) {
+    throw new TypeError('createCustomerIdentityWorker: retentionHolds must be a RetentionHoldPort');
+  }
+  const runtime = createCommandRuntime({
+    store: IDENTITY_STORE,
+    logger: options.logger,
+    telemetry: options.telemetry,
+    outbox: options.outbox,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
+  });
+  return Object.freeze({
+    consumers: Object.freeze([
+      createPropertyCreatedConsumer(runtime),
+      createAccountDeletedConsumer(runtime, options.retentionHolds),
+    ]),
+    accountDeletionJob: createAccountDeletionWorkflowJob({
+      runtime,
+      database,
+      settings: options.accountDeletion,
+      ...(options.fixtureDeletionRule === undefined
+        ? {}
+        : { fixtureDeletionRule: options.fixtureDeletionRule }),
+    }),
   });
 }

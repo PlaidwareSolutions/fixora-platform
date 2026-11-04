@@ -11,11 +11,15 @@ import { ROUTES } from '../lib/routes';
  * reference on an unexpected failure. Copy is presentation only; the state comes from the code.
  */
 
-export type ViewState = ClientState | 'loading' | 'empty' | 'sign_in_unavailable';
+export type ViewState = ClientState | 'loading' | 'empty' | 'sign_in_unavailable' | 'code_expired';
 
 const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: string }>> = {
   loading: { title: 'Loading', body: 'One moment.' },
   empty: { title: 'Nothing here yet', body: 'There is nothing to show yet.' },
+  code_expired: {
+    title: 'That code or link has expired',
+    body: 'Ask for a new one and try again.',
+  },
   sign_in_unavailable: { title: 'Sign-in is not available yet', body: 'Please come back later.' },
   session_expired: {
     title: 'Your session has ended',
@@ -38,7 +42,7 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
   validation: { title: 'Something needs fixing', body: 'Check what you entered and try again.' },
   conflict: {
     title: 'This changed in the meantime',
-    body: 'We loaded the latest version; review it and try again.',
+    body: 'Someone changed this while you were working, so your change was not saved. Review the latest version and try again.',
   },
   key_reused: { title: 'Something went wrong', body: 'Please reload the page and try again.' },
   in_progress: { title: 'Still working', body: 'Your earlier request is still being processed.' },
@@ -61,6 +65,7 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
 
 const RETRYABLE: ReadonlySet<ViewState> = new Set([
   'session_expired',
+  'code_expired',
   'provider_unavailable',
   'in_progress',
   'rate_limited',
@@ -76,12 +81,15 @@ export function StateView({
   reference,
   onRetry,
   alwaysRetry = false,
+  retryAfterMs,
 }: {
   readonly state: ViewState;
   readonly reference?: string;
   readonly onRetry?: () => void;
   /** Offer the retry whatever the state (a manual retry the person chooses, never automatic). */
   readonly alwaysRetry?: boolean;
+  /** The wait the server asked for, when it was too long to sit through (shown in seconds). */
+  readonly retryAfterMs?: number | undefined;
 }) {
   const copy = COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
@@ -94,18 +102,24 @@ export function StateView({
     >
       <h2>{copy.title}</h2>
       <p>{copy.body}</p>
+      {state === 'rate_limited' && retryAfterMs !== undefined ? (
+        <p data-testid="retry-wait">
+          Please wait about {Math.max(1, Math.ceil(retryAfterMs / 1000))} seconds before trying
+          again.
+        </p>
+      ) : null}
       {onRetry !== undefined && (alwaysRetry || RETRYABLE.has(state)) ? (
         <button type="button" onClick={onRetry}>
           Try again
         </button>
       ) : null}
-      {state === 'unexpected' && reference !== undefined ? (
+      {state !== 'loading' && reference !== undefined ? (
         <p>
           Support reference: <code data-testid="support-reference">{reference}</code>.{' '}
           <Link href={ROUTES.support}>Contact support</Link>
         </p>
       ) : null}
-      {state === 'account_restricted' ? (
+      {state === 'account_restricted' && reference === undefined ? (
         <p>
           <Link href={ROUTES.support}>Contact support</Link>
         </p>

@@ -1035,7 +1035,7 @@ paths:
     post:
       operationId: inviteHouseholdMember
       summary: Invite a household member
-      description: 'InviteHouseholdMember: declared and authorised against the household (owners only), and refused with IDENTITY_INVITATIONS_UNAVAILABLE before anything is written while the invitation validity (OD-ID-002-01) and what marks an invitation sent (OD-ID-003-01) are open. Permission household.invite.'
+      description: 'InviteHouseholdMember: declared and authorised against the household (owners only; a household the caller may not see answers 404 IDENTITY_HOUSEHOLD_NOT_FOUND, FIX-ID-005), and refused with IDENTITY_INVITATIONS_UNAVAILABLE before anything is written while the invitation validity (OD-ID-002-01) and what marks an invitation sent (OD-ID-003-01) are open. Permission household.invite.'
       security:
         - bearerAuth: []
       parameters:
@@ -1080,6 +1080,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -1108,6 +1110,7 @@ paths:
         - IDEMPOTENCY_KEY_REQUIRED
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_HOUSEHOLD_NOT_FOUND
         - IDENTITY_INVITATIONS_UNAVAILABLE
         - IDENTITY_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
@@ -3796,6 +3799,840 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
+  /api/v1/manage/policies:
+    get:
+      operationId: listPolicies
+      summary: 'List the policies'
+      description: 'ListPolicies (FIX-RISK-005): every policy declared in code or registered, by name in byte order, with its owner and the v<n> of its ACTIVE versions; never a value. Permission policy-version.read (platform_admin in Wave 1).'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 'The policies.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PolicyListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/policies/{policyName}/versions:
+    post:
+      operationId: createPolicyVersion
+      summary: 'Create a draft policy version'
+      description: "CreatePolicyVersion (FIX-RISK-005, ADR-0010 PE-2, PE-15, PE-21): a DRAFT version of a declared policy at one scope node; for a Market or Service Region the route reads the node's full geography path from Home Intelligence and stores it (an unknown node is POLICY_SCOPE_INVALID unknown-node, a failed read RISK_INPUT_SOURCE_UNAVAILABLE, nothing written); a trade scope is refused. Audited. Permission policy-version.create."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: policyName
+          in: path
+          required: true
+          description: 'The declared policy name (ADR-0010 PE-17).'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePolicyVersionRequest'
+      responses:
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PolicyVersionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - POLICY_NOT_DECLARED
+        - POLICY_SCOPE_INVALID
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+  /api/v1/manage/policy-versions/{versionId}:
+    get:
+      operationId: getPolicyVersion
+      summary: 'Read one policy version'
+      description: "GetPolicyVersion (FIX-RISK-005): the version's state, version, stored scope path, window and its own values, a governed placeholder as { kind: unresolved, decision }; never an actor id. Permission policy-version.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          description: The policy version id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The version.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PolicyVersionDetailResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - POLICY_VERSION_NOT_FOUND
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/policy-versions/{versionId}/validate:
+    post:
+      operationId: validatePolicyVersion
+      summary: 'Validate a draft policy version'
+      description: "ValidatePolicyVersion (FIX-RISK-005, ADR-0010 PE-15): the DRAFT version's values against its policy's code definition, at the version the client read. Audited. Permission policy-version.validate on the version."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          description: The policy version id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyVersionValidateRequest'
+      responses:
+        '200':
+          description: 'Validated.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PolicyVersionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - POLICY_NOT_DECLARED
+        - POLICY_VERSION_NOT_FOUND
+        - POLICY_VERSION_TRANSITION_INVALID
+        - POLICY_VERSION_VALUES_INVALID
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/policy-versions/{versionId}/approve:
+    post:
+      operationId: approvePolicyVersion
+      summary: 'Approve a validated policy version'
+      description: 'ApprovePolicyVersion (FIX-RISK-005, ADR-0010 PE-19, OD-0010-1): by someone other than its creator, with a reason; the route reads whether the approver is the sole ACTIVE holder of policy-version.approve and passes it with the environment. A Development self-approval by a sole holder is accepted and marked in the audit row; Staging and Production require two people. Until FIX-ID-005 the sole-holder read answers false, so every self-approval is refused. Audited. Permission policy-version.approve on the version.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          description: The policy version id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyVersionReasonRequest'
+      responses:
+        '200':
+          description: 'Approved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PolicyVersionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - POLICY_APPROVAL_SEPARATION_REQUIRED
+        - POLICY_VERSION_NOT_FOUND
+        - POLICY_VERSION_TRANSITION_INVALID
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_TRANSITION_REASON_REQUIRED
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/policy-versions/{versionId}/activate:
+    post:
+      operationId: activatePolicyVersion
+      summary: 'Activate an approved policy version'
+      description: 'ActivatePolicyVersion (FIX-RISK-005, ADR-0010 PE-7, PE-16): the APPROVED version becomes ACTIVE for its window, with a reason, closing its predecessor at the same scope; appends POLICY_VERSION_ACTIVATED. Audited. Permission policy-version.activate on the version.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          description: The policy version id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyVersionActivateRequest'
+      responses:
+        '200':
+          description: 'Activated.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PolicyVersionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - POLICY_EFFECTIVE_WINDOW_INVALID
+        - POLICY_SCOPE_CONFLICT
+        - POLICY_VERSION_IMMUTABLE
+        - POLICY_VERSION_NOT_FOUND
+        - POLICY_VERSION_TRANSITION_INVALID
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_TRANSITION_REASON_REQUIRED
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/policy-versions/{versionId}/retire:
+    post:
+      operationId: retirePolicyVersion
+      summary: 'Retire or abandon a policy version'
+      description: 'RetirePolicyVersion (FIX-RISK-005, ADR-0010 PE-12, PE-16): retires an ACTIVE version (appending POLICY_VERSION_RETIRED) or abandons one that was never ACTIVE, with a reason; operation says which. Audited. Permission policy-version.retire on the version.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          description: The policy version id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyVersionReasonRequest'
+      responses:
+        '200':
+          description: 'Retired or abandoned.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RetiredPolicyVersionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - POLICY_EFFECTIVE_WINDOW_INVALID
+        - POLICY_SCOPE_CONFLICT
+        - POLICY_VERSION_NOT_FOUND
+        - POLICY_VERSION_TRANSITION_INVALID
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_TRANSITION_REASON_REQUIRED
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/policy-decisions/{decisionId}:
+    get:
+      operationId: getPolicyDecision
+      summary: 'Read one policy decision'
+      description: 'GetPolicyDecision (FIX-RISK-005, ADR-0010 PE-22, PE-24): one recorded decision with everything needed to reproduce it. A decision the caller may not read answers 404 like an unknown id. Permission policy-decision.read on the decision.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: decisionId
+          in: path
+          required: true
+          description: The policy decision id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The decision.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PolicyDecisionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - POLICY_DECISION_NOT_FOUND
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/retention-holds:
+    post:
+      operationId: placeRetentionHold
+      summary: 'Place a retention hold'
+      description: 'PlaceRetentionHold (FIX-RISK-005): a legal or claim hold on a subject, with a reason. Who may place a hold beyond platform_admin is open (FD-14 F-6). Audited. Permission retention-hold.place.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceRetentionHoldRequest'
+      responses:
+        '201':
+          description: 'Placed.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RetentionHoldResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_TRANSITION_REASON_REQUIRED
+        - RISK_WRITE_REJECTED
+    get:
+      operationId: getRetentionHolds
+      summary: 'Read the retention holds of a subject'
+      description: 'GetRetentionHolds (FIX-RISK-005, Trust & Risk specification section 18): whether a subject is held and its ACTIVE holds, without reasons or actors; the read is audited. Permission retention-hold.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: subject_type
+          in: query
+          required: true
+          description: 'The subject type: lower-case letters, digits, underscores and hyphens, at most 64 characters.'
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_-]*$'
+            maxLength: 64
+        - name: subject_id
+          in: query
+          required: true
+          description: 'The subject id: at most 256 characters, no surrounding whitespace.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+      responses:
+        '200':
+          description: 'The holds.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RetentionHoldListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/retention-holds/{holdId}/release:
+    post:
+      operationId: releaseRetentionHold
+      summary: 'Release a retention hold'
+      description: 'ReleaseRetentionHold (FIX-RISK-005): releases an ACTIVE hold, with a reason, at the version the client read. A hold the caller may not read answers 404 like an unknown id, so release also depends on retention-hold.read (FD-14 F-6 decides who holds which). Audited. Permission retention-hold.release on the hold.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          description: The retention hold id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyVersionReasonRequest'
+      responses:
+        '200':
+          description: 'Released.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RetentionHoldResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RETENTION_HOLD_NOT_FOUND
+        - RETENTION_HOLD_TRANSITION_INVALID
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_TRANSITION_REASON_REQUIRED
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
 components:
   securitySchemes:
     bearerAuth:
@@ -5624,6 +6461,490 @@ components:
           format: uuid
         fact:
           $ref: '#/components/schemas/FactResponse'
+    PolicyScopeNodeRequest:
+      description: 'The one geography node a policy version is scoped to (FIX-RISK-005 D3): {} (global), { country }, { country, state }, { market } or { service_region }; any other key, a trade node included, is refused. The route reads a market or service region path from Home Intelligence.'
+      type: object
+      additionalProperties: false
+      properties:
+        country:
+          type: string
+        state:
+          type: string
+        market:
+          type: string
+          format: uuid
+        service_region:
+          type: string
+          format: uuid
+    PolicyValues:
+      description: "A version's parameter values by declared parameter name: a number, boolean, string or string list, or a governed placeholder { kind: unresolved, decision }."
+      type: object
+      additionalProperties: true
+    CreatePolicyVersionRequest:
+      description: 'A draft policy version (FIX-RISK-005): its scope node, values and optional window (RFC 3339 instants; an end needs a start).'
+      type: object
+      required:
+        - scope
+        - values
+      additionalProperties: false
+      properties:
+        scope:
+          $ref: '#/components/schemas/PolicyScopeNodeRequest'
+        values:
+          $ref: '#/components/schemas/PolicyValues'
+        effective_from:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        effective_to:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    PolicyVersionValidateRequest:
+      description: 'A validation at the version the client read (FIX-API-004).'
+      type: object
+      required:
+        - expected_version
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+    PolicyVersionReasonRequest:
+      description: 'A transition with a reason (1 to 1,000 characters, no control character) at the version the client read (FIX-API-004).'
+      type: object
+      required:
+        - expected_version
+        - reason
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        reason:
+          type: string
+    PolicyVersionActivateRequest:
+      description: 'An activation with a reason and an optional window at the version the client read: effective_from defaults to the stored start, else now; effective_to absent keeps the stored end, null opens it.'
+      type: object
+      required:
+        - expected_version
+        - reason
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        reason:
+          type: string
+        effective_from:
+          type: string
+          format: date-time
+        effective_to:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    PlaceRetentionHoldRequest:
+      description: 'A legal or claim hold on a subject (internal identifiers), with a reason.'
+      type: object
+      required:
+        - subject_type
+        - subject_id
+        - kind
+        - reason
+      additionalProperties: false
+      properties:
+        subject_type:
+          type: string
+        subject_id:
+          type: string
+        kind:
+          type: string
+          enum:
+            - legal
+            - claim
+        reason:
+          type: string
+    PolicyVersionResponse:
+      description: 'A policy version as a command returns it (FIX-RISK-005): identifiers, state, version and window; no value.'
+      type: object
+      required:
+        - policy_version_id
+        - policy_name
+        - policy_version
+        - state
+        - version
+        - effective_from
+        - effective_to
+      additionalProperties: false
+      properties:
+        policy_version_id:
+          type: string
+          format: uuid
+        policy_name:
+          type: string
+        policy_version:
+          type: string
+          pattern: '^v[1-9][0-9]*$'
+        state:
+          type: string
+          enum:
+            - DRAFT
+            - VALIDATED
+            - APPROVED
+            - ACTIVE
+            - RETIRED
+        version:
+          type: integer
+          minimum: 1
+        effective_from:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        effective_to:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    RetiredPolicyVersionResponse:
+      description: 'A retired or abandoned policy version; operation says which.'
+      type: object
+      required:
+        - policy_version_id
+        - policy_name
+        - policy_version
+        - state
+        - version
+        - effective_from
+        - effective_to
+        - operation
+      additionalProperties: false
+      properties:
+        policy_version_id:
+          type: string
+          format: uuid
+        policy_name:
+          type: string
+        policy_version:
+          type: string
+          pattern: '^v[1-9][0-9]*$'
+        state:
+          type: string
+          enum:
+            - RETIRED
+        version:
+          type: integer
+          minimum: 1
+        effective_from:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        effective_to:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        operation:
+          type: string
+          enum:
+            - retire
+            - abandon
+    PolicyScopeResponse:
+      description: "A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global."
+      type: object
+      required:
+        - geography
+      additionalProperties: false
+      properties:
+        geography:
+          type: object
+          additionalProperties: false
+          properties:
+            country:
+              type: string
+            state:
+              type: string
+            market:
+              type: string
+              format: uuid
+            service_region:
+              type: string
+              format: uuid
+    PolicyVersionDetailResponse:
+      description: 'One policy version with its stored scope path, its own values and its lifecycle instants (FIX-RISK-005); never an actor id.'
+      type: object
+      required:
+        - policy_version_id
+        - policy_name
+        - policy_version
+        - state
+        - version
+        - effective_from
+        - effective_to
+        - scope
+        - values
+        - created_at
+        - approved_at
+        - state_changed_at
+        - activated_at
+        - retired_at
+      additionalProperties: false
+      properties:
+        policy_version_id:
+          type: string
+          format: uuid
+        policy_name:
+          type: string
+        policy_version:
+          type: string
+          pattern: '^v[1-9][0-9]*$'
+        state:
+          type: string
+          enum:
+            - DRAFT
+            - VALIDATED
+            - APPROVED
+            - ACTIVE
+            - RETIRED
+        version:
+          type: integer
+          minimum: 1
+        effective_from:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        effective_to:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        scope:
+          $ref: '#/components/schemas/PolicyScopeResponse'
+        values:
+          $ref: '#/components/schemas/PolicyValues'
+        created_at:
+          type: string
+          format: date-time
+        approved_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        state_changed_at:
+          type: string
+          format: date-time
+        activated_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        retired_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    PolicyListResponse:
+      description: 'The policies declared or registered (FIX-RISK-005), by name in byte order.'
+      type: object
+      required:
+        - policies
+      additionalProperties: false
+      properties:
+        policies:
+          type: array
+          items:
+            type: object
+            required:
+              - name
+              - owner
+              - declared
+              - registered
+              - active_versions
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+              owner:
+                type: string
+              declared:
+                type: boolean
+              registered:
+                type: boolean
+              active_versions:
+                type: array
+                items:
+                  type: string
+                  pattern: '^v[1-9][0-9]*$'
+    PolicySubjectReference:
+      description: "A reference to another domain's aggregate by internal identifier."
+      type: object
+      required:
+        - type
+        - id
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+        id:
+          type: string
+    PolicyDecisionResponse:
+      description: 'One recorded policy decision with everything needed to reproduce it (ADR-0010 PE-22, PE-24): the exact version, the scope path and context it was evaluated on, the outcome and reason codes, and the trace identifiers.'
+      type: object
+      required:
+        - decision_id
+        - operation_id
+        - policy_name
+        - policy_version
+        - subject
+        - inputs
+        - outcome
+        - reason_codes
+        - evaluated_at
+        - service_version
+        - request_id
+        - correlation_id
+        - causation_id
+        - actor
+        - recorded_at
+      additionalProperties: false
+      properties:
+        decision_id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        policy_name:
+          type: string
+        policy_version:
+          type: string
+          pattern: '^v[1-9][0-9]*$'
+        subject:
+          $ref: '#/components/schemas/PolicySubjectReference'
+        inputs:
+          type: object
+          required:
+            - scope
+            - context
+          additionalProperties: false
+          properties:
+            scope:
+              type: object
+              additionalProperties: true
+            context: {}
+        outcome:
+          type: string
+          enum:
+            - allow
+            - deny
+            - review
+        reason_codes:
+          type: array
+          items:
+            type: string
+        evaluated_at:
+          type: string
+          format: date-time
+        service_version:
+          type: string
+        request_id:
+          type:
+            - string
+            - 'null'
+        correlation_id:
+          type: string
+        causation_id:
+          type:
+            - string
+            - 'null'
+        actor:
+          type: object
+          required:
+            - type
+            - id
+          additionalProperties: false
+          properties:
+            type:
+              type: string
+              enum:
+                - user
+                - system
+            id:
+              type: string
+              format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+    RetentionHoldResponse:
+      description: 'A retention hold as a command returns it: no subject, reason or actor.'
+      type: object
+      required:
+        - hold_id
+        - kind
+        - state
+        - version
+        - placed_at
+      additionalProperties: false
+      properties:
+        hold_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - legal
+            - claim
+        state:
+          type: string
+          enum:
+            - ACTIVE
+            - RELEASED
+        version:
+          type: integer
+          minimum: 1
+        placed_at:
+          type: string
+          format: date-time
+    RetentionHoldListResponse:
+      description: 'Whether a subject is held and its ACTIVE holds, oldest first, without reasons or actors (least privilege).'
+      type: object
+      required:
+        - held
+        - holds
+      additionalProperties: false
+      properties:
+        held:
+          type: boolean
+        holds:
+          type: array
+          items:
+            type: object
+            required:
+              - hold_id
+              - kind
+              - placed_at
+              - version
+            additionalProperties: false
+            properties:
+              hold_id:
+                type: string
+                format: uuid
+              kind:
+                type: string
+                enum:
+                  - legal
+                  - claim
+              placed_at:
+                type: string
+                format: date-time
+              version:
+                type: integer
+                minimum: 1
   responses:
     BadRequest:
       description: The request is malformed or fails validation (VALIDATION codes).

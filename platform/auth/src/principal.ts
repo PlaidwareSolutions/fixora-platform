@@ -1,5 +1,7 @@
 import { isRecord } from '@fixora/shared-types';
 
+import type { AuthenticationFacts } from './provider.js';
+
 /**
  * Implementation safety bounds on the two identity fields, protecting every downstream consumer
  * (log context, audit rows, lookups) from unbounded input. They are not business, security or API
@@ -39,12 +41,19 @@ export interface AnonymousPrincipal {
 export interface AuthenticatedPrincipal {
   readonly kind: 'authenticated';
   readonly identity: AuthIdentity;
+  /**
+   * ADR-0014: when and how the session was authenticated, as the provider reported it. Absent when
+   * the provider did not say. Authentication metadata only, never identity or authority; the one
+   * thing it may decide is recency and factor strength of a route that declares them.
+   */
+  readonly authentication?: AuthenticationFacts;
 }
 
 /**
  * The normalised authentication context a handler receives (FIX-PLAT-004 AC-01). A closed
  * discriminated union: anonymous or authenticated, nothing else. It carries no roles, permissions,
- * policy, session metadata, claims, internal actor identifier or credential; authorisation is
+ * policy, claims, internal actor identifier or credential, and of the session only the closed
+ * `authentication` facts of ADR-0014 (time, factor kinds, email verified); authorisation is
  * FIX-PLAT-005 and is never implied by this type (Constitution section 16).
  */
 export type Principal = AnonymousPrincipal | AuthenticatedPrincipal;
@@ -79,7 +88,10 @@ export function isAuthIdentity(value: unknown): value is AuthIdentity {
  * with a `TypeError` that never repeats the offending value. The result and its identity are
  * frozen copies: nothing else on the input is carried along.
  */
-export function authenticatedPrincipal(identity: AuthIdentity): AuthenticatedPrincipal {
+export function authenticatedPrincipal(
+  identity: AuthIdentity,
+  authentication?: AuthenticationFacts,
+): AuthenticatedPrincipal {
   if (!isRecord(identity)) {
     throw new TypeError('authenticatedPrincipal: identity must be an object');
   }
@@ -96,6 +108,7 @@ export function authenticatedPrincipal(identity: AuthIdentity): AuthenticatedPri
   return Object.freeze({
     kind: 'authenticated',
     identity: Object.freeze({ provider: identity.provider, subject: identity.subject }),
+    ...(authentication === undefined ? {} : { authentication }),
   });
 }
 

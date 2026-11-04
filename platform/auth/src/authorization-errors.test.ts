@@ -42,7 +42,7 @@ describe('the authorization errors (FIX-PLAT-005)', () => {
       ...AUTH_ERRORS,
       ...AUTHORIZATION_ERRORS,
     ]);
-    expect(catalog.codes).toHaveLength(7);
+    expect(catalog.codes).toHaveLength(9);
     expect(catalog.get('AUTH_FORBIDDEN')).toBe(AUTH_FORBIDDEN);
   });
 
@@ -52,6 +52,8 @@ describe('the authorization errors (FIX-PLAT-005)', () => {
       'AUTH_CREDENTIAL_INVALID',
       'AUTH_CREDENTIAL_EXPIRED',
       'AUTH_PROVIDER_UNAVAILABLE',
+      'AUTH_RECENT_SIGN_IN_REQUIRED',
+      'AUTH_MULTI_FACTOR_REQUIRED',
     ]);
   });
 

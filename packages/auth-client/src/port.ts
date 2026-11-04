@@ -25,7 +25,17 @@ export type OAuthProviderName = (typeof OAUTH_PROVIDERS)[number];
 export type SignInRequest =
   | { readonly method: 'email_code'; readonly step: 'send'; readonly email: string }
   | { readonly method: 'email_code'; readonly step: 'confirm'; readonly code: string }
-  | { readonly method: 'password'; readonly email: string; readonly password: string }
+  | {
+      readonly method: 'password';
+      readonly email: string;
+      readonly password: string;
+      /**
+       * Sign-up: create the account's password and start the session (additive after the freeze;
+       * absent or false signs an existing account in). The provider's own strength rule answers
+       * `weak_password`; Fixora encodes no password policy.
+       */
+      readonly create?: boolean;
+    }
   | {
       readonly method: 'oauth';
       readonly step: 'start';
@@ -44,7 +54,13 @@ export type SignInRequest =
 
 /** Why a step did not sign the person in. Stable values the screens map to copy. */
 export type SignInFailureReason =
-  'invalid' | 'expired' | 'rate_limited' | 'unavailable' | 'cancelled' | 'not_supported';
+  | 'invalid'
+  | 'expired'
+  | 'rate_limited'
+  | 'unavailable'
+  | 'cancelled'
+  | 'not_supported'
+  | 'weak_password';
 
 export type SignInOutcome =
   | { readonly kind: 'signed_in' }
@@ -52,6 +68,11 @@ export type SignInOutcome =
   | { readonly kind: 'code_sent' }
   /** The browser is leaving for the provider (OAuth start); nothing else to do. */
   | { readonly kind: 'redirecting' }
+  | { readonly kind: 'failed'; readonly reason: SignInFailureReason };
+
+/** The result of adding a passkey to the signed-in person's account. */
+export type RegisterPasskeyOutcome =
+  | { readonly kind: 'registered' }
   | { readonly kind: 'failed'; readonly reason: SignInFailureReason };
 
 export type RestoreOutcome = 'signed_in' | 'signed_out' | 'unavailable';
@@ -72,6 +93,18 @@ export interface SignInProvider {
   /** Resumes the provider's session after a page load, if it has one. */
   restore(): Promise<RestoreOutcome>;
   signIn(request: SignInRequest): Promise<SignInOutcome>;
+  /**
+   * Adds a passkey to the signed-in person's account (additive after the freeze; absent when the
+   * provider cannot). Needs a live session and a user gesture; sign-in with a passkey is `signIn`.
+   */
+  registerPasskey?(): Promise<RegisterPasskeyOutcome>;
+  /**
+   * A stable, non-secret id of the signed-in person at the provider (additive after the freeze;
+   * absent when the provider cannot tell). The session controller compares it before and after an
+   * in-place re-sign-in, so a different person never inherits the first person's screen. Never
+   * shown, logged or sent anywhere.
+   */
+  subject?(): string | undefined;
   /** The credential for the next API request, refreshed by the provider as needed; `undefined` when signed out. */
   credential(): Promise<string | undefined>;
   /** Ends the session at the provider and clears every copy the adapter holds. Never throws. */

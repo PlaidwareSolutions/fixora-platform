@@ -1,6 +1,7 @@
 import type {
   ContentSecurityOrigins,
   OAuthProviderName,
+  RegisterPasskeyOutcome,
   RestoreOutcome,
   SignInFailureReason,
   SignInOutcome,
@@ -14,8 +15,11 @@ import type {
  * (architecture rule `ARCH_VENDOR_SDK_SINGLE_MODULE`); the SDK is loaded on first use, so a client
  * that composes another adapter never downloads it.
  *
- * Methods: email one-time code, password, Google and Apple (OAuth redirect to `/auth/callback`),
- * passkey. The credential handed to the API is the SDK's short-lived session JWT as a bearer token
+ * Methods: email one-time code, password (sign-in, and sign-up through `create`), Google and Apple
+ * (OAuth redirect to `/auth/callback`), passkey (sign-in, and `registerPasskey` for a signed-in
+ * person). Password creation and passkey registration call the SDK's documented `passwords.create`
+ * and `webauthn.register`; whether the dashboard needs more than the toggles the owner set
+ * ("Manage user data" is off) is unverified until OD-HO-001-03. The credential handed to the API is the SDK's short-lived session JWT as a bearer token
  * (ADR-0013 option A, Accepted 2026-11-03). The SDK keeps its session in its own cookies on Fixora's origin;
  * by default page scripts can read them, which ADR-0013 states and puts to the founder. MFA and
  * step-up screens are Fixora's (ADR-0014, Accepted 2026-11-03) and are not built here.
@@ -28,7 +32,7 @@ import type {
 interface VendorSession {
   getTokens(): { readonly session_token: string; readonly session_jwt: string } | null;
   /** The local session, with the time it started (ISO 8601). */
-  getSync(): { readonly started_at: string } | null;
+  getSync(): { readonly started_at: string; readonly user_id?: string } | null;
   /** Without a duration the provider checks the session and leaves its expiry where it is. */
   authenticate(options?: { session_duration_minutes: number }): Promise<unknown>;
   /** `forceClear` drops the local session even when the provider call fails. */
@@ -51,6 +55,12 @@ interface VendorClient {
     ): Promise<unknown>;
   };
   readonly passwords: {
+    /** Sign-up: creates the user and starts a session (documented headless `passwords.create`). */
+    create(options: {
+      email: string;
+      password: string;
+      session_duration_minutes: number;
+    }): Promise<unknown>;
     authenticate(options: {
       email: string;
       password: string;
@@ -66,6 +76,11 @@ interface VendorClient {
     authenticate(token: string, options: { session_duration_minutes: number }): Promise<unknown>;
   };
   readonly webauthn: {
+    /**
+     * Adds a passkey to the signed-in user (documented headless `webauthn.register`). No session
+     * duration: the person already has a session, and passing one would restart it.
+     */
+    register(options: { domain: string; is_passkey: boolean }): Promise<unknown>;
     authenticate(options: { domain: string; session_duration_minutes: number }): Promise<unknown>;
   };
 }
@@ -93,8 +108,11 @@ export interface StytchSignInOptions {
    * (OD-HO-001-04 item 7), passed by the composing app; the provider caps it.
    */
   readonly sessionMinutes: number;
-  /** The passkey relying-party domain: the app's host name. */
-  readonly passkeyDomain: string;
+  /**
+   * The passkey relying-party domain: the app's host name. A function is read only when a passkey
+   * is used, so a server render (no `window`) can compose the provider.
+   */
+  readonly passkeyDomain: string | (() => string);
   /** Told when sign-out could not revoke the session at the provider (the local session is cleared anyway). */
   readonly onRevokeFailed?: () => void;
   /** Test seam: the clock. */
@@ -106,6 +124,8 @@ export interface StytchSignInOptions {
 const PUBLIC_TOKEN = /^public-token-(test|live)-[A-Za-z0-9-]{8,128}$/;
 const EMAIL_CODE_MINUTES = 10;
 
+const DEPLOYMENT_ERROR = /domain|origin|redirect|public_token|project|sdk|cors/i;
+
 function reasonOf(error: unknown): SignInFailureReason {
   const status =
     typeof error === 'object' && error !== null
@@ -116,7 +136,13 @@ function reasonOf(error: unknown): SignInFailureReason {
       ? (error as { error_type?: unknown }).error_type
       : undefined;
   if (status === 429) return 'rate_limited';
+  if (type === 'weak_password') return 'weak_password';
   if (typeof type === 'string' && type.includes('expired')) return 'expired';
+  // a project or deployment problem (an origin or redirect URL the dashboard does not authorise, a
+  // wrong public token) is the app's fault, never "check what you entered"; the error type names
+  // are from Stytch's public reference and are unverified against a live project
+  if (typeof type === 'string' && DEPLOYMENT_ERROR.test(type)) return 'unavailable';
+  if ((status === 401 || status === 403) && typeof type !== 'string') return 'unavailable';
   if (typeof status === 'number' && status >= 400 && status < 500) return 'invalid';
   if (error instanceof DOMException && error.name === 'NotAllowedError') return 'cancelled';
   return 'unavailable';
@@ -134,10 +160,12 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     options.load ?? (() => import('@stytch/vanilla-js/headless'));
   let client: Promise<VendorClient> | undefined;
   let methodId: string | undefined;
+  let loaded: VendorClient | undefined;
   const vendor = (): Promise<VendorClient> => {
-    client ??= load().then(
-      (module) => module.createStytchHeadlessClient(options.publicToken) as VendorClient,
-    );
+    client ??= load().then((module) => {
+      loaded = module.createStytchHeadlessClient(options.publicToken) as VendorClient;
+      return loaded;
+    });
     return client;
   };
   // the duration is asked for only when a session is created: restoring never extends it, so a
@@ -145,6 +173,8 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
   // FIX-HO-001 review, adopted under the owner's 2026-11-03 rule)
   const minutes = { session_duration_minutes: options.sessionMinutes };
   const now = options.now ?? Date.now;
+  const passkeyDomain = (): string =>
+    typeof options.passkeyDomain === 'function' ? options.passkeyDomain() : options.passkeyDomain;
   const maxAgeMs = options.sessionMinutes * 60_000;
   /** The absolute cap, counted from the session's start: an older session is ended here. */
   const beyondCap = (sdk: VendorClient): boolean => {
@@ -177,11 +207,21 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
           methodId = undefined;
           return { kind: 'signed_in' };
         case 'password':
-          await sdk.passwords.authenticate({
-            email: request.email,
-            password: request.password,
-            ...minutes,
-          });
+          // sign-up creates the password (and the session) in one call; the 30-day duration is
+          // asked for here, at creation, as for every other method
+          if (request.create === true) {
+            await sdk.passwords.create({
+              email: request.email,
+              password: request.password,
+              ...minutes,
+            });
+          } else {
+            await sdk.passwords.authenticate({
+              email: request.email,
+              password: request.password,
+              ...minutes,
+            });
+          }
           return { kind: 'signed_in' };
         case 'oauth': {
           if (request.step === 'start') {
@@ -197,7 +237,7 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
           return { kind: 'signed_in' };
         }
         case 'passkey':
-          await sdk.webauthn.authenticate({ domain: options.passkeyDomain, ...minutes });
+          await sdk.webauthn.authenticate({ domain: passkeyDomain(), ...minutes });
           return { kind: 'signed_in' };
         case 'fixture':
           return { kind: 'failed', reason: 'not_supported' };
@@ -227,6 +267,25 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
       }
     },
     signIn,
+    async registerPasskey(): Promise<RegisterPasskeyOutcome> {
+      try {
+        const sdk = await vendor();
+        // registration needs a live session of the person it is for; never start one here
+        if (sdk.session.getTokens() === null || beyondCap(sdk)) {
+          return { kind: 'failed', reason: 'invalid' };
+        }
+        await sdk.webauthn.register({ domain: passkeyDomain(), is_passkey: true });
+        return { kind: 'registered' };
+      } catch (error) {
+        return { kind: 'failed', reason: reasonOf(error) };
+      }
+    },
+    subject(): string | undefined {
+      // the SDK's local session is read synchronously once the SDK has loaded; before that, unknown
+      if (loaded === undefined) return undefined;
+      const id = loaded.session.getSync()?.user_id;
+      return typeof id === 'string' && id !== '' ? id : undefined;
+    },
     async credential() {
       const sdk = await vendor();
       if (sdk.session.getTokens() === null) return undefined;
