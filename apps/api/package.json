@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@fixora/domain-customer-identity": "workspace:*",
+    "@fixora/domain-diagnosis-ai": "workspace:*",
     "@fixora/domain-home-intelligence": "workspace:*",
     "@fixora/domain-trust-risk": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
@@ -30,6 +31,7 @@
     "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-realtime": "workspace:*",
     "@fixora/platform-security": "workspace:*",
+    "@fixora/platform-storage": "workspace:*",
     "@fixora/platform-webhooks": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },

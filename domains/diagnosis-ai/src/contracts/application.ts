@@ -76,6 +76,7 @@ import {
   getTechnicianDiagnosticBrief,
   listHumanReviewQueue,
   resolveCaseProperty,
+  resolveReviewCase,
 } from '../application/queries/diagnosis-queries.js';
 import {
   DIAGNOSIS_COMMANDS_COUNTER,
@@ -217,6 +218,7 @@ export interface DiagnosisApplication {
   readonly commands: DiagnosisCommands;
   readonly queries: {
     readonly resolveCaseProperty: (caseId: string) => Promise<string | undefined>;
+    readonly resolveReviewCase: (reviewId: string) => Promise<string | undefined>;
     readonly getDiagnosticCase: (caseId: string) => ReturnType<typeof getDiagnosticCase>;
     readonly getAnalysisStatus: (caseId: string) => ReturnType<typeof getAnalysisStatus>;
     readonly getPreliminaryResult: (caseId: string) => ReturnType<typeof getPreliminaryResult>;
@@ -316,6 +318,7 @@ export function createDiagnosisApplication(
     commands: Object.freeze(commands),
     queries: Object.freeze({
       resolveCaseProperty: (caseId: string) => resolveCaseProperty(deps, caseId),
+      resolveReviewCase: (reviewId: string) => resolveReviewCase(deps, reviewId),
       getDiagnosticCase: (caseId: string) => getDiagnosticCase(deps, caseId),
       getAnalysisStatus: (caseId: string) => getAnalysisStatus(deps, caseId),
       getPreliminaryResult: (caseId: string) => getPreliminaryResult(deps, caseId),

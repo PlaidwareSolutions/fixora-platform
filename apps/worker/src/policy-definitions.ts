@@ -1,3 +1,7 @@
+import {
+  safetyCheckContextSchema,
+  safetyCheckPolicy,
+} from '@fixora/domain-diagnosis-ai/application';
 import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
 
 /**
@@ -13,4 +17,6 @@ import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
  * entry `{ definition, contextSchema }` is appended here and in the other deployable's list, so
  * both composition roots declare the same set.
  */
-export const POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([]);
+export const POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([
+  { definition: safetyCheckPolicy, contextSchema: safetyCheckContextSchema },
+]);

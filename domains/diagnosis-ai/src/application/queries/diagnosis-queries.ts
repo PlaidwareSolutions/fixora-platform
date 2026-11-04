@@ -188,3 +188,11 @@ export const getTechnicianDiagnosticBrief = (
       recommendation_codes: recommendations.map((r) => r.recommendationCode),
     });
   });
+
+/** The case a review belongs to, for the reviewer routes' resource; `undefined` for an unknown review. */
+export function resolveReviewCase(deps: QueryDeps, reviewId: string): Promise<string | undefined> {
+  return deps.database.transaction(async (tx) => {
+    const review = await deps.runtime.reviews.loadReview(tx, readId(reviewId, 'review_id'));
+    return review?.diagnosticCaseId;
+  });
+}

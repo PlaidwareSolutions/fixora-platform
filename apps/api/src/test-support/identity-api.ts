@@ -87,6 +87,7 @@ import type { ActorResolver } from '../http/actor.js';
 import { createRouter } from '../http/router.js';
 import { type ApiServer, createApiServer } from '../http/server.js';
 import { apiRoutes } from '../routes/index.js';
+import { diagnosisRoutesForTests } from './diagnosis-api.js';
 
 const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
@@ -310,6 +311,8 @@ export interface IdentityApi {
     readonly reads: number;
     fail(error: Error | undefined): void;
   };
+  /** FIX-DIAG-002: the Diagnosis & AI routes' application, port fakes and object store. */
+  readonly diagnosis: ReturnType<typeof diagnosisRoutesForTests>;
   /** FIX-RISK-005: the Trust & Risk application the authoring routes run. */
   readonly risk: TrustRiskApplication;
   /** FIX-RISK-005: the declared policies the Trust & Risk application was given. */
@@ -572,9 +575,25 @@ export async function startIdentityApi(
     if (soleReal) return identityFacade.isSoleActivePlatformHolder(userId, permissionKey);
     return Promise.resolve(soleAnswer as boolean);
   };
+  // FIX-DIAG-002: the Diagnosis routes over the port fakes and an in-memory object store
+  const diagnosis = diagnosisRoutesForTests({
+    database: faults,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    propertyContext: async (propertyId) => {
+      const property = await home.queries.getProperty(propertyId);
+      return {
+        propertyId,
+        householdId: property.household_id,
+        version: property.version,
+        scope: { geography: {} },
+      };
+    },
+  });
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
+        diagnosis,
         customerIdentity: application,
         homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
         trustRisk: {
@@ -645,6 +664,7 @@ export async function startIdentityApi(
     decision,
     consent,
     risk,
+    diagnosis,
     declared,
     geography,
     soleHolder,

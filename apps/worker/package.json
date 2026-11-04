@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@fixora/domain-customer-identity": "workspace:*",
+    "@fixora/domain-diagnosis-ai": "workspace:*",
     "@fixora/domain-trust-risk": "workspace:*",
     "@fixora/event-types": "workspace:*",
     "@fixora/platform-config": "workspace:*",
