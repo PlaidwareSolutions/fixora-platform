@@ -161,6 +161,12 @@ export interface DiagnosticCaseRepository {
     operationId: string,
     command: string,
   ): Promise<{ readonly recorded: boolean }>;
+  /** The command name stored for `(caseId, operationId)`, or `undefined` (FIX-DIAG-003 replay check). */
+  getOperationCommand(
+    tx: Transaction,
+    caseId: string,
+    operationId: string,
+  ): Promise<string | undefined>;
 }
 
 // version records -------------------------------------------------------------------------------

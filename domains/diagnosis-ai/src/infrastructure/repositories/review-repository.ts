@@ -37,8 +37,13 @@ const SELECT_OPEN_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
   WHERE diagnostic_case_id = $1 AND status <> 'COMPLETED'`;
 const LIST_FOR_CASE_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
   WHERE diagnostic_case_id = $1 ORDER BY requested_at, id`;
+// The reviewer queue leaves out the reviews of cancelled cases (FIX-DIAG-003 review fix 7): a
+// cancelled case keeps its open review (decision D-8), but nobody should be asked to work on it.
 const LIST_BY_STATUS_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
-  WHERE status = $1 ORDER BY requested_at, id LIMIT $2`;
+  WHERE status = $1 AND NOT EXISTS (
+    SELECT 1 FROM diagnosis.diagnostic_cases c
+    WHERE c.id = human_reviews.diagnostic_case_id AND c.status = 'CANCELLED')
+  ORDER BY requested_at, id LIMIT $2`;
 
 export function createHumanReviewRepository(): HumanReviewRepository {
   return Object.freeze<HumanReviewRepository>({

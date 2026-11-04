@@ -31,6 +31,21 @@ export function assertSettings(settings: DiagnosisSettings, operation: string): 
   }
 }
 
+/**
+ * Release gate (review fix 8). A production composition must call this with the governed values it
+ * wires in: the placeholder (`maxEvidenceReturns: null`) is NOT FOR RELEASE and is refused here, so
+ * a deployment cannot silently run on it. A test scans the apps for the placeholder and for a
+ * composition that builds the service without this call.
+ */
+export function assertReleaseSettings(settings: DiagnosisSettings): void {
+  assertSettings(settings, 'assertReleaseSettings');
+  if (settings.maxEvidenceReturns === null) {
+    throw new Error(
+      'assertReleaseSettings: maxEvidenceReturns is the OD-DIAG-003-01 placeholder and is not for release',
+    );
+  }
+}
+
 /** A return to capture is allowed only while the count is under a configured limit. */
 export function evidenceReturnAllowed(returnsSoFar: number, settings: DiagnosisSettings): boolean {
   return settings.maxEvidenceReturns !== null && returnsSoFar < settings.maxEvidenceReturns;

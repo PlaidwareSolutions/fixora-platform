@@ -43,6 +43,7 @@ function refusal(work: () => unknown): AppError {
 }
 
 const HISTORY = { analyses: [], reviews: [] };
+const only = (a: ReturnType<typeof analysisFor>) => ({ analyses: [a], reviews: [] });
 
 /** Calls `operation` with inputs that are valid for the state the table allows it in. */
 function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult {
@@ -62,13 +63,15 @@ function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult
       return cancelCase(c);
     case 'applyAnalysisFailure':
       return applyAnalysisFailure(c, 'TIMEOUT');
-    case 'applyAnalysisResult':
+    case 'applyAnalysisResult': {
+      const current = analysisFor(c, 'RESULT_READY');
       return applyAnalysisResult(c, {
-        analysis: analysisFor(c, 'RESULT_READY'),
-        history: HISTORY,
+        analysis: current,
+        history: only(current),
         safetyPolicy: POLICY,
         settings: SETTINGS_RETURNS_2,
       });
+    }
     case 'startHumanReview':
       return startHumanReview(c, reviewFor(c, 'REQUESTED'), REVIEWER);
     case 'completeHumanReview':
@@ -140,7 +143,7 @@ describe('applyAnalysisResult: each outcome leads to one next state (step 2)', (
   ): CaseOperationResult =>
     applyAnalysisResult(c, {
       analysis,
-      history: HISTORY,
+      history: only(analysis),
       safetyPolicy: POLICY,
       settings: SETTINGS_RETURNS_2,
       ...options,
@@ -186,8 +189,11 @@ describe('applyAnalysisResult: each outcome leads to one next state (step 2)', (
     expect(out.transition.to).toBe('REVIEW_REQUIRED');
     expect(out.transition.fallbackReasons).toEqual(['SAFETY_ESCALATION_RECORDED']);
     // whatever the model's confidence, policy or findings
-    for (const safetyPolicy of [POLICY, null]) {
-      const again = run(later, { safetyPolicy, history: { analyses: [earlier], reviews: [] } });
+    for (const safetyPolicy of [POLICY, null, { ...POLICY, allowsResult: false }]) {
+      const again = run(later, {
+        safetyPolicy,
+        history: { analyses: [earlier, later], reviews: [] },
+      });
       expect(again.transition.to).not.toBe('PRELIMINARY_RESULT_READY');
     }
   });
@@ -216,6 +222,47 @@ describe('applyAnalysisResult: each outcome leads to one next state (step 2)', (
     expect(two.transition.to).toBe('REVIEW_REQUIRED');
   });
 
+  test('a policy that does not allow a result sends RESULT_READY to review (invariant 3)', () => {
+    const out = run(analysisFor(c, 'RESULT_READY'), {
+      safetyPolicy: { ...POLICY, allowsResult: false },
+    });
+    expect(out.transition.to).toBe('REVIEW_REQUIRED');
+    expect(out.transition.fallbackReasons).toEqual(['SAFETY_POLICY_BLOCKS_RESULT']);
+  });
+
+  test('an escalated case does not return to capture on a stale MORE_EVIDENCE analysis', () => {
+    const escalated = analysisFor(c, 'SAFETY_ESCALATION');
+    const more = analysisFor(c, 'MORE_EVIDENCE_REQUIRED');
+    const out = run(more, { history: { analyses: [escalated, more], reviews: [] } });
+    expect(out.transition.to).toBe('REVIEW_REQUIRED');
+    expect(out.transition.fallbackReasons).toEqual(['SAFETY_ESCALATION_RECORDED']);
+  });
+
+  test('only the newest analysis of the case can be applied (stale evidence is refused)', () => {
+    const older = analysisFor(c, 'RESULT_READY');
+    const newer = analysisFor(c, 'HUMAN_REVIEW_REQUIRED');
+    const history = { analyses: [older, newer], reviews: [] };
+    expect(refusal(() => run(older, { history })).code).toBe('DIAGNOSIS_ANALYSIS_STALE');
+    expect(run(newer, { history }).transition.to).toBe('REVIEW_REQUIRED');
+    // an analysis missing from the history is not the current run either
+    expect(refusal(() => run(older, { history: HISTORY })).code).toBe('DIAGNOSIS_ANALYSIS_STALE');
+  });
+
+  test('an analysis recorded before the case entered ANALYZING is stale (an earlier run)', () => {
+    const entered = { ...caseAt('ANALYZING'), statusChangedAt: new Date('2026-11-04T10:30:00Z') };
+    const old = analysisFor(entered, 'RESULT_READY');
+    expect(
+      refusal(() =>
+        applyAnalysisResult(entered, {
+          analysis: old,
+          history: only(old),
+          safetyPolicy: POLICY,
+          settings: SETTINGS_RETURNS_2,
+        }),
+      ).code,
+    ).toBe('DIAGNOSIS_ANALYSIS_STALE');
+  });
+
   test('an analysis of another case, or a malformed setting, is refused', () => {
     const other = analysisFor(caseAt('ANALYZING'), 'RESULT_READY');
     expect(refusal(() => run(other)).code).toBe('DIAGNOSIS_RECORD_MISMATCH');
@@ -227,10 +274,11 @@ describe('applyAnalysisResult: each outcome leads to one next state (step 2)', (
   test('from any other state the operation is refused (no analysis changes a settled case)', () => {
     for (const status of CASE_STATUSES.filter((s) => s !== 'ANALYZING')) {
       const settled = caseAt(status);
+      const settledAnalysis = analysisFor(settled, 'RESULT_READY');
       const error = refusal(() =>
         applyAnalysisResult(settled, {
-          analysis: analysisFor(settled, 'RESULT_READY'),
-          history: HISTORY,
+          analysis: settledAnalysis,
+          history: only(settledAnalysis),
           safetyPolicy: POLICY,
           settings: SETTINGS_RETURNS_2,
         }),
@@ -244,9 +292,10 @@ describe('the default fails closed to human review', () => {
   test('with the placeholder setting and no safety policy no outcome yields a result', () => {
     const c = caseAt('ANALYZING');
     for (const outcome of ANALYSIS_OUTCOMES) {
+      const analysis = analysisFor(c, outcome);
       const out = applyAnalysisResult(c, {
-        analysis: analysisFor(c, outcome),
-        history: HISTORY,
+        analysis,
+        history: only(analysis),
         safetyPolicy: null,
         settings: GOVERNED_SETTINGS_PLACEHOLDER,
       });
@@ -263,6 +312,7 @@ describe('applyAnalysisFailure: a provider failure is never a diagnosis (AC-3, D
       expect(out.transition.to).toBe('REVIEW_REQUIRED');
       expect(out.transition.reviewRequested).toBe(true);
       expect(out.transition.analysisId).toBeNull();
+      expect(out.transition.failureReason).toBe(reason);
     },
   );
 

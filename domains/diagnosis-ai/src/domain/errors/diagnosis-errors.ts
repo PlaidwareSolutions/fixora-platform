@@ -159,6 +159,26 @@ export const DIAGNOSIS_ESTIMATE_FINALITY_REFUSED = defineError({
   owner: TRANSITION_OWNER,
 });
 
+/** The analysis handed to `applyAnalysisResult` is not the case's current run (review fix 1). */
+export const DIAGNOSIS_ANALYSIS_STALE = defineError({
+  code: 'DIAGNOSIS_ANALYSIS_STALE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The analysis is not the current analysis of this case.',
+  owner: TRANSITION_OWNER,
+});
+
+/** An operation id was already used for a different operation on the case (review fix 2). */
+export const DIAGNOSIS_IDEMPOTENCY_MISMATCH = defineError({
+  code: 'DIAGNOSIS_IDEMPOTENCY_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The operation id was used for a different operation.',
+  owner: TRANSITION_OWNER,
+});
+
 export const DIAGNOSIS_TRANSITION_ERRORS = Object.freeze([
   DIAGNOSIS_INVALID_STATE_TRANSITION,
   DIAGNOSIS_RECORD_MISMATCH,
@@ -166,6 +186,8 @@ export const DIAGNOSIS_TRANSITION_ERRORS = Object.freeze([
   DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE,
   DIAGNOSIS_REVIEW_COMPLETED,
   DIAGNOSIS_ESTIMATE_FINALITY_REFUSED,
+  DIAGNOSIS_ANALYSIS_STALE,
+  DIAGNOSIS_IDEMPOTENCY_MISMATCH,
 ]);
 
 export const DIAGNOSIS_ERRORS = Object.freeze([

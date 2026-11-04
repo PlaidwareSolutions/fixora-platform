@@ -1,3 +1,6 @@
+import { AppError } from '@fixora/platform-errors';
+
+import { DIAGNOSIS_ANALYSIS_STALE } from '../errors/diagnosis-errors.js';
 import type {
   AIAnalysisAggregate,
   DiagnosticCase,
@@ -19,6 +22,12 @@ import {
 import { type DiagnosisSettings, assertSettings, evidenceReturnAllowed } from './settings.js';
 
 /**
+ * SERVICE-ONLY. These operations trust the history their caller reads (the earlier analyses and
+ * reviews of the case, and the case itself). They are pure and unit-tested, but only
+ * `application/commands/transition-service.ts` loads that history from the repositories inside the
+ * transaction; `contracts/public.ts` exports none of them. Do not import them from a command,
+ * controller or job: go through the service (FIX-DIAG-003 review fix 4).
+ *
  * The `DiagnosticCase` operations of FIX-DIAG-003 (plan section 2). Each is a pure function of the
  * loaded case and its input: it returns the next `DiagnosticCaseState` (the case version it read,
  * for the compare-and-set save) and a transition record, or throws a stable `AppError` and has
@@ -133,6 +142,16 @@ export function applyAnalysisResult(
   ) {
     throw recordMismatch();
   }
+  // Review fix 1: bind the result to the current run. The analysis must be the newest of the case
+  // (the history is oldest first) and must have been recorded after the case entered ANALYZING, so
+  // a stale analysis of an earlier run cannot be applied again.
+  const newest = history.analyses[history.analyses.length - 1];
+  if (
+    newest?.analysis.id !== analysis.analysis.id ||
+    analysis.analysis.recordedAt.getTime() < c.statusChangedAt.getTime()
+  ) {
+    throw new AppError(DIAGNOSIS_ANALYSIS_STALE);
+  }
   const outcome: AnalysisOutcome = analysis.analysis.outcome;
   const earlier = history.analyses.filter((a) => a.analysis.id !== analysis.analysis.id);
   const base = { analysisId: analysis.analysis.id, safetyPolicy };
@@ -142,6 +161,7 @@ export function applyAnalysisResult(
     if (escalationRecorded(earlier)) reasons.push('SAFETY_ESCALATION_RECORDED');
     if (analysis.safetyFindings.length > 0) reasons.push('SAFETY_FINDING_PRESENT');
     if (safetyPolicy === null) reasons.push('NO_ACTIVE_SAFETY_POLICY');
+    else if (!safetyPolicy.allowsResult) reasons.push('SAFETY_POLICY_BLOCKS_RESULT');
     return reasons.length === 0
       ? result(c, transitionRecord(c, operation, 'PRELIMINARY_RESULT_READY', base))
       : result(
@@ -150,6 +170,16 @@ export function applyAnalysisResult(
         );
   }
   if (outcome === 'MORE_EVIDENCE_REQUIRED') {
+    // Review fix 1: an escalated case never goes back to capture on a model's word.
+    if (escalationRecorded(earlier)) {
+      return result(
+        c,
+        transitionRecord(c, operation, 'REVIEW_REQUIRED', {
+          ...base,
+          fallbackReasons: ['SAFETY_ESCALATION_RECORDED'],
+        }),
+      );
+    }
     return evidenceReturnAllowed(evidenceReturns(earlier, history.reviews), settings)
       ? result(c, transitionRecord(c, operation, 'DRAFT', base))
       : result(
@@ -178,5 +208,5 @@ export function applyAnalysisFailure(
   if (!isAnalysisFailureReason(reason)) {
     throw new TypeError(`${operation}: reason must be a known failure reason`);
   }
-  return result(c, transitionRecord(c, operation, 'REVIEW_REQUIRED'));
+  return result(c, transitionRecord(c, operation, 'REVIEW_REQUIRED', { failureReason: reason }));
 }

@@ -91,11 +91,13 @@ describe('FIX-DIAG-003: the transition service', () => {
 
   async function toReview(outcome: AnalysisOutcome) {
     const c = await caseAtStatus('ANALYZING');
-    const analysis = await inTx((tx) => recordAnalysis(tx, c.id, { outcome }));
+    const analysis = await inTx((tx) =>
+      recordAnalysis(tx, c.id, { outcome, recordedAt: new Date() }),
+    );
     const out = await run(c.id, c.version, {
       operation: 'applyAnalysisResult',
       analysisId: analysis.analysis.id,
-      safetyPolicy: { policyName: 'safety.routing', policyVersion: 1 },
+      safetyPolicy: { policyName: 'safety.routing', policyVersion: 1, allowsResult: true },
     });
     return { id: c.id, version: out.aggregate.case.version, out };
   }
@@ -103,11 +105,13 @@ describe('FIX-DIAG-003: the transition service', () => {
   test('the happy path walks the specification states and bumps the version each step', async () => {
     const c = await caseAtStatus('ANALYZING');
     expect((await statusOf(c.id))?.status).toBe('ANALYZING');
-    const analysis = await inTx((tx) => recordAnalysis(tx, c.id, { outcome: 'RESULT_READY' }));
+    const analysis = await inTx((tx) =>
+      recordAnalysis(tx, c.id, { outcome: 'RESULT_READY', recordedAt: new Date() }),
+    );
     const out = await run(c.id, c.version, {
       operation: 'applyAnalysisResult',
       analysisId: analysis.analysis.id,
-      safetyPolicy: { policyName: 'safety.routing', policyVersion: 1 },
+      safetyPolicy: { policyName: 'safety.routing', policyVersion: 1, allowsResult: true },
     });
     expect(out.aggregate.case.status).toBe('PRELIMINARY_RESULT_READY');
     expect(out.transition?.to).toBe('PRELIMINARY_RESULT_READY');
@@ -196,12 +200,8 @@ describe('FIX-DIAG-003: the transition service', () => {
   test('review start and completion are exclusive under concurrency', async () => {
     const r = await toReview('HUMAN_REVIEW_REQUIRED');
     expect(r.out.aggregate.case.status).toBe('REVIEW_REQUIRED');
-    const review = await inTx((tx) =>
-      humanReviewRepository.createReview(tx, {
-        diagnosticCaseId: r.id,
-        requestedAt: new Date(Date.now() - 1000),
-      }),
-    );
+    const review = r.out.review;
+    if (review === undefined) throw new Error('entering REVIEW_REQUIRED creates the review');
     const start = (reviewerUserId: string) =>
       run(r.id, r.version, { operation: 'startHumanReview', reviewId: review.id, reviewerUserId });
     const started = await Promise.allSettled([start(newId()), start(newId())]);
@@ -226,12 +226,8 @@ describe('FIX-DIAG-003: the transition service', () => {
   test('a safety escalation is not cleared by a later model result or a review result', async () => {
     const r = await toReview('SAFETY_ESCALATION');
     expect(r.out.aggregate.case.status).toBe('REVIEW_REQUIRED');
-    const review = await inTx((tx) =>
-      humanReviewRepository.createReview(tx, {
-        diagnosticCaseId: r.id,
-        requestedAt: new Date(Date.now() - 1000),
-      }),
-    );
+    const review = r.out.review;
+    if (review === undefined) throw new Error('entering REVIEW_REQUIRED creates the review');
     const started = await run(r.id, r.version, {
       operation: 'startHumanReview',
       reviewId: review.id,
@@ -256,7 +252,7 @@ describe('FIX-DIAG-003: the transition service', () => {
     const strict = make(GOVERNED_SETTINGS_PLACEHOLDER);
     const c = await caseAtStatus('ANALYZING');
     const analysis = await inTx((tx) =>
-      recordAnalysis(tx, c.id, { outcome: 'MORE_EVIDENCE_REQUIRED' }),
+      recordAnalysis(tx, c.id, { outcome: 'MORE_EVIDENCE_REQUIRED', recordedAt: new Date() }),
     );
     const out = await inTx((tx) =>
       strict.run(tx, {
@@ -275,7 +271,9 @@ describe('FIX-DIAG-003: the transition service', () => {
 
   test('a limit of one allows one return to capture, then review', async () => {
     const c = await caseAtStatus('ANALYZING');
-    const a1 = await inTx((tx) => recordAnalysis(tx, c.id, { outcome: 'MORE_EVIDENCE_REQUIRED' }));
+    const a1 = await inTx((tx) =>
+      recordAnalysis(tx, c.id, { outcome: 'MORE_EVIDENCE_REQUIRED', recordedAt: new Date() }),
+    );
     const back = await run(c.id, c.version, {
       operation: 'applyAnalysisResult',
       analysisId: a1.analysis.id,
@@ -286,13 +284,68 @@ describe('FIX-DIAG-003: the transition service', () => {
     for (const operation of ['submitCase', 'startMediaProcessing', 'startAnalysis'] as const) {
       version = (await run(c.id, version, { operation })).aggregate.case.version;
     }
-    const a2 = await inTx((tx) => recordAnalysis(tx, c.id, { outcome: 'MORE_EVIDENCE_REQUIRED' }));
+    // the first analysis belongs to the earlier run: applying it again is refused, not looped
+    const reapply = await appRejection(
+      run(c.id, version, {
+        operation: 'applyAnalysisResult',
+        analysisId: a1.analysis.id,
+        safetyPolicy: null,
+      }),
+    );
+    expect(reapply.code).toBe('DIAGNOSIS_ANALYSIS_STALE');
+    const a2 = await inTx((tx) =>
+      recordAnalysis(tx, c.id, { outcome: 'MORE_EVIDENCE_REQUIRED', recordedAt: new Date() }),
+    );
     const second = await run(c.id, version, {
       operation: 'applyAnalysisResult',
       analysisId: a2.analysis.id,
       safetyPolicy: null,
     });
     expect(second.aggregate.case.status).toBe('REVIEW_REQUIRED');
+  });
+
+  test('the same operation id for a different operation is an idempotency mismatch', async () => {
+    const created = await inTx((tx) => createCase(tx));
+    const operationId = newId();
+    const first = await run(created.case.id, 1, { operation: 'submitCase' }, operationId);
+    const error = await appRejection(
+      run(created.case.id, first.aggregate.case.version, { operation: 'cancelCase' }, operationId),
+    );
+    expect(error.code).toBe('DIAGNOSIS_IDEMPOTENCY_MISMATCH');
+    expect((await statusOf(created.case.id))?.status).toBe('SUBMITTED');
+  });
+
+  test('entering REVIEW_REQUIRED creates the REQUESTED review in the same transaction', async () => {
+    const viaOutcome = await toReview('UNSUPPORTED');
+    expect(viaOutcome.out.review).toMatchObject({ status: 'REQUESTED', version: 1 });
+    const open = await inTx((tx) => humanReviewRepository.findOpenReview(tx, viaOutcome.id));
+    expect(open?.id).toBe(viaOutcome.out.review?.id);
+    expect(open?.aiAnalysisId).toBe(viaOutcome.out.transition?.analysisId);
+
+    const failed = await caseAtStatus('ANALYZING');
+    const out = await run(failed.id, failed.version, {
+      operation: 'applyAnalysisFailure',
+      reason: 'TIMEOUT',
+    });
+    expect(out.transition?.failureReason).toBe('TIMEOUT');
+    expect(out.review).toMatchObject({ status: 'REQUESTED', diagnosticCaseId: failed.id });
+  });
+
+  test('a cancelled case drops out of the reviewer queue but keeps its review row', async () => {
+    const live = await toReview('HUMAN_REVIEW_REQUIRED');
+    const dead = await toReview('HUMAN_REVIEW_REQUIRED');
+    const deadReview = dead.out.review;
+    if (deadReview === undefined) throw new Error('expected a review');
+    await run(dead.id, dead.version, { operation: 'cancelCase' });
+    const queue = await inTx((tx) =>
+      humanReviewRepository.listReviewsByStatus(tx, 'REQUESTED', 1000),
+    );
+    const ids = queue.map((r) => r.id);
+    expect(ids).toContain(live.out.review?.id);
+    expect(ids).not.toContain(deadReview.id);
+    expect(await inTx((tx) => humanReviewRepository.loadReview(tx, deadReview.id))).toMatchObject({
+      status: 'REQUESTED',
+    });
   });
 
   test('counters carry operation, from, to and result and no identifier', () => {

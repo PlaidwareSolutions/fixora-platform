@@ -11,6 +11,7 @@ export const T0 = new Date('2026-11-04T10:00:00.000Z');
 export const POLICY: SafetyPolicyRef = Object.freeze({
   policyName: 'safety.routing',
   policyVersion: 1,
+  allowsResult: true,
 });
 export const SETTINGS_RETURNS_2: DiagnosisSettings = Object.freeze({
   maxEvidenceReturns: 2,

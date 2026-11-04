@@ -63,8 +63,8 @@ are the only code allowed to choose a case status: the case operations, `startHu
 `completeHumanReview`, `classifyProviderOutput`, `guardEstimateVersionInput`, the governed settings
 (`maxEvidenceReturns`, `maxWaitSeconds`, both `null` and not for release until OD-DIAG-003-01) and the
 `diagnosis.case_transition` counter. `application/commands/transition-service.ts` runs one operation in the
-caller's transaction with an operation id and a compare-and-set save. A completed review cannot be
-saved over. `SERVICE_REQUESTED`, `DIY_RESOLVED` and `ESCALATED` are not reachable. No migration. The
+caller's transaction with an operation id and a compare-and-set save. The operations are service-only (the service loads the history their guards read). A completed review cannot be
+saved over; the reviewer queue leaves out cancelled cases. `SERVICE_REQUESTED`, `DIY_RESOLVED` and `ESCALATED` are not reachable. No migration. The
 record is [docs/implementation/FIX-DIAG-003-plan.md](../../docs/implementation/FIX-DIAG-003-plan.md).
 
 ## Open decisions this package leaves open

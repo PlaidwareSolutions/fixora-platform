@@ -7,6 +7,7 @@ import {
 } from '../errors/diagnosis-errors.js';
 import { isRecord } from '../value-objects/checks.js';
 import type { CaseStatus } from '../value-objects/vocabulary.js';
+import type { AnalysisFailureReason } from './analysis-input.js';
 import { type CaseOperation, isLegalCaseTransition, legalOperations } from './transitions.js';
 
 /**
@@ -20,14 +21,22 @@ export const FALLBACK_REASONS = Object.freeze([
   'SAFETY_ESCALATION_RECORDED',
   'SAFETY_FINDING_PRESENT',
   'NO_ACTIVE_SAFETY_POLICY',
+  'SAFETY_POLICY_BLOCKS_RESULT',
   'EVIDENCE_RETURN_NOT_ALLOWED',
 ] as const);
 export type FallbackReason = (typeof FALLBACK_REASONS)[number];
 
-/** The policy decision FIX-DIAG-002 obtained, carried by name and version only (G-4). */
+/**
+ * The safety policy decision FIX-DIAG-002 obtained (G-4, invariant 3). `allowsResult` is the
+ * explicit mapping of that decision: `true` only when the policy permits a model result to reach
+ * the customer; `false` for a deny, a review outcome or anything else. A `null` reference means no
+ * active safety policy. Either `null` or `allowsResult: false` sends `RESULT_READY` to human review.
+ * What each Trust & Risk decision maps to is FIX-DIAG-002's and OD-W2-04's; none is decided here.
+ */
 export interface SafetyPolicyRef {
   readonly policyName: string;
   readonly policyVersion: number;
+  readonly allowsResult: boolean;
 }
 
 /**
@@ -45,6 +54,8 @@ export interface CaseTransitionRecord {
   readonly fallbackReasons: readonly FallbackReason[];
   /** True when the case entered `REVIEW_REQUIRED`: the command layer creates the `REQUESTED` review. */
   readonly reviewRequested: boolean;
+  /** `applyAnalysisFailure` only: why no result was produced. Retry belongs to the job layer. */
+  readonly failureReason: AnalysisFailureReason | null;
   readonly analysisId: string | null;
   readonly reviewId: string | null;
   /** `cancelCase` only: the review left open, for the command layer to decide on. */
@@ -75,7 +86,12 @@ export function transitionRecord(
   extra: Partial<
     Pick<
       CaseTransitionRecord,
-      'fallbackReasons' | 'analysisId' | 'reviewId' | 'openReviewId' | 'safetyPolicy'
+      | 'fallbackReasons'
+      | 'failureReason'
+      | 'analysisId'
+      | 'reviewId'
+      | 'openReviewId'
+      | 'safetyPolicy'
     >
   > = {},
 ): CaseTransitionRecord {
@@ -92,6 +108,7 @@ export function transitionRecord(
     to,
     fallbackReasons: Object.freeze([...(extra.fallbackReasons ?? [])]),
     reviewRequested: to === 'REVIEW_REQUIRED',
+    failureReason: extra.failureReason ?? null,
     analysisId: extra.analysisId ?? null,
     reviewId: extra.reviewId ?? null,
     openReviewId: extra.openReviewId ?? null,

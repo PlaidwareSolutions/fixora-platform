@@ -11,6 +11,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_CASE_NOT_FOUND,
+  DIAGNOSIS_IDEMPOTENCY_MISMATCH,
   DIAGNOSIS_RECORD_MISMATCH,
   DIAGNOSIS_REVIEW_NOT_FOUND,
 } from '../../domain/errors/diagnosis-errors.js';
@@ -46,8 +47,17 @@ import type { CaseOperation } from '../../domain/state-machines/transitions.js';
  * `(caseId, operationId)` once, loads the case, refuses a stale version, applies the pure
  * operation, then saves the review (when the operation has one) and the case, each by
  * compare-and-set. A thrown refusal rolls the caller's unit of work back, so nothing is written
- * and the operation id is not kept. A repeat of a committed operation id returns the case as it
- * now is, with `replayed: true`, and applies nothing. The service opens no transaction, writes no
+ * and the operation id is not kept. A repeat of a committed operation id for the same operation
+ * returns the case as it now is, with `replayed: true`, and applies nothing; the same id for a
+ * different operation is `DIAGNOSIS_IDEMPOTENCY_MISMATCH` (only the operation name is stored, not
+ * the payload).
+ *
+ * CONTRACT FOR FIX-DIAG-002: the service records the operation id before it applies the operation, so
+ * a caller that catches a refusal from `run` MUST roll its transaction back (let the unit of work
+ * throw). Committing after a caught refusal would keep an operation id that changed nothing, and a
+ * retry of it would replay a transition that never happened. Entering `REVIEW_REQUIRED` creates the
+ * `REQUESTED` review in the same transaction (returned as `review`). The pure operations are
+ * service-only: nothing else loads the history their guards read. The service opens no transaction, writes no
  * audit row and publishes no event: FIX-DIAG-002 and FIX-DIAG-004 do.
  */
 
@@ -104,6 +114,8 @@ export interface TransitionServiceDeps {
   readonly reviews: HumanReviewRepository;
   readonly settings: DiagnosisSettings;
   readonly telemetry?: Telemetry;
+  /** The time a created review is requested; defaults to the system clock. */
+  readonly clock?: () => Date;
 }
 
 export interface TransitionService {
@@ -115,6 +127,7 @@ const commandName = (operation: CaseOperation): string =>
 
 export function createTransitionService(deps: TransitionServiceDeps): TransitionService {
   assertSettings(deps.settings, 'createTransitionService');
+  const clock = deps.clock ?? ((): Date => new Date());
   const counter = (deps.telemetry ?? NOOP_TELEMETRY).counter(CASE_TRANSITION);
 
   function count(operation: string, from: string, to: string, result: TransitionResult): void {
@@ -205,6 +218,13 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
         if (current === undefined) throw new AppError(DIAGNOSIS_CASE_NOT_FOUND);
         from = current.case.status;
         if (!recorded.recorded) {
+          // Review fix 2: an operation id replays only the operation it recorded.
+          const stored = await deps.cases.getOperationCommand(
+            tx,
+            request.caseId,
+            request.operationId,
+          );
+          if (stored !== commandName(operation)) throw new AppError(DIAGNOSIS_IDEMPOTENCY_MISMATCH);
           count(operation, from, from, 'replayed');
           return Object.freeze({
             replayed: true,
@@ -221,6 +241,18 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
         const done = await apply(tx, current, request.command);
         let review: HumanReview | undefined;
         if ('review' in done) review = await deps.reviews.saveReview(tx, done.review);
+        else if (done.transition.reviewRequested) {
+          // Review fix 6: entering REVIEW_REQUIRED creates the REQUESTED review in the same
+          // transaction, so a case never waits for a review nobody asked for. An open review
+          // (there should be none) is kept rather than duplicated.
+          review =
+            (await deps.reviews.findOpenReview(tx, request.caseId)) ??
+            (await deps.reviews.createReview(tx, {
+              diagnosticCaseId: request.caseId,
+              aiAnalysisId: done.transition.analysisId,
+              requestedAt: clock(),
+            }));
+        }
         const aggregate = await deps.cases.saveCase(tx, done.state);
         count(operation, done.transition.from, done.transition.to, 'applied');
         return Object.freeze({ replayed: false, aggregate, transition: done.transition, review });
