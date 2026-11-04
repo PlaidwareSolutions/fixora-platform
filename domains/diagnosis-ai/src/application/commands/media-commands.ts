@@ -8,7 +8,6 @@ import {
   DIAGNOSIS_MEDIA_CONSENT_REQUIRED,
   DIAGNOSIS_MEDIA_LIMITS_NOT_SET,
   DIAGNOSIS_MEDIA_LIMIT_EXCEEDED,
-  DIAGNOSIS_MEDIA_MISMATCH,
   DIAGNOSIS_MEDIA_NOT_FOUND,
   DIAGNOSIS_MEDIA_NOT_UPLOADED,
   DIAGNOSIS_MEDIA_VERIFIED,
@@ -214,9 +213,26 @@ export async function confirmMediaUpload(
     count(verification.outcome);
     if (verification.outcome === 'missing') throw new AppError(DIAGNOSIS_MEDIA_NOT_UPLOADED);
     if (verification.outcome === 'mismatch') {
-      throw new AppError(DIAGNOSIS_MEDIA_MISMATCH, {
-        details: { fields: [...verification.fields] },
+      // F10: the link refuses to overwrite (`if-none-match`), so a mismatching object can never
+      // become the right one. The asset is rejected and frees its slot; the refusal is the answer,
+      // returned after the rejection committed (a thrown error would roll it back).
+      await runtime.cases.saveCase(tx, {
+        case: {
+          id: aggregate.case.id,
+          status: aggregate.case.status,
+          version: aggregate.case.version,
+        },
+        mediaAssets: [{ kind: 'update', id: asset.id, changes: { processingStatus: 'REJECTED' } }],
       });
+      return {
+        outcome: 'changed',
+        aggregateId: aggregate.case.id,
+        data: Object.freeze({
+          ...toMediaResponse({ ...asset, processingStatus: 'REJECTED' }),
+          rejection: 'DIAGNOSIS_MEDIA_MISMATCH' as const,
+          mismatch_fields: [...verification.fields],
+        }),
+      };
     }
     const now = runtime.clock();
     const saved = await runtime.cases.saveCase(tx, {

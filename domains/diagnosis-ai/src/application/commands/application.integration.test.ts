@@ -47,6 +47,8 @@ const property = (version = 3) => ({
   householdId: newId(),
   version,
   scope: { geography: { country: 'US', state: 'TX', market: 'houston' } },
+  archived: false,
+  hasEquipment: () => Promise.resolve(true),
 });
 
 describe('FIX-DIAG-002: the application layer', () => {
@@ -168,7 +170,10 @@ describe('FIX-DIAG-002: the application layer', () => {
       }),
     );
     expect(ok.data.intake_answer_count).toBe(1);
-    expect(JSON.stringify(ok.data)).not.toContain('kitchen');
+    // F12: the household's own answer is in the DTO, and in no log line and no audit row
+    expect(ok.data.intake_answers).toEqual([{ question_key: 'room', answer: 'kitchen' }]);
+    expect(JSON.stringify(sink.records)).not.toContain('kitchen');
+    expect(JSON.stringify(audits)).not.toContain('kitchen');
   });
 
   test('media: the placeholder limits refuse, consent is required, a port failure refuses (AC-03)', async () => {
@@ -245,13 +250,37 @@ describe('FIX-DIAG-002: the application layer', () => {
       );
     expect((await refusal(confirm())).code).toBe('DIAGNOSIS_MEDIA_NOT_UPLOADED');
     store.put(key, { contentType: 'video/mp4', sizeBytes: 999 });
-    expect((await refusal(confirm())).code).toBe('DIAGNOSIS_MEDIA_MISMATCH');
-    store.remove(key);
-    store.put(key, { contentType: 'video/mp4', sizeBytes: 1000 });
-    const done = await confirm();
+    // a mismatching object rejects the asset (the link never overwrites), and says why
+    const mismatch = await confirm();
+    expect(mismatch.data).toMatchObject({
+      verified: false,
+      processing_status: 'REJECTED',
+      rejection: 'DIAGNOSIS_MEDIA_MISMATCH',
+      mismatch_fields: ['size_bytes'],
+    });
+    const second = await inTx((tx) =>
+      app.commands.requestMediaUpload(tx, {
+        actor: { type: 'user', userId: c.userId },
+        operationId: newId(),
+        caseId: c.caseId,
+        body: { content_type: 'video/mp4', size_bytes: 1000, purpose: 'diagnostic_original' },
+      }),
+    );
+    const key2 = `diagnostics/${c.caseId}/original/${second.data.asset_id}`;
+    store.put(key2, { contentType: 'video/mp4', sizeBytes: 1000 });
+    const confirm2 = () =>
+      inTx((tx) =>
+        app.commands.confirmMediaUpload(tx, {
+          actor: { type: 'user', userId: c.userId },
+          operationId: newId(),
+          caseId: c.caseId,
+          assetId: second.data.asset_id,
+        }),
+      );
+    const done = await confirm2();
     expect(done.data.verified).toBe(true);
-    expect((await confirm()).outcome).toBe('unchanged');
-    expect(JSON.stringify(done.data)).not.toContain(key);
+    expect((await confirm2()).outcome).toBe('unchanged');
+    expect(JSON.stringify(done.data)).not.toContain(key2);
   });
 
   test('submit: no active policy, deny, review and allow; a failing policy writes nothing (AC-05, AC-07)', async () => {
@@ -329,7 +358,7 @@ describe('FIX-DIAG-002: the application layer', () => {
     modelVersionId: versions.modelVersionId,
     promptVersionId: versions.promptVersionId,
     ruleVersionId: versions.ruleVersionId,
-    inputReferences: [{ kind: 'media_asset', id: newId() }],
+    inputReferences: [{ kind: 'intake_answer', id: newId() }],
     propertyContextVersion: 3,
   });
 
@@ -354,15 +383,47 @@ describe('FIX-DIAG-002: the application layer', () => {
     );
     expect(r1.data).toMatchObject({ accepted: true, status: 'PRELIMINARY_RESULT_READY' });
 
+    // invariant 3 in code: a case whose stored check is not `allow` never reaches an analysis
     safety.script(new AppError(POLICY_UNRESOLVED));
-    const noPolicy = await toAnalyzing(app);
-    const r2 = await inTx(async (tx) =>
+    const held = await submitted(app);
+    const afterMedia = await inTx((tx) =>
+      app.commands.startMediaProcessing(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: held.caseId,
+        expectedVersion: held.version,
+      }),
+    );
+    expect(
+      (
+        await refusal(
+          inTx((tx) =>
+            app.commands.startAnalysis(tx, {
+              actor: worker,
+              operationId: newId(),
+              caseId: held.caseId,
+              expectedVersion: afterMedia.data.version,
+            }),
+          ),
+        )
+      ).code,
+    ).toBe('DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED');
+    expect((await app.queries.getAnalysisStatus(held.caseId)).status).toBe('MEDIA_PROCESSING');
+
+    safety.script({
+      policyName: 'diagnosis.safety-check',
+      policyVersion: 'v1',
+      outcome: 'allow',
+      reasonCodes: ['NO_REVIEW_REQUIRED_BY_VERSION'],
+    });
+    const toReview = await toAnalyzing(app);
+    const r2 = await inTx((tx) =>
       app.commands.recordAIAnalysis(tx, {
         actor: worker,
         operationId: newId(),
-        caseId: noPolicy.caseId,
-        expectedVersion: noPolicy.version,
-        analysis: { kind: 'output', output: output(versions) },
+        caseId: toReview.caseId,
+        expectedVersion: toReview.version,
+        analysis: { kind: 'output', output: output(versions, 'HUMAN_REVIEW_REQUIRED') },
       }),
     );
     expect(r2.data).toMatchObject({ accepted: true, status: 'REVIEW_REQUIRED' });
@@ -423,7 +484,12 @@ describe('FIX-DIAG-002: the application layer', () => {
   test('review, publication and queries: preliminary label, no figures, audited evidence, close (AC-08, AC-10)', async () => {
     const app = make();
     const versions = await inTx((tx) => registerVersions(tx));
-    safety.script(new AppError(POLICY_UNRESOLVED));
+    safety.script({
+      policyName: 'diagnosis.safety-check',
+      policyVersion: 'v1',
+      outcome: 'allow',
+      reasonCodes: ['NO_REVIEW_REQUIRED_BY_VERSION'],
+    });
     const a = await toAnalyzing(app);
     const rec = await inTx(async (tx) =>
       app.commands.recordAIAnalysis(tx, {
@@ -431,7 +497,7 @@ describe('FIX-DIAG-002: the application layer', () => {
         operationId: newId(),
         caseId: a.caseId,
         expectedVersion: a.version,
-        analysis: { kind: 'output', output: output(versions) },
+        analysis: { kind: 'output', output: output(versions, 'HUMAN_REVIEW_REQUIRED') },
       }),
     );
     const reviewer = { type: 'user', userId: newId() } as const;
@@ -447,6 +513,13 @@ describe('FIX-DIAG-002: the application layer', () => {
       }),
     );
     expect(started.data.status).toBe('IN_PROGRESS');
+    const evidence = await unit(() =>
+      app.queries.getDiagnosticEvidence({ caseId: a.caseId, actor: reviewer }),
+    );
+    expect(evidence.assets).toEqual([]);
+    expect(
+      audits.filter((x) => x.action === 'diagnostic-evidence.read' && x.id === a.caseId),
+    ).toHaveLength(1);
     const caseNow = await app.queries.getDiagnosticCase(a.caseId);
     const completed = await inTx((tx) =>
       app.commands.completeHumanReview(tx, {
@@ -493,6 +566,7 @@ describe('FIX-DIAG-002: the application layer', () => {
         operationId: newId(),
         caseId: a.caseId,
         content: { note: 'scope only' },
+        expectedEstimateVersion: 0,
       }),
     );
     expect(est.data).toMatchObject({ version_number: 1, finality: 'NON_FINAL' });
@@ -505,6 +579,7 @@ describe('FIX-DIAG-002: the application layer', () => {
               operationId: newId(),
               caseId: a.caseId,
               content: { note: 'x' },
+              expectedEstimateVersion: 1,
               finality: 'FINAL',
             }),
           ),
@@ -512,13 +587,6 @@ describe('FIX-DIAG-002: the application layer', () => {
       ).code,
     ).toBe('DIAGNOSIS_ESTIMATE_FINALITY_REFUSED');
 
-    const evidence = await unit(() =>
-      app.queries.getDiagnosticEvidence({ caseId: a.caseId, actor: reviewer }),
-    );
-    expect(evidence.assets).toEqual([]);
-    expect(
-      audits.filter((x) => x.action === 'diagnostic-evidence.read' && x.id === a.caseId),
-    ).toHaveLength(1);
     const trace = await app.queries.getAITrace(a.caseId);
     expect(trace.analyses).toHaveLength(1);
     expect((await app.queries.getTechnicianDiagnosticBrief(a.caseId)).recommendation_codes).toEqual(
