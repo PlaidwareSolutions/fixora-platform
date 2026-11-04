@@ -112,3 +112,10 @@ Domain ownership (section 5): the suite writes no domain table; fixtures go thro
 | D7  | Part 1 documentation      | Plan, requirement status line, `tests/README.md`, `apps/api/README.md`; no `DONE` | Mark part 1 DONE                                                                                        | Honest status                      |
 
 **Open owner decisions (none block part 1):** OD-VS-001-01 (Staging test identities and where their credentials are held), OD-VS-001-02 (approval for synthetic records and permanent audit/outbox rows on Staging, and the read-only access path), OD-VS-001-03 (approval for a `platform_admin` to set synthetic non-pilot coverage and open then close the placeholder region on Staging). They block AC-14 and the Staging half of AC-17 (part 2) only. Not invented here.
+
+## Review closure notes (part 1, 2026-11-04)
+
+- **AC-06 deviation (recorded).** The redelivery is made at the consumer, in the test process: the real FIX-ID-004 consumer is handed the same envelope a second time under `consumeOnce` and answers `duplicate`. A second dispatch through Redis cannot be used, because the publisher sets `jobId` to the event id and BullMQ absorbs a second add for a retained job. The queue-level de-duplication is therefore a further layer that this suite does not exercise; FIX-ID-004's consumer-runner suite covers the runner's own redelivery.
+- **Stale worker build.** The suite runs `apps/worker/dist/main.js`. A missing build fails closed, but a stale `dist` from an earlier commit runs silently against current sources. CI builds (`pnpm build`) immediately before `test:integration`, so CI always runs the current worker; locally, rebuild the worker before trusting a green run.
+- **Not carried by their tables.** `platform.audit_events` has no causation column and the consumer's processed marker (`platform.idempotency_records`) has no correlation column; causation is asserted on the worker log line and the marker is tied to the event by its key.
+- **Merge shape.** Part 1 merges alone as test-only work; part 2 is a new branch and PR. FIX-VS-001 stays IN_PROGRESS.

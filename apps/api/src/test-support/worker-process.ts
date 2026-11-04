@@ -95,6 +95,12 @@ function sourceFor(options: WorkerProcessOptions): NodeJS.ProcessEnv {
 const isLive = (process: ChildProcess | undefined): boolean =>
   process?.exitCode === null && process.signalCode === null;
 
+/** Children still running: killed when the test process exits, so a failed run leaves no worker behind. */
+const live = new Set<ChildProcess>();
+process.once('exit', () => {
+  for (const child of live) child.kill('SIGKILL');
+});
+
 export function createWorkerProcess(options: WorkerProcessOptions): WorkerProcess {
   const lines: WorkerLine[] = [];
   let output = '';
@@ -147,8 +153,16 @@ export function createWorkerProcess(options: WorkerProcessOptions): WorkerProces
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       child = started;
+      live.add(started);
+      started.once('exit', () => live.delete(started));
       started.stdout.on('data', take);
       started.stderr.on('data', take);
+      const failed = new Promise<never>((_, reject) => {
+        started.once('error', (error) => {
+          reject(new Error(`worker: could not be spawned: ${error.message}`));
+        });
+      });
+      failed.catch(() => undefined);
       const exited = new Promise<never>((_, reject) => {
         started.once('exit', (code) => {
           reject(new Error(`worker: exited with ${String(code)} before it was running`));
@@ -164,6 +178,7 @@ export function createWorkerProcess(options: WorkerProcessOptions): WorkerProces
           30_000,
         ),
         exited,
+        failed,
       ]);
     },
     async stop() {

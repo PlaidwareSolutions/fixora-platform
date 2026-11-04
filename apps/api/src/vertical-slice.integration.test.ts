@@ -144,7 +144,11 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       principal: admin.principal,
       body,
     });
-  const region = async (): Promise<{ version: number; status: string }> => {
+  const region = async (): Promise<{
+    version: number;
+    status: string;
+    postalCodes: string[];
+  }> => {
     const listed = await a().call({
       operationId: 'listMarkets',
       method: 'GET',
@@ -154,13 +158,18 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     expect(listed.status).toBe(200);
     const [market] = listed.data.markets as {
       market_id: string;
-      service_regions: { service_region_id: string; version: number; status: string }[];
+      service_regions: {
+        service_region_id: string;
+        version: number;
+        status: string;
+        postal_codes: string[];
+      }[];
     }[];
     const [found] = market?.service_regions ?? [];
     if (market === undefined || found === undefined) throw new Error('no seeded market or region');
     marketId = market.market_id;
     regionId = found.service_region_id;
-    return { version: found.version, status: found.status };
+    return { version: found.version, status: found.status, postalCodes: found.postal_codes };
   };
 
   beforeAll(async () => {
@@ -198,7 +207,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     regionOpen = true;
     worker = createWorkerProcess({ databaseUrl: testDatabaseUrl(), redisUrl: redisUrl() });
     await w().start();
-  });
+  }, 90_000);
 
   afterAll(async () => {
     try {
@@ -220,7 +229,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       await api?.close();
       await queueKeys(true);
     }
-  });
+  }, 90_000);
 
   afterEach(() => {
     a().faults.beforeCommit(undefined);
@@ -312,7 +321,9 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     await until('the household grant to show in the property-access query', async () =>
       (await accessOf(owner.principal)).includes(propertyId),
     );
-    return Date.now() - started;
+    const took = Date.now() - started;
+    measured.push(took);
+    return took;
   }
 
   test('AC-02, AC-04, AC-05, AC-06, AC-11, AC-16: the primary journey, one correlation identifier on every server hop', async () => {
@@ -343,7 +354,6 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     });
 
     const clientCorrelation = randomUUID();
-    a().sink.clear();
     a().recording.clearWrites();
     const created = await create(owner, { correlationId: clientCorrelation });
     expect(created.status).toBe(201);
@@ -396,7 +406,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     expect(eventId).toMatch(UUID);
 
     // hop: the dispatcher publishes, the consumer runner applies once and logs the correlated line
-    measured.push(await awaitGrant(owner, propertyId, createdAt));
+    await awaitGrant(owner, propertyId, createdAt);
     const consumed = await until('the consumer log line', () => consumerLines(eventId)[0]);
     expect(consumed).toMatchObject({
       consumer: CONSUMER,
@@ -423,6 +433,10 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       [clientCorrelation],
     );
     expect(correlated.map((row) => row.actor_type)).toEqual(['user', 'system']);
+    // `platform.audit_events` has no causation column and `platform.idempotency_records` (the
+    // consumer's processed marker) has no correlation column, so neither can carry them: the
+    // causation (the event id) is asserted on the worker's log line above, and the marker is tied
+    // to the correlation through its key, the event id of the outbox row that carries it
     expect(correlated[1]?.actor_id).toBe(
       SYSTEM_ACTORS.entries.find((entry) => entry.key === 'customer-identity.property-created')
         ?.actor_id,
@@ -449,6 +463,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     });
     expect(equipment.status).toBe(201);
     const equipmentId = (equipment.data.equipment as { equipment_id: string }).equipment_id;
+    const equipmentFactId = (equipment.data.fact as { fact_id: string }).fact_id;
     const twin = await a().call({
       operationId: 'getPropertyTwin',
       method: 'GET',
@@ -457,11 +472,13 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     });
     expect(twin.status).toBe(200);
     expect(twin.data.equipment).toEqual([expect.objectContaining({ equipment_id: equipmentId })]);
-    const facts = twin.data.facts as { category: string; attribute: string; status: string }[];
-    expect(
-      facts.filter((fact) => fact.attribute === 'category' && fact.category === 'USER_PROVIDED'),
-    ).not.toEqual([]);
-    expect(facts.some((fact) => fact.category === 'USER_PROVIDED')).toBe(true);
+    // the fact the addEquipment response returned for this equipment (the twin's facts carry no
+    // subject field, so the equipment's own fact is bound by the fact_id the command returned)
+    const facts = twin.data.facts as { fact_id: string; category: string; attribute: string }[];
+    expect(facts.find((fact) => fact.fact_id === equipmentFactId)).toMatchObject({
+      attribute: 'category',
+      category: 'USER_PROVIDED',
+    });
   });
 
   test('AC-08: the creation repeated with the same key replays; one property, one audit row, one outbox row', async () => {
@@ -488,8 +505,14 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
   test('AC-03: a fault after the state change and before commit leaves no property, audit or outbox row', async () => {
     const owner = await signUp();
     const before = await homeRowCounts(a().admin);
+    let auditWritten = false;
+    let outboxWritten = false;
+    a().faults.onStatement((sql) => {
+      if (sql.includes('INSERT INTO platform.audit_events')) auditWritten = true;
+      if (sql.includes('INSERT INTO platform.outbox_events')) outboxWritten = true;
+    });
     a().faults.beforeCommit(() => {
-      throw new Error('injected fault before commit');
+      if (auditWritten && outboxWritten) throw new Error('injected fault before commit');
     });
     const failed = await a().call({
       operationId: 'createProperty',
@@ -498,13 +521,19 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       principal: owner.principal,
       body: { household_id: owner.householdId, address: IN_AREA },
     });
+    a().faults.onStatement(undefined);
     a().faults.beforeCommit(undefined);
-    expect(failed.status).toBeGreaterThanOrEqual(500);
+    expect([failed.status, failed.code]).toEqual([500, 'INTERNAL_UNEXPECTED']);
+    // the state change, the audit insert and the outbox insert all ran, then none committed
+    expect([auditWritten, outboxWritten]).toEqual([true, true]);
     expect(await homeRowCounts(a().admin)).toEqual(before);
     // the same call without the fault then succeeds once: nothing was half-recorded
     const retried = await create(owner);
     expect(retried.status).toBe(201);
-    expect(await events(retried.data.property_id as string)).toHaveLength(1);
+    const id = retried.data.property_id as string;
+    expect(await events(id)).toHaveLength(1);
+    // wait for the grant so the worker's writes cannot land in a later test's row counts
+    await awaitGrant(owner, id);
   });
 
   test('AC-09: anonymous 401, forbidden 403 and another household 404, each with no row written', async () => {
@@ -551,6 +580,15 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     const missing = await getProperty(stranger.principal, randomUUID());
     expect([hidden.status, hidden.code]).toEqual([404, 'HOME_PROPERTY_NOT_FOUND']);
     expect([hidden.status, hidden.code]).toEqual([missing.status, missing.code]);
+    // identical in everything but the per-request identifiers and the echoed resource id
+    const scrub = (result: CallResult): unknown =>
+      JSON.parse(
+        JSON.stringify(result.body).replace(
+          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+          '<id>',
+        ),
+      );
+    expect(scrub(hidden)).toEqual(scrub(missing));
     expect(await homeRowCounts(a().admin)).toEqual(before);
   });
 
@@ -660,14 +698,14 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     const fn = `public.vs001_fault_${suffix}`;
     // test-only fault injection in the test database: the first insert of a grant raises, later
     // ones pass (a sequence value survives the rolled-back attempt); no data is written
-    await a().admin.rows(`CREATE SEQUENCE ${sequence}`);
-    await a().admin.rows(
-      `CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('${sequence}') = 1 THEN RAISE EXCEPTION 'vs001 injected consumer fault'; END IF; RETURN NEW; END $$`,
-    );
-    await a().admin.rows(
-      `CREATE TRIGGER vs001_fault_${suffix} BEFORE INSERT ON identity.property_access_grants FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
-    );
     try {
+      await a().admin.rows(`CREATE SEQUENCE ${sequence}`);
+      await a().admin.rows(
+        `CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('${sequence}') = 1 THEN RAISE EXCEPTION 'vs001 injected consumer fault'; END IF; RETURN NEW; END $$`,
+      );
+      await a().admin.rows(
+        `CREATE TRIGGER vs001_fault_${suffix} BEFORE INSERT ON identity.property_access_grants FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+      );
       const created = await create(owner);
       const propertyId = created.data.property_id as string;
       const [row] = await events(propertyId);
@@ -682,9 +720,11 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       expect(await grantsOf(propertyId)).toHaveLength(1);
       expect(await markers(eventId)).toBe(1);
     } finally {
-      await a().admin.rows(`DROP TRIGGER vs001_fault_${suffix} ON identity.property_access_grants`);
-      await a().admin.rows(`DROP FUNCTION ${fn}()`);
-      await a().admin.rows(`DROP SEQUENCE ${sequence}`);
+      await a().admin.rows(
+        `DROP TRIGGER IF EXISTS vs001_fault_${suffix} ON identity.property_access_grants`,
+      );
+      await a().admin.rows(`DROP FUNCTION IF EXISTS ${fn}()`);
+      await a().admin.rows(`DROP SEQUENCE IF EXISTS ${sequence}`);
     }
   });
 
@@ -762,33 +802,85 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     expect(JSON.stringify(read.data)).not.toContain('2 Second Street');
   });
 
-  test('AC-12, AC-16: no API or worker log line holds a credential, a provider subject or an address; the time to grant is recorded', () => {
-    const forbidden = new Set<string>();
-    for (const part of [ADDRESS.line1, ADDRESS.line2, ADDRESS.city, '77 Faraway Meadow Road']) {
-      forbidden.add(part);
+  test('AC-12: no API or worker log line, audit row or outbox payload holds a credential, a provider subject or an address', async () => {
+    const needles = new Set<string>();
+    for (const part of [
+      ADDRESS.line1,
+      ADDRESS.line2,
+      ADDRESS.city,
+      OUT_OF_AREA.line1,
+      '1 First Street',
+      '2 Second Street',
+    ]) {
+      needles.add(part);
     }
-    // the credentials and subjects of every principal the suite used
     for (const principal of [...used, admin.principal]) {
-      forbidden.add(principal.token);
-      forbidden.add(principal.subject);
+      needles.add(principal.token);
+      needles.add(principal.subject);
     }
-    expect(forbidden.size).toBeGreaterThan(10);
+    const password = new URL(testDatabaseUrl()).password;
+    if (password !== '') needles.add(decodeURIComponent(password));
+    const postal = [COVERED_ZIP, UNCOVERED_ZIP, ADDRESS.postal_code];
+    expect(needles.size).toBeGreaterThan(10);
+    const leaks = (text: string): string[] => {
+      const lower = text.toLowerCase();
+      return [
+        ...[...needles].filter((needle) => lower.includes(needle.toLowerCase())),
+        ...postal.filter((code) =>
+          new RegExp(`(?<![0-9A-Za-z-])${code}(?![0-9A-Za-z-])`).test(text),
+        ),
+      ];
+    };
     const apiText = JSON.stringify(a().sink.records);
     const workerText = w().text();
-    const leaks = (text: string): string[] =>
-      [...forbidden].filter((needle) => text.includes(needle));
-    // the scan can find what it looks for: a planted control line is detected, a clean one is not
-    expect(leaks(`${apiText}{"message":"control","line":"${ADDRESS.line1}"}`)).toEqual([
-      ADDRESS.line1,
-    ]);
-    expect(apiText.length).toBeGreaterThan(1000);
-    expect(workerText.length).toBeGreaterThan(1000);
-    expect(leaks(apiText)).toEqual([]);
-    expect(leaks(workerText)).toEqual([]);
-    expect(measured.length).toBeGreaterThanOrEqual(1);
-    for (const ms of measured) expect(ms).toBeGreaterThanOrEqual(0);
-    process.stdout.write(
-      `FIX-VS-001 time from creation response to grant visible (ms): ${measured.join(', ')}\n`,
+    const [auditText] = await a().admin.rows<{ t: string }>(
+      "SELECT coalesce(string_agg(to_jsonb(e)::text, chr(10)), '') AS t FROM platform.audit_events e",
     );
+    const [outboxText] = await a().admin.rows<{ t: string }>(
+      "SELECT coalesce(string_agg(to_jsonb(e)::text, chr(10)), '') AS t FROM platform.outbox_events e",
+    );
+    // the scan can find what it looks for: planted controls are detected, a clean text is not
+    expect(
+      leaks(`{"line":"${ADDRESS.line1.toUpperCase()}","zip":"${COVERED_ZIP}"}`).sort(),
+    ).toEqual([ADDRESS.line1, COVERED_ZIP].sort());
+    expect(leaks('{"message":"clean"}')).toEqual([]);
+    for (const [name, text] of [
+      ['api log', apiText],
+      ['worker log', workerText],
+      ['audit rows', auditText?.t ?? ''],
+      ['outbox rows', outboxText?.t ?? ''],
+    ] as const) {
+      expect(text.length, `${name} is not empty`).toBeGreaterThan(1000);
+      expect(leaks(text), `${name} holds a forbidden value`).toEqual([]);
+    }
+  });
+
+  test('AC-16: the time from creation to the visible grant, several samples', () => {
+    expect(measured.length).toBeGreaterThanOrEqual(5);
+    const sorted = [...measured].sort((x, y) => x - y);
+    process.stdout.write(
+      `FIX-VS-001 creation to grant visible, ${String(sorted.length)} samples (ms): min ${String(sorted[0])}, median ${String(sorted[Math.floor(sorted.length / 2)])}, max ${String(sorted.at(-1))}\n`,
+    );
+  });
+
+  test('AC-17: closing the region and removing the coverage leaves it closed and empty', async () => {
+    const current = await region();
+    expect([current.status, current.postalCodes]).toEqual(['OPEN', [COVERED_ZIP]]);
+    const closed = await manage('closeServiceRegion', `/service-regions/${regionId}/close`, {
+      expected_version: current.version,
+    });
+    expect(closed.status).toBe(200);
+    const emptied = await manage(
+      'updateServiceRegionCoverage',
+      `/service-regions/${regionId}/coverage`,
+      {
+        expected_version: (await region()).version,
+        postal_codes: [],
+      },
+    );
+    expect(emptied.status).toBe(200);
+    regionOpen = false;
+    const after = await region();
+    expect([after.status, after.postalCodes]).toEqual(['CLOSED', []]);
   });
 });
