@@ -264,6 +264,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - New requirements receive new IDs; never renumber existing rows.
 - Splitting a requirement creates new child IDs or new IDs with traceability.
 - Completed requirements remain in the catalog.
+- 2026-11-04 (owner-approved, Wave 2 plan): 6 rows added (FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B, FIX-HO-021; 219 to 225); FIX-OPSW-001 and FIX-OPSW-005 moved from Wave 8 to Wave 2; the Wave 2 dependency columns now carry the specification-derived dependencies (FIX identifiers). No ID was reused or renumbered.
 
 # 5. Implementation Order
 
