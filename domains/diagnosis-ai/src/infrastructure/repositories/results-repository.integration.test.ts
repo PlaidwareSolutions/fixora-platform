@@ -148,6 +148,7 @@ describe('FIX-DIAG-001: the results repository', () => {
         }),
       ),
     );
+    expect(again.code).toBe('DIAGNOSIS_WRITE_CONFLICT');
     expect(constraintOf(again)).toBe('preliminary_scopes_version_key');
     const array = await rejection(
       inTx((tx) =>
@@ -177,6 +178,7 @@ describe('FIX-DIAG-001: the results repository', () => {
     const second = await appRejection(
       inTx((tx) => repository.createEstimate(tx, { diagnosticCaseId: c.case.id })),
     );
+    expect(second.code).toBe('DIAGNOSIS_WRITE_CONFLICT');
     expect(constraintOf(second)).toBe('estimates_case_key');
     const v1 = await inTx((tx) =>
       repository.appendEstimateVersion(tx, {
@@ -212,6 +214,7 @@ describe('FIX-DIAG-001: the results repository', () => {
         }),
       ),
     );
+    expect(repeat.code).toBe('DIAGNOSIS_WRITE_CONFLICT');
     expect(constraintOf(repeat)).toBe('estimate_versions_version_key');
     const missing = await appRejection(
       inTx((tx) =>

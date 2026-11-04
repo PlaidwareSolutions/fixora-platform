@@ -30,7 +30,8 @@ describe('FIX-DIAG-001 vocabularies (D-1, D-9, D-13)', () => {
     expect(vocabulary.isAnalysisOutcome('RESULT_READY')).toBe(true);
     expect(vocabulary.isAnalysisOutcome('result_ready')).toBe(false);
     expect(vocabulary.REVIEW_STATUSES).toEqual(['REQUESTED', 'IN_PROGRESS', 'COMPLETED']);
-    expect(vocabulary.isMediaDeletionStatus('HELD')).toBe(true);
+    expect(vocabulary.isMediaDeletionStatus('HELD')).toBe(false);
+    expect(vocabulary.MEDIA_DELETION_STATUSES).toEqual(['ACTIVE', 'DELETION_PENDING', 'DELETED']);
     expect(vocabulary.isMediaProcessingStatus('anything')).toBe(false);
     expect(vocabulary.isMediaRetentionPolicy(undefined)).toBe(false);
     expect(vocabulary.isMediaObjectClass('original')).toBe(true);

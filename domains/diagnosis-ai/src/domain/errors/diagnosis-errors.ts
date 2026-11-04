@@ -50,6 +50,33 @@ export const DIAGNOSIS_VERSION_RECORD_CONFLICT = defineError({
 });
 
 /**
+ * A transcript with this id already exists with different content. A transcript is stored once; a
+ * correction is a new revision with a new id.
+ */
+export const DIAGNOSIS_TRANSCRIPT_CONFLICT = defineError({
+  code: 'DIAGNOSIS_TRANSCRIPT_CONFLICT',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'A transcript with this identity already exists with different content.',
+  owner: OWNER,
+});
+
+/**
+ * A write met a record that already holds the place it names: a second revision number of one
+ * transcript, a second version number of a scope or estimate, a second estimate for a case, or a
+ * second open review for a case. The caller re-reads and decides; nothing was written.
+ */
+export const DIAGNOSIS_WRITE_CONFLICT = defineError({
+  code: 'DIAGNOSIS_WRITE_CONFLICT',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The diagnosis record conflicts with one that already exists.',
+  owner: OWNER,
+});
+
+/**
  * PostgreSQL refused a diagnosis write that no repository outcome expects: a CHECK, NOT NULL,
  * unique or foreign key, or a guard trigger. The FIX-DATA-003 error stays on `cause` with its
  * constraint name for server-side diagnosis; the unit of work rolls back.
@@ -68,5 +95,7 @@ export const DIAGNOSIS_ERRORS = Object.freeze([
   DIAGNOSIS_REVIEW_NOT_FOUND,
   DIAGNOSIS_ESTIMATE_NOT_FOUND,
   DIAGNOSIS_VERSION_RECORD_CONFLICT,
+  DIAGNOSIS_TRANSCRIPT_CONFLICT,
+  DIAGNOSIS_WRITE_CONFLICT,
   DIAGNOSIS_WRITE_REJECTED,
 ]);

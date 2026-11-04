@@ -9,7 +9,10 @@ import {
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
-import { DIAGNOSIS_WRITE_REJECTED } from '../../domain/errors/diagnosis-errors.js';
+import {
+  DIAGNOSIS_WRITE_CONFLICT,
+  DIAGNOSIS_WRITE_REJECTED,
+} from '../../domain/errors/diagnosis-errors.js';
 
 /**
  * What the Diagnosis & AI repositories share (FIX-DIAG-001 decision D-19, the `sql.ts` pattern of
@@ -22,6 +25,29 @@ const REJECTED_WRITE_CODES: ReadonlySet<string> = new Set([
   DATABASE_STATEMENT_FAILED.code,
 ]);
 
+/**
+ * The unique constraints and indexes whose violation is a conflict with an existing record, not an
+ * internal fault. (A violation of any other unique constraint stays a rejected write.)
+ */
+const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
+  'transcripts_revision_key',
+  'preliminary_scopes_version_key',
+  'estimates_case_key',
+  'estimate_versions_version_key',
+  'human_reviews_one_open_key',
+]);
+
+/** The constraint PostgreSQL named, read from the cause chain. */
+function constraintOf(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    const constraint: unknown = (current as { constraint?: unknown }).constraint;
+    if (typeof constraint === 'string') return constraint;
+    current = current.cause;
+  }
+  return undefined;
+}
+
 export function assertTransaction(tx: unknown, operation: string): asserts tx is Transaction {
   if (!isRecord(tx) || typeof tx.query !== 'function') {
     throw new TypeError(`${operation}: tx must be a Transaction`);
@@ -29,12 +55,18 @@ export function assertTransaction(tx: unknown, operation: string): asserts tx is
 }
 
 /**
- * A constraint violation or a refused statement (a guard trigger included) becomes
- * `DIAGNOSIS_WRITE_REJECTED` with the FIX-DATA-003 error as `cause`; availability and
+ * A violation of one of the unique constraints a caller can meet by writing a record that already
+ * exists (a version, revision, estimate or open review) becomes `DIAGNOSIS_WRITE_CONFLICT` (409);
+ * any other constraint violation or refused statement (a guard trigger included) becomes
+ * `DIAGNOSIS_WRITE_REJECTED` (500). The FIX-DATA-003 error stays as `cause`; availability and
  * serialization failures keep their own codes; anything else is returned unchanged.
  */
 export function translateWriteFailure(error: unknown): unknown {
   if (isAppError(error) && REJECTED_WRITE_CODES.has(error.code)) {
+    const constraint = constraintOf(error);
+    if (constraint !== undefined && CONFLICT_CONSTRAINTS.has(constraint)) {
+      return new AppError(DIAGNOSIS_WRITE_CONFLICT, { cause: error });
+    }
     return new AppError(DIAGNOSIS_WRITE_REJECTED, { cause: error });
   }
   return error;

@@ -142,7 +142,7 @@ describe('FIX-DIAG-001 AC-4: append-only records', () => {
     }
   });
 
-  test('an analysis, its hypotheses and its findings refuse UPDATE', async () => {
+  test('an analysis, its hypotheses and its findings refuse UPDATE, DELETE and TRUNCATE; so do preliminary scopes', async () => {
     const c = await inTx((tx) => createCase(tx));
     await inTx((tx) =>
       recordAnalysis(tx, c.case.id, {
@@ -158,6 +158,12 @@ describe('FIX-DIAG-001 AC-4: append-only records', () => {
         'safety_findings_no_update',
       ],
     ];
+    for (const table of ['ai_analyses', 'ai_hypotheses', 'safety_findings', 'preliminary_scopes']) {
+      cases.push(
+        [`DELETE FROM diagnosis.${table}`, `${table}_no_delete`],
+        [`TRUNCATE diagnosis.${table} CASCADE`, `${table}_no_delete`],
+      );
+    }
     for (const [sql, name] of cases) {
       expect(constraintOf(await rejection(inTx((tx) => tx.query(sql)))), sql).toBe(name);
     }

@@ -19,11 +19,13 @@
 -- Classification (Data Architecture section 9), also in the column comments: intake answers,
 -- transcripts, media metadata, safety findings and reviewer notes are CONFIDENTIAL; the media
 -- object itself is RESTRICTED. Recorded history is never rewritten: the version records,
--- estimate versions, preliminary scopes, analyses, hypotheses and safety findings refuse UPDATE;
--- the version records and estimate versions also refuse DELETE and TRUNCATE (Data Architecture
--- section 7; the delete path of an analysis stays open for the privacy workflow of FD-14
--- statement 2, OD-DIAG-001-01, and none is written here). Every CHECK and unique constraint is
--- named so a test can tell which one fired. Only SQL valid on PostgreSQL 16 and 18.
+-- estimate versions, preliminary scopes, analyses, hypotheses and safety findings refuse UPDATE,
+-- DELETE and TRUNCATE (Data Architecture section 7; invariant 2 keeps the AI-versus-human trace).
+-- Those tables hold opaque codes and references, not personal data. The personal data of this
+-- schema is in intake_answers, transcripts, human_reviews.reviewer_notes and media_assets, and those
+-- stay deletable for the FD-14 privacy workflow (statements 2 and 5; the transcript question that
+-- remains is OD-DIAG-001-01). Every CHECK and unique constraint is named so a test can tell which
+-- one fired. Only SQL valid on PostgreSQL 16 and 18.
 
 -- Guards ----------------------------------------------------------------------------------------
 
@@ -57,7 +59,8 @@ CREATE TABLE diagnosis.model_versions (
   version_label text NOT NULL CONSTRAINT model_versions_version_label_check
     CHECK (version_label ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT model_versions_identity_key UNIQUE (provider_key, model_key, version_label)
+  CONSTRAINT model_versions_identity_key UNIQUE (provider_key, model_key, version_label),
+  CONSTRAINT model_versions_id_provider_key_key UNIQUE (id, provider_key)
 );
 
 -- content_checksum is the SHA-256 (lower-case hex) of the governed prompt or rule content, which
@@ -115,7 +118,8 @@ CREATE INDEX diagnostic_cases_property_id_idx ON diagnosis.diagnostic_cases (pro
 CREATE INDEX diagnostic_cases_user_id_idx ON diagnosis.diagnostic_cases (user_id);
 
 -- One row per (case, operation id) so a retried command finds its earlier run (D-14); the HTTP
--- idempotency store is FIX-API-003's.
+-- idempotency store is FIX-API-003's. The rows have no expiry yet: FD-14 statement 8 keeps
+-- idempotency keys 30 days, and the retention requirement that sets it must cover this table.
 CREATE TABLE diagnosis.case_operations (
   diagnostic_case_id uuid NOT NULL REFERENCES diagnosis.diagnostic_cases (id),
   operation_id uuid NOT NULL,
@@ -172,7 +176,7 @@ CREATE TABLE diagnosis.media_assets (
   retention_policy text NOT NULL CONSTRAINT media_assets_retention_policy_check
     CHECK (retention_policy IN ('DIAGNOSTIC_RAW_MEDIA', 'DIAGNOSTIC_DERIVED')),
   deletion_status text NOT NULL DEFAULT 'ACTIVE' CONSTRAINT media_assets_deletion_status_check
-    CHECK (deletion_status IN ('ACTIVE', 'DELETION_PENDING', 'DELETED', 'HELD')),
+    CHECK (deletion_status IN ('ACTIVE', 'DELETION_PENDING', 'DELETED')),
   uploaded_by uuid NOT NULL,
   uploaded_at timestamptz,
   verified_at timestamptz,
@@ -220,12 +224,15 @@ CREATE TRIGGER media_assets_guard_update
 -- Transcript (CONFIDENTIAL personal data) ---------------------------------------------------------
 
 -- Machine transcription (AI_INFERRED, with the model that made it) or a human correction
--- (HUMAN_REVIEWED). One transcript per media asset. The row has a delete path for the privacy
--- workflow; how FD-14 statements 2 and 5 are reconciled is OD-DIAG-001-01.
+-- (HUMAN_REVIEWED). A media asset has numbered revisions: the AI original is revision 1 and a
+-- human correction is a later revision, so both are kept. The row has a delete path for the
+-- privacy workflow (FD-14 statement 2: account deletion deletes the transcript); whether a
+-- transcript can ever be an anonymised property fact is OD-DIAG-001-01.
 CREATE TABLE diagnosis.transcripts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   diagnostic_case_id uuid NOT NULL,
   media_asset_id uuid NOT NULL,
+  revision integer NOT NULL DEFAULT 1 CONSTRAINT transcripts_revision_check CHECK (revision >= 1),
   transcript_text text NOT NULL CONSTRAINT transcripts_text_check CHECK (length(transcript_text) >= 1),
   source_type text NOT NULL CONSTRAINT transcripts_source_type_check
     CHECK (source_type IN ('AI_INFERRED', 'HUMAN_REVIEWED')),
@@ -233,7 +240,7 @@ CREATE TABLE diagnosis.transcripts (
   confidence numeric CONSTRAINT transcripts_confidence_check CHECK (confidence >= 0 AND confidence <= 1),
   recorded_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT transcripts_media_asset_key UNIQUE (media_asset_id),
+  CONSTRAINT transcripts_revision_key UNIQUE (media_asset_id, revision),
   CONSTRAINT transcripts_media_asset_fkey FOREIGN KEY (media_asset_id, diagnostic_case_id)
     REFERENCES diagnosis.media_assets (id, owner_entity_id),
   CONSTRAINT transcripts_ai_model_check
@@ -253,7 +260,7 @@ CREATE TABLE diagnosis.ai_analyses (
   diagnostic_case_id uuid NOT NULL REFERENCES diagnosis.diagnostic_cases (id),
   provider_key text NOT NULL CONSTRAINT ai_analyses_provider_key_check
     CHECK (provider_key ~ '^[a-z][a-z0-9._-]{0,63}$'),
-  model_version_id uuid NOT NULL REFERENCES diagnosis.model_versions (id),
+  model_version_id uuid NOT NULL,
   prompt_version_id uuid NOT NULL REFERENCES diagnosis.prompt_versions (id),
   rule_version_id uuid NOT NULL REFERENCES diagnosis.rule_versions (id),
   input_references jsonb NOT NULL CONSTRAINT ai_analyses_input_references_check
@@ -270,7 +277,10 @@ CREATE TABLE diagnosis.ai_analyses (
   confidence numeric CONSTRAINT ai_analyses_confidence_check CHECK (confidence >= 0 AND confidence <= 1),
   recorded_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT ai_analyses_id_case_key UNIQUE (id, diagnostic_case_id)
+  CONSTRAINT ai_analyses_id_case_key UNIQUE (id, diagnostic_case_id),
+  -- the analysis's provider is the provider of its model version
+  CONSTRAINT ai_analyses_model_provider_fkey FOREIGN KEY (model_version_id, provider_key)
+    REFERENCES diagnosis.model_versions (id, provider_key)
 );
 
 CREATE INDEX ai_analyses_case_recorded_at_idx ON diagnosis.ai_analyses (diagnostic_case_id, recorded_at);
@@ -452,12 +462,31 @@ CREATE TRIGGER estimate_versions_reject_truncate BEFORE TRUNCATE ON diagnosis.es
 
 CREATE TRIGGER preliminary_scopes_reject_update BEFORE UPDATE ON diagnosis.preliminary_scopes
   FOR EACH ROW EXECUTE FUNCTION diagnosis.reject_update();
+CREATE TRIGGER preliminary_scopes_reject_delete BEFORE DELETE ON diagnosis.preliminary_scopes
+  FOR EACH ROW EXECUTE FUNCTION diagnosis.reject_delete();
+CREATE TRIGGER preliminary_scopes_reject_truncate BEFORE TRUNCATE ON diagnosis.preliminary_scopes
+  FOR EACH STATEMENT EXECUTE FUNCTION diagnosis.reject_delete();
+
 CREATE TRIGGER ai_analyses_reject_update BEFORE UPDATE ON diagnosis.ai_analyses
   FOR EACH ROW EXECUTE FUNCTION diagnosis.reject_update();
+CREATE TRIGGER ai_analyses_reject_delete BEFORE DELETE ON diagnosis.ai_analyses
+  FOR EACH ROW EXECUTE FUNCTION diagnosis.reject_delete();
+CREATE TRIGGER ai_analyses_reject_truncate BEFORE TRUNCATE ON diagnosis.ai_analyses
+  FOR EACH STATEMENT EXECUTE FUNCTION diagnosis.reject_delete();
+
 CREATE TRIGGER ai_hypotheses_reject_update BEFORE UPDATE ON diagnosis.ai_hypotheses
   FOR EACH ROW EXECUTE FUNCTION diagnosis.reject_update();
+CREATE TRIGGER ai_hypotheses_reject_delete BEFORE DELETE ON diagnosis.ai_hypotheses
+  FOR EACH ROW EXECUTE FUNCTION diagnosis.reject_delete();
+CREATE TRIGGER ai_hypotheses_reject_truncate BEFORE TRUNCATE ON diagnosis.ai_hypotheses
+  FOR EACH STATEMENT EXECUTE FUNCTION diagnosis.reject_delete();
+
 CREATE TRIGGER safety_findings_reject_update BEFORE UPDATE ON diagnosis.safety_findings
   FOR EACH ROW EXECUTE FUNCTION diagnosis.reject_update();
+CREATE TRIGGER safety_findings_reject_delete BEFORE DELETE ON diagnosis.safety_findings
+  FOR EACH ROW EXECUTE FUNCTION diagnosis.reject_delete();
+CREATE TRIGGER safety_findings_reject_truncate BEFORE TRUNCATE ON diagnosis.safety_findings
+  FOR EACH STATEMENT EXECUTE FUNCTION diagnosis.reject_delete();
 
 -- Classification (Data Architecture section 9) --------------------------------------------------
 

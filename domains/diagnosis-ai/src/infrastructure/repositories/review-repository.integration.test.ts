@@ -85,6 +85,7 @@ describe('FIX-DIAG-001 AC-5, AC-7: the HumanReview repository', () => {
         repository.createReview(tx, { diagnosticCaseId: two.case.id, requestedAt: new Date() }),
       ),
     );
+    expect(second.code).toBe('DIAGNOSIS_WRITE_CONFLICT');
     expect(constraintOf(second)).toBe('human_reviews_one_open_key');
   });
 

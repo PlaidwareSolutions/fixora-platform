@@ -63,7 +63,6 @@ describe('FIX-DIAG-001 AC-3: the AIAnalysis repository and table', () => {
     const stored = await inTx((tx) => repository.recordAnalysis(tx, input));
     expect(stored.analysis).toMatchObject({
       diagnosticCaseId: c.case.id,
-      providerKey: 'fixture-provider',
       ...versions,
       propertyContextVersion: 3,
       outcome: 'SAFETY_ESCALATION',
@@ -127,7 +126,7 @@ describe('FIX-DIAG-001 AC-3: the AIAnalysis repository and table', () => {
     const full: Record<string, unknown> = {
       id: newId(),
       diagnostic_case_id: c.case.id,
-      provider_key: 'fixture-provider',
+      provider_key: versions.providerKey,
       model_version_id: versions.modelVersionId,
       prompt_version_id: versions.promptVersionId,
       rule_version_id: versions.ruleVersionId,
@@ -164,7 +163,9 @@ describe('FIX-DIAG-001 AC-3: the AIAnalysis repository and table', () => {
       [{ property_context_version: 0 }, 'ai_analyses_property_context_version_check'],
       [{ outcome: 'DIAGNOSED' }, 'ai_analyses_outcome_check'],
       [{ provider_key: 'Vendor Name' }, 'ai_analyses_provider_key_check'],
-      [{ model_version_id: newId() }, 'ai_analyses_model_version_id_fkey'],
+      [{ model_version_id: newId() }, 'ai_analyses_model_provider_fkey'],
+      // the analysis's provider must be the provider of its model version
+      [{ provider_key: 'another-provider' }, 'ai_analyses_model_provider_fkey'],
       [{ source_type: 'HUMAN_REVIEWED' }, 'ai_analyses_source_type_check'],
     ];
     for (const [change, name] of checks) {

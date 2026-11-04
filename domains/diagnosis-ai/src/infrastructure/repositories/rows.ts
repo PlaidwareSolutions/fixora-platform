@@ -106,6 +106,7 @@ export const toMedia = (row: MediaRow): MediaAsset =>
 export interface TranscriptRow extends QueryRow {
   readonly id: string;
   readonly media_asset_id: string;
+  readonly revision: number;
   readonly transcript_text: string;
   readonly source_type: TranscriptSource;
   readonly model_version_id: string | null;
@@ -113,11 +114,12 @@ export interface TranscriptRow extends QueryRow {
   readonly recorded_at: Date;
 }
 export const TRANSCRIPT_COLUMNS =
-  'id, media_asset_id, transcript_text, source_type, model_version_id, confidence, recorded_at';
+  'id, media_asset_id, revision, transcript_text, source_type, model_version_id, confidence, recorded_at';
 export const toTranscript = (row: TranscriptRow): Transcript =>
   Object.freeze({
     id: row.id,
     mediaAssetId: row.media_asset_id,
+    revision: row.revision,
     text: row.transcript_text,
     sourceType: row.source_type,
     modelVersionId: row.model_version_id,

@@ -15,13 +15,17 @@ import {
   isConfidence,
   isContentType,
   isDate,
+  isPositiveInt,
   isRecord,
   isSizeBytes,
   isToken,
   isUuid,
   isText,
 } from '../../domain/value-objects/checks.js';
-import { DIAGNOSIS_CASE_NOT_FOUND } from '../../domain/errors/diagnosis-errors.js';
+import {
+  DIAGNOSIS_CASE_NOT_FOUND,
+  DIAGNOSIS_TRANSCRIPT_CONFLICT,
+} from '../../domain/errors/diagnosis-errors.js';
 import { mediaObjectKey } from '../../domain/value-objects/media-key.js';
 import type {
   DiagnosticCase,
@@ -54,7 +58,7 @@ import {
   toMedia,
   toTranscript,
 } from './rows.js';
-import { assertLimit, assertTransaction, translateWriteFailure, write } from './sql.js';
+import { assertLimit, assertTransaction, toNumber, translateWriteFailure, write } from './sql.js';
 
 /**
  * The DiagnosticCase repository (FIX-DIAG-001 decisions D-3, D-4, D-12, D-14, D-19): the case, its
@@ -87,8 +91,9 @@ const INSERT_MEDIA_SQL = `INSERT INTO diagnosis.media_assets
   (id, owner_entity_id, bucket, object_key, content_type, size_bytes, checksum, retention_policy, uploaded_by)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`;
 const INSERT_TRANSCRIPT_SQL = `INSERT INTO diagnosis.transcripts
-  (id, diagnostic_case_id, media_asset_id, transcript_text, source_type, model_version_id, confidence, recorded_at)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`;
+  (id, diagnostic_case_id, media_asset_id, revision, transcript_text, source_type, model_version_id, confidence, recorded_at)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`;
+const SELECT_TRANSCRIPT_SQL = `SELECT ${TRANSCRIPT_COLUMNS}, diagnostic_case_id FROM diagnosis.transcripts WHERE id = $1`;
 export const INSERT_OPERATION_SQL = `INSERT INTO diagnosis.case_operations
   (diagnostic_case_id, operation_id, command) VALUES ($1, $2, $3)
   ON CONFLICT (diagnostic_case_id, operation_id) DO NOTHING`;
@@ -172,6 +177,25 @@ function mediaUpdate(
   };
 }
 
+interface StoredTranscriptRow extends TranscriptRow {
+  readonly diagnostic_case_id: string;
+}
+
+/** Whether a stored transcript holds exactly what a replayed save names. */
+function sameTranscript(stored: StoredTranscriptRow, caseId: string, wanted: Transcript): boolean {
+  const confidence = toNumber(stored.confidence);
+  return (
+    stored.diagnostic_case_id === caseId &&
+    stored.media_asset_id === wanted.mediaAssetId &&
+    stored.revision === wanted.revision &&
+    stored.transcript_text === wanted.text &&
+    stored.source_type === wanted.sourceType &&
+    stored.model_version_id === wanted.modelVersionId &&
+    confidence === wanted.confidence &&
+    stored.recorded_at.getTime() === wanted.recordedAt.getTime()
+  );
+}
+
 function checkTranscript(transcript: Transcript, operation: string): void {
   assertThat(isRecord(transcript), operation, 'a transcript', 'an object');
   assertThat(isUuid(transcript.id), operation, 'transcripts.id', 'a lowercase uuid');
@@ -180,6 +204,12 @@ function checkTranscript(transcript: Transcript, operation: string): void {
     operation,
     'transcripts.mediaAssetId',
     'a lowercase uuid',
+  );
+  assertThat(
+    isPositiveInt(transcript.revision),
+    operation,
+    'transcripts.revision',
+    'a positive integer',
   );
   assertThat(isText(transcript.text, 200_000), operation, 'transcripts.text', 'non-empty text');
   assertThat(
@@ -333,16 +363,24 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
         }
       }
       for (const transcript of next.transcripts ?? []) {
-        await write(tx, INSERT_TRANSCRIPT_SQL, [
+        const inserted = await write(tx, INSERT_TRANSCRIPT_SQL, [
           transcript.id,
           id,
           transcript.mediaAssetId,
+          transcript.revision,
           transcript.text,
           transcript.sourceType,
           transcript.modelVersionId,
           transcript.confidence,
           transcript.recordedAt,
         ]);
+        if (inserted.rowCount === 1) continue;
+        // A replay: the same id must hold the same content, as the version records do.
+        const stored = (await tx.query<StoredTranscriptRow>(SELECT_TRANSCRIPT_SQL, [transcript.id]))
+          .rows[0];
+        if (stored === undefined || !sameTranscript(stored, id, transcript)) {
+          throw new AppError(DIAGNOSIS_TRANSCRIPT_CONFLICT);
+        }
       }
       const saved = await load(tx, id);
       if (saved === undefined) throw new Error(`${operation}: the saved case cannot be read`);

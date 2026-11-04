@@ -72,6 +72,7 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
           {
             id: transcriptId,
             mediaAssetId: media.id,
+            revision: 1,
             text: 'a short transcript',
             sourceType: 'AI_INFERRED',
             modelVersionId: versions.modelVersionId,
@@ -309,6 +310,7 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
     const base = {
       id: newId(),
       mediaAssetId: media.id,
+      revision: 1,
       text: 't',
       modelVersionId: null,
       confidence: null,
@@ -332,6 +334,63 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
       ),
     );
     expect(constraintOf(noModel)).toBe('transcripts_ai_model_check');
+  });
+
+  test('a human correction is a later revision; the AI original stays; a replay is compared, not dropped', async () => {
+    const c = await inTx((tx) => createCase(tx));
+    const versions = await inTx(registerVersions);
+    const media = newMedia();
+    const original = {
+      id: newId(),
+      mediaAssetId: media.id,
+      revision: 1,
+      text: 'the furnace is makin a noise',
+      sourceType: 'AI_INFERRED' as const,
+      modelVersionId: versions.modelVersionId,
+      confidence: 0.6,
+      recordedAt: new Date('2026-11-01T10:00:00.000Z'),
+    };
+    const correction = {
+      ...original,
+      id: newId(),
+      revision: 2,
+      text: 'the furnace is making a noise',
+      sourceType: 'HUMAN_REVIEWED' as const,
+      modelVersionId: null,
+      confidence: null,
+      recordedAt: new Date('2026-11-01T11:00:00.000Z'),
+    };
+    const save = (version: number, transcripts: (typeof original)[]) =>
+      inTx((tx) =>
+        repository.saveCase(tx, {
+          case: { id: c.case.id, status: 'DRAFT', version },
+          ...(version === 1 ? { mediaAssets: [{ kind: 'new' as const, asset: media }] } : {}),
+          transcripts,
+        }),
+      );
+    await save(1, [original]);
+    const both = await save(2, [correction]);
+    expect(both.transcripts.map((t) => [t.revision, t.sourceType, t.text])).toEqual([
+      [1, 'AI_INFERRED', original.text],
+      [2, 'HUMAN_REVIEWED', correction.text],
+    ]);
+
+    // the identical replay is accepted and adds nothing
+    const replay = await save(3, [original, correction]);
+    expect(replay.transcripts).toHaveLength(2);
+
+    // the same id with different text is a conflict, not a silent no-op
+    const changed = await appRejection(save(4, [{ ...original, text: 'something else' }]));
+    expect(changed.code).toBe('DIAGNOSIS_TRANSCRIPT_CONFLICT');
+    expect(changed.status).toBe(409);
+
+    // another id claiming a revision already taken is a 409 as well
+    const taken = await appRejection(save(4, [{ ...correction, id: newId(), text: 'another' }]));
+    expect(taken.code).toBe('DIAGNOSIS_WRITE_CONFLICT');
+    expect(constraintOf(taken)).toBe('transcripts_revision_key');
+    const after = await inTx((tx) => repository.loadCase(tx, c.case.id));
+    expect(after?.transcripts).toHaveLength(2);
+    expect(after?.case.version).toBe(4);
   });
 
   test('listCasesByStatus returns the status queue oldest first', async () => {

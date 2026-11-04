@@ -62,7 +62,6 @@ export const MEDIA_DELETION_STATUSES = Object.freeze([
   'ACTIVE',
   'DELETION_PENDING',
   'DELETED',
-  'HELD',
 ] as const);
 export type MediaDeletionStatus = (typeof MEDIA_DELETION_STATUSES)[number];
 

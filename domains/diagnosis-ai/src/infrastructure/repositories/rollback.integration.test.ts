@@ -102,6 +102,7 @@ describe('FIX-DIAG-001: rollback and logging', () => {
             {
               id: newId(),
               mediaAssetId: newId(),
+              revision: 1,
               text: NEEDLE_TRANSCRIPT,
               sourceType: 'HUMAN_REVIEWED',
               modelVersionId: null,
@@ -158,6 +159,7 @@ describe('FIX-DIAG-001: rollback and logging', () => {
           {
             id: newId(),
             mediaAssetId: media.id,
+            revision: 1,
             text: NEEDLE_TRANSCRIPT,
             sourceType: 'HUMAN_REVIEWED',
             modelVersionId: null,
@@ -193,6 +195,7 @@ describe('FIX-DIAG-001: rollback and logging', () => {
             {
               id: newId(),
               mediaAssetId: newId(),
+              revision: 1,
               text: NEEDLE_TRANSCRIPT,
               sourceType: 'HUMAN_REVIEWED',
               modelVersionId: null,

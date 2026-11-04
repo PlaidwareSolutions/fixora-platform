@@ -100,6 +100,8 @@ export async function createCase(tx: Transaction, fields: { readonly userId?: st
 }
 
 export interface VersionIds {
+  /** The provider of the registered model version; an analysis names the same one. */
+  readonly providerKey: string;
   readonly modelVersionId: string;
   readonly promptVersionId: string;
   readonly ruleVersionId: string;
@@ -123,7 +125,12 @@ export async function registerVersions(tx: Transaction): Promise<VersionIds> {
     versionNumber: 1,
     contentChecksum: SHA,
   });
-  return { modelVersionId: model.id, promptVersionId: prompt.id, ruleVersionId: rule.id };
+  return {
+    providerKey: model.providerKey,
+    modelVersionId: model.id,
+    promptVersionId: prompt.id,
+    ruleVersionId: rule.id,
+  };
 }
 
 export function analysisInput(
@@ -133,7 +140,6 @@ export function analysisInput(
 ): NewAIAnalysis {
   return {
     diagnosticCaseId: caseId,
-    providerKey: 'fixture-provider',
     ...versions,
     inputReferences: [{ kind: 'media_asset', id: newId() }],
     propertyContextVersion: 3,

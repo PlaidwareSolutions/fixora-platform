@@ -71,6 +71,8 @@ export interface MediaAsset {
 export interface Transcript {
   readonly id: string;
   readonly mediaAssetId: string;
+  /** 1 is the first transcript of the asset (the AI original); a human correction is a later revision. */
+  readonly revision: number;
   readonly text: string;
   readonly sourceType: TranscriptSource;
   readonly modelVersionId: string | null;
