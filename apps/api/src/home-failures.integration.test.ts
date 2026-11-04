@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
+
 import { DATABASE_UNAVAILABLE } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
+import { runWithContext } from '@fixora/platform-observability';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -9,7 +12,12 @@ import {
   homeRowCounts,
   homeowner,
 } from './test-support/home-api.js';
-import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
+import {
+  type CallResult,
+  type IdentityApi,
+  activeUser,
+  startIdentityApi,
+} from './test-support/identity-api.js';
 
 /**
  * FIX-HOME-002 failure tests (requirement, Failure Tests; plan section 1.5) through the real
@@ -17,6 +25,8 @@ import { type IdentityApi, startIdentityApi } from './test-support/identity-api.
  * written), a failure after the audit write (no change, no audit row, no idempotency record; the
  * same key then applies once), and a request that outlives its deadline (`API_REQUEST_TIMEOUT`),
  * whose late commit a retry with the same key replays. The request deadline is shortened here.
+ * FIX-HOME-005 (plan D7, section 1.2.4) adds the same failure after the audit write on a privileged
+ * geography command and on a waitlist join, each asserting no outbox row either.
  */
 describe('FIX-HOME-002 failure paths through the API', () => {
   let api: IdentityApi | undefined;
@@ -93,6 +103,8 @@ describe('FIX-HOME-002 failure paths through the API', () => {
       home: before.home + 3,
       audit: before.audit + 1,
       idempotency: before.idempotency + 1,
+      // FIX-HOME-004: PROPERTY_SYSTEM_ADDED, once
+      outbox: before.outbox + 1,
     });
   });
 
@@ -130,5 +142,74 @@ describe('FIX-HOME-002 failure paths through the API', () => {
       [householdId],
     );
     expect(properties.map((row) => row.id)).toEqual([retried.data.property_id]);
+  });
+
+  /**
+   * FIX-HOME-005 D7: a failure after the audit statement of `send`'s command leaves no `home`,
+   * audit, outbox or idempotency row; the same key then applies once (one audit row, no outbox row:
+   * FIX-HOME-006 commands append no event).
+   */
+  async function failsAfterAuditThenAppliesOnce(send: () => Promise<CallResult>): Promise<void> {
+    let auditWritten = false;
+    a().faults.onStatement((sql) => {
+      if (sql.includes('INSERT INTO platform.audit_events')) auditWritten = true;
+    });
+    a().faults.beforeCommit(() => {
+      if (auditWritten) throw new Error('injected failure after the audit write');
+    });
+    const before = await homeRowCounts(a().admin);
+    const failed = await send();
+    expect([failed.status, failed.code, auditWritten]).toEqual([500, 'INTERNAL_UNEXPECTED', true]);
+    expect(await homeRowCounts(a().admin)).toEqual(before);
+    a().faults.onStatement(undefined);
+    a().faults.beforeCommit(undefined);
+    const retried = await send();
+    expect(retried.status).toBeLessThan(300);
+    expect(retried.headers.get('idempotency-replayed')).toBeNull();
+    const after = await homeRowCounts(a().admin);
+    expect([after.audit, after.idempotency, after.outbox]).toEqual([
+      before.audit + 1,
+      before.idempotency + 1,
+      before.outbox,
+    ]);
+    expect((await send()).headers.get('idempotency-replayed')).toBe('true');
+  }
+
+  test('FIX-HOME-005: a geography command failing after its audit write leaves nothing; the same key then applies once', async () => {
+    const admin = await activeUser(a());
+    allow(a(), [{ principal: admin.principal, keys: ['geography.manage'] }]);
+    await failsAfterAuditThenAppliesOnce(() =>
+      a().call({
+        operationId: 'renameCommunity',
+        method: 'POST',
+        path: '/api/v1/manage/communities/4d91008d-9742-4c88-b259-c1b701ff7f1b',
+        principal: admin.principal,
+        key: 'home-geography-after-audit-0001',
+        body: { expected_version: 1, display_name: 'Failure fixture community' },
+      }),
+    );
+  });
+
+  test('FIX-HOME-005: a waitlist join failing after its audit write leaves nothing; the same key then applies once', async () => {
+    const user = await activeUser(a());
+    allow(a(), [{ principal: user.principal, keys: ['waitlist.join'] }]);
+    await runWithContext({ correlation_id: randomUUID() }, () =>
+      a().faults.transaction((tx) =>
+        a().application.commands.grantConsent(tx, {
+          actor: { type: 'user', userId: user.userId },
+          consentType: 'waitlist',
+        }),
+      ),
+    );
+    await failsAfterAuditThenAppliesOnce(() =>
+      a().call({
+        operationId: 'joinWaitlist',
+        method: 'POST',
+        path: '/api/v1/waitlist-entries',
+        principal: user.principal,
+        key: 'home-join-after-audit-0001',
+        body: { postal_code: '99781' },
+      }),
+    );
   });
 });

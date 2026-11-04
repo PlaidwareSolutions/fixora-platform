@@ -454,8 +454,21 @@ audit, outbox and idempotency), `risk-approval` (separation of duties in Staging
 Development), `risk-failures` (a failure before commit on each mutating route, the database outage,
 concurrent activation, the job and retire race), `risk-audit` (coverage and content) and
 `risk-permissions` (the `0020` rows), with `src/test-support/risk-api.ts` (the fixture policy, a
-platform-scope test authoriser and the route walk). The matrix proves against the test authoriser
-until FIX-ID-005 merges; then it is re-run against the Customer & Identity `Authorizer`.
+platform-scope test authoriser and the route walk). `risk-real-authorizer` re-proves the matrix against
+the Customer & Identity `Authorizer`.
+FIX-HOME-005 adds the authorization matrix `home-matrix` (all 27 Home routes against the six actor
+kinds of `src/test-support/home-actors.ts` - anonymous, stranger, a `market`-only holder, member,
+owner and admin - including the archived property, the precise 403/404 denies, hidden and unknown
+ids, another user's waitlist entry, the authoriser unavailable or malformed, and the denial log
+lines), the audit inventory `home-audit` (the 18 material actions, one minimised row each, and the
+FIX-HOME-004 event per mapped command), `home-concurrency` (two commands at one version, two
+archives, two coverage replacements), two more `home-failures` cases (a geography command and a join
+failing after the audit write) and the unit suite `home-policy-review` (no `EvaluatePolicy` port, no
+policy or feature-flag import, no role name in the matrix). **A new Home route is added to the
+matrix table in `home-matrix.integration.test.ts`;** its first test fails until it is, and
+`routes/home.test.ts` refuses a route without a permission (AC-10). The matrix runs once per actor
+provider: the test authoriser, then the composed Customer & Identity `Authorizer`
+(`test-support/home-actors.ts`).
 Every response they read is checked against its schema with `assertResponseMatchesSchema`
 (`@fixora/platform-api-contract/testing`) and every error code against the operation's catalog.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap
