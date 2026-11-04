@@ -92,3 +92,38 @@ input {
 .notice {
   color: var(--muted);
 }
+
+/* FIX-HO-003: provenance labels differ in icon shape and border pattern, not colour alone */
+.prov {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.prov-label {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-width: 2px;
+  border-radius: 6px;
+}
+.prov-provided {
+  border-style: solid;
+}
+.prov-inferred {
+  border-style: dashed;
+}
+.prov-template {
+  border-style: dotted;
+}
+.prov-confirmed {
+  border-style: double;
+  border-width: 4px;
+  font-weight: 600;
+}
+.prov-neutral {
+  border-style: solid;
+  border-width: 1px;
+  color: var(--muted);
+}
