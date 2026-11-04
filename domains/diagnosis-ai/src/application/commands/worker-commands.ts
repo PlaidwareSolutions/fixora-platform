@@ -20,15 +20,14 @@ import type {
   AnalysisRecordedResponse,
   CaseTransitionResponse,
   EstimateVersionResponse,
-} from '../dto.js';
+} from '../queries/dto.js';
 import {
   type DiagnosisRuntime,
   assertAiWorker,
-  audit,
   auditActor,
   observed,
   requestInvalid,
-} from '../runtime.js';
+} from './runtime.js';
 import { expectVersion, loadCaseOrNotFound } from './case-commands.js';
 import type { CommandResult, WorkerCommandBase } from './command-types.js';
 
@@ -223,7 +222,7 @@ async function recordAndApply(
       },
     });
     if (auditAction !== undefined) {
-      await audit(tx, {
+      await runtime.audit(tx, {
         actor: auditActor(worker),
         action: auditAction,
         resource: { type: 'diagnostic_case', id: aggregate.case.id },
@@ -385,7 +384,7 @@ export async function publishPreliminaryResult(
           content: input.scopeContent,
         });
       }
-      await audit(tx, {
+      await runtime.audit(tx, {
         actor: auditActor(worker),
         action: 'diagnostic-result.publish',
         resource: { type: 'diagnostic_case', id: aggregate.case.id },

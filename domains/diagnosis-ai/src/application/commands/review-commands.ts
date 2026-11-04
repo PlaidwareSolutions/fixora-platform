@@ -7,17 +7,16 @@ import {
 } from '../../domain/errors/diagnosis-errors.js';
 import { isText } from '../../domain/value-objects/checks.js';
 import { type AnalysisOutcome, isAnalysisOutcome } from '../../domain/value-objects/vocabulary.js';
-import { type HumanReviewResponse, toReviewResponse } from '../dto.js';
+import { type HumanReviewResponse, toReviewResponse } from '../queries/dto.js';
 import {
   type DiagnosisRuntime,
   assertUserActor,
-  audit,
   auditActor,
   observed,
   readBody,
   readId,
   requestInvalid,
-} from '../runtime.js';
+} from './runtime.js';
 import { expectVersion } from './case-commands.js';
 import type { CommandResult, UserCommandBase } from './command-types.js';
 
@@ -56,7 +55,7 @@ export async function startHumanReview(
     });
     const after = await runtime.reviews.loadReview(tx, review.id);
     if (after === undefined) throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
-    await audit(tx, {
+    await runtime.audit(tx, {
       actor: auditActor(actor),
       action: 'diagnostic-review.start',
       resource: { type: 'human_review', id: review.id },
@@ -99,7 +98,7 @@ async function complete(
     const after = done.review ?? (await runtime.reviews.loadReview(tx, review.id));
     if (after === undefined) throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
     if (!done.replayed) {
-      await audit(tx, {
+      await runtime.audit(tx, {
         actor: auditActor(actor),
         action: 'diagnostic-review.complete',
         resource: { type: 'human_review', id: review.id },

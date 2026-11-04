@@ -5,7 +5,7 @@ import type {
   PromptVersion,
   RuleVersion,
   VersionRecordRepository,
-} from '../domain/aggregates/model.js';
+} from '../../domain/aggregates/model.js';
 
 /**
  * The reviewed version seed (requirement step 9; FIX-DIAG-002 decision D-22). No command of the

@@ -1,3 +1,4 @@
+import { recordAuditEvent } from '@fixora/platform-audit';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
@@ -20,14 +21,14 @@ import {
   createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
-} from '../contracts/application.js';
+} from '../../contracts/application.js';
 import {
   type TestHandle,
   closeTestDatabase,
   newId,
   openTestDatabase,
   registerVersions,
-} from '../infrastructure/repositories/diagnosis.test-support.js';
+} from '../../infrastructure/repositories/diagnosis.test-support.js';
 
 /**
  * FIX-DIAG-002 on a real PostgreSQL: each command end to end with the in-memory object store and the
@@ -81,10 +82,15 @@ describe('FIX-DIAG-002: the application layer', () => {
       consent,
       safety,
       objectStore: store,
+      audit: async (tx, input) => {
+        audits.push({ action: input.action, id: input.resource?.id });
+        return recordAuditEvent(tx, input);
+      },
       ...extra,
     });
   const unit = <T>(work: () => Promise<T>): Promise<T> =>
     runWithContext({ correlation_id: newId(), request_id: newId() }, work);
+  const audits: { action: string; id: string | undefined }[] = [];
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
     unit(() => db().transaction(work));
   const refusal = async (work: Promise<unknown>): Promise<AppError> => {
@@ -108,7 +114,6 @@ describe('FIX-DIAG-002: the application layer', () => {
     const created = await inTx((tx) =>
       app.commands.createDiagnosticCase(tx, {
         actor: { type: 'user', userId },
-        operationId: newId(),
         body: {},
         propertyContext: property(),
       }),
@@ -140,13 +145,9 @@ describe('FIX-DIAG-002: the application layer', () => {
       ),
     );
     expect(rows.rows[0]).toEqual({ v: 3 });
-    const audit = await inTx((tx) =>
-      tx.query(
-        "SELECT count(*)::int AS n FROM platform.audit_events WHERE action = 'diagnostic-case.create' AND resource_id = $1",
-        [c.caseId],
-      ),
-    );
-    expect(audit.rows[0]).toEqual({ n: 1 });
+    expect(
+      audits.filter((a) => a.action === 'diagnostic-case.create' && a.id === c.caseId),
+    ).toHaveLength(1);
     const stale = await refusal(
       inTx((tx) =>
         app.commands.recordIntakeAnswer(tx, {
@@ -319,7 +320,7 @@ describe('FIX-DIAG-002: the application layer', () => {
     return { ...s, version: v2 };
   }
 
-  const output = async (
+  const output = (
     versions: Awaited<ReturnType<typeof registerVersions>>,
     outcome = 'RESULT_READY',
   ) => ({
@@ -348,7 +349,7 @@ describe('FIX-DIAG-002: the application layer', () => {
         operationId: newId(),
         caseId: ready.caseId,
         expectedVersion: ready.version,
-        analysis: { kind: 'output', output: await output(versions) },
+        analysis: { kind: 'output', output: output(versions) },
       }),
     );
     expect(r1.data).toMatchObject({ accepted: true, status: 'PRELIMINARY_RESULT_READY' });
@@ -361,7 +362,7 @@ describe('FIX-DIAG-002: the application layer', () => {
         operationId: newId(),
         caseId: noPolicy.caseId,
         expectedVersion: noPolicy.version,
-        analysis: { kind: 'output', output: await output(versions) },
+        analysis: { kind: 'output', output: output(versions) },
       }),
     );
     expect(r2.data).toMatchObject({ accepted: true, status: 'REVIEW_REQUIRED' });
@@ -400,7 +401,7 @@ describe('FIX-DIAG-002: the application layer', () => {
         expectedVersion: unknownModel.version,
         analysis: {
           kind: 'output',
-          output: { ...(await output(versions)), modelVersionId: newId() },
+          output: { ...output(versions), modelVersionId: newId() },
         },
       }),
     );
@@ -430,12 +431,12 @@ describe('FIX-DIAG-002: the application layer', () => {
         operationId: newId(),
         caseId: a.caseId,
         expectedVersion: a.version,
-        analysis: { kind: 'output', output: await output(versions) },
+        analysis: { kind: 'output', output: output(versions) },
       }),
     );
     const reviewer = { type: 'user', userId: newId() } as const;
     const queue = await app.queries.listHumanReviewQueue();
-    const reviewId = rec.data.review_id as string;
+    const reviewId = rec.data.review_id ?? '';
     expect(queue.reviews.some((r) => r.review_id === reviewId)).toBe(true);
     const started = await inTx((tx) =>
       app.commands.startHumanReview(tx, {
@@ -515,13 +516,9 @@ describe('FIX-DIAG-002: the application layer', () => {
       app.queries.getDiagnosticEvidence({ caseId: a.caseId, actor: reviewer }),
     );
     expect(evidence.assets).toEqual([]);
-    const audited = await inTx((tx) =>
-      tx.query(
-        "SELECT count(*)::int AS n FROM platform.audit_events WHERE action = 'diagnostic-evidence.read' AND resource_id = $1",
-        [a.caseId],
-      ),
-    );
-    expect(audited.rows[0]).toEqual({ n: 1 });
+    expect(
+      audits.filter((x) => x.action === 'diagnostic-evidence.read' && x.id === a.caseId),
+    ).toHaveLength(1);
     const trace = await app.queries.getAITrace(a.caseId);
     expect(trace.analyses).toHaveLength(1);
     expect((await app.queries.getTechnicianDiagnosticBrief(a.caseId)).recommendation_codes).toEqual(

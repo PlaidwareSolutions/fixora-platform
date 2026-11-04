@@ -16,7 +16,11 @@ import {
 import { isChecksum, isSizeBytes } from '../../domain/value-objects/checks.js';
 import { mediaObjectKey } from '../../domain/value-objects/media-key.js';
 import type { MediaObjectClass } from '../../domain/value-objects/vocabulary.js';
-import { type MediaAssetResponse, type UploadRequestResponse, toMediaResponse } from '../dto.js';
+import {
+  type MediaAssetResponse,
+  type UploadRequestResponse,
+  toMediaResponse,
+} from '../queries/dto.js';
 import {
   type DiagnosisRuntime,
   assertUserActor,
@@ -24,7 +28,7 @@ import {
   readBody,
   readId,
   requestInvalid,
-} from '../runtime.js';
+} from './runtime.js';
 import { loadCaseOrNotFound } from './case-commands.js';
 import type { CommandResult, UserCommandBase } from './command-types.js';
 

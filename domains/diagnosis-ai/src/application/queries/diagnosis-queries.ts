@@ -6,8 +6,8 @@ import {
   DIAGNOSIS_CASE_NOT_FOUND,
   DIAGNOSIS_RESULT_NOT_READY,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
-} from '../domain/errors/diagnosis-errors.js';
-import type { ReviewStatus } from '../domain/value-objects/vocabulary.js';
+} from '../../domain/errors/diagnosis-errors.js';
+import type { ReviewStatus } from '../../domain/value-objects/vocabulary.js';
 import {
   type AITraceResponse,
   type AnalysisStatusResponse,
@@ -24,10 +24,9 @@ import {
   type DiagnosisRuntime,
   type UserActor,
   assertUserActor,
-  audit,
   auditActor,
   readId,
-} from './runtime.js';
+} from '../commands/runtime.js';
 
 /**
  * The seven queries (specification section 8; FIX-DIAG-002 decisions D-4, D-21). Each reads on its
@@ -126,7 +125,7 @@ export function getDiagnosticEvidence(
         a.deletionStatus === 'ACTIVE' &&
         /\/(original|audio)\//.test(a.objectKey),
     );
-    await audit(tx, {
+    await deps.runtime.audit(tx, {
       actor: auditActor(actor),
       action: 'diagnostic-evidence.read',
       resource: { type: 'diagnostic_case', id: aggregate.case.id },

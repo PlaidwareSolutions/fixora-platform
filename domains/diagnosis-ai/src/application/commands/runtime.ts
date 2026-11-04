@@ -18,17 +18,17 @@ import type {
   HumanReviewRepository,
   ResultRepository,
   VersionRecordRepository,
-} from '../domain/aggregates/model.js';
+} from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_ACTOR_NOT_PERMITTED,
   DIAGNOSIS_REQUEST_INVALID,
-} from '../domain/errors/diagnosis-errors.js';
-import type { MediaLimits } from '../domain/state-machines/settings.js';
-import { isUuid } from '../domain/value-objects/checks.js';
-import type { ApplicationRepository } from '../infrastructure/repositories/application-repository.js';
-import type { TransitionService } from './commands/transition-service.js';
-import type { MediaConsentPort } from './ports/media-consent.js';
-import type { SafetyPolicyPort } from './ports/safety-policy.js';
+} from '../../domain/errors/diagnosis-errors.js';
+import type { MediaLimits } from '../../domain/state-machines/settings.js';
+import { isUuid } from '../../domain/value-objects/checks.js';
+import type { ApplicationRepository } from '../../infrastructure/repositories/application-repository.js';
+import type { TransitionService } from './transition-service.js';
+import type { MediaConsentPort } from '../ports/media-consent.js';
+import type { SafetyPolicyPort } from '../ports/safety-policy.js';
 
 /**
  * What every command and query shares (FIX-DIAG-002 decisions D-1, D-13, D-15, D-23): the runtime of
@@ -99,6 +99,7 @@ export interface DiagnosisRuntime {
     readonly policy: Counter;
     readonly media: Counter;
   };
+  readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   readonly clock: () => Date;
   readonly newId: () => string;
 }

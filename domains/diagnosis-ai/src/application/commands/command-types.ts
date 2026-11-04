@@ -1,6 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 
-import type { SystemActor, UserActor } from '../runtime.js';
+import type { SystemActor, UserActor } from './runtime.js';
 
 /** What a command returns: the DTO and the aggregate it concerns. */
 export interface CommandResult<D> {

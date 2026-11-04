@@ -17,19 +17,18 @@ import {
   type SubmittedResponse,
   toCaseResponse,
   toSafetyCheckResponse,
-} from '../dto.js';
+} from '../queries/dto.js';
 import {
   type DiagnosisRuntime,
   DIAGNOSTIC_CREATE,
   DIAGNOSTIC_SUBMIT,
   assertUserActor,
-  audit,
   auditActor,
   observed,
   readBody,
   readId,
   requestInvalid,
-} from '../runtime.js';
+} from './runtime.js';
 import type { CommandResult, PropertyContext, UserCommandBase } from './command-types.js';
 
 export const CASE_STATUS_URL = (caseId: string): string => `/api/v1/diagnostics/${caseId}`;
@@ -78,7 +77,7 @@ export async function createDiagnosticCase(
       equipmentId,
     });
     await runtime.app.recordOpening(tx, created.case.id, context.version);
-    await audit(tx, {
+    await runtime.audit(tx, {
       actor: auditActor(actor),
       action: 'diagnostic-case.create',
       resource: { type: 'diagnostic_case', id: created.case.id },
@@ -230,7 +229,7 @@ export async function submitDiagnosticCase(
       } catch {
         // never fails the work
       }
-      await audit(tx, {
+      await runtime.audit(tx, {
         actor: auditActor(actor),
         action: 'diagnostic-case.submit',
         resource: { type: 'diagnostic_case', id: aggregate.case.id },
@@ -279,7 +278,7 @@ export async function closeDiagnosticCase(
       command: { operation: 'closeCase' },
     });
     if (!done.replayed) {
-      await audit(tx, {
+      await runtime.audit(tx, {
         actor: auditActor(actor),
         action: 'diagnostic-case.close',
         resource: { type: 'diagnostic_case', id: aggregate.case.id },

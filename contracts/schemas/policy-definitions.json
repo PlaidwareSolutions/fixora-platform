@@ -1,4 +1,19 @@
 {
   "version": 1,
-  "entries": []
+  "entries": [
+    {
+      "modules": [
+        {
+          "path": "domains/diagnosis-ai/src/policies/safety-check.ts",
+          "sha256": "064b2cc6c2a126208afa6aa3a0ca38c77ffb0ee285a5c76a5c09c52cb404be41"
+        }
+      ],
+      "name": "diagnosis.safety-check",
+      "owner": "diagnosis-ai",
+      "parameters": {
+        "requireHumanReview": "boolean"
+      },
+      "reasons": ["HUMAN_REVIEW_REQUIRED_BY_VERSION", "NO_REVIEW_REQUIRED_BY_VERSION"]
+    }
+  ]
 }

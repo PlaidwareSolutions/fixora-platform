@@ -14,6 +14,7 @@
  * `audit` points; the orchestrator should read the latest safety check and skip the provider call
  * when it is not `allow` (plan D-7).
  */
+import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { ObjectStore } from '@fixora/platform-storage';
@@ -65,7 +66,7 @@ import type {
   MediaAssetResponse,
   SubmittedResponse,
   UploadRequestResponse,
-} from '../application/dto.js';
+} from '../application/queries/dto.js';
 import {
   getAITrace,
   getAnalysisStatus,
@@ -75,7 +76,7 @@ import {
   getTechnicianDiagnosticBrief,
   listHumanReviewQueue,
   resolveCaseProperty,
-} from '../application/queries.js';
+} from '../application/queries/diagnosis-queries.js';
 import {
   DIAGNOSIS_COMMANDS_COUNTER,
   DIAGNOSIS_CONSENT_REFUSALS_COUNTER,
@@ -85,7 +86,7 @@ import {
   type DiagnosisRuntime,
   type SystemActorsOverride,
   DOMAIN,
-} from '../application/runtime.js';
+} from '../application/commands/runtime.js';
 import { type MediaConsentPort, isMediaConsentPort } from '../application/ports/media-consent.js';
 import type { RetentionHoldPort } from '../application/ports/retention-hold.js';
 import { type SafetyPolicyPort, isSafetyPolicyPort } from '../application/ports/safety-policy.js';
@@ -121,9 +122,9 @@ export {
   type SystemActor,
   type SystemActorsOverride,
   type UserActor,
-} from '../application/runtime.js';
+} from '../application/commands/runtime.js';
 export type { CommandResult, PropertyContext } from '../application/commands/command-types.js';
-export type * from '../application/dto.js';
+export type * from '../application/queries/dto.js';
 export {
   type MediaConsentPort,
   type MediaConsentView,
@@ -142,7 +143,7 @@ export {
   REVIEWED_VERSIONS,
   type ReviewedVersions,
   registerReviewedVersions,
-} from '../application/versions.js';
+} from '../application/commands/versions.js';
 export type {
   MediaLimits,
   DiagnosisGovernance,
@@ -154,7 +155,7 @@ export {
 } from '../policies/safety-check.js';
 export { SAFETY_CHECK_POLICY_NAME } from '../policies/safety-check.js';
 export { MEDIA_PURPOSES } from '../application/commands/media-commands.js';
-export { AI_WORKER_KEY } from '../application/runtime.js';
+export { AI_WORKER_KEY } from '../application/commands/runtime.js';
 export type {
   CloseInput,
   CreateCaseInput,
@@ -185,6 +186,8 @@ export interface DiagnosisApplicationOptions {
   readonly safety?: SafetyPolicyPort;
   readonly retentionHold?: RetentionHoldPort;
   readonly objectStore?: ObjectStore;
+  /** Test-only: an audit writer wrapping `recordAuditEvent`. */
+  readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   /** Test-only. */
   readonly clock?: () => Date;
   /** Test-only: a registry and key replacing `diagnosis.ai-worker`. */
@@ -281,6 +284,7 @@ export function createDiagnosisApplication(
       policy: telemetry.counter(DIAGNOSIS_POLICY_OUTCOMES_COUNTER),
       media: telemetry.counter(DIAGNOSIS_MEDIA_VERIFICATIONS_COUNTER),
     }),
+    audit: options.audit ?? recordAuditEvent,
     clock: options.clock ?? (() => new Date()),
     newId: () => crypto.randomUUID(),
   });

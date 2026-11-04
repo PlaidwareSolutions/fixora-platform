@@ -2,8 +2,8 @@ import type {
   AIAnalysisAggregate,
   DiagnosticCaseAggregate,
   HumanReview,
-} from '../domain/aggregates/model.js';
-import type { SafetyCheck } from '../infrastructure/repositories/application-repository.js';
+} from '../../domain/aggregates/model.js';
+import type { SafetyCheck } from '../../infrastructure/repositories/application-repository.js';
 
 /**
  * The purpose-built response DTOs (API & Contract Specification section 25; FIX-DIAG-002). Snake
