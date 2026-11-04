@@ -193,7 +193,7 @@ describe('fixora-api bootstrap against the real database', () => {
       log_level: 'info',
       port: bound?.port,
       cors_allowed_origins: 1,
-      declared_policies: 0, // FIX-RISK-002 D7: no code policy is declared in Wave 1
+      declared_policies: 1, // FIX-DIAG-002 D-8: the submit-time safety check
     });
     // the two successful probes are logged at debug, below this logger's info level (D5)
     expect(messages.filter((message) => message === 'api request')).toHaveLength(6);

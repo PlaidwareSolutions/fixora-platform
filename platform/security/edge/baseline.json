@@ -166,7 +166,7 @@
         },
         {
           "id": "api-upload-initiation",
-          "status": "pending",
+          "status": "active",
           "match": {
             "prefix": "/api/v1",
             "lastSegment": "upload-requests"
