@@ -75,6 +75,30 @@ OD-DIAG-001-01 (whether a transcript can ever be an anonymised property fact; ac
 deletes the transcript, and no deletion path is written here), OD-DIAG-001-02 (photos and the
 extracted audio track in `DIAGNOSTIC_RAW_MEDIA`, which means original video and audio until confirmed). Proposed amendments A-1 to A-3 are in the plan. FIX-DIAG-003 adds OD-DIAG-003-01 and keeps OD-W2-04 open (who may clear a safety escalation; routing of safety and unsupported review outcomes).
 
+## Application layer (FIX-DIAG-002)
+
+`@fixora/domain-diagnosis-ai/application` is the composition-root entry (imported by `apps/*` only):
+`createDiagnosisApplication(options)` returns the sixteen commands (the fourteen of the
+specification plus the internal `StartMediaProcessing` and `StartHumanReview`), the seven queries,
+and the permission declarations. Commands run in the caller's request transaction, write their audit
+row there and never authorise (the route's `access` declaration does). A caller that catches a
+refusal must roll back (FIX-DIAG-003 D-18).
+
+- **Ports** (manifest `ports`): `MediaConsent` over `GetEffectiveConsent`, `SafetyPolicy` over
+  `EvaluatePolicy`, `RetentionHold` over `GetRetentionHolds` (declared, not consulted in Wave 2). The
+  composition root implements each over the other domain's facade on the decision pool.
+- **Safety check** at submit: the declared policy `diagnosis.safety-check` (structure only; no
+  hazard, no threshold). No active policy is a stored `review`; only `allow` lets a later result
+  reach the customer (`SafetyPolicyRef.allowsResult`).
+- **Governed placeholders** (not for release): `MediaLimits` is `null` (OD-W2-02), so
+  `RequestMediaUpload` refuses; `maxEvidenceReturns` is `null` (OD-DIAG-003-01). A production
+  composition (`release: true`) refuses both.
+- **Migrations**: `0022` (`case_openings`, `safety_checks`) and `0023` (the seven permission rows,
+  owned by Customer & Identity).
+- **Not here**: events (FIX-DIAG-004), the AI provider, media processing, the version list (empty
+  until OD-W2-01 and OD-W2-04), any estimate figure (OD-W2-06). Plan and decisions:
+  `docs/implementation/FIX-DIAG-002-plan.md`.
+
 ## Tests
 
 `pnpm test` (unit and contract), `pnpm test:integration` (needs `DATABASE_URL` naming the dedicated

@@ -65,9 +65,9 @@ const CATALOG = createErrorCatalog([
   ...(IDENTITY_ERRORS as readonly ErrorDefinition[]),
   ...(HOME_ERRORS as readonly ErrorDefinition[]),
   ...(RISK_ERRORS as readonly ErrorDefinition[]),
-  ...(DIAGNOSIS_ERRORS as readonly ErrorDefinition[]),
-  ...(DIAGNOSIS_TRANSITION_ERRORS as readonly ErrorDefinition[]),
-  ...(DIAGNOSIS_APPLICATION_ERRORS as readonly ErrorDefinition[]),
+  ...DIAGNOSIS_ERRORS,
+  ...DIAGNOSIS_TRANSITION_ERRORS,
+  ...DIAGNOSIS_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */

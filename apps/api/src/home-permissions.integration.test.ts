@@ -1,3 +1,4 @@
+import { DIAGNOSIS_PERMISSIONS } from '@fixora/domain-diagnosis-ai/application';
 import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
 import { TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import {
@@ -70,6 +71,7 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         ...homeKeys(),
         ...geographyKeys(),
         ...TRUST_RISK_PERMISSIONS.map((permission) => permission.key),
+        ...DIAGNOSIS_PERMISSIONS.map((declared) => declared.permission.key),
       ].sort(byCodePoint),
     );
   });

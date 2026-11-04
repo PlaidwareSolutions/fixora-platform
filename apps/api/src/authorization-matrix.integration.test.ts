@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { DIAGNOSIS_PERMISSIONS } from '@fixora/domain-diagnosis-ai/application';
 import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
 import {
   HOME_GEOGRAPHY_PERMISSIONS,
@@ -83,6 +84,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'retention-hold.place',
     'retention-hold.release',
     'retention-hold.read',
+    // FIX-DIAG-002 (0023): the three reviewer keys
+    'diagnostic.review.read',
+    'diagnostic.review.complete',
+    'diagnostic.evidence.read',
   ],
 });
 
@@ -99,6 +104,11 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'property.archive',
     'equipment.write',
     'fact.dispute',
+    // FIX-DIAG-002 (0023): R20, a member may open cases on a property they can edit
+    'diagnostic.create',
+    'diagnostic.read',
+    'diagnostic.submit',
+    'diagnostic.media.upload',
   ],
   // OD-ID-005-01; OD-HOME-002-01 keeps create, activate and archive denied
   member: [
@@ -108,6 +118,11 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'property.update',
     'equipment.write',
     'fact.dispute',
+    // FIX-DIAG-002 (0023): R20, a member may open cases on a property they can edit
+    'diagnostic.create',
+    'diagnostic.read',
+    'diagnostic.submit',
+    'diagnostic.media.upload',
   ],
 });
 
@@ -123,6 +138,7 @@ const DECLARED = new Map<string, string | null>(
     ...HOME_PERMISSIONS,
     ...HOME_GEOGRAPHY_PERMISSIONS,
     ...TRUST_RISK_PERMISSIONS,
+    ...DIAGNOSIS_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 
