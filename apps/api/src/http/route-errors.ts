@@ -3,7 +3,9 @@ import {
   AUTH_CREDENTIAL_EXPIRED,
   AUTH_CREDENTIAL_INVALID,
   AUTH_FORBIDDEN,
+  AUTH_MULTI_FACTOR_REQUIRED,
   AUTH_PROVIDER_UNAVAILABLE,
+  AUTH_RECENT_SIGN_IN_REQUIRED,
   AUTH_REQUIRED,
 } from '@fixora/platform-auth';
 import {
@@ -42,7 +44,9 @@ import type { RouteDefinition } from './router.js';
  *   for example a statement timeout, `DATABASE_SERIALIZATION_FAILURE` and
  *   `DATABASE_COMMIT_UNKNOWN`, which a read transaction's COMMIT can also answer), and
  *   `API_ACTOR_NOT_REGISTERED` unless `access.allowUnregistered`;
- * - `access` (ADR-0011 S5) or a stream: the authorisation codes;
+ * - `access` (ADR-0011 S5) or a stream: the authorisation codes; `access.recentAuthentication`
+ *   (ADR-0014 decision 2) adds `AUTH_RECENT_SIGN_IN_REQUIRED`, `access.requiredFactors` (decision 3)
+ *   adds `AUTH_MULTI_FACTOR_REQUIRED`;
  * - a JSON body: its media type, size and syntax codes;
  * - `idempotency: 'required'` (FIX-API-003): the key codes and the request transaction's codes;
  * - `concurrency: 'expected-version'` (FIX-API-004): the version field's codes (the conflict itself
@@ -70,6 +74,8 @@ export function pipelineErrors(route: RouteDefinition): readonly ErrorDefinition
   if (route.access !== undefined || route.stream !== undefined) {
     errors.push(AUTH_FORBIDDEN, AUTH_AUTHORIZER_UNAVAILABLE);
   }
+  if (route.access?.recentAuthentication === true) errors.push(AUTH_RECENT_SIGN_IN_REQUIRED);
+  if (route.access?.requiredFactors !== undefined) errors.push(AUTH_MULTI_FACTOR_REQUIRED);
   if (route.body === 'json') {
     errors.push(API_UNSUPPORTED_MEDIA_TYPE, API_BODY_TOO_LARGE, API_BODY_INVALID_JSON);
   }
