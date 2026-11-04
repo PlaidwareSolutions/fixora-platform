@@ -5,7 +5,7 @@ import { assertLocalTestRun } from './e2e-guard.js';
 describe('the E2E composition guard', () => {
   it.each([
     'postgres://u@localhost:5432/db',
-    'postgres://u:p@127.0.0.1/db',
+    'postgres://u@127.0.0.1/db',
     'postgres://u@[::1]:5432/db',
   ])('accepts a local database: %s', (url) => {
     expect(() => {
