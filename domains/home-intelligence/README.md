@@ -391,9 +391,11 @@ Every non-2xx cell writes no `home`, audit, outbox or idempotency row.
 
 A caller who may see a property but lacks a command's key answers 403; on the read routes the key is
 the visibility check, so the refusal is 404 (OD-HOME-002-02, open, kept). The authoriser unavailable
-or answering a malformed decision is 503 `AUTH_AUTHORIZER_UNAVAILABLE` on every route. Until
-FIX-ID-005 composes the real `Authorizer`, the household-role and `market`-scope mechanics behind
-these cells are proved against the test authoriser only.
+or answering a malformed decision is 503 `AUTH_AUTHORIZER_UNAVAILABLE` on every route, and so is the
+real `Authorizer` failing to read its permission data. The matrix runs under the test authoriser and
+under the real Customer & Identity `Authorizer`. A user holding only a `market` assignment answers
+403 on every route, `GET /properties` included (R9); one who also holds the automatic `homeowner`
+assignment answers 200 with an empty list there.
 
 Audit: exactly one row per material action - `home.property.{create, address.update, activate,
 archive}`, `home.property_system.add`, `home.equipment.{add, identify}`, `home.fact.{dispute,

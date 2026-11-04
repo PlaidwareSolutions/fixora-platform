@@ -13,8 +13,8 @@ import {
   type ActorKind,
   type HomeActor,
   type HomeActors,
-  HOME_ACTOR_PROVIDERS,
 } from './test-support/home-actors.js';
+import { HOME_ACTOR_PROVIDERS } from './test-support/home-actor-providers.js';
 import {
   ADDRESS,
   type HomeRowCounts,
@@ -36,10 +36,9 @@ import {
  * Intelligence routes is called by every actor kind of `test-support/home-actors.ts`, and each cell
  * asserts its status and code, and for every non-2xx cell that nothing was written: no `home` row,
  * audit row, outbox row or idempotency record. The suite runs once per actor provider: provider A
- * (the test authoriser built from the permission declarations) now, provider B (the composed
- * Customer & Identity `Authorizer`) on the rebase after FIX-ID-005; until then the household-role and
- * `market`-scope mechanics behind the `member`, `owner`, `admin` and `marketOnly` cells are "partly
- * met until FIX-ID-005". Open decisions kept, not decided: OD-HOME-002-01 (a member is refused
+ * (the test authoriser built from the permission declarations), provider B (the composed
+ * Customer & Identity `Authorizer`, FIX-ID-005), which proves the household-role and `market`-scope
+ * mechanics behind the `member`, `owner`, `admin` and `marketOnly` cells. Open decisions kept, not decided: OD-HOME-002-01 (a member is refused
  * create, activate and archive: 403) and OD-HOME-002-02 (read routes answer 404, never 403).
  */
 
@@ -359,9 +358,10 @@ const MEMBER_REFUSED: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The expected cell of the plan's section 1.2.1 on a fresh (not archived) property. Under provider A
- * the `marketOnly` holder holds no key, so the property list answers 403 to it as every other route
- * does (R9; the plan's "200 empty" cell assumed a homeowner role beside the assignment).
+ * The expected cell of the plan's section 1.2.1 on a fresh (not archived) property. The `marketOnly`
+ * holder holds only a `market` assignment (R9), so under both providers the property list answers 403
+ * to it as every other route does (the plan's first "200 empty" cell assumed a homeowner role beside
+ * the assignment; the test of deviation 1 shows that actor answers 200).
  */
 function expectedCell(route: MatrixRoute, kind: ActorKind): Cell {
   if (kind === 'anonymous') return UNAUTHENTICATED;
@@ -986,28 +986,18 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
     if (list === undefined) throw new Error('no list route');
     const fixture = await propertyFixture();
     const context: Context = { fixture, householdId: h().householdId, entryId: decoyEntryId };
-    const market = actor('marketOnly').userId;
+    const market = h().market;
+    if (market === undefined) throw new Error('provider B offers the market probe');
     // the fixture is what it claims: one active market assignment, no other active assignment
-    const held = await a().admin.rows<{ scope_type: string }>(
-      'SELECT scope_type FROM identity.role_assignments WHERE user_id = $1 AND revoked_at IS NULL',
-      [market],
-    );
-    expect(held.map((row) => row.scope_type)).toEqual(['market']);
+    expect(await market.activeScopes()).toEqual(['market']);
     const alone = await send(list, principalOf('marketOnly'), context);
     expect([alone.status, alone.code]).toEqual([403, 'AUTH_FORBIDDEN']);
     // a second user with the same kind of market assignment AND the homeowner assignment every
     // registration gives (OD-ID-002-03): the homeowner's property.list key answers, the market adds nothing
-    const both = await activeUser(a());
-    await a().admin.rows(
-      `INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id)
-       SELECT $1, ra.role_id, 'market', ra.scope_id FROM identity.role_assignments ra
-        WHERE ra.user_id = $2 AND ra.scope_type = 'market' AND ra.revoked_at IS NULL
-       RETURNING id`,
-      [both.userId, market],
-    );
+    const both = await market.withHomeowner();
     const withHomeowner = await send(list, both.principal, context);
     expect(withHomeowner.status).toBe(200);
-    expect(withHomeowner.data.items ?? withHomeowner.data.properties ?? []).toEqual([]);
+    expect(withHomeowner.data.properties).toEqual([]);
     // and the market assignment still reaches no property
     const hidden = await send(
       ROUTES.find((route) => route.operationId === 'getProperty') ?? list,

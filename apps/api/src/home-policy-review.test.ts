@@ -96,6 +96,7 @@ describe('FIX-HOME-005 policy applicability review', () => {
       'home-audit.integration.test.ts',
       'home-concurrency.integration.test.ts',
       'test-support/home-actors.ts',
+      'test-support/home-actors-real.ts',
     ];
     for (const file of files) {
       const source = readFileSync(join(HERE, file), 'utf8')
@@ -106,7 +107,10 @@ describe('FIX-HOME-005 policy applicability review', () => {
         /['"`](platform_admin|homeowner|household_owner|household_member|market_admin)['"`]/,
       );
       expect(source, file).not.toMatch(/\brole(_key|Key)?\s*[:=]/);
-      expect(source, file).not.toMatch(/identity\.(roles|role_permissions|role_assignments)/);
+      // provider B's fixtures write the role tables, as FIX-ID-005's suites do; no one else may
+      if (file !== 'test-support/home-actors-real.ts') {
+        expect(source, file).not.toMatch(/identity\.(roles|role_permissions|role_assignments)/);
+      }
     }
   });
 });

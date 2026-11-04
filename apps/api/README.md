@@ -437,8 +437,8 @@ failing after the audit write) and the unit suite `home-policy-review` (no `Eval
 policy or feature-flag import, no role name in the matrix). **A new Home route is added to the
 matrix table in `home-matrix.integration.test.ts`;** its first test fails until it is, and
 `routes/home.test.ts` refuses a route without a permission (AC-10). The matrix runs once per actor
-provider: the test authoriser now, the composed Customer & Identity `Authorizer` once FIX-ID-005
-lands.
+provider: the test authoriser, then the composed Customer & Identity `Authorizer`
+(`test-support/home-actors.ts`).
 Every response they read is checked against its schema with `assertResponseMatchesSchema`
 (`@fixora/platform-api-contract/testing`) and every error code against the operation's catalog.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap
