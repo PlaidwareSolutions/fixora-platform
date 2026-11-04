@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
+import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
 import { authenticatedPrincipal, definePermission } from '@fixora/platform-auth';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
+import { homeRoutes } from './routes/home.js';
 import { identityRoutes } from './routes/identity.js';
 import { stubApiDomains } from './test-support/domains.js';
+import {
+  ADDRESS,
+  createPropertyCall,
+  grantHousehold,
+  homeRowCounts,
+} from './test-support/home-api.js';
 import {
   type CallResult,
   type IdentityApi,
@@ -158,6 +166,44 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     expect(await snapshot()).toEqual(before);
   });
 
+  /**
+   * The privileged routes, derived from the route table (AC-02): a route whose permission key no
+   * customer role, no household role and no own-context declaration holds can be used by a
+   * homeowner, a household owner or a member never, so each of them is 403. A route added later
+   * with such a key joins the list by itself; one without a request body here fails the test.
+   */
+  const privilegedRoutes = async () => {
+    const held = new Set(
+      (
+        await a().admin.rows<{ key: string }>(
+          `SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.kind = 'customer'
+           UNION SELECT p.key FROM identity.household_role_permissions h JOIN identity.permissions p ON p.id = h.permission_id`,
+        )
+      ).map((row) => row.key),
+    );
+    for (const declared of IDENTITY_PERMISSIONS) {
+      if (declared.ownContext) held.add(declared.permission.key);
+    }
+    return identityRoutes(stubApiDomains().customerIdentity).filter(
+      (route) =>
+        route.access !== undefined &&
+        !route.access.allowUnregistered &&
+        !held.has(route.access.permission.key),
+    );
+  };
+  const PROBE_BODIES: Record<string, (householdId: string, target: Account) => unknown> = {
+    suspendUser: (_h, target) => ({ expected_version: target.version, reason: 'Probe' }),
+    reinstateUser: (_h, target) => ({ expected_version: target.version, reason: 'Probe' }),
+    closeUserAccount: (_h, target) => ({ expected_version: target.version, reason: 'Probe' }),
+    assignRole: () => ({ role_key: 'any_role', scope: { type: 'platform' }, reason: 'Probe' }),
+    revokeRole: () => ({ reason: 'Probe' }),
+    grantPropertyAccess: (householdId) => ({
+      property_id: randomUUID(),
+      grantee_type: 'household',
+      grantee_id: householdId,
+    }),
+  };
+
   test('AC-02, AC-17: a homeowner, a household owner and a member are 403 on every privileged route, with nothing written', async () => {
     const owner = await activeUser(a());
     const member = await activeUser(a());
@@ -165,55 +211,31 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     const householdId = await householdOf(owner);
     await addMember(householdId, member);
     const plain = await activeUser(a());
+    const privileged = await privilegedRoutes();
+    // the derivation finds the six administrator routes and a new privileged route cannot be skipped
+    expect(privileged.map((route) => route.operationId).sort()).toEqual(
+      Object.keys(PROBE_BODIES).sort(),
+    );
     const before = await snapshot();
     for (const caller of [plain, owner, member]) {
-      const results = [
-        await post(
-          caller.principal,
-          `/api/v1/manage/users/${target.userId}/suspend`,
-          'suspendUser',
-          {
-            expected_version: target.version,
-            reason: 'Probe',
-          },
-        ),
-        await post(
-          caller.principal,
-          `/api/v1/manage/users/${target.userId}/reinstate`,
-          'reinstateUser',
-          { expected_version: target.version, reason: 'Probe' },
-        ),
-        await post(
-          caller.principal,
-          `/api/v1/manage/users/${target.userId}/close`,
-          'closeUserAccount',
-          { expected_version: target.version, reason: 'Probe' },
-        ),
-        await post(
-          caller.principal,
-          `/api/v1/manage/users/${target.userId}/role-assignments`,
-          'assignRole',
-          { role_key: 'any_role', scope: { type: 'platform' }, reason: 'Probe' },
-        ),
-        await post(
-          caller.principal,
-          `/api/v1/manage/role-assignments/${randomUUID()}/revoke`,
-          'revokeRole',
-          { reason: 'Probe' },
-        ),
-        await post(
-          caller.principal,
-          '/api/v1/manage/property-access-grants',
-          'grantPropertyAccess',
-          {
-            property_id: randomUUID(),
-            grantee_type: 'household',
-            grantee_id: householdId,
-          },
-        ),
-      ];
-      for (const result of results) {
-        expect(codeAndStatus(result)).toEqual([403, 'AUTH_FORBIDDEN']);
+      for (const route of privileged) {
+        const probe = PROBE_BODIES[route.operationId];
+        if (probe === undefined) throw new Error(`no probe body for ${route.operationId}`);
+        const path = route.path
+          .replace(':userId', target.userId)
+          .replace(/:[A-Za-z]+/g, () => randomUUID());
+        const result = await a().call({
+          operationId: route.operationId,
+          method: route.method as 'GET' | 'POST' | 'PUT',
+          path,
+          principal: caller.principal,
+          body: probe(householdId, target),
+        });
+        expect([route.operationId, ...codeAndStatus(result)]).toEqual([
+          route.operationId,
+          403,
+          'AUTH_FORBIDDEN',
+        ]);
       }
     }
     expect(await snapshot()).toEqual(before);
@@ -386,6 +408,195 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     // AC-05: the committed RevokePropertyAccess applies to the very next decision
     expect(await decision(member, 'property.update', property)).toBe('deny');
     expect(await decision(owner, 'property.read', property)).toBe('deny');
+  });
+
+  /** A household with an owner and a member, and one property it holds (created by its owner). */
+  const householdWithProperty = async () => {
+    const owner = await activeUser(a());
+    const member = await activeUser(a());
+    const householdId = await householdOf(owner);
+    await addMember(householdId, member);
+    const created = await createPropertyCall(a(), owner.principal, householdId);
+    expect(created.status).toBe(201);
+    const propertyId = created.data.property_id as string;
+    // the grant the PROPERTY_CREATED consumer makes (FIX-ID-004), as the existing helper does it
+    await grantHousehold(a(), propertyId, householdId);
+    return { owner, member, householdId, propertyId, version: created.data.version as number };
+  };
+  const homeSnapshot = async () => ({
+    ...(await snapshot()),
+    home: await homeRowCounts(a().admin),
+  });
+
+  test("AC-04: a member of H1 gets 404 on H2 and on H2's property, the body of an unknown id, nothing written; no household role holds a payer permission", async () => {
+    const h1 = await householdWithProperty();
+    const h2 = await householdWithProperty();
+    const member = h1.member.principal;
+    const before = await homeSnapshot();
+    // the control: the same member reaches what H1 holds
+    expect((await get(member, `/api/v1/households/${h1.householdId}`, 'getHousehold')).status).toBe(
+      200,
+    );
+    expect((await get(member, `/api/v1/properties/${h1.propertyId}`, 'getProperty')).status).toBe(
+      200,
+    );
+    const before404 = await homeSnapshot();
+    expect(before404).toEqual(before);
+
+    const unknownId = randomUUID();
+    const refusals: { operationId: string; existing: CallResult; unknown: CallResult }[] = [];
+    for (const [operationId, suffix] of [
+      ['getHousehold', ''],
+      ['listHouseholdMembers', '/members'],
+    ] as const) {
+      refusals.push({
+        operationId,
+        existing: await get(member, `/api/v1/households/${h2.householdId}${suffix}`, operationId),
+        unknown: await get(member, `/api/v1/households/${unknownId}${suffix}`, operationId),
+      });
+    }
+    refusals.push({
+      operationId: 'getProperty',
+      existing: await get(member, `/api/v1/properties/${h2.propertyId}`, 'getProperty'),
+      unknown: await get(member, `/api/v1/properties/${unknownId}`, 'getProperty'),
+    });
+    const edit = (id: string) =>
+      post(member, `/api/v1/properties/${id}/address`, 'updatePropertyAddress', {
+        expected_version: h2.version,
+        address: { ...ADDRESS, line1: '1 Other Street' },
+      });
+    refusals.push({
+      operationId: 'updatePropertyAddress',
+      existing: await edit(h2.propertyId),
+      unknown: await edit(unknownId),
+    });
+    for (const { operationId, existing, unknown } of refusals) {
+      expect([operationId, existing.status]).toEqual([operationId, 404]);
+      expect([operationId, ...codeAndStatus(unknown)]).toEqual([
+        operationId,
+        ...codeAndStatus(existing),
+      ]);
+      expect([operationId, existing.body.error]).toEqual([operationId, unknown.body.error]);
+    }
+    expect(await homeSnapshot()).toEqual(before);
+
+    // ADR-0012 R15: no payer permission exists, and no household role holds a key of that kind
+    const payerKeys = await a().admin.rows<{ key: string }>(
+      "SELECT key FROM identity.permissions WHERE key ~* '(payer|payment|billing|invoice|charge)'",
+    );
+    expect(payerKeys).toEqual([]);
+    const payerLinks = await a().admin.rows<{ household_role: string; key: string }>(
+      "SELECT h.household_role, p.key FROM identity.household_role_permissions h JOIN identity.permissions p ON p.id = h.permission_id WHERE p.key ~* '(payer|payment|billing|invoice|charge)'",
+    );
+    expect(payerLinks).toEqual([]);
+  });
+
+  test('AC-16: the owner and member cells over HTTP, driven by the route table', async () => {
+    const { owner, member, householdId, propertyId, version } = await householdWithProperty();
+    const grantId = await (async () => {
+      const [row] = await a().admin.rows<{ id: string }>(
+        'SELECT id FROM identity.property_access_grants WHERE property_id = $1',
+        [propertyId],
+      );
+      if (row === undefined) throw new Error('no grant for the property');
+      return row.id;
+    })();
+    const domains = stubApiDomains();
+    const table = [
+      ...identityRoutes(domains.customerIdentity),
+      ...homeRoutes(domains.homeIntelligence),
+    ];
+    interface Cell {
+      operationId: string;
+      permission: string;
+      path: string;
+      body?: unknown;
+      /** `[status, code or state]` per caller. */
+      owner: [number, string | undefined];
+      member: [number, string | undefined];
+    }
+    const cells: Cell[] = [
+      {
+        operationId: 'inviteHouseholdMember',
+        permission: 'household.invite',
+        path: `/api/v1/households/${householdId}/members/invitations`,
+        body: { household_role: 'member' },
+        // the owner passes authorisation and meets the invitation's own 422 while invitations are off
+        owner: [422, 'IDENTITY_INVITATIONS_UNAVAILABLE'],
+        member: [403, 'AUTH_FORBIDDEN'],
+      },
+      {
+        operationId: 'getHousehold',
+        permission: 'household.read',
+        path: `/api/v1/households/${householdId}`,
+        owner: [200, undefined],
+        member: [200, undefined],
+      },
+      {
+        operationId: 'getProperty',
+        permission: 'property.read',
+        path: `/api/v1/properties/${propertyId}`,
+        owner: [200, undefined],
+        member: [200, undefined],
+      },
+      {
+        operationId: 'updatePropertyAddress',
+        permission: 'property.update',
+        path: `/api/v1/properties/${propertyId}/address`,
+        body: {},
+        owner: [200, undefined],
+        member: [200, undefined],
+      },
+      {
+        operationId: 'revokePropertyAccess',
+        permission: 'property-access.revoke',
+        path: `/api/v1/property-access-grants/${grantId}/revoke`,
+        owner: [200, undefined],
+        member: [403, 'AUTH_FORBIDDEN'],
+      },
+    ];
+    // every cell names a route of the table, with the permission the cell is about
+    for (const cell of cells) {
+      const route = table.find((candidate) => candidate.operationId === cell.operationId);
+      expect(route?.access?.permission.key, cell.operationId).toBe(cell.permission);
+    }
+    let currentVersion = version;
+    const run = async (caller: Account, cell: Cell, expected: [number, string | undefined]) => {
+      const route = table.find((candidate) => candidate.operationId === cell.operationId);
+      const body =
+        cell.operationId === 'updatePropertyAddress'
+          ? {
+              expected_version: currentVersion,
+              address: { ...ADDRESS, line1: `${String(currentVersion)} Cell Street` },
+            }
+          : cell.body;
+      const result = await a().call({
+        operationId: cell.operationId,
+        method: route?.method as 'GET' | 'POST' | 'PUT',
+        path: cell.path,
+        principal: caller.principal,
+        ...(route?.method === 'GET' || body === undefined ? {} : { body }),
+      });
+      expect([cell.operationId, result.status, result.code]).toEqual([
+        cell.operationId,
+        ...expected,
+      ]);
+      if (cell.operationId === 'updatePropertyAddress' && result.status === 200) {
+        currentVersion = result.data.version as number;
+      }
+      return result;
+    };
+
+    // the member first: refusals write nothing; its allowed cells are the household and the property
+    for (const cell of cells) {
+      const before = await homeSnapshot();
+      await run(member, cell, cell.member);
+      if (cell.member[0] === 403) expect(await homeSnapshot()).toEqual(before);
+    }
+    // the owner last, since its revocation closes the household's access to the property
+    for (const cell of cells) await run(owner, cell, cell.owner);
+    // the property edits were real: the member's and the owner's, two new versions
+    expect(currentVersion).toBe(version + 2);
   });
 
   test('review R2, D14: the 404-rule visibility probes are not counted as decisions; a successful admin revocation adds no household.read deny', async () => {
