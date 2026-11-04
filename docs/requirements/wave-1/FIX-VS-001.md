@@ -1,6 +1,6 @@
 # FIX-VS-001 - Account + Property end-to-end
 
-**Status:** READY  
+**Status:** IN PROGRESS (part 1, the server-side proof, is on PR #200; part 2, the browser and Staging proof, has not started)  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 21 of 21  
 **Priority:** P0  

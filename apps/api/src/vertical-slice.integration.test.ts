@@ -4,7 +4,6 @@ import {
   createCustomerIdentityWorker,
   UNRESOLVED_RETENTION_HOLDS,
 } from '@fixora/domain-customer-identity/application';
-import type { EventEnvelope } from '@fixora/event-types';
 import { SecretValue } from '@fixora/platform-config';
 import { assertSingleDomainWrites } from '@fixora/platform-database/testing';
 import { type EventConsumer, consumeOnce, consumerOperation } from '@fixora/platform-idempotency';
@@ -20,12 +19,7 @@ import { createQueueConnection } from '@fixora/platform-queues';
 import { SYSTEM_ACTORS, findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
-import {
-  ADDRESS,
-  auditRows,
-  createPropertyCall,
-  homeRowCounts,
-} from './test-support/home-api.js';
+import { ADDRESS, auditRows, homeRowCounts } from './test-support/home-api.js';
 import {
   type CallResult,
   type IdentityApi,
@@ -65,7 +59,11 @@ const PROPERTY_CREATED = 'fixora.home_intelligence.property_created';
 const COVERED_ZIP = '99701';
 const UNCOVERED_ZIP = '99799';
 const IN_AREA = Object.freeze({ ...ADDRESS, postal_code: COVERED_ZIP });
-const OUT_OF_AREA = Object.freeze({ ...ADDRESS, line1: '77 Faraway Meadow Road', postal_code: UNCOVERED_ZIP });
+const OUT_OF_AREA = Object.freeze({
+  ...ADDRESS,
+  line1: '77 Faraway Meadow Road',
+  postal_code: UNCOVERED_ZIP,
+});
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function redisUrl(): string {
@@ -78,7 +76,7 @@ function redisUrl(): string {
 
 async function until<T>(
   description: string,
-  check: () => Promise<T | undefined | false>,
+  check: () => Promise<T | undefined | false> | T | undefined | false,
   ms = 20_000,
 ): Promise<T> {
   const deadline = Date.now() + ms;
@@ -183,10 +181,14 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     a().authorizer.useReal();
     // AC-17 (CI half): fixture coverage and an opened region, through the privileged commands
     let current = await region();
-    const covered = await manage('updateServiceRegionCoverage', `/service-regions/${regionId}/coverage`, {
-      expected_version: current.version,
-      postal_codes: [COVERED_ZIP],
-    });
+    const covered = await manage(
+      'updateServiceRegionCoverage',
+      `/service-regions/${regionId}/coverage`,
+      {
+        expected_version: current.version,
+        postal_codes: [COVERED_ZIP],
+      },
+    );
     expect(covered.status).toBe(200);
     current = await region();
     const opened = await manage('openServiceRegion', `/service-regions/${regionId}/open`, {
@@ -322,7 +324,9 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       principal: owner.principal,
     });
     expect(me.data).toMatchObject({ registered: true, user_id: owner.userId });
-    expect(me.data.households).toEqual([expect.objectContaining({ household_id: owner.householdId })]);
+    expect(me.data.households).toEqual([
+      expect.objectContaining({ household_id: owner.householdId }),
+    ]);
 
     // the zone check answers "served" for the fixture ZIP, with the seeded market
     const served = await a().call({
@@ -393,7 +397,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
 
     // hop: the dispatcher publishes, the consumer runner applies once and logs the correlated line
     measured.push(await awaitGrant(owner, propertyId, createdAt));
-    const consumed = await until('the consumer log line', async () => consumerLines(eventId)[0]);
+    const consumed = await until('the consumer log line', () => consumerLines(eventId)[0]);
     expect(consumed).toMatchObject({
       consumer: CONSUMER,
       event_type: PROPERTY_CREATED,
@@ -410,7 +414,11 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       { household_id: owner.householdId, revoked_at: null },
     ]);
     // the grant's own audit row carries the same correlation, by the consumer's system actor
-    const correlated = await a().admin.rows<{ action: string; actor_type: string; actor_id: string }>(
+    const correlated = await a().admin.rows<{
+      action: string;
+      actor_type: string;
+      actor_id: string;
+    }>(
       'SELECT action, actor_type, actor_id FROM platform.audit_events WHERE correlation_id = $1 ORDER BY occurred_at, audit_id',
       [clientCorrelation],
     );
@@ -568,12 +576,16 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       causation_id: row.causation_id,
       payload: row.payload_json,
       metadata: row.metadata_json,
-    } as unknown as EventEnvelope;
+    } as unknown as Parameters<EventConsumer['handle']>[1];
     // the real FIX-ID-004 consumer, delivered the same event a second time under consumeOnce
     // (the queue's own job-id de-duplication would otherwise absorb a second dispatch, so the
     // redelivery is made at the consumer, which is what at-least-once delivery means)
     const logger = createLogger({
-      identity: { service_name: 'fixora-worker', service_version: 'test', environment: 'development' },
+      identity: {
+        service_name: 'fixora-worker',
+        service_version: 'test',
+        environment: 'development',
+      },
       sink: createMemorySink(),
     });
     const root = findRepositoryRoot(process.cwd()) ?? '';
@@ -585,7 +597,9 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       retentionHolds: UNRESOLVED_RETENTION_HOLDS,
       accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
     });
-    const consumer = identity.consumers.find((candidate: EventConsumer) => candidate.name === CONSUMER);
+    const consumer = identity.consumers.find(
+      (candidate: EventConsumer) => candidate.name === CONSUMER,
+    );
     if (consumer === undefined) throw new Error(`${CONSUMER} is not registered`);
     const auditBefore = await a().admin.rows<{ n: string }>(
       'SELECT count(*)::text AS n FROM platform.audit_events WHERE correlation_id = $1',
@@ -626,7 +640,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
 
     await w().start();
     await awaitGrant(owner, propertyId);
-    const line = await until('the consumer line after restart', async () => consumerLines(eventId)[0]);
+    const line = await until('the consumer line after restart', () => consumerLines(eventId)[0]);
     expect(line).toMatchObject({
       consumer: CONSUMER,
       correlation_id: pending?.correlation_id,
@@ -659,7 +673,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
       const [row] = await events(propertyId);
       const eventId = row?.id ?? '';
       await awaitGrant(owner, propertyId);
-      const lines = await until('both consumer lines', async () => {
+      const lines = await until('both consumer lines', () => {
         const found = consumerLines(eventId);
         return found.length >= 2 ? found : undefined;
       });
@@ -748,7 +762,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     expect(JSON.stringify(read.data)).not.toContain('2 Second Street');
   });
 
-  test('AC-12, AC-16: no API or worker log line holds a credential, a provider subject or an address; the time to grant is recorded', async () => {
+  test('AC-12, AC-16: no API or worker log line holds a credential, a provider subject or an address; the time to grant is recorded', () => {
     const forbidden = new Set<string>();
     for (const part of [ADDRESS.line1, ADDRESS.line2, ADDRESS.city, '77 Faraway Meadow Road']) {
       forbidden.add(part);
@@ -761,9 +775,12 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     expect(forbidden.size).toBeGreaterThan(10);
     const apiText = JSON.stringify(a().sink.records);
     const workerText = w().text();
-    const leaks = (text: string): string[] => [...forbidden].filter((needle) => text.includes(needle));
+    const leaks = (text: string): string[] =>
+      [...forbidden].filter((needle) => text.includes(needle));
     // the scan can find what it looks for: a planted control line is detected, a clean one is not
-    expect(leaks(`${apiText}{"message":"control","line":"${ADDRESS.line1}"}`)).toEqual([ADDRESS.line1]);
+    expect(leaks(`${apiText}{"message":"control","line":"${ADDRESS.line1}"}`)).toEqual([
+      ADDRESS.line1,
+    ]);
     expect(apiText.length).toBeGreaterThan(1000);
     expect(workerText.length).toBeGreaterThan(1000);
     expect(leaks(apiText)).toEqual([]);

@@ -52,7 +52,11 @@ export interface WorkerProcess {
   /** SIGTERM; resolves with the exit code once the process has closed everything. */
   stop(): Promise<number | null>;
   /** Resolves with the first line (new or old) that satisfies `predicate`, or rejects at the deadline. */
-  waitFor(predicate: (line: WorkerLine) => boolean, description: string, ms?: number): Promise<WorkerLine>;
+  waitFor(
+    predicate: (line: WorkerLine) => boolean,
+    description: string,
+    ms?: number,
+  ): Promise<WorkerLine>;
 }
 
 /** The configuration source: short intervals so the suite is quick, the production keys and shapes. */
@@ -88,6 +92,9 @@ function sourceFor(options: WorkerProcessOptions): NodeJS.ProcessEnv {
   };
 }
 
+const isLive = (process: ChildProcess | undefined): boolean =>
+  process?.exitCode === null && process.signalCode === null;
+
 export function createWorkerProcess(options: WorkerProcessOptions): WorkerProcess {
   const lines: WorkerLine[] = [];
   let output = '';
@@ -122,10 +129,10 @@ export function createWorkerProcess(options: WorkerProcessOptions): WorkerProces
     lines,
     text: () => output,
     get running() {
-      return child !== undefined && child.exitCode === null && child.signalCode === null;
+      return isLive(child);
     },
     async start() {
-      if (child !== undefined && child.exitCode === null && child.signalCode === null) {
+      if (isLive(child)) {
         throw new Error('worker: already running');
       }
       if (!existsSync(WORKER_ENTRY)) {
@@ -140,8 +147,8 @@ export function createWorkerProcess(options: WorkerProcessOptions): WorkerProces
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       child = started;
-      started.stdout?.on('data', take);
-      started.stderr?.on('data', take);
+      started.stdout.on('data', take);
+      started.stderr.on('data', take);
       const exited = new Promise<never>((_, reject) => {
         started.once('exit', (code) => {
           reject(new Error(`worker: exited with ${String(code)} before it was running`));
@@ -161,7 +168,7 @@ export function createWorkerProcess(options: WorkerProcessOptions): WorkerProces
     },
     async stop() {
       const running = child;
-      if (running === undefined || running.exitCode !== null || running.signalCode !== null) {
+      if (running === undefined || !isLive(running)) {
         return running?.exitCode ?? null;
       }
       const closed = new Promise<number | null>((resolveClose) => {

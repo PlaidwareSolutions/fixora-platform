@@ -23,16 +23,16 @@ Facts read on `main` `2b3945c` that shape the work.
 
 ### 1.2 Hops and where the correlation identifier is read (AC-02)
 
-| Hop | Read from |
-| --- | --- |
-| Client request | the `x-correlation-id` header the test sends (a fresh UUID per step) |
-| API response | response header `x-correlation-id` and `meta.correlation_id` |
-| API log line | the `api request` record in the API's memory sink |
-| Audit row | `platform.audit_events.correlation_id` for the property, and `request_id` equal to the response's `x-request-id` |
-| Outbox row and envelope | `platform.outbox_events.correlation_id` (read-only helper `readOutboxEvents`) |
-| Queued job | the consumer runner validates the dispatched job against the outbox row and takes `correlation_id` from the job's envelope; its log line is therefore the job's observable (the job itself is not readable once a real worker has consumed it; the PR #145 readiness proof takes the job by hand) |
-| Worker log line | the `event consumer` line of `fixora-worker` read from the child process's standard output, JSON per line |
-| Processed marker | `platform.processed_events` (the consumer marker table of FIX-EVT-004), read-only |
+| Hop                     | Read from                                                                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client request          | the `x-correlation-id` header the test sends (a fresh UUID per step)                                                                                                                                                                                                                              |
+| API response            | response header `x-correlation-id` and `meta.correlation_id`                                                                                                                                                                                                                                      |
+| API log line            | the `api request` record in the API's memory sink                                                                                                                                                                                                                                                 |
+| Audit row               | `platform.audit_events.correlation_id` for the property, and `request_id` equal to the response's `x-request-id`                                                                                                                                                                                  |
+| Outbox row and envelope | `platform.outbox_events.correlation_id` (read-only helper `readOutboxEvents`)                                                                                                                                                                                                                     |
+| Queued job              | the consumer runner validates the dispatched job against the outbox row and takes `correlation_id` from the job's envelope; its log line is therefore the job's observable (the job itself is not readable once a real worker has consumed it; the PR #145 readiness proof takes the job by hand) |
+| Worker log line         | the `event consumer` line of `fixora-worker` read from the child process's standard output, JSON per line                                                                                                                                                                                         |
+| Processed marker        | `platform.processed_events` (the consumer marker table of FIX-EVT-004), read-only                                                                                                                                                                                                                 |
 
 The causation of the consumer's effect is the event id (`causation_id` of the grant's audit row).
 
@@ -45,13 +45,13 @@ The causation of the consumer's effect is the event id (`causation_id` of the gr
 
 ### 1.4 Fault injections
 
-| Case | How |
-| --- | --- |
-| Worker stopped while the property is created (AC-07) | `stop()` before `createProperty`; the outbox row stays `PENDING`/undelivered and the access query does not list the property; `start()`; the row is delivered, one marker, one grant |
-| Consumer fails once (requirement Failure Flows) | A test-only trigger on the grant table whose function raises on the first call and passes afterwards, decided by a sequence (`nextval` survives the rollback). The first attempt fails and logs `outcome: failed`; BullMQ retries; the second applies once. The trigger and sequence are dropped afterwards. This is DDL on the test database, not a data write, and the suite writes no domain row |
-| Fault before commit (AC-03) | The existing `faults.beforeCommit` hook of the test composition throws after the state change and before commit; property, audit and outbox row counts all unchanged |
-| Event redelivery (AC-06) | The same envelope is re-offered to the consumer (a second job for the same outbox event is published through the platform publisher onto the same queue); one marker, one grant, `duplicate` outcome in the worker log |
-| HTTP retry with the same key (AC-08) | Two `createProperty` calls with one `Idempotency-Key`; second answers `idempotency-replayed: true` with the same body; one property, one audit row, one outbox row |
+| Case                                                 | How                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worker stopped while the property is created (AC-07) | `stop()` before `createProperty`; the outbox row stays `PENDING`/undelivered and the access query does not list the property; `start()`; the row is delivered, one marker, one grant                                                                                                                                                                                                                |
+| Consumer fails once (requirement Failure Flows)      | A test-only trigger on the grant table whose function raises on the first call and passes afterwards, decided by a sequence (`nextval` survives the rollback). The first attempt fails and logs `outcome: failed`; BullMQ retries; the second applies once. The trigger and sequence are dropped afterwards. This is DDL on the test database, not a data write, and the suite writes no domain row |
+| Fault before commit (AC-03)                          | The existing `faults.beforeCommit` hook of the test composition throws after the state change and before commit; property, audit and outbox row counts all unchanged                                                                                                                                                                                                                                |
+| Event redelivery (AC-06)                             | The same envelope is re-offered to the consumer (a second job for the same outbox event is published through the platform publisher onto the same queue); one marker, one grant, `duplicate` outcome in the worker log                                                                                                                                                                              |
+| HTTP retry with the same key (AC-08)                 | Two `createProperty` calls with one `Idempotency-Key`; second answers `idempotency-replayed: true` with the same body; one property, one audit row, one outbox row                                                                                                                                                                                                                                  |
 
 ### 1.5 Coverage and the administrator
 
@@ -63,24 +63,24 @@ The test records the time from the `createProperty` response to the first `getPr
 
 ### 1.7 Test matrix (part 1)
 
-| AC | Part 1 | Proof |
-| --- | --- | --- |
-| AC-01 | **Part 2** (browser E2E) | Server flow here is the same sequence over HTTP |
-| AC-02 | Part 1 for every hop but the browser | Section 1.2, one assertion over all hops |
-| AC-03 | Part 1 | fault before commit leaves nothing |
-| AC-04 | Part 1 | audit `actor_id` equals `getCurrentUserContext` user id, differs from the provider subject |
-| AC-05 | Part 1 | envelope `market_id` equals the market of `listMarkets` |
-| AC-06 | Part 1 | `getPropertyAccess` shows the grant; redelivery changes nothing, one marker |
-| AC-07 | Part 1 | worker stopped and restarted |
-| AC-08 | Part 1 | replay with the same key |
-| AC-09 | Part 1 | 401, 403 and 404 with row counts unchanged |
-| AC-10 | Part 1 (CI) | out-of-area check offers the waitlist and no service; join without consent is `HOME_WAITLIST_CONSENT_REQUIRED` with nothing written; grant then join records one entry. The out-of-area property record carries no market |
-| AC-11 | Part 1 | `getPropertyTwin` shows the equipment fact as `USER_PROVIDED` |
-| AC-12 | Part 1 | log scan of the API sink and the worker output for the credential, the provider subject and the address parts |
-| AC-13 | Part 1 | `pnpm test:architecture` |
-| AC-14, AC-15 | **Part 2** | Staging |
-| AC-16 | Part 1 measures; **Part 2** records the bound | |
-| AC-17 | Part 1 (CI fixture coverage opened and closed); **Part 2** (Staging) | |
+| AC           | Part 1                                                               | Proof                                                                                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-01        | **Part 2** (browser E2E)                                             | Server flow here is the same sequence over HTTP                                                                                                                                                                           |
+| AC-02        | Part 1 for every hop but the browser                                 | Section 1.2, one assertion over all hops                                                                                                                                                                                  |
+| AC-03        | Part 1                                                               | fault before commit leaves nothing                                                                                                                                                                                        |
+| AC-04        | Part 1                                                               | audit `actor_id` equals `getCurrentUserContext` user id, differs from the provider subject                                                                                                                                |
+| AC-05        | Part 1                                                               | envelope `market_id` equals the market of `listMarkets`                                                                                                                                                                   |
+| AC-06        | Part 1                                                               | `getPropertyAccess` shows the grant; redelivery changes nothing, one marker                                                                                                                                               |
+| AC-07        | Part 1                                                               | worker stopped and restarted                                                                                                                                                                                              |
+| AC-08        | Part 1                                                               | replay with the same key                                                                                                                                                                                                  |
+| AC-09        | Part 1                                                               | 401, 403 and 404 with row counts unchanged                                                                                                                                                                                |
+| AC-10        | Part 1 (CI)                                                          | out-of-area check offers the waitlist and no service; join without consent is `HOME_WAITLIST_CONSENT_REQUIRED` with nothing written; grant then join records one entry. The out-of-area property record carries no market |
+| AC-11        | Part 1                                                               | `getPropertyTwin` shows the equipment fact as `USER_PROVIDED`                                                                                                                                                             |
+| AC-12        | Part 1                                                               | log scan of the API sink and the worker output for the credential, the provider subject and the address parts                                                                                                             |
+| AC-13        | Part 1                                                               | `pnpm test:architecture`                                                                                                                                                                                                  |
+| AC-14, AC-15 | **Part 2**                                                           | Staging                                                                                                                                                                                                                   |
+| AC-16        | Part 1 measures; **Part 2** records the bound                        |                                                                                                                                                                                                                           |
+| AC-17        | Part 1 (CI fixture coverage opened and closed); **Part 2** (Staging) |                                                                                                                                                                                                                           |
 
 Also in part 1: the stale `expected_version` on `updatePropertyAddress` answers `VERSION_CONFLICT` and overwrites nothing (Concurrency); every write of the property request is single-domain (`assertSingleDomainWrites` on the recorded transaction, domain `home`; the consumer's transaction is `identity` only, asserted from the rows and the consumer being the sole writer of the grant).
 
@@ -92,23 +92,23 @@ Domain ownership (section 5): the suite writes no domain table; fixtures go thro
 
 ### 1.9 Critique pass (fresh-context review of the plan, recorded)
 
-1. *Is an in-process API plus a child-process worker a valid "end to end"?* Yes for the server side: the API is the real pipeline, routes, authoriser and database; the worker is the real built entry point. What it does not cover is the production bootstrap's provider (`UNSELECTED_PROVIDER` until the Stytch adapter), which is part 2's.
-2. *The queued job cannot be inspected.* Accepted and stated in 1.2; the log line and the router's outbox match are derived from the job. Mitigation: AC-07's restart test additionally asserts the worker line's `event_id` and `correlation_id` equal the outbox row's.
-3. *Trigger-based fault injection could leak into other suites.* The suite owns the database for its run (`assertDedicated`, `tearDown`); the trigger is dropped in `afterEach` and a `finally`; the sequence name carries a run suffix.
-4. *Flaky timing.* All waits are polling with a deadline, no fixed sleeps except the poll tick; worker settings use short back-off.
-5. *Build dependency.* The suite needs `apps/worker/dist`; CI runs `pnpm build` first. Locally it fails closed with the instruction. No new package edge is added.
-6. *Log scan false negatives.* The scan searches for the bearer token, the provider subject and each address part in every captured API record and every worker line, and asserts the scan itself finds a planted marker in a control line.
+1. _Is an in-process API plus a child-process worker a valid "end to end"?_ Yes for the server side: the API is the real pipeline, routes, authoriser and database; the worker is the real built entry point. What it does not cover is the production bootstrap's provider (`UNSELECTED_PROVIDER` until the Stytch adapter), which is part 2's.
+2. _The queued job cannot be inspected._ Accepted and stated in 1.2; the log line and the router's outbox match are derived from the job. Mitigation: AC-07's restart test additionally asserts the worker line's `event_id` and `correlation_id` equal the outbox row's.
+3. _Trigger-based fault injection could leak into other suites._ The suite owns the database for its run (`assertDedicated`, `tearDown`); the trigger is dropped in `afterEach` and a `finally`; the sequence name carries a run suffix.
+4. _Flaky timing._ All waits are polling with a deadline, no fixed sleeps except the poll tick; worker settings use short back-off.
+5. _Build dependency._ The suite needs `apps/worker/dist`; CI runs `pnpm build` first. Locally it fails closed with the instruction. No new package edge is added.
+6. _Log scan false negatives._ The scan searches for the bearer token, the provider subject and each address part in every captured API record and every worker line, and asserts the scan itself finds a planted marker in a control line.
 
 ## Decisions (numbered; adopted inside the delegated boundary)
 
-| ID | Decision | Adopted (recommended) | Alternatives | What it permits |
-| --- | --- | --- | --- | --- |
-| D1 | Where the suite lives | `apps/api` integration suite using `startIdentityApi` | A new `tests/*` package (would need a duplicate composition); `apps/worker` (cannot import API support) | No new package or CI job |
-| D2 | How the worker runs | Child process of the built `dist/main.js` | In-process `startWorker` (not importable); hand-composed router (not the real worker) | A real stop/start; stdout log scan |
-| D3 | Consumer fault | Sequence-backed trigger in the test database | A bootstrap test hook (production change); a lock held by the test | No production change |
-| D4 | Per-event worker log line | Already present; add nothing | Add a line | No change to `consumers.ts` |
-| D5 | Client retry bound | Measure in part 1; record the bound in part 2 | Invent a bound now | No unmeasured figure in docs |
-| D6 | First administrator | Fixture role assignment, precedent FIX-ID-005/RISK-005 | A seed migration (production change) | No production admin created |
-| D7 | Part 1 documentation | Plan, requirement status line, `tests/README.md`, `apps/api/README.md`; no `DONE` | Mark part 1 DONE | Honest status |
+| ID  | Decision                  | Adopted (recommended)                                                             | Alternatives                                                                                            | What it permits                    |
+| --- | ------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| D1  | Where the suite lives     | `apps/api` integration suite using `startIdentityApi`                             | A new `tests/*` package (would need a duplicate composition); `apps/worker` (cannot import API support) | No new package or CI job           |
+| D2  | How the worker runs       | Child process of the built `dist/main.js`                                         | In-process `startWorker` (not importable); hand-composed router (not the real worker)                   | A real stop/start; stdout log scan |
+| D3  | Consumer fault            | Sequence-backed trigger in the test database                                      | A bootstrap test hook (production change); a lock held by the test                                      | No production change               |
+| D4  | Per-event worker log line | Already present; add nothing                                                      | Add a line                                                                                              | No change to `consumers.ts`        |
+| D5  | Client retry bound        | Measure in part 1; record the bound in part 2                                     | Invent a bound now                                                                                      | No unmeasured figure in docs       |
+| D6  | First administrator       | Fixture role assignment, precedent FIX-ID-005/RISK-005                            | A seed migration (production change)                                                                    | No production admin created        |
+| D7  | Part 1 documentation      | Plan, requirement status line, `tests/README.md`, `apps/api/README.md`; no `DONE` | Mark part 1 DONE                                                                                        | Honest status                      |
 
 **Open owner decisions (none block part 1):** OD-VS-001-01 (Staging test identities and where their credentials are held), OD-VS-001-02 (approval for synthetic records and permanent audit/outbox rows on Staging, and the read-only access path), OD-VS-001-03 (approval for a `platform_admin` to set synthetic non-pilot coverage and open then close the placeholder region on Staging). They block AC-14 and the Staging half of AC-17 (part 2) only. Not invented here.

@@ -29,3 +29,7 @@ cached, because its inputs are every source file in the workspace, not the packa
 
 FIX-HOME-003 adds the `transitions` and `one-current` suites there (persisted Property and fact
 transitions, both guard layers, one current fact per subject and attribute, concurrent saves).
+
+FIX-VS-001 part 1 (the server-side vertical slice) is an integration suite of `apps/api`
+(`src/vertical-slice.integration.test.ts`) that runs the built `fixora-worker` as a process; the
+browser slice in `e2e/` and the Staging run are part 2.
