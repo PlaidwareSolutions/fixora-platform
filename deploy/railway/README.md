@@ -575,10 +575,20 @@ REMOVED fails), for `fixora-worker`, whose status followed its health check only
 `fixora-ai-worker`, which has none; a skipped worker by (1); (6) the `database migrations current`
 line of each backend deployed at the commit, and the API's pre-deploy lines when the deployment log
 holds them (otherwise a NOTE: record them from the dashboard); (7) each deployed backend's start
-line carrying the commit and the environment. Not in the smoke: the signed upload through the
+line carrying the commit and the environment; (8) a real page: `GET /` on each web service's public
+origin must answer below 500 (a 200 or a redirect passes, only the status is printed), because
+`/health` answers from the server process alone and cannot see a client that fails on a missing
+required variable; a 5xx or no answer is retried like a cold start (three attempts, `BUDGETS`) and
+then fails. A web service with no public origin (no bound host and no domain in its manifest:
+Operations and Management today) gets `NOTE (8)` saying its page could not be checked, never a
+silent pass; (9) the live configuration: `node scripts/railway/apply.mjs verify --environment
+<environment>` run read-only with the same Railway login and link, any finding failing the smoke
+(a required variable missing or changed live is `RAILWAY_DRIFT`; names only, no value). Not in the
+smoke: the signed upload through the
 Staging API, which needs an uploading feature and is assigned to FIX-HO-005 (OD-DEP-007-04; the
-bucket-level `r2.mjs prove` result of FIX-DEP-002 section 2.2 is the interim evidence), Operations
-and Management (unbound), and any authenticated or mutating request.
+bucket-level `r2.mjs prove` result of FIX-DEP-002 section 2.2 is the interim evidence), the pages
+of Operations and Management while they have no public origin (a NOTE, check 8), and any
+authenticated or mutating request.
 
 **A proven skip.** When a merge touches no path a service watches, Railway marks that service's
 deployment at the commit `SKIPPED` and keeps the previous one serving. The smoke accepts that only
