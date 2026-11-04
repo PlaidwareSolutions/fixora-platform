@@ -91,7 +91,9 @@ export function assertMediaLimits(limits: MediaLimits | null, operation: string)
     types.length === 0 ||
     !types.every((t) => typeof t === 'string' && CONTENT_TYPE_VALUE.test(t))
   ) {
-    throw new TypeError(`${operation}: allowedContentTypes must be a non-empty list of media types`);
+    throw new TypeError(
+      `${operation}: allowedContentTypes must be a non-empty list of media types`,
+    );
   }
   for (const key of ['maxSizeBytes', 'maxAssetsPerCase'] as const) {
     const value = limits[key];
@@ -111,6 +113,8 @@ export function assertMediaLimits(limits: MediaLimits | null, operation: string)
 export function assertReleaseMediaLimits(limits: MediaLimits | null): void {
   assertMediaLimits(limits, 'assertReleaseMediaLimits');
   if (limits === null) {
-    throw new Error('assertReleaseMediaLimits: the media limits are the OD-W2-02 placeholder and are not for release');
+    throw new Error(
+      'assertReleaseMediaLimits: the media limits are the OD-W2-02 placeholder and are not for release',
+    );
   }
 }

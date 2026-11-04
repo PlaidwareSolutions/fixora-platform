@@ -1,0 +1,305 @@
+import type { JsonValue, Transaction } from '@fixora/platform-database';
+import { VERSION_CONFLICT } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+
+import type { DiagnosticCaseAggregate } from '../../domain/aggregates/model.js';
+import {
+  DIAGNOSIS_CASE_NOT_EDITABLE,
+  DIAGNOSIS_CASE_NOT_FOUND,
+  DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE,
+} from '../../domain/errors/diagnosis-errors.js';
+import { isToken, isUuid } from '../../domain/value-objects/checks.js';
+import type { NewSafetyCheck } from '../../infrastructure/repositories/application-repository.js';
+import { SAFETY_CHECK_POLICY_NAME } from '../../policies/safety-check.js';
+import {
+  type CaseTransitionResponse,
+  type DiagnosticCaseResponse,
+  type SubmittedResponse,
+  toCaseResponse,
+  toSafetyCheckResponse,
+} from '../dto.js';
+import {
+  type DiagnosisRuntime,
+  DIAGNOSTIC_CREATE,
+  DIAGNOSTIC_SUBMIT,
+  assertUserActor,
+  audit,
+  auditActor,
+  observed,
+  readBody,
+  readId,
+  requestInvalid,
+} from '../runtime.js';
+import type { CommandResult, PropertyContext, UserCommandBase } from './command-types.js';
+
+export const CASE_STATUS_URL = (caseId: string): string => `/api/v1/diagnostics/${caseId}`;
+
+export async function loadCaseOrNotFound(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  caseId: string,
+): Promise<DiagnosticCaseAggregate> {
+  const aggregate = await runtime.cases.loadCase(tx, readId(caseId, 'diagnostic_case_id'));
+  if (aggregate === undefined) throw new AppError(DIAGNOSIS_CASE_NOT_FOUND);
+  return aggregate;
+}
+
+export function expectVersion(aggregate: DiagnosticCaseAggregate, expected: unknown): void {
+  if (typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 1) {
+    throw requestInvalid(['expected_version']);
+  }
+  if (aggregate.case.version !== expected) {
+    throw new AppError(VERSION_CONFLICT, { details: { current_version: aggregate.case.version } });
+  }
+}
+
+export interface CreateCaseInput {
+  readonly actor: UserCommandBase['actor'];
+  readonly body: unknown;
+  readonly propertyContext: PropertyContext;
+}
+
+/** `CreateDiagnosticCase`: access is `diagnostic.create` on `property:<id>` (the route). */
+export async function createDiagnosticCase(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: CreateCaseInput,
+): Promise<CommandResult<DiagnosticCaseResponse>> {
+  const actor = assertUserActor(input.actor, 'CreateDiagnosticCase');
+  return observed(runtime, 'CreateDiagnosticCase', undefined, async () => {
+    const body = readBody(input.body, ['equipment_id']);
+    const equipmentId = body.equipment_id === undefined ? null : body.equipment_id;
+    if (equipmentId !== null && !isUuid(equipmentId)) throw requestInvalid(['equipment_id']);
+    const context = input.propertyContext;
+    const created = await runtime.cases.createCase(tx, {
+      userId: actor.userId,
+      householdId: context.householdId,
+      propertyId: context.propertyId,
+      equipmentId,
+    });
+    await runtime.app.recordOpening(tx, created.case.id, context.version);
+    await audit(tx, {
+      actor: auditActor(actor),
+      action: 'diagnostic-case.create',
+      resource: { type: 'diagnostic_case', id: created.case.id },
+      after: { status: created.case.status, version: created.case.version },
+    });
+    return {
+      outcome: 'created',
+      aggregateId: created.case.id,
+      data: toCaseResponse(created),
+    };
+  });
+}
+
+export interface RecordIntakeInput extends UserCommandBase {
+  readonly caseId: string;
+  readonly body: unknown;
+}
+
+const MAX_ANSWER_BYTES = 8192;
+
+/** `RecordIntakeAnswer`: one current answer per question; the case must still be a draft. */
+export async function recordIntakeAnswer(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: RecordIntakeInput,
+): Promise<CommandResult<DiagnosticCaseResponse>> {
+  assertUserActor(input.actor, 'RecordIntakeAnswer');
+  return observed(runtime, 'RecordIntakeAnswer', input.caseId, async () => {
+    const body = readBody(input.body, ['expected_version', 'question_key', 'answer']);
+    if (!isToken(body.question_key)) throw requestInvalid(['question_key']);
+    const answer = body.answer;
+    if (
+      answer === undefined ||
+      answer === null ||
+      JSON.stringify(answer).length > MAX_ANSWER_BYTES
+    ) {
+      throw requestInvalid(['answer']);
+    }
+    const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
+    expectVersion(aggregate, body.expected_version);
+    if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
+    const saved = await runtime.cases.saveCase(tx, {
+      case: {
+        id: aggregate.case.id,
+        status: aggregate.case.status,
+        version: aggregate.case.version,
+      },
+      intakeAnswers: [
+        {
+          questionKey: body.question_key,
+          answer: answer as JsonValue,
+          answeredAt: runtime.clock(),
+        },
+      ],
+    });
+    // no audit row: the payload would be the answer (content), and the change is not a material action
+    return { outcome: 'changed', aggregateId: saved.case.id, data: toCaseResponse(saved) };
+  });
+}
+
+export interface SubmitInput extends UserCommandBase {
+  readonly caseId: string;
+  readonly body: unknown;
+  readonly propertyContext: PropertyContext;
+}
+
+/**
+ * Evaluates the declared safety policy (D-6). `POLICY_UNRESOLVED` is "no active policy": a `review`
+ * with no policy. Any other failure is the retryable `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE` and the
+ * caller writes nothing (ADR-0011 S6).
+ */
+async function evaluateSafety(
+  runtime: DiagnosisRuntime,
+  aggregate: DiagnosticCaseAggregate,
+  openingVersion: number,
+  input: SubmitInput,
+): Promise<Omit<NewSafetyCheck, 'diagnosticCaseId' | 'operationId'>> {
+  if (runtime.safety === undefined) throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE);
+  const noPolicy = {
+    policyName: null,
+    policyVersion: null,
+    decisionId: null,
+    outcome: 'review' as const,
+    reasonCodes: ['NO_ACTIVE_SAFETY_POLICY'],
+  };
+  try {
+    const decision = await runtime.safety.evaluateSafetyCheck({
+      policyName: SAFETY_CHECK_POLICY_NAME,
+      subject: { type: 'diagnostic_case', id: aggregate.case.id },
+      scope: input.propertyContext.scope,
+      context: {
+        intakeAnswerCount: aggregate.intakeAnswers.length,
+        mediaAssetCount: aggregate.mediaAssets.length,
+        audioPresent: aggregate.mediaAssets.some((a) => a.objectKey.includes('/audio/')),
+        propertyContextVersion: openingVersion,
+      },
+      operationId: runtime.newId(),
+      actor: { type: 'user', id: input.actor.userId },
+    });
+    const match = /^v(\d{1,9})$/.exec(decision.policyVersion);
+    if (match?.[1] === undefined || !isUuid(decision.decisionId)) {
+      throw new Error('the safety decision is malformed');
+    }
+    return {
+      policyName: decision.policyName,
+      policyVersion: Number(match[1]),
+      decisionId: decision.decisionId,
+      outcome: decision.outcome,
+      reasonCodes: decision.reasonCodes.length > 0 ? decision.reasonCodes : ['NO_REASON_GIVEN'],
+    };
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED') return noPolicy;
+    throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, { cause: error });
+  }
+}
+
+/** `SubmitDiagnosticCase`: the safety check first (fresh operation id, S3), then the transition. */
+export async function submitDiagnosticCase(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: SubmitInput,
+): Promise<CommandResult<SubmittedResponse>> {
+  const actor = assertUserActor(input.actor, 'SubmitDiagnosticCase');
+  return observed(runtime, 'SubmitDiagnosticCase', input.caseId, async () => {
+    const body = readBody(input.body, ['expected_version']);
+    const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
+    expectVersion(aggregate, body.expected_version);
+    const opening = (await runtime.app.findOpeningVersion(tx, aggregate.case.id)) ?? 1;
+    // Evaluated before any write; a status that cannot be submitted is still refused by the table
+    const evaluated =
+      aggregate.case.status === 'DRAFT'
+        ? await evaluateSafety(runtime, aggregate, opening, input)
+        : undefined;
+    const outcome = await runtime.transitions.run(tx, {
+      caseId: aggregate.case.id,
+      operationId: input.operationId,
+      expectedVersion: aggregate.case.version,
+      command: { operation: 'submitCase' },
+    });
+    let check = await runtime.app.findLatestSafetyCheck(tx, aggregate.case.id);
+    if (!outcome.replayed && evaluated !== undefined) {
+      check = await runtime.app.recordSafetyCheck(tx, {
+        ...evaluated,
+        diagnosticCaseId: aggregate.case.id,
+        operationId: input.operationId,
+      });
+      try {
+        runtime.counters.policy.add(1, { outcome: check.outcome });
+      } catch {
+        // never fails the work
+      }
+      await audit(tx, {
+        actor: auditActor(actor),
+        action: 'diagnostic-case.submit',
+        resource: { type: 'diagnostic_case', id: aggregate.case.id },
+        after: {
+          status: outcome.aggregate.case.status,
+          version: outcome.aggregate.case.version,
+          safety_outcome: check.outcome,
+        },
+      });
+    }
+    if (check === undefined) throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE);
+    return {
+      outcome: 'changed',
+      aggregateId: aggregate.case.id,
+      data: Object.freeze({
+        diagnostic_case_id: aggregate.case.id,
+        status: outcome.aggregate.case.status,
+        version: outcome.aggregate.case.version,
+        status_url: CASE_STATUS_URL(aggregate.case.id),
+        safety_check: toSafetyCheckResponse(check),
+      }),
+    };
+  });
+}
+
+export interface CloseInput extends UserCommandBase {
+  readonly caseId: string;
+  readonly body: unknown;
+}
+
+/** `CloseDiagnosticCase`. */
+export async function closeDiagnosticCase(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: CloseInput,
+): Promise<CommandResult<CaseTransitionResponse>> {
+  const actor = assertUserActor(input.actor, 'CloseDiagnosticCase');
+  return observed(runtime, 'CloseDiagnosticCase', input.caseId, async () => {
+    const body = readBody(input.body, ['expected_version']);
+    const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
+    expectVersion(aggregate, body.expected_version);
+    const done = await runtime.transitions.run(tx, {
+      caseId: aggregate.case.id,
+      operationId: input.operationId,
+      expectedVersion: aggregate.case.version,
+      command: { operation: 'closeCase' },
+    });
+    if (!done.replayed) {
+      await audit(tx, {
+        actor: auditActor(actor),
+        action: 'diagnostic-case.close',
+        resource: { type: 'diagnostic_case', id: aggregate.case.id },
+        after: { status: done.aggregate.case.status, version: done.aggregate.case.version },
+      });
+    }
+    return {
+      outcome: 'changed',
+      aggregateId: aggregate.case.id,
+      data: {
+        diagnostic_case_id: aggregate.case.id,
+        status: done.aggregate.case.status,
+        version: done.aggregate.case.version,
+        review_id: null,
+      },
+    };
+  });
+}
+
+export const CASE_PERMISSIONS = Object.freeze({
+  create: DIAGNOSTIC_CREATE,
+  submit: DIAGNOSTIC_SUBMIT,
+});

@@ -1,0 +1,328 @@
+/**
+ * @fixora/domain-diagnosis-ai/application - the composition-root entry (`./application`).
+ *
+ * FIX-DIAG-002 decision D-1, in the FIX-HOME-002 and FIX-RISK-005 pattern: the commands run in the
+ * caller's request transaction (FIX-API-003 D2), so they cannot sit behind the cross-domain facade
+ * of `public.ts`, which never accepts a `Transaction` (ADR-0011 T2). Imported only by the bootstraps
+ * and route modules of `apps/*` (`ARCH_DOMAIN_APPLICATION_IMPORT`); a route module reaches one
+ * domain's application entry at most (`ARCH_ROUTE_SINGLE_APPLICATION`). Commands take
+ * `(tx, input)`; queries take their arguments and read on their own transaction. Authorisation
+ * happens before, at the route's `access` declaration (ADR-0011 S5); the worker-driven commands
+ * name the registered `diagnosis.ai-worker` system actor. Nothing here exports a repository.
+ *
+ * Handoffs to FIX-DIAG-004 (no event is published here): the append call sites are the commands'
+ * `audit` points; the orchestrator should read the latest safety check and skip the provider call
+ * when it is not `allow` (plan D-7).
+ */
+import type { Database, Transaction } from '@fixora/platform-database';
+import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { ObjectStore } from '@fixora/platform-storage';
+import { isRecord } from '@fixora/shared-types';
+
+import {
+  type CreateCaseInput,
+  type CloseInput,
+  type RecordIntakeInput,
+  type SubmitInput,
+  closeDiagnosticCase,
+  createDiagnosticCase,
+  recordIntakeAnswer,
+  submitDiagnosticCase,
+} from '../application/commands/case-commands.js';
+import type { Command } from '../application/commands/command-types.js';
+import {
+  type ConfirmMediaUploadInput,
+  type RequestMediaUploadInput,
+  confirmMediaUpload,
+  requestMediaUpload,
+} from '../application/commands/media-commands.js';
+import {
+  type ReviewCommandInput,
+  completeHumanReview,
+  requestMoreEvidence,
+  startHumanReview,
+} from '../application/commands/review-commands.js';
+import { createTransitionService } from '../application/commands/transition-service.js';
+import {
+  type EstimateInput,
+  type PlainTransitionInput,
+  type PublishInput,
+  type RecordAnalysisInput,
+  createEstimateVersion,
+  escalateSafety,
+  publishPreliminaryResult,
+  recordAIAnalysis,
+  requestHumanReview,
+  startAnalysis,
+  startMediaProcessing,
+} from '../application/commands/worker-commands.js';
+import type {
+  AnalysisRecordedResponse,
+  CaseTransitionResponse,
+  DiagnosticCaseResponse,
+  EstimateVersionResponse,
+  HumanReviewResponse,
+  MediaAssetResponse,
+  SubmittedResponse,
+  UploadRequestResponse,
+} from '../application/dto.js';
+import {
+  getAITrace,
+  getAnalysisStatus,
+  getDiagnosticCase,
+  getDiagnosticEvidence,
+  getPreliminaryResult,
+  getTechnicianDiagnosticBrief,
+  listHumanReviewQueue,
+  resolveCaseProperty,
+} from '../application/queries.js';
+import {
+  DIAGNOSIS_COMMANDS_COUNTER,
+  DIAGNOSIS_CONSENT_REFUSALS_COUNTER,
+  DIAGNOSIS_MEDIA_VERIFICATIONS_COUNTER,
+  DIAGNOSIS_PERMISSIONS,
+  DIAGNOSIS_POLICY_OUTCOMES_COUNTER,
+  type DiagnosisRuntime,
+  type SystemActorsOverride,
+  DOMAIN,
+} from '../application/runtime.js';
+import { type MediaConsentPort, isMediaConsentPort } from '../application/ports/media-consent.js';
+import type { RetentionHoldPort } from '../application/ports/retention-hold.js';
+import { type SafetyPolicyPort, isSafetyPolicyPort } from '../application/ports/safety-policy.js';
+import {
+  type DiagnosisGovernance,
+  assertMediaLimits,
+  assertReleaseMediaLimits,
+  assertReleaseSettings,
+  placeholderGovernance,
+} from '../domain/state-machines/settings.js';
+import { diagnosticCaseRepository } from '../infrastructure/repositories/case-repository.js';
+import { analysisRepository } from '../infrastructure/repositories/analysis-repository.js';
+import { applicationRepository } from '../infrastructure/repositories/application-repository.js';
+import { resultRepository } from '../infrastructure/repositories/result-repository.js';
+import { humanReviewRepository } from '../infrastructure/repositories/review-repository.js';
+import { versionRecordRepository } from '../infrastructure/repositories/version-repository.js';
+
+export {
+  DIAGNOSIS_APPLICATION_ERRORS,
+  DIAGNOSIS_ERRORS,
+  DIAGNOSIS_TRANSITION_ERRORS,
+} from '../domain/errors/diagnosis-errors.js';
+export {
+  DIAGNOSIS_PERMISSIONS,
+  DIAGNOSTIC_CREATE,
+  DIAGNOSTIC_EVIDENCE_READ,
+  DIAGNOSTIC_MEDIA_UPLOAD,
+  DIAGNOSTIC_READ,
+  DIAGNOSTIC_REVIEW_COMPLETE,
+  DIAGNOSTIC_REVIEW_READ,
+  DIAGNOSTIC_SUBMIT,
+  type DiagnosisPermission,
+  type SystemActor,
+  type SystemActorsOverride,
+  type UserActor,
+} from '../application/runtime.js';
+export type { CommandResult, PropertyContext } from '../application/commands/command-types.js';
+export type * from '../application/dto.js';
+export {
+  type MediaConsentPort,
+  type MediaConsentView,
+  type StaticMediaConsent,
+  createStaticMediaConsent,
+} from '../application/ports/media-consent.js';
+export {
+  type SafetyPolicyDecision,
+  type SafetyPolicyPort,
+  type SafetyPolicyRequest,
+  type StaticSafetyPolicy,
+  createStaticSafetyPolicy,
+} from '../application/ports/safety-policy.js';
+export type { RetentionHoldPort } from '../application/ports/retention-hold.js';
+export {
+  REVIEWED_VERSIONS,
+  type ReviewedVersions,
+  registerReviewedVersions,
+} from '../application/versions.js';
+export type {
+  MediaLimits,
+  DiagnosisGovernance,
+  DiagnosisSettings,
+} from '../domain/state-machines/settings.js';
+export {
+  contextSchema as safetyCheckContextSchema,
+  safetyCheckPolicy,
+} from '../policies/safety-check.js';
+export { SAFETY_CHECK_POLICY_NAME } from '../policies/safety-check.js';
+export { MEDIA_PURPOSES } from '../application/commands/media-commands.js';
+export { AI_WORKER_KEY } from '../application/runtime.js';
+export type {
+  CloseInput,
+  CreateCaseInput,
+  RecordIntakeInput,
+  SubmitInput,
+  ConfirmMediaUploadInput,
+  RequestMediaUploadInput,
+  ReviewCommandInput,
+  EstimateInput,
+  PlainTransitionInput,
+  PublishInput,
+  RecordAnalysisInput,
+};
+
+export interface DiagnosisApplicationOptions {
+  /** The handle the queries read on, each in its own transaction. */
+  readonly database: Database;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  /** Governed settings and media limits; the placeholders when omitted (not for release). */
+  readonly governance?: DiagnosisGovernance;
+  /**
+   * True in a production composition: the placeholders are then refused at construction
+   * (FIX-DIAG-003 D-24, OD-W2-02). The `apps/api` composition sets it from `APP_ENV`.
+   */
+  readonly release?: boolean;
+  readonly consent?: MediaConsentPort;
+  readonly safety?: SafetyPolicyPort;
+  readonly retentionHold?: RetentionHoldPort;
+  readonly objectStore?: ObjectStore;
+  /** Test-only. */
+  readonly clock?: () => Date;
+  /** Test-only: a registry and key replacing `diagnosis.ai-worker`. */
+  readonly systemActors?: SystemActorsOverride;
+}
+
+export interface DiagnosisCommands {
+  readonly createDiagnosticCase: Command<CreateCaseInput, DiagnosticCaseResponse>;
+  readonly recordIntakeAnswer: Command<RecordIntakeInput, DiagnosticCaseResponse>;
+  readonly submitDiagnosticCase: Command<SubmitInput, SubmittedResponse>;
+  readonly requestMediaUpload: Command<RequestMediaUploadInput, UploadRequestResponse>;
+  readonly confirmMediaUpload: Command<ConfirmMediaUploadInput, MediaAssetResponse>;
+  readonly startMediaProcessing: Command<PlainTransitionInput, CaseTransitionResponse>;
+  readonly startAnalysis: Command<PlainTransitionInput, CaseTransitionResponse>;
+  readonly recordAIAnalysis: Command<RecordAnalysisInput, AnalysisRecordedResponse>;
+  readonly requestMoreEvidence: Command<ReviewCommandInput, HumanReviewResponse>;
+  readonly escalateSafety: Command<RecordAnalysisInput, AnalysisRecordedResponse>;
+  readonly requestHumanReview: Command<RecordAnalysisInput, AnalysisRecordedResponse>;
+  readonly startHumanReview: Command<ReviewCommandInput, HumanReviewResponse>;
+  readonly completeHumanReview: Command<ReviewCommandInput, HumanReviewResponse>;
+  readonly publishPreliminaryResult: Command<PublishInput, CaseTransitionResponse>;
+  readonly createEstimateVersion: Command<EstimateInput, EstimateVersionResponse>;
+  readonly closeDiagnosticCase: Command<CloseInput, CaseTransitionResponse>;
+}
+
+export interface DiagnosisApplication {
+  readonly commands: DiagnosisCommands;
+  readonly queries: {
+    readonly resolveCaseProperty: (caseId: string) => Promise<string | undefined>;
+    readonly getDiagnosticCase: (caseId: string) => ReturnType<typeof getDiagnosticCase>;
+    readonly getAnalysisStatus: (caseId: string) => ReturnType<typeof getAnalysisStatus>;
+    readonly getPreliminaryResult: (caseId: string) => ReturnType<typeof getPreliminaryResult>;
+    readonly getDiagnosticEvidence: (
+      input: Parameters<typeof getDiagnosticEvidence>[2],
+    ) => ReturnType<typeof getDiagnosticEvidence>;
+    readonly getAITrace: (caseId: string) => ReturnType<typeof getAITrace>;
+    readonly listHumanReviewQueue: (limit?: number) => ReturnType<typeof listHumanReviewQueue>;
+    readonly getTechnicianDiagnosticBrief: (
+      caseId: string,
+    ) => ReturnType<typeof getTechnicianDiagnosticBrief>;
+  };
+  readonly permissions: typeof DIAGNOSIS_PERMISSIONS;
+  /** Registered at start-up by the composition; whether a retention-hold port was composed. */
+  readonly retentionHold: RetentionHoldPort | undefined;
+  readonly runtime: DiagnosisRuntime;
+}
+
+export function createDiagnosisApplication(
+  options: DiagnosisApplicationOptions,
+): DiagnosisApplication {
+  const owner = 'createDiagnosisApplication';
+  if (!isRecord(options)) throw new TypeError(`${owner}: options must be an object`);
+  const { database, logger, telemetry } = options;
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError(`${owner}: database must be a Database`);
+  }
+  if (options.consent !== undefined && !isMediaConsentPort(options.consent)) {
+    throw new TypeError(`${owner}: consent must be a MediaConsentPort`);
+  }
+  if (options.safety !== undefined && !isSafetyPolicyPort(options.safety)) {
+    throw new TypeError(`${owner}: safety must be a SafetyPolicyPort`);
+  }
+  const governance = options.governance ?? placeholderGovernance();
+  assertMediaLimits(governance.mediaLimits, owner);
+  // FIX-DIAG-003 D-24 and FIX-DIAG-002 D-11, D-12: the placeholders are not for release
+  if (options.release === true) {
+    assertReleaseSettings(governance.settings);
+    assertReleaseMediaLimits(governance.mediaLimits);
+  }
+  const transitions = createTransitionService({
+    cases: diagnosticCaseRepository,
+    analyses: analysisRepository,
+    reviews: humanReviewRepository,
+    settings: governance.settings,
+    telemetry,
+  });
+  const runtime: DiagnosisRuntime = Object.freeze({
+    transitions,
+    cases: diagnosticCaseRepository,
+    analyses: analysisRepository,
+    reviews: humanReviewRepository,
+    results: resultRepository,
+    versions: versionRecordRepository,
+    app: applicationRepository,
+    consent: options.consent,
+    safety: options.safety,
+    store: options.objectStore,
+    mediaLimits: governance.mediaLimits,
+    systemActors: options.systemActors,
+    logger: logger.child({ domain: DOMAIN }),
+    counters: Object.freeze({
+      commands: telemetry.counter(DIAGNOSIS_COMMANDS_COUNTER),
+      consent: telemetry.counter(DIAGNOSIS_CONSENT_REFUSALS_COUNTER),
+      policy: telemetry.counter(DIAGNOSIS_POLICY_OUTCOMES_COUNTER),
+      media: telemetry.counter(DIAGNOSIS_MEDIA_VERIFICATIONS_COUNTER),
+    }),
+    clock: options.clock ?? (() => new Date()),
+    newId: () => crypto.randomUUID(),
+  });
+  const deps = Object.freeze({ runtime, database });
+  type Tx = Transaction;
+  const bind =
+    <I, R>(fn: (r: DiagnosisRuntime, tx: Tx, input: I) => Promise<R>) =>
+    (tx: Tx, input: I) =>
+      fn(runtime, tx, input);
+  const commands: DiagnosisCommands = {
+    createDiagnosticCase: bind(createDiagnosticCase),
+    recordIntakeAnswer: bind(recordIntakeAnswer),
+    submitDiagnosticCase: bind(submitDiagnosticCase),
+    requestMediaUpload: bind(requestMediaUpload),
+    confirmMediaUpload: bind(confirmMediaUpload),
+    startMediaProcessing: bind(startMediaProcessing),
+    startAnalysis: bind(startAnalysis),
+    recordAIAnalysis: bind(recordAIAnalysis),
+    requestMoreEvidence: bind(requestMoreEvidence),
+    escalateSafety: bind(escalateSafety),
+    requestHumanReview: bind(requestHumanReview),
+    startHumanReview: bind(startHumanReview),
+    completeHumanReview: bind(completeHumanReview),
+    publishPreliminaryResult: bind(publishPreliminaryResult),
+    createEstimateVersion: bind(createEstimateVersion),
+    closeDiagnosticCase: bind(closeDiagnosticCase),
+  };
+  return Object.freeze({
+    commands: Object.freeze(commands),
+    queries: Object.freeze({
+      resolveCaseProperty: (caseId: string) => resolveCaseProperty(deps, caseId),
+      getDiagnosticCase: (caseId: string) => getDiagnosticCase(deps, caseId),
+      getAnalysisStatus: (caseId: string) => getAnalysisStatus(deps, caseId),
+      getPreliminaryResult: (caseId: string) => getPreliminaryResult(deps, caseId),
+      getDiagnosticEvidence: (input: Parameters<typeof getDiagnosticEvidence>[2]) =>
+        getDiagnosticEvidence(deps, options.objectStore, input),
+      getAITrace: (caseId: string) => getAITrace(deps, caseId),
+      listHumanReviewQueue: (limit?: number) => listHumanReviewQueue(deps, limit),
+      getTechnicianDiagnosticBrief: (caseId: string) => getTechnicianDiagnosticBrief(deps, caseId),
+    }),
+    permissions: DIAGNOSIS_PERMISSIONS,
+    retentionHold: options.retentionHold,
+    runtime,
+  });
+}

@@ -1,11 +1,4 @@
-import {
-  isCode,
-  isConfidence,
-  isPositiveInt,
-  isRecord,
-  isToken,
-  isUuid,
-} from './checks.js';
+import { isCode, isConfidence, isPositiveInt, isRecord, isToken, isUuid } from './checks.js';
 import {
   type AnalysisOutcome,
   type FindingSource,
@@ -97,7 +90,8 @@ export function readAnalysisSubmission(raw: unknown): AnalysisSubmission | undef
     return undefined;
   }
   const refs = raw.inputReferences;
-  if (!Array.isArray(refs) || refs.length < 1 || refs.length > MAX_INPUT_REFERENCES) return undefined;
+  if (!Array.isArray(refs) || refs.length < 1 || refs.length > MAX_INPUT_REFERENCES)
+    return undefined;
   const inputReferences: { kind: string; id: string }[] = [];
   for (const ref of refs as unknown[]) {
     if (!plain(ref) || !onlyKeys(ref, ['kind', 'id']) || !isToken(ref.kind) || !isUuid(ref.id)) {

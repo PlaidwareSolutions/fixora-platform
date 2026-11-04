@@ -1,0 +1,216 @@
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import { verifyUpload } from '@fixora/platform-storage';
+
+import {
+  DIAGNOSIS_CASE_NOT_EDITABLE,
+  DIAGNOSIS_CONSENT_UNAVAILABLE,
+  DIAGNOSIS_MEDIA_CONSENT_REQUIRED,
+  DIAGNOSIS_MEDIA_LIMITS_NOT_SET,
+  DIAGNOSIS_MEDIA_LIMIT_EXCEEDED,
+  DIAGNOSIS_MEDIA_MISMATCH,
+  DIAGNOSIS_MEDIA_NOT_FOUND,
+  DIAGNOSIS_MEDIA_NOT_UPLOADED,
+  DIAGNOSIS_STORAGE_UNAVAILABLE,
+} from '../../domain/errors/diagnosis-errors.js';
+import { isChecksum, isSizeBytes } from '../../domain/value-objects/checks.js';
+import { mediaObjectKey } from '../../domain/value-objects/media-key.js';
+import type { MediaObjectClass } from '../../domain/value-objects/vocabulary.js';
+import { type MediaAssetResponse, type UploadRequestResponse, toMediaResponse } from '../dto.js';
+import {
+  type DiagnosisRuntime,
+  assertUserActor,
+  observed,
+  readBody,
+  readId,
+  requestInvalid,
+} from '../runtime.js';
+import { loadCaseOrNotFound } from './case-commands.js';
+import type { CommandResult, UserCommandBase } from './command-types.js';
+
+/** Purposes of the media contract (API section 19) and the private prefix each lands in (D-18). */
+export const MEDIA_PURPOSES: Readonly<Record<string, MediaObjectClass>> = Object.freeze({
+  diagnostic_original: 'original',
+  diagnostic_audio: 'audio',
+});
+
+export interface RequestMediaUploadInput extends UserCommandBase {
+  readonly caseId: string;
+  readonly body: unknown;
+}
+
+/**
+ * `RequestMediaUpload` (requirement step 5): store, limits and consent are checked before anything
+ * is written or signed; the asset row is inserted unverified; the link is signed for the exact type
+ * and size. The only response that carries a link is this one.
+ */
+export async function requestMediaUpload(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: RequestMediaUploadInput,
+): Promise<CommandResult<UploadRequestResponse>> {
+  const actor = assertUserActor(input.actor, 'RequestMediaUpload');
+  return observed(runtime, 'RequestMediaUpload', input.caseId, async () => {
+    const body = readBody(input.body, ['content_type', 'size_bytes', 'purpose', 'checksum']);
+    const purpose = typeof body.purpose === 'string' ? MEDIA_PURPOSES[body.purpose] : undefined;
+    if (
+      purpose === undefined ||
+      typeof body.content_type !== 'string' ||
+      !isSizeBytes(body.size_bytes) ||
+      (body.checksum !== undefined && !isChecksum(body.checksum))
+    ) {
+      throw requestInvalid(['content_type', 'size_bytes', 'purpose', 'checksum']);
+    }
+    const store = runtime.store;
+    if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
+    const limits = runtime.mediaLimits;
+    if (limits === null) throw new AppError(DIAGNOSIS_MEDIA_LIMITS_NOT_SET);
+    if (
+      !limits.allowedContentTypes.includes(body.content_type) ||
+      body.size_bytes > limits.maxSizeBytes
+    ) {
+      throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
+    }
+    const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
+    if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
+    if (
+      aggregate.mediaAssets.filter((a) => a.processingStatus !== 'REJECTED').length >=
+      limits.maxAssetsPerCase
+    ) {
+      throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
+    }
+    // consent last of the reads, first of the writes: any failure refuses and nothing is written
+    if (runtime.consent === undefined) throw new AppError(DIAGNOSIS_CONSENT_UNAVAILABLE);
+    let consent;
+    try {
+      consent = await runtime.consent.readMediaConsent(actor.userId);
+    } catch (error) {
+      throw new AppError(DIAGNOSIS_CONSENT_UNAVAILABLE, { cause: error });
+    }
+    const missing =
+      consent.mediaCapture !== 'GRANTED'
+        ? 'media_capture'
+        : purpose === 'audio' && consent.audioNarration !== 'GRANTED'
+          ? 'audio_narration'
+          : undefined;
+    if (missing !== undefined) {
+      try {
+        runtime.counters.consent.add(1, { reason: missing });
+      } catch {
+        // never fails the work
+      }
+      throw new AppError(DIAGNOSIS_MEDIA_CONSENT_REQUIRED, { details: { consent: missing } });
+    }
+    const assetId = runtime.newId();
+    const key = mediaObjectKey(aggregate.case.id, purpose, assetId);
+    const signed = store.signUpload({
+      key,
+      contentType: body.content_type,
+      contentLength: body.size_bytes,
+    });
+    await runtime.cases.saveCase(tx, {
+      case: {
+        id: aggregate.case.id,
+        status: aggregate.case.status,
+        version: aggregate.case.version,
+      },
+      mediaAssets: [
+        {
+          kind: 'new',
+          asset: {
+            id: assetId,
+            objectClass: purpose,
+            bucket: store.bucket,
+            contentType: body.content_type,
+            sizeBytes: body.size_bytes,
+            checksum: typeof body.checksum === 'string' ? body.checksum : null,
+            retentionPolicy: 'DIAGNOSTIC_RAW_MEDIA',
+            uploadedBy: actor.userId,
+          },
+        },
+      ],
+    });
+    return {
+      outcome: 'created',
+      aggregateId: aggregate.case.id,
+      data: Object.freeze({
+        asset_id: assetId,
+        upload_url: signed.url.reveal(),
+        method: signed.method,
+        expires_at: signed.expiresAt.toISOString(),
+        required_headers: { ...signed.headers },
+      }),
+    };
+  });
+}
+
+export interface ConfirmMediaUploadInput extends UserCommandBase {
+  readonly caseId: string;
+  readonly assetId: string;
+}
+
+/**
+ * `ConfirmMediaUpload` (step 6): only `verified` moves the asset on. A missing or mismatching object
+ * keeps it unverified by refusing (the unit of work rolls back, so nothing changes).
+ */
+export async function confirmMediaUpload(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: ConfirmMediaUploadInput,
+): Promise<CommandResult<MediaAssetResponse>> {
+  assertUserActor(input.actor, 'ConfirmMediaUpload');
+  return observed(runtime, 'ConfirmMediaUpload', input.caseId, async () => {
+    const assetId = readId(input.assetId, 'asset_id');
+    const store = runtime.store;
+    if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
+    const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
+    const asset = aggregate.mediaAssets.find((a) => a.id === assetId);
+    if (asset === undefined) throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);
+    if (asset.verifiedAt !== null) {
+      return { outcome: 'unchanged', aggregateId: aggregate.case.id, data: toMediaResponse(asset) };
+    }
+    const count = (result: string): void => {
+      try {
+        runtime.counters.media.add(1, { result });
+      } catch {
+        // never fails the work
+      }
+    };
+    let verification;
+    try {
+      verification = await verifyUpload(
+        store,
+        { key: asset.objectKey, contentType: asset.contentType, sizeBytes: asset.sizeBytes },
+        { correlationId: input.operationId, cancellation: { aborted: false } },
+      );
+    } catch (error) {
+      count('provider_error');
+      throw error;
+    }
+    count(verification.outcome);
+    if (verification.outcome === 'missing') throw new AppError(DIAGNOSIS_MEDIA_NOT_UPLOADED);
+    if (verification.outcome === 'mismatch') {
+      throw new AppError(DIAGNOSIS_MEDIA_MISMATCH, {
+        details: { fields: [...verification.fields] },
+      });
+    }
+    const now = runtime.clock();
+    const saved = await runtime.cases.saveCase(tx, {
+      case: {
+        id: aggregate.case.id,
+        status: aggregate.case.status,
+        version: aggregate.case.version,
+      },
+      mediaAssets: [
+        {
+          kind: 'update',
+          id: asset.id,
+          changes: { uploadedAt: now, verifiedAt: now, processingStatus: 'UPLOADED' },
+        },
+      ],
+    });
+    const updated = saved.mediaAssets.find((a) => a.id === assetId);
+    if (updated === undefined) throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);
+    return { outcome: 'changed', aggregateId: aggregate.case.id, data: toMediaResponse(updated) };
+  });
+}

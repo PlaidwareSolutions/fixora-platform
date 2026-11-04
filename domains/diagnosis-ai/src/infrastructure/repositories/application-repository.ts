@@ -1,11 +1,6 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
-import {
-  assertThat,
-  isPositiveInt,
-  isRecord,
-  isUuid,
-} from '../../domain/value-objects/checks.js';
+import { assertThat, isPositiveInt, isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import { assertTransaction, requireNumber, write } from './sql.js';
 
 /**
