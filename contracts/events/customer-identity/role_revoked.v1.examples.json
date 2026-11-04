@@ -1,0 +1,27 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004261",
+    "event_type": "fixora.customer_identity.role_revoked",
+    "event_version": 1,
+    "aggregate_type": "RoleAssignment",
+    "aggregate_id": "3c2b1a09-8f7e-4d6c-9b5a-000000004401",
+    "occurred_at": "2026-11-05T09:15:00.000Z",
+    "recorded_at": "2026-11-05T09:15:00.030Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004009",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004261",
+    "causation_id": null,
+    "payload": {
+      "role_assignment_id": "3c2b1a09-8f7e-4d6c-9b5a-000000004401",
+      "user_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004001",
+      "role_key": "support_agent",
+      "scope_type": "market",
+      "scope_id": "acd061c7-60c3-4619-b6e2-c138cbb34abe"
+    },
+    "metadata": {
+      "producer": "customer-identity",
+      "schema": "fixora.customer_identity.role_revoked.v1"
+    }
+  }
+]

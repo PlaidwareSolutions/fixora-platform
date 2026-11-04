@@ -50,9 +50,9 @@ describe('migration 0004_idempotency-records.sql', () => {
     }
   });
 
-  test('the statement writes the table of the migration and only the marker columns', () => {
+  test('the statement writes the table of the migration and only the marker columns and their expiry (FIX-ID-004 D13)', () => {
     expect(CLAIM_PROCESSED_EVENT_SQL).toContain(
-      `INSERT INTO ${IDEMPOTENCY_TABLE} (operation, idempotency_key, status)`,
+      `INSERT INTO ${IDEMPOTENCY_TABLE} (operation, idempotency_key, status, expires_at)`,
     );
     expect(CLAIM_PROCESSED_EVENT_SQL).toContain(
       'ON CONFLICT (operation, idempotency_key) DO NOTHING',

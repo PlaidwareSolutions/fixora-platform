@@ -7,7 +7,11 @@ import {
   type Transaction,
   jsonParam,
 } from '@fixora/platform-database';
-import { type EventContracts, assertValidEvent } from '@fixora/platform-events';
+import {
+  type EventContracts,
+  type SystemActorRegistry,
+  assertValidEvent,
+} from '@fixora/platform-events';
 import { getContext } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
 
@@ -21,6 +25,12 @@ export interface OutboxOptions {
   readonly now?: () => Date;
   /** The `event_id` source; `node:crypto` `randomUUID` by default. Must return a UUID string. */
   readonly generateId?: () => string;
+  /**
+   * Test-only (FIX-ID-004): a system-actor registry replacing `SYSTEM_ACTORS` for the actor rule, as
+   * `recordAuditEvent` takes one, so a suite's fixture system actor can append. Production
+   * compositions never pass it.
+   */
+  readonly registry?: SystemActorRegistry;
 }
 
 /**
@@ -146,6 +156,10 @@ export function createOutbox(options: OutboxOptions): Outbox {
   const { contracts } = options;
   const now = options.now ?? (() => new Date());
   const generateId = options.generateId ?? randomUUID;
+  if (options.registry !== undefined && !isRecord(options.registry)) {
+    throw new TypeError('createOutbox: options.registry must be a system-actor registry');
+  }
+  const validation = options.registry === undefined ? {} : { registry: options.registry };
 
   const outbox: Outbox = {
     async append(tx, input) {
@@ -217,7 +231,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
       // Envelope v1, an ADR-0012 actor, a registered type and version, producer equals owner,
       // payload schema: anything else throws EVENT_CONTRACT_VIOLATION here, before any statement
       // (FIX-EVT-001, FIX-ID-001).
-      const event = assertValidEvent(contracts, candidate);
+      const event = assertValidEvent(contracts, candidate, validation);
       const params: readonly QueryParam[] = [
         event.event_id,
         event.event_type,

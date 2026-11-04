@@ -9,12 +9,18 @@ import { createCustomerIdentityApplication } from '@fixora/domain-customer-ident
 import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import type { Database } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 
 import type { ApiDomains } from '../routes/index.js';
 
 const NO_DATABASE = Object.freeze({
   transaction: () => Promise.reject(new Error('the route-table stub runs no transaction')),
 }) as unknown as Database;
+
+// FIX-HOME-004 D5, FIX-ID-004 D6: the applications need an outbox; the stub's rejects like its database
+const NO_OUTBOX = Object.freeze({
+  append: () => Promise.reject(new Error('the route-table stub appends no event')),
+}) as unknown as Outbox;
 
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
@@ -28,12 +34,14 @@ export function stubApiDomains(): ApiDomains {
   return Object.freeze({
     customerIdentity: createCustomerIdentityApplication({
       database: NO_DATABASE,
+      outbox: NO_OUTBOX,
       logger,
       telemetry: NOOP_TELEMETRY,
     }),
     homeIntelligence: Object.freeze({
       application: createHomeIntelligenceApplication({
         database: NO_DATABASE,
+        outbox: NO_OUTBOX,
         logger,
         telemetry: NOOP_TELEMETRY,
       }),

@@ -95,6 +95,7 @@ describe('FIX-ID-002 RegisterUser and actor resolution against a real PostgreSQL
       'identity.user_profiles',
       'identity.users',
       'platform.audit_events',
+      'platform.outbox_events',
     ]);
     assertSingleDomainWrites(recording?.writes ?? [], { domain: 'identity' });
     const userId = result.data.user_id;

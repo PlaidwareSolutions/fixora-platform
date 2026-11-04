@@ -27,7 +27,10 @@ application through its `./application` entry, never the test-only fixed clock; 
 D8 with the waitlist-consent adapter of `src/composition/waitlist-consent.ts` over Customer &
 Identity's facade on the **decision pool**, a second database handle opened with
 `DECISION_POOL_SETTINGS` once the migration gate passed and closed at shutdown, while the request
-pool uses `REQUEST_POOL_SETTINGS`; ADR-0011 P1 to P3), the
+pool uses `REQUEST_POOL_SETTINGS`; ADR-0011 P1 to P3; since FIX-HOME-004 D6 with the process's one
+outbox, `createOutbox` over the event contracts loaded and validated from the repository checkout
+(`loadEventContracts`, the root found from the module's own path as the worker does) right after the
+configuration, before anything opens, so a checkout without valid contracts refuses to start), the
 router and the server (the unselected provider until the identity vendor arrives, and the Customer &
 Identity authoriser of FIX-ID-005), listens on `PORT` until the signal aborts, then stops accepting connections,
 closes each connection as its response finishes, waits at most the request deadline for the rest,

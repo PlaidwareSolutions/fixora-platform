@@ -164,10 +164,12 @@ Use IDs/object references.
 | `USER_REGISTERED` | `customer-identity` | v1 | Business fact |
 | `USER_VERIFIED` | `customer-identity` | v1 | Business fact |
 | `USER_SUSPENDED` | `customer-identity` | v1 | Business fact |
+| `USER_REINSTATED` | `customer-identity` | v1 | Business fact |
 | `USER_CLOSED` | `customer-identity` | v1 | Business fact |
 | `HOUSEHOLD_CREATED` | `customer-identity` | v1 | Business fact |
 | `HOUSEHOLD_MEMBER_INVITED` | `customer-identity` | v1 | Business fact |
 | `HOUSEHOLD_MEMBER_JOINED` | `customer-identity` | v1 | Business fact |
+| `HOUSEHOLD_OWNER_PROMOTED` | `customer-identity` | v1 | Business fact |
 | `PROPERTY_ACCESS_GRANTED` | `customer-identity` | v1 | Business fact |
 | `PROPERTY_ACCESS_REVOKED` | `customer-identity` | v1 | Business fact |
 | `CONSENT_GRANTED` | `customer-identity` | v1 | Business fact |
@@ -176,6 +178,7 @@ Use IDs/object references.
 | `COMMUNICATION_PREFERENCE_CHANGED` | `customer-identity` | v1 | Business fact |
 | `ROLE_ASSIGNED` | `customer-identity` | v1 | Business fact |
 | `ROLE_REVOKED` | `customer-identity` | v1 | Business fact |
+| `USER_DELETION_DUE` | `customer-identity` | v1 | Business fact |
 | `PROPERTY_CREATED` | `home-intelligence` | v1 | Business fact |
 | `PROPERTY_UPDATED` | `home-intelligence` | v1 | Business fact |
 | `PROPERTY_SYSTEM_ADDED` | `home-intelligence` | v1 | Business fact |
@@ -444,7 +447,7 @@ pii_classification
 retention_class
 ```
 
-As built by FIX-EVT-001 (owner decisions D3 and D7, 2026-10-31): the registry is `contracts/events/registry.json`, mirroring the identities of `canonical-event-registry.yaml` (`event_type`, `constant`, `owner`, `version`, `classification`) and adding `status` (`pending` or `registered`), `payload_schema` (this section's `schema_path`) and `examples`. `description`, `pii_classification` and `retention_class` are not yet recorded per event: `retention_class` awaits founder decision FD-14 (Constitution section 33), and the other two are added by the owning domain when it registers each event's contract. Nothing in the registry decides them.
+As built by FIX-EVT-001 (owner decisions D3 and D7, 2026-10-31): the registry is `contracts/events/registry.json`, mirroring the identities of `canonical-event-registry.yaml` (`event_type`, `constant`, `owner`, `version`, `classification`) and adding `status` (`pending` or `registered`), `payload_schema` (this section's `schema_path`) and `examples`. `description` is not yet recorded per event. Since FIX-HOME-004 (decision D9), `pii_classification` and `retention_class` are recorded for every registered event in `contracts/events/registry.json`, required on a `registered` entry and absent from a `pending` one: `pii_classification` is the Data Architecture section 9 classification of the personal data the payload may carry (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL` or `RESTRICTED`), chosen by the owning domain when it registers the event's contract, and `retention_class` names a class of the FIX-DATA-007 retention registry (`platform/retention`), whose windows follow founder decision FD-14. `contracts/events/README.md` documents the definitions. The registry schema decides no domain's level.
 
 # 25. Schema Validation
 

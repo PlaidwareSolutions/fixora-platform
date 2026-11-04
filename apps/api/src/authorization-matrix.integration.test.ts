@@ -193,13 +193,14 @@ describe('FIX-ID-005 the authorization matrix (D12; AC-12, AC-14)', () => {
     ).toEqual([]);
   });
 
-  test('AC-13: the Customer & Identity manifest declares no port (no EvaluatePolicy; OD-0011-1)', () => {
+  test('AC-13: the Customer & Identity manifest declares no policy port (no EvaluatePolicy; OD-0011-1); its one port is the FIX-ID-004 RetentionHolds query', () => {
     const manifest = readFileSync(
       fileURLToPath(new URL('../../../domains/customer-identity/manifest.yaml', import.meta.url)),
       'utf8',
     );
-    expect(manifest).not.toMatch(/^ports:/m);
     expect(manifest).not.toContain('EvaluatePolicy');
+    const ports = [...manifest.matchAll(/^ {2}- port: (\w+)$/gm)].map((match) => match[1]);
+    expect(ports).toEqual(['RetentionHolds']);
   });
 
   test('the routes that allow an unregistered principal are exactly the ownContext declarations (D3)', () => {

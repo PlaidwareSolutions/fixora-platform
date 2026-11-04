@@ -14,6 +14,7 @@ import {
   type Telemetry,
   defineCounter,
 } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { type JsonObject, isRecord } from '@fixora/shared-types';
 
 import {
@@ -31,8 +32,8 @@ import type { IdentityStore } from './store.js';
  * closed-body validation, the refusal and version-conflict mapping, the audit write in the
  * caller's transaction, the system-actor check, and the outcome counter and domain log line. A
  * command never opens, commits or rolls back a transaction, never authorises (the route's `access`
- * declaration did, ADR-0011 S5) and never appends to the outbox: every Customer & Identity event
- * type is `pending` until FIX-ID-004, which appends from the `event` facts each command returns.
+ * declaration did, ADR-0011 S5). Since FIX-ID-004 (D6) each command appends its events through
+ * `appendCommandEvents` (`identity-events.ts`) after its audit row, from the `event` facts it returns.
  */
 
 export const DOMAIN = 'customer-identity';
@@ -59,7 +60,7 @@ export interface SystemActor {
 }
 
 /** The operations a system actor may invoke, each with the registry keys it names (D10). */
-export type SystemOperation = 'VerifyUser' | 'GrantPropertyAccess';
+export type SystemOperation = 'VerifyUser' | 'GrantPropertyAccess' | 'EraseUser';
 
 /**
  * Test-only (D10): a registry and per-operation keys that replace the production ones, in the
@@ -103,6 +104,10 @@ export interface CommandRuntimeOptions {
   readonly store: IdentityStore;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
+  /** FIX-ID-004 D6: the process's one outbox (FIX-HOME-004 H-2); required, so no event is dropped. */
+  readonly outbox: Outbox;
+  /** The `occurred_at` clock of the events (D6); the system clock by default. */
+  readonly clock?: () => Date;
   readonly systemActors?: SystemActorsOverride;
 }
 
@@ -110,18 +115,26 @@ export interface CommandRuntime {
   readonly store: IdentityStore;
   readonly logger: Logger;
   readonly counter: Counter;
+  readonly outbox: Outbox;
+  readonly clock: () => Date;
   readonly systemActors: SystemActorsOverride | undefined;
 }
 
 export function createCommandRuntime(options: CommandRuntimeOptions): CommandRuntime {
   if (!isRecord(options)) throw new TypeError('createCommandRuntime: options must be an object');
-  const { store, logger, telemetry, systemActors } = options;
+  const { store, logger, telemetry, systemActors, outbox, clock } = options;
   if (!isRecord(store)) throw new TypeError('createCommandRuntime: store must be an IdentityStore');
   if (!isRecord(logger) || typeof logger.child !== 'function') {
     throw new TypeError('createCommandRuntime: logger must be a Logger');
   }
   if (!isRecord(telemetry) || typeof telemetry.counter !== 'function') {
     throw new TypeError('createCommandRuntime: telemetry must be a Telemetry');
+  }
+  if (!isRecord(outbox) || typeof outbox.append !== 'function') {
+    throw new TypeError('createCommandRuntime: outbox must be an Outbox (FIX-ID-004 D6)');
+  }
+  if (clock !== undefined && typeof clock !== 'function') {
+    throw new TypeError('createCommandRuntime: clock must be a function');
   }
   if (
     systemActors !== undefined &&
@@ -136,6 +149,8 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
     store,
     logger: logger.child({ domain: DOMAIN }),
     counter: telemetry.counter(IDENTITY_COMMANDS_COUNTER),
+    outbox,
+    clock: clock ?? (() => new Date()),
     systemActors,
   });
 }

@@ -109,7 +109,20 @@ export type RevokeAssignmentOutcome = 'revoked' | 'already-revoked' | 'not-found
  * are written only by Customer & Identity (R11): its migrations and, through this repository, its
  * commands.
  */
+/** What a role event names about an assignment (FIX-ID-004 D3). */
+export interface RoleAssignmentFacts {
+  readonly userId: string;
+  readonly roleKey: string;
+  readonly scopeType: string;
+  readonly scopeId: string | null;
+}
+
 export interface RoleCatalogRepository {
+  /** The user, role key and scope of an assignment, revoked or not; `undefined` when unknown. */
+  loadAssignmentFacts(
+    tx: Transaction,
+    assignmentId: string,
+  ): Promise<RoleAssignmentFacts | undefined>;
   /** Every role, by key. */
   listRoles(tx: Transaction): Promise<readonly Role[]>;
   findRoleByKey(tx: Transaction, key: string): Promise<Role | undefined>;

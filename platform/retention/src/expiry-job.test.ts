@@ -198,6 +198,7 @@ describe('createRetentionExpiryJob refuses to start', () => {
       'RETENTION_OPERATION_UNBOUND http-idempotency-key',
       'RETENTION_OPERATION_UNBOUND delivered-outbox-event',
       'RETENTION_OPERATION_UNBOUND resolved-job-failure',
+      'RETENTION_OPERATION_UNBOUND consumer-dedupe-marker',
     ]);
   });
 

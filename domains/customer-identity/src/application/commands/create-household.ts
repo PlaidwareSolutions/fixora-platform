@@ -11,6 +11,7 @@ import {
   readBody,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `CreateHousehold` (FIX-ID-002 decision D7; ADR-0012 R13, R20; AC-08): a separate call after
@@ -66,22 +67,27 @@ export function createHousehold(
         household_member_id: membershipId,
         household_role: householdRole,
       });
-      return {
-        outcome: 'created',
-        aggregateId: household.id,
-        data,
-        event: {
-          eventType: 'HOUSEHOLD_CREATED',
-          aggregateType: 'household',
+      return appendCommandEvents(
+        runtime,
+        tx,
+        { type: 'user', id: actor.userId },
+        {
+          outcome: 'created',
           aggregateId: household.id,
-          facts: {
-            household_id: household.id,
-            created_by_user_id: actor.userId,
-            household_member_id: membershipId,
-            household_role: householdRole,
+          data,
+          event: {
+            eventType: 'HOUSEHOLD_CREATED',
+            aggregateType: 'household',
+            aggregateId: household.id,
+            facts: {
+              household_id: household.id,
+              created_by_user_id: actor.userId,
+              household_member_id: membershipId,
+              household_role: householdRole,
+            },
           },
         },
-      };
+      );
     },
   );
 }

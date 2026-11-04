@@ -16,7 +16,11 @@ import { readRetentionCutoff } from '@fixora/platform-retention';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { actorScope, httpOperation, requestFingerprint, runIdempotent } from './http.js';
-import { HTTP_IDEMPOTENCY_RETENTION, HTTP_RECORD_WINDOW } from './retention.js';
+import {
+  CONSUMER_MARKER_RETENTION,
+  HTTP_IDEMPOTENCY_RETENTION,
+  HTTP_RECORD_WINDOW,
+} from './retention.js';
 import { EXPIRE_HTTP_LEGACY_SQL, EXPIRE_HTTP_STAMPED_SQL, READ_HTTP_RECORD_SQL } from './sql.js';
 
 /**
@@ -146,6 +150,48 @@ describe('FIX-DATA-007 HTTP idempotency retention against a real PostgreSQL', ()
       "SELECT count(*)::text AS n FROM platform.idempotency_records WHERE operation NOT LIKE 'http:%'",
     );
     expect(markers[0]?.n).toBe('4');
+  });
+
+  test('FIX-ID-004 D13: CONSUMER_MARKER_RETENTION deletes only stamped event-consumer markers past their expiry', async () => {
+    await insert('event-consumer:billing.sync', 'stamped-past', '31 days', '-1 day');
+    await insert('event-consumer:billing.sync', 'stamped-young', '1 day', '29 days');
+    await insert('event-consumer:billing.sync', 'old-null', '2 years', null);
+    await insert('http:createThing', 'past', '31 days', '-1 day');
+    await insert('webhook:payments.fake', 'stamped-past', '2 years', '-1 year');
+    const expire = () =>
+      db().transaction(async (tx) => {
+        const { asOf, cutoff } = await readRetentionCutoff(tx, WINDOW);
+        return {
+          overdue: await CONSUMER_MARKER_RETENTION.oldestOverdue(tx, { asOf, cutoff }),
+          result: await CONSUMER_MARKER_RETENTION.expire(tx, {
+            actor,
+            asOf,
+            cutoff,
+            batchSize: 100,
+          }),
+        };
+      });
+    const first = await expire();
+    expect(first.overdue).toBeInstanceOf(Date);
+    expect(first.result).toEqual({ deleted: 1 });
+    expect(await keys()).toEqual([
+      'event-consumer:billing.sync|old-null',
+      'event-consumer:billing.sync|stamped-young',
+      'http:createThing|past',
+      'webhook:payments.fake|stamped-past',
+    ]);
+    expect(await expire()).toEqual({ overdue: null, result: { deleted: 0 } });
+    await expect(
+      db().transaction(async (tx) => {
+        const { asOf, cutoff } = await readRetentionCutoff(tx, WINDOW);
+        return CONSUMER_MARKER_RETENTION.expire(tx, {
+          actor: { type: 'system', id: systemActorId('customer-identity.property-created') },
+          asOf,
+          cutoff,
+          batchSize: 1,
+        });
+      }),
+    ).rejects.toBeInstanceOf(TypeError);
   });
 
   test('AC-05: a claim stamps expires_at exactly 30 days (720 hours) after creation, also in a non-UTC session', async () => {

@@ -119,6 +119,22 @@ export const propertyAccessRepository: PropertyAccessRepository = Object.freeze(
     return exists ? 'already-revoked' : 'not-found';
   },
 
+  /** The id of the active grant of a property to a grantee, `undefined` when none (FIX-ID-004 D9). */
+  async findActiveGrant(
+    tx: Transaction,
+    propertyId: string,
+    grantee: Grantee,
+  ): Promise<string | undefined> {
+    const operation = 'findActiveGrant';
+    assertTransaction(tx, operation);
+    assertUuid(propertyId, operation, 'propertyId');
+    const [, householdId, userId] = granteeColumns(grantee, operation);
+    const row = (
+      await tx.query<{ id: string }>(SELECT_ACTIVE_GRANT_SQL, [propertyId, householdId, userId])
+    ).rows[0];
+    return row?.id;
+  },
+
   async loadGrant(tx: Transaction, grantId: string): Promise<PropertyAccessGrant | undefined> {
     assertTransaction(tx, 'loadGrant');
     assertUuid(grantId, 'loadGrant', 'grantId');

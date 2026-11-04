@@ -7,7 +7,7 @@
 **Owner:** customer-identity  
 **Participating domains:** Trust & Risk (no runtime call: Customer & Identity declares no policy in Wave 1; the FIX-RISK-005 approval route reads this requirement's sole-approver facade query); Home Intelligence (its routes are authorised by this `Authorizer` for `household` and `property` resources)  
 **Client applications:** none directly; the Homeowner, Operations and Management clients rely on it for every protected call (FIX-HO-001 onward)  
-**Dependencies:** FIX-ID-002, FIX-ID-004, FIX-RISK-002, ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
+**Dependencies:** FIX-ID-002, FIX-ID-004, FIX-RISK-002 (declared, not called: Customer & Identity declares no policy and makes no runtime call to Trust & Risk in Wave 1), ADR-0010 Policy engine semantics, ADR-0011 Cross-domain call pattern, ADR-0012 Role vocabulary  
 **Required reading:** Customer & Identity Domain Specification sections 6, 14, 15, 17, 18 and 22 (`docs/04-domains/01-customer-identity.md`), Architecture Constitution sections 16, 20, 21, 23 and 29, `platform/auth/README.md` ("Authorisation"), `platform/audit/README.md`, ADR-0012 (R1 to R20, Verification), ADR-0011 (S5, S6, R2, Verification), ADR-0010 (PE-8 to PE-11, PE-19, PE-22, PE-25, and OD-0010-1, decided by the founder on 2026-11-02), Day-4 Target Architecture section 34 (`docs/02-architecture/day4-target-architecture.md`), the FIX-ID-001 to FIX-ID-004 implementation records
 
 ## Business Objective
@@ -205,7 +205,7 @@ None. Authorisation is never switched by a flag.
 - [x] AC-10: The audit-coverage test passes for every mutating operation. No audit row anywhere in the suite contains a provider subject or e-mail address.
 - [x] AC-11: The architecture rule refuses, outside `domains/customer-identity`, a comparison of a `role`, `roles`, `householdRole` or `household_role` member with a string literal (fixture-proven, ADR-0012 Verification).
 - [x] AC-12: The seeded matrix contains only approved rows. Every cell that is a business choice is either recorded as decided, with its source, or denies and is listed as an open owner decision.
-- [x] AC-13: The requirement report states that no Customer & Identity policy is declared (ADR-0010 consequences; OD-0011-1, decided 2026-11-02), and the Customer & Identity manifest declares no `EvaluatePolicy` port.
+- [x] AC-13: The requirement report states that no Customer & Identity policy is declared (ADR-0010 consequences; OD-0011-1, decided 2026-11-02), and the Customer & Identity manifest declares no `EvaluatePolicy` port (its one port is FIX-ID-004's `RetentionHolds` query).
 - [x] AC-14: Every permission a route authorizes has an `identity.Permission` row with the same key and resource type, and every `RolePermission` row names a declared key (API composition integration test, ADR-0012 Verification).
 - [x] AC-15: Household-grant access follows the member's household role; a user grant allows only its own set; a resource-bound permission requested without a resource is denied (ADR-0012 Verification).
 - [ ] AC-16: The owner and member cells follow OD-ID-005-01 (ADR-0012 R20): an `owner` is allowed to invite, to revoke a property's access and to close the household's grants, and a `member` is refused each with 403; a `member` is allowed to view the household and to view and edit the details of a property the household holds (route-table-driven test with one owner and one member).

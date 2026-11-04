@@ -24,7 +24,8 @@ import {
  * homeowner assignment), the platform role found by the permission it holds, household creation,
  * the household role found by the permissions it holds and the privileged grant. No role key is
  * written here. "Nothing written" counts the `identity` tables, the audit and idempotency rows and
- * `platform.outbox_events` (reading R-F: meaningful once FIX-ID-004 appends events).
+ * `platform.outbox_events` (reading R-F; a real proof since FIX-ID-004 appends events: the test "a denied
+ * request writes no outbox row" shows the same counter rising for allowed commands).
  */
 
 interface Account {
@@ -218,6 +219,61 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     expect(await snapshot()).toEqual(before);
   });
 
+  test('AC-02 (R-F): a denied request writes no outbox row, while the same counter rises for allowed commands', async () => {
+    const outboxTypes = async (): Promise<string[]> =>
+      (
+        await a().admin.rows<{ event_type: string }>(
+          'SELECT event_type FROM platform.outbox_events ORDER BY event_type, id',
+        )
+      ).map((row) => row.event_type);
+    // the counter is live: an allowed command (CreateHousehold) and a registration append events
+    const rowsBeforeRegistration = await outboxRows();
+    const owner = await activeUser(a());
+    expect(await outboxRows()).toBeGreaterThan(rowsBeforeRegistration);
+    const allowedBefore = await outboxTypes();
+    const householdId = await householdOf(owner);
+    const allowedAfter = await outboxTypes();
+    expect(allowedAfter.length).toBe(allowedBefore.length + 1);
+    const created = (types: string[]) =>
+      types.filter((type) => type.endsWith('.household_created')).length;
+    expect(created(allowedAfter)).toBe(created(allowedBefore) + 1);
+    // a platform administrator's allowed mutation also appends
+    const target = await activeUser(a());
+    const beforeSuspend = await outboxRows();
+    const suspended = await post(
+      root().principal,
+      `/api/v1/manage/users/${target.userId}/suspend`,
+      'suspendUser',
+      { expected_version: target.version, reason: 'Outbox proof' },
+    );
+    expect(suspended.status).toBe(200);
+    expect(await outboxRows()).toBe(beforeSuspend + 1);
+
+    // denied: 401, 403 and 404 each leave the outbox exactly as it was
+    const stranger = await activeUser(a());
+    const before = await outboxTypes();
+    const denied = [
+      await post(undefined, `/api/v1/manage/users/${target.userId}/reinstate`, 'reinstateUser', {
+        expected_version: 1,
+        reason: 'Probe',
+      }),
+      await post(
+        owner.principal,
+        `/api/v1/manage/users/${target.userId}/reinstate`,
+        'reinstateUser',
+        { expected_version: 1, reason: 'Probe' },
+      ),
+      await post(
+        stranger.principal,
+        `/api/v1/households/${householdId}/members/invitations`,
+        'inviteHouseholdMember',
+        { household_role: 'member' },
+      ),
+    ];
+    expect(denied.map((result) => result.status)).toEqual([401, 403, 404]);
+    expect(await outboxTypes()).toEqual(before);
+  });
+
   test('AC-17: platform_admin suspends and reinstates through platform scope (R17 (b))', async () => {
     const target = await activeUser(a());
     const suspended = await post(
@@ -261,6 +317,8 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
       const error = (result: CallResult) => result.body.error;
       expect(error(existing)).toEqual(error(unknown));
     }
+    // nothing was written by the 404s, the outbox included (the grant below is an allowed command)
+    expect(await snapshot()).toEqual(before);
     // the owner's grant is invisible to the stranger as well
     const grantId = await grantToHousehold(householdId);
     const afterGrant = await snapshot();
@@ -271,7 +329,6 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     );
     expect(codeAndStatus(revoke)).toEqual([404, 'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND']);
     expect(await snapshot()).toEqual(afterGrant);
-    expect(before.outbox).toBe(afterGrant.outbox);
   });
 
   test('AC-16, AC-05: the owner invites and revokes; a member reads but is 403 on invite and revoke; two fresh decisions per household route', async () => {

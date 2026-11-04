@@ -4,13 +4,13 @@ The machine-readable canonical event contracts (FIX-EVT-001). Validated by
 `@fixora/platform-events`: `pnpm events:validate` from the root, and the contract suite under
 `pnpm test:contract` and `pnpm test`, so the CI gate refuses a pull request that breaks them.
 
-| File                                | Role                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `registry.json`                     | Every catalogued event identity (constant, type, owner, version, classification) with a `status`: `pending` until its owning domain registers a contract, `registered` once `payload_schema` and `examples` exist. Mirrors `docs/05-platform/canonical-event-registry.yaml`; `scripts/event-registry-mirror.test.mjs` fails on any drift |
-| `registry.schema.json`              | The shape of `registry.json`                                                                                                                                                                                                                                                                                                             |
-| `envelope.v1.schema.json`           | The canonical envelope, version 1: fourteen required fields, nothing else (Catalog section 3; Day-4 section 13.1 for the flat `actor_type` and `actor_id`)                                                                                                                                                                               |
-| `<owner>/<fact>.v<n>.schema.json`   | A registered event's payload schema (JSON Schema 2020-12, strict: no unknown keywords, formats limited to `uuid` and `date-time`)                                                                                                                                                                                                        |
-| `<owner>/<fact>.v<n>.examples.json` | At least one complete envelope that validates against the envelope schema, the registry and the payload schema; the contract suite re-validates every example                                                                                                                                                                            |
+| File                                | Role                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `registry.json`                     | Every catalogued event identity (constant, type, owner, version, classification) with a `status`: `pending` until its owning domain registers a contract, `registered` once `payload_schema` and `examples` exist, plus the `pii_classification` and `retention_class` of a registered event (below). Mirrors `docs/05-platform/canonical-event-registry.yaml`; `scripts/event-registry-mirror.test.mjs` fails on any drift |
+| `registry.schema.json`              | The shape of `registry.json`                                                                                                                                                                                                                                                                                                                                                                                                |
+| `envelope.v1.schema.json`           | The canonical envelope, version 1: fourteen required fields, nothing else (Catalog section 3; Day-4 section 13.1 for the flat `actor_type` and `actor_id`)                                                                                                                                                                                                                                                                  |
+| `<owner>/<fact>.v<n>.schema.json`   | A registered event's payload schema (JSON Schema 2020-12, strict: no unknown keywords, formats limited to `uuid` and `date-time`)                                                                                                                                                                                                                                                                                           |
+| `<owner>/<fact>.v<n>.examples.json` | At least one complete envelope that validates against the envelope schema, the registry and the payload schema; the contract suite re-validates every example                                                                                                                                                                                                                                                               |
 
 ## Rules
 
@@ -38,12 +38,51 @@ The machine-readable canonical event contracts (FIX-EVT-001). Validated by
 
 1. Add `<owner>/<fact>.v1.schema.json` and `<owner>/<fact>.v1.examples.json` under the owning
    domain's directory.
-2. Change the entry in `registry.json` to `"status": "registered"` with the two paths.
-3. Add the payload type to `@fixora/event-types`.
+2. Change the entry in `registry.json` to `"status": "registered"` with the two paths, its
+   `pii_classification` and its `retention_class` (below).
+3. Add the payload type to `@fixora/event-types`, or to the owning domain's `./events` entry when
+   the requirement places it there (FIX-RISK-004 did; FIX-HOME-004 uses `@fixora/event-types` and
+   re-exports the types from the domain entry, so both paths agree).
 4. Run `pnpm events:validate` and `pnpm test:contract`.
 
 The first registered event is `fixora.customer_identity.consent_granted` v1 (decision D6). FIX-RISK-004
 registered `fixora.trust_risk.policy_version_activated` and `fixora.trust_risk.policy_version_retired`
 v1, with their payload types in the owning domain's `src/contracts/events.ts` (the requirement's
-step 3), not in `@fixora/event-types`. The `pii_classification` and `retention_class` fields of
-Catalog section 24 belong to FIX-HOME-004 and are not yet recorded per event.
+step 3), not in `@fixora/event-types`. FIX-HOME-004 registered the seven Wave 1 Home Intelligence
+events (`fixora.home_intelligence.property_created` first) and the two metadata fields below.
+
+## Customer & Identity events (FIX-ID-004)
+
+Eighteen v1 events under `customer-identity/` (producer `customer-identity`), identifiers only, `additionalProperties: false`: `USER_REGISTERED`, `USER_VERIFIED`, `USER_SUSPENDED`, `USER_CLOSED`, `USER_REINSTATED`, `HOUSEHOLD_CREATED`, `HOUSEHOLD_MEMBER_INVITED`, `HOUSEHOLD_MEMBER_JOINED`, `HOUSEHOLD_OWNER_PROMOTED`, `PROPERTY_ACCESS_GRANTED`, `PROPERTY_ACCESS_REVOKED`, `CONSENT_GRANTED` (type restricted to the five FIX-ID-001 consent types), `CONSENT_WITHDRAWN`, `TERMS_ACCEPTED`, `COMMUNICATION_PREFERENCE_CHANGED`, `ROLE_ASSIGNED`, `ROLE_REVOKED` and the account-deletion trigger `USER_DELETION_DUE`.
+
+## Registry metadata: `pii_classification` and `retention_class`
+
+Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the
+values to the owning domain. FIX-HOME-004 (decision D9) added them to `registry.schema.json`: both
+are **required exactly when `status` is `registered`** and forbidden on a `pending` entry, which has
+no payload to classify. Nothing in the registry decides a value; the owning domain records it when
+it registers the contract, and the independent review of that requirement checks it.
+
+- **`pii_classification`** is the Data Architecture section 9 classification (`PUBLIC`, `INTERNAL`,
+  `CONFIDENTIAL`, `RESTRICTED`) of the personal data the **payload** may carry; the envelope's
+  `actor_id` is governed by ADR-0012 R3 and FD-14 statement 3, not by this field. The readings
+  FIX-HOME-004 recorded: `INTERNAL` when the payload holds internal identifiers, statuses and codes
+  only (a user or household id resolves to a person only through Customer & Identity, whose link is
+  erased on deletion while the id stays); `CONFIDENTIAL` when it carries a personal-data or
+  property-data value, or a free-form string that could (contact data, an address part, a serial or
+  model number, a fact value). A `RESTRICTED` payload would trigger the access restriction of
+  Catalog section 28; none is registered. The stored row's class is the retention registry's
+  (`delivered-outbox-event` is `CONFIDENTIAL` for the whole table), which a payload at or below that
+  level is consistent with.
+- **`retention_class`** is the `id` of a class in the FIX-DATA-007 retention registry
+  (`platform/retention/src/registry.ts`), never a duration: the class points at the founder-decided
+  window (FD-14 statement 8: a delivered outbox row is kept 30 days). Every registered event is
+  stored in `platform.outbox_events` and nowhere else, so every entry names
+  `delivered-outbox-event`; `platform/retention/src/event-registry.test.ts` holds the two registries
+  together and fails on an unknown class.
+
+Values recorded by FIX-HOME-004: the seven Home Intelligence events `INTERNAL`; the two Trust & Risk
+policy-version events `INTERNAL` (FIX-RISK-004 hand-off H-1: no personal data);
+`consent_granted` **provisionally** `CONFIDENTIAL`, because its `scope` and
+`policy_or_terms_version` are free-form strings under the reading above; its owner, Customer &
+Identity, sets the final value when FIX-ID-004 tightens that contract (FIX-HOME-004 hand-off H-1').

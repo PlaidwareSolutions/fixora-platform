@@ -12,6 +12,7 @@ import {
   readBody,
 } from './command-support.js';
 import { declareIdentityPermission } from './permission.js';
+import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `RegisterUser` (FIX-ID-002 decision D7; AC-02, AC-14): one transaction creates the `User`
@@ -125,30 +126,38 @@ export function registerUser(
         scope_id: null,
       },
     });
-    return {
-      outcome: 'created',
-      aggregateId: user.id,
-      data: userAccountDto(user),
-      event: {
-        eventType: 'USER_REGISTERED',
-        aggregateType: 'user',
+    // FIX-ID-004 D6: the registering user is the actor of USER_REGISTERED; ROLE_ASSIGNED is
+    // recorded as the registered system actor, in the same transaction
+    return appendCommandEvents(
+      runtime,
+      tx,
+      { type: 'user', id: user.id },
+      {
+        outcome: 'created',
         aggregateId: user.id,
-        facts: { user_id: user.id, account_status: user.status },
-      },
-      additionalEvents: [
-        {
-          eventType: 'ROLE_ASSIGNED',
-          aggregateType: 'role_assignment',
-          aggregateId: assignmentId,
-          facts: {
-            role_assignment_id: assignmentId,
-            user_id: user.id,
-            role_key: role.key,
-            scope_type: 'platform',
-            scope_id: null,
-          },
+        data: userAccountDto(user),
+        event: {
+          eventType: 'USER_REGISTERED',
+          aggregateType: 'user',
+          aggregateId: user.id,
+          facts: { user_id: user.id, account_status: user.status },
         },
-      ],
-    };
+        additionalEvents: [
+          {
+            eventType: 'ROLE_ASSIGNED',
+            aggregateType: 'role_assignment',
+            aggregateId: assignmentId,
+            facts: {
+              role_assignment_id: assignmentId,
+              user_id: user.id,
+              role_key: role.key,
+              scope_type: 'platform',
+              scope_id: null,
+            },
+          },
+        ],
+      },
+      assignmentActor,
+    );
   });
 }

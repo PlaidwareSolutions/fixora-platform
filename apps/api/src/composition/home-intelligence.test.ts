@@ -1,6 +1,7 @@
 import { createStaticWaitlistConsent } from '@fixora/domain-home-intelligence/application';
 import type { Database } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -10,10 +11,10 @@ import {
 import { createWaitlistConsentAdapter } from './waitlist-consent.js';
 
 /**
- * FIX-HOME-002 decisions D1 and D11 and FIX-HOME-006 D8: the production composition passes the
- * application nothing but the database, the logger, the telemetry and the waitlist-consent port
- * (never the test-only fixed clock or system-actor override), and composes eighteen commands and
- * ten queries.
+ * FIX-HOME-002 decisions D1 and D11, FIX-HOME-006 D8 and FIX-HOME-004 D6: the production
+ * composition passes the application nothing but the database, the logger, the telemetry, the
+ * waitlist-consent port and the outbox (never the test-only fixed clock or system-actor override),
+ * and composes eighteen commands and ten queries.
  */
 const logger = createLogger({
   identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -23,10 +24,13 @@ const database = {
   transaction: () => Promise.reject(new Error('no transaction in this unit test')),
 } as unknown as Database;
 const waitlistConsent = createStaticWaitlistConsent();
+const outbox = {
+  append: () => Promise.reject(new Error('no append in this unit test')),
+} as unknown as Outbox;
 
 describe('composeHomeIntelligence', () => {
-  test('the application options are exactly database, logger, telemetry and the consent port', () => {
-    const deps = { database, logger, telemetry: NOOP_TELEMETRY, waitlistConsent };
+  test('the application options are exactly database, logger, telemetry, the consent port and the outbox', () => {
+    const deps = { database, logger, telemetry: NOOP_TELEMETRY, waitlistConsent, outbox };
     const options = homeIntelligenceApplicationOptions({
       ...deps,
       clock: () => new Date(0),
@@ -35,10 +39,12 @@ describe('composeHomeIntelligence', () => {
     expect(Object.keys(options).sort()).toEqual([
       'database',
       'logger',
+      'outbox',
       'telemetry',
       'waitlistConsent',
     ]);
     expect(options.waitlistConsent).toBe(waitlistConsent);
+    expect(options.outbox).toBe(outbox);
   });
 
   test('composes the Wave 1 commands and queries, and refuses missing dependencies', () => {
@@ -47,10 +53,20 @@ describe('composeHomeIntelligence', () => {
       logger,
       telemetry: NOOP_TELEMETRY,
       waitlistConsent,
+      outbox,
     });
     expect(Object.keys(application.commands)).toHaveLength(18);
     expect(Object.keys(application.queries)).toHaveLength(10);
     expect(() => composeHomeIntelligence(undefined as never)).toThrow(TypeError);
+    // FIX-HOME-004 D5: a composition without an outbox cannot drop events silently
+    expect(() =>
+      composeHomeIntelligence({
+        database,
+        logger,
+        telemetry: NOOP_TELEMETRY,
+        waitlistConsent,
+      } as never),
+    ).toThrow(TypeError);
   });
 });
 

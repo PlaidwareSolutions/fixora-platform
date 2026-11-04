@@ -890,6 +890,14 @@ describe('Role and property access commands (D2, D10; AC-09)', () => {
             { id: GRANT_ID, state: 'ended' },
           ),
         ),
+      // FIX-ID-004 D3: the revocation event names the assignment's user, role and scope
+      loadAssignmentFacts: () =>
+        Promise.resolve({
+          userId: OTHER_USER_ID,
+          roleKey: 'platform_admin',
+          scopeType: 'platform',
+          scopeId: null,
+        }),
     });
     const { runtime } = testRuntime(store);
     const { tx, audits } = fakeTransaction();

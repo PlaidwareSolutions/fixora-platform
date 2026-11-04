@@ -1,6 +1,6 @@
 # ADR-0013: Browser session transport
 
-**Status:** Proposed (2026-11-03, drafted by engineering for FIX-HO-001, register item OD-HO-001-02; the founder accepts or rejects it)
+**Status:** Accepted (2026-11-03, by the founder; drafted by engineering for FIX-HO-001, register item OD-HO-001-02, proposed and merged through PR #189, merge commit `536a92a`)
 
 ## Context
 

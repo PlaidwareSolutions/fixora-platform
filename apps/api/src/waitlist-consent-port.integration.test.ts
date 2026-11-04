@@ -122,7 +122,7 @@ describe('the real adapter over Customer & Identity on a one-connection decision
   });
 
   const command = (userId: string, name: 'grantConsent' | 'withdrawConsent') =>
-    runWithContext({ correlation_id: `fixture-consent-${randomUUID()}` }, () =>
+    runWithContext({ correlation_id: randomUUID() }, () =>
       a().faults.transaction((tx) =>
         a().application.commands[name](tx, {
           actor: { type: 'user', userId },

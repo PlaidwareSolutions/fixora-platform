@@ -92,6 +92,7 @@ describe('FIX-ID-002 household, role and property access commands against a real
       'identity.household_members',
       'identity.households',
       'platform.audit_events',
+      'platform.outbox_events',
     ]);
     t1();
     expect(await h().app.queries.getHousehold(created.household_id)).toMatchObject({
@@ -219,7 +220,11 @@ describe('FIX-ID-002 household, role and property access commands against a real
         body: { role_key: roleKey, scope: { type: 'platform' }, reason: 'Fixture access' },
       }),
     );
-    expect(assigned.tables).toEqual(['identity.role_assignments', 'platform.audit_events']);
+    expect(assigned.tables).toEqual([
+      'identity.role_assignments',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
     t1();
     const assignmentId = valueOf(assigned).data.role_assignment_id;
     expect(await h().app.queries.getPermissions(target.userId)).toEqual({
@@ -275,7 +280,11 @@ describe('FIX-ID-002 household, role and property access commands against a real
         body: { property_id: propertyId, grantee_type: 'household', grantee_id: householdId },
       }),
     );
-    expect(granted.tables).toEqual(['identity.property_access_grants', 'platform.audit_events']);
+    expect(granted.tables).toEqual([
+      'identity.property_access_grants',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
     t1();
     const grantId = valueOf(granted).data.property_access_grant_id;
     const facade = createCustomerIdentityFacade({ database: db() });

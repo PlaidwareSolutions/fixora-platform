@@ -166,7 +166,8 @@ queue that cannot be reached (the store's connection closes the same way); after
 reconnecting client the Node.js process may take up to about two seconds to exit while the client
 winds down. BullMQ's own queue errors are reported through the structured logger as
 `QUEUE_PUBLISH_FAILED` (never printed raw), and `isAvailable()` tells the dispatcher to skip a tick
-while the connection is reconnecting, so an outage never burns a row's attempts. No worker, job processor, scheduler or consumer exists here.
+while the connection is reconnecting, so an outage never burns a row's attempts. `createEventJobWorker(...)` (FIX-ID-004 D8) is the production consumer runner's BullMQ half and the only
+place a BullMQ `Worker` is created: it takes `event.dispatch` jobs from `core-jobs`, passes each to `process(job)` with a 1-based `attempt` and a `final` flag, delays a failed attempt by `eventJobBackoffMs` (exponential from `backoffBaseMs`, capped at `backoffMaxMs`), bounds each attempt by `jobTimeoutMs` (a hung handler fails with `EVENT_CONSUMER_TIMEOUT` and counts as an attempt), calls `onExhausted` once after the last attempt and completes the job, keeps finished jobs for `jobRetentionMs`, and stops on an aborted signal. Routing, `consumeOnce` and failure records live in the worker app (`apps/worker/src/consumers.ts`). No scheduler exists here.
 
 `createQueueDepthReader({ connection, environment, logger })` (FIX-OBS-003) reads the depth of the
 approved queues: `read()` returns BullMQ's `waiting`, `prioritized`, `waiting-children`, `active`, `delayed` and `failed` counts for each

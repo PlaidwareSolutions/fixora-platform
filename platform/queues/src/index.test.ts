@@ -7,6 +7,7 @@ describe('the entry points', () => {
   test('the root entry exposes exactly the public contract', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'DEFAULT_EVENT_QUEUE',
+      'EVENT_CONSUMER_TIMEOUT',
       'EVENT_DISPATCH_JOB',
       'EVENT_QUEUE_ROUTES',
       'KEY_SEGMENT',
@@ -25,11 +26,13 @@ describe('the entry points', () => {
       'assertTtl',
       'createBullmqEventPublisher',
       'createCache',
+      'createEventJobWorker',
       'createLock',
       'createLoggedQueueFactory',
       'createQueueConnection',
       'createQueueDepthReader',
       'createRedisStore',
+      'eventJobBackoffMs',
       'isEnvironment',
       'isKeySegment',
       'isQueueName',

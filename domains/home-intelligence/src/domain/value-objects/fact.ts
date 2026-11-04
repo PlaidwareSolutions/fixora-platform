@@ -18,8 +18,14 @@ export type FactSubject =
 /** The longest attribute key stored. */
 export const MAX_ATTRIBUTE_LENGTH = 64;
 
-/** Dotted lower-case snake-case segments: `year_built`, `identifier.serial`. A key, never text. */
-export const ATTRIBUTE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
+/**
+ * Dotted lower-case snake-case segments: `year_built`, `identifier.serial`. A key, never text. No
+ * segment ends with an underscore or holds two in a row (`year_`, `a__b`): the same rule as the
+ * `attribute` pattern of the registered fact-event schemas (FIX-HOME-004 review R3), so every
+ * stored fact can be disputed or superseded. The database check (migration 0008) is looser; this
+ * domain rule is the gate every write passes.
+ */
+export const ATTRIBUTE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*)*$/;
 
 export function isAttribute(value: unknown): value is string {
   return typeof value === 'string' && value.length <= MAX_ATTRIBUTE_LENGTH && ATTRIBUTE.test(value);

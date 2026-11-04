@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:household_created:v1",
+  "title": "fixora.customer_identity.household_created payload, version 1",
+  "description": "A user created a household and became its first member with the household role owner (CreateHousehold). Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["household_id", "created_by_user_id", "household_member_id", "household_role"],
+  "properties": {
+    "household_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_by_user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "household_member_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "household_role": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+      "maxLength": 64
+    }
+  }
+}

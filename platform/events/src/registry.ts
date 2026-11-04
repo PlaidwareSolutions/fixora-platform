@@ -22,6 +22,13 @@ export interface RegistryEntry {
   /** Relative to contracts/events; present exactly when `status` is `registered`. */
   readonly payloadSchema?: string;
   readonly examples?: string;
+  /**
+   * Canonical Event Catalog section 24 metadata (FIX-HOME-004 D9), present exactly when `status` is
+   * `registered`: the Data Architecture section 9 classification of the payload's personal data,
+   * and the FIX-DATA-007 retention class the stored event belongs to.
+   */
+  readonly piiClassification?: string;
+  readonly retentionClass?: string;
 }
 
 export interface RegistryDocument {
@@ -113,6 +120,10 @@ export function readRegistry(value: unknown): {
       status: raw.status === 'registered' ? 'registered' : 'pending',
       ...(typeof raw.payload_schema === 'string' ? { payloadSchema: raw.payload_schema } : {}),
       ...(typeof raw.examples === 'string' ? { examples: raw.examples } : {}),
+      ...(typeof raw.pii_classification === 'string'
+        ? { piiClassification: raw.pii_classification }
+        : {}),
+      ...(typeof raw.retention_class === 'string' ? { retentionClass: raw.retention_class } : {}),
     };
     events.push(Object.freeze(entry));
   });

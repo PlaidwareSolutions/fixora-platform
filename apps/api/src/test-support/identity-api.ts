@@ -58,7 +58,12 @@ import {
   createDatabaseTestAdmin,
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
-import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  loadEventContracts,
+} from '@fixora/platform-events';
+import { createOutbox } from '@fixora/platform-outbox';
 import {
   type MemorySink,
   NOOP_TELEMETRY,
@@ -378,6 +383,14 @@ export async function startIdentityApi(
       [expiredToken]: { subject: `expired-${run}`, expired: true },
     },
   });
+  // FIX-HOME-004 D6 and FIX-ID-004 D7: one real outbox over the repository's event contracts, as the
+  // bootstrap composes it; the application with the test system actor appends through a second
+  // one that also accepts the suites' registry (production composes no override)
+  const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
+  const testActorOutbox = createOutbox({
+    contracts: loadEventContracts({ repositoryRoot }),
+    registry: TEST_SYSTEM_ACTORS.registry,
+  });
   // FIX-ID-005 D14: the identity composition records its telemetry (the authoriser's counters)
   const identityMetrics: TelemetryRecord[] = [];
   const composition = composeCustomerIdentity({
@@ -391,6 +404,7 @@ export async function startIdentityApi(
         },
       },
     }),
+    outbox,
   });
   const authorizer = createSwitchableAuthorizer(composition.authorizer);
   let resolverFailure: Error | undefined;
@@ -408,6 +422,7 @@ export async function startIdentityApi(
     database: faults,
     logger,
     telemetry: NOOP_TELEMETRY,
+    outbox: testActorOutbox,
     systemActors: TEST_SYSTEM_ACTORS,
   });
   // FIX-HOME-006 D8: the real consent adapter over the facade on the decision pool, counted and
@@ -431,10 +446,12 @@ export async function startIdentityApi(
       consentFailure = error;
     },
   };
-  // FIX-HOME-002: the home routes too, with the composed list over the identity facade
+  // FIX-HOME-002: the home routes too, with the composed list over the identity facade;
+  // FIX-HOME-004 D6: over a real outbox on the repository's event contracts, as the bootstrap does
   const metrics: TelemetryRecord[] = [];
   const home = createHomeIntelligenceApplication({
     database: faults,
+    outbox,
     logger,
     telemetry: createTelemetry({
       identity: IDENTITY,
@@ -635,7 +652,7 @@ export async function register(
 /** Verifies a user through the application as the test system actor (`VerifyUser` has no route). */
 export async function verify(api: IdentityApi, userId: string, version: number): Promise<number> {
   // a system command runs in a job's unit of work: its audit row carries the job's correlation
-  const result = await runWithContext({ correlation_id: `fixture-verify-${randomUUID()}` }, () =>
+  const result = await runWithContext({ correlation_id: randomUUID() }, () =>
     api.faults.transaction((tx) =>
       api.application.commands.verifyUser(tx, {
         actor: { type: 'system', id: TEST_SYSTEM_ACTOR_ID },
