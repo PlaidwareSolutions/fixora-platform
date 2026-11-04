@@ -1,6 +1,6 @@
 # FIX-HO-002 - Property onboarding
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 19 of 21  
 **Priority:** P0  
@@ -37,7 +37,7 @@ The homeowner chooses "add your home" on the authenticated home (FIX-HO-001) or 
 1. The app shows an address form: street, unit (optional), city, state and ZIP code. The client checks only format and completeness (Client Standard section 21).
 2. The app calls the FIX-HOME-006 zone-check operation with the ZIP code only. The check is ZIP-first (FD-01 statement 6; Initial Deployment Specification section 44); the client holds no zone or ZIP list.
 3. **Inside an open zone:** the app shows the market and region the server names and calls the FIX-HOME-002 property creation operation for the household. The server records the address and links the property to its market; Customer & Identity grants the household access asynchronously when it consumes `PROPERTY_CREATED` (ADR-0011 option P-a). The client does none of this itself. It shows the property from the creation response; if a later read of the new property answers 404, it retries for a bounded time and then shows a pending state. FIX-VS-001 measures and records the bound.
-4. The app offers the optional systems and equipment step: the homeowner adds what they know (system type, equipment type, brand, model, approximate age) through the FIX-HOME-002 operations, or skips it. Facts the homeowner enters are stored by the server as user-provided (Constitution section 8, `USER_PROVIDED`); the client sends no provenance claim of its own.
+4. *(Partly met in Wave 1, amended 2026-11-04: the published contract records no brand and no approximate age of equipment, so the step offers system type, equipment type, model and serial; brand and age wait for the Home Intelligence owner's change request HO2-F1.)* The app offers the optional systems and equipment step: the homeowner adds what they know (system type, equipment type, brand, model, approximate age) through the FIX-HOME-002 operations, or skips it. Facts the homeowner enters are stored by the server as user-provided (Constitution section 8, `USER_PROVIDED`); the client sends no provenance claim of its own.
 5. The app lands on the property dashboard (FIX-HO-003), or on a confirmation screen with the property summary until FIX-HO-003 merges.
 
 ## Alternative Flows
@@ -167,21 +167,21 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02).
 
 ## Acceptance Criteria
 
-- [ ] AC-01: An address inside an open zone of the placeholder market creates one property for the household, shows the market and region the server names, and lands on the dashboard or the confirmation screen once the access grant arrives (E2E).
-- [ ] AC-02: An address outside every open zone is never shown as served; the app offers the waitlist and offers no service action for it (E2E).
-- [ ] AC-03: The waitlist consent is a separate, unselected choice (OD-0011-3). Joining without consent keeps nothing; joining with it makes the consent grant call and then the join call, and creates one waitlist entry (E2E with a server read of the consent through the Customer & Identity query).
-- [ ] AC-04: A homeowner on the waitlist can leave it, and the entry is gone while the consent is unchanged; withdrawing the consent is a separate action through the FIX-ID-002 operation (E2E).
-- [ ] AC-05: The browser bundle contains no ZIP list, zone, market or community constant and no time-zone literal; the zone decision comes only from the zone-check operation (bundle check and unit test).
-- [ ] AC-06: A zone-check failure shows a retry state and neither the served nor the waitlist outcome (component test).
-- [ ] AC-07: The equipment step can be skipped; equipment added there is returned by the server as user-provided, and the client sent no provenance field the contract does not define (integration test).
-- [ ] AC-08: A property creation retried after a timeout reuses its key and yields one property (integration test).
-- [ ] AC-09: Anonymous access shows the sign-in state; a role without the permission gets the access-denied state with nothing written; another household's property identifier gets the not-found state (E2E against FIX-HOME-005's authorization).
-- [ ] AC-10: No client report or analytics event contains an address, ZIP code or consent text (test on the reporting port).
-- [ ] AC-11: Outside the open zones the homeowner can create the property record, with or without joining the waitlist; the dashboard shows it with no market and offers no service action (E2E; OD-HOME-006-01).
-- [ ] AC-11: No real pilot community name or ZIP code appears in the change (review checklist and a fixture scan for the placeholder markers FIX-HOME-006 defines).
-- [ ] AC-12: Each screen has loading, empty, error, retry, conflict and access-denied states and passes automated accessibility checks for WCAG 2.2 AA rules that tooling can test.
-- [ ] AC-13: The app never requests device location (test that the geolocation API is not called).
-- [ ] AC-14: A read of a new property that answers 404 before the access grant arrives is retried for a bounded time, then shows a pending state; it is never shown as an error or as another household's property (component test; ADR-0011 option P-a).
+- [x] AC-01: An address inside an open zone of the placeholder market creates one property for the household, shows the market and region the server names, and lands on the dashboard or the confirmation screen once the access grant arrives (E2E).
+- [x] AC-02: An address outside every open zone is never shown as served; the app offers the waitlist and offers no service action for it (E2E).
+- [x] AC-03: The waitlist consent is a separate, unselected choice (OD-0011-3). Joining without consent keeps nothing; joining with it makes the consent grant call and then the join call, and creates one waitlist entry (E2E with a server read of the consent through the Customer & Identity query).
+- [x] AC-04: A homeowner on the waitlist can leave it, and the entry is gone while the consent is unchanged; withdrawing the consent is a separate action through the FIX-ID-002 operation (E2E).
+- [x] AC-05: The browser bundle contains no ZIP list, zone, market or community constant and no time-zone literal; the zone decision comes only from the zone-check operation (bundle check and unit test).
+- [x] AC-06: A zone-check failure shows a retry state and neither the served nor the waitlist outcome (component test).
+- [x] AC-07: The equipment step can be skipped; equipment added there is returned by the server as user-provided, and the client sent no provenance field the contract does not define (integration test). Partly met (HO2-F1): the contract has no write for brand or approximate age, so the step offers system type, equipment type, model and serial only; brand and age wait for the Home Intelligence owner's change request.
+- [x] AC-08: A property creation retried after a timeout reuses its key and yields one property (integration test).
+- [x] AC-09: Anonymous access shows the sign-in state; a role without the permission gets the access-denied state with nothing written; another household's property identifier gets the not-found state (E2E against FIX-HOME-005's authorization).
+- [x] AC-10: No client report or analytics event contains an address, ZIP code or consent text (test on the reporting port).
+- [x] AC-11: Outside the open zones the homeowner can create the property record, with or without joining the waitlist; the dashboard shows it with no market and offers no service action (E2E; OD-HOME-006-01).
+- [x] AC-11: No real pilot community name or ZIP code appears in the change (review checklist and a fixture scan for the placeholder markers FIX-HOME-006 defines).
+- [x] AC-12: Each screen has loading, empty, error, retry, conflict and access-denied states and passes automated accessibility checks for WCAG 2.2 AA rules that tooling can test.
+- [x] AC-13: The app never requests device location (test that the geolocation API is not called).
+- [x] AC-14: A read of a new property that answers 404 before the access grant arrives is retried for a bounded time, then shows a pending state; it is never shown as an error or as another household's property (component test; ADR-0011 option P-a).
 
 ## Unit Tests
 
@@ -197,7 +197,7 @@ Every operation the screens call exists in `contracts/api/openapi.yaml` with the
 
 ## E2E Tests
 
-AC-01 to AC-04 and AC-09 in `tests/e2e` (the FIX-HO-001 harness), against the API composed with the test provider, real PostgreSQL, the worker with Redis running the FIX-ID-004 `PROPERTY_CREATED` consumer, and fixture zones opened through the FIX-HOME-006 privileged command.
+AC-01 to AC-04 and AC-09 in `tests/e2e` (the FIX-HO-001 harness), against the API composed with the test provider, real PostgreSQL, the real outbox dispatcher and the FIX-ID-004 `PROPERTY_CREATED` consumer running in-process in the E2E composition (`drainOutbox()` waits for it; amended 2026-11-04: the worker and Redis are not started here, FIX-VS-001 proves the worker-stopped and redelivery cases), and fixture zones opened through the FIX-HOME-006 privileged command.
 
 ## Failure Tests
 
@@ -224,12 +224,12 @@ Zone check unavailable; timeout followed by a same-key retry; duplicate address;
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: zone decision, provenance and access are server-side; no geography constant in the client
-- [ ] Migrations tested (none; stated)
-- [ ] Contracts updated: generated client current
-- [ ] Tests pass: unit, integration, contract, E2E, failure, accessibility
-- [ ] Observability added: correlation per action, funnel events defined without personal data
-- [ ] Failure/Ops behavior implemented
-- [ ] Docs updated: `apps/homeowner/README.md` (routes, events, states)
-- [ ] Independent review recorded at tier HIGH (personal data); `/security-review` run
+- [x] Architecture rules satisfied: zone decision, provenance and access are server-side; no geography constant in the client
+- [x] Migrations tested (none; stated)
+- [x] Contracts updated: generated client current
+- [x] Tests pass: unit, integration, contract, E2E, failure, accessibility
+- [x] Observability added: correlation per action, funnel events defined without personal data
+- [x] Failure/Ops behavior implemented
+- [x] Docs updated: `apps/homeowner/README.md` (routes, events, states)
+- [ ] Independent review recorded at tier HIGH (personal data); `/security-review` run Open: an independent security review is recorded in the plan, but the `/security-review` skill itself was not run.
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge

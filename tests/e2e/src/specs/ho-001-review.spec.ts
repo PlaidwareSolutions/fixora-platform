@@ -9,6 +9,7 @@ import {
   mintPrincipal,
   restoreProvider,
   test,
+  WEB_ORIGIN,
 } from '../harness/index.js';
 
 /**
@@ -144,7 +145,7 @@ test('item 11, 13, AC-15: an unexpected 500 shows the support reference and the 
       status: 500,
       contentType: 'application/json',
       headers: {
-        'access-control-allow-origin': 'http://127.0.0.1:3101',
+        'access-control-allow-origin': WEB_ORIGIN,
         'access-control-expose-headers': 'x-correlation-id',
         'x-correlation-id': correlation,
       },

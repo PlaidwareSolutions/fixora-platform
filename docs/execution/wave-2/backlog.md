@@ -6,7 +6,7 @@ Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE a
 
 | Seq | ID | Title | Early start (analysis) | Blocking decision |
 | --- | --- | --- | --- | --- |
-| 01 | FIX-DIAG-001 | Diagnosis & AI: schema, aggregate and repository foundation | Approved 2026-11-03 (lane A, alongside Wave 1) | OD-DIAG-001-01 (transcripts on deletion), OD-DIAG-001-02 (extracted audio track; photos decided), not blocking the build |
+| 01 | FIX-DIAG-001 | Diagnosis & AI: schema, aggregate and repository foundation | Approved 2026-11-03 (lane A, alongside Wave 1) | OD-DIAG-001-01 (anonymised transcript as a property fact), OD-DIAG-001-02 (extracted audio track; photos decided), not blocking the build or the deletion of transcripts |
 | 02 | FIX-DIAG-003 | Diagnosis & AI: state-machine and invariant enforcement | Approved 2026-11-03 (lane A, after FIX-DIAG-001 merges) | OD-DIAG-003-01 setting only |
 | 03 | FIX-DIAG-002 | Diagnosis & AI: command/query application layer | Plan now; implement after FIX-ID-005 merges (merged) | OD-W2-02, OD-W2-03, OD-W2-04 (placeholders keep it moving) |
 | 04 | FIX-DIAG-004 | Diagnosis & AI: canonical events and consumers (Part A) | Could, after FIX-DIAG-002 | None |
