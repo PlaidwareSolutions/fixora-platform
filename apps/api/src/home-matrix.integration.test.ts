@@ -446,7 +446,7 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
     (result.body.meta as { correlation_id: string }).correlation_id;
 
   async function grantWaitlistConsent(userId: string): Promise<void> {
-    await runWithContext({ correlation_id: `fixture-consent-${randomUUID()}` }, () =>
+    await runWithContext({ correlation_id: randomUUID() }, () =>
       a().faults.transaction((tx) =>
         a().application.commands.grantConsent(tx, {
           actor: { type: 'user', userId },
@@ -570,6 +570,8 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
 
   beforeAll(async () => {
     api = await startIdentityApi();
+    // each provider starts on a fresh database, so the geography records are back at version 1
+    Object.assign(geography, { market: 1, region: 1, community: 1 });
     // registration switches the authoriser, so every user exists before the provider installs its own
     partial = (await activeUser(a())).principal;
     home = await provider.setUp(a());
@@ -864,7 +866,31 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
         }
         expect(await homeRowCounts(a().admin), fault).toEqual(before);
       }
+      if (h().provesRoles) {
+        // the real authoriser's own outage: it cannot read its permission data
+        h().apply();
+        expect(a().authorizer.real).toBe(true);
+        a().faults.onStatement((sql) => {
+          if (sql.includes('FROM identity.permissions WHERE key = $1')) {
+            throw new Error('injected permission lookup failure');
+          }
+        });
+        const before = await homeRowCounts(a().admin);
+        for (const route of ROUTES) {
+          for (const kind of ['owner', 'admin'] as const) {
+            const refused = await send(route, principalOf(kind), context);
+            expect([kind, route.operationId, refused.status, refused.code]).toEqual([
+              kind,
+              route.operationId,
+              503,
+              AUTH_AUTHORIZER_UNAVAILABLE.code,
+            ]);
+          }
+        }
+        expect(await homeRowCounts(a().admin), 'real outage').toEqual(before);
+      }
     } finally {
+      a().faults.onStatement(undefined);
       h().apply();
     }
   });
@@ -952,6 +978,43 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
     ]) {
       expect(text, secret).not.toContain(secret);
     }
+  });
+
+  test('AC-04, R9: a real market-scoped assignment grants no Home key; with the automatic homeowner assignment beside it the property list answers 200 empty (deviation 1)', async () => {
+    if (!h().provesRoles) return;
+    const list = ROUTES.find((route) => route.operationId === 'listProperties');
+    if (list === undefined) throw new Error('no list route');
+    const fixture = await propertyFixture();
+    const context: Context = { fixture, householdId: h().householdId, entryId: decoyEntryId };
+    const market = actor('marketOnly').userId;
+    // the fixture is what it claims: one active market assignment, no other active assignment
+    const held = await a().admin.rows<{ scope_type: string }>(
+      'SELECT scope_type FROM identity.role_assignments WHERE user_id = $1 AND revoked_at IS NULL',
+      [market],
+    );
+    expect(held.map((row) => row.scope_type)).toEqual(['market']);
+    const alone = await send(list, principalOf('marketOnly'), context);
+    expect([alone.status, alone.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    // a second user with the same kind of market assignment AND the homeowner assignment every
+    // registration gives (OD-ID-002-03): the homeowner's property.list key answers, the market adds nothing
+    const both = await activeUser(a());
+    await a().admin.rows(
+      `INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id)
+       SELECT $1, ra.role_id, 'market', ra.scope_id FROM identity.role_assignments ra
+        WHERE ra.user_id = $2 AND ra.scope_type = 'market' AND ra.revoked_at IS NULL
+       RETURNING id`,
+      [both.userId, market],
+    );
+    const withHomeowner = await send(list, both.principal, context);
+    expect(withHomeowner.status).toBe(200);
+    expect(withHomeowner.data.items ?? withHomeowner.data.properties ?? []).toEqual([]);
+    // and the market assignment still reaches no property
+    const hidden = await send(
+      ROUTES.find((route) => route.operationId === 'getProperty') ?? list,
+      both.principal,
+      context,
+    );
+    expect([hidden.status, hidden.code]).toEqual([404, 'HOME_PROPERTY_NOT_FOUND']);
   });
 
   test('the self-service groups and the management groups are the routes FIX-HOME-006 declares with no resource', () => {

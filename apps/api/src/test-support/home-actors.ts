@@ -18,6 +18,8 @@
  * (`provesRoles`), and the completion report marks those cells "partly met until FIX-ID-005".
  * Test-only: excluded from the build.
  */
+import { randomUUID } from 'node:crypto';
+
 import {
   GEOGRAPHY_MANAGE,
   GEOGRAPHY_READ,
@@ -164,11 +166,95 @@ export const allowanceActorProvider: HomeActorProvider = Object.freeze({
 });
 
 /**
- * The providers the matrix runs under. Provider B (the composed Customer & Identity `Authorizer`
- * through `api.authorizer.use(...)`, with the actors set up through Customer & Identity operations
- * and FIX-ID-005's member, `platform_admin` and `market`-only fixtures; plan section 1.8 items 1 to
- * 3) joins this list on the rebase after FIX-ID-005 (#182) merges.
+ * Provider B (plan D2): the real Customer & Identity `Authorizer` (`api.authorizer.useReal()`),
+ * with every actor set up as data, never by role name (ADR-0012 R10): the owner by creating a
+ * household; the member by a `household_members` row whose household role holds `property.read` but
+ * not `property.archive`; the admin by a platform assignment of the staff role that holds
+ * `user.reinstate` (the first-administrator fixture of FIX-ID-005); the stranger as registered (the
+ * automatic `homeowner` assignment gives it the self-service keys); the `marketOnly` holder by a
+ * market-scoped staff role linked to every Home key, assigned at a market id, with the automatic
+ * `homeowner` assignment revoked so the market assignment is the only one it holds (R9: it grants
+ * nothing in Wave 1).
  */
+export const realActorProvider: HomeActorProvider = Object.freeze({
+  name: 'provider B (the real Customer & Identity authoriser)',
+  async setUp(api: IdentityApi): Promise<HomeActors> {
+    const owner = await homeowner(api);
+    const member = await activeUser(api);
+    const stranger = await activeUser(api);
+    const marketOnly = await activeUser(api);
+    const admin = await activeUser(api);
+    const [memberRole] = await api.admin.rows<{ household_role: string }>(
+      `SELECT h.household_role FROM identity.household_role_permissions h
+         JOIN identity.permissions p ON p.id = h.permission_id
+        GROUP BY h.household_role
+       HAVING bool_or(p.key = 'property.read') AND NOT bool_or(p.key = 'property.archive')`,
+    );
+    if (memberRole === undefined) throw new Error('no household role reads but cannot archive');
+    await api.admin.rows(
+      'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3) RETURNING id',
+      [owner.householdId, member.userId, memberRole.household_role],
+    );
+    await api.admin.rows(
+      `INSERT INTO identity.role_assignments (user_id, role_id, scope_type)
+       SELECT $1, r.id, 'platform' FROM identity.roles r
+         JOIN identity.role_permissions rp ON rp.role_id = r.id
+         JOIN identity.permissions p ON p.id = rp.permission_id
+        WHERE p.key = 'user.reinstate' AND r.kind = 'staff' AND r.scope_type = 'platform'
+       RETURNING id`,
+      [admin.userId],
+    );
+    const [marketRole] = await api.admin.rows<{ id: string }>(
+      `INSERT INTO identity.roles (key, kind, scope_type) VALUES ($1, 'staff', 'market') RETURNING id`,
+      [`fixture_market_${randomUUID().slice(0, 8)}`],
+    );
+    if (marketRole === undefined) throw new Error('market fixture role not created');
+    await api.admin.rows(
+      `INSERT INTO identity.role_permissions (role_id, permission_id)
+       SELECT $1, id FROM identity.permissions WHERE key = ANY($2::text[]) RETURNING role_id`,
+      [marketRole.id, ALL_HOME_KEYS],
+    );
+    await api.admin.rows(
+      `INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id)
+       VALUES ($1, $2, 'market', $3) RETURNING id`,
+      [marketOnly.userId, marketRole.id, randomUUID()],
+    );
+    await api.admin.rows(
+      `UPDATE identity.role_assignments SET revoked_at = now()
+        WHERE user_id = $1 AND scope_type = 'platform' AND revoked_at IS NULL RETURNING id`,
+      [marketOnly.userId],
+    );
+    const actor = (
+      kind: ActorKind,
+      user: { readonly principal: Principal; readonly userId: string } | undefined,
+    ): HomeActor => Object.freeze({ kind, principal: user?.principal, userId: user?.userId });
+    const actors: Record<ActorKind, HomeActor> = {
+      anonymous: actor('anonymous', undefined),
+      stranger: actor('stranger', stranger),
+      marketOnly: actor('marketOnly', marketOnly),
+      member: actor('member', member),
+      owner: actor('owner', owner),
+      admin: actor('admin', admin),
+    };
+    const apply = (): void => {
+      api.authorizer.useReal();
+    };
+    apply();
+    return Object.freeze({
+      provider: realActorProvider.name,
+      provesRoles: true,
+      actors: Object.freeze(actors),
+      householdId: owner.householdId,
+      async relate(propertyId: string) {
+        await grantHousehold(api, propertyId, owner.householdId);
+      },
+      apply,
+    });
+  },
+});
+
+/** The providers the matrix runs under, one switch (plan D2). */
 export const HOME_ACTOR_PROVIDERS: readonly HomeActorProvider[] = Object.freeze([
   allowanceActorProvider,
+  realActorProvider,
 ]);

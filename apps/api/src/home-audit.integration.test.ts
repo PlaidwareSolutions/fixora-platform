@@ -168,7 +168,7 @@ describe('FIX-HOME-005 audit inventory', () => {
   beforeAll(async () => {
     api = await startIdentityApi();
     home = await allowanceActorProvider.setUp(a());
-    await runWithContext({ correlation_id: `fixture-consent-${randomUUID()}` }, () =>
+    await runWithContext({ correlation_id: randomUUID() }, () =>
       a().faults.transaction((tx) =>
         a().application.commands.grantConsent(tx, {
           actor: { type: 'user', userId: userOf('stranger') },

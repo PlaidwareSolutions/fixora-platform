@@ -193,7 +193,7 @@ describe('FIX-HOME-002 failure paths through the API', () => {
   test('FIX-HOME-005: a waitlist join failing after its audit write leaves nothing; the same key then applies once', async () => {
     const user = await activeUser(a());
     allow(a(), [{ principal: user.principal, keys: ['waitlist.join'] }]);
-    await runWithContext({ correlation_id: `fixture-consent-${randomUUID()}` }, () =>
+    await runWithContext({ correlation_id: randomUUID() }, () =>
       a().faults.transaction((tx) =>
         a().application.commands.grantConsent(tx, {
           actor: { type: 'user', userId: user.userId },
