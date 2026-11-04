@@ -217,9 +217,49 @@ What changed for the re-proof. The E2E composition (`apps/api/src/test-support/e
 
 Not built (outside the task's four decisions): decision 5, the client "sign in again to continue" screen on `AUTH_RECENT_SIGN_IN_REQUIRED`; `@fixora/api-client` maps that code, and `AUTH_MULTI_FACTOR_REQUIRED`, to `session_expired` (review 12: both end in `_REQUIRED`, which the family rule would have read as validation; before that fix they classified as validation, not `unexpected`), so a screen asks the person to sign in again. No frozen contract changed except additively (section 2.10).
 
-### 2.9 Evidence of this update (run 2026-11-04 on PostgreSQL 16 `fixora_test_ho001`, Redis 9, Node 24 through pnpm)
+### 2.9 Completion evidence (branch head `07e6dcb`, 2026-11-04)
 
-See the pull request body. Nothing here was run against a live Stytch project.
+Written at the end of implementation, on this branch, for PR #181. Logs are in the lead's scratchpad `ho001-battery` directory. The requirement file is marked DONE here, as FIX-HOME-004's was, with the boxes ticked that this record proves; this branch sets no row of the progress report (DONE there means merged to `main`). Nothing was run against a live Stytch project.
+
+**Battery.** Every command exited 0. Node 24 through pnpm, local PostgreSQL 16, Redis 9.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` (82 tasks), `typecheck` (80), `build` (53), `contracts:validate` (54 tasks; 64 operations, contract version 1.0.0, generated artefacts current), `events:validate` (164 catalogued event types, 27 registered contracts with valid examples), `db:validate` (20 migrations, none new), `format:check`, `bundles:check` (5 clients, 57 files), planning docs (66 files) | all exit 0 |
+| `pnpm test:architecture` | 27 passed (28 tasks) |
+| `pnpm test` | 62 Turbo tasks; root `node:test` 1,278 pass, 0 fail; Vitest 3,081 passed, 1 skipped (pre-existing); of these `@fixora/api-client` 34, `@fixora/auth-client` 36, `@fixora/homeowner-web` 36, `@fixora/api` unit 218 |
+| `pnpm test:contract` (34 tasks) | 60 passed |
+| `pnpm test:integration`, local PostgreSQL | 41 of 41 tasks; `@fixora/api` 226 passed (34 files), Customer & Identity 243, Trust & Risk 338, Home Intelligence 212, worker 13 |
+| `pnpm test:integration:recovery` | 9 pass, 0 fail |
+| `pnpm test:e2e` | 15 of 15 (Chromium; `ho-001-harness`, `ho-001-journeys`, `ho-001-review` specs) |
+
+**PostgreSQL 18.** One `pnpm test:integration` run on PostgreSQL 18 ended with one Vitest worker crash in `apps/api` ("Worker exited unexpectedly"; 210 of 226 reported before the crash). No assertion failed. `apps/api` integration then passed 226 of 226 twice on PostgreSQL 18 at the same commit. The cause of the single worker exit is not established.
+
+**First battery after merging `main`.** It failed on a stale generated client and on a missing Trust & Risk composition in the E2E server (the Home Intelligence composition now needs it). Both were fixed in `07e6dcb` (client regenerated; the E2E composition composes Trust & Risk); the battery above is the rerun at that commit.
+
+**Acceptance criteria to proof.**
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `pnpm contracts:validate` ("generated artefacts current"; `OAS_GENERATED_STALE` fails on a stale client) and the generator tests in `platform/api-contract` (`load.test.ts`, `client.test.ts`, `cli.test.ts`) |
+| AC-02 | `packages/api-client/src/client.test.ts` (uuid ids and the three client headers on every call); `apps/api/src/api-client.integration.test.ts` "AC-02" (the echoed correlation id equals the one sent, against the real pipeline) |
+| AC-03 | E2E `ho-001-journeys.spec.ts` "AC-03, AC-06, AC-15": sign in, register, accept the placeholder terms, create the household as `owner`, home shows it. On the test provider and the real Customer & Identity `Authorizer`; not live Stytch |
+| AC-04 | E2E "AC-04": a returning person goes straight home; a deep link survives sign-in; a random household id shows the not-found state |
+| AC-05 | Deferred (invitations; OD-ID-002-01, OD-ID-003-01). No proof owed |
+| AC-06 | `sign-in-methods.test.tsx` (no checkbox or consent copy); E2E "AC-03, AC-06, AC-15" (no consent call after the terms) and the sign-in accessibility scan |
+| AC-07 | E2E "AC-07" (anonymous shows the sign-in state and no protected call; a foreign household reads as missing) and `ho-001-review.spec.ts` "AC-07, AC-15" (the real authoriser's 403 on the staff-only `GET /manage/markets`, access-denied state, no data) |
+| AC-08 | Controller `session.test.ts` "marks an expired session without signing out, and a provider outage neither signs in nor out" and the renewal tests (renews once, resends with the same key, never loops); `protected.test.tsx` (the expired screen and its input stay mounted beside the sign-in again panel; the provider-unavailable retry state); E2E "AC-08" (renewal in place, screen stays mounted, outage is its own state) and review spec "AC-08" (text typed into the sign-in again panel survives a failed attempt). Stated honestly: the unsent-input proof is through the panel; a provider outage not signing the person out is proven at controller level |
+| AC-09 | `packages/api-client/src/command.test.ts` (timeout and in-progress retried with the same key, a replay is success); `apps/api/src/api-client.integration.test.ts` "AC-09" (a creation timed out after commit, retried with the same key, one household) |
+| AC-10 | `command.test.ts` "ends on VERSION_CONFLICT with the current version and does not retry"; `apps/homeowner/src/lib/commands.test.ts` (refetch once, report `current_version`, send once). No screen has a versioned household operation yet; wiring is `useCommand(refetch)` |
+| AC-11 | `packages/api-client/src/failure.test.ts` "never reads the message: replacing every message changes no state" |
+| AC-12 | `session.test.ts` "signs in, hands out the credential, and signs out clearing storage and the deep link"; E2E "AC-12" (sign-out, then Back shows the entry screen and nothing protected). On the test provider; not live Stytch |
+| AC-13 | `pnpm bundles:check` and `pnpm test:architecture` (`ARCH_VENDOR_SDK_SINGLE_MODULE`, the browser and server-only rules) |
+| AC-14 | E2E "AC-14" on `next start` (nonce CSP, `nosniff`, referrer policy, `frame-ancestors 'none'`, `no-store`); `security-headers.test.ts` |
+| AC-15 | E2E axe scans (`@axe-core/playwright`, WCAG 2.2 AA rules) of sign-in, its failure, retry and unexpected-error states, access denied, `/households/:id`, pending, restricted and the callback; state tests in `state-view.test.tsx` |
+| AC-16 | `reporting.test.ts` (the reporter refuses credential, key, email and subject fields); E2E "AC-16" (the reports the real screens emit contain none of them) |
+| AC-17 | Architecture rule `ARCH_DEPLOYABLE_TESTING_IMPORT` and its fixture tests (`deployable-testing-import.test.ts`); `apps/api/src/http/authentication.test.ts` (`selectAuthenticationProvider` returns only the closed set) |
+
+Failure tests besides: unexpected 500 shows the support reference equal to the request's correlation id (E2E); a refused registration is attempted once (E2E); `Retry-After` handling and `IDEMPOTENCY_KEY_REUSED` (`command.test.ts`); Stytch adapter verdict paths with an injected `fetch`.
 
 ### 2.10 Stytch browser adapter: password creation and passkey registration
 
@@ -256,3 +296,25 @@ Outcome per finding (commits on this branch after `0d40476`):
 23. Owner paragraph of `deploy/railway/README.md` updated with the dashboard state and the do-not-flip-before-fix warning.
 
 **HO-002 and HO-003 must absorb**: `drainOutbox()` from the E2E harness after creating a property before reading it; `useCommand(refetch)` signature (the argument is optional, existing calls compile); `SessionController` gains `withRenewal`; `SessionState` gains optional `epoch`; `SignInProvider` gains optional `subject()`; `AppServices` gains `notices`; `StateView` gains `retryAfterMs` and the new view state `code_expired`; component tests need `.test.tsx` and the `oxc` JSX setting in `apps/homeowner/vitest.config.ts` (use `lib/test-services.tsx`); `@fixora/api-client` and `@fixora/auth-client` must be rebuilt (`pnpm build`) before homeowner Vitest sees their changes.
+
+### 2.12 Review record
+
+Two independent reviews ran at tier HIGH on the fix pass (after the three-lens review of section 2.3). The security and architecture review found 3 low findings. The correctness review found 1 high (a server-side `window` read: with the stytch provider `/` and `/sign-in` answered 500, reproduced, then 200 after the fix, section 2.11 item 1), 2 medium and low items. All 23 findings are closed or answered at `cdbe4bd` (section 2.11). New tests carry the regression proof; the criteria re-checked after the fix pass (AC-04, 06, 07, 08, 10, 15, 16, 17) are proven by them in section 2.9.
+
+### 2.13 Open limitations and decisions, stated plainly
+
+- **Live Stytch is unverified.** Assumptions (section 2.10): `sessions/authenticate` returning `user.emails[]` with `verified` (the server adapter's `emailVerified`); the authentication factor names and `delivery_method` values mapped to the closed `AUTH_FACTORS` set; the browser SDK's session `user_id`; the `error_type` values (`weak_password`, names containing `expired`, and the domain, origin, redirect, public-token words that now mean "service unavailable"); whether "Manage user data" is needed for `passwords.create` and `webauthn.register`. The first live sign-in by the owner confirms or corrects each. AC-03 and AC-12 are proven on the test provider only.
+- **Providers stay off.** `AUTH_PROVIDER` stays `unselected` and `PUBLIC_AUTH_PROVIDER` stays `none`, so sign-in stays off until the owner's sealed variables exist and a separate flip change runs.
+- **Email code only is offered.** Password sign-up with email verification, password reset and passkey registration have no owning requirement; they go to the founder's next round.
+- **`requireMultiFactor`** counts factors from the whole session history (section 2.11 item 22), an open point for the staff console requirement.
+- **AC-08** input retention is proven through the sign-in again panel, not at controller level (see section 2.9).
+- **AC-05** deferred. **Decision 5 of ADR-0014** (the dedicated "sign in again" screen) is not built; the in-place panel serves it.
+- **Reviews and progress report.** A `/security-review` run is not evidenced; the progress report row is set by the reconciliation after merge.
+
+### 2.14 Lifecycle and after merge
+
+- **Lifecycle.** The requirement file is marked DONE on this branch with the proven boxes ticked. The pull request stays a draft until the lead marks it ready; the progress report is not edited here.
+- **After merge.**
+  1. The system actor registry is version 6 (`identity.email-verification`); no migration; no new required variables.
+  2. The smoke check must pass on Development and Staging.
+  3. The owner then sets the sealed variables (OD-HO-001-03, section 2.6): `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` on `fixora-api` and `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` on `homeowner-web`, in both environments, and registers `<homeowner origin>/auth/callback`; a separate flip change then sets `AUTH_PROVIDER` and `PUBLIC_AUTH_PROVIDER` to `stytch`.
