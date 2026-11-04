@@ -143,3 +143,71 @@ Proposed amendments (specifications untouched): A-1 (existing) the case status s
 - `DIAGNOSIS_TRANSITION_ERRORS` is a separate list from `DIAGNOSIS_ERRORS` (the FIX-DIAG-001 test pins that list to its owner).
 - A refusal rolls back the caller's transaction, so the operation id is not kept and a corrected retry may reuse it; a caller that catches a refusal must roll back (D-18).
 - Not done by design: progress report edit, manifest change, migration, API routes, events.
+
+## 10. Completion evidence
+
+Written at the end of implementation (2026-11-04), on this branch, for PR #199. FIX-DIAG-001 (#196) has merged and `origin/main` is merged into this branch. This branch sets no row of the progress report: DONE there means merged to `main`, and the post-merge reconciliation sets the row. The requirement file is marked DONE here as the completion step, as FIX-HOME-004's was, with the boxes ticked that this record proves.
+
+### 10.1 What was built
+
+- **Operations** (`domains/diagnosis-ai/src/domain/state-machines`): the transition table `transitions.ts`; pure case operations (`submitCase`, `startMediaProcessing`, `startAnalysis`, `applyAnalysisResult`, `applyAnalysisFailure`, `presentResult`, `closeCase`, `cancelCase`) and review operations (`startHumanReview`, `completeHumanReview`); `classifyProviderOutput`; the estimate finality guard; the governed settings and their release gate; the transition counter.
+- **Service** (`application/commands/transition-service.ts`): one operation per transaction, compare-and-set on the case version (and the review version), the operation id recorded in `case_operations`, the `REQUESTED` review created in the same transaction as entry to `REVIEW_REQUIRED`.
+- **Errors:** six stable codes owned by `FIX-DIAG-003`; a stale version is the platform `VERSION_CONFLICT`.
+- **Repositories:** `saveReview` refuses a change to a completed review; `listReviewsForCase`; the reviewer queue leaves out reviews of cancelled cases.
+- No migration, no routes, no events, no manifest change, no new variable. Nothing is exposed: the pure operations are not in `contracts/public.ts`.
+
+### 10.2 Battery (branch head `94d8ae4`, 2026-11-04)
+
+Logs are kept in the lead's scratchpad `diag003-battery` directory. Every step exited 0.
+
+| Check                          | Result                                                                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------- |
+| `pnpm lint`                    | 82 tasks                                                                                     |
+| `pnpm format:check`            | all files use Prettier style                                                                 |
+| `pnpm typecheck`               | 80 tasks                                                                                     |
+| `pnpm build`                   | 53 tasks                                                                                     |
+| Browser bundle and geography   | 5 web clients, 97 files, 0 findings; geography 64 files, 0 findings                          |
+| Contracts, events, db validate | 64 operations; 27 registered event contracts; db validation 54 tasks                         |
+| Planning docs                  | OK (69 files)                                                                                |
+| Architecture                   | 27 passed                                                                                    |
+| Unit                           | root `node:test` 1,293 pass, 0 fail; 63 Turbo tasks; Diagnosis 188 (11 files)                |
+| Contract                       | 35 tasks; Diagnosis 3, API 5                                                                 |
+| Integration, local PostgreSQL  | 42 of 42 tasks, 1,247 tests passed; Diagnosis 64 (8 files)                                   |
+| Integration, PostgreSQL 18     | 42 of 42 tasks, 1,247 tests passed; Diagnosis 64 (8 files)                                   |
+| Recovery drill                 | 9 of 9                                                                                       |
+
+### 10.3 Acceptance criteria to proof
+
+| Criterion                                                                    | Proof                                                                                                                                                  |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Every legal transition implemented once and tested                           | `case-operations.test.ts`, `review-operations.test.ts`, `transitions.test.ts`, table-driven over `CASE_TRANSITIONS`                                    |
+| Every illegal pair refused with a stable code and no write                   | Property test over `CASE_STATUSES x CASE_OPERATIONS`; integration "an illegal transition writes nothing, not even the operation id"                     |
+| Provider failure or malformed output never reaches `PRELIMINARY_RESULT_READY` | `analysis-input.test.ts`, `case-operations.test.ts`; integration "a provider failure leaves no analysis and routes to review, never to a result"        |
+| A safety escalation cannot be cleared by any analysis result                 | G-3 cases in `case-operations.test.ts`; integration "a safety escalation is not cleared by a later model result or a review result"                     |
+| Two concurrent `StartAnalysis` start one                                     | Integration "two concurrent StartAnalysis calls start one analysis (AC-5)", and the same operation id; review start and completion exclusive           |
+| An estimate version cannot be set final                                      | `estimate-guard.test.ts`; repository integration; the database `CHECK`                                                                                |
+| The plan table matches the code                                              | `plan-table.test.ts` reads section 2 and `CASE_TRANSITIONS`                                                                                            |
+| Stale version refused with the conflict code                                 | Integration "a stale version is VERSION_CONFLICT with the current version, and writes nothing"                                                         |
+
+Also covered: replay with the same operation id returns the current case and applies nothing; the same id for a different operation is `DIAGNOSIS_IDEMPOTENCY_MISMATCH`; the counter carries operation, from, to and result and no identifier; the release gate (`release-gate.test.ts`).
+
+### 10.4 Review record
+
+An independent STANDARD review ran at `c269721`: approve with fixes. The eight items (decisions D-17 to D-24) are closed at `a84c36f`.
+
+- **What was not proven by mutation.** The fixes were not reverted to watch their tests fail, apart from the release gate: a planted violation (non-test source naming the placeholder) made `release-gate.test.ts` fail, as intended. The other seven fix tests have been seen passing only.
+- `/security-review` did not run; its box is not ticked.
+
+### 10.5 Open limitations and decisions, stated plainly
+
+- **RELEASE BLOCKER (OD-W2-04).** An escalated case cannot be concluded by any actor. No analysis or review result clears a recorded escalation, a review cannot complete with `SAFETY_ESCALATION`, `HUMAN_REVIEW_REQUIRED` or `UNSUPPORTED`, and `ESCALATED` is not reachable; only cancel ends it. What concluding means is the founder's and counsel's decision under OD-W2-04.
+- **Safety placeholders are not for release.** `maxEvidenceReturns` and `maxWaitSeconds` are `null` (OD-DIAG-003-01). `assertReleaseSettings` refuses the placeholder and `release-gate.test.ts` enforces that nothing composes the service without it.
+- **No operation yet for `EscalateSafety` and `RequestHumanReview`.** A policy-triggered or human-triggered escalation cannot be recorded; only a provider analysis with outcome `SAFETY_ESCALATION` records one.
+- **Freshness check.** An analysis must be the newest and recorded at or after the case entered `ANALYZING`. It compares the caller's `recordedAt` with the database clock and fails closed on skew: a skewed caller clock is refused as stale.
+- **Replay compares the operation name only, not the payload.** A different payload under the same id and operation is not detected (D-18).
+- **No migration, no routes, so nothing is exposed.** A caller that catches a refusal from the service must roll back its transaction (D-18).
+
+### 10.6 Lifecycle and after merge
+
+- **Lifecycle.** The requirement file is marked DONE on this branch, with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation.
+- **After merge.** No migration and no new Railway variables. The smoke check must pass on Development and Staging.
