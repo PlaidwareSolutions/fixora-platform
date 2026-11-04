@@ -41,6 +41,23 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0021_diagnosis-foundation.sql (FIX-DIAG-001), newest first, referencing tables before the tables they reference
+  'diagnosis.estimate_versions',
+  'diagnosis.estimates',
+  'diagnosis.preliminary_scopes',
+  'diagnosis.recommendations',
+  'diagnosis.human_reviews',
+  'diagnosis.safety_findings',
+  'diagnosis.ai_hypotheses',
+  'diagnosis.ai_analyses',
+  'diagnosis.transcripts',
+  'diagnosis.media_assets',
+  'diagnosis.intake_answers',
+  'diagnosis.case_operations',
+  'diagnosis.diagnostic_cases',
+  'diagnosis.rule_versions',
+  'diagnosis.prompt_versions',
+  'diagnosis.model_versions',
   // 0017_home-geography.sql (FIX-HOME-006); home.markets follows home.properties, which references it
   'home.waitlist_entries',
   'home.communities',
@@ -97,6 +114,9 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  'diagnosis.media_assets_guard()',
+  'diagnosis.reject_delete()',
+  'diagnosis.reject_update()',
   'home.fact_disputes_status_check()',
   'home.facts_superseded_successor_check()',
   'home.properties_guard()',
