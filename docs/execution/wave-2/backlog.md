@@ -1,13 +1,13 @@
 # Wave 2 consolidated development backlog
 
-**Derived view, not authority.** The requirement files in `docs/requirements/wave-2/` and `execution-sequence.md` are authoritative. All rows are READY and NOT STARTED; nothing is eligible until the Wave 2 entry gates hold (the Wave 1 exit gate and the owner's approval of the sequence). Exception: lane A (FIX-DIAG-001 and FIX-DIAG-003) is approved to start alongside Wave 1 (2026-11-03).
+**Derived view, not authority.** The requirement files in `docs/requirements/wave-2/` and `execution-sequence.md` are authoritative. Rows FIX-DIAG-001 (PR #196, `d350481`) and FIX-DIAG-003 (PR #199, `a7b598d`) are DONE (2026-11-04, lane A); all other rows are READY and NOT STARTED; nothing else is eligible until the Wave 2 entry gates hold (the Wave 1 exit gate and the owner's approval of the sequence). Exception: lane A (FIX-DIAG-001 and FIX-DIAG-003) is approved to start alongside Wave 1 (2026-11-03).
 
 Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE and every ADR Accepted), `blocked by <IDs>`. The early-start column is the analysis of the sequence, not an approval.
 
 | Seq | ID | Title | Early start (analysis) | Blocking decision |
 | --- | --- | --- | --- | --- |
-| 01 | FIX-DIAG-001 | Diagnosis & AI: schema, aggregate and repository foundation | Approved 2026-11-03 (lane A, alongside Wave 1) | OD-DIAG-001-01 (anonymised transcript as a property fact), OD-DIAG-001-02 (extracted audio track; photos decided), not blocking the build or the deletion of transcripts |
-| 02 | FIX-DIAG-003 | Diagnosis & AI: state-machine and invariant enforcement | Approved 2026-11-03 (lane A, after FIX-DIAG-001 merges) | OD-DIAG-003-01 setting only |
+| 01 | FIX-DIAG-001 | Diagnosis & AI: schema, aggregate and repository foundation | done: merged 2026-11-04, PR #196 (`d350481`), migration 0021 | OD-DIAG-001-01 (anonymised transcript as a property fact), OD-DIAG-001-02 (extracted audio track; photos decided), not blocking the build or the deletion of transcripts |
+| 02 | FIX-DIAG-003 | Diagnosis & AI: state-machine and invariant enforcement | done: merged 2026-11-04, PR #199 (`a7b598d`) | RELEASE BLOCKER OD-W2-04: an escalated case cannot be concluded by any actor; OD-DIAG-003-01 setting only |
 | 03 | FIX-DIAG-002 | Diagnosis & AI: command/query application layer | Plan now; implement after FIX-ID-005 merges (merged) | OD-W2-02, OD-W2-03, OD-W2-04 (placeholders keep it moving) |
 | 04 | FIX-DIAG-004 | Diagnosis & AI: canonical events and consumers (Part A) | Could, after FIX-DIAG-002 | None |
 | 05 | FIX-DIAG-006 | Diagnosis & AI: media processing jobs (Part B) | Could, on a fake provider, after Part A | OD-W2-02 limits (placeholders) |
