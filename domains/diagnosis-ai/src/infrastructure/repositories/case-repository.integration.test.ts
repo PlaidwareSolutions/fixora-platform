@@ -68,21 +68,40 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
           { questionKey: 'q.age', answer: 12, answeredAt },
         ],
         mediaAssets: [{ kind: 'new', asset: media }],
-        transcripts: [{
-          id: transcriptId, mediaAssetId: media.id, text: 'a short transcript', sourceType: 'AI_INFERRED',
-          modelVersionId: versions.modelVersionId, confidence: 0.87345, recordedAt: answeredAt,
-        }],
+        transcripts: [
+          {
+            id: transcriptId,
+            mediaAssetId: media.id,
+            text: 'a short transcript',
+            sourceType: 'AI_INFERRED',
+            modelVersionId: versions.modelVersionId,
+            confidence: 0.87345,
+            recordedAt: answeredAt,
+          },
+        ],
       }),
     );
     expect(saved.case).toMatchObject({ status: 'SUBMITTED', version: 2 });
     expect(saved.intakeAnswers.map((a) => a.questionKey)).toEqual(['q.age', 'q.symptom']);
     expect(saved.intakeAnswers[1]?.answer).toEqual({ text: 'noise at night', n: 2 });
     expect(saved.mediaAssets[0]).toMatchObject({
-      id: media.id, ownerDomain: 'diagnosis-ai', ownerEntityType: 'DiagnosticCase', ownerEntityId: created.case.id,
-      objectKey: `diagnostics/${created.case.id}/original/${media.id}`, classification: 'RESTRICTED',
-      deletionStatus: 'ACTIVE', processingStatus: 'PENDING_UPLOAD', uploadedAt: null, verifiedAt: null, sizeBytes: 1234,
+      id: media.id,
+      ownerDomain: 'diagnosis-ai',
+      ownerEntityType: 'DiagnosticCase',
+      ownerEntityId: created.case.id,
+      objectKey: `diagnostics/${created.case.id}/original/${media.id}`,
+      classification: 'RESTRICTED',
+      deletionStatus: 'ACTIVE',
+      processingStatus: 'PENDING_UPLOAD',
+      uploadedAt: null,
+      verifiedAt: null,
+      sizeBytes: 1234,
     });
-    expect(saved.transcripts[0]).toMatchObject({ id: transcriptId, text: 'a short transcript', confidence: 0.87345 });
+    expect(saved.transcripts[0]).toMatchObject({
+      id: transcriptId,
+      text: 'a short transcript',
+      confidence: 0.87345,
+    });
     expect(await inTx((tx) => repository.loadCase(tx, created.case.id))).toEqual(saved);
   });
 
@@ -90,39 +109,69 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
     const created = await inTx((tx) => createCase(tx));
     const media = newMedia();
     const t0 = new Date(Date.now() - 9000);
-    const first = await inTx((tx) => repository.saveCase(tx, {
-      case: { id: created.case.id, status: 'DRAFT', version: 1 },
-      intakeAnswers: [{ questionKey: 'q.one', answer: 'a', answeredAt: t0 }],
-      mediaAssets: [{ kind: 'new', asset: media }],
-    }));
+    const first = await inTx((tx) =>
+      repository.saveCase(tx, {
+        case: { id: created.case.id, status: 'DRAFT', version: 1 },
+        intakeAnswers: [{ questionKey: 'q.one', answer: 'a', answeredAt: t0 }],
+        mediaAssets: [{ kind: 'new', asset: media }],
+      }),
+    );
     const uploadedAt = new Date(Date.now() - 3000);
-    const second = await inTx((tx) => repository.saveCase(tx, {
-      case: { id: created.case.id, status: 'DRAFT', version: first.case.version },
-      intakeAnswers: [{ questionKey: 'q.one', answer: 'b', answeredAt: t0 }],
-      mediaAssets: [{ kind: 'update', id: media.id, changes: { uploadedAt, verifiedAt: uploadedAt, processingStatus: 'UPLOADED', checksum: SHA } }],
-    }));
+    const second = await inTx((tx) =>
+      repository.saveCase(tx, {
+        case: { id: created.case.id, status: 'DRAFT', version: first.case.version },
+        intakeAnswers: [{ questionKey: 'q.one', answer: 'b', answeredAt: t0 }],
+        mediaAssets: [
+          {
+            kind: 'update',
+            id: media.id,
+            changes: {
+              uploadedAt,
+              verifiedAt: uploadedAt,
+              processingStatus: 'UPLOADED',
+              checksum: SHA,
+            },
+          },
+        ],
+      }),
+    );
     expect(second.intakeAnswers).toHaveLength(1);
     expect(second.intakeAnswers[0]?.answer).toBe('b');
-    expect(second.mediaAssets[0]).toMatchObject({ processingStatus: 'UPLOADED', checksum: SHA, uploadedAt, verifiedAt: uploadedAt });
+    expect(second.mediaAssets[0]).toMatchObject({
+      processingStatus: 'UPLOADED',
+      checksum: SHA,
+      uploadedAt,
+      verifiedAt: uploadedAt,
+    });
     expect(second.case.version).toBe(3);
     // an update naming an asset of no case here is the caller's TypeError and rolls the save back
-    const stray = await rejection(inTx((tx) => repository.saveCase(tx, {
-      case: { id: created.case.id, status: 'DRAFT', version: 3 },
-      mediaAssets: [{ kind: 'update', id: newId(), changes: { processingStatus: 'FAILED' } }],
-    })));
+    const stray = await rejection(
+      inTx((tx) =>
+        repository.saveCase(tx, {
+          case: { id: created.case.id, status: 'DRAFT', version: 3 },
+          mediaAssets: [{ kind: 'update', id: newId(), changes: { processingStatus: 'FAILED' } }],
+        }),
+      ),
+    );
     expect(stray).toBeInstanceOf(TypeError);
     expect((await inTx((tx) => repository.loadCase(tx, created.case.id)))?.case.version).toBe(3);
   });
 
   test('compare-and-set: a stale version is VERSION_CONFLICT with the current version and writes nothing', async () => {
     const created = await inTx((tx) => createCase(tx));
-    await inTx((tx) => repository.saveCase(tx, { case: { id: created.case.id, status: 'SUBMITTED', version: 1 } }));
+    await inTx((tx) =>
+      repository.saveCase(tx, { case: { id: created.case.id, status: 'SUBMITTED', version: 1 } }),
+    );
     const media = newMedia();
-    const error = await appRejection(inTx((tx) => repository.saveCase(tx, {
-      case: { id: created.case.id, status: 'CANCELLED', version: 1 },
-      intakeAnswers: [{ questionKey: 'q.late', answer: 'x', answeredAt: new Date() }],
-      mediaAssets: [{ kind: 'new', asset: media }],
-    })));
+    const error = await appRejection(
+      inTx((tx) =>
+        repository.saveCase(tx, {
+          case: { id: created.case.id, status: 'CANCELLED', version: 1 },
+          intakeAnswers: [{ questionKey: 'q.late', answer: 'x', answeredAt: new Date() }],
+          mediaAssets: [{ kind: 'new', asset: media }],
+        }),
+      ),
+    );
     expect(error.code).toBe('VERSION_CONFLICT');
     expect(error.details).toEqual({ current_version: 2 });
     const after = await inTx((tx) => repository.loadCase(tx, created.case.id));
@@ -133,7 +182,9 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
   test('two concurrent saves at one version: exactly one commits, the other is VERSION_CONFLICT', async () => {
     const created = await inTx((tx) => createCase(tx));
     const attempt = (status: 'SUBMITTED' | 'CANCELLED') =>
-      inTx((tx) => repository.saveCase(tx, { case: { id: created.case.id, status, version: 1 } })).then(
+      inTx((tx) =>
+        repository.saveCase(tx, { case: { id: created.case.id, status, version: 1 } }),
+      ).then(
         () => 'committed',
         (error: unknown) => (error as { code?: string }).code,
       );
@@ -143,7 +194,9 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
   });
 
   test('a save of a missing case is DIAGNOSIS_CASE_NOT_FOUND; a malformed state is a TypeError before any statement', async () => {
-    const missing = await appRejection(inTx((tx) => repository.saveCase(tx, { case: { id: newId(), status: 'DRAFT', version: 1 } })));
+    const missing = await appRejection(
+      inTx((tx) => repository.saveCase(tx, { case: { id: newId(), status: 'DRAFT', version: 1 } })),
+    );
     expect(missing.code).toBe('DIAGNOSIS_CASE_NOT_FOUND');
     for (const bad of [
       { case: { id: 'x', status: 'DRAFT', version: 1 } },
@@ -156,33 +209,72 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
   });
 
   test('a call outside a transaction is a TypeError: the repository opens none', async () => {
-    const error = await rejection(Promise.resolve().then(() => repository.loadCase(db() as never, newId())));
+    const error = await rejection(
+      Promise.resolve().then(() => repository.loadCase(db() as never, newId())),
+    );
     expect(error).toBeInstanceOf(TypeError);
   });
 
   test('the operation key: the first record wins, a replay reports recorded false', async () => {
     const created = await inTx((tx) => createCase(tx));
     const operationId = newId();
-    expect(await inTx((tx) => repository.recordOperation(tx, created.case.id, operationId, 'SubmitDiagnosticCase'))).toEqual({ recorded: true });
-    expect(await inTx((tx) => repository.recordOperation(tx, created.case.id, operationId, 'SubmitDiagnosticCase'))).toEqual({ recorded: false });
-    expect(await inTx((tx) => repository.recordOperation(tx, created.case.id, newId(), 'SubmitDiagnosticCase'))).toEqual({ recorded: true });
-    const unknownCase = await appRejection(inTx((tx) => repository.recordOperation(tx, newId(), newId(), 'SubmitDiagnosticCase')));
+    expect(
+      await inTx((tx) =>
+        repository.recordOperation(tx, created.case.id, operationId, 'SubmitDiagnosticCase'),
+      ),
+    ).toEqual({ recorded: true });
+    expect(
+      await inTx((tx) =>
+        repository.recordOperation(tx, created.case.id, operationId, 'SubmitDiagnosticCase'),
+      ),
+    ).toEqual({ recorded: false });
+    expect(
+      await inTx((tx) =>
+        repository.recordOperation(tx, created.case.id, newId(), 'SubmitDiagnosticCase'),
+      ),
+    ).toEqual({ recorded: true });
+    const unknownCase = await appRejection(
+      inTx((tx) => repository.recordOperation(tx, newId(), newId(), 'SubmitDiagnosticCase')),
+    );
     expect(unknownCase.code).toBe('DIAGNOSIS_WRITE_REJECTED');
   });
 
   test('media: the object key is unique, a verification needs an upload, and the identity columns are fixed', async () => {
     const created = await inTx((tx) => createCase(tx));
     const media = newMedia();
-    await inTx((tx) => repository.saveCase(tx, { case: { id: created.case.id, status: 'DRAFT', version: 1 }, mediaAssets: [{ kind: 'new', asset: media }] }));
-    const duplicate = await appRejection(inTx((tx) => repository.saveCase(tx, { case: { id: created.case.id, status: 'DRAFT', version: 2 }, mediaAssets: [{ kind: 'new', asset: media }] })));
+    await inTx((tx) =>
+      repository.saveCase(tx, {
+        case: { id: created.case.id, status: 'DRAFT', version: 1 },
+        mediaAssets: [{ kind: 'new', asset: media }],
+      }),
+    );
+    const duplicate = await appRejection(
+      inTx((tx) =>
+        repository.saveCase(tx, {
+          case: { id: created.case.id, status: 'DRAFT', version: 2 },
+          mediaAssets: [{ kind: 'new', asset: media }],
+        }),
+      ),
+    );
     expect(duplicate.code).toBe('DIAGNOSIS_WRITE_REJECTED');
-    const early = await appRejection(inTx((tx) => repository.saveCase(tx, {
-      case: { id: created.case.id, status: 'DRAFT', version: 2 },
-      mediaAssets: [{ kind: 'update', id: media.id, changes: { verifiedAt: new Date() } }],
-    })));
+    const early = await appRejection(
+      inTx((tx) =>
+        repository.saveCase(tx, {
+          case: { id: created.case.id, status: 'DRAFT', version: 2 },
+          mediaAssets: [{ kind: 'update', id: media.id, changes: { verifiedAt: new Date() } }],
+        }),
+      ),
+    );
     expect(constraintOf(early)).toBe('media_assets_verified_after_upload_check');
     for (const column of ['bucket', 'object_key', 'content_type', 'owner_entity_id']) {
-      const error = await rejection(inTx((tx) => tx.query(`UPDATE diagnosis.media_assets SET ${column} = ${column === 'owner_entity_id' ? '$2::uuid' : `'x-' || ${column}`} WHERE id = $1`, column === 'owner_entity_id' ? [media.id, newId()] : [media.id])));
+      const error = await rejection(
+        inTx((tx) =>
+          tx.query(
+            `UPDATE diagnosis.media_assets SET ${column} = ${column === 'owner_entity_id' ? '$2::uuid' : `'x-' || ${column}`} WHERE id = $1`,
+            column === 'owner_entity_id' ? [media.id, newId()] : [media.id],
+          ),
+        ),
+      );
       expect(constraintOf(error), column).toBe('media_assets_identity_fixed');
     }
     const badInput = [
@@ -192,7 +284,14 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
       newMedia({ retentionPolicy: 'FOREVER' }),
     ];
     for (const asset of badInput) {
-      const error = await rejection(inTx((tx) => repository.saveCase(tx, { case: { id: created.case.id, status: 'DRAFT', version: 2 }, mediaAssets: [{ kind: 'new', asset: asset }] })));
+      const error = await rejection(
+        inTx((tx) =>
+          repository.saveCase(tx, {
+            case: { id: created.case.id, status: 'DRAFT', version: 2 },
+            mediaAssets: [{ kind: 'new', asset: asset }],
+          }),
+        ),
+      );
       expect(error).toBeInstanceOf(TypeError);
     }
   });
@@ -201,11 +300,37 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
     const one = await inTx((tx) => createCase(tx));
     const other = await inTx((tx) => createCase(tx));
     const media = newMedia();
-    await inTx((tx) => repository.saveCase(tx, { case: { id: one.case.id, status: 'DRAFT', version: 1 }, mediaAssets: [{ kind: 'new', asset: media }] }));
-    const base = { id: newId(), mediaAssetId: media.id, text: 't', modelVersionId: null, confidence: null, recordedAt: new Date() };
-    const wrongCase = await appRejection(inTx((tx) => repository.saveCase(tx, { case: { id: other.case.id, status: 'DRAFT', version: 1 }, transcripts: [{ ...base, sourceType: 'HUMAN_REVIEWED' }] })));
+    await inTx((tx) =>
+      repository.saveCase(tx, {
+        case: { id: one.case.id, status: 'DRAFT', version: 1 },
+        mediaAssets: [{ kind: 'new', asset: media }],
+      }),
+    );
+    const base = {
+      id: newId(),
+      mediaAssetId: media.id,
+      text: 't',
+      modelVersionId: null,
+      confidence: null,
+      recordedAt: new Date(),
+    };
+    const wrongCase = await appRejection(
+      inTx((tx) =>
+        repository.saveCase(tx, {
+          case: { id: other.case.id, status: 'DRAFT', version: 1 },
+          transcripts: [{ ...base, sourceType: 'HUMAN_REVIEWED' }],
+        }),
+      ),
+    );
     expect(constraintOf(wrongCase)).toBe('transcripts_media_asset_fkey');
-    const noModel = await appRejection(inTx((tx) => repository.saveCase(tx, { case: { id: one.case.id, status: 'DRAFT', version: 2 }, transcripts: [{ ...base, sourceType: 'AI_INFERRED' }] })));
+    const noModel = await appRejection(
+      inTx((tx) =>
+        repository.saveCase(tx, {
+          case: { id: one.case.id, status: 'DRAFT', version: 2 },
+          transcripts: [{ ...base, sourceType: 'AI_INFERRED' }],
+        }),
+      ),
+    );
     expect(constraintOf(noModel)).toBe('transcripts_ai_model_check');
   });
 

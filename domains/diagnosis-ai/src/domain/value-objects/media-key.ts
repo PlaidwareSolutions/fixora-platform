@@ -12,7 +12,8 @@ export function mediaObjectKey(
   objectClass: MediaObjectClass,
   assetId: string,
 ): string {
-  if (!isUuid(diagnosticCaseId)) throw new TypeError('mediaObjectKey: diagnosticCaseId must be a lowercase uuid');
+  if (!isUuid(diagnosticCaseId))
+    throw new TypeError('mediaObjectKey: diagnosticCaseId must be a lowercase uuid');
   if (!isMediaObjectClass(objectClass)) throw new TypeError('mediaObjectKey: unknown object class');
   if (!isUuid(assetId)) throw new TypeError('mediaObjectKey: assetId must be a lowercase uuid');
   return `diagnostics/${diagnosticCaseId}/${objectClass}/${assetId}`;

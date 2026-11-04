@@ -1,7 +1,14 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import { assertThat, isChecksum, isPositiveInt, isRecord, isToken, isUuid } from '../../domain/value-objects/checks.js';
+import {
+  assertThat,
+  isChecksum,
+  isPositiveInt,
+  isRecord,
+  isToken,
+  isUuid,
+} from '../../domain/value-objects/checks.js';
 import { DIAGNOSIS_VERSION_RECORD_CONFLICT } from '../../domain/errors/diagnosis-errors.js';
 import type {
   ModelVersion,
@@ -70,8 +77,19 @@ export function createVersionRecordRepository(): VersionRecordRepository {
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isToken(input.providerKey), operation, 'providerKey', 'a lower-case token');
-      assertThat(typeof input.modelKey === 'string' && /^[a-z0-9][a-z0-9._-]{0,127}$/.test(input.modelKey), operation, 'modelKey', 'a lower-case token');
-      assertThat(typeof input.versionLabel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(input.versionLabel), operation, 'versionLabel', 'a version label');
+      assertThat(
+        typeof input.modelKey === 'string' && /^[a-z0-9][a-z0-9._-]{0,127}$/.test(input.modelKey),
+        operation,
+        'modelKey',
+        'a lower-case token',
+      );
+      assertThat(
+        typeof input.versionLabel === 'string' &&
+          /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(input.versionLabel),
+        operation,
+        'versionLabel',
+        'a version label',
+      );
       await write(
         tx,
         `INSERT INTO diagnosis.model_versions (provider_key, model_key, version_label) VALUES ($1, $2, $3)
@@ -94,8 +112,18 @@ export function createVersionRecordRepository(): VersionRecordRepository {
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isToken(input.promptKey), operation, 'promptKey', 'a lower-case token');
-      assertThat(isPositiveInt(input.versionNumber), operation, 'versionNumber', 'a positive integer');
-      assertThat(isChecksum(input.contentChecksum), operation, 'contentChecksum', 'a lower-case SHA-256 hex');
+      assertThat(
+        isPositiveInt(input.versionNumber),
+        operation,
+        'versionNumber',
+        'a positive integer',
+      );
+      assertThat(
+        isChecksum(input.contentChecksum),
+        operation,
+        'contentChecksum',
+        'a lower-case SHA-256 hex',
+      );
       await write(
         tx,
         `INSERT INTO diagnosis.prompt_versions (prompt_key, version_number, content_checksum) VALUES ($1, $2, $3)
@@ -109,7 +137,8 @@ export function createVersionRecordRepository(): VersionRecordRepository {
         )
       ).rows[0];
       if (row === undefined) throw new Error(`${operation}: the registered version cannot be read`);
-      if (row.content_checksum !== input.contentChecksum) throw new AppError(DIAGNOSIS_VERSION_RECORD_CONFLICT);
+      if (row.content_checksum !== input.contentChecksum)
+        throw new AppError(DIAGNOSIS_VERSION_RECORD_CONFLICT);
       return toPrompt(row);
     },
 
@@ -118,8 +147,18 @@ export function createVersionRecordRepository(): VersionRecordRepository {
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isToken(input.ruleKey), operation, 'ruleKey', 'a lower-case token');
-      assertThat(isPositiveInt(input.versionNumber), operation, 'versionNumber', 'a positive integer');
-      assertThat(isChecksum(input.contentChecksum), operation, 'contentChecksum', 'a lower-case SHA-256 hex');
+      assertThat(
+        isPositiveInt(input.versionNumber),
+        operation,
+        'versionNumber',
+        'a positive integer',
+      );
+      assertThat(
+        isChecksum(input.contentChecksum),
+        operation,
+        'contentChecksum',
+        'a lower-case SHA-256 hex',
+      );
       await write(
         tx,
         `INSERT INTO diagnosis.rule_versions (rule_key, version_number, content_checksum) VALUES ($1, $2, $3)
@@ -133,26 +172,42 @@ export function createVersionRecordRepository(): VersionRecordRepository {
         )
       ).rows[0];
       if (row === undefined) throw new Error(`${operation}: the registered version cannot be read`);
-      if (row.content_checksum !== input.contentChecksum) throw new AppError(DIAGNOSIS_VERSION_RECORD_CONFLICT);
+      if (row.content_checksum !== input.contentChecksum)
+        throw new AppError(DIAGNOSIS_VERSION_RECORD_CONFLICT);
       return toRule(row);
     },
 
     async getModelVersion(tx: Transaction, id: string) {
       assertTransaction(tx, 'getModelVersion');
       assertThat(isUuid(id), 'getModelVersion', 'id', 'a lowercase uuid');
-      const row = (await tx.query<ModelRow>(`SELECT ${MODEL_COLUMNS} FROM diagnosis.model_versions WHERE id = $1`, [id])).rows[0];
+      const row = (
+        await tx.query<ModelRow>(
+          `SELECT ${MODEL_COLUMNS} FROM diagnosis.model_versions WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
       return row === undefined ? undefined : toModel(row);
     },
     async getPromptVersion(tx: Transaction, id: string) {
       assertTransaction(tx, 'getPromptVersion');
       assertThat(isUuid(id), 'getPromptVersion', 'id', 'a lowercase uuid');
-      const row = (await tx.query<ContentRow>(`SELECT ${PROMPT_COLUMNS} FROM diagnosis.prompt_versions WHERE id = $1`, [id])).rows[0];
+      const row = (
+        await tx.query<ContentRow>(
+          `SELECT ${PROMPT_COLUMNS} FROM diagnosis.prompt_versions WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
       return row === undefined ? undefined : toPrompt(row);
     },
     async getRuleVersion(tx: Transaction, id: string) {
       assertTransaction(tx, 'getRuleVersion');
       assertThat(isUuid(id), 'getRuleVersion', 'id', 'a lowercase uuid');
-      const row = (await tx.query<ContentRow>(`SELECT ${RULE_COLUMNS} FROM diagnosis.rule_versions WHERE id = $1`, [id])).rows[0];
+      const row = (
+        await tx.query<ContentRow>(
+          `SELECT ${RULE_COLUMNS} FROM diagnosis.rule_versions WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
       return row === undefined ? undefined : toRule(row);
     },
   });

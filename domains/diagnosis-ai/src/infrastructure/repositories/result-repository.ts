@@ -80,10 +80,32 @@ export function createResultRepository(): ResultRepository {
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isUuid(input.diagnosticCaseId), operation, 'diagnosticCaseId', 'a lowercase uuid');
-      assertThat(maybeUuid(input.aiAnalysisId) && maybeUuid(input.humanReviewId), operation, 'aiAnalysisId and humanReviewId', 'uuids or null');
-      assertThat(isCode(input.recommendationCode), operation, 'recommendationCode', 'an upper-case code');
-      assertThat(isRecommendationSource(input.sourceType), operation, 'sourceType', 'a known source');
-      assertThat(input.confidence === undefined || input.confidence === null || isConfidence(input.confidence), operation, 'confidence', 'null or 0..1');
+      assertThat(
+        maybeUuid(input.aiAnalysisId) && maybeUuid(input.humanReviewId),
+        operation,
+        'aiAnalysisId and humanReviewId',
+        'uuids or null',
+      );
+      assertThat(
+        isCode(input.recommendationCode),
+        operation,
+        'recommendationCode',
+        'an upper-case code',
+      );
+      assertThat(
+        isRecommendationSource(input.sourceType),
+        operation,
+        'sourceType',
+        'a known source',
+      );
+      assertThat(
+        input.confidence === undefined ||
+          input.confidence === null ||
+          isConfidence(input.confidence),
+        operation,
+        'confidence',
+        'null or 0..1',
+      );
       assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a Date');
       const row = (
         await write<RecommendationRow>(tx, INSERT_RECOMMENDATION_SQL, [
@@ -97,26 +119,57 @@ export function createResultRepository(): ResultRepository {
           input.recordedAt,
         ])
       ).rows[0];
-      if (row === undefined) throw new Error(`${operation}: the inserted recommendation cannot be read`);
+      if (row === undefined)
+        throw new Error(`${operation}: the inserted recommendation cannot be read`);
       return toRecommendation(row);
     },
 
-    async listRecommendations(tx: Transaction, diagnosticCaseId: string): Promise<readonly Recommendation[]> {
+    async listRecommendations(
+      tx: Transaction,
+      diagnosticCaseId: string,
+    ): Promise<readonly Recommendation[]> {
       assertTransaction(tx, 'listRecommendations');
-      assertThat(isUuid(diagnosticCaseId), 'listRecommendations', 'diagnosticCaseId', 'a lowercase uuid');
-      return Object.freeze((await tx.query<RecommendationRow>(LIST_RECOMMENDATIONS_SQL, [diagnosticCaseId])).rows.map(toRecommendation));
+      assertThat(
+        isUuid(diagnosticCaseId),
+        'listRecommendations',
+        'diagnosticCaseId',
+        'a lowercase uuid',
+      );
+      return Object.freeze(
+        (await tx.query<RecommendationRow>(LIST_RECOMMENDATIONS_SQL, [diagnosticCaseId])).rows.map(
+          toRecommendation,
+        ),
+      );
     },
 
-    async addPreliminaryScope(tx: Transaction, input: NewPreliminaryScope): Promise<PreliminaryScope> {
+    async addPreliminaryScope(
+      tx: Transaction,
+      input: NewPreliminaryScope,
+    ): Promise<PreliminaryScope> {
       const operation = 'addPreliminaryScope';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isUuid(input.diagnosticCaseId), operation, 'diagnosticCaseId', 'a lowercase uuid');
-      assertThat(isPositiveInt(input.scopeVersion), operation, 'scopeVersion', 'a positive integer');
-      assertThat(maybeUuid(input.recommendationId), operation, 'recommendationId', 'a uuid or null');
-      assertThat(isRecord(input.content) && !Array.isArray(input.content), operation, 'content', 'a JSON object');
+      assertThat(
+        isPositiveInt(input.scopeVersion),
+        operation,
+        'scopeVersion',
+        'a positive integer',
+      );
+      assertThat(
+        maybeUuid(input.recommendationId),
+        operation,
+        'recommendationId',
+        'a uuid or null',
+      );
+      assertThat(
+        isRecord(input.content) && !Array.isArray(input.content),
+        operation,
+        'content',
+        'a JSON object',
+      );
       const row = (
         await write<ScopeRow>(tx, INSERT_SCOPE_SQL, [
           id,
@@ -130,10 +183,20 @@ export function createResultRepository(): ResultRepository {
       return toScope(row);
     },
 
-    async listPreliminaryScopes(tx: Transaction, diagnosticCaseId: string): Promise<readonly PreliminaryScope[]> {
+    async listPreliminaryScopes(
+      tx: Transaction,
+      diagnosticCaseId: string,
+    ): Promise<readonly PreliminaryScope[]> {
       assertTransaction(tx, 'listPreliminaryScopes');
-      assertThat(isUuid(diagnosticCaseId), 'listPreliminaryScopes', 'diagnosticCaseId', 'a lowercase uuid');
-      return Object.freeze((await tx.query<ScopeRow>(LIST_SCOPES_SQL, [diagnosticCaseId])).rows.map(toScope));
+      assertThat(
+        isUuid(diagnosticCaseId),
+        'listPreliminaryScopes',
+        'diagnosticCaseId',
+        'a lowercase uuid',
+      );
+      return Object.freeze(
+        (await tx.query<ScopeRow>(LIST_SCOPES_SQL, [diagnosticCaseId])).rows.map(toScope),
+      );
     },
 
     async createEstimate(tx: Transaction, input): Promise<Estimate> {
@@ -143,7 +206,8 @@ export function createResultRepository(): ResultRepository {
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isUuid(input.diagnosticCaseId), operation, 'diagnosticCaseId', 'a lowercase uuid');
-      const row = (await write<EstimateRow>(tx, INSERT_ESTIMATE_SQL, [id, input.diagnosticCaseId])).rows[0];
+      const row = (await write<EstimateRow>(tx, INSERT_ESTIMATE_SQL, [id, input.diagnosticCaseId]))
+        .rows[0];
       if (row === undefined) throw new Error(`${operation}: the inserted estimate cannot be read`);
       return toEstimate(row);
     },
@@ -155,16 +219,34 @@ export function createResultRepository(): ResultRepository {
       return row === undefined ? undefined : toEstimate(row);
     },
 
-    async appendEstimateVersion(tx: Transaction, input: NewEstimateVersion): Promise<EstimateVersion> {
+    async appendEstimateVersion(
+      tx: Transaction,
+      input: NewEstimateVersion,
+    ): Promise<EstimateVersion> {
       const operation = 'appendEstimateVersion';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isUuid(input.estimateId), operation, 'estimateId', 'a lowercase uuid');
-      assertThat(isPositiveInt(input.versionNumber), operation, 'versionNumber', 'a positive integer');
-      assertThat(maybeUuid(input.preliminaryScopeId), operation, 'preliminaryScopeId', 'a uuid or null');
-      assertThat(isRecord(input.content) && !Array.isArray(input.content), operation, 'content', 'a JSON object');
+      assertThat(
+        isPositiveInt(input.versionNumber),
+        operation,
+        'versionNumber',
+        'a positive integer',
+      );
+      assertThat(
+        maybeUuid(input.preliminaryScopeId),
+        operation,
+        'preliminaryScopeId',
+        'a uuid or null',
+      );
+      assertThat(
+        isRecord(input.content) && !Array.isArray(input.content),
+        operation,
+        'content',
+        'a JSON object',
+      );
       const row = (
         await write<EstimateVersionRow>(tx, INSERT_ESTIMATE_VERSION_SQL, [
           id,
@@ -178,10 +260,17 @@ export function createResultRepository(): ResultRepository {
       return toEstimateVersion(row);
     },
 
-    async listEstimateVersions(tx: Transaction, estimateId: string): Promise<readonly EstimateVersion[]> {
+    async listEstimateVersions(
+      tx: Transaction,
+      estimateId: string,
+    ): Promise<readonly EstimateVersion[]> {
       assertTransaction(tx, 'listEstimateVersions');
       assertThat(isUuid(estimateId), 'listEstimateVersions', 'estimateId', 'a lowercase uuid');
-      return Object.freeze((await tx.query<EstimateVersionRow>(LIST_ESTIMATE_VERSIONS_SQL, [estimateId])).rows.map(toEstimateVersion));
+      return Object.freeze(
+        (await tx.query<EstimateVersionRow>(LIST_ESTIMATE_VERSIONS_SQL, [estimateId])).rows.map(
+          toEstimateVersion,
+        ),
+      );
     },
   });
 }

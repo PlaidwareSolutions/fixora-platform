@@ -28,7 +28,8 @@ const SELECT_REVIEW_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
 export const UPDATE_REVIEW_SQL = `UPDATE diagnosis.human_reviews SET status = $2, reviewer_user_id = $3,
   outcome = $4, reviewer_notes = $5, completed_at = $6, updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $7 RETURNING version`;
-export const SELECT_REVIEW_VERSION_SQL = 'SELECT version FROM diagnosis.human_reviews WHERE id = $1';
+export const SELECT_REVIEW_VERSION_SQL =
+  'SELECT version FROM diagnosis.human_reviews WHERE id = $1';
 const SELECT_OPEN_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
   WHERE diagnostic_case_id = $1 AND status <> 'COMPLETED'`;
 const LIST_BY_STATUS_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
@@ -43,7 +44,14 @@ export function createHumanReviewRepository(): HumanReviewRepository {
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isUuid(input.diagnosticCaseId), operation, 'diagnosticCaseId', 'a lowercase uuid');
-      assertThat(input.aiAnalysisId === undefined || input.aiAnalysisId === null || isUuid(input.aiAnalysisId), operation, 'aiAnalysisId', 'a uuid or null');
+      assertThat(
+        input.aiAnalysisId === undefined ||
+          input.aiAnalysisId === null ||
+          isUuid(input.aiAnalysisId),
+        operation,
+        'aiAnalysisId',
+        'a uuid or null',
+      );
       assertThat(isDate(input.requestedAt), operation, 'requestedAt', 'a Date');
       const result = await write<ReviewRow>(tx, INSERT_REVIEW_SQL, [
         id,
@@ -68,18 +76,51 @@ export function createHumanReviewRepository(): HumanReviewRepository {
       assertTransaction(tx, operation);
       assertThat(isRecord(next), operation, 'next', 'an object');
       assertThat(isUuid(next.id), operation, 'id', 'a lowercase uuid');
-      assertThat(typeof next.version === 'number' && Number.isSafeInteger(next.version) && next.version >= 1, operation, 'version', 'a positive integer');
+      assertThat(
+        typeof next.version === 'number' && Number.isSafeInteger(next.version) && next.version >= 1,
+        operation,
+        'version',
+        'a positive integer',
+      );
       assertThat(isReviewStatus(next.status), operation, 'status', 'a known status');
-      assertThat(next.reviewerUserId === null || isUuid(next.reviewerUserId), operation, 'reviewerUserId', 'a uuid or null');
-      assertThat(next.outcome === null || isAnalysisOutcome(next.outcome), operation, 'outcome', 'a known outcome or null');
-      assertThat(next.reviewerNotes === null || isText(next.reviewerNotes, 20_000), operation, 'reviewerNotes', 'text or null');
-      assertThat(next.completedAt === null || isDate(next.completedAt), operation, 'completedAt', 'a Date or null');
+      assertThat(
+        next.reviewerUserId === null || isUuid(next.reviewerUserId),
+        operation,
+        'reviewerUserId',
+        'a uuid or null',
+      );
+      assertThat(
+        next.outcome === null || isAnalysisOutcome(next.outcome),
+        operation,
+        'outcome',
+        'a known outcome or null',
+      );
+      assertThat(
+        next.reviewerNotes === null || isText(next.reviewerNotes, 20_000),
+        operation,
+        'reviewerNotes',
+        'text or null',
+      );
+      assertThat(
+        next.completedAt === null || isDate(next.completedAt),
+        operation,
+        'completedAt',
+        'a Date or null',
+      );
       let outcome;
       try {
         outcome = await versionedUpdate(tx, {
           update: {
             sql: UPDATE_REVIEW_SQL,
-            params: [next.id, next.status, next.reviewerUserId, next.outcome, next.reviewerNotes, next.completedAt, next.version],
+            params: [
+              next.id,
+              next.status,
+              next.reviewerUserId,
+              next.outcome,
+              next.reviewerNotes,
+              next.completedAt,
+              next.version,
+            ],
           },
           current: { sql: SELECT_REVIEW_VERSION_SQL, params: [next.id] },
         });
@@ -88,16 +129,26 @@ export function createHumanReviewRepository(): HumanReviewRepository {
       }
       if (outcome.outcome === 'not-found') throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
       if (outcome.outcome === 'not-applied') {
-        throw new Error(`${operation}: the update has no condition besides the version, yet did not apply`);
+        throw new Error(
+          `${operation}: the update has no condition besides the version, yet did not apply`,
+        );
       }
       const row = (await tx.query<ReviewRow>(SELECT_REVIEW_SQL, [next.id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved review cannot be read`);
       return toReview(row);
     },
 
-    async findOpenReview(tx: Transaction, diagnosticCaseId: string): Promise<HumanReview | undefined> {
+    async findOpenReview(
+      tx: Transaction,
+      diagnosticCaseId: string,
+    ): Promise<HumanReview | undefined> {
       assertTransaction(tx, 'findOpenReview');
-      assertThat(isUuid(diagnosticCaseId), 'findOpenReview', 'diagnosticCaseId', 'a lowercase uuid');
+      assertThat(
+        isUuid(diagnosticCaseId),
+        'findOpenReview',
+        'diagnosticCaseId',
+        'a lowercase uuid',
+      );
       const row = (await tx.query<ReviewRow>(SELECT_OPEN_SQL, [diagnosticCaseId])).rows[0];
       return row === undefined ? undefined : toReview(row);
     },
@@ -105,7 +156,12 @@ export function createHumanReviewRepository(): HumanReviewRepository {
     async listReviewsByStatus(tx: Transaction, status, limit): Promise<readonly HumanReview[]> {
       assertTransaction(tx, 'listReviewsByStatus');
       assertThat(isReviewStatus(status), 'listReviewsByStatus', 'status', 'a known status');
-      const rows = (await tx.query<ReviewRow>(LIST_BY_STATUS_SQL, [status, assertLimit(limit, 'listReviewsByStatus')])).rows;
+      const rows = (
+        await tx.query<ReviewRow>(LIST_BY_STATUS_SQL, [
+          status,
+          assertLimit(limit, 'listReviewsByStatus'),
+        ])
+      ).rows;
       return Object.freeze(rows.map(toReview));
     },
   });

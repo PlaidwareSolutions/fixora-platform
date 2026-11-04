@@ -1,9 +1,4 @@
-import type {
-  AIAnalysis,
-  DiagnosticCase,
-  HumanReview,
-  MediaAsset,
-} from './model.js';
+import type { AIAnalysis, DiagnosticCase, HumanReview, MediaAsset } from './model.js';
 import type {
   AnalysisOutcome,
   CaseStatus,

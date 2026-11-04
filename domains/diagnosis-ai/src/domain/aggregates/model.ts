@@ -144,7 +144,11 @@ export interface DiagnosticCaseRepository {
   /** Compare-and-set on the version; throws `VERSION_CONFLICT` and writes nothing when stale. */
   saveCase(tx: Transaction, next: DiagnosticCaseState): Promise<DiagnosticCaseAggregate>;
   /** Cases in `status`, oldest first (the status/time index), at most `limit`. */
-  listCasesByStatus(tx: Transaction, status: CaseStatus, limit: number): Promise<readonly DiagnosticCase[]>;
+  listCasesByStatus(
+    tx: Transaction,
+    status: CaseStatus,
+    limit: number,
+  ): Promise<readonly DiagnosticCase[]>;
   /**
    * Records `(caseId, operationId)` once (decision D-14). `recorded: false` means an earlier run of
    * the same operation committed, so the command returns its prior result.
@@ -328,7 +332,11 @@ export interface HumanReviewRepository {
   saveReview(tx: Transaction, next: HumanReviewState): Promise<HumanReview>;
   findOpenReview(tx: Transaction, diagnosticCaseId: string): Promise<HumanReview | undefined>;
   /** Reviews in `status`, oldest request first, at most `limit`. */
-  listReviewsByStatus(tx: Transaction, status: ReviewStatus, limit: number): Promise<readonly HumanReview[]>;
+  listReviewsByStatus(
+    tx: Transaction,
+    status: ReviewStatus,
+    limit: number,
+  ): Promise<readonly HumanReview[]>;
 }
 
 // results ---------------------------------------------------------------------------------------
@@ -403,10 +411,19 @@ export interface NewEstimateVersion {
 /** Recommendations, scopes and estimates; scopes and estimate versions are append-only. */
 export interface ResultRepository {
   addRecommendation(tx: Transaction, input: NewRecommendation): Promise<Recommendation>;
-  listRecommendations(tx: Transaction, diagnosticCaseId: string): Promise<readonly Recommendation[]>;
+  listRecommendations(
+    tx: Transaction,
+    diagnosticCaseId: string,
+  ): Promise<readonly Recommendation[]>;
   addPreliminaryScope(tx: Transaction, input: NewPreliminaryScope): Promise<PreliminaryScope>;
-  listPreliminaryScopes(tx: Transaction, diagnosticCaseId: string): Promise<readonly PreliminaryScope[]>;
-  createEstimate(tx: Transaction, input: { readonly id?: string; readonly diagnosticCaseId: string }): Promise<Estimate>;
+  listPreliminaryScopes(
+    tx: Transaction,
+    diagnosticCaseId: string,
+  ): Promise<readonly PreliminaryScope[]>;
+  createEstimate(
+    tx: Transaction,
+    input: { readonly id?: string; readonly diagnosticCaseId: string },
+  ): Promise<Estimate>;
   findEstimate(tx: Transaction, diagnosticCaseId: string): Promise<Estimate | undefined>;
   appendEstimateVersion(tx: Transaction, input: NewEstimateVersion): Promise<EstimateVersion>;
   listEstimateVersions(tx: Transaction, estimateId: string): Promise<readonly EstimateVersion[]>;

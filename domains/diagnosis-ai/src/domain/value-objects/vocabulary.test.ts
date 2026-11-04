@@ -9,8 +9,16 @@ import * as vocabulary from './vocabulary.js';
 describe('FIX-DIAG-001 vocabularies (D-1, D-9, D-13)', () => {
   test('the case statuses are the ten of specification section 5 and add no value Wave 2 cannot reach', () => {
     expect(vocabulary.CASE_STATUSES).toEqual([
-      'DRAFT', 'SUBMITTED', 'MEDIA_PROCESSING', 'ANALYZING', 'REVIEW_REQUIRED', 'REVIEWING',
-      'PRELIMINARY_RESULT_READY', 'CUSTOMER_DECISION', 'CLOSED', 'CANCELLED',
+      'DRAFT',
+      'SUBMITTED',
+      'MEDIA_PROCESSING',
+      'ANALYZING',
+      'REVIEW_REQUIRED',
+      'REVIEWING',
+      'PRELIMINARY_RESULT_READY',
+      'CUSTOMER_DECISION',
+      'CLOSED',
+      'CANCELLED',
     ]);
     for (const absent of ['SERVICE_REQUESTED', 'DIY_RESOLVED', 'ESCALATED']) {
       expect(vocabulary.isCaseStatus(absent)).toBe(false);
@@ -44,7 +52,12 @@ describe('FIX-DIAG-001 input checks', () => {
     expect(isToken('Fixture')).toBe(false);
     expect(isCode('LEAK_SUSPECTED')).toBe(true);
     expect(isCode('leak')).toBe(false);
-    expect([isConfidence(0), isConfidence(1), isConfidence(1.01), isConfidence(Number.NaN)]).toEqual([true, true, false, false]);
+    expect([
+      isConfidence(0),
+      isConfidence(1),
+      isConfidence(1.01),
+      isConfidence(Number.NaN),
+    ]).toEqual([true, true, false, false]);
     expect(isChecksum('a'.repeat(64))).toBe(true);
     expect(isChecksum('A'.repeat(64))).toBe(false);
     expect(isText('ok', 5)).toBe(true);
@@ -58,7 +71,9 @@ describe('FIX-DIAG-001 media object key (D-12)', () => {
   const caseId = '0b7e5c1e-8e3a-4f6d-9c41-2f5a1b9d7e10';
   const assetId = '1c8f6d2f-9f4b-4a7e-8d52-3a6b2c0e8f21';
   test('is the Data Architecture section 16 prefix of the case, the class and the asset id', () => {
-    expect(mediaObjectKey(caseId, 'frames', assetId)).toBe(`diagnostics/${caseId}/frames/${assetId}`);
+    expect(mediaObjectKey(caseId, 'frames', assetId)).toBe(
+      `diagnostics/${caseId}/frames/${assetId}`,
+    );
   });
   test('refuses a malformed case id, class or asset id', () => {
     expect(() => mediaObjectKey('x', 'frames', assetId)).toThrow(TypeError);

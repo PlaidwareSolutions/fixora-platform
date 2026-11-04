@@ -21,7 +21,9 @@ describe('FIX-DIAG-001 public contract surface (AC-8, D-20)', () => {
   test('the source names no repository, row, SQL, Transaction or infrastructure module', () => {
     const source = readFileSync(fileURLToPath(new URL('./public.ts', import.meta.url)), 'utf8');
     const code = source.replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(code).not.toMatch(/Repository|Transaction|infrastructure|\bRow\b|\.sql\b|platform-database/);
+    expect(code).not.toMatch(
+      /Repository|Transaction|infrastructure|\bRow\b|\.sql\b|platform-database/,
+    );
   });
 
   test('the events entry stays empty', async () => {

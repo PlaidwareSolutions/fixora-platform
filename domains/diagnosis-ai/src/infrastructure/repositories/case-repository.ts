@@ -71,7 +71,8 @@ export const SELECT_CASE_SQL = `SELECT ${CASE_COLUMNS} FROM diagnosis.diagnostic
 export const UPDATE_CASE_SQL = `UPDATE diagnosis.diagnostic_cases SET status = $2,
   status_changed_at = CASE WHEN status = $2 THEN status_changed_at ELSE now() END,
   updated_at = now(), version = version + 1 WHERE id = $1 AND version = $3 RETURNING version`;
-export const SELECT_CASE_VERSION_SQL = 'SELECT version FROM diagnosis.diagnostic_cases WHERE id = $1';
+export const SELECT_CASE_VERSION_SQL =
+  'SELECT version FROM diagnosis.diagnostic_cases WHERE id = $1';
 const SELECT_ANSWERS_SQL = `SELECT question_key, answer, answered_at FROM diagnosis.intake_answers
   WHERE diagnostic_case_id = $1 ORDER BY question_key COLLATE "C"`;
 const SELECT_MEDIA_SQL = `SELECT ${MEDIA_COLUMNS} FROM diagnosis.media_assets
@@ -108,12 +109,37 @@ const MEDIA_UPDATE_COLUMNS = Object.freeze({
 function checkNewMedia(media: NewMediaAsset, operation: string): void {
   assertThat(isRecord(media), operation, 'a media asset', 'an object');
   assertThat(isUuid(media.id), operation, 'mediaAssets.id', 'a lowercase uuid');
-  assertThat(isMediaObjectClass(media.objectClass), operation, 'mediaAssets.objectClass', 'a known object class');
+  assertThat(
+    isMediaObjectClass(media.objectClass),
+    operation,
+    'mediaAssets.objectClass',
+    'a known object class',
+  );
   assertThat(isBucket(media.bucket), operation, 'mediaAssets.bucket', 'a bucket name');
-  assertThat(isContentType(media.contentType), operation, 'mediaAssets.contentType', 'a type/subtype');
-  assertThat(isSizeBytes(media.sizeBytes), operation, 'mediaAssets.sizeBytes', 'a positive integer');
-  assertThat(media.checksum === undefined || media.checksum === null || isText(media.checksum, 256), operation, 'mediaAssets.checksum', 'text of at most 256 characters or null');
-  assertThat(isMediaRetentionPolicy(media.retentionPolicy), operation, 'mediaAssets.retentionPolicy', 'a known retention policy');
+  assertThat(
+    isContentType(media.contentType),
+    operation,
+    'mediaAssets.contentType',
+    'a type/subtype',
+  );
+  assertThat(
+    isSizeBytes(media.sizeBytes),
+    operation,
+    'mediaAssets.sizeBytes',
+    'a positive integer',
+  );
+  assertThat(
+    media.checksum === undefined || media.checksum === null || isText(media.checksum, 256),
+    operation,
+    'mediaAssets.checksum',
+    'text of at most 256 characters or null',
+  );
+  assertThat(
+    isMediaRetentionPolicy(media.retentionPolicy),
+    operation,
+    'mediaAssets.retentionPolicy',
+    'a known retention policy',
+  );
   assertThat(isUuid(media.uploadedBy), operation, 'mediaAssets.uploadedBy', 'a lowercase uuid');
 }
 
@@ -149,11 +175,31 @@ function mediaUpdate(
 function checkTranscript(transcript: Transcript, operation: string): void {
   assertThat(isRecord(transcript), operation, 'a transcript', 'an object');
   assertThat(isUuid(transcript.id), operation, 'transcripts.id', 'a lowercase uuid');
-  assertThat(isUuid(transcript.mediaAssetId), operation, 'transcripts.mediaAssetId', 'a lowercase uuid');
+  assertThat(
+    isUuid(transcript.mediaAssetId),
+    operation,
+    'transcripts.mediaAssetId',
+    'a lowercase uuid',
+  );
   assertThat(isText(transcript.text, 200_000), operation, 'transcripts.text', 'non-empty text');
-  assertThat(isTranscriptSource(transcript.sourceType), operation, 'transcripts.sourceType', 'a known source');
-  assertThat(transcript.modelVersionId === null || isUuid(transcript.modelVersionId), operation, 'transcripts.modelVersionId', 'a uuid or null');
-  assertThat(transcript.confidence === null || isConfidence(transcript.confidence), operation, 'transcripts.confidence', 'null or 0..1');
+  assertThat(
+    isTranscriptSource(transcript.sourceType),
+    operation,
+    'transcripts.sourceType',
+    'a known source',
+  );
+  assertThat(
+    transcript.modelVersionId === null || isUuid(transcript.modelVersionId),
+    operation,
+    'transcripts.modelVersionId',
+    'a uuid or null',
+  );
+  assertThat(
+    transcript.confidence === null || isConfidence(transcript.confidence),
+    operation,
+    'transcripts.confidence',
+    'null or 0..1',
+  );
   assertThat(isDate(transcript.recordedAt), operation, 'transcripts.recordedAt', 'a Date');
 }
 
@@ -181,9 +227,19 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isUuid(input.userId), operation, 'userId', 'a lowercase uuid');
-      assertThat(input.householdId === undefined || input.householdId === null || isUuid(input.householdId), operation, 'householdId', 'a uuid or null');
+      assertThat(
+        input.householdId === undefined || input.householdId === null || isUuid(input.householdId),
+        operation,
+        'householdId',
+        'a uuid or null',
+      );
       assertThat(isUuid(input.propertyId), operation, 'propertyId', 'a lowercase uuid');
-      assertThat(input.equipmentId === undefined || input.equipmentId === null || isUuid(input.equipmentId), operation, 'equipmentId', 'a uuid or null');
+      assertThat(
+        input.equipmentId === undefined || input.equipmentId === null || isUuid(input.equipmentId),
+        operation,
+        'equipmentId',
+        'a uuid or null',
+      );
       await write(tx, INSERT_CASE_SQL, [
         id,
         input.userId,
@@ -209,9 +265,19 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
       const { id, status, version } = next.case;
       assertThat(isUuid(id), operation, 'case.id', 'a lowercase uuid');
       assertThat(isCaseStatus(status), operation, 'case.status', 'a known status');
-      assertThat(typeof version === 'number' && Number.isSafeInteger(version) && version >= 1, operation, 'case.version', 'a positive integer');
+      assertThat(
+        typeof version === 'number' && Number.isSafeInteger(version) && version >= 1,
+        operation,
+        'case.version',
+        'a positive integer',
+      );
       for (const answer of next.intakeAnswers ?? []) {
-        assertThat(isToken(answer.questionKey), operation, 'intakeAnswers.questionKey', 'a lower-case token');
+        assertThat(
+          isToken(answer.questionKey),
+          operation,
+          'intakeAnswers.questionKey',
+          'a lower-case token',
+        );
         assertThat(isDate(answer.answeredAt), operation, 'intakeAnswers.answeredAt', 'a Date');
       }
       for (const change of next.mediaAssets ?? []) {
@@ -232,11 +298,18 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
       }
       if (outcome.outcome === 'not-found') throw new AppError(DIAGNOSIS_CASE_NOT_FOUND);
       if (outcome.outcome === 'not-applied') {
-        throw new Error(`${operation}: the update has no condition besides the version, yet did not apply`);
+        throw new Error(
+          `${operation}: the update has no condition besides the version, yet did not apply`,
+        );
       }
 
       for (const answer of next.intakeAnswers ?? []) {
-        await write(tx, UPSERT_ANSWER_SQL, [id, answer.questionKey, jsonParam(answer.answer), answer.answeredAt]);
+        await write(tx, UPSERT_ANSWER_SQL, [
+          id,
+          answer.questionKey,
+          jsonParam(answer.answer),
+          answer.answeredAt,
+        ]);
       }
       for (const change of next.mediaAssets ?? []) {
         if (change.kind === 'new') {
@@ -255,7 +328,8 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
         } else {
           const update = mediaUpdate(change, operation);
           const result = await write(tx, update.sql, [...update.params, id]);
-          if (result.rowCount !== 1) throw new TypeError(`${operation}: mediaAssets.id names no asset of this case`);
+          if (result.rowCount !== 1)
+            throw new TypeError(`${operation}: mediaAssets.id names no asset of this case`);
         }
       }
       for (const transcript of next.transcripts ?? []) {
@@ -278,7 +352,12 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
     async listCasesByStatus(tx: Transaction, status, limit): Promise<readonly DiagnosticCase[]> {
       assertTransaction(tx, 'listCasesByStatus');
       assertThat(isCaseStatus(status), 'listCasesByStatus', 'status', 'a known status');
-      const rows = (await tx.query<CaseRow>(LIST_BY_STATUS_SQL, [status, assertLimit(limit, 'listCasesByStatus')])).rows;
+      const rows = (
+        await tx.query<CaseRow>(LIST_BY_STATUS_SQL, [
+          status,
+          assertLimit(limit, 'listCasesByStatus'),
+        ])
+      ).rows;
       return Object.freeze(rows.map(toCase));
     },
 

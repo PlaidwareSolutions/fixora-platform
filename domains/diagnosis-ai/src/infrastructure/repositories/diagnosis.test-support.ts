@@ -143,7 +143,11 @@ export function analysisInput(
   };
 }
 
-export async function recordAnalysis(tx: Transaction, caseId: string, fields: Partial<NewAIAnalysis> = {}) {
+export async function recordAnalysis(
+  tx: Transaction,
+  caseId: string,
+  fields: Partial<NewAIAnalysis> = {},
+) {
   const versions = await registerVersions(tx);
   return analysisRepository.recordAnalysis(tx, analysisInput(caseId, versions, fields));
 }

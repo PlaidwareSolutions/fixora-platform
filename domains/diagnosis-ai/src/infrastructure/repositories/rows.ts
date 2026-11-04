@@ -148,7 +148,9 @@ export const toAnalysis = (row: AnalysisRow): AIAnalysis =>
     modelVersionId: row.model_version_id,
     promptVersionId: row.prompt_version_id,
     ruleVersionId: row.rule_version_id,
-    inputReferences: Object.freeze(row.input_references.map((r) => Object.freeze({ kind: r.kind, id: r.id }))),
+    inputReferences: Object.freeze(
+      row.input_references.map((r) => Object.freeze({ kind: r.kind, id: r.id })),
+    ),
     propertyContextVersion: row.property_context_version,
     outcome: row.outcome,
     sourceType: 'AI_INFERRED',
@@ -256,7 +258,8 @@ export interface ScopeRow extends QueryRow {
   readonly content: JsonValue;
   readonly created_at: Date;
 }
-export const SCOPE_COLUMNS = 'id, diagnostic_case_id, scope_version, recommendation_id, content, created_at';
+export const SCOPE_COLUMNS =
+  'id, diagnostic_case_id, scope_version, recommendation_id, content, created_at';
 export const toScope = (row: ScopeRow): PreliminaryScope =>
   Object.freeze({
     id: row.id,
@@ -275,7 +278,11 @@ export interface EstimateRow extends QueryRow {
 }
 export const ESTIMATE_COLUMNS = 'id, diagnostic_case_id, created_at';
 export const toEstimate = (row: EstimateRow): Estimate =>
-  Object.freeze({ id: row.id, diagnosticCaseId: row.diagnostic_case_id, createdAt: row.created_at });
+  Object.freeze({
+    id: row.id,
+    diagnosticCaseId: row.diagnostic_case_id,
+    createdAt: row.created_at,
+  });
 
 export interface EstimateVersionRow extends QueryRow {
   readonly id: string;

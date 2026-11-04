@@ -95,3 +95,12 @@ Proposed amendments (written here, specifications untouched): A-1 the case statu
 5. A repository per aggregate exposes four classes where FIX-DIAG-002 may want one unit of work. All methods take the caller's `Transaction`, so commands compose them. Kept.
 6. Risk of silently inventing vocabulary: every closed set is a named `CHECK` that a later expand migration widens; each is listed in the README. Kept.
 7. CI uses PostgreSQL 16 with glibc `en_US`; any SQL ordering compared with a JavaScript sort uses `COLLATE "C"`, and the repository orders by key columns with an explicit `COLLATE "C"` where text sorts.
+
+## 8. As built (deltas from the plan above)
+
+- Layout follows the workspace validator (`REPO_DOMAIN_LAYOUT`): value objects, checks, media key and log context under `src/domain/value-objects/`, aggregate types, repository interfaces and DTOs under `src/domain/aggregates/`, errors under `src/domain/errors/`.
+- Test files: `schema`, `case-repository`, `analysis-repository`, `review-repository`, `results-repository`, `append-only` and `rollback` integration suites, unit suites for vocabulary, DTOs and the SQL helpers, and `contracts/public.contract.test.ts`. Rollback includes the log assertion of D-17.
+- The suite lifecycle takes the `@fixora/platform-database/testing` entry as an argument, because only test files may import it.
+- `listCasesByStatus` and `listReviewsByStatus` serve the status/time indexes; they return DTO-free domain objects and are not exported.
+- Verification run: `pnpm test` and `pnpm test:integration` of the domain, `pnpm test:contract`, `pnpm test:architecture`, `pnpm db:validate`, lint, typecheck and build of the domain, lint and typecheck of `platform/database`, the `platform/database` unit and integration suites (the migration gate holds `BUNDLED_MIGRATION_TABLES` equal to the catalogue), on PostgreSQL 16 and 18. Not run: the full battery.
+- Not done here by design: progress-report edit (outside the lane's file boundary; the lead updates it with the merge), manifest change (none needed), `apps/api/src/bootstrap.ts` (not touched).

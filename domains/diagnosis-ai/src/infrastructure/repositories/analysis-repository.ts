@@ -85,20 +85,62 @@ export function createAnalysisRepository(): AnalysisRepository {
         'inputReferences',
         'a non-empty list of { kind, id }',
       );
-      assertThat(isPositiveInt(input.propertyContextVersion), operation, 'propertyContextVersion', 'a positive integer');
+      assertThat(
+        isPositiveInt(input.propertyContextVersion),
+        operation,
+        'propertyContextVersion',
+        'a positive integer',
+      );
       assertThat(isAnalysisOutcome(input.outcome), operation, 'outcome', 'a known outcome');
-      assertThat(input.confidence === undefined || input.confidence === null || isConfidence(input.confidence), operation, 'confidence', 'null or 0..1');
+      assertThat(
+        input.confidence === undefined ||
+          input.confidence === null ||
+          isConfidence(input.confidence),
+        operation,
+        'confidence',
+        'null or 0..1',
+      );
       assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a Date');
       for (const h of input.hypotheses ?? []) {
         assertThat(isPositiveInt(h.rank), operation, 'hypotheses.rank', 'a positive integer');
-        assertThat(isCode(h.hypothesisCode), operation, 'hypotheses.hypothesisCode', 'an upper-case code');
-        assertThat(h.confidence === undefined || h.confidence === null || isConfidence(h.confidence), operation, 'hypotheses.confidence', 'null or 0..1');
+        assertThat(
+          isCode(h.hypothesisCode),
+          operation,
+          'hypotheses.hypothesisCode',
+          'an upper-case code',
+        );
+        assertThat(
+          h.confidence === undefined || h.confidence === null || isConfidence(h.confidence),
+          operation,
+          'hypotheses.confidence',
+          'null or 0..1',
+        );
       }
       for (const f of input.safetyFindings ?? []) {
-        assertThat(isCode(f.findingCode), operation, 'safetyFindings.findingCode', 'an upper-case code');
-        assertThat(isFindingSource(f.sourceType), operation, 'safetyFindings.sourceType', 'a known source');
-        assertThat(f.ruleVersionId === undefined || f.ruleVersionId === null || isUuid(f.ruleVersionId), operation, 'safetyFindings.ruleVersionId', 'a uuid or null');
-        assertThat(f.confidence === undefined || f.confidence === null || isConfidence(f.confidence), operation, 'safetyFindings.confidence', 'null or 0..1');
+        assertThat(
+          isCode(f.findingCode),
+          operation,
+          'safetyFindings.findingCode',
+          'an upper-case code',
+        );
+        assertThat(
+          isFindingSource(f.sourceType),
+          operation,
+          'safetyFindings.sourceType',
+          'a known source',
+        );
+        assertThat(
+          f.ruleVersionId === undefined || f.ruleVersionId === null || isUuid(f.ruleVersionId),
+          operation,
+          'safetyFindings.ruleVersionId',
+          'a uuid or null',
+        );
+        assertThat(
+          f.confidence === undefined || f.confidence === null || isConfidence(f.confidence),
+          operation,
+          'safetyFindings.confidence',
+          'null or 0..1',
+        );
       }
 
       await write(tx, INSERT_ANALYSIS_SQL, [
@@ -115,13 +157,29 @@ export function createAnalysisRepository(): AnalysisRepository {
         input.recordedAt,
       ]);
       for (const h of input.hypotheses ?? []) {
-        await write(tx, INSERT_HYPOTHESIS_SQL, [randomUUID(), id, h.rank, h.hypothesisCode, h.confidence ?? null, input.recordedAt]);
+        await write(tx, INSERT_HYPOTHESIS_SQL, [
+          randomUUID(),
+          id,
+          h.rank,
+          h.hypothesisCode,
+          h.confidence ?? null,
+          input.recordedAt,
+        ]);
       }
       for (const f of input.safetyFindings ?? []) {
-        await write(tx, INSERT_FINDING_SQL, [randomUUID(), id, f.findingCode, f.sourceType, f.ruleVersionId ?? null, f.confidence ?? null, input.recordedAt]);
+        await write(tx, INSERT_FINDING_SQL, [
+          randomUUID(),
+          id,
+          f.findingCode,
+          f.sourceType,
+          f.ruleVersionId ?? null,
+          f.confidence ?? null,
+          input.recordedAt,
+        ]);
       }
       const stored = (await tx.query<AnalysisRow>(SELECT_ANALYSIS_SQL, [id])).rows[0];
-      if (stored === undefined) throw new Error(`${operation}: the recorded analysis cannot be read`);
+      if (stored === undefined)
+        throw new Error(`${operation}: the recorded analysis cannot be read`);
       return hydrate(tx, stored);
     },
 
@@ -132,7 +190,10 @@ export function createAnalysisRepository(): AnalysisRepository {
       return row === undefined ? undefined : hydrate(tx, row);
     },
 
-    async listAnalyses(tx: Transaction, diagnosticCaseId: string): Promise<readonly AIAnalysisAggregate[]> {
+    async listAnalyses(
+      tx: Transaction,
+      diagnosticCaseId: string,
+    ): Promise<readonly AIAnalysisAggregate[]> {
       assertTransaction(tx, 'listAnalyses');
       assertThat(isUuid(diagnosticCaseId), 'listAnalyses', 'diagnosticCaseId', 'a lowercase uuid');
       const rows = (await tx.query<AnalysisRow>(SELECT_ANALYSES_SQL, [diagnosticCaseId])).rows;

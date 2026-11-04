@@ -52,6 +52,11 @@ export function isText(value: unknown, max: number): value is string {
   );
 }
 
-export function assertThat(condition: boolean, operation: string, field: string, rule: string): void {
+export function assertThat(
+  condition: boolean,
+  operation: string,
+  field: string,
+  rule: string,
+): void {
   if (!condition) throw new TypeError(`${operation}: ${field} must be ${rule}`);
 }
