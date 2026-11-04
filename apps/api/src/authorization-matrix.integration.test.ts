@@ -6,6 +6,7 @@ import {
   HOME_GEOGRAPHY_PERMISSIONS,
   HOME_PERMISSIONS,
 } from '@fixora/domain-home-intelligence/application';
+import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { homeRoutes } from './routes/home.js';
@@ -71,6 +72,17 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'geography.read',
     'geography.manage',
     'waitlist.read-demand',
+    // FIX-RISK-005 (0020): the ten Trust & Risk keys, platform_admin only
+    'policy-version.create',
+    'policy-version.read',
+    'policy-version.validate',
+    'policy-version.approve',
+    'policy-version.activate',
+    'policy-version.retire',
+    'policy-decision.read',
+    'retention-hold.place',
+    'retention-hold.release',
+    'retention-hold.read',
   ],
 });
 
@@ -106,10 +118,12 @@ const pairs = (matrix: Readonly<Record<string, readonly string[]>>): string[] =>
     .sort(byCodePoint);
 
 const DECLARED = new Map<string, string | null>(
-  [...IDENTITY_PERMISSIONS, ...HOME_PERMISSIONS, ...HOME_GEOGRAPHY_PERMISSIONS].map((declared) => [
-    declared.permission.key,
-    declared.resourceType,
-  ]),
+  [
+    ...IDENTITY_PERMISSIONS,
+    ...HOME_PERMISSIONS,
+    ...HOME_GEOGRAPHY_PERMISSIONS,
+    ...TRUST_RISK_PERMISSIONS,
+  ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 
 describe('FIX-ID-005 the authorization matrix (D12; AC-12, AC-14)', () => {
