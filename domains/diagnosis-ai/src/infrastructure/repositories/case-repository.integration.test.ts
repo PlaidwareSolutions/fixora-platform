@@ -2,6 +2,7 @@ import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import type { Transcript } from '../../domain/aggregates/model.js';
 import { diagnosticCaseRepository as repository } from './case-repository.js';
 import {
   SHA,
@@ -340,27 +341,27 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
     const c = await inTx((tx) => createCase(tx));
     const versions = await inTx(registerVersions);
     const media = newMedia();
-    const original = {
+    const original: Transcript = {
       id: newId(),
       mediaAssetId: media.id,
       revision: 1,
       text: 'the furnace is makin a noise',
-      sourceType: 'AI_INFERRED' as const,
+      sourceType: 'AI_INFERRED',
       modelVersionId: versions.modelVersionId,
       confidence: 0.6,
       recordedAt: new Date('2026-11-01T10:00:00.000Z'),
     };
-    const correction = {
+    const correction: Transcript = {
       ...original,
       id: newId(),
       revision: 2,
       text: 'the furnace is making a noise',
-      sourceType: 'HUMAN_REVIEWED' as const,
+      sourceType: 'HUMAN_REVIEWED',
       modelVersionId: null,
       confidence: null,
       recordedAt: new Date('2026-11-01T11:00:00.000Z'),
     };
-    const save = (version: number, transcripts: (typeof original)[]) =>
+    const save = (version: number, transcripts: Transcript[]) =>
       inTx((tx) =>
         repository.saveCase(tx, {
           case: { id: c.case.id, status: 'DRAFT', version },
