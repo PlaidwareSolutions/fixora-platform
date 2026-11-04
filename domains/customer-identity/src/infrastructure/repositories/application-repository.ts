@@ -24,9 +24,13 @@ export const REGISTRATION_LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextexten
 export const SELECT_ACTIVE_MEMBERSHIPS_OF_USER_SQL =
   'SELECT household_id, household_role FROM identity.household_members WHERE user_id = $1 AND ended_at IS NULL ORDER BY household_id';
 
-/** R9: only `platform`-scope assignments grant anything in Wave 1; keys in bytewise order. */
+/**
+ * R9: only `platform`-scope assignments grant anything in Wave 1; since FIX-ID-005 (D10, R19) the
+ * keys the user's active household roles hold are listed too, for navigation only: the Authorizer
+ * decides each per resource. Distinct keys in bytewise order.
+ */
 export const SELECT_EFFECTIVE_PERMISSION_KEYS_SQL =
-  'SELECT p.key FROM identity.role_assignments ra JOIN identity.role_permissions rp ON rp.role_id = ra.role_id JOIN identity.permissions p ON p.id = rp.permission_id WHERE ra.user_id = $1 AND ra.revoked_at IS NULL AND ra.scope_type = \'platform\' GROUP BY p.key ORDER BY p.key COLLATE "C"';
+  'SELECT key FROM (SELECT p.key FROM identity.role_assignments ra JOIN identity.role_permissions rp ON rp.role_id = ra.role_id JOIN identity.permissions p ON p.id = rp.permission_id WHERE ra.user_id = $1 AND ra.revoked_at IS NULL AND ra.scope_type = \'platform\' UNION SELECT p.key FROM identity.household_members m JOIN identity.household_role_permissions hrp ON hrp.household_role = m.household_role JOIN identity.permissions p ON p.id = hrp.permission_id WHERE m.user_id = $1 AND m.ended_at IS NULL) keys ORDER BY key COLLATE "C"';
 
 export const SELECT_ACCESSIBLE_GRANTS_SQL =
   'SELECT g.id, g.property_id, g.grantee_type, g.household_id FROM identity.property_access_grants g WHERE g.revoked_at IS NULL AND (g.user_id = $1 OR g.household_id IN (SELECT m.household_id FROM identity.household_members m WHERE m.user_id = $1 AND m.ended_at IS NULL)) ORDER BY g.property_id, g.id';

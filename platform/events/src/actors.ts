@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 4,
+  version: 5,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -108,6 +108,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 4,
       description:
         'The scheduled AccountDeletionWorkflow of fixora-worker (FIX-ID-004 D10; ADR-0011 Account deletion): publishes USER_DELETION_DUE for each user whose deletion is due; publishes nothing while OD-0011-2 is open.',
+    }),
+    Object.freeze({
+      key: 'customer-identity.registration',
+      actor_id: '5d2c7e14-9b3a-4f6e-8a1d-2c4b6e8f0a13',
+      kind: 'automation',
+      owner: 'FIX-ID-005',
+      since: 5,
+      description:
+        'The automatic homeowner role assignment at registration (FIX-ID-005 D8; founder decision OD-ID-002-03 of 2026-11-03, ADR-0012 R8): the recorded actor of the identity.role_assignment.assign audit row RegisterUser writes for the new user, and the only system actor that assignment names.',
     }),
   ]),
 });

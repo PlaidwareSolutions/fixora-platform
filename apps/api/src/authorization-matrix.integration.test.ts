@@ -1,0 +1,217 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
+import {
+  HOME_GEOGRAPHY_PERMISSIONS,
+  HOME_PERMISSIONS,
+} from '@fixora/domain-home-intelligence/application';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { homeRoutes } from './routes/home.js';
+import { identityRoutes } from './routes/identity.js';
+import { stubApiDomains } from './test-support/domains.js';
+import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
+
+/**
+ * FIX-ID-005 decision D12 (AC-12, AC-14; ADR-0012 Verification): over the composed routes, every
+ * permission a route authorises has its `identity.permissions` row with the declared resource type;
+ * every `role_permissions` and `household_role_permissions` link names a declared key; the seeded
+ * links equal the plan's section 1.2.1 matrix exactly, so an unapproved link fails here; and the
+ * routes that allow an unregistered principal are exactly the declarations marked `ownContext`
+ * (D3). This suite lives in `apps/api`, which may read both domains' declarations.
+ */
+
+/** The approved matrix of section 1.2.1: platform roles (R16, R17) and household roles (R13). */
+const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  homeowner: [
+    // FIX-ID-002 self-service keys (FIX-ID-005 migration 0019)
+    'permission.list',
+    'property-access.list',
+    'consent.read',
+    'consent.grant',
+    'consent.withdraw',
+    'terms.accept',
+    'communication-preference.read',
+    'communication-preference.update',
+    'account.close',
+    'household.create',
+    'household-invitation.accept',
+    // FIX-HOME-002 input I-1 (0019)
+    'property.list',
+    // FIX-HOME-006 (0018)
+    'serviceability.check',
+    'waitlist.join',
+    'waitlist.leave',
+    'waitlist.read',
+  ],
+  platform_admin: [
+    // FIX-ID-002 privileged keys (0019)
+    'user.suspend',
+    'user.reinstate',
+    'user.close',
+    'role.assign',
+    'role.revoke',
+    'property-access.grant',
+    'property-access.revoke',
+    // FIX-HOME-002 (0016)
+    'property.list',
+    'property.create',
+    'property.read',
+    'property.update',
+    'property.activate',
+    'property.archive',
+    'equipment.write',
+    'fact.dispute',
+    // FIX-HOME-006 (0018)
+    'serviceability.check',
+    'waitlist.join',
+    'waitlist.leave',
+    'waitlist.read',
+    'geography.read',
+    'geography.manage',
+    'waitlist.read-demand',
+  ],
+});
+
+const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  owner: [
+    'household.read',
+    'household-member.list',
+    'household.invite',
+    'property-access.revoke',
+    'property.create',
+    'property.read',
+    'property.update',
+    'property.activate',
+    'property.archive',
+    'equipment.write',
+    'fact.dispute',
+  ],
+  // OD-ID-005-01; OD-HOME-002-01 keeps create, activate and archive denied
+  member: [
+    'household.read',
+    'household-member.list',
+    'property.read',
+    'property.update',
+    'equipment.write',
+    'fact.dispute',
+  ],
+});
+
+const byCodePoint = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
+const pairs = (matrix: Readonly<Record<string, readonly string[]>>): string[] =>
+  Object.entries(matrix)
+    .flatMap(([holder, keys]) => keys.map((key) => `${holder} ${key}`))
+    .sort(byCodePoint);
+
+const DECLARED = new Map<string, string | null>(
+  [...IDENTITY_PERMISSIONS, ...HOME_PERMISSIONS, ...HOME_GEOGRAPHY_PERMISSIONS].map((declared) => [
+    declared.permission.key,
+    declared.resourceType,
+  ]),
+);
+
+describe('FIX-ID-005 the authorization matrix (D12; AC-12, AC-14)', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  const domains = stubApiDomains();
+  const routes = [
+    ...identityRoutes(domains.customerIdentity),
+    ...homeRoutes(domains.homeIntelligence),
+  ];
+
+  beforeAll(async () => {
+    api = await startIdentityApi();
+  });
+
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  test('every route permission has its row with the declared resource type (AC-14)', async () => {
+    const keys = [...new Set(routes.map((route) => route.access?.permission.key ?? ''))];
+    expect(keys).not.toContain('');
+    const rows = await a().admin.rows<{ key: string; resource_type: string | null }>(
+      'SELECT key, resource_type FROM identity.permissions WHERE key = ANY($1::text[])',
+      [keys],
+    );
+    const stored = new Map(rows.map((row) => [row.key, row.resource_type]));
+    for (const key of keys) {
+      expect(DECLARED.has(key), key).toBe(true);
+      expect(stored.has(key), key).toBe(true);
+      expect(stored.get(key), key).toBe(DECLARED.get(key));
+    }
+  });
+
+  test('every role and household-role link names a declared key', async () => {
+    const linked = await a().admin.rows<{ key: string }>(
+      `SELECT p.key FROM identity.role_permissions l JOIN identity.permissions p ON p.id = l.permission_id
+       UNION SELECT p.key FROM identity.household_role_permissions h JOIN identity.permissions p ON p.id = h.permission_id`,
+    );
+    for (const { key } of linked) expect(DECLARED.has(key), key).toBe(true);
+  });
+
+  test('the seeded platform-role links equal the section 1.2.1 matrix exactly (AC-12)', async () => {
+    const rows = await a().admin.rows<{ pair: string }>(
+      `SELECT r.key || ' ' || p.key AS pair FROM identity.role_permissions l
+         JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id`,
+    );
+    expect(rows.map((row) => row.pair).sort(byCodePoint)).toEqual(pairs(ROLE_MATRIX));
+  });
+
+  test('the seeded household-role links equal the section 1.2.1 matrix exactly (AC-12, R13)', async () => {
+    const rows = await a().admin.rows<{ pair: string }>(
+      `SELECT h.household_role || ' ' || p.key AS pair FROM identity.household_role_permissions h
+         JOIN identity.permissions p ON p.id = h.permission_id`,
+    );
+    expect(rows.map((row) => row.pair).sort(byCodePoint)).toEqual(pairs(HOUSEHOLD_MATRIX));
+    // a household role holds only resource-bound keys (R17) and no customer-role key overlaps
+    const unbound = await a().admin.rows(
+      'SELECT p.key FROM identity.household_role_permissions h JOIN identity.permissions p ON p.id = h.permission_id WHERE p.resource_type IS NULL',
+    );
+    expect(unbound).toEqual([]);
+    const customerResourceBound = await a().admin.rows(
+      "SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.kind = 'customer' AND p.resource_type IS NOT NULL",
+    );
+    expect(customerResourceBound).toEqual([]);
+  });
+
+  test('no role is assigned by migration (R12) and own-context keys are linked to no role (D3)', async () => {
+    expect(await a().admin.rows('SELECT id FROM identity.role_assignments')).toEqual([]);
+    const ownContext = IDENTITY_PERMISSIONS.filter((declared) => declared.ownContext).map(
+      (declared) => declared.permission.key,
+    );
+    expect(
+      await a().admin.rows(
+        'SELECT p.key FROM identity.role_permissions l JOIN identity.permissions p ON p.id = l.permission_id WHERE p.key = ANY($1::text[])',
+        [ownContext],
+      ),
+    ).toEqual([]);
+  });
+
+  test('AC-13: the Customer & Identity manifest declares no policy port (no EvaluatePolicy; OD-0011-1); its one port is the FIX-ID-004 RetentionHolds query', () => {
+    const manifest = readFileSync(
+      fileURLToPath(new URL('../../../domains/customer-identity/manifest.yaml', import.meta.url)),
+      'utf8',
+    );
+    expect(manifest).not.toContain('EvaluatePolicy');
+    const ports = [...manifest.matchAll(/^ {2}- port: (\w+)$/gm)].map((match) => match[1]);
+    expect(ports).toEqual(['RetentionHolds']);
+  });
+
+  test('the routes that allow an unregistered principal are exactly the ownContext declarations (D3)', () => {
+    const unregistered = routes
+      .filter((route) => route.access?.allowUnregistered === true)
+      .map((route) => route.access?.permission.key ?? '')
+      .sort(byCodePoint);
+    const ownContext = IDENTITY_PERMISSIONS.filter((declared) => declared.ownContext)
+      .map((declared) => declared.permission.key)
+      .sort(byCodePoint);
+    expect(unregistered).toEqual(ownContext);
+    expect(ownContext).toEqual(['account.read', 'account.register']);
+  });
+});

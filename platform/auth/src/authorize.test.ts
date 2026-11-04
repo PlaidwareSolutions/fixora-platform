@@ -408,6 +408,62 @@ describe('authorize: what the authoriser sees and what it never gets', () => {
     expect(Object.keys(withoutResource ?? {}).sort()).toEqual(['permission', 'principal']);
   });
 
+  test('FIX-ID-005 review R2: the visibility purpose reaches decide as a hint only; anything else is refused', async () => {
+    const seen: AuthorizationRequest[] = [];
+    const recording: Authorizer = {
+      name: 'recording',
+      decide: (request) => {
+        seen.push(request);
+        return Promise.resolve({ kind: 'allow' });
+      },
+    };
+    const action = await authorize(
+      { principal: alice, permission: UPDATE, resource: WIDGET, purpose: 'visibility' },
+      { authorizer: recording },
+    );
+    expect(seen).toEqual([
+      { principal: alice, permission: UPDATE, resource: WIDGET, purpose: 'visibility' },
+    ]);
+    expect(Object.isFrozen(seen[0])).toBe(true);
+    expect(action).toEqual({ principal: alice, permission: UPDATE, resource: WIDGET });
+    expect(Object.isFrozen(action)).toBe(true);
+    await expect(
+      authorize(
+        { principal: alice, permission: UPDATE, purpose: 'audit' } as unknown as AuthorizeInput,
+        {
+          authorizer: recording,
+        },
+      ),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(seen).toHaveLength(1);
+  });
+
+  test('FIX-ID-005 AC-06: role or claim fields on the input or the principal never reach decide', async () => {
+    const seen: AuthorizationRequest[] = [];
+    const recording: Authorizer = {
+      name: 'recording',
+      decide: (request) => {
+        seen.push(request);
+        return Promise.resolve({ kind: 'deny' });
+      },
+    };
+    const smuggled = {
+      principal: {
+        kind: 'authenticated' as const,
+        identity: { provider: 'fake', subject: SUBJECT, roles: ['platform_admin'] },
+        claims: { role: 'platform_admin' },
+      },
+      permission: UPDATE,
+      roles: ['platform_admin'],
+      role: 'platform_admin',
+    } as unknown as AuthorizeInput;
+    await expect(authorize(smuggled, { authorizer: recording })).rejects.toMatchObject({
+      code: AUTH_FORBIDDEN.code,
+    });
+    expect(seen).toEqual([{ principal: alice, permission: UPDATE }]);
+    expect(JSON.stringify(seen)).not.toContain('platform_admin');
+  });
+
   test('nothing is cached: every call consults the authoriser, so a revocation applies at once', async () => {
     let allowed = true;
     let calls = 0;

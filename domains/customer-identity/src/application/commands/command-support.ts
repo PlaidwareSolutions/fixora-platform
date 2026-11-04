@@ -89,7 +89,8 @@ export interface IdentityEventFacts {
 /**
  * What a command returns: the purpose-built DTO and the event-ready facts (`null` when unchanged).
  * `additionalEvents` (FIX-ID-005 D8, a shape frozen for FIX-ID-004) carries the facts of further
- * changes the same command made, in outbox order after `event`; absent means none.
+ * changes the same command made, in outbox order after `event`; absent means none. `RegisterUser`
+ * returns the automatic homeowner assignment's `ROLE_ASSIGNED` facts there (OD-ID-002-03).
  */
 export interface CommandResult<D> {
   readonly outcome: CommandOutcome;

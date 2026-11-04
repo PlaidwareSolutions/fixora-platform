@@ -433,6 +433,48 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
     ]);
   });
 
+  test('FIX-ID-005 D8: registration appends USER_REGISTERED as the user and ROLE_ASSIGNED as the registration system actor, in one transaction', async () => {
+    const app = h().app;
+    const identity = newIdentity();
+    const registered = await inRequest((tx) => app.commands.registerUser(tx, { identity }));
+    const userId = registered.value.data.user_id;
+    const [assignment] = (
+      await db().transaction((tx) =>
+        tx.query<{ id: string }>('SELECT id FROM identity.role_assignments WHERE user_id = $1', [
+          userId,
+        ]),
+      )
+    ).rows;
+    expect(assignment).toBeDefined();
+    const registrationActor = systemActorId('customer-identity.registration', SYSTEM_ACTORS);
+    const [userEvent] = await rows(userId);
+    expectEvent(userEvent, {
+      type: 'user_registered',
+      aggregate: 'User',
+      actor: { type: 'user', id: userId },
+      correlation: registered.correlation,
+    });
+    const roleEvents = await rows(assignment?.id ?? '');
+    expect(roleEvents).toHaveLength(1);
+    expectEvent(roleEvents[0], {
+      type: 'role_assigned',
+      aggregate: 'RoleAssignment',
+      actor: { type: 'system', id: registrationActor },
+      correlation: registered.correlation,
+    });
+    expect(roleEvents[0]?.payload_json).toMatchObject({
+      role_assignment_id: assignment?.id,
+      user_id: userId,
+      role_key: 'homeowner',
+      scope_type: 'platform',
+      scope_id: null,
+    });
+    // a repeat registration of the same principal appends nothing more
+    await inRequest((tx) => app.commands.registerUser(tx, { identity }));
+    expect(await rows(userId)).toHaveLength(1);
+    expect(await rows(assignment?.id ?? '')).toHaveLength(1);
+  });
+
   test('a failure after the append rolls the state change, the audit row and the outbox row back together', async () => {
     const app = h().app;
     const identity = newIdentity();
