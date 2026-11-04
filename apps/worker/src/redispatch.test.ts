@@ -1,0 +1,368 @@
+import { AppError } from '@fixora/platform-errors';
+import { consumerOperation, defineEventConsumer } from '@fixora/platform-idempotency';
+import {
+  NOOP_TELEMETRY,
+  type Telemetry,
+  createLogger,
+  createMemorySink,
+  createTelemetry,
+} from '@fixora/platform-observability';
+import { createMemoryExporter } from '@fixora/platform-observability/testing';
+import { REDIS_UNAVAILABLE } from '@fixora/platform-queues';
+import { describe, expect, test } from 'vitest';
+
+import { MARKER_WINDOW_MS, redeliveryHorizonMs } from './event-consumer-config.js';
+import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
+
+const NOW = new Date('2026-11-04T12:00:00.000Z');
+const DAY = 86_400_000;
+const TYPE = 'fixora.home_intelligence.property_created';
+const idOf = (n: number): string => `0f6a9a3e-6c2b-4f0e-9b1a-${String(n).padStart(12, '0')}`;
+const PROPERTY_CONSUMER = 'customer-identity.property-created';
+const OTHER_CONSUMER = 'growth.welcome';
+const consumer = (name: string, eventType = TYPE, versions: number[] = [1]) =>
+  defineEventConsumer({ name, eventType, versions, handle: () => Promise.resolve('applied') });
+
+interface RowSpec {
+  readonly n: number;
+  readonly ageMs?: number;
+  readonly type?: string;
+  readonly version?: number;
+}
+
+/** Scripted PostgreSQL: the watched rows, the markers and the open failure rows; records every write. */
+function script(rows: readonly RowSpec[], markers: string[] = [], openFailures: string[] = []) {
+  const settled: string[] = [];
+  const recorded: { jobType: string; jobId: string; code: string }[] = [];
+  const reads: (readonly unknown[] | undefined)[] = [];
+  const watched = rows.map((r) => ({
+    id: idOf(r.n),
+    event_type: r.type ?? TYPE,
+    event_version: r.version ?? 1,
+    aggregate_type: 'Property',
+    aggregate_id: idOf(r.n + 5000),
+    payload_json: { secret: 'payload-value' },
+    metadata_json: {},
+    occurred_at: NOW,
+    recorded_at: NOW,
+    correlation_id: `corr-${String(r.n)}`,
+    causation_id: null,
+    market_id: null,
+    actor_type: 'user',
+    actor_id: 'u1',
+    attempt_count: 0,
+    last_error: null,
+    next_attempt_at: null,
+    published_at: new Date(NOW.getTime() - (r.ageMs ?? 60_000)),
+  }));
+  const tx = {
+    query(sql: string, params: readonly unknown[] = []) {
+      if (sql.includes('FROM platform.outbox_events WHERE published_at IS NOT NULL')) {
+        reads.push(params);
+        const [afterAt, afterId, limit] = params as [string, string, number];
+        const after = Date.parse(afterAt);
+        const page = [...watched]
+          .sort(
+            (a, b) =>
+              a.published_at.getTime() - b.published_at.getTime() || a.id.localeCompare(b.id),
+          )
+          .filter(
+            (w) =>
+              w.published_at.getTime() > after ||
+              (w.published_at.getTime() === after && w.id > afterId),
+          )
+          .filter((w) => !settled.includes(w.id))
+          .slice(0, limit);
+        return Promise.resolve({ rows: page, rowCount: page.length });
+      }
+      if (sql.includes('FROM platform.idempotency_records')) {
+        const found = markers.map((m) => {
+          const [name, id] = m.split('|') as [string, string];
+          return { operation: consumerOperation(name), idempotency_key: id };
+        });
+        return Promise.resolve({ rows: found, rowCount: found.length });
+      }
+      if (sql.includes('FROM platform.job_failures')) {
+        const found = openFailures.map((f) => {
+          const [type, id] = f.split('|') as [string, string];
+          return { job_type: type, job_id: id };
+        });
+        return Promise.resolve({ rows: found, rowCount: found.length });
+      }
+      if (sql.includes('INSERT INTO platform.job_failures')) {
+        recorded.push({
+          jobType: params[0] as string,
+          jobId: params[1] as string,
+          code: params[4] as string,
+        });
+        return Promise.resolve({ rows: [], rowCount: 1 });
+      }
+      if (sql.includes('SET redispatch_settled_at')) {
+        const ids = params[0] as string[];
+        settled.push(...ids);
+        return Promise.resolve({ rows: [], rowCount: ids.length });
+      }
+      return Promise.reject(new Error(`unexpected statement ${sql}`));
+    },
+  };
+  const database = { transaction: <T>(fn: (t: never) => Promise<T>) => fn(tx as never) };
+  return { database, settled, recorded, reads };
+}
+
+function publisherFake(
+  options: { present?: string[]; available?: boolean; hasJobError?: Error } = {},
+) {
+  const sent: string[] = [];
+  const asked: string[] = [];
+  return {
+    sent,
+    asked,
+    publisher: {
+      isAvailable: () => options.available ?? true,
+      hasJob: (e: { event_id: string }) => {
+        asked.push(e.event_id);
+        if (options.hasJobError !== undefined) return Promise.reject(options.hasJobError);
+        return Promise.resolve((options.present ?? []).includes(e.event_id));
+      },
+      publish: (e: { event_id: string }) => {
+        sent.push(e.event_id);
+        return Promise.resolve();
+      },
+    },
+  };
+}
+
+const MAX_AGE = MARKER_WINDOW_MS - 2 * DAY;
+function build(
+  db: ReturnType<typeof script>,
+  pub: ReturnType<typeof publisherFake>,
+  extra: {
+    consumers?: ReturnType<typeof consumer>[];
+    pageSize?: number;
+    telemetry?: Telemetry;
+  } = {},
+) {
+  const sink = createMemorySink();
+  const logger = createLogger({
+    identity: { service_name: 'fixora-worker', service_version: 't', environment: 'development' },
+    sink,
+    level: 'debug',
+  });
+  const job = createRedispatchJob({
+    database: db.database,
+    publisher: pub.publisher,
+    consumers: extra.consumers ?? [consumer(PROPERTY_CONSUMER)],
+    logger,
+    telemetry: extra.telemetry ?? NOOP_TELEMETRY,
+    settings: { ...EVENT_REDISPATCH_SETTINGS, pageSize: extra.pageSize ?? 50 },
+    maxAgeMs: MAX_AGE,
+    clock: () => NOW,
+  });
+  const context = {
+    signal: new AbortController().signal,
+    correlationId: 'run',
+    runBoundMs: 30_000,
+    boundReached: () => false,
+  };
+  return { job, context, sink };
+}
+
+describe('the detection rule', () => {
+  test('a row owed to a consumer whose job is gone is published again, one log line per owed consumer, ids only', async () => {
+    const db = script([{ n: 1 }]);
+    const pub = publisherFake();
+    const { job, context, sink } = build(db, pub, {
+      consumers: [consumer(PROPERTY_CONSUMER), consumer(OTHER_CONSUMER)],
+    });
+    const result = await job.run(context);
+    expect(result.outcome).toBe('succeeded');
+    expect(pub.sent).toEqual([idOf(1)]);
+    expect(db.settled).toEqual([]); // not settled until the markers exist
+    const lines = sink.records.filter((r) => r.message === 'event redispatched');
+    expect(lines.map((l) => l.consumer)).toEqual([PROPERTY_CONSUMER, OTHER_CONSUMER]);
+    expect(lines[0]).toMatchObject({
+      event_id: idOf(1),
+      correlation_id: 'corr-1',
+      event_type: TYPE,
+    });
+    expect(JSON.stringify(sink.records)).not.toContain('payload-value');
+    expect(result.summary).toMatchObject({ scanned: 1, redispatched: 2, settled: 0 });
+  });
+
+  test('a job still in Redis is left alone and counted in flight', async () => {
+    const db = script([{ n: 1 }]);
+    const pub = publisherFake({ present: [idOf(1)] });
+    const { job, context } = build(db, pub);
+    const result = await job.run(context);
+    expect(pub.sent).toEqual([]);
+    expect(result.summary).toMatchObject({ in_flight: 1, redispatched: 0 });
+  });
+
+  test('a row with a marker from every consumer, or an open failure row, or a version nobody reads, or no consumer, is settled and never sent', async () => {
+    const db = script(
+      [{ n: 1 }, { n: 2 }, { n: 3, version: 2 }, { n: 4, type: 'fixora.other.thing' }, { n: 5 }],
+      [`${PROPERTY_CONSUMER}|${idOf(1)}`],
+      [`${consumerOperation(PROPERTY_CONSUMER)}|${idOf(2)}`],
+    );
+    const pub = publisherFake();
+    const { job, context } = build(db, pub);
+    const result = await job.run(context);
+    expect(db.settled.sort()).toEqual([idOf(1), idOf(2), idOf(3), idOf(4)].sort());
+    expect(pub.asked).toEqual([idOf(5)]);
+    expect(pub.sent).toEqual([idOf(5)]);
+    expect(result.summary).toMatchObject({ scanned: 5, settled: 4, redispatched: 1 });
+  });
+
+  test('only the consumers still owed are named: one has a marker, the other does not', async () => {
+    const db = script([{ n: 1 }], [`${PROPERTY_CONSUMER}|${idOf(1)}`]);
+    const pub = publisherFake();
+    const { job, context, sink } = build(db, pub, {
+      consumers: [consumer(PROPERTY_CONSUMER), consumer(OTHER_CONSUMER)],
+    });
+    await job.run(context);
+    expect(
+      sink.records.filter((r) => r.message === 'event redispatched').map((l) => l.consumer),
+    ).toEqual([OTHER_CONSUMER]);
+  });
+});
+
+describe('the window arithmetic', () => {
+  test('the cutoff is the marker window less the redelivery horizon of the same settings', () => {
+    const horizon = redeliveryHorizonMs(
+      { maxAttempts: 5, backoffMaxMs: 60_000, publishTimeoutMs: 10_000 },
+      {
+        concurrency: 1,
+        maxAttempts: 5,
+        backoffBaseMs: 1_000,
+        backoffMaxMs: 60_000,
+        jobTimeoutMs: 30_000,
+        jobRetentionMs: 60_000,
+      },
+    );
+    expect(MARKER_WINDOW_MS - horizon).toBeGreaterThan(0);
+    expect(MARKER_WINDOW_MS - horizon).toBeLessThan(MARKER_WINDOW_MS);
+  });
+
+  test('a row just inside the cutoff is redispatched; just past it is recorded for an operator, settled and never sent', async () => {
+    const db = script([
+      { n: 1, ageMs: MAX_AGE - 1_000 },
+      { n: 2, ageMs: MAX_AGE + 1_000 },
+      { n: 3, ageMs: MARKER_WINDOW_MS + DAY },
+    ]);
+    const pub = publisherFake();
+    const { job, context, sink } = build(db, pub);
+    // oldest first: rows 3 and 2 are past the cutoff
+    const result = await job.run(context);
+    expect(pub.sent).toEqual([idOf(1)]);
+    expect(db.recorded).toEqual([
+      { jobType: 'event-redispatch', jobId: idOf(3), code: 'EVENT_REDISPATCH_EXPIRED' },
+      { jobType: 'event-redispatch', jobId: idOf(2), code: 'EVENT_REDISPATCH_EXPIRED' },
+    ]);
+    expect(db.settled.sort()).toEqual([idOf(2), idOf(3)].sort());
+    expect(result.summary).toMatchObject({ expired: 2, redispatched: 1 });
+    expect(sink.records.some((r) => r.error_code === 'EVENT_REDISPATCH_EXPIRED')).toBe(true);
+  });
+
+  test('a past-cutoff row nothing is owed is just settled, not recorded', async () => {
+    const db = script([{ n: 1, ageMs: MAX_AGE + 1_000 }], [`${PROPERTY_CONSUMER}|${idOf(1)}`]);
+    const { job, context } = build(db, publisherFake());
+    await job.run(context);
+    expect(db.recorded).toEqual([]);
+    expect(db.settled).toEqual([idOf(1)]);
+  });
+});
+
+describe('the counters', () => {
+  test('events.redispatch.expired counts a row recorded for an operator and events.redispatch.redispatched counts each consumer sent again', async () => {
+    const exporter = createMemoryExporter();
+    const telemetry = createTelemetry({
+      identity: { service_name: 'fixora-worker', service_version: 't', environment: 'development' },
+      exporter,
+    });
+    const db = script([
+      { n: 1, ageMs: MAX_AGE + 1_000 },
+      { n: 2, ageMs: MAX_AGE + 2_000 },
+      { n: 3 },
+    ]);
+    const { job, context } = build(db, publisherFake(), {
+      consumers: [consumer(PROPERTY_CONSUMER), consumer(OTHER_CONSUMER)],
+      telemetry,
+    });
+    await job.run(context);
+    const total = (name: string): number =>
+      exporter.records
+        .filter((r) => r.kind === 'metric' && r.name === name)
+        .reduce((sum, r) => sum + (r.kind === 'metric' ? r.value : 0), 0);
+    expect(total('events.redispatch.expired')).toBe(2);
+    expect(total('events.redispatch.redispatched')).toBe(2); // row 3, two consumers
+  });
+});
+
+describe('failures', () => {
+  test('Redis down: nothing is read, sent or marked and the run reports failed', async () => {
+    const db = script([{ n: 1 }]);
+    const pub = publisherFake({ available: false });
+    const { job, context } = build(db, pub);
+    const result = await job.run(context);
+    expect(result.outcome).toBe('failed');
+    expect(db.reads).toEqual([]);
+    expect(pub.sent).toEqual([]);
+    expect(db.settled).toEqual([]);
+  });
+
+  test('a lookup that fails mid-run stops the run with the stable code; the unsent row is not marked', async () => {
+    const db = script([{ n: 1 }]);
+    const pub = publisherFake({ hasJobError: new AppError(REDIS_UNAVAILABLE) });
+    const { job, context } = build(db, pub);
+    const result = await job.run(context);
+    expect(result).toMatchObject({ outcome: 'failed', summary: { stopped: 'REDIS_UNAVAILABLE' } });
+    expect(pub.sent).toEqual([]);
+    expect(db.settled).toEqual([]);
+  });
+
+  test('pages are walked by keyset until a short page, and a stopped run reports interrupted', async () => {
+    const db = script(
+      [
+        { n: 1, ageMs: 3000 },
+        { n: 2, ageMs: 2000 },
+        { n: 3, ageMs: 1000 },
+      ],
+      [
+        `${PROPERTY_CONSUMER}|${idOf(1)}`,
+        `${PROPERTY_CONSUMER}|${idOf(2)}`,
+        `${PROPERTY_CONSUMER}|${idOf(3)}`,
+      ],
+    );
+    const { job, context } = build(db, publisherFake(), { pageSize: 2 });
+    await job.run(context);
+    expect(db.reads.length).toBeGreaterThanOrEqual(2);
+    expect(db.settled.sort()).toEqual([idOf(1), idOf(2), idOf(3)].sort());
+    const stopped = await build(script([{ n: 1 }]), publisherFake()).job.run({
+      ...context,
+      boundReached: () => true,
+    });
+    expect(stopped.outcome).toBe('interrupted');
+  });
+});
+
+describe('construction', () => {
+  test('is a scheduler job named event-redispatch with the engineering constants, and refuses bad settings', () => {
+    const { job } = build(script([]), publisherFake());
+    expect(job).toMatchObject({ name: 'event-redispatch', intervalMs: 60_000, runBoundMs: 30_000 });
+    expect(EVENT_REDISPATCH_SETTINGS.runBoundMs).toBeLessThan(EVENT_REDISPATCH_SETTINGS.intervalMs);
+    const base = {
+      database: script([]).database as never,
+      publisher: publisherFake().publisher as never,
+      consumers: [],
+      logger: build(script([]), publisherFake()).sink as never,
+      telemetry: NOOP_TELEMETRY,
+      maxAgeMs: 1,
+    };
+    expect(() =>
+      createRedispatchJob({ ...base, settings: { intervalMs: 10, runBoundMs: 10, pageSize: 5 } }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createRedispatchJob({ ...base, settings: { intervalMs: 10, runBoundMs: 5, pageSize: 0 } }),
+    ).toThrow(TypeError);
+  });
+});

@@ -20,6 +20,7 @@ export { redisSection } from './config.js';
 export type { RedisConfig } from './config.js';
 export {
   EVENT_CONSUMER_TIMEOUT,
+  EVENT_REDISPATCH_EXPIRED,
   QUEUE_PUBLISH_FAILED,
   REDIS_COMMAND_FAILED,
   REDIS_ERRORS,

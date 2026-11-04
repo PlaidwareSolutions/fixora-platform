@@ -53,3 +53,19 @@ export const EXPIRE_RESOLVED_FAILURES_SQL =
 
 export const OLDEST_RESOLVED_OVERDUE_SQL =
   "SELECT min(resolved_at) AS anchor FROM platform.job_failures WHERE status = 'resolved' AND resolved_at <= $1";
+
+/**
+ * FIX-EVT-003B (decision D2; migration `0022_outbox-redispatch.sql`): the redispatch sweep's reads
+ * and its one write. `$1` and `$2` are the keyset position (`published_at`, `id`; the epoch and the
+ * nil uuid start a scan), `$3` the page size. Published rows the sweep still watches, oldest first,
+ * served by the partial index `outbox_events_redispatch_idx`; no lock is taken (the sweep is a
+ * read-decide-write over rows whose event columns are immutable, and the settle is idempotent).
+ */
+export const READ_WATCHED_EVENTS_SQL =
+  'SELECT id, event_type, event_version, aggregate_type, aggregate_id, payload_json, metadata_json, occurred_at, recorded_at, correlation_id, causation_id, market_id, actor_type, actor_id, attempt_count, last_error, next_attempt_at, published_at FROM platform.outbox_events WHERE published_at IS NOT NULL AND redispatch_settled_at IS NULL AND (published_at, id) > ($1, $2::uuid) ORDER BY published_at, id LIMIT $3';
+
+export const SETTLE_REDISPATCH_SQL =
+  'UPDATE platform.outbox_events SET redispatch_settled_at = $2 WHERE id = ANY($1::uuid[]) AND published_at IS NOT NULL AND redispatch_settled_at IS NULL';
+
+export const READ_OPEN_JOB_FAILURE_KEYS_SQL =
+  "SELECT job_type, job_id FROM platform.job_failures WHERE status = 'open' AND job_type = ANY($1::text[]) AND job_id = ANY($2::text[])";

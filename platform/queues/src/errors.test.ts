@@ -16,6 +16,7 @@ describe('the Redis error definitions', () => {
       'REDIS_COMMAND_FAILED',
       'QUEUE_PUBLISH_FAILED',
       'EVENT_CONSUMER_TIMEOUT',
+      'EVENT_REDISPATCH_EXPIRED',
     ]);
     expect(EVENT_CONSUMER_TIMEOUT).toMatchObject({
       category: 'QUEUE',

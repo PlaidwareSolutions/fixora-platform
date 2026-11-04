@@ -49,6 +49,8 @@ export {
   resolveJobFailure,
 } from './failures.js';
 export type { JobFailureInput, JobFailureRecord } from './failures.js';
+export { readOpenJobFailureKeys, readWatchedEvents, settleRedispatch } from './redispatch.js';
+export type { WatchedEvent, WatchedEventsPosition } from './redispatch.js';
 export { createOutbox } from './outbox.js';
 export type { Outbox, OutboxEventInput, OutboxOptions } from './outbox.js';
 export { OUTBOX_TABLE } from './sql.js';

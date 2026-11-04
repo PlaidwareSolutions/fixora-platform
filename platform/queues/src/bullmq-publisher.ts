@@ -6,13 +6,15 @@ import { isRecord } from '@fixora/shared-types';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 
-import { QUEUE_PUBLISH_FAILED } from './errors.js';
+import { QUEUE_PUBLISH_FAILED, normalizeRedisFailure } from './errors.js';
 import type { QueueConnection } from './queue-connection.js';
 import { EVENT_DISPATCH_JOB, type QueueName, queueFor, queuePrefix } from './topology.js';
 
 /** The two things the publisher needs from a queue; the BullMQ `Queue` satisfies it, a test stand-in too. */
 export interface QueueLike {
   add(name: string, data: unknown, options: { readonly jobId: string }): Promise<unknown>;
+  /** The job with this id in any state, or `undefined` when Redis holds none (FIX-EVT-003B). */
+  getJob(jobId: string): Promise<unknown>;
   close(): Promise<void>;
 }
 
@@ -37,10 +39,34 @@ export interface EventQueuePublisher {
   isAvailable(): boolean;
   /** The queue a given event type is published to, for assertions and operators. */
   queueNameFor(eventType: string): QueueName;
+  /**
+   * Whether Redis still holds the job of `envelope` in any state (waiting, delayed, active,
+   * completed or failed within the retention): a read-only lookup by the event id. `false` is a lost
+   * job (FIX-EVT-003B D1). A Redis failure is `REDIS_UNAVAILABLE` or `REDIS_COMMAND_FAILED`, never
+   * `false`.
+   */
+  hasJob(envelope: EventEnvelope): Promise<boolean>;
   close(): Promise<void>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function assertEnvelopeIdentity(
+  envelope: unknown,
+  where: string,
+): asserts envelope is EventEnvelope {
+  if (
+    !isRecord(envelope) ||
+    typeof envelope.event_id !== 'string' ||
+    !UUID.test(envelope.event_id) ||
+    typeof envelope.event_type !== 'string' ||
+    envelope.event_type === ''
+  ) {
+    throw new TypeError(
+      `${where}: envelope must carry a lower-case uuid event_id and an event_type`,
+    );
+  }
+}
 
 /** A minimal view of the BullMQ `Queue` constructor, injectable so the listener wiring is unit-testable. */
 export type QueueConstructor = new (
@@ -125,23 +151,23 @@ export function createBullmqEventPublisher(
     isAvailable: () => !closed && !UNAVAILABLE_STATES.has(connection.client.status),
     async publish(envelope) {
       if (closed) throw new TypeError('publish: the publisher is closed');
-      if (
-        !isRecord(envelope) ||
-        typeof envelope.event_id !== 'string' ||
-        !UUID.test(envelope.event_id) ||
-        typeof envelope.event_type !== 'string' ||
-        envelope.event_type === ''
-      ) {
-        throw new TypeError(
-          'publish: envelope must carry a lower-case uuid event_id and an event_type',
-        );
-      }
+      assertEnvelopeIdentity(envelope, 'publish');
       try {
         await queue(queueFor(envelope.event_type)).add(EVENT_DISPATCH_JOB, envelope, {
           jobId: envelope.event_id,
         });
       } catch (error) {
         throw new AppError(QUEUE_PUBLISH_FAILED, { cause: error });
+      }
+    },
+    async hasJob(envelope) {
+      if (closed) throw new TypeError('hasJob: the publisher is closed');
+      assertEnvelopeIdentity(envelope, 'hasJob');
+      try {
+        const job = await queue(queueFor(envelope.event_type)).getJob(envelope.event_id);
+        return job !== undefined && job !== null;
+      } catch (error) {
+        throw normalizeRedisFailure(error);
       }
     },
     async close() {
