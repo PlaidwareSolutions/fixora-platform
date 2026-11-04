@@ -1,0 +1,203 @@
+import type { JsonObject, JsonValue } from '@fixora/shared-types';
+
+import type { PolicyScope } from '../../domain/value-objects/policy-scope.js';
+import type { PolicyVersionDto, RetentionHoldDto } from '../commands/command-support.js';
+import type { RetiredPolicyVersionDto } from '../commands/retire-policy-version.js';
+import type { PolicyVersionDetailDto } from './get-policy-version.js';
+import type { PolicyDecisionDto } from './get-policy-decision.js';
+import type { RetentionHoldsResult } from './get-retention-holds.js';
+import type { ListPoliciesResult } from './list-policies.js';
+
+/**
+ * The response bodies of the Trust & Risk authoring routes (FIX-RISK-005 decisions D1 and D13):
+ * the FIX-RISK-002 DTOs in the snake_case field names of the API contract (API & Contract
+ * Specification section 6; `contracts/api/openapi.yaml`), never a persistence row. A parameter
+ * name inside `values` is the policy's own declared name and is kept as declared; a scope's
+ * geography uses the contract's field names (`service_region`).
+ */
+
+export interface PolicyVersionResponse {
+  readonly policy_version_id: string;
+  readonly policy_name: string;
+  readonly policy_version: string;
+  readonly state: string;
+  readonly version: number;
+  readonly effective_from: string | null;
+  readonly effective_to: string | null;
+}
+
+export interface RetiredPolicyVersionResponse extends PolicyVersionResponse {
+  readonly operation: 'retire' | 'abandon';
+}
+
+export interface ScopeResponse {
+  readonly geography: {
+    readonly country?: string;
+    readonly state?: string;
+    readonly market?: string;
+    readonly service_region?: string;
+  };
+}
+
+export interface PolicyVersionDetailResponse extends PolicyVersionResponse {
+  readonly scope: ScopeResponse;
+  readonly values: JsonObject;
+  readonly created_at: string;
+  readonly approved_at: string | null;
+  readonly state_changed_at: string;
+  readonly activated_at: string | null;
+  readonly retired_at: string | null;
+}
+
+export interface PolicyListResponse {
+  readonly policies: readonly {
+    readonly name: string;
+    readonly owner: string;
+    readonly declared: boolean;
+    readonly registered: boolean;
+    readonly active_versions: readonly string[];
+  }[];
+}
+
+export interface PolicyDecisionResponse {
+  readonly decision_id: string;
+  readonly operation_id: string;
+  readonly policy_name: string;
+  readonly policy_version: string;
+  readonly subject: { readonly type: string; readonly id: string };
+  readonly inputs: { readonly scope: JsonObject; readonly context: JsonValue };
+  readonly outcome: 'allow' | 'deny' | 'review';
+  readonly reason_codes: readonly string[];
+  readonly evaluated_at: string;
+  readonly service_version: string;
+  readonly request_id: string | null;
+  readonly correlation_id: string;
+  readonly causation_id: string | null;
+  readonly actor: { readonly type: 'user' | 'system'; readonly id: string };
+  readonly recorded_at: string;
+}
+
+export interface RetentionHoldResponse {
+  readonly hold_id: string;
+  readonly kind: 'legal' | 'claim';
+  readonly state: string;
+  readonly version: number;
+  readonly placed_at: string;
+}
+
+export interface RetentionHoldListResponse {
+  readonly held: boolean;
+  readonly holds: readonly {
+    readonly hold_id: string;
+    readonly kind: 'legal' | 'claim';
+    readonly placed_at: string;
+    readonly version: number;
+  }[];
+}
+
+export function policyVersionResponse(dto: PolicyVersionDto): PolicyVersionResponse {
+  return Object.freeze({
+    policy_version_id: dto.id,
+    policy_name: dto.policyName,
+    policy_version: dto.policyVersion,
+    state: dto.state,
+    version: dto.version,
+    effective_from: dto.effectiveFrom,
+    effective_to: dto.effectiveTo,
+  });
+}
+
+export function retiredPolicyVersionResponse(
+  dto: RetiredPolicyVersionDto,
+): RetiredPolicyVersionResponse {
+  return Object.freeze({ ...policyVersionResponse(dto), operation: dto.operation });
+}
+
+function scopeResponse(scope: PolicyScope): ScopeResponse {
+  const { country, state, market, serviceRegion } = scope.geography;
+  return Object.freeze({
+    geography: Object.freeze({
+      ...(country === undefined ? {} : { country }),
+      ...(state === undefined ? {} : { state }),
+      ...(market === undefined ? {} : { market }),
+      ...(serviceRegion === undefined ? {} : { service_region: serviceRegion }),
+    }),
+  });
+}
+
+export function policyVersionDetailResponse(
+  dto: PolicyVersionDetailDto,
+): PolicyVersionDetailResponse {
+  return Object.freeze({
+    ...policyVersionResponse(dto),
+    scope: scopeResponse(dto.scope),
+    values: dto.values as unknown as JsonObject,
+    created_at: dto.createdAt,
+    approved_at: dto.approvedAt,
+    state_changed_at: dto.stateChangedAt,
+    activated_at: dto.activatedAt,
+    retired_at: dto.retiredAt,
+  });
+}
+
+export function policyListResponse(result: ListPoliciesResult): PolicyListResponse {
+  return Object.freeze({
+    policies: Object.freeze(
+      result.policies.map((policy) =>
+        Object.freeze({
+          name: policy.name,
+          owner: policy.owner,
+          declared: policy.declared,
+          registered: policy.registered,
+          active_versions: policy.activeVersions,
+        }),
+      ),
+    ),
+  });
+}
+
+export function policyDecisionResponse(dto: PolicyDecisionDto): PolicyDecisionResponse {
+  return Object.freeze({
+    decision_id: dto.id,
+    operation_id: dto.operationId,
+    policy_name: dto.policyName,
+    policy_version: dto.policyVersion,
+    subject: dto.subject,
+    inputs: dto.inputs,
+    outcome: dto.outcome,
+    reason_codes: dto.reasonCodes,
+    evaluated_at: dto.evaluatedAt,
+    service_version: dto.serviceVersion,
+    request_id: dto.requestId,
+    correlation_id: dto.correlationId,
+    causation_id: dto.causationId,
+    actor: dto.actor,
+    recorded_at: dto.recordedAt,
+  });
+}
+
+export function retentionHoldResponse(dto: RetentionHoldDto): RetentionHoldResponse {
+  return Object.freeze({
+    hold_id: dto.id,
+    kind: dto.kind,
+    state: dto.state,
+    version: dto.version,
+    placed_at: dto.placedAt,
+  });
+}
+
+export function retentionHoldListResponse(result: RetentionHoldsResult): RetentionHoldListResponse {
+  return Object.freeze({
+    held: result.held,
+    holds: Object.freeze(
+      result.holds.map((hold) =>
+        Object.freeze({
+          hold_id: hold.id,
+          kind: hold.kind,
+          placed_at: hold.placedAt,
+          version: hold.version,
+        }),
+      ),
+    ),
+  });
+}

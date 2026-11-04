@@ -35,6 +35,7 @@
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
+    "@fixora/platform-policy": "workspace:*",
     "@fixora/platform-queues": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",

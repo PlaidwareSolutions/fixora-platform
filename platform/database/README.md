@@ -588,6 +588,11 @@ to six. `ON CONFLICT DO NOTHING` throughout. The shared drop list gains the tabl
 `identity.role_assignments`, ahead of the permissions and household roles it references. A parallel
 lane that lands `0019` first renumbers this unapplied file at merge.
 
+`0020_identity-risk-permissions.sql` (FIX-RISK-005, owner `customer-identity`; ADR-0012 R11, R12,
+R17) is expand only: the ten Trust & Risk `identity.permissions` rows with their resource types
+(`policy_version`, `policy_decision`, `retention_hold` or none) and their `identity.role_permissions`
+links, `platform_admin` to all ten and no other role to any. The migration ledger is 20 after it.
+
 ### Connection pools (FIX-HOME-006 D7; ADR-0011 P1 to P3)
 
 `createDatabase({ config, logger, pool })` takes an optional size and acquire bound

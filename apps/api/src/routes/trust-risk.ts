@@ -1,0 +1,579 @@
+import {
+  POLICY_APPROVAL_SEPARATION_REQUIRED,
+  POLICY_DECISION_NOT_FOUND,
+  POLICY_DECISION_READ,
+  POLICY_EFFECTIVE_WINDOW_INVALID,
+  POLICY_NOT_DECLARED,
+  POLICY_SCOPE_CONFLICT,
+  POLICY_SCOPE_INVALID,
+  POLICY_VERSION_ACTIVATE,
+  POLICY_VERSION_APPROVE,
+  POLICY_VERSION_CREATE,
+  POLICY_VERSION_IMMUTABLE,
+  POLICY_VERSION_NOT_FOUND,
+  POLICY_VERSION_READ,
+  POLICY_VERSION_RETIRE,
+  POLICY_VERSION_TRANSITION_INVALID,
+  POLICY_VERSION_VALIDATE,
+  POLICY_VERSION_VALUES_INVALID,
+  RETENTION_HOLD_NOT_FOUND,
+  RETENTION_HOLD_PLACE,
+  RETENTION_HOLD_READ,
+  RETENTION_HOLD_RELEASE,
+  RETENTION_HOLD_TRANSITION_INVALID,
+  RISK_ACTOR_NOT_PERMITTED,
+  RISK_INPUT_SOURCE_UNAVAILABLE,
+  RISK_REQUEST_INVALID,
+  RISK_TRANSITION_REASON_REQUIRED,
+  RISK_WRITE_REJECTED,
+  type ScopeNode,
+  type TrustRiskApplication,
+  type TrustRiskUserActor,
+} from '@fixora/domain-trust-risk/application';
+import {
+  AUTH_FORBIDDEN,
+  type AuthorizationResource,
+  type PermissionDefinition,
+  authorize,
+} from '@fixora/platform-auth';
+import type { AppEnvironment } from '@fixora/platform-config';
+import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
+import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
+import { NOOP_TELEMETRY, type Telemetry, defineCounter } from '@fixora/platform-observability';
+import { type JsonValue, isRecord } from '@fixora/shared-types';
+
+import type { SoleHolderQuery } from '../composition/trust-risk.js';
+import {
+  API_PREFIX,
+  type ApiRequest,
+  type ApiResponse,
+  type RouteAccess,
+  type RouteDefinition,
+  type RouteHandler,
+  type RouteInput,
+  defineRoute,
+} from '../http/router.js';
+
+/**
+ * The Trust & Risk authoring routes under `/api/v1/manage/` (FIX-RISK-005 decisions D2 to D9; the
+ * plan's section 1.2.1 route table; API & Contract Specification section 18). Every route declares
+ * `access` (ADR-0011 S5): the permission and the resource the pipeline authorises before any
+ * transaction opens; the handler never authorises again. Every mutation is idempotent (FIX-API-003:
+ * keys honoured for 30 days, FD-14 statement 8) and runs its one FIX-RISK-002 command in the request
+ * transaction, which writes the `risk` schema plus the platform audit, outbox and idempotency rows
+ * only (ADR-0011 T1; PE-20, PE-21). Every transition and the hold release is version-checked
+ * (FIX-API-004).
+ *
+ * **Two facts arrive as command input, never through a Trust & Risk port (ADR-0011 S4).** The
+ * create route reads a Market or Service Region scope's existence and full path from Home
+ * Intelligence's geography query (`geography`, on the decision pool: P1; ADR-0010 PE-2, PE-3,
+ * PE-15); the approve route reads whether the approver is the sole `ACTIVE` holder of
+ * `policy-version.approve` (`isSoleActivePlatformHolder`, on every approval in every environment,
+ * reading R-3) and passes it with the configured environment (OD-0010-1). A failed, timed-out or
+ * malformed read fails closed with `RISK_INPUT_SOURCE_UNAVAILABLE` and nothing is written (S6); an
+ * unknown node is `POLICY_SCOPE_INVALID` `unknown-node`.
+ *
+ * **404 for a decision or hold the caller may not read (D5; reading R-1).** On the decision read the
+ * resource function first authorises `policy-decision.read` on the decision and on the release
+ * route `retention-hold.read`; a deny answers the owner's not-found code, the same code, status and
+ * body as an unknown id. Versions are not hidden. An authoriser outage passes unchanged
+ * (`AUTH_AUTHORIZER_UNAVAILABLE`).
+ *
+ * **Refusals are counted (D9):** `trust_risk.route.refused{operation, error_code}` for every
+ * `AppError` a handler or resource function raises; telemetry never changes an outcome. The retire
+ * route counts a committed retirement (`trust_risk.policy_version.retired{path=command}`) after its
+ * transaction commits, never an abandonment, a rollback or a replay (FIX-RISK-004 hand-off H-3).
+ */
+
+/** Refusals of the Trust & Risk routes by route and stable code (decision D9). */
+export const TRUST_RISK_ROUTE_REFUSED = defineCounter({
+  name: 'trust_risk.route.refused',
+  unit: '1',
+  description:
+    'Trust & Risk authoring requests refused by a handler or resource function, by operation id and stable error code',
+  labels: ['operation', 'error_code'],
+});
+
+/** The geography answer the create route reads (Home Intelligence `getGeographyPath`). */
+export type GeographyLookup = (id: string) => Promise<unknown>;
+
+export interface TrustRiskRoutesOptions {
+  /** The composition-root entry the bootstrap composed (D1). */
+  readonly application: TrustRiskApplication;
+  /** Built by the bootstrap over Home Intelligence's facade on the decision pool (D3). */
+  readonly geography: GeographyLookup;
+  /**
+   * Built by the bootstrap over the Customer & Identity facade's `isSoleActivePlatformHolder` on
+   * the decision pool (D4); advisory, and the route fails closed.
+   */
+  readonly isSoleActivePlatformHolder: SoleHolderQuery;
+  /** The deployment environment from configuration (`APP_ENV`). */
+  readonly environment: AppEnvironment;
+  /** The refusal counter's telemetry; no-op when absent. */
+  readonly telemetry?: Telemetry;
+}
+
+const VERSION_COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  RISK_REQUEST_INVALID,
+  POLICY_VERSION_NOT_FOUND,
+  VERSION_CONFLICT,
+  POLICY_VERSION_TRANSITION_INVALID,
+  RISK_ACTOR_NOT_PERMITTED,
+  RISK_WRITE_REJECTED,
+]);
+
+function unavailable(source: 'geography' | 'sole-holder', cause: unknown): AppError {
+  return new AppError(RISK_INPUT_SOURCE_UNAVAILABLE, {
+    details: { source },
+    ...(cause === undefined ? {} : { cause }),
+  });
+}
+
+function unknownNode(): AppError {
+  return new AppError(POLICY_SCOPE_INVALID, { details: { reason: 'unknown-node' } });
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * The scope `CreatePolicyVersion` stores (D3): the full geography path of the one node the body
+ * names. Country and state have no owning domain and pass as given, for `PolicyScope` to check
+ * their form (PE-1). A Market or Service Region is read from Home Intelligence at command time,
+ * never cached: `{ found: false }` or another level is `unknown-node`; a rejection or an answer
+ * that is not a well-formed path of that node is `RISK_INPUT_SOURCE_UNAVAILABLE`.
+ */
+export async function policyScopeFor(
+  node: ScopeNode,
+  geography: GeographyLookup,
+): Promise<{ readonly geography: Readonly<Record<string, string>> }> {
+  switch (node.kind) {
+    case 'global':
+      return { geography: {} };
+    case 'country':
+      return { geography: { country: node.country } };
+    case 'state':
+      return { geography: { country: node.country, state: node.state } };
+    case 'market':
+    case 'service_region':
+      break;
+  }
+  let answer: unknown;
+  try {
+    answer = await geography(node.id);
+  } catch (error) {
+    throw unavailable('geography', error);
+  }
+  if (!isRecord(answer) || typeof answer.found !== 'boolean') {
+    throw unavailable('geography', new Error('the geography answer is malformed'));
+  }
+  if (!answer.found) throw unknownNode();
+  if (answer.level !== node.kind) throw unknownNode();
+  const path: unknown = answer.path;
+  const malformed = (): AppError =>
+    unavailable('geography', new Error('the geography path is malformed'));
+  if (!isRecord(path) || !isText(path.country) || !isText(path.state) || !isText(path.market)) {
+    throw malformed();
+  }
+  if (node.kind === 'market') {
+    if (path.market !== node.id || path.serviceRegion !== undefined) throw malformed();
+    return { geography: { country: path.country, state: path.state, market: path.market } };
+  }
+  if (path.serviceRegion !== node.id) throw malformed();
+  return {
+    geography: {
+      country: path.country,
+      state: path.state,
+      market: path.market,
+      serviceRegion: path.serviceRegion,
+    },
+  };
+}
+
+/** The acting User; the pipeline refused an unregistered principal on every Trust & Risk route. */
+function actingUser(request: ApiRequest): TrustRiskUserActor {
+  const actor = request.actor;
+  if (actor?.kind !== 'user') {
+    // createRequestListener makes this unreachable on a route without allowUnregistered
+    throw new Error('a trust and risk route was reached without a registered actor');
+  }
+  return Object.freeze({ type: 'user', id: actor.id });
+}
+
+function transactionOf(request: ApiRequest): Transaction {
+  if (request.transaction === undefined) {
+    // defineRoute and the pipeline make this unreachable on an idempotent route
+    throw new Error('a trust and risk command was reached without its request transaction');
+  }
+  return request.transaction;
+}
+
+function expectedVersionOf(request: ApiRequest): number {
+  if (request.expectedVersion === undefined) {
+    // the pipeline makes this unreachable on a route with concurrency 'expected-version'
+    throw new Error('a trust and risk transition was reached without its expected version');
+  }
+  return request.expectedVersion;
+}
+
+function ok(data: unknown, status: 200 | 201 = 200): ApiResponse {
+  return { status, data: data as JsonValue };
+}
+
+export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinition[] {
+  if (!isRecord(options)) throw new TypeError('trustRiskRoutes: options must be an object');
+  const { application, geography, isSoleActivePlatformHolder, environment } = options;
+  if (typeof geography !== 'function') {
+    throw new TypeError('trustRiskRoutes: geography must be a function');
+  }
+  if (typeof isSoleActivePlatformHolder !== 'function') {
+    throw new TypeError('trustRiskRoutes: isSoleActivePlatformHolder must be a function');
+  }
+  const { commands, queries, requests, observations } = application;
+  const refused = (options.telemetry ?? NOOP_TELEMETRY).counter(TRUST_RISK_ROUTE_REFUSED);
+
+  function counted<A extends unknown[], R>(
+    operationId: string,
+    work: (...args: A) => Promise<R> | R,
+  ): (...args: A) => Promise<R> {
+    return async (...args: A) => {
+      try {
+        return await work(...args);
+      } catch (error) {
+        if (isAppError(error)) {
+          try {
+            refused.add(1, { operation: operationId, error_code: error.code });
+          } catch {
+            // telemetry never changes an outcome
+          }
+        }
+        throw error;
+      }
+    };
+  }
+
+  type ResourceFn = NonNullable<RouteAccess['resource']>;
+
+  function route(input: {
+    readonly method: 'GET' | 'POST';
+    readonly path: string;
+    readonly operationId: string;
+    readonly permission: PermissionDefinition;
+    readonly resource?: ResourceFn;
+    readonly versioned?: boolean;
+    readonly errors: readonly ErrorDefinition[];
+    readonly handle: RouteHandler;
+  }): RouteDefinition {
+    const mutation = input.method === 'POST';
+    const resource = input.resource;
+    const access: RouteAccess = Object.freeze({
+      permission: input.permission,
+      ...(resource === undefined
+        ? {}
+        : { resource: counted(input.operationId, (request: ApiRequest) => resource(request)) }),
+    });
+    const definition: RouteInput = {
+      method: input.method,
+      path: `${API_PREFIX}/manage${input.path}`,
+      operationId: input.operationId,
+      auth: 'authenticated',
+      ...(mutation ? { body: 'json' as const, idempotency: 'required' as const } : {}),
+      ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+      access,
+      errors: input.errors,
+      handle: counted(input.operationId, input.handle),
+    };
+    return defineRoute(definition);
+  }
+
+  const versionId = (request: ApiRequest): string =>
+    requests.id(request.params.versionId, 'policy_version_id');
+  const onVersion = (request: ApiRequest): AuthorizationResource =>
+    Object.freeze({ type: 'policy_version', id: versionId(request) });
+
+  /** D5: the decision, after `policy-decision.read` on it; a deny is its not-found answer. */
+  async function visibleDecision(request: ApiRequest): Promise<AuthorizationResource> {
+    const resource: AuthorizationResource = Object.freeze({
+      type: 'policy_decision',
+      id: requests.id(request.params.decisionId, 'policy_decision_id'),
+    });
+    await visibleOr(request, POLICY_DECISION_READ, resource, POLICY_DECISION_NOT_FOUND);
+    return resource;
+  }
+
+  /** D5: the hold, after `retention-hold.read` (no resource type); a deny is its not-found answer. */
+  async function visibleHold(request: ApiRequest): Promise<AuthorizationResource> {
+    const resource: AuthorizationResource = Object.freeze({
+      type: 'retention_hold',
+      id: requests.id(request.params.holdId, 'retention_hold_id'),
+    });
+    await visibleOr(request, RETENTION_HOLD_READ, undefined, RETENTION_HOLD_NOT_FOUND);
+    return resource;
+  }
+
+  async function visibleOr(
+    request: ApiRequest,
+    permission: PermissionDefinition,
+    resource: AuthorizationResource | undefined,
+    notFound: ErrorDefinition,
+  ): Promise<void> {
+    try {
+      await authorize(
+        {
+          principal: request.principal,
+          permission,
+          ...(resource === undefined ? {} : { resource }),
+        },
+        { authorizer: request.authorizer },
+      );
+    } catch (error) {
+      if (isAppError(error) && error.code === AUTH_FORBIDDEN.code) throw new AppError(notFound);
+      throw error;
+    }
+  }
+
+  return [
+    route({
+      method: 'GET',
+      path: '/policies',
+      operationId: 'listPolicies',
+      permission: POLICY_VERSION_READ,
+      errors: [],
+      handle: async () => ok(await queries.listPolicies()),
+    }),
+    route({
+      method: 'POST',
+      path: '/policies/:policyName/versions',
+      operationId: 'createPolicyVersion',
+      permission: POLICY_VERSION_CREATE,
+      errors: [
+        RISK_REQUEST_INVALID,
+        POLICY_NOT_DECLARED,
+        POLICY_SCOPE_INVALID,
+        RISK_INPUT_SOURCE_UNAVAILABLE,
+        RISK_ACTOR_NOT_PERMITTED,
+        RISK_WRITE_REJECTED,
+      ],
+      handle: async (request) => {
+        const body = requests.createVersion(request.params.policyName, request.body);
+        // D3: the path is read at command time, inside the request transaction, on the decision pool
+        const scope = await policyScopeFor(body.scope, geography);
+        return ok(
+          await commands.createPolicyVersion(transactionOf(request), {
+            policyName: body.policyName,
+            scope,
+            values: body.values,
+            effectiveFrom: body.effectiveFrom,
+            effectiveTo: body.effectiveTo,
+            actor: actingUser(request),
+          }),
+          201,
+        );
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/policy-versions/:versionId',
+      operationId: 'getPolicyVersion',
+      permission: POLICY_VERSION_READ,
+      errors: [RISK_REQUEST_INVALID, POLICY_VERSION_NOT_FOUND],
+      handle: async (request) => ok(await queries.getPolicyVersion(versionId(request))),
+    }),
+    route({
+      method: 'POST',
+      path: '/policy-versions/:versionId/validate',
+      operationId: 'validatePolicyVersion',
+      permission: POLICY_VERSION_VALIDATE,
+      resource: onVersion,
+      versioned: true,
+      errors: [...VERSION_COMMAND_ERRORS, POLICY_VERSION_VALUES_INVALID, POLICY_NOT_DECLARED],
+      handle: async (request) => {
+        requests.transition('validate', request.body);
+        return ok(
+          await commands.validatePolicyVersion(transactionOf(request), {
+            versionId: versionId(request),
+            expectedVersion: expectedVersionOf(request),
+            actor: actingUser(request),
+          }),
+        );
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/policy-versions/:versionId/approve',
+      operationId: 'approvePolicyVersion',
+      permission: POLICY_VERSION_APPROVE,
+      resource: onVersion,
+      versioned: true,
+      errors: [
+        ...VERSION_COMMAND_ERRORS,
+        RISK_TRANSITION_REASON_REQUIRED,
+        POLICY_APPROVAL_SEPARATION_REQUIRED,
+        RISK_INPUT_SOURCE_UNAVAILABLE,
+      ],
+      handle: async (request) => {
+        const body = requests.transition('reasoned', request.body);
+        const actor = actingUser(request);
+        // D4 (reading R-3): read on every approval, in every environment; fail closed
+        let sole: unknown;
+        try {
+          sole = await isSoleActivePlatformHolder(actor.id, POLICY_VERSION_APPROVE.key);
+        } catch (error) {
+          throw unavailable('sole-holder', error);
+        }
+        if (typeof sole !== 'boolean') {
+          throw unavailable('sole-holder', new Error('the sole-holder answer is not a boolean'));
+        }
+        return ok(
+          await commands.approvePolicyVersion(transactionOf(request), {
+            versionId: versionId(request),
+            expectedVersion: expectedVersionOf(request),
+            reason: body.reason,
+            environment,
+            approverIsSoleHolder: sole,
+            actor,
+          }),
+        );
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/policy-versions/:versionId/activate',
+      operationId: 'activatePolicyVersion',
+      permission: POLICY_VERSION_ACTIVATE,
+      resource: onVersion,
+      versioned: true,
+      errors: [
+        ...VERSION_COMMAND_ERRORS,
+        RISK_TRANSITION_REASON_REQUIRED,
+        POLICY_SCOPE_CONFLICT,
+        POLICY_EFFECTIVE_WINDOW_INVALID,
+        POLICY_VERSION_IMMUTABLE,
+      ],
+      handle: async (request) => {
+        const body = requests.transition('activate', request.body);
+        return ok(
+          await commands.activatePolicyVersion(transactionOf(request), {
+            versionId: versionId(request),
+            expectedVersion: expectedVersionOf(request),
+            reason: body.reason,
+            ...(body.effectiveFrom === undefined ? {} : { effectiveFrom: body.effectiveFrom }),
+            ...(body.effectiveTo === undefined ? {} : { effectiveTo: body.effectiveTo }),
+            actor: actingUser(request),
+          }),
+        );
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/policy-versions/:versionId/retire',
+      operationId: 'retirePolicyVersion',
+      permission: POLICY_VERSION_RETIRE,
+      resource: onVersion,
+      versioned: true,
+      errors: [
+        ...VERSION_COMMAND_ERRORS,
+        RISK_TRANSITION_REASON_REQUIRED,
+        POLICY_SCOPE_CONFLICT,
+        POLICY_EFFECTIVE_WINDOW_INVALID,
+      ],
+      handle: async (request) => {
+        const body = requests.transition('reasoned', request.body);
+        const retired = await commands.retirePolicyVersion(transactionOf(request), {
+          versionId: versionId(request),
+          expectedVersion: expectedVersionOf(request),
+          reason: body.reason,
+          actor: actingUser(request),
+        });
+        // D9 (H-3): a committed retirement only; never an abandonment, a rollback or a replay
+        if (retired.operation === 'retire') {
+          request.afterCommit?.(() => {
+            observations.retiredByCommand();
+          });
+        }
+        return ok(retired);
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/policy-decisions/:decisionId',
+      operationId: 'getPolicyDecision',
+      permission: POLICY_DECISION_READ,
+      resource: visibleDecision,
+      errors: [RISK_REQUEST_INVALID, POLICY_DECISION_NOT_FOUND],
+      handle: async (request) =>
+        ok(
+          await queries.getPolicyDecision(
+            requests.id(request.params.decisionId, 'policy_decision_id'),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/retention-holds',
+      operationId: 'placeRetentionHold',
+      permission: RETENTION_HOLD_PLACE,
+      errors: [
+        RISK_REQUEST_INVALID,
+        RISK_TRANSITION_REASON_REQUIRED,
+        RISK_ACTOR_NOT_PERMITTED,
+        RISK_WRITE_REJECTED,
+      ],
+      handle: async (request) => {
+        const body = requests.placeHold(request.body);
+        return ok(
+          await commands.placeRetentionHold(transactionOf(request), {
+            subject: body.subject,
+            kind: body.kind,
+            reason: body.reason,
+            actor: actingUser(request),
+          }),
+          201,
+        );
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/retention-holds/:holdId/release',
+      operationId: 'releaseRetentionHold',
+      permission: RETENTION_HOLD_RELEASE,
+      resource: visibleHold,
+      versioned: true,
+      errors: [
+        RISK_REQUEST_INVALID,
+        RETENTION_HOLD_NOT_FOUND,
+        VERSION_CONFLICT,
+        RETENTION_HOLD_TRANSITION_INVALID,
+        RISK_TRANSITION_REASON_REQUIRED,
+        RISK_ACTOR_NOT_PERMITTED,
+        RISK_WRITE_REJECTED,
+      ],
+      handle: async (request) => {
+        const body = requests.transition('reasoned', request.body);
+        return ok(
+          await commands.releaseRetentionHold(transactionOf(request), {
+            holdId: requests.id(request.params.holdId, 'retention_hold_id'),
+            expectedVersion: expectedVersionOf(request),
+            reason: body.reason,
+            actor: actingUser(request),
+          }),
+        );
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/retention-holds',
+      operationId: 'getRetentionHolds',
+      permission: RETENTION_HOLD_READ,
+      errors: [RISK_REQUEST_INVALID],
+      handle: async (request) =>
+        ok(
+          await queries.getRetentionHolds({
+            subject: requests.holdQuery(request.query),
+            actor: actingUser(request),
+          }),
+        ),
+    }),
+  ];
+}

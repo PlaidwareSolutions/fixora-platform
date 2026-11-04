@@ -1,4 +1,5 @@
 import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
+import { TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import {
   HOME_GEOGRAPHY_PERMISSIONS,
   HOME_PERMISSIONS,
@@ -57,14 +58,19 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
     );
   });
 
-  test('the Home keys and the Customer & Identity keys are disjoint, and together are every permission row', async () => {
+  test('the Home keys and the Customer & Identity keys are disjoint, and with the Trust & Risk keys (FIX-RISK-005) are every permission row', async () => {
     const identityKeys = IDENTITY_PERMISSIONS.map((declared) => declared.permission.key);
     expect(identityKeys.filter((key) => homeKeys().includes(key))).toEqual([]);
     const all = await a().admin.rows<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
     expect(all.map((row) => row.key)).toEqual(
-      [...identityKeys, ...homeKeys(), ...geographyKeys()].sort(byCodePoint),
+      [
+        ...identityKeys,
+        ...homeKeys(),
+        ...geographyKeys(),
+        ...TRUST_RISK_PERMISSIONS.map((permission) => permission.key),
+      ].sort(byCodePoint),
     );
   });
 

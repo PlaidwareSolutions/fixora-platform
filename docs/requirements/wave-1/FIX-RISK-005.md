@@ -1,6 +1,6 @@
 # FIX-RISK-005 - Trust & Risk: authorization, policy, audit and failure tests
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 17 of 21  
 **Priority:** P0  
@@ -114,6 +114,26 @@ Trust & Risk declares no business policy in Wave 1, and this requirement adds no
   - an unlisted system actor;
   - a role carried only in provider claims.
 
+### Permission table and matrix (FIX-RISK-005 plan, sections 1.2.2 and 1.2.3)
+
+| Key | Resource type | Intended holder |
+| --- | --- | --- |
+| `policy-version.create`, `policy-version.read`, `retention-hold.place`, `retention-hold.read` | none | `platform_admin` |
+| `policy-version.validate`, `policy-version.approve`, `policy-version.activate`, `policy-version.retire` | `policy_version` | `platform_admin` |
+| `policy-decision.read` | `policy_decision` | `platform_admin` |
+| `retention-hold.release` | `retention_hold` | `platform_admin` |
+
+Landed by the Customer & Identity migration `identity-risk-permissions`. No `homeowner`, household-role or `market` holder (ADR-0012 R9). **Open founder decision (FD-14 F-6):** who may place, release or read a retention hold beyond `platform_admin`, and whether a release needs a second person; nothing here decides it.
+
+| Caller | Every route |
+| --- | --- |
+| Anonymous | 401, nothing written |
+| Authenticated without the permission | 403; 404 on `GET /policy-decisions/{id}` and `POST /retention-holds/{id}/release`, exactly as an unknown id |
+| `platform_admin` | allowed |
+| `market` or `organization` assignment only; a role in provider claims only | refused (403 or 404) |
+| The creator approving their own version | 409 `POLICY_APPROVAL_SEPARATION_REQUIRED` in Staging and Production; in Development only a sole `ACTIVE` holder with a reason is accepted, marked `selfApproval` in the audit row (refused until FIX-ID-005 provides the sole-holder query) |
+| An unlisted system actor on the job's retire; an `actor_type` outside ADR-0012 on the facade | refused before any statement |
+
 ## API Contracts
 
 - **Method/path:** the routes of Primary Flow step 2, under `/api/v1/manage/`, extending API & Contract Specification section 18 (Management API Surface).
@@ -198,24 +218,24 @@ None. A flag never replaces authorization or policy (Constitution section 13).
 
 ## Acceptance Criteria
 
-- [ ] AC-01: For every Trust & Risk route: anonymous gets 401; authenticated without the permission gets 403; neither writes a `risk`, audit, outbox or idempotency row (asserted by row counts).
-- [ ] AC-02: A hold or decision the caller may not read answers 404 and reveals nothing about the subject.
-- [ ] AC-03: A `market` or `organization` assignment grants no Trust & Risk permission in Wave 1 (ADR-0012 R9); `platform_admin` holds them.
-- [ ] AC-04: In Staging and Production configuration, the creator cannot approve their own version through the route, even holding every permission; a second `platform_admin` can.
-- [ ] AC-05: A role present only in identity-provider claims grants nothing.
-- [ ] AC-06: The FIX-RISK-004 job's retire operation refuses an unlisted system actor; the facade refuses an `actor_type` outside ADR-0012.
-- [ ] AC-07: Every Trust & Risk route declares `access` (ADR-0011 S5); a fixture route without it fails at `defineRoute`.
-- [ ] AC-08: The audit coverage and content tests pass for every command, for `deny` and `review` decisions and for hold reads.
-- [ ] AC-09: `EvaluatePolicy` fails closed in each case: no version, a placeholder, an ambiguous scope, the source unavailable and a persist failure. None returns `allow` or writes caller state.
-- [ ] AC-10: Replaying every stored decision from the tests, by loading its exact version and running the definition on the recorded context, gives the same outcome and reason codes (PE-24).
-- [ ] AC-11: A forced database failure after the state change in each command leaves no state, audit or outbox row.
-- [ ] AC-12: No Trust & Risk source file compares a role or household-role member with a string literal (the FIX-ID-005 architecture rule).
-- [ ] AC-13: Each lifecycle route runs end to end against real PostgreSQL: `DRAFT` to `RETIRED`, and abandonment. A Market-scoped version is created with the path read from the FIX-HOME-006 geography query; an unknown node or a failed read is refused and writes nothing; a trade-scoped version is refused.
-- [ ] AC-14: Every mutating route requires `Idempotency-Key`; a retry returns the stored result and writes no second audit or outbox row; a reused key with another body is `IDEMPOTENCY_KEY_REUSED`; a stale `expected_version` is `VERSION_CONFLICT`.
-- [ ] AC-15: Every Trust & Risk permission a route authorizes has a matching `identity.Permission` row with its resource type, held by `platform_admin` (the FIX-ID-005 integration test passes with these routes).
-- [ ] AC-16: The ADR-0011 port-graph check shows no Trust & Risk port (ADR-0010 Verification).
-- [ ] AC-17: The plan records the permission table and the hold permissions as an open founder decision; checks green; completion report written.
-- [ ] AC-18: In Development configuration, a sole `platform_admin` approves their own version through the route with a reason, and the audit row marks it as a self-approval; without a reason, or once a second `ACTIVE` `platform_admin` exists, the same approval is refused; a failed sole-holder read fails closed and writes nothing (OD-0010-1).
+- [x] AC-01: For every Trust & Risk route: anonymous gets 401; authenticated without the permission gets 403; neither writes a `risk`, audit, outbox or idempotency row (asserted by row counts).
+- [x] AC-02: A hold or decision the caller may not read answers 404 and reveals nothing about the subject.
+- [x] AC-03: A `market` or `organization` assignment grants no Trust & Risk permission in Wave 1 (ADR-0012 R9); `platform_admin` holds them.
+- [x] AC-04: In Staging and Production configuration, the creator cannot approve their own version through the route, even holding every permission; a second `platform_admin` can.
+- [x] AC-05: A role present only in identity-provider claims grants nothing.
+- [x] AC-06: The FIX-RISK-004 job's retire operation refuses an unlisted system actor; the facade refuses an `actor_type` outside ADR-0012.
+- [x] AC-07: Every Trust & Risk route declares `access` (ADR-0011 S5); a fixture route without it fails at `defineRoute`.
+- [x] AC-08: The audit coverage and content tests pass for every command, for `deny` and `review` decisions and for hold reads.
+- [x] AC-09: `EvaluatePolicy` fails closed in each case: no version, a placeholder, an ambiguous scope, the source unavailable and a persist failure. None returns `allow` or writes caller state.
+- [x] AC-10: Replaying every stored decision from the tests, by loading its exact version and running the definition on the recorded context, gives the same outcome and reason codes (PE-24).
+- [x] AC-11: A forced database failure after the state change in each command leaves no state, audit or outbox row.
+- [x] AC-12: No Trust & Risk source file compares a role or household-role member with a string literal (the FIX-ID-005 architecture rule).
+- [x] AC-13: Each lifecycle route runs end to end against real PostgreSQL: `DRAFT` to `RETIRED`, and abandonment. A Market-scoped version is created with the path read from the FIX-HOME-006 geography query; an unknown node or a failed read is refused and writes nothing; a trade-scoped version is refused.
+- [x] AC-14: Every mutating route requires `Idempotency-Key`; a retry returns the stored result and writes no second audit or outbox row; a reused key with another body is `IDEMPOTENCY_KEY_REUSED`; a stale `expected_version` is `VERSION_CONFLICT`.
+- [x] AC-15: Every Trust & Risk permission a route authorizes has a matching `identity.Permission` row with its resource type, held by `platform_admin` (the FIX-ID-005 integration test passes with these routes).
+- [x] AC-16: The ADR-0011 port-graph check shows no Trust & Risk port (ADR-0010 Verification).
+- [x] AC-17: The plan records the permission table and the hold permissions as an open founder decision; checks green; completion report written.
+- [x] AC-18: In Development configuration, a sole `platform_admin` approves their own version through the route with a reason, and the audit row marks it as a self-approval; without a reason, or once a second `ACTIVE` `platform_admin` exists, the same approval is refused; a failed sole-holder read fails closed and writes nothing (OD-0010-1).
 
 ## Unit Tests
 
@@ -260,11 +280,11 @@ AC-09 and AC-11, plus a geography read timeout, stale version and concurrent act
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied
-- [ ] Migrations tested (none expected)
-- [ ] Contracts updated (OpenAPI routes and error responses)
-- [ ] Tests pass
-- [ ] Observability added
-- [ ] Failure/Ops behavior implemented
-- [ ] Docs updated
+- [x] Architecture rules satisfied
+- [x] Migrations tested (none expected; one exists and was tested: `0020_identity-risk-permissions.sql` lands the ten Trust & Risk permission rows and takes the ledger to 20; `db:validate` OK on 0001..0020, `platform-database` integration 54 of 54 and the seeds and authorization-matrix suites pin the rows)
+- [x] Contracts updated (OpenAPI routes and error responses)
+- [x] Tests pass
+- [x] Observability added
+- [x] Failure/Ops behavior implemented
+- [x] Docs updated
 - [ ] Progress report updated per Operating Manual section 24 (DONE only after merge, by the reconciliation)

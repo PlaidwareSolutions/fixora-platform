@@ -351,6 +351,9 @@ importers:
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
       '@fixora/platform-queues':
         specifier: workspace:*
         version: link:../../platform/queues

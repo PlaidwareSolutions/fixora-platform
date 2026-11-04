@@ -2,6 +2,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
@@ -26,6 +27,7 @@ import { createOutbox } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
+import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
 import { apiSection, apiSettingsFrom } from './config.js';
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
@@ -166,9 +168,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       pool: DECISION_POOL_SETTINGS,
     });
-    const waitlistConsent = createWaitlistConsentAdapter(
-      createCustomerIdentityFacade({ database: decisionDatabase }),
-    );
+    const identityFacade = createCustomerIdentityFacade({ database: decisionDatabase });
+    const waitlistConsent = createWaitlistConsentAdapter(identityFacade);
     // FIX-HOME-002 D1, D11: the Home Intelligence application; its composed property list reads
     // the caller's property ids from the Customer & Identity facade (ADR-0011 R1); FIX-HOME-006 D8:
     // its waitlist reads the consent through the port over the decision pool; FIX-HOME-004 D6: its
@@ -180,6 +181,19 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       waitlistConsent,
       outbox,
     });
+    // FIX-RISK-005 D1, D8: the Trust & Risk application over the request transaction, with the
+    // declared policies and the process outbox (FIX-RISK-004 H-2); D3: its create route reads the
+    // scope's geography path from Home Intelligence's facade on the decision pool (ADR-0011 P1,
+    // S4); D4: its approve route reads the sole-holder fact, refused (always false) until FIX-ID-005
+    // provides the Customer & Identity facade query, which then replaces the stub here
+    const trustRisk = composeTrustRisk({
+      database,
+      declared: declaredPolicies,
+      logger,
+      telemetry,
+      outbox,
+    });
+    const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -196,6 +210,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           homeIntelligence: {
             application: homeIntelligence,
             propertyAccess: customerIdentity.propertyAccess,
+          },
+          trustRisk: {
+            application: trustRisk,
+            geography: (id) => homeGeography.getGeographyPath(id),
+            // FIX-RISK-005 D4 (ADR-0011 P1): the sole-holder fact is read from the Customer & Identity
+            // facade on the decision pool; advisory, and the route fails closed when it cannot answer
+            isSoleActivePlatformHolder: (userId, permissionKey) =>
+              identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
+            environment: config.runtime.APP_ENV,
+            telemetry,
           },
         },
       ),
