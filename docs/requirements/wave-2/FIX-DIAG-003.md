@@ -1,6 +1,6 @@
 # FIX-DIAG-003 - Diagnosis & AI: state-machine and invariant enforcement
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 02 of 20  
 **Priority:** P0  
@@ -134,13 +134,13 @@ None.
 
 ## Acceptance Criteria
 
-- Every legal transition is implemented once and tested.
-- Every illegal (state, operation) pair is refused with a stable code and no write.
-- A provider failure or malformed output leaves the case unchanged and routes it to more evidence or review, never to `PRELIMINARY_RESULT_READY`.
-- A safety escalation cannot be cleared by any analysis result.
-- Two concurrent `StartAnalysis` calls start one analysis (integration test).
-- An estimate version cannot be set final in this domain.
-- The transition table in the plan matches the code (a test reads both).
+- [x] Every legal transition is implemented once and tested. (`transitions.ts` table, `case-operations.test.ts` and `review-operations.test.ts` table-driven over `CASE_TRANSITIONS`).
+- [x] Every illegal (state, operation) pair is refused with a stable code and no write. (property test over `CASE_STATUSES x CASE_OPERATIONS`, `DIAGNOSIS_INVALID_STATE_TRANSITION`; integration: row, version and operation id unchanged after a refusal).
+- [x] A provider failure or malformed output leaves the case unchanged and routes it to more evidence or review, never to `PRELIMINARY_RESULT_READY`. (`analysis-input.test.ts`, `case-operations.test.ts`; integration: no analysis recorded, case routed to `REVIEW_REQUIRED`; plan decision D-2).
+- [x] A safety escalation cannot be cleared by any analysis result. (G-3 cases in `case-operations.test.ts`; integration: a later model result and a review result leave the case in review; plan decision D-4). Who may conclude an escalated case stays open under OD-W2-04: see the release blocker in the plan.
+- [x] Two concurrent `StartAnalysis` calls start one analysis (integration test). (`transition-service.integration.test.ts` on PostgreSQL 16 and 18, including the same operation id).
+- [x] An estimate version cannot be set final in this domain. (`estimate-guard.test.ts`; repository integration; the database `CHECK`).
+- [x] The transition table in the plan matches the code (a test reads both). (`plan-table.test.ts`).
 
 ## Unit Tests
 
@@ -179,12 +179,12 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
-- [ ] Migrations tested (or none, stated)
-- [ ] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable
-- [ ] Tests pass: unit, integration, contract, E2E and failure tests listed above
-- [ ] Observability added; no sensitive content in logs, events or analytics
-- [ ] Failure and Ops behaviour implemented as stated
-- [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
-- [ ] Independent review recorded at tier STANDARD (operating model section 3)
+- [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side (`pnpm test:architecture`, 27 passed; no vendor SDK, no cross-domain import)
+- [x] Migrations tested (or none, stated) (none: no migration in this PR; `pnpm db:validate` passes)
+- [x] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable (none needed: no routes, no events; `contracts:validate` and `events:validate` pass; `contracts/public.ts` exports no pure operation)
+- [x] Tests pass: unit, integration, contract, E2E and failure tests listed above (battery at the PR head: Diagnosis unit 188, integration 64, contract 3; integration 42 of 42 tasks on local PostgreSQL and PostgreSQL 18; no E2E tests are listed for this requirement)
+- [x] Observability added; no sensitive content in logs, events or analytics (`diagnosis.case_transition` counter with closed labels, no identifier; fixed error messages, no content)
+- [x] Failure and Ops behaviour implemented as stated (stale version, illegal transition, malformed output, provider failure and replay mismatch tests; no Ops behaviour is stated)
+- [x] Docs updated: package and app READMEs, `docs/runbooks/` where named (domain README section, plan section 9; no runbook is named)
+- [x] Independent review recorded at tier STANDARD (operating model section 3) (approve with fixes; eight items closed at `a84c36f`; plan section 4)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge

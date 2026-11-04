@@ -97,6 +97,8 @@ const SELECT_TRANSCRIPT_SQL = `SELECT ${TRANSCRIPT_COLUMNS}, diagnostic_case_id 
 export const INSERT_OPERATION_SQL = `INSERT INTO diagnosis.case_operations
   (diagnostic_case_id, operation_id, command) VALUES ($1, $2, $3)
   ON CONFLICT (diagnostic_case_id, operation_id) DO NOTHING`;
+const SELECT_OPERATION_SQL = `SELECT command FROM diagnosis.case_operations
+  WHERE diagnostic_case_id = $1 AND operation_id = $2`;
 const LIST_BY_STATUS_SQL = `SELECT ${CASE_COLUMNS} FROM diagnosis.diagnostic_cases
   WHERE status = $1 ORDER BY created_at, id LIMIT $2`;
 
@@ -397,6 +399,18 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
         ])
       ).rows;
       return Object.freeze(rows.map(toCase));
+    },
+
+    async getOperationCommand(tx: Transaction, caseId, operationId) {
+      const operation = 'getOperationCommand';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(caseId), operation, 'caseId', 'a lowercase uuid');
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const result = await tx.query<{ command: string }>(SELECT_OPERATION_SQL, [
+        caseId,
+        operationId,
+      ]);
+      return result.rows[0]?.command;
     },
 
     async recordOperation(tx: Transaction, caseId, operationId, command) {

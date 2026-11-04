@@ -1,0 +1,70 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+import { GOVERNED_SETTINGS_PLACEHOLDER, assertReleaseSettings } from './settings.js';
+
+/**
+ * Release gate (review fix 8, OD-DIAG-003-01). The placeholder settings are NOT FOR RELEASE. This
+ * suite fails if non-test source anywhere in the repository wires the placeholder in, or builds the
+ * transition service without `assertReleaseSettings`. Nothing outside this domain composes the
+ * service yet, so today the scan finds nothing; it keeps finding nothing until a real value is set.
+ */
+const ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
+const SKIP = new Set(['node_modules', 'dist', '.git', '.turbo', 'coverage', 'docs']);
+const OWN = join(ROOT, 'domains', 'diagnosis-ai');
+
+function sources(dir: string, found: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP.has(entry.name)) continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) sources(path, found);
+    else if (
+      /\.(ts|tsx|mjs|js)$/.test(entry.name) &&
+      !/\.test(-support)?\.(ts|tsx)$/.test(entry.name)
+    )
+      found.push(path);
+  }
+  return found;
+}
+
+describe('release gate: the governed placeholder is not wired into production code', () => {
+  const files = sources(ROOT);
+
+  test('the scan sees the repository', () => {
+    expect(files.some((f) => f.endsWith('settings.ts'))).toBe(true);
+  });
+
+  test('no non-test source other than settings.ts names GOVERNED_SETTINGS_PLACEHOLDER', () => {
+    const users = files
+      .filter((f) => readFileSync(f, 'utf8').includes('GOVERNED_SETTINGS_PLACEHOLDER'))
+      .map((f) => relative(ROOT, f));
+    expect(users).toEqual(['domains/diagnosis-ai/src/domain/state-machines/settings.ts']);
+  });
+
+  test('every composition of the transition service calls assertReleaseSettings', () => {
+    const composers = files.filter(
+      (f) => !f.startsWith(OWN) && readFileSync(f, 'utf8').includes('createTransitionService('),
+    );
+    for (const file of composers) {
+      expect(readFileSync(file, 'utf8'), relative(ROOT, file)).toContain('assertReleaseSettings(');
+    }
+  });
+
+  test('assertReleaseSettings refuses the placeholder and a null evidence limit', () => {
+    expect(() => {
+      assertReleaseSettings(GOVERNED_SETTINGS_PLACEHOLDER);
+    }).toThrow(/not for release/);
+    expect(() => {
+      assertReleaseSettings({ maxEvidenceReturns: null, maxWaitSeconds: 60 });
+    }).toThrow(/not for release/);
+    expect(() => {
+      assertReleaseSettings({ maxEvidenceReturns: 2, maxWaitSeconds: null });
+    }).not.toThrow();
+    expect(() => {
+      assertReleaseSettings({ maxEvidenceReturns: -1, maxWaitSeconds: null });
+    }).toThrow(TypeError);
+  });
+});
