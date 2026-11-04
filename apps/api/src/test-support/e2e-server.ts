@@ -12,12 +12,19 @@
  * (the re-proof after FIX-ID-005) and account verification is the real ADR-0014 step: a `homeowner`
  * principal is minted with the provider fact "email verified", so the API itself verifies its
  * account on the next request as the `identity.email-verification` system actor; no test-only
- * system actor remains.
+ * system actor remains. Property access is granted by the real `customer-identity.property-created`
+ * consumer, fed by the real outbox dispatcher in-process (see `startE2eApi`); tests call
+ * `drainOutbox()` of the harness to wait for it.
  */
 import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import {
+  PROPERTY_CREATED_CONSUMER,
+  UNRESOLVED_RETENTION_HOLDS,
+  createCustomerIdentityWorker,
+} from '@fixora/domain-customer-identity/application';
 import type {
   AuthCredential,
   AuthenticationFacts,
@@ -37,7 +44,8 @@ import {
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { NOOP_TELEMETRY, createLogger, createStdoutSink } from '@fixora/platform-observability';
-import { createOutbox } from '@fixora/platform-outbox';
+import { consumeOnce } from '@fixora/platform-idempotency';
+import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
@@ -201,6 +209,48 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     ),
   });
 
+  // What grants property access after a property is created: Home Intelligence's PROPERTY_CREATED
+  // event goes through the outbox, and Customer & Identity's real consumer
+  // (`customer-identity.property-created`, run by `fixora-worker` in a deployment) calls
+  // GrantPropertyAccess as its registered system actor. Here the real outbox dispatcher hands each
+  // event to that consumer in-process through `consumeOnce` (no Redis, no queue), on a short timer
+  // and on demand (`POST /outbox/drain`), so a test never depends on timing.
+  const identityWorker = createCustomerIdentityWorker({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    retentionHolds: UNRESOLVED_RETENTION_HOLDS,
+    accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+  });
+  const consumers = identityWorker.consumers.filter((c) => c.name === PROPERTY_CREATED_CONSUMER);
+  const dispatcher = createOutboxDispatcher({
+    database,
+    logger,
+    publisher: {
+      async publish(event) {
+        for (const consumer of consumers) {
+          if (consumer.eventType !== event.event_type) continue;
+          if (!consumer.versions.includes(event.event_version)) continue;
+          await database.transaction((tx) =>
+            consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
+              consumer.handle(handlerTx, event),
+            ),
+          );
+        }
+      },
+    },
+    settings: {
+      batchSize: 50,
+      maxAttempts: 3,
+      backoffBaseMs: 100,
+      backoffMaxMs: 1_000,
+      publishTimeoutMs: 10_000,
+    },
+  });
+  const dispatching = new AbortController();
+  const dispatchLoop = dispatcher.run(dispatching.signal, 250);
+
   const authorizer = createE2eAuthorizer({
     real: composition.authorizer,
     profileOf: (subject) => provider.profileOf(subject),
@@ -267,6 +317,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, 204, {});
           return;
         }
+        if (request.method === 'POST' && url.pathname === '/outbox/drain') {
+          // ticks until nothing is due, so every event recorded so far has reached its consumer
+          for (let pass = 0; pass < 20; pass += 1) {
+            if ((await dispatcher.tick()).claimed === 0) break;
+          }
+          send(response, 204, {});
+          return;
+        }
         if (request.method === 'GET' && url.pathname === '/ready') {
           send(response, 200, { ready: true });
           return;
@@ -289,6 +347,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           resolve();
         });
       });
+      dispatching.abort();
+      await dispatchLoop;
       await server.close(1000);
       await admin.tearDown();
       await decisionDatabase.close();
