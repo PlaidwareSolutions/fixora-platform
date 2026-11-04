@@ -54,14 +54,19 @@ function Gate<T>({
   state,
   retry,
   onRecheck,
+  waiting = false,
   children,
 }: {
   readonly state: DataState<T>;
   readonly retry: () => void;
   readonly onRecheck?: () => void;
+  /** True for a property this tab just created: the first load is the bounded access wait (D7). */
+  readonly waiting?: boolean;
   readonly children: (data: T, stale: boolean) => React.ReactNode;
 }) {
-  if (state.phase === 'loading') return <StateView state="loading" />;
+  if (state.phase === 'loading') {
+    return waiting ? <PendingAccess waiting /> : <StateView state="loading" />;
+  }
   if (state.phase === 'pending')
     return <PendingAccess waiting={false} onRecheck={onRecheck ?? retry} />;
   if (state.phase === 'error') {
@@ -101,7 +106,7 @@ function useGatedRead<T>(
 ) {
   const { session } = useServices();
   const expectGrant = propertyStores(session).recentCreation.has(propertyId);
-  return useRevalidatingLoad<T>(async (correlationId, signal) => {
+  const loaded = useRevalidatingLoad<T>(async (correlationId, signal) => {
     // wait only for an id this tab created; any other 404 is final at once (D7)
     const outcome = await waitForPropertyAccess(() => read(correlationId), { expectGrant, signal });
     switch (outcome.kind) {
@@ -114,6 +119,7 @@ function useGatedRead<T>(
         return outcome.result;
     }
   }, key);
+  return { ...loaded, waiting: expectGrant };
 }
 
 function useViewedReports(
@@ -147,14 +153,14 @@ function NotFound() {
 
 function Twin({ propertyId }: { readonly propertyId: string }) {
   const { api } = useServices();
-  const { state, retry } = useGatedRead<PropertyTwinResponse>(
+  const { state, retry, waiting } = useGatedRead<PropertyTwinResponse>(
     propertyId,
     `twin:${propertyId}`,
     (cid) => api.call('getPropertyTwin', { params: { propertyId }, correlationId: cid }),
   );
   useDropOnRevoke(propertyId, state);
   return (
-    <Gate state={state} retry={retry}>
+    <Gate state={state} retry={retry} waiting={waiting}>
       {(twin) => <TwinView twin={twin} />}
     </Gate>
   );
@@ -256,7 +262,7 @@ function EmptyHomes() {
 
 function EquipmentListScreen({ propertyId }: { readonly propertyId: string }) {
   const { api } = useServices();
-  const { state, retry } = useGatedRead<EquipmentListResponse>(
+  const { state, retry, waiting } = useGatedRead<EquipmentListResponse>(
     propertyId,
     `equipment:${propertyId}`,
     (cid) => api.call('listEquipment', { params: { propertyId }, correlationId: cid }),
@@ -273,7 +279,7 @@ function EquipmentListScreen({ propertyId }: { readonly propertyId: string }) {
       });
   }, [shown, reporter]);
   return (
-    <Gate state={state} retry={retry}>
+    <Gate state={state} retry={retry} waiting={waiting}>
       {(data) => (
         <>
           <h1>Equipment</h1>
@@ -353,7 +359,7 @@ function EquipmentItemScreen({
   readonly equipmentId: string;
 }) {
   const { api } = useServices();
-  const { state, retry } = useGatedRead<EquipmentDetailResponse>(
+  const { state, retry, waiting } = useGatedRead<EquipmentDetailResponse>(
     propertyId,
     `item:${propertyId}:${equipmentId}`,
     (cid) => api.call('getEquipment', { params: { propertyId, equipmentId }, correlationId: cid }),
@@ -362,7 +368,7 @@ function EquipmentItemScreen({
   // the time zone is the property's; the item read does not carry it, so a second small read supplies it
   const zone = useZone(propertyId);
   return (
-    <Gate state={state} retry={retry}>
+    <Gate state={state} retry={retry} waiting={waiting}>
       {(data) => (
         <>
           <h1>Equipment details</h1>
