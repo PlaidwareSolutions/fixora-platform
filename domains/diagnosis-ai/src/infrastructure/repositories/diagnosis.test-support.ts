@@ -7,6 +7,12 @@ import {
   createDatabase,
   databaseSection,
 } from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+} from '@fixora/platform-database/testing';
 import { type AppError, isAppError } from '@fixora/platform-errors';
 import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-observability';
 
@@ -146,4 +152,33 @@ export function analysisInput(
 export async function recordAnalysis(tx: Transaction, caseId: string, fields: Partial<NewAIAnalysis> = {}) {
   const versions = await registerVersions(tx);
   return analysisRepository.recordAnalysis(tx, analysisInput(caseId, versions, fields));
+}
+
+// suite lifecycle -------------------------------------------------------------------------------
+
+export interface TestHandle {
+  readonly database: Database;
+  readonly admin: DatabaseTestAdmin;
+}
+
+/** The marker-guarded reset every suite starts with: bundled migrations applied to an empty database. */
+export async function openTestDatabase(sink?: LogSink): Promise<TestHandle> {
+  const database = connectTestDatabase(sink);
+  const admin = createDatabaseTestAdmin(database, {
+    applyBundledMigrations: true,
+    tables: BUNDLED_MIGRATION_TABLES,
+    functions: BUNDLED_MIGRATION_FUNCTIONS,
+  });
+  await admin.assertDedicated();
+  await admin.tearDown();
+  await admin.setUp();
+  return { database, admin };
+}
+
+export async function closeTestDatabase(handle: TestHandle | undefined): Promise<void> {
+  try {
+    await handle?.admin.tearDown();
+  } finally {
+    await handle?.database.close();
+  }
 }

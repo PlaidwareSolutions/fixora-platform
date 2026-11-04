@@ -162,11 +162,10 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
   async function load(tx: Transaction, id: string): Promise<DiagnosticCaseAggregate | undefined> {
     const root = (await tx.query<CaseRow>(SELECT_CASE_SQL, [id])).rows[0];
     if (root === undefined) return undefined;
-    const [answers, media, transcripts] = await Promise.all([
-      tx.query<AnswerRow>(SELECT_ANSWERS_SQL, [id]),
-      tx.query<MediaRow>(SELECT_MEDIA_SQL, [id]),
-      tx.query<TranscriptRow>(SELECT_TRANSCRIPTS_SQL, [id]),
-    ]);
+    // one statement at a time on the transaction's connection
+    const answers = await tx.query<AnswerRow>(SELECT_ANSWERS_SQL, [id]);
+    const media = await tx.query<MediaRow>(SELECT_MEDIA_SQL, [id]);
+    const transcripts = await tx.query<TranscriptRow>(SELECT_TRANSCRIPTS_SQL, [id]);
     return Object.freeze({
       case: toCase(root),
       intakeAnswers: Object.freeze(answers.rows.map(toAnswer)),

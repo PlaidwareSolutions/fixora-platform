@@ -56,10 +56,8 @@ const SELECT_FINDINGS_SQL = `SELECT id, finding_code, source_type, rule_version_
 
 export function createAnalysisRepository(): AnalysisRepository {
   async function hydrate(tx: Transaction, row: AnalysisRow): Promise<AIAnalysisAggregate> {
-    const [hypotheses, findings] = await Promise.all([
-      tx.query<HypothesisRow>(SELECT_HYPOTHESES_SQL, [row.id]),
-      tx.query<FindingRow>(SELECT_FINDINGS_SQL, [row.id]),
-    ]);
+    const hypotheses = await tx.query<HypothesisRow>(SELECT_HYPOTHESES_SQL, [row.id]);
+    const findings = await tx.query<FindingRow>(SELECT_FINDINGS_SQL, [row.id]);
     return Object.freeze({
       analysis: toAnalysis(row),
       hypotheses: Object.freeze(hypotheses.rows.map(toHypothesis)),
