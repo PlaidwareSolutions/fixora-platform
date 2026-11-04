@@ -306,6 +306,24 @@ describe('stytchSettingsFrom', () => {
     expect(JSON.stringify(settings)).not.toContain(SECRET);
   });
 
+  test('refuses the test environment in production, and allows it elsewhere (review 21)', () => {
+    let error: unknown;
+    try {
+      stytchSettingsFrom(CONFIG, 'production');
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).findings).toEqual([
+      expect.objectContaining({ code: 'CONFIG_INVALID', key: 'STYTCH_ENV' }),
+    ]);
+    expect((error as ConfigError).message).not.toContain(SECRET);
+    expect(stytchSettingsFrom(CONFIG, 'staging')?.environment).toBe('test');
+    expect(stytchSettingsFrom({ ...CONFIG, STYTCH_ENV: 'live' }, 'production')?.environment).toBe(
+      'live',
+    );
+  });
+
   test('throws one CONFIG_MISSING finding per missing key with stytch selected', () => {
     let error: unknown;
     try {

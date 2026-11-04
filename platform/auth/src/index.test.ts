@@ -31,6 +31,7 @@ describe('the entry points', () => {
       'AUTH_RECENT_SIGN_IN_REQUIRED',
       'AUTH_REQUIRED',
       'BearerCredential',
+      'CLOCK_SKEW_TOLERANCE_MS',
       'DENY_ALL_AUTHORIZER',
       'MAX_AUTHORIZATION_HEADER_LENGTH',
       'MAX_PERMISSION_KEY_LENGTH',

@@ -69,9 +69,12 @@ const REQUIRED_WITH_STYTCH = Object.freeze(['STYTCH_PROJECT_ID', 'STYTCH_SECRET'
  * The Stytch settings of a loaded `stytch` section, or `undefined` when no provider is selected.
  * With `AUTH_PROVIDER` `stytch`, every missing Stytch key is one `CONFIG_MISSING` finding of a
  * thrown `ConfigError`, named by key and never by value, so the process refuses to start instead of
- * failing on the first credential.
+ * failing on the first credential. `STYTCH_ENV=test` with `appEnv` `production` is refused the same way.
  */
-export function stytchSettingsFrom(config: StytchConfig): StytchSettings | undefined {
+export function stytchSettingsFrom(
+  config: StytchConfig,
+  appEnv?: string,
+): StytchSettings | undefined {
   if (config.AUTH_PROVIDER !== 'stytch') return undefined;
   const { STYTCH_PROJECT_ID: projectId, STYTCH_SECRET: secret, STYTCH_ENV: environment } = config;
   const present: Readonly<Record<string, boolean>> = {
@@ -90,6 +93,18 @@ export function stytchSettingsFrom(config: StytchConfig): StytchSettings | undef
   );
   if (projectId === undefined || secret === undefined || environment === undefined) {
     throw new ConfigError(findings);
+  }
+  // a production process never verifies against the vendor's test environment (review 21)
+  if (appEnv === 'production' && environment === 'test') {
+    throw new ConfigError([
+      {
+        code: 'CONFIG_INVALID',
+        section: SECTION,
+        key: 'STYTCH_ENV',
+        message: 'must be live when APP_ENV is production',
+        owner: OWNER,
+      },
+    ]);
   }
   return Object.freeze({ projectId, secret, environment });
 }

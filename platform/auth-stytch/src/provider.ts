@@ -72,6 +72,8 @@ export interface StytchAuthenticationProviderOptions {
   readonly fetch?: typeof fetch;
   /** Upper bound on one verification, in milliseconds; `STYTCH_DEFAULT_TIMEOUT_MS` by default. */
   readonly timeoutMs?: number;
+  /** `APP_ENV` of the process; `production` refuses `STYTCH_ENV=test` at creation. */
+  readonly appEnv?: string;
 }
 
 const failure = (definition: ErrorDefinition): Error =>
@@ -189,7 +191,7 @@ export function createStytchAuthenticationProvider(
   if (!isRecord(options)) {
     throw new TypeError('createStytchAuthenticationProvider: options must be an object');
   }
-  const selected = stytchSettingsFrom(options.config);
+  const selected = stytchSettingsFrom(options.config, options.appEnv);
   if (selected === undefined) {
     throw new TypeError('createStytchAuthenticationProvider: AUTH_PROVIDER is not stytch');
   }

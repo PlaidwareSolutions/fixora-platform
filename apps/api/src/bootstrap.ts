@@ -206,7 +206,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       database,
-      provider: selectAuthenticationProvider(config.stytch),
+      provider: selectAuthenticationProvider(config.stytch, { appEnv: config.runtime.APP_ENV }),
       // FIX-ID-005 D15: the Customer & Identity authoriser decides every protected route
       authorizer: customerIdentity.authorizer,
       actorResolver: customerIdentity.actorResolver,

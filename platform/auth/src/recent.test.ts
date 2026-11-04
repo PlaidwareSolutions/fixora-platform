@@ -5,6 +5,7 @@ import { isAppError } from '@fixora/platform-errors';
 import { AUTH_ERRORS } from './errors.js';
 import { authenticatedPrincipal } from './principal.js';
 import {
+  CLOCK_SKEW_TOLERANCE_MS,
   RECENT_AUTHENTICATION_WINDOW_MS,
   requireMultiFactor,
   requireRecentAuthentication,
@@ -29,6 +30,19 @@ function codeOf(run: () => void): string | undefined {
 }
 
 describe('requireRecentAuthentication (ADR-0014 decision 2)', () => {
+  test('the clock skew tolerance is 60 seconds', () => {
+    expect(CLOCK_SKEW_TOLERANCE_MS).toBe(60_000);
+  });
+
+  test('a time that does not parse is refused', () => {
+    const principal = authenticatedPrincipal(identity, facts('not a time'));
+    expect(
+      codeOf(() => {
+        requireRecentAuthentication(principal, { now: NOW });
+      }),
+    ).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+  });
+
   test('the window is 15 minutes (founder, OD-HO-001-04 item 6)', () => {
     expect(RECENT_AUTHENTICATION_WINDOW_MS).toBe(15 * 60 * 1000);
   });
@@ -39,7 +53,10 @@ describe('requireRecentAuthentication (ADR-0014 decision 2)', () => {
     ['exactly 15 minutes ago', 15, undefined],
     ['16 minutes ago', 16, 'AUTH_RECENT_SIGN_IN_REQUIRED'],
     ['a day ago', 24 * 60, 'AUTH_RECENT_SIGN_IN_REQUIRED'],
-    ['in the future', -1, 'AUTH_RECENT_SIGN_IN_REQUIRED'],
+    ['30 seconds in the future (clock skew)', -0.5, undefined],
+    ['exactly the skew tolerance in the future', -1, undefined],
+    ['past the skew tolerance in the future', -1.01, 'AUTH_RECENT_SIGN_IN_REQUIRED'],
+    ['an hour in the future', -60, 'AUTH_RECENT_SIGN_IN_REQUIRED'],
   ])('authenticated %s', (_label, minutesAgo, expected) => {
     const principal = authenticatedPrincipal(identity, facts(at(minutesAgo)));
     expect(

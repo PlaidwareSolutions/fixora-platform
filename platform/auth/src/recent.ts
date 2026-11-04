@@ -10,6 +10,13 @@ import type { AuthenticatedPrincipal } from './principal.js';
  */
 export const RECENT_AUTHENTICATION_WINDOW_MS = 15 * 60 * 1000;
 
+/**
+ * How far in the future a provider's authentication time may be and still count as now: the clock
+ * difference between the provider and this process. A larger future time, and a time that does not
+ * parse, are refused.
+ */
+export const CLOCK_SKEW_TOLERANCE_MS = 60 * 1000;
+
 export interface RecentAuthenticationOptions {
   /** The current time; the pipeline passes its clock. */
   readonly now: Date;
@@ -20,7 +27,7 @@ export interface RecentAuthenticationOptions {
 /**
  * Throws `AUTH_RECENT_SIGN_IN_REQUIRED` unless the provider reported an authentication time within
  * the window. Fail closed: a principal with no `authentication` facts, a time in the future beyond
- * the window's tolerance of zero, or an unreadable time is not recent.
+ * `CLOCK_SKEW_TOLERANCE_MS`, or an unreadable time is not recent.
  */
 export function requireRecentAuthentication(
   principal: AuthenticatedPrincipal,
@@ -29,7 +36,8 @@ export function requireRecentAuthentication(
   const at = principal.authentication?.authenticatedAt;
   const age = at === undefined ? Number.NaN : options.now.getTime() - Date.parse(at);
   const limit = options.withinMs ?? RECENT_AUTHENTICATION_WINDOW_MS;
-  if (!(age >= 0 && age <= limit)) throw new AppError(AUTH_RECENT_SIGN_IN_REQUIRED);
+  if (!(age >= -CLOCK_SKEW_TOLERANCE_MS && age <= limit))
+    throw new AppError(AUTH_RECENT_SIGN_IN_REQUIRED);
 }
 
 /**

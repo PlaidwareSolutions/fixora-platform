@@ -39,6 +39,7 @@ export type {
   AuthenticationVerdict,
 } from './provider.js';
 export {
+  CLOCK_SKEW_TOLERANCE_MS,
   RECENT_AUTHENTICATION_WINDOW_MS,
   requireMultiFactor,
   requireRecentAuthentication,
