@@ -31,13 +31,27 @@ export {
   parseAuthorizationHeader,
 } from './credential.js';
 export type { AuthCredential, ParsedAuthorization } from './credential.js';
-export { isAuthenticationVerdict } from './provider.js';
-export type { AuthenticationProvider, AuthenticationVerdict } from './provider.js';
+export { AUTH_FACTORS, isAuthenticationVerdict, readAuthenticationFacts } from './provider.js';
+export type {
+  AuthFactor,
+  AuthenticationFacts,
+  AuthenticationProvider,
+  AuthenticationVerdict,
+} from './provider.js';
+export {
+  CLOCK_SKEW_TOLERANCE_MS,
+  RECENT_AUTHENTICATION_WINDOW_MS,
+  requireMultiFactor,
+  requireRecentAuthentication,
+} from './recent.js';
+export type { RecentAuthenticationOptions } from './recent.js';
 export {
   AUTH_CREDENTIAL_EXPIRED,
   AUTH_CREDENTIAL_INVALID,
   AUTH_ERRORS,
+  AUTH_MULTI_FACTOR_REQUIRED,
   AUTH_PROVIDER_UNAVAILABLE,
+  AUTH_RECENT_SIGN_IN_REQUIRED,
   AUTH_REQUIRED,
 } from './errors.js';
 export { authenticate, requireAuthenticated } from './authenticate.js';

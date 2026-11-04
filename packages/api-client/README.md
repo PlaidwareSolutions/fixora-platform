@@ -1,26 +1,36 @@
 # @fixora/api-client
 
-Typed API client generated from and validated against the OpenAPI contract.
+The typed API client of the Fixora web clients, generated from `contracts/api/openapi.yaml`
+(FIX-HO-001, decisions D1 and D2). Browser-safe: no Node.js built-in, no environment read, no
+logging.
 
-## Status
+## Generated code
 
-Skeleton created by FIX-REPO-003. This package proves structure and build mechanics only: it
-compiles, typechecks and lints, and its public entry point is intentionally empty. Its
-substantive API is generated from `contracts/api/openapi.yaml`, the contract FIX-API-002 established
-with its validation gate and its generated artefacts under `contracts/generated/api`, and follows the
-Client & Experience Architecture Standard section 7. FIX-API-002 deliberately generated no client
-code. By the owner's decision of 2026-10-31, the first web-app requirement that calls the API owns
-this package: it chooses the client generator and generates the client from the contract. Do not hand-write contracts here.
+`src/generated/types.ts` (one type per component schema, and `OperationTypes`: the path
+parameters, request body and success `data` of every operation) and `src/generated/operations.ts`
+(`OPERATIONS`: method, path template, path parameters, security, idempotency, versioning, success
+statuses) are written by `pnpm contracts:generate` and checked by `pnpm contracts:validate`
+(`OAS_GENERATED_STALE` when they differ). The generator is the in-house renderer
+`@fixora/platform-api-contract`'s `client.ts`, chosen by FIX-HO-001 under the owner's decision of
+2026-10-31: no new dependency, one parser of the contract, and a closed schema vocabulary (an
+unsupported keyword fails `contracts:validate` with `OAS_SHAPE` rather than producing a guessed
+type). Never edit the generated files and never hand-write a path, type or DTO.
+
+## Frozen interface (FIX-HO-001 section 1.9; FIX-HO-002 and FIX-HO-003 build on it)
+
+| Export                                             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `createApiClient({ baseUrl, client, credential })` | `call(operationId, { params, body, idempotencyKey, correlationId, signal })`, typed by the generated table. Sends a fresh `x-request-id`, the action's `x-correlation-id`, `x-fixora-client`, `-client-version`, `-build-id`, `Authorization: Bearer` from `credential()` and the `Idempotency-Key` an idempotent operation requires. Returns `{ ok: true, data, status, replayed }` or `{ ok: false, failure }`; never throws on an HTTP or network failure |
+| `classifyFailure(failure)`                         | the client state of a failure, by `code` (then the status), **never** the message: `session_expired`, `not_registered`, `provider_unavailable`, `forbidden`, `not_found`, `account_restricted`, `validation`, `conflict`, `key_reused`, `in_progress`, `rate_limited`, `unavailable`, `offline`, `timeout`, `aborted`, `unexpected`                                                                                                                          |
+| `createCorrelation()`, `createIntent()`            | one correlation id per user action; one `Idempotency-Key` per submission, held in memory                                                                                                                                                                                                                                                                                                                                                                     |
+| `runCommand(send, { intent })`                     | the submission runner: retries a timeout, a network failure, `IDEMPOTENCY_REQUEST_IN_PROGRESS`, 429 (`Retry-After`) and 503 with the **same key**; a replay is success; `VERSION_CONFLICT` returns `currentVersion` for a refetch, never an overwrite; `IDEMPOTENCY_KEY_REUSED` is never retried                                                                                                                                                             |
+
+The credential hook is the transport seam of ADR-0013 (Accepted 2026-11-03): today the credential travels as a
+bearer header; a cookie or backend-for-frontend decision changes this hook, not the screens.
 
 ## Boundaries
 
-- Browser-safe by default: compiled with `@fixora/tsconfig/library.json`, which excludes Node.js
-  globals. Switch to `node.json` only if the owning requirement makes this a server-only package.
-- Consumed only through its public entry point (`@fixora/api-client`); deep imports into `src/` or
-  `dist/` are rejected by `@fixora/eslint-config`.
-- No vendor SDK imports. Provider integrations live behind adapters under `platform/`
-  (Architecture Constitution section 14).
-- Dependencies on other Fixora packages use `workspace:*`; external dependencies use the pnpm
-  catalog in `pnpm-workspace.yaml`.
-- Add a `test` script and tests beside the source as soon as the package gains behaviour; the
-  workspace validator requires a `test` script wherever test files exist.
+- Consumed only through its public entry point; deep imports are rejected by `@fixora/eslint-config`.
+- No vendor SDK; nothing here names an endpoint by hand.
+- `credentials: 'omit'` on every request: no cookie reaches the API (FIX-SEC-002 never sends
+  `Allow-Credentials`).

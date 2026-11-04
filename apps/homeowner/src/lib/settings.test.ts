@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+
+import { clientSettingsFrom } from './settings';
+
+const BASE = {
+  PUBLIC_APP_ENV: 'development' as const,
+  PUBLIC_API_BASE_URL: 'http://127.0.0.1:4310',
+  PUBLIC_AUTH_PROVIDER: 'fixture' as const,
+  SERVICE_VERSION: '1.0.0',
+};
+
+describe('clientSettingsFrom (AC-13)', () => {
+  it('accepts the fixture adapter and a loopback http API in development only', () => {
+    expect(clientSettingsFrom(BASE)).toMatchObject({
+      authProvider: 'fixture',
+      apiBaseUrl: 'http://127.0.0.1:4310',
+    });
+    expect(() =>
+      clientSettingsFrom({
+        ...BASE,
+        PUBLIC_APP_ENV: 'staging',
+        PUBLIC_API_BASE_URL: 'https://api.example.test',
+      }),
+    ).toThrow(/fixture/);
+    expect(() =>
+      clientSettingsFrom({ ...BASE, PUBLIC_APP_ENV: 'production', PUBLIC_AUTH_PROVIDER: 'none' }),
+    ).toThrow(/https/);
+  });
+
+  it('requires the public token for the identity provider and passes it on', () => {
+    const provider = {
+      ...BASE,
+      PUBLIC_APP_ENV: 'staging' as const,
+      PUBLIC_API_BASE_URL: 'https://api.example.test',
+      PUBLIC_AUTH_PROVIDER: 'stytch' as const,
+    };
+    expect(() => clientSettingsFrom(provider)).toThrow(/PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN/);
+    expect(
+      clientSettingsFrom({
+        ...provider,
+        PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: 'public-token-test-abc',
+      }).providerPublicToken,
+    ).toBe('public-token-test-abc');
+  });
+
+  it('names the client for the API headers and never passes an unsafe version through', () => {
+    expect(clientSettingsFrom(BASE).client).toEqual({
+      app: 'homeowner-web',
+      version: '1.0.0',
+      buildId: '1.0.0',
+    });
+    expect(clientSettingsFrom({ ...BASE, SERVICE_VERSION: 'bad value\n' }).client.version).toBe(
+      'unknown',
+    );
+  });
+});

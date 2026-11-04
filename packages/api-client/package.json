@@ -2,7 +2,7 @@
   "name": "@fixora/api-client",
   "version": "0.0.0",
   "private": true,
-  "description": "Typed API client generated from and validated against the OpenAPI contract.",
+  "description": "Typed API client generated from the OpenAPI contract (FIX-HO-001): the generated operation table and types, one typed call with the request, correlation, client and idempotency headers, the code-only failure classification and the same-key submission runner. Browser-safe.",
   "type": "module",
   "exports": {
     ".": {
@@ -16,12 +16,15 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
