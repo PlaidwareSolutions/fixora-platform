@@ -231,5 +231,5 @@ Zone check unavailable; timeout followed by a same-key retry; duplicate address;
 - [x] Observability added: correlation per action, funnel events defined without personal data
 - [x] Failure/Ops behavior implemented
 - [x] Docs updated: `apps/homeowner/README.md` (routes, events, states)
-- [x] Independent review recorded at tier HIGH (personal data); `/security-review` run
+- [ ] Independent review recorded at tier HIGH (personal data); `/security-review` run Open: an independent security review is recorded in the plan, but the `/security-review` skill itself was not run.
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
