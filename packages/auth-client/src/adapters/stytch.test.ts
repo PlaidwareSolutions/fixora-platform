@@ -221,4 +221,85 @@ describe('the provider browser adapter (structural, unverified against a live pr
     expect(await provider.credential()).toBeUndefined();
     expect(await provider.restore()).toBe('signed_out');
   });
+
+  describe('password creation and passkey registration (structural, unverified against a live project)', () => {
+    function creationSdk(signedIn: boolean) {
+      const calls: string[] = [];
+      let tokens: { session_token: string; session_jwt: string } | null = signedIn
+        ? { session_token: 'st', session_jwt: 'a.b.c' }
+        : null;
+      const sdk = {
+        session: {
+          getTokens: () => tokens,
+          getSync: () => (tokens === null ? null : { started_at: new Date(STARTED).toISOString() }),
+          authenticate: () => Promise.resolve({}),
+          revoke: () => Promise.resolve({}),
+        },
+        passwords: {
+          create: (o: { email: string; password: string; session_duration_minutes: number }) => {
+            calls.push(`create:${o.email}:${String(o.session_duration_minutes)}`);
+            if (o.password === 'weak')
+              return Promise.reject(
+                Object.assign(new Error('x'), { status_code: 400, error_type: 'weak_password' }),
+              );
+            tokens = { session_token: 'st', session_jwt: 'a.b.c' };
+            return Promise.resolve({});
+          },
+          authenticate: () => {
+            calls.push('authenticate');
+            return Promise.resolve({});
+          },
+        },
+        webauthn: {
+          register: (o: { domain: string; is_passkey: boolean }) => {
+            calls.push(`register:${o.domain}:${String(o.is_passkey)}`);
+            return Promise.resolve({});
+          },
+        },
+      };
+      return { calls, load: () => Promise.resolve({ createStytchHeadlessClient: () => sdk }) };
+    }
+    const make = (load: () => Promise<{ createStytchHeadlessClient: () => unknown }>) =>
+      createStytchSignInProvider({
+        publicToken: TOKEN,
+        sessionMinutes: 43_200,
+        passkeyDomain: 'app.test',
+        load,
+        now: () => STARTED + DAY,
+      });
+
+    it('creates a password at sign-up with the 30-day duration; sign-in without create still authenticates', async () => {
+      const { calls, load } = creationSdk(false);
+      const provider = make(load);
+      expect(
+        await provider.signIn({
+          method: 'password',
+          email: 'a@example.test',
+          password: 'good',
+          create: true,
+        }),
+      ).toEqual({ kind: 'signed_in' });
+      await provider.signIn({ method: 'password', email: 'a@example.test', password: 'good' });
+      expect(calls).toEqual(['create:a@example.test:43200', 'authenticate']);
+    });
+
+    it("reports the provider's weak-password refusal as its own reason", async () => {
+      const { load } = creationSdk(false);
+      expect(
+        await make(load).signIn({ method: 'password', email: 'e', password: 'weak', create: true }),
+      ).toEqual({ kind: 'failed', reason: 'weak_password' });
+    });
+
+    it('registers a passkey only for a live session, never starting one', async () => {
+      const signedIn = creationSdk(true);
+      expect(await make(signedIn.load).registerPasskey?.()).toEqual({ kind: 'registered' });
+      expect(signedIn.calls).toEqual(['register:app.test:true']);
+      const signedOut = creationSdk(false);
+      expect(await make(signedOut.load).registerPasskey?.()).toEqual({
+        kind: 'failed',
+        reason: 'invalid',
+      });
+      expect(signedOut.calls).toEqual([]);
+    });
+  });
 });

@@ -8,6 +8,7 @@ export { NO_ORIGINS, OAUTH_PROVIDERS, SIGN_IN_METHODS } from './port.js';
 export type {
   ContentSecurityOrigins,
   OAuthProviderName,
+  RegisterPasskeyOutcome,
   RestoreOutcome,
   SignInFailureReason,
   SignInMethodName,

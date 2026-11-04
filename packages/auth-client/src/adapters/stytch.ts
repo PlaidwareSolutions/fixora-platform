@@ -1,6 +1,7 @@
 import type {
   ContentSecurityOrigins,
   OAuthProviderName,
+  RegisterPasskeyOutcome,
   RestoreOutcome,
   SignInFailureReason,
   SignInOutcome,
@@ -14,8 +15,11 @@ import type {
  * (architecture rule `ARCH_VENDOR_SDK_SINGLE_MODULE`); the SDK is loaded on first use, so a client
  * that composes another adapter never downloads it.
  *
- * Methods: email one-time code, password, Google and Apple (OAuth redirect to `/auth/callback`),
- * passkey. The credential handed to the API is the SDK's short-lived session JWT as a bearer token
+ * Methods: email one-time code, password (sign-in, and sign-up through `create`), Google and Apple
+ * (OAuth redirect to `/auth/callback`), passkey (sign-in, and `registerPasskey` for a signed-in
+ * person). Password creation and passkey registration call the SDK's documented `passwords.create`
+ * and `webauthn.register`; whether the dashboard needs more than the toggles the owner set
+ * ("Manage user data" is off) is unverified until OD-HO-001-03. The credential handed to the API is the SDK's short-lived session JWT as a bearer token
  * (ADR-0013 option A, Accepted 2026-11-03). The SDK keeps its session in its own cookies on Fixora's origin;
  * by default page scripts can read them, which ADR-0013 states and puts to the founder. MFA and
  * step-up screens are Fixora's (ADR-0014, Accepted 2026-11-03) and are not built here.
@@ -51,6 +55,12 @@ interface VendorClient {
     ): Promise<unknown>;
   };
   readonly passwords: {
+    /** Sign-up: creates the user and starts a session (documented headless `passwords.create`). */
+    create(options: {
+      email: string;
+      password: string;
+      session_duration_minutes: number;
+    }): Promise<unknown>;
     authenticate(options: {
       email: string;
       password: string;
@@ -66,6 +76,11 @@ interface VendorClient {
     authenticate(token: string, options: { session_duration_minutes: number }): Promise<unknown>;
   };
   readonly webauthn: {
+    /**
+     * Adds a passkey to the signed-in user (documented headless `webauthn.register`). No session
+     * duration: the person already has a session, and passing one would restart it.
+     */
+    register(options: { domain: string; is_passkey: boolean }): Promise<unknown>;
     authenticate(options: { domain: string; session_duration_minutes: number }): Promise<unknown>;
   };
 }
@@ -116,6 +131,7 @@ function reasonOf(error: unknown): SignInFailureReason {
       ? (error as { error_type?: unknown }).error_type
       : undefined;
   if (status === 429) return 'rate_limited';
+  if (type === 'weak_password') return 'weak_password';
   if (typeof type === 'string' && type.includes('expired')) return 'expired';
   if (typeof status === 'number' && status >= 400 && status < 500) return 'invalid';
   if (error instanceof DOMException && error.name === 'NotAllowedError') return 'cancelled';
@@ -177,11 +193,21 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
           methodId = undefined;
           return { kind: 'signed_in' };
         case 'password':
-          await sdk.passwords.authenticate({
-            email: request.email,
-            password: request.password,
-            ...minutes,
-          });
+          // sign-up creates the password (and the session) in one call; the 30-day duration is
+          // asked for here, at creation, as for every other method
+          if (request.create === true) {
+            await sdk.passwords.create({
+              email: request.email,
+              password: request.password,
+              ...minutes,
+            });
+          } else {
+            await sdk.passwords.authenticate({
+              email: request.email,
+              password: request.password,
+              ...minutes,
+            });
+          }
           return { kind: 'signed_in' };
         case 'oauth': {
           if (request.step === 'start') {
@@ -227,6 +253,19 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
       }
     },
     signIn,
+    async registerPasskey(): Promise<RegisterPasskeyOutcome> {
+      try {
+        const sdk = await vendor();
+        // registration needs a live session of the person it is for; never start one here
+        if (sdk.session.getTokens() === null || beyondCap(sdk)) {
+          return { kind: 'failed', reason: 'invalid' };
+        }
+        await sdk.webauthn.register({ domain: options.passkeyDomain, is_passkey: true });
+        return { kind: 'registered' };
+      } catch (error) {
+        return { kind: 'failed', reason: reasonOf(error) };
+      }
+    },
     async credential() {
       const sdk = await vendor();
       if (sdk.session.getTokens() === null) return undefined;

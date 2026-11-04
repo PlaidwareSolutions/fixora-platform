@@ -1,5 +1,10 @@
 import type { DestinationStore } from './destination.js';
-import type { SignInOutcome, SignInProvider, SignInRequest } from './port.js';
+import type {
+  RegisterPasskeyOutcome,
+  SignInOutcome,
+  SignInProvider,
+  SignInRequest,
+} from './port.js';
 
 /**
  * The session controller (FIX-HO-001 D3, frozen): the one place a web client's session state lives.
@@ -32,6 +37,8 @@ export interface SessionController {
   subscribe(listener: SessionListener): () => void;
   restore(): Promise<SessionState>;
   signIn(request: SignInRequest): Promise<SignInOutcome>;
+  /** Adds a passkey for the signed-in person; `not_supported` unless signed in and the provider can. */
+  registerPasskey(): Promise<RegisterPasskeyOutcome>;
   /** For the API client's credential hook; `undefined` unless signed in. */
   credential(): Promise<string | undefined>;
   /** Called by the app when the API answers `session_expired`; the screen keeps its input. */
@@ -100,6 +107,16 @@ export function createSessionController(options: SessionControllerOptions): Sess
         set(before === 'signing_in' || before === 'restoring' ? 'signed_out' : before);
       }
       return outcome;
+    },
+    async registerPasskey() {
+      if (state.status !== 'signed_in' || provider.registerPasskey === undefined) {
+        return { kind: 'failed', reason: 'not_supported' } as const;
+      }
+      try {
+        return await provider.registerPasskey();
+      } catch {
+        return { kind: 'failed', reason: 'unavailable' } as const;
+      }
     },
     async credential() {
       if (state.status !== 'signed_in') return undefined;

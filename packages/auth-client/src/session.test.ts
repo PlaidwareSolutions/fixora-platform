@@ -128,3 +128,40 @@ describe('destination store', () => {
     expect(store.take()).toBeUndefined();
   });
 });
+
+describe('passkey registration through the controller', () => {
+  const scripted = (registered: { calls: number }, capable = true): SignInProvider => ({
+    name: 'scripted',
+    methods: ['passkey'],
+    oauthProviders: [],
+    contentSecurityOrigins: { connect: [], frame: [], script: [] },
+    restore: () => Promise.resolve('signed_out'),
+    signIn: () => Promise.resolve({ kind: 'signed_in' }),
+    ...(capable
+      ? {
+          registerPasskey: () => {
+            registered.calls += 1;
+            return Promise.resolve({ kind: 'registered' } as const);
+          },
+        }
+      : {}),
+    credential: () => Promise.resolve('c'),
+    signOut: () => Promise.resolve(),
+  });
+
+  it('is refused while signed out, delegated while signed in, and not supported without the capability', async () => {
+    const seen = { calls: 0 };
+    const controller = createSessionController({ provider: scripted(seen) });
+    await controller.restore();
+    expect(await controller.registerPasskey()).toEqual({ kind: 'failed', reason: 'not_supported' });
+    await controller.signIn({ method: 'passkey' });
+    expect(await controller.registerPasskey()).toEqual({ kind: 'registered' });
+    expect(seen.calls).toBe(1);
+
+    const bare = createSessionController({
+      provider: scripted(seen, false),
+    });
+    await bare.signIn({ method: 'passkey' });
+    expect(await bare.registerPasskey()).toEqual({ kind: 'failed', reason: 'not_supported' });
+  });
+});
