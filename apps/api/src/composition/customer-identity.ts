@@ -1,4 +1,5 @@
 import type { AuthIdentity, Authorizer } from '@fixora/platform-auth';
+import { systemActorId } from '@fixora/platform-events';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
@@ -15,6 +16,7 @@ import {
 } from '@fixora/domain-customer-identity/application';
 
 import type { ActorResolver, ResolvedActor } from '../http/actor.js';
+import type { AccountVerifier } from '../http/pipeline.js';
 
 export interface CustomerIdentityCompositionDependencies {
   readonly database: Database;
@@ -40,7 +42,16 @@ export interface CustomerIdentityComposition {
    * of `DENY_ALL_AUTHORIZER`.
    */
   readonly authorizer: Authorizer;
+  /**
+   * ADR-0014 decision 4: the pipeline's email-verification step. Runs `VerifyUser` as the registered
+   * system actor `identity.email-verification` for a `PENDING_VERIFICATION` account (the pipeline
+   * calls it only when the provider reported the email verified); idempotent.
+   */
+  readonly accountVerifier: AccountVerifier;
 }
+
+/** The registry key of the actor that verifies an account on the provider's report (ADR-0014). */
+export const EMAIL_VERIFICATION_ACTOR_KEY = 'identity.email-verification';
 
 /**
  * The options the production composition passes to `createCustomerIdentityApplication`: the
@@ -87,5 +98,41 @@ export function composeCustomerIdentity(
     database: deps.database,
     telemetry: deps.telemetry,
   });
-  return Object.freeze({ application, actorResolver, propertyAccess, authorizer });
+  const verificationActor = Object.freeze({
+    type: 'system' as const,
+    id: systemActorId(EMAIL_VERIFICATION_ACTOR_KEY),
+  });
+  const accountVerifier: AccountVerifier = Object.freeze({
+    async verify({
+      identity,
+      actor,
+    }: Parameters<AccountVerifier['verify']>[0]): Promise<ResolvedActor> {
+      if (actor.kind !== 'user' || actor.status !== 'PENDING_VERIFICATION') return actor;
+      const context = await application.queries.getCurrentUserContext(identity);
+      // read at the moment of the change: an account another request already verified is left alone
+      if (!context.registered || context.version === undefined) return actor;
+      // an account another request already verified (or changed) is reported as it now stands
+      if (context.account_status !== 'PENDING_VERIFICATION') {
+        return context.account_status === undefined
+          ? actor
+          : Object.freeze({ kind: 'user', id: actor.id, status: context.account_status });
+      }
+      const expectedVersion = context.version;
+      await deps.database.transaction((tx) =>
+        application.commands.verifyUser(tx, {
+          actor: verificationActor,
+          userId: actor.id,
+          expectedVersion,
+        }),
+      );
+      return Object.freeze({ kind: 'user', id: actor.id, status: 'ACTIVE' });
+    },
+  });
+  return Object.freeze({
+    application,
+    actorResolver,
+    propertyAccess,
+    authorizer,
+    accountVerifier,
+  });
 }

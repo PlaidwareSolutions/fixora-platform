@@ -9,6 +9,13 @@ import {
   compareContracts,
   readBaseline,
 } from './baseline.js';
+import {
+  CLIENT_GENERATED_DIRECTORY,
+  CLIENT_GENERATED_FILES,
+  ClientGenerationError,
+  type ClientGeneratedFile,
+  generatedClientArtefacts,
+} from './client.js';
 import { ApiContractError, type ContractFinding } from './errors.js';
 import { GENERATED_FILES, type GeneratedFile, generatedArtefacts } from './generate.js';
 import { type OperationSummary, analyseComponentResponses, analyseDocument } from './rules.js';
@@ -102,8 +109,50 @@ export function readGenerated(
   );
 }
 
+/**
+ * Whether the repository carries the client package (`packages/api-client/package.json`): the
+ * client files are generated and checked only there, so a fixture repository without that package
+ * is checked for the contract artefacts alone.
+ */
+export function hasClientPackage(repositoryRoot: string): boolean {
+  return existsSync(
+    resolve(repositoryRoot, CLIENT_GENERATED_DIRECTORY, '..', '..', 'package.json'),
+  );
+}
+
+/** The generated client files of `@fixora/api-client` as they are in the working tree (FIX-HO-001 D1). */
+export function readGeneratedClient(
+  repositoryRoot: string,
+): ReadonlyMap<ClientGeneratedFile, string | undefined> {
+  const directory = resolve(repositoryRoot, CLIENT_GENERATED_DIRECTORY);
+  return new Map(
+    CLIENT_GENERATED_FILES.map((file) => {
+      const path = join(directory, file);
+      return [file, existsSync(path) ? readFileSync(path, 'utf8') : undefined] as const;
+    }),
+  );
+}
+
+/** The client files for an analysed document, or the finding that stops their generation. */
+function clientArtefacts(
+  document: unknown,
+  operations: readonly OperationSummary[],
+): {
+  readonly files?: ReadonlyMap<ClientGeneratedFile, string>;
+  readonly finding?: ContractFinding;
+} {
+  try {
+    return { files: generatedClientArtefacts(document, operations) };
+  } catch (error) {
+    if (!(error instanceof ClientGenerationError)) throw error;
+    return { finding: { code: 'OAS_SHAPE', pointer: error.pointer, message: error.message } };
+  }
+}
+
 export interface AnalysisInput {
   readonly text: string;
+  /** The generated client files present in the working tree; omit to skip their staleness check. */
+  readonly generatedClient?: ReadonlyMap<ClientGeneratedFile, string | undefined>;
   /** The generated artefacts present in the working tree; omit to skip the staleness check. */
   readonly generated?: ReadonlyMap<GeneratedFile, string | undefined>;
   /**
@@ -151,6 +200,23 @@ export function analyseContract(input: AnalysisInput): Analysis {
           pointer: `${GENERATED_DIRECTORY}/${file}`,
           message:
             "differs from the generator's output for the current document; run pnpm contracts:generate",
+        });
+      }
+    }
+  }
+  if (input.generatedClient !== undefined && findings.length === 0) {
+    const client = clientArtefacts(parsed.document, analysis.operations);
+    if (client.finding !== undefined) findings.push(client.finding);
+    for (const [file, content] of client.files ?? []) {
+      const actual = input.generatedClient.get(file);
+      if (actual !== content) {
+        findings.push({
+          code: 'OAS_GENERATED_STALE',
+          pointer: `${CLIENT_GENERATED_DIRECTORY}/${file}`,
+          message:
+            actual === undefined
+              ? 'missing; run pnpm contracts:generate'
+              : "differs from the generator's output for the current document; run pnpm contracts:generate",
         });
       }
     }
@@ -209,6 +275,9 @@ export function loadApiContract(options: LoadOptions): ApiContract {
   const analysis = analyseContract({
     text: source.text,
     generated: readGenerated(options.repositoryRoot),
+    ...(hasClientPackage(options.repositoryRoot)
+      ? { generatedClient: readGeneratedClient(options.repositoryRoot) }
+      : {}),
     ...(ref === false ? {} : { baseline: () => readBaseline(options.repositoryRoot, ref) }),
   });
   if (analysis.findings.length > 0) throw new ApiContractError(analysis.findings);
@@ -226,7 +295,7 @@ export function loadApiContract(options: LoadOptions): ApiContract {
  * document generates nothing). Returns the files whose content changed. Throws `ApiContractError`
  * on findings.
  */
-export function writeGeneratedArtefacts(repositoryRoot: string): readonly GeneratedFile[] {
+export function writeGeneratedArtefacts(repositoryRoot: string): readonly string[] {
   const source = readContractText(repositoryRoot);
   if (source.text === undefined)
     throw new ApiContractError(source.finding === undefined ? [] : [source.finding]);
@@ -235,11 +304,23 @@ export function writeGeneratedArtefacts(repositoryRoot: string): readonly Genera
   const directory = resolve(repositoryRoot, GENERATED_DIRECTORY);
   mkdirSync(directory, { recursive: true });
   const current = readGenerated(repositoryRoot);
-  const changed: GeneratedFile[] = [];
+  const changed: string[] = [];
   for (const [file, content] of generatedArtefacts(analysis.document, analysis.operations)) {
     if (current.get(file) === content) continue;
     writeFileSync(join(directory, file), content);
     changed.push(file);
+  }
+  // FIX-HO-001 D1: the generated client of @fixora/api-client, from the same valid document
+  if (!hasClientPackage(repositoryRoot)) return changed;
+  const client = clientArtefacts(analysis.document, analysis.operations);
+  if (client.finding !== undefined) throw new ApiContractError([client.finding]);
+  const clientDirectory = resolve(repositoryRoot, CLIENT_GENERATED_DIRECTORY);
+  mkdirSync(clientDirectory, { recursive: true });
+  const currentClient = readGeneratedClient(repositoryRoot);
+  for (const [file, content] of client.files ?? []) {
+    if (currentClient.get(file) === content) continue;
+    writeFileSync(join(clientDirectory, file), content);
+    changed.push(`${CLIENT_GENERATED_DIRECTORY}/${file}`);
   }
   return changed;
 }

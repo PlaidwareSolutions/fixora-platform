@@ -58,7 +58,10 @@
  * deletes, never unsets a setting, never creates a Railway-generated domain or a TCP proxy, and it
  * connects no source while any service has an undeclared domain or a TCP proxy (the database
  * templates ship with one; remove it first, D3). `verify` runs read-only commands only and applies
- * the D13 rules (`rules.mjs`) to the live state, each domain by hostname and kind.
+ * the D13 rules (`rules.mjs`) to the live state, each domain by hostname and kind. A service's
+ * `sealedVariables` (FIX-HO-001 D8) are the owner's: never written, read live by presence only (never
+ * reported as "not in the manifest"), and each one absent while the service's provider key is
+ * `stytch` is `RAILWAY_DRIFT`.
  *
  * Every CLI call goes through an injectable runner, so the tests never call Railway; each call is
  * given its stdin explicitly (an edit its patch, every other call empty input), so none reads the
@@ -74,7 +77,9 @@ import { parseArgs } from 'node:util';
 
 import {
   LIMIT_SETTINGS,
+  PROVIDER_KEYS,
   RAILWAY_ENVIRONMENTS,
+  SEALED_PROVIDER,
   customDomainsOf,
   isPort,
   SETTING_PATHS,
@@ -82,6 +87,7 @@ import {
   checkService,
   checkServiceSet,
   formatFinding,
+  sealedNamesOf,
   getPath,
   loadContext,
   manifestIds,
@@ -655,9 +661,13 @@ export function normaliseLive(entry, desired) {
       deploy: { ...service.deploy, ...(set(startCommand) ? { startCommand } : {}) },
     };
   }
+  // FIX-HO-001 D8: a sealed variable is the owner's; only its presence is read, never its value
+  const sealed = new Set(sealedNamesOf(desired));
   const variables = {};
+  const sealedPresent = [];
   for (const [key, stored] of Object.entries(settings?.variables ?? {})) {
-    variables[key] = variableValue(stored);
+    if (sealed.has(key)) sealedPresent.push(key);
+    else variables[key] = variableValue(stored);
   }
   const read = (path) => normaliseSetting(path, getPath(settings, path));
   return {
@@ -679,6 +689,10 @@ export function normaliseLive(entry, desired) {
       ]),
     ),
     variables,
+    ...(Object.hasOwn(desired, 'sealedVariables')
+      ? { sealedVariables: desired.sealedVariables }
+      : {}),
+    sealedPresent,
   };
 }
 
@@ -707,6 +721,19 @@ function drift(live, desired) {
   }
   for (const key of Object.keys(live.variables)) {
     if (!Object.hasOwn(desired.variables, key)) fail(`variable ${key} is not in the manifest`);
+  }
+  // FIX-HO-001 D8: with the provider selected, an absent sealed variable would stop the service
+  const providerKey = PROVIDER_KEYS.find(
+    (key) => desired.variables[key] === SEALED_PROVIDER || live.variables[key] === SEALED_PROVIDER,
+  );
+  if (providerKey !== undefined) {
+    for (const name of sealedNamesOf(desired)) {
+      if (!(live.sealedPresent ?? []).includes(name)) {
+        fail(
+          `sealed variable ${name} is not set while ${providerKey} is ${SEALED_PROVIDER}; the owner sets it (FIX-HO-001 D8)`,
+        );
+      }
+    }
   }
   // A missing or unresolved target port is already a RAILWAY_PORT finding of checkService.
   for (const domain of customDomainsOf(live).filter(Boolean)) {
@@ -821,7 +848,9 @@ export function pendingSettings(service, settings, paths) {
     const region = regionPatch(service, settings);
     if (region !== undefined) pending.push([REGION_PATH, region]);
   }
+  const sealed = new Set(sealedNamesOf(service));
   for (const [key, value] of Object.entries(service.variables ?? {})) {
+    if (sealed.has(key)) continue; // the owner's sealed variable, never written (FIX-HO-001 D8)
     if (variableValue(settings?.variables?.[key]) !== value) {
       pending.push([`variables.${key}.value`, value]);
     }

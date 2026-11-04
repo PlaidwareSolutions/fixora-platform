@@ -6,10 +6,14 @@ pnpm-lock.yaml
 dist/
 build/
 coverage/
+test-results/
+playwright-report/
 .next/
 .turbo/
 # Generated contract artefacts (FIX-API-002): their bytes are the generator's, checked by contracts:validate
 contracts/generated/
+# The generated client of @fixora/api-client (FIX-HO-001 D1): its bytes are the generator's, checked by contracts:validate
+packages/api-client/src/generated/
 
 # Authoritative governance, architecture and requirement documents are
 # format-frozen for FIX-REPO-001. They change through their own governance

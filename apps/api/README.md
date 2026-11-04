@@ -86,10 +86,10 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
 5. **Authentication.** Every request runs `authenticate` of `@fixora/platform-auth` with the raw
    `Authorization` header and the one provider the bootstrap composed: no credential is anonymous,
    presented material is verified or refused and never degrades to anonymous; an `authenticated`
-   route then requires an identity (`AUTH_REQUIRED` otherwise). Until the identity vendor is
-   selected (Architecture Constitution section 33), the bootstrap composes the **unselected
-   provider** (`src/http/authentication.ts`): it verifies nothing, so every presented credential is
-   refused as `AUTH_PROVIDER_UNAVAILABLE` (503, retryable) and the start-up log says so. The
+   route then requires an identity (`AUTH_REQUIRED` otherwise). `selectAuthenticationProvider`
+   (`src/http/authentication.ts`, FIX-HO-001 D5) picks it from a closed set by `AUTH_PROVIDER` of the
+   `stytch` section: the Stytch adapter (the three `STYTCH_*` keys are then required), or, by default,
+   the **unselected provider**: it verifies nothing, so every presented credential is refused as `AUTH_PROVIDER_UNAVAILABLE` (503, retryable) and the start-up log says so. The
    authoriser composed is the Customer & Identity `Authorizer` (FIX-ID-005 D15, through
    `composeCustomerIdentity`; the start-up line says `authorizer: 'customer-identity'`); the
    pipeline authorises every authenticated route with it (step 11), so FIX-PLAT-005 finding Z-8 is
@@ -537,3 +537,7 @@ It also runs in `pnpm --filter @fixora/api test:integration` and in CI's
   `access`, which the pipeline authorises before any transaction or handler (ADR-0011 S5); a handler
   authorises only a further resource it discovers.
 - Dependencies are declared only for what the process actually imports.
+
+### Step-up and email verification (ADR-0014, FIX-HO-001)
+
+A route may declare `access.recentAuthentication: true` (sign-in within 15 minutes, else `AUTH_RECENT_SIGN_IN_REQUIRED`) and `access.requiredFactors: 'multi'` (else `AUTH_MULTI_FACTOR_REQUIRED`); the pipeline checks both after the rate limit and before the actor step, from the provider's facts and the pipeline's clock. When a `PENDING_VERIFICATION` account's provider reports the email verified, the pipeline's `accountVerifier` (composed by `composeCustomerIdentity`) runs `VerifyUser` as the system actor `identity.email-verification`; a failure leaves the account pending and never fails the request.

@@ -50,16 +50,18 @@ describe('the authentication errors (FIX-PLAT-004)', () => {
     for (const definition of AUTH_ERRORS) expect(Object.isFrozen(definition)).toBe(true);
   });
 
-  test('AUTH_ERRORS lists the four, frozen, for catalog composition', () => {
+  test('AUTH_ERRORS lists the six (ADR-0014 added two), frozen, for catalog composition', () => {
     expect(Object.isFrozen(AUTH_ERRORS)).toBe(true);
     expect(AUTH_ERRORS.map((definition) => definition.code)).toEqual([
       'AUTH_REQUIRED',
       'AUTH_CREDENTIAL_INVALID',
       'AUTH_CREDENTIAL_EXPIRED',
       'AUTH_PROVIDER_UNAVAILABLE',
+      'AUTH_RECENT_SIGN_IN_REQUIRED',
+      'AUTH_MULTI_FACTOR_REQUIRED',
     ]);
     const catalog = createErrorCatalog([INTERNAL_UNEXPECTED, ...AUTH_ERRORS]);
-    expect(catalog.codes).toHaveLength(5);
+    expect(catalog.codes).toHaveLength(7);
     expect(catalog.get('AUTH_PROVIDER_UNAVAILABLE')).toBe(AUTH_PROVIDER_UNAVAILABLE);
   });
 

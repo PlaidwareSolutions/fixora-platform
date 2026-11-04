@@ -64,11 +64,14 @@ export const ACCOUNT_CLOSE = declareIdentityPermission({
 });
 
 /**
- * D10: the registry keys of the system actors that may invoke `VerifyUser`. Empty in FIX-ID-002: the
- * requirement that delivers the identity provider adapter adds its key here in the same change as
- * its registry entry, so until then no registered actor verifies a user outside tests.
+ * D10: the registry keys of the system actors that may invoke `VerifyUser`. Empty in FIX-ID-002;
+ * FIX-HO-001 adds the one key of ADR-0014 decision 4 in the same change as its registry entry: the
+ * API's email-verification step, which runs only on the provider's own report that the address is
+ * verified.
  */
-export const VERIFY_USER_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([]);
+export const VERIFY_USER_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([
+  'identity.email-verification',
+]);
 
 type AccountRunner = (
   tx: Transaction,

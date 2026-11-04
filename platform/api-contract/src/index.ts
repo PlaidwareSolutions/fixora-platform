@@ -35,6 +35,16 @@ export {
   renderOperationsJson,
 } from './generate.js';
 export type { GeneratedFile, OperationsArtefact } from './generate.js';
+export {
+  CLIENT_GENERATED_DIRECTORY,
+  CLIENT_GENERATED_FILES,
+  CLIENT_GENERATED_NOTICE,
+  ClientGenerationError,
+  SCHEMA_KEYWORDS,
+  generatedClientArtefacts,
+  renderSchema,
+} from './client.js';
+export type { ClientGeneratedFile } from './client.js';
 export { BASELINE_PATH, DEFAULT_BASELINE_REF, compareContracts, readBaseline } from './baseline.js';
 export type { BaselineOutcome } from './baseline.js';
 export {
@@ -45,6 +55,8 @@ export {
   loadApiContract,
   parseContract,
   readGenerated,
+  hasClientPackage,
+  readGeneratedClient,
   writeGeneratedArtefacts,
 } from './load.js';
 export type { Analysis, AnalysisInput, ApiContract, LoadOptions } from './load.js';

@@ -33,6 +33,7 @@
     "test:integration:recovery": "node --test scripts/recovery/restore-drill.integration.mjs",
     "test:contract": "turbo run test:contract",
     "test:e2e": "turbo run test:e2e",
+    "e2e:install": "pnpm --filter @fixora/e2e-tests exec playwright install --with-deps chromium",
     "build": "turbo run build",
     "dev": "turbo run dev",
     "db:migrate": "turbo run db:migrate",

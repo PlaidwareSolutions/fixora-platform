@@ -1,0 +1,80 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { API_ORIGIN, CONTROL_ORIGIN, E2E_PORTS, WEB_ORIGIN } from './ports.js';
+
+/**
+ * The two servers of the harness (FIX-HO-001 D14), as Playwright `webServer` entries: Playwright
+ * starts each by path, waits for its readiness URL and stops it after the run. Nothing here imports
+ * an application (`REPO_APP_AS_DEPENDENCY`); both are built first by `turbo run test:e2e`
+ * (`@fixora/api#build:e2e`, `@fixora/homeowner-web#build`).
+ *
+ * - the E2E API composition `apps/api/dist/e2e/test-support/e2e-server.js` over `DATABASE_URL`;
+ * - `next start` of the built homeowner app with the fixture sign-in provider (development only).
+ */
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+
+function databaseUrl(): string {
+  const value = process.env.DATABASE_URL;
+  if (value === undefined || value === '') {
+    throw new Error(
+      'DATABASE_URL must name a dedicated test database; the E2E harness fails closed without it',
+    );
+  }
+  return value;
+}
+
+export interface WebServerEntry {
+  readonly command: string;
+  readonly cwd: string;
+  readonly url: string;
+  readonly env: Record<string, string>;
+  readonly reuseExistingServer: boolean;
+  readonly timeout: number;
+  readonly stdout: 'pipe' | 'ignore';
+  readonly stderr: 'pipe' | 'ignore';
+}
+
+/** The homeowner app's runtime configuration under test: public keys only reach the browser. */
+export const HOMEOWNER_ENV: Readonly<Record<string, string>> = Object.freeze({
+  APP_ENV: 'development',
+  SERVICE_NAME: 'homeowner-web',
+  SERVICE_VERSION: 'e2e',
+  PUBLIC_APP_ENV: 'development',
+  PUBLIC_API_BASE_URL: API_ORIGIN,
+  PUBLIC_AUTH_PROVIDER: 'fixture',
+  NEXT_TELEMETRY_DISABLED: '1',
+});
+
+export function webServers(): WebServerEntry[] {
+  const path = process.env.PATH ?? '';
+  return [
+    {
+      command: 'node dist/e2e/test-support/e2e-server.js',
+      cwd: resolve(root, 'apps/api'),
+      url: `${CONTROL_ORIGIN}/ready`,
+      env: {
+        PATH: path,
+        DATABASE_URL: databaseUrl(),
+        E2E_API_PORT: String(E2E_PORTS.api),
+        E2E_CONTROL_PORT: String(E2E_PORTS.control),
+        E2E_WEB_ORIGIN: WEB_ORIGIN,
+      },
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      command: `node ${resolve(root, 'apps/homeowner/node_modules/next/dist/bin/next')} start --port ${String(E2E_PORTS.web)} --hostname 127.0.0.1`,
+      cwd: resolve(root, 'apps/homeowner'),
+      url: `${WEB_ORIGIN}/health`,
+      env: { PATH: path, ...HOMEOWNER_ENV },
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+  ];
+}

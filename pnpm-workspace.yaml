@@ -34,11 +34,18 @@ saveExact: true
 # FIX-API-002 adds yaml, the YAML reader behind @fixora/platform-api-contract (platform/api-contract)
 # only: the OpenAPI source is YAML by API & Contract Specification section 24. Pure JavaScript, no
 # post-install script; domains, applications and browser packages never import it.
+# FIX-HO-001 adds the browser end-to-end runner the Repository & Workspace Specification section 3
+# names (@playwright/test, behind tests/e2e only), the WCAG rule engine of its AC-15
+# (@axe-core/playwright, tests/e2e only) and the identity provider's browser SDK
+# (@stytch/vanilla-js, behind @fixora/auth-client's one adapter module only; OD-HO-001-04).
 catalogMode: strict
 catalog:
   '@eslint/js': 10.0.1
   ajv: 8.20.0
+  '@axe-core/playwright': 4.14.0
   '@next/eslint-plugin-next': 16.3.6
+  '@playwright/test': 1.64.1
+  '@stytch/vanilla-js': 6.3.0
   '@types/node': 24.19.0
   '@types/pg': 8.23.1
   '@types/react': 19.3.0

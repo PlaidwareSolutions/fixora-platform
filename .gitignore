@@ -37,6 +37,10 @@ coverage/
 # IDE
 .vscode/settings.json
 
+# Playwright run output of tests/e2e (FIX-HO-001 D14): traces and screenshots of a local or CI run
+test-results/
+playwright-report/
+
 # temporary
 tmp/
 .temp/

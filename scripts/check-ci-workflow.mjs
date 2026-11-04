@@ -32,8 +32,9 @@ export const INTEGRATION_COMMAND =
 /**
  * The root commands every pull request runs, in order (Repository & Workspace Specification
  * section 9; Initial Deployment Specification section 34). `contracts:validate` (FIX-API-002) is the
- * contract/schema validation step of section 34; `test:e2e` and the PWA checks have no root command
- * yet and join this list when their owning requirement creates them.
+ * contract/schema validation step of section 34; `test:e2e` (FIX-HO-001 D14) runs last, after
+ * the browser install; the PWA checks have no root command yet and join this list when their owning
+ * requirement creates them.
  */
 export const REQUIRED_COMMANDS = Object.freeze([
   'pnpm install --frozen-lockfile',
@@ -50,6 +51,10 @@ export const REQUIRED_COMMANDS = Object.freeze([
   // in the same step, the restore drill rehearsal (FIX-DATA-006 D5). One step, so no job and no
   // Actions minutes are added, and turbo keeps --concurrency=1 (a chained root script would not).
   INTEGRATION_COMMAND,
+  // FIX-HO-001 D14: the pinned Playwright browser, then the browser suites (same job, after the
+  // integration suites, which share the test database)
+  'pnpm e2e:install',
+  'pnpm test:e2e',
 ]);
 
 /**
@@ -71,6 +76,8 @@ export const SKIPPABLE_COMMANDS = Object.freeze([
   'pnpm contracts:validate',
   'pnpm db:validate',
   INTEGRATION_COMMAND,
+  'pnpm e2e:install',
+  'pnpm test:e2e',
 ]);
 
 /** Each `if:` line with the `run:` command of the step it belongs to (`undefined` when none). */
@@ -162,7 +169,15 @@ export function checkWorkflow(text) {
   if (commands.some((command) => !command.startsWith('pnpm '))) {
     fail('CI_FOREIGN_RUN_STEP', 'every run step is a pnpm root command; nothing else runs');
   }
-  if (!/^\s*DATABASE_URL:\s*postgres(ql)?:\/\/[^\s:@]+@[^\s]+$/m.test(text)) {
+  // every step that receives a DATABASE_URL (the integration suites and, since FIX-HO-001, the
+  // browser suites) gets it without a password
+  const databaseUrls = text.split('\n').filter((line) => /^\s*DATABASE_URL:/.test(line));
+  if (
+    databaseUrls.length === 0 ||
+    databaseUrls.some(
+      (line) => !/^\s*DATABASE_URL:\s*postgres(ql)?:\/\/[^\s:@]+@[^\s]+$/.test(line),
+    )
+  ) {
     fail(
       'CI_DATABASE_URL_MISSING_OR_CREDENTIALED',
       'the integration step must receive DATABASE_URL without a password (trust authentication on the throwaway service)',

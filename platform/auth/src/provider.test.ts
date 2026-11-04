@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, test } from 'vitest';
 import type { AuthCredential } from './credential.js';
 import { MAX_SUBJECT_LENGTH } from './principal.js';
 import {
+  type AuthenticationFacts,
   type AuthenticationProvider,
   type AuthenticationVerdict,
   isAuthenticationVerdict,
@@ -12,7 +13,11 @@ import {
 describe('AuthenticationVerdict', () => {
   test('is a closed union of authenticated, invalid and expired', () => {
     expectTypeOf<AuthenticationVerdict>().toEqualTypeOf<
-      | { readonly kind: 'authenticated'; readonly subject: string }
+      | {
+          readonly kind: 'authenticated';
+          readonly subject: string;
+          readonly authentication?: AuthenticationFacts;
+        }
       | { readonly kind: 'invalid' }
       | { readonly kind: 'expired' }
     >();
@@ -87,5 +92,48 @@ describe('AuthenticationVerdict', () => {
     };
     expect(readVerdict(shifting)).toEqual({ kind: 'authenticated', subject: 'user-1' });
     expect(reads).toBe(1);
+  });
+});
+
+describe('AuthenticationFacts (ADR-0014 decision 1)', () => {
+  const facts = {
+    authenticatedAt: '2026-11-03T10:00:00.000Z',
+    factors: ['email_code', 'email_code', 'passkey'],
+    emailVerified: true,
+  };
+
+  test('an authenticated verdict may carry exactly the closed facts, read as a frozen de-duplicated copy', () => {
+    const read = readVerdict({ kind: 'authenticated', subject: 'user-1', authentication: facts });
+    expect(read).toEqual({
+      kind: 'authenticated',
+      subject: 'user-1',
+      authentication: {
+        authenticatedAt: '2026-11-03T10:00:00.000Z',
+        factors: ['email_code', 'passkey'],
+        emailVerified: true,
+      },
+    });
+    expect(Object.isFrozen(read)).toBe(true);
+    expect(
+      Object.isFrozen((read as { authentication: { factors: unknown } }).authentication.factors),
+    ).toBe(true);
+  });
+
+  test.each([
+    ['a stray key', { ...facts, extra: 1 }],
+    ['an unknown factor', { ...facts, factors: ['stytch_session'] }],
+    ['a time that is not UTC ISO', { ...facts, authenticatedAt: '2026-11-03 10:00:00' }],
+    ['an impossible date', { ...facts, authenticatedAt: '2026-13-45T10:00:00Z' }],
+    ['a non-boolean verified flag', { ...facts, emailVerified: 'yes' }],
+    ['no factor list', { authenticatedAt: facts.authenticatedAt, emailVerified: true }],
+    ['a null value', null],
+  ])('%s is not a verdict (fail closed)', (_name, authentication) => {
+    expect(
+      readVerdict({ kind: 'authenticated', subject: 'user-1', authentication }),
+    ).toBeUndefined();
+  });
+
+  test('invalid and expired verdicts carry no facts', () => {
+    expect(readVerdict({ kind: 'invalid', authentication: facts })).toBeUndefined();
   });
 });
