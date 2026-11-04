@@ -330,9 +330,14 @@ export interface HumanReviewRepository {
   /** Creates a `REQUESTED` review at version 1; at most one review per case is open. */
   createReview(tx: Transaction, input: NewHumanReview): Promise<HumanReview>;
   loadReview(tx: Transaction, id: string): Promise<HumanReview | undefined>;
-  /** Compare-and-set on the version; throws `VERSION_CONFLICT` and writes nothing when stale. */
+  /**
+   * Compare-and-set on the version; throws `VERSION_CONFLICT` and writes nothing when stale. A
+   * `COMPLETED` review is final: saving over one throws `DIAGNOSIS_REVIEW_COMPLETED` (FIX-DIAG-003 D-10).
+   */
   saveReview(tx: Transaction, next: HumanReviewState): Promise<HumanReview>;
   findOpenReview(tx: Transaction, diagnosticCaseId: string): Promise<HumanReview | undefined>;
+  /** Every review of the case, oldest request first (FIX-DIAG-003 reads them for its guards). */
+  listReviewsForCase(tx: Transaction, diagnosticCaseId: string): Promise<readonly HumanReview[]>;
   /** Reviews in `status`, oldest request first, at most `limit`. */
   listReviewsByStatus(
     tx: Transaction,

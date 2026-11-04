@@ -90,6 +90,84 @@ export const DIAGNOSIS_WRITE_REJECTED = defineError({
   owner: OWNER,
 });
 
+const TRANSITION_OWNER = 'FIX-DIAG-003';
+
+/**
+ * The stable refusals of the FIX-DIAG-003 operations (decision D-15). Messages are fixed text; the
+ * only `details` are closed vocabulary values (a state, an operation name), never an id, media, a
+ * transcript or a note. Each refusal writes nothing.
+ */
+
+/** A (state, operation) pair that is not in the transition table, or a terminal state left. */
+export const DIAGNOSIS_INVALID_STATE_TRANSITION = defineError({
+  code: 'DIAGNOSIS_INVALID_STATE_TRANSITION',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The operation is not allowed in the current state.',
+  owner: TRANSITION_OWNER,
+  description: 'details.from and details.operation name the state and the operation.',
+});
+
+/** The analysis or the review handed to an operation is not a record of this case, or is malformed. */
+export const DIAGNOSIS_RECORD_MISMATCH = defineError({
+  code: 'DIAGNOSIS_RECORD_MISMATCH',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The record does not belong to this diagnostic case.',
+  owner: TRANSITION_OWNER,
+});
+
+/** Invariant 3: a recorded safety escalation is not cleared by a result (OD-W2-04 decides who may). */
+export const DIAGNOSIS_SAFETY_ESCALATION_ACTIVE = defineError({
+  code: 'DIAGNOSIS_SAFETY_ESCALATION_ACTIVE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'A safety escalation is recorded on this case and a result cannot clear it.',
+  owner: TRANSITION_OWNER,
+});
+
+/** A review outcome the Wave 2 state machine has no destination for (decision D-5, OD-W2-04). */
+export const DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE = defineError({
+  code: 'DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The review outcome cannot be applied to the case in this release.',
+  owner: TRANSITION_OWNER,
+});
+
+/** A completed review is final: it is not started, changed or completed again (decision D-10). */
+export const DIAGNOSIS_REVIEW_COMPLETED = defineError({
+  code: 'DIAGNOSIS_REVIEW_COMPLETED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The human review is completed and cannot change.',
+  owner: TRANSITION_OWNER,
+});
+
+/** Invariant 5: no estimate version is final in this domain. */
+export const DIAGNOSIS_ESTIMATE_FINALITY_REFUSED = defineError({
+  code: 'DIAGNOSIS_ESTIMATE_FINALITY_REFUSED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'An estimate version is never final in the diagnosis domain.',
+  owner: TRANSITION_OWNER,
+});
+
+export const DIAGNOSIS_TRANSITION_ERRORS = Object.freeze([
+  DIAGNOSIS_INVALID_STATE_TRANSITION,
+  DIAGNOSIS_RECORD_MISMATCH,
+  DIAGNOSIS_SAFETY_ESCALATION_ACTIVE,
+  DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE,
+  DIAGNOSIS_REVIEW_COMPLETED,
+  DIAGNOSIS_ESTIMATE_FINALITY_REFUSED,
+]);
+
 export const DIAGNOSIS_ERRORS = Object.freeze([
   DIAGNOSIS_CASE_NOT_FOUND,
   DIAGNOSIS_REVIEW_NOT_FOUND,
