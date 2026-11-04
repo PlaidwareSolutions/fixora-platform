@@ -202,9 +202,9 @@ Judged fine: the 30 s bound as one named constant, the consent control and two-c
 | `contracts/api`, `packages/api-client/src/generated` | untouched | untouched | owner |
 | `apps/homeowner/README.md` | one section after "Routes" | one section at the end | owner |
 
-## 2. Phase 2 implementation record
+## 2. Completion evidence
 
-**Status:** implemented on `req/FIX-HO-002-property-onboarding`; draft PR #197; AWAITING REVIEW (never DONE on a branch).
+Written at the end of implementation (2026-11-04), on `req/FIX-HO-002-property-onboarding`, for PR #197, at head `79e9afb` (the pushed head of this record is the commit that adds it). This branch sets no row of the progress report: DONE there means merged to `main`, and the post-merge reconciliation sets the row. The requirement file is marked DONE here as the completion step, as FIX-HOME-004's was, with the boxes ticked that this record proves; the progress-report box stays unticked for the reconciliation.
 
 ### 2.1 Findings recorded during implementation
 
@@ -217,6 +217,75 @@ Judged fine: the 30 s bound as one named constant, the consent control and two-c
 6. **Independent review closed (2026-11-04).** Fixed: stale `expected_version` between `addEquipment` and the identifier calls (E2E submits model and serial together); the out-of-area state now clears on a changed ZIP or "Change the address" (consent already granted is kept, `out-state.ts`); on `HOME_WAITLIST_AREA_SERVED` the screen says the area is served and waits for Continue, and says what the granted consent is; the three unlabelled retention and contact sentences are governed placeholders for counsel under FD-14 F-1 and the no-consent sentence is scoped to the waitlist; a person with consent on record and no entry sees the withdraw path; continuations after an `await` check the screen is still mounted (`use-alive.ts`; no browser test, there is no DOM library and a person change cannot be driven from Playwright without a held request across an in-place sign-in); the confirmation links to `ROUTES.propertyFor` and shows a human status; `waitForPropertyAccess` waits only on 404 with `HOME_PROPERTY_NOT_FOUND`; the E2E composition refuses `NODE_ENV=production` and a non-local database; a plain Leave failure no longer says the consent was unchanged; focus moves to the heading on address-screen phase changes (the equipment step navigates between pages and needs none).
 7. **Recorded for later, not changed.** F5: the recent-creation store is in memory, so a reload inside the wait window loses `expectGrant` and a person's own new property can show not-found until access arrives (FIX-VS-001 measures the bound). HO2-F3: no stable duplicate-address answer from `createProperty` (FIX-VS-001's product review). F9: the default household for a member who belongs to several households is the first one the server lists; a plain choice appears when there are several.
 
-### 2.2 Tests that ran
+### 2.2 What was built
 
-See the pull request #197 description for the results of the runs of the homeowner, api-client and api suites, the E2E journeys, `test:architecture`, `bundles:check`, lint and typecheck.
+- **Screens** (`apps/homeowner`): the address form, the ZIP-first zone check, property creation, the optional equipment step (its own route, usable later), the out-of-area view with the waitlist offer, the separate unselected waitlist consent (grant, then join, as two calls), Leave and Withdraw, "save this address" without joining, and the confirmation. Routes `/property/onboard`, `/property/onboard/equipment`, `/property/onboard/done` and `/waitlist`.
+- **Client logic** (`lib/onboarding-property`): address checks, zone-result mapping, the equipment payload builders (the contract's fields only), the intent book (one key per unchanged intent), the waitlist flow, the out-of-area state, the grant wait (bounded retry, then the pending state), the mounted-check after each `await`, and the governed placeholder waitlist copy.
+- **Harness** (`apps/api/src/test-support`, `tests/e2e`): `platform-admin`, `ensureFixtureZone()`, home fixtures and a member row; the E2E composition refuses `NODE_ENV=production` and a non-local database (`e2e-guard.ts`, with a test).
+- **Checks:** `scripts/check-homeowner-geography.mjs` (88 files, 0 findings) joins `bundles:check`.
+- **Docs:** `apps/homeowner/README.md` (routes, funnel events, states) and `tests/e2e/README.md`.
+- **No migration, no contract change, no new variable, no server operation, no ADR.** `contracts/api` and the generated client are untouched.
+
+### 2.3 Battery
+
+Logs are kept in the lead's scratchpad `ho002-battery` directory.
+
+**What happened, plainly.** On the first battery at `29a0d46`, `pnpm lint` and the root `pnpm test` failed because the secret scanner flagged a credential-shaped fake connection URL in `apps/api/src/test-support/e2e-guard.test.ts` (rule `SECRET_CREDENTIAL_URL`, line 8). That was fixed in `79e9afb` (no credential-shaped URL in the guard test). Local `pnpm test:integration` also failed, in `platform-database`, because earlier E2E runs had left objects in the lane's throwaway test database; it was not a code failure. PostgreSQL 18 on a fresh database passed all 41 of 41 tasks. After the lane database was recreated, `pnpm test`, `pnpm lint` and `pnpm test:integration` all passed at `79e9afb`. The saved logs for lint, test and the local integration run in that directory are the failed first runs; the passes at `79e9afb` are the rerun results recorded by the lead.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` | first run failed (secret scanner); passes at `79e9afb` |
+| `pnpm test` | first run failed on the same finding; passes at `79e9afb`: root `node:test` 1,293 pass, 0 fail |
+| `pnpm typecheck` (80 tasks), `build` (53), `contracts:validate` (64 operations, contract version 1.0.0, generated artefacts current, baseline compared), `events:validate` (164 catalogued event types, 27 registered contracts), `db:validate` (54 tasks), `format:check`, `bundles:check` (65 files, no server-only key name; geography check 88 files, 0 findings), planning docs (67 files) | all exit 0 |
+| `pnpm test:architecture` | 27 passed (28 tasks) |
+| `pnpm test:contract` | 34 tasks, all passed |
+| `pnpm test:integration`, local PostgreSQL | first run failed in `platform-database` (stale objects from earlier E2E runs in the lane database); after recreating the database, 41 of 41 tasks pass at `79e9afb`, API 226 |
+| `pnpm test:integration`, PostgreSQL 18, fresh database | 41 of 41 tasks; `platform-database` 54, `platform-queues` 11, `platform-audit` 8, `platform-scheduler` 6, `platform-outbox` 16, `ai-worker` 3, `platform-security` 2, Home Intelligence 212, Trust & Risk 338, `platform-retention` 11, `platform-idempotency` 28, Customer & Identity 243, worker 13, API 226 (34 files) |
+| `pnpm test:integration:recovery` | 9 pass, 0 fail |
+| `pnpm test:e2e` | 28 of 28 passed (the homeowner journeys, the harness specs and the later area-served spec `review 3`) |
+
+### 2.4 Acceptance criteria to proof
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | E2E `ho-002-onboarding.spec.ts` "AC-01, AC-07, AC-12": a fixture-zone address is saved, the market name shows, access arrives through the real `PROPERTY_CREATED` consumer, the confirmation shows (status "Saved as a draft"); unit `zone.test.ts` and `onboarding-views.test.tsx` |
+| AC-02 | E2E "AC-02, AC-03, AC-04, AC-12": an uncovered ZIP shows the out-of-area view and no service action; `zone.test.ts`: `out_of_area` only from the server result |
+| AC-03 | `waitlist-flow.test.ts` (nothing sent without consent; grant then join; only the join retried); the same E2E reads the consent through the server and one waitlist entry; view tests show the box unselected |
+| AC-04 | Same E2E: Leave removes the entry and the consent still reads `GRANTED`; Withdraw is separate and leaves both gone; `waitlist-flow.test.ts` covers leave-then-withdraw |
+| AC-05 | `check-homeowner-geography.mjs` over sources and built chunks (88 files, 0 findings) and its test; `sources.test.ts` operation-presence and no-literal checks; `bundles:check` exit 0 |
+| AC-06 | E2E "AC-06": a failing zone check shows only the retry, neither outcome; `zone.test.ts`: a retryable failure maps to retry. Proven by browser test and unit test, not a component test |
+| AC-07 | Partly met (HO2-F1). Met: skipping writes nothing after the creation (E2E "AC-07", property still `DRAFT`); equipment returned as `USER_PROVIDED` and `REPORTED` (E2E and the API commands and queries integration tests); `equipment.test.ts`: the payload holds exactly the contract's fields, no provenance. Not met: brand and approximate age, because the contract has no write for them (HO2-F1) |
+| AC-08 | E2E "AC-08": two creations with one key and one body make one property; `intent-book.test.ts`: the key is reused for an unchanged intent; API `home-commands.integration.test.ts` replay. Accepted limit: proof is at the API and the key book, not a browser run with the first response dropped |
+| AC-09 | E2E "AC-09": a seeded household member is refused creation and the screen says so; another household's property id shows not-found and no data; anonymous and `no-permissions` states come from FIX-HO-001's journeys and the real `Authorizer`. Accepted limit: the member is a seeded row (invitations fail closed, finding 1), and the `no-permissions` profile proves the household-context denial, not the create cell |
+| AC-10 | `reporting.test.ts`: the reporter has no field for an address, ZIP, consent text or identifier, and the ten funnel events pass; the E2E journey collects the console reports. Accepted limit: no external sink exists (OD-HO-001-05), so the proof is at the reporting port |
+| AC-11 (out of area) | E2E "AC-11": without joining, "save this address" creates the property with no market and no service action |
+| AC-11 (no real pilot data) | The geography scan (0 findings) and the review checklist; fixtures use the placeholder seed and fixture zones |
+| AC-12 | `onboarding-views.test.tsx` renders every state of every screen; the E2E journeys call `checkAccessibility()` (axe, WCAG 2.2 AA tags) on each step |
+| AC-13 | E2E "AC-13": zero Geolocation calls through a run; `sources.test.ts`: no module references the API outside the Permissions-Policy header |
+| AC-14 | `grant-wait.test.ts` (scripted clock: 404 then success, 404 to the bound, a 404 with no expected grant is final, other codes final, network failure and abort stop); E2E "AC-14": 404 until the bound shows the pending state, never not-found (30.5 s run) |
+
+Failure tests besides: zone check unavailable (AC-06), timeout then same-key retry (`intent-book.test.ts`, AC-08), session expiry (FIX-HO-001's in-place renewal, which these screens use), a failed join retried alone, a failed Leave stopping before the Withdraw.
+
+### 2.5 Review record
+
+Two independent reviews ran on 2026-11-04.
+
+- **Security/architecture:** one functional bug and three low items; no blockers on security, privacy, harness safety or architecture.
+- **Correctness:** the same bug as HIGH, two medium functional bugs, and copy issues.
+- All findings are closed at `c2bb302` and `29a0d46` (the list is in 2.1, item 6). The HIGH fix and the area-served fix were each proven by restoring the bug and seeing the test fail.
+- **Accepted proof limits per the review:** AC-08, AC-09, AC-10 (as stated in 2.4) and the withdraw failure path (covered by a unit test with a mocked leave, not in the browser).
+- **L1 (a late reply after a change of person)** has a guard (`use-alive.ts`, a mounted-check after each `await`) but no automated test; the stated reason is in 2.1 item 6.
+
+### 2.6 Open limitations and decisions, stated plainly
+
+- **The property stays `DRAFT`.** No screen calls `activateProperty`. Who should, and when, is HO2-Q1 for the spec owner.
+- **Waitlist copy is placeholder wording for counsel** (FD-14 F-1).
+- **Brand and approximate age** are not collected (HO2-F1).
+- **Recorded for FIX-VS-001:** F5 (the recent-creation store is in memory, so a reload inside the wait window loses the grant expectation) and HO2-F3 (no stable duplicate-address answer). F9 is a plain household choice when a member has several.
+- **`/property` needs FIX-HO-003**, which merges next; until then the confirmation links to the route in `ROUTES.propertyFor`.
+- **FIX-HOME-007** owns automatic waitlist removal; this requirement only offers Leave and Withdraw.
+
+### 2.7 Lifecycle and after merge
+
+- **Lifecycle.** The requirement file is marked DONE here with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation. The `/security-review` box is ticked on the strength of the independent security/architecture review above.
+- **After merge.** No migration and no new Railway variables. The smoke check must pass on Development and Staging.
