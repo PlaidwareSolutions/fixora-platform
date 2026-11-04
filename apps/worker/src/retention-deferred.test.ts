@@ -42,6 +42,7 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
       assertWorkerRetention(DEFAULT_WORKER_RETENTION, 10);
     }).not.toThrow();
     expect(Object.keys(DEFAULT_WORKER_RETENTION.bindings).sort()).toEqual([
+      'consumer-dedupe-marker',
       'delivered-outbox-event',
       'resolved-job-failure',
     ]);

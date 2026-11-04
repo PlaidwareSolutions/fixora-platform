@@ -101,14 +101,12 @@ export async function homeowner(api: IdentityApi): Promise<{
   readonly householdId: string;
 }> {
   const user = await activeUser(api);
-  const household = await runWithContext(
-    { correlation_id: `fixture-household-${randomUUID()}` },
-    () =>
-      api.faults.transaction((tx) =>
-        api.application.commands.createHousehold(tx, {
-          actor: { type: 'user', userId: user.userId },
-        }),
-      ),
+  const household = await runWithContext({ correlation_id: randomUUID() }, () =>
+    api.faults.transaction((tx) =>
+      api.application.commands.createHousehold(tx, {
+        actor: { type: 'user', userId: user.userId },
+      }),
+    ),
   );
   return {
     principal: user.principal,
@@ -126,7 +124,7 @@ export async function grantHousehold(
   propertyId: string,
   householdId: string,
 ): Promise<void> {
-  await runWithContext({ correlation_id: `fixture-grant-${randomUUID()}` }, () =>
+  await runWithContext({ correlation_id: randomUUID() }, () =>
     api.faults.transaction((tx) =>
       api.application.commands.grantPropertyAccessAsSystem(tx, {
         actor: { type: 'system', id: TEST_SYSTEM_ACTOR_ID },

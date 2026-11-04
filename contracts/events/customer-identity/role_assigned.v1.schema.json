@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:role_assigned:v1",
+  "title": "fixora.customer_identity.role_assigned payload, version 1",
+  "description": "A role was assigned to a user in a scope (AssignRole, or the automatic homeowner assignment at registration). Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["role_assignment_id", "user_id", "role_key", "scope_type", "scope_id"],
+  "properties": {
+    "role_assignment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "role_key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "scope_type": {
+      "type": "string",
+      "enum": ["platform", "market", "organization"]
+    },
+    "scope_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    }
+  }
+}

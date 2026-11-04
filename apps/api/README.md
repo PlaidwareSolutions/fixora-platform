@@ -31,8 +31,8 @@ pool uses `REQUEST_POOL_SETTINGS`; ADR-0011 P1 to P3; since FIX-HOME-004 D6 with
 outbox, `createOutbox` over the event contracts loaded and validated from the repository checkout
 (`loadEventContracts`, the root found from the module's own path as the worker does) right after the
 configuration, before anything opens, so a checkout without valid contracts refuses to start), the
-router and the server (still the unselected provider and the deny-all authoriser until the identity
-vendor and FIX-ID-005 arrive), listens on `PORT` until the signal aborts, then stops accepting connections,
+router and the server (the unselected provider until the identity vendor arrives, and the Customer &
+Identity authoriser of FIX-ID-005), listens on `PORT` until the signal aborts, then stops accepting connections,
 closes each connection as its response finishes, waits at most the request deadline for the rest,
 closes them and the database. A stop signal that arrives during start-up ends the process without
 listening; a start-up failure is logged as one with the stable code of its cause (a driver code such
@@ -83,13 +83,12 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    presented material is verified or refused and never degrades to anonymous; an `authenticated`
    route then requires an identity (`AUTH_REQUIRED` otherwise). `selectAuthenticationProvider`
    (`src/http/authentication.ts`, FIX-HO-001 D5) picks it from a closed set by `AUTH_PROVIDER` of the
-   `stytch` section: the Stytch adapter of `@fixora/platform-auth-stytch` (the three `STYTCH_*` keys
-   are then required, or the process refuses to start), or, by default, the **unselected provider**:
-   it verifies nothing, so every presented credential is refused as `AUTH_PROVIDER_UNAVAILABLE`
-   (503, retryable) and the start-up log says so. Development and Staging stay `unselected` until
-   the owner creates the Stytch project (OD-HO-001-03, `deploy/railway/README.md`). The
-   authoriser composed is `DENY_ALL_AUTHORIZER` (FIX-PLAT-005); the pipeline authorises every
-   authenticated route with it (step 11), so FIX-PLAT-005 finding Z-8 is closed (ADR-0011 S5).
+   `stytch` section: the Stytch adapter (the three `STYTCH_*` keys are then required), or, by default,
+   the **unselected provider**: it verifies nothing, so every presented credential is refused as `AUTH_PROVIDER_UNAVAILABLE` (503, retryable) and the start-up log says so. The
+   authoriser composed is the Customer & Identity `Authorizer` (FIX-ID-005 D15, through
+   `composeCustomerIdentity`; the start-up line says `authorizer: 'customer-identity'`); the
+   pipeline authorises every authenticated route with it (step 11), so FIX-PLAT-005 finding Z-8 is
+   closed (ADR-0011 S5). `DENY_ALL_AUTHORIZER` stays the platform default where nothing is composed.
 6. **Rate limit (FIX-SEC-002).** A route declared with `rateLimit: { bucket }` (only an
    authenticated route that is neither a stream nor a probe; `createRequestListener` refuses a bucket
    the composed `RateLimiter` of `@fixora/platform-security` has no rule for, or no limiter) counts
@@ -279,7 +278,12 @@ same code, status and body as an unknown id, and an outage fails closed with
 `AUTH_AUTHORIZER_UNAVAILABLE`. The pipeline then authorises the route's own permission, so a caller
 who may see the property but lacks that permission gets 403; on the read routes both checks ask
 `property.read`, so their refusal is 404 (reading R-1). The rule lives in the Home route module
-only; FIX-ID-005 decides the 404 rule for the Customer & Identity routes. The list asks Customer &
+only. The Customer & Identity household routes follow the same rule (FIX-ID-005 D7): their
+resource step authorises `household.read` (or the route's own key) on the household and answers
+`IDENTITY_HOUSEHOLD_NOT_FOUND` otherwise, and the grant revocation answers
+`IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND` for an unknown grant and for a grant of a household the
+caller cannot see alike. `authorization-matrix.integration.test.ts` holds the seeded links equal to
+the approved matrix and every route key to its row. The list asks Customer &
 Identity for the caller's property ids through the `propertyAccess` function the bootstrap builds
 over that domain's facade and Home Intelligence for those properties (ADR-0011 R1); the route
 module imports only Home Intelligence's application entry (`ARCH_ROUTE_SINGLE_APPLICATION`).
@@ -363,9 +367,8 @@ FIX-SEC-002's `API_CORS_ORIGIN_NOT_ALLOWED` (POLICY 403) and `API_CORS_PREFLIGHT
 - The domain modules other than Customer & Identity and their endpoints, each mounted by its own
   requirement through its own composition module and route module (no module but `main.ts`,
   `bootstrap.ts` and `routes/index.ts` reaches two domains' application entries through its
-  imports, `ARCH_ROUTE_SINGLE_APPLICATION`). The real `Authorizer` and the authorisation matrix
-  (FIX-ID-005) and the identity provider adapter (OD-HO-001-04): the deployed API still refuses
-  every credential and denies every route.
+  imports, `ARCH_ROUTE_SINGLE_APPLICATION`). The identity provider adapter (OD-HO-001-04): the
+  deployed API still refuses every credential.
 
 ## Tests
 

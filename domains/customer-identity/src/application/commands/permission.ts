@@ -7,7 +7,8 @@ import { type PermissionDefinition, definePermission } from '@fixora/platform-au
  * one frozen list (`IDENTITY_PERMISSIONS`). Next to the `platform/auth` definition a declaration
  * carries what its `identity.permissions` row (migration `identity-application`) holds: the resource type (R17;
  * none or exactly one) and the R18 recovery mark. A test holds every declaration equal to its row
- * (AC-16). Which roles hold which key is FIX-ID-005's matrix, never declared here.
+ * (AC-16). Which roles hold which key is FIX-ID-005's matrix (migration `identity-authorization-matrix`),
+ * never declared here; the `ownContext` mark is the one authorisation fact a declaration carries.
  */
 
 export const PERMISSION_OWNER = 'customer-identity';
@@ -22,6 +23,13 @@ export interface IdentityPermission {
   readonly resourceType: IdentityResourceType | null;
   /** The R18 recovery mark of the row. */
   readonly recoveryAllowed: boolean;
+  /**
+   * FIX-ID-005 D3: an own-context key, allowed by the `Authorizer` to every authenticated principal,
+   * mapped or not, in every account status, on no resource or on the principal's own `user` id
+   * (registration and reading one's own context). The routes that allow an unregistered principal
+   * are exactly these keys (held equal by the API composition test).
+   */
+  readonly ownContext: boolean;
 }
 
 export function declareIdentityPermission(input: {
@@ -29,6 +37,7 @@ export function declareIdentityPermission(input: {
   readonly description: string;
   readonly resourceType?: IdentityResourceType;
   readonly recoveryAllowed?: boolean;
+  readonly ownContext?: boolean;
 }): IdentityPermission {
   return Object.freeze({
     permission: definePermission({
@@ -38,5 +47,6 @@ export function declareIdentityPermission(input: {
     }),
     resourceType: input.resourceType ?? null,
     recoveryAllowed: input.recoveryAllowed ?? false,
+    ownContext: input.ownContext ?? false,
   });
 }

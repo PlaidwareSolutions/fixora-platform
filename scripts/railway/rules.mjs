@@ -200,6 +200,8 @@ export const SECTION_SOURCES = Object.freeze({
   retentionExpirySection: 'platform/retention/src/config.ts',
   policyEffectiveDateSection: 'apps/worker/src/policy-effective-date-config.ts',
   stytchSection: 'platform/auth-stytch/src/config.ts',
+  eventConsumerSection: 'apps/worker/src/event-consumer-config.ts',
+  accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
 });
 
 /**
@@ -711,6 +713,21 @@ function checkCrossField(service, variables) {
     fail(
       'POLICY_EFFECTIVE_DATE_RUN_BOUND_MS must be shorter than POLICY_EFFECTIVE_DATE_INTERVAL_MS',
     );
+  }
+  // FIX-ID-004 D16: the consumer runner's back-off and the account deletion workflow's bound
+  const consumerBase = int('EVENT_CONSUMER_BACKOFF_BASE_MS');
+  const consumerMax = int('EVENT_CONSUMER_BACKOFF_MAX_MS');
+  if (consumerBase !== undefined && consumerMax !== undefined && consumerMax < consumerBase) {
+    fail('EVENT_CONSUMER_BACKOFF_MAX_MS must not be below EVENT_CONSUMER_BACKOFF_BASE_MS');
+  }
+  const deletionInterval = int('ACCOUNT_DELETION_INTERVAL_MS');
+  const deletionRunBound = int('ACCOUNT_DELETION_RUN_BOUND_MS');
+  if (
+    deletionInterval !== undefined &&
+    deletionRunBound !== undefined &&
+    deletionRunBound >= deletionInterval
+  ) {
+    fail('ACCOUNT_DELETION_RUN_BOUND_MS must be shorter than ACCOUNT_DELETION_INTERVAL_MS');
   }
   return findings;
 }

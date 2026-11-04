@@ -14,7 +14,6 @@ import {
   selfGrants,
   startIdentityApi,
 } from './test-support/identity-api.js';
-import { createReadingAuthorizer } from './test-support/reading-authorizer.js';
 
 /**
  * FIX-ID-002 households, invitations, property access and roles through the real pipeline and the
@@ -141,7 +140,8 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
       path: `/api/v1/households/${householdId}`,
       principal: outsider.principal,
     });
-    expect([denied.status, denied.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    // FIX-ID-005 D7: a household the caller may not see answers as unknown, never 403
+    expect([denied.status, denied.code]).toEqual([404, 'IDENTITY_HOUSEHOLD_NOT_FOUND']);
     const malformed = await a().call({
       operationId: 'getHousehold',
       method: 'GET',
@@ -193,7 +193,7 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
     ).toEqual([]);
   });
 
-  test("D3: the revoke route never tells an unauthorised caller whether a grant exists: an unknown grant and another household's grant both answer 403, decided by the authoriser, with nothing written (review finding)", async () => {
+  test("D3: the revoke route never tells an unauthorised caller whether a grant exists: an unknown grant and another household's grant both answer 404 with one body (FIX-ID-005 D7), with nothing written (review finding)", async () => {
     const admin = await activeUser(a());
     const owner = await activeUser(a());
     const prober = await activeUser(a());
@@ -211,9 +211,16 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
     const decisions = a().authorizer.decisions;
     const existing = await revokeAccess(prober, grantId);
     const unknown = await revokeAccess(prober, '9e8d7c6b-5a49-4382-9716-05f4e3d2c1b0');
-    expect([existing.status, existing.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect([existing.status, existing.code]).toEqual([
+      404,
+      'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND',
+    ]);
     expect([unknown.status, unknown.code]).toEqual([existing.status, existing.code]);
-    expect(unknown.body).toMatchObject({ error: { code: 'AUTH_FORBIDDEN' } });
+    expect(unknown.body).toMatchObject({
+      error: { code: 'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND' },
+    });
+    // the existing grant: household.read, then the route's own key, both denied; the unknown one
+    // names no household, so nothing is asked
     expect(a().authorizer.decisions).toBe(decisions + 2);
     expect(await rowCounts(a().admin)).toEqual(before);
   });
@@ -258,9 +265,13 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
       principal: owner.principal,
     });
     expect(access.data.property_ids).toEqual([propertyId]);
-    // the fake authoriser receives the household that holds the grant (reading R-2)
+    // the fake authoriser receives the household that holds the grant (reading R-2); without a
+    // grant on it the household is not visible, so the grant answers as unknown (FIX-ID-005 D7)
     const wrongResource = await revokeAccess(owner, grantId);
-    expect([wrongResource.status, wrongResource.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect([wrongResource.status, wrongResource.code]).toEqual([
+      404,
+      'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND',
+    ]);
     allow(self(owner), [
       grant(owner.principal, 'property-access.revoke', { type: 'household', id: householdId }),
     ]);
@@ -279,7 +290,7 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
     expect(afterRevoke.data.property_ids).toEqual([]);
   });
 
-  describe('under the AC-09 reading authoriser (current data, no cache)', () => {
+  describe('under the real Customer & Identity authoriser (FIX-ID-005 D15; AC-09: current data, no cache)', () => {
     let root: Account | undefined;
     const r = (): Account => {
       if (root === undefined) throw new Error('no root administrator');
@@ -287,29 +298,18 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
     };
 
     beforeAll(async () => {
-      // test-only RolePermission links (FIX-ID-005 seeds the real matrix): platform_admin holds the
-      // privileged keys, homeowner the self-service keys
-      await a().admin.rows(
-        `INSERT INTO identity.role_permissions (role_id, permission_id)
-         SELECT r.id, p.id FROM identity.roles r JOIN identity.permissions p
-           ON (r.key = 'platform_admin' AND p.key IN ('user.suspend', 'user.reinstate', 'user.close', 'role.assign', 'role.revoke', 'property-access.grant', 'property-access.revoke'))
-           OR (r.key = 'homeowner' AND p.key = ANY($1::text[]))
-         RETURNING role_id`,
-        [SELF_SERVICE_KEYS],
-      );
+      // the matrix is FIX-ID-005's migration; the first administrator is a fixture holding the
+      // platform role that carries user.reinstate: no one could assign it through the API
       root = await activeUser(a());
-      // the first administrator is a fixture: no one could assign it through the API
       await a().admin.rows(
-        "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'platform_admin' RETURNING id",
+        "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, r.id, 'platform' FROM identity.roles r JOIN identity.role_permissions rp ON rp.role_id = r.id JOIN identity.permissions p ON p.id = rp.permission_id WHERE p.key = 'user.reinstate' AND r.kind = 'staff' RETURNING id",
         [root.userId],
       );
     });
 
-    /** Switches to the reading authoriser; `register` sets a fake one, so call it after creating users. */
+    /** Switches to the real authoriser (it replaced the FIX-ID-002 reading stand-in). */
     const reading = (): void => {
-      a().authorizer.use(
-        createReadingAuthorizer({ resolver: a().resolver, application: a().application }),
-      );
+      a().authorizer.useReal();
     };
 
     /** The operator holds no `permission.list` (not a homeowner): read through the query itself. */
@@ -397,14 +397,7 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
       const ownerOne = await activeUser(a());
       const ownerTwo = await activeUser(a());
       reading();
-      for (const owner of [ownerOne, ownerTwo]) {
-        const assigned = await assign(r(), owner.userId, {
-          role_key: 'homeowner',
-          scope: { type: 'platform' },
-          reason: 'Homeowner fixture',
-        });
-        expect(assigned.status).toBe(201);
-      }
+      // both hold the homeowner role since registration (FIX-ID-005 D8, OD-ID-002-03)
       const householdOne = await createHousehold(ownerOne);
       const householdTwo = await createHousehold(ownerTwo);
       const propertyId = '6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e';
@@ -414,7 +407,11 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
       const grantTwoId = grantTwo.data.property_access_grant_id as string;
       const before = await rowCounts(a().admin);
       const crossHousehold = await revokeAccess(ownerOne, grantTwoId);
-      expect([crossHousehold.status, crossHousehold.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+      // FIX-ID-005 D7: another household's grant answers as unknown
+      expect([crossHousehold.status, crossHousehold.code]).toEqual([
+        404,
+        'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND',
+      ]);
       expect(await rowCounts(a().admin)).toEqual(before);
       const own = await revokeAccess(ownerTwo, grantTwoId);
       expect([own.status, own.data.state]).toEqual([200, 'revoked']);

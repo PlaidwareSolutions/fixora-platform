@@ -223,19 +223,21 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
     expect(
       validateRetentionBindings(RETENTION_CLASSES, {
         ...realBindings,
-        'consumer-dedupe-marker': operation,
+        'webhook-receipt-marker': operation,
       }),
-    ).toEqual([{ code: 'RETENTION_BINDING_UNKNOWN', classId: 'consumer-dedupe-marker', index: 3 }]);
+    ).toEqual([{ code: 'RETENTION_BINDING_UNKNOWN', classId: 'webhook-receipt-marker', index: 4 }]);
   });
 
   test('activeRetentionClass returns an active class and refuses a deferred or unknown id', () => {
     expect(activeRetentionClass('http-idempotency-key').window).toEqual({ days: 30 });
-    expect(() => activeRetentionClass('consumer-dedupe-marker')).toThrow(TypeError);
+    expect(activeRetentionClass('consumer-dedupe-marker').window).toEqual({ days: 30 });
+    expect(() => activeRetentionClass('webhook-receipt-marker')).toThrow(TypeError);
     expect(() => activeRetentionClass('no-such-class')).toThrow(TypeError);
     expect(activeRetentionClasses().map((active) => active.id)).toEqual([
       'http-idempotency-key',
       'delivered-outbox-event',
       'resolved-job-failure',
+      'consumer-dedupe-marker',
     ]);
     expect(activeRetentionClasses(registryOf(DEFERRED))).toEqual([]);
   });

@@ -43,6 +43,7 @@ describe('the entry points', () => {
       'isAuthenticatedPrincipal',
       'isAuthenticationVerdict',
       'isAuthorizationDecision',
+      'isAuthorizationPurpose',
       'isPermissionDefinition',
       'isPrincipal',
       'parseAuthorizationHeader',
@@ -50,12 +51,17 @@ describe('the entry points', () => {
     ]);
   });
 
-  test('the testing entry exposes only the two fakes, and the root entry never does', () => {
+  test('the testing entry exposes only the two fakes and the port contract cases, and the root entry never does', () => {
     expect(Object.keys(testing).sort()).toEqual([
+      'authorizerPortContractCases',
       'createFakeAuthenticationProvider',
       'createFakeAuthorizer',
     ]);
-    for (const name of ['createFakeAuthenticationProvider', 'createFakeAuthorizer']) {
+    for (const name of [
+      'authorizerPortContractCases',
+      'createFakeAuthenticationProvider',
+      'createFakeAuthorizer',
+    ]) {
       expect(entry).not.toHaveProperty(name);
     }
     expect(Object.values(entry)).not.toContain(testing.createFakeAuthenticationProvider);

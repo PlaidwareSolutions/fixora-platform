@@ -243,11 +243,24 @@ const action = await authorize(
   `{ principal, permission, resource? }` and the answer is exactly `{ kind: 'allow' }` or
   `{ kind: 'deny' }`. An implementation answers only from current, authoritative, server-side
   data, never from anything the client sent, throws on operational failure and never allows by
-  default. The Customer & Identity domain provides the implementation with its foundation work;
-  none exists yet. `isAuthorizationDecision` guards an answer. Forward note (Wave 1 plan, PR #146):
-  FIX-ID-005 builds the Customer & Identity `Authorizer` implementation and composes it in `apps/api`.
-- **`DENY_ALL_AUTHORIZER`** denies every request: the composition for a deployable before an
-  implementation exists, so a process without one denies rather than allows.
+  default. The Customer & Identity domain provides the implementation (FIX-ID-005:
+  `createCustomerIdentityAuthorizer` on `@fixora/domain-customer-identity`), which `apps/api`
+  composes in place of `DENY_ALL_AUTHORIZER`. `isAuthorizationDecision` guards an answer.
+- **`authorizerPortContractCases({ authorizer, allowed, denied, unavailable? })`** on
+  `@fixora/platform-auth/testing` (FIX-ID-005 D13; ADR-0011 Verification) returns the named port
+  contract cases, each a `run()` that throws on failure and imports no test runner: an exact
+  `{ kind }` answer, determinism, a frozen `AuthorizedAction` through `authorize`, `AUTH_FORBIDDEN`
+  on a denial, an anonymous principal refused before `decide`, and, when the subject can be made
+  unavailable, `AUTH_AUTHORIZER_UNAVAILABLE` (503, retryable) and a fresh decision after the outage.
+  The fake authoriser and the Customer & Identity implementation both run them.
+- **`purpose: 'visibility'`** (`AuthorizationPurpose`, `isAuthorizationPurpose`; FIX-ID-005 review
+  R2) is an optional hint on `authorize`'s input and the request: it marks a 404-rule visibility
+  probe. An implementation decides exactly as without it and may only record the probe apart from
+  its real decisions; the `AuthorizedAction` never carries it. A port contract case holds it
+  decision-neutral.
+- **`DENY_ALL_AUTHORIZER`** denies every request: the safe default for a composition with no
+  implementation (unit fixtures, a deployable without Customer & Identity), so such a process
+  denies rather than allows.
 - **`AuthorizationResource`** `{ type, id }` names what an action targets so the implementation can
   check the actor's relationship to it. Possession of an identifier grants nothing. Bounds:
   `MAX_RESOURCE_TYPE_LENGTH` (64; lowercase letters, digits, `_`, `-`) and
@@ -320,8 +333,8 @@ internal `actor_id` enters once the identity mapping exists.
   ADR-0013 (Accepted 2026-11-03).
 - Not here, with owners: HTTP wiring, request pipeline and anonymous-route policy (FIX-API-001);
   OpenAPI security schemes and the codes in the contract (FIX-API-002); roles, permissions as
-  data, memberships, access grants and the `Authorizer` implementation (Customer & Identity,
-  FIX-ID-001); route-level enforcement that every privileged handler calls `authorize`, and 404
+  data, memberships and access grants (Customer & Identity, FIX-ID-001) and the `Authorizer`
+  implementation (Customer & Identity, FIX-ID-005); route-level enforcement that every privileged handler calls `authorize`, and 404
   hiding (FIX-API-001 and the owning domains); step-up, recent authentication, separation of
   duties and system principals (no owner assigned); policy (FIX-PLAT-006); audit and the audit `actor` (FIX-SEC-003);
   the identity mapping and `identity` persistence (Customer & Identity, FIX-ID-001); metrics

@@ -98,7 +98,7 @@ describe('FIX-HOME-006 waitlist through the API', () => {
   }
 
   const consent = (userId: string, command: 'grantConsent' | 'withdrawConsent') =>
-    runWithContext({ correlation_id: `fixture-consent-${randomUUID()}` }, () =>
+    runWithContext({ correlation_id: randomUUID() }, () =>
       a().faults.transaction((tx) =>
         a().application.commands[command](tx, {
           actor: { type: 'user', userId },
