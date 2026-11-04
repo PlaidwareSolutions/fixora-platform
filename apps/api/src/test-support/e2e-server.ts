@@ -299,7 +299,36 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     },
   });
   const dispatching = new AbortController();
-  const dispatchLoop = dispatcher.run(dispatching.signal, 250);
+  // Every tick, the timer's and a drain's, goes through one queue. The claim is `FOR UPDATE SKIP
+  // LOCKED`, so a drain that ran while the timer's tick held the rows (publishing, not yet
+  // committed) claimed nothing and returned before the grant existed. Serialised, a drain starts
+  // only after the in-flight tick committed, and then ticks until nothing is due.
+  let ticks: Promise<unknown> = Promise.resolve();
+  const serialTick = (): Promise<{ readonly claimed: number }> => {
+    const next = ticks.then(() => dispatcher.tick());
+    ticks = next.catch(() => undefined);
+    return next;
+  };
+  const dispatchLoop = (async (): Promise<void> => {
+    while (!dispatching.signal.aborted) {
+      try {
+        await serialTick();
+      } catch (error) {
+        logger.error('e2e outbox tick failed; the loop continues', { error: String(error) });
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 250);
+        dispatching.signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    }
+  })();
 
   const authorizer = createE2eAuthorizer({
     real: composition.authorizer,
@@ -408,7 +437,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         if (request.method === 'POST' && url.pathname === '/outbox/drain') {
           // ticks until nothing is due, so every event recorded so far has reached its consumer
           for (let pass = 0; pass < 20; pass += 1) {
-            if ((await dispatcher.tick()).claimed === 0) break;
+            if ((await serialTick()).claimed === 0) break;
           }
           send(response, 204, {});
           return;
