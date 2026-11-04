@@ -267,5 +267,5 @@ None here. FIX-VS-001 runs the path end to end. After merge, the worker change t
 - [x] Contracts updated (event schemas, examples, registry and its YAML mirror, `consent_granted` tightening, system-actor registry entry).
 - [x] Tests pass (all root commands of operating model section 4 at the PR head, with PostgreSQL and Redis integration suites).
 - [x] Observability added (consumer log line, the four reserved `events.consumer.*` metrics, correlation and causation).
-- [ ] Failure/Ops behavior implemented (retries, `platform.job_failures`, readiness on Redis loss).
+- [x] Failure/Ops behavior implemented (retries, `platform.job_failures`, readiness on Redis loss: `apps/worker/src/health.test.ts`, 503 on `REDIS_UNAVAILABLE`).
 - [x] Docs updated (`apps/worker/README.md` runner section, `platform/queues/README.md`, `contracts/events/README.md`, domain README and manifest).

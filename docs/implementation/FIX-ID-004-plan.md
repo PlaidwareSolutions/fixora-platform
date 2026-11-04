@@ -235,6 +235,8 @@ Independent security/architecture and correctness reviews ran; their findings A 
 
 ### 2.6 Lifecycle and after merge
 
+**Before the first deploy (2026-11-03, read-only, in each environment's own containers).** Development and Staging: `core-jobs` wait, active, paused, delayed, failed and completed all 0; `platform.outbox_events` 0 rows; `home.properties` 0 rows, which also closes the FIX-HOME-004 D8 count. No old job can therefore meet the consumer runner's first start. The eight worker variables were applied with `scripts/railway/apply.mjs`; `verify` passed on both environments (10 services each).
+
 - **Lifecycle.** The requirement file is marked DONE on this branch, with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation.
 - **After merge.**
   1. Apply the eight worker variables (`EVENT_CONSUMER_*` and `ACCOUNT_DELETION_*`) on `fixora-worker` in Development and Staging before the merge, so the worker starts.
