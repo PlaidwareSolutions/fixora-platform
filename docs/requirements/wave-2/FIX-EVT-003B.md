@@ -184,7 +184,7 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
 - [x] Migrations tested (0022, expand only; static checks and the real-database suites)
 - [x] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable (none expected)
-- [ ] Tests pass: unit, integration, contract, E2E and failure tests listed above
+- [x] Tests pass: unit, integration, contract, E2E and failure tests listed above
 - [x] Observability added; no sensitive content in logs, events or analytics
 - [x] Failure and Ops behaviour implemented as stated
 - [x] Docs updated: package and app READMEs, `docs/runbooks/` where named

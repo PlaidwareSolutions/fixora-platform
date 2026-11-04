@@ -117,6 +117,8 @@ Unit, typecheck, lint and `test:architecture` for `platform-outbox`, `platform-q
 - **Locking.** The migration's `ADD COLUMN`, backfill and index run in one transaction under `ACCESS EXCLUSIVE`; acceptable at pre-launch scale only.
 - **Follow-ups, not blockers.** Starvation behind a stuck head of old unsettled rows is theoretical at current volume. A consumer added later can receive an event published before it existed while the row is unsettled.
 - **Retention.** A row is deleted 30 days after publication whether or not it was settled; if the sweep were down for 30 days that row is gone.
+**Full battery at the final code (lead, 2026-11-04).** Lint, format, typecheck, `test:architecture`, `test` (root 1306 pass), build, `bundles:check`, `contracts:validate`, `test:contract`, `events:validate`, `db:validate`, `test:integration` on local PostgreSQL and on PostgreSQL 18 (42 successful tasks each), `test:integration:recovery` and the planning check all passed on freshly created databases. E2E: 42 passed. The first E2E attempt stopped because the run skipped the E2E build, not on a test; the root `pnpm test:e2e` then passed. This supersedes the "not run" lines above for the contract, E2E, PostgreSQL 18 and recovery suites.
+
 - `/security-review` did not run and no box claims it.
 
 ### 2.6 Lifecycle and after merge
