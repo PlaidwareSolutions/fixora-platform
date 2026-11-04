@@ -330,6 +330,8 @@ export interface IdentityApi {
     readonly reads: readonly { readonly userId: string; readonly permissionKey: string }[];
     answer(value: unknown): void;
     fail(error: Error | undefined): void;
+    /** Reads the real Customer & Identity facade query on the decision pool (production's). */
+    real(): void;
   };
   readonly authorizer: SwitchableAuthorizer;
   readonly provider: FakeAuthenticationProvider;
@@ -461,9 +463,8 @@ export async function startIdentityApi(
   });
   // FIX-HOME-006 D8: the real consent adapter over the facade on the decision pool, counted and
   // switchable to a failure
-  const adapter = createWaitlistConsentAdapter(
-    createCustomerIdentityFacade({ database: decision }),
-  );
+  const identityFacade = createCustomerIdentityFacade({ database: decision });
+  const adapter = createWaitlistConsentAdapter(identityFacade);
   let consentFailure: Error | undefined;
   let consentReads = 0;
   const consent = {
@@ -544,22 +545,29 @@ export async function startIdentityApi(
   // D4: the sole-holder double, `false` (the refusing stub) until a test sets it
   let soleAnswer: unknown = false;
   let soleFailure: Error | undefined;
+  let soleReal = false;
   const soleReads: { userId: string; permissionKey: string }[] = [];
   const soleHolder = {
     get reads() {
       return soleReads;
     },
     answer(value: unknown) {
+      soleReal = false;
       soleFailure = undefined;
       soleAnswer = value;
     },
     fail(error: Error | undefined) {
       soleFailure = error;
     },
+    real() {
+      soleReal = true;
+      soleFailure = undefined;
+    },
   };
   const isSoleActivePlatformHolder: SoleHolderQuery = (userId, permissionKey) => {
     soleReads.push({ userId, permissionKey });
     if (soleFailure !== undefined) return Promise.reject(soleFailure);
+    if (soleReal) return identityFacade.isSoleActivePlatformHolder(userId, permissionKey);
     return Promise.resolve(soleAnswer as boolean);
   };
   const server: ApiServer = createApiServer({
