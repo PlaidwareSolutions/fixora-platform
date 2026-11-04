@@ -269,3 +269,8 @@ The generator choice and the E2E runner wiring are engineering decisions delegat
 - [ ] Docs updated: `apps/homeowner/README.md`, `packages/api-client/README.md`, `packages/auth-client/README.md`, `packages/README.md`, `tests/README.md`, `.env.example` public keys
 - [ ] Independent review recorded at tier HIGH (authentication); `/security-review` run (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Dated note, 2026-11-04 (FIX-ID-005 merged; re-proof and ADR-0014)
+
+FIX-ID-005 is on `main` and the E2E journeys now run on the real Customer & Identity `Authorizer`. ADR-0014 decisions 1 to 4 (authentication facts through the port, recent sign-in within 15 minutes, multi-factor declaration, email-verification system actor `identity.email-verification`) are implemented here; decision 5 (the "sign in again" screen) is not. The Stytch browser adapter gained password creation at sign-up and passkey registration for a signed-in user (additive to the frozen sign-in port). Everything about the live Stytch project remains unverified until the owner's sealed variables exist (OD-HO-001-03). Record: `docs/implementation/FIX-HO-001-plan.md` sections 2.7 to 2.10.
+
