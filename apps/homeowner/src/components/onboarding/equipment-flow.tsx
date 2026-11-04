@@ -11,6 +11,7 @@ import {
   identifierPayload,
   systemPayload,
 } from '../../lib/onboarding-property/equipment';
+import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import { ROUTES } from '../../lib/routes';
@@ -38,6 +39,7 @@ export function EquipmentFlow() {
   const raw = useSearchParams().get('property');
   const propertyId = isUuid(raw) ? raw : undefined;
   const { access, recheck } = usePropertyAccess(propertyId);
+  const alive = useAlive();
   const commands = useCommandBook(recheck);
   const [values, setValues] = useState<EquipmentValues>({
     systemCategory: 'heating_cooling',
@@ -104,6 +106,7 @@ export function EquipmentFlow() {
           correlationId: intent.correlationId,
         }),
     );
+    if (!alive()) return;
     if (!outcome.ok) {
       setSystemNotice(toNotice(outcome));
       return;
@@ -126,7 +129,7 @@ export function EquipmentFlow() {
       setEquipmentNotice(toNotice(outcome));
     };
     if (state.equipmentId === undefined) {
-      const expected = version;
+      const expected = running.version;
       const outcome = await commands.run(
         'equipment',
         `${String(expected)}|${signature}`,
@@ -138,6 +141,7 @@ export function EquipmentFlow() {
             correlationId: intent.correlationId,
           }),
       );
+      if (!alive()) return;
       if (!outcome.ok) {
         fail(outcome);
         setProgress(state);
@@ -152,7 +156,7 @@ export function EquipmentFlow() {
     for (const type of ['model', 'serial'] as const) {
       const value = values[type].trim();
       if (value === '' || (type === 'model' ? state.modelDone : state.serialDone)) continue;
-      const expected = version;
+      const expected = running.version;
       const outcome = await commands.run(
         type,
         `${String(expected)}|${equipmentId}|${value}`,
@@ -164,6 +168,7 @@ export function EquipmentFlow() {
             correlationId: intent.correlationId,
           }),
       );
+      if (!alive()) return;
       if (!outcome.ok) {
         fail(outcome);
         setProgress(state);

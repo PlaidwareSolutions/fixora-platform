@@ -24,7 +24,7 @@ export function WaitlistView({
 }) {
   return (
     <>
-      <h1>Your waitlist</h1>
+      <h1 tabIndex={-1}>Your waitlist</h1>
       {entries.length === 0 ? (
         <p data-testid="no-entries">
           You are not on a waitlist. <Link href={ROUTES.propertyOnboarding}>Add your home</Link>

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import type { PropertyResponse } from '@fixora/api-client';
 
+import { statusLabel } from '../../lib/onboarding-property/status';
 import { WAITLIST_COPY } from '../../lib/onboarding-property/waitlist-copy';
 import { ROUTES } from '../../lib/routes';
 
@@ -11,6 +12,7 @@ export function OutOfAreaView({
   consentChecked,
   onConsent,
   joined,
+  consentOnRecord,
   busy,
   onJoin,
   onSaveAnyway,
@@ -19,6 +21,8 @@ export function OutOfAreaView({
   readonly consentChecked: boolean;
   readonly onConsent: (checked: boolean) => void;
   readonly joined: boolean;
+  /** Consent was granted but no waitlist entry exists (a failed join, then unticking). */
+  readonly consentOnRecord: boolean;
   readonly busy: boolean;
   readonly onJoin: () => void;
   readonly onSaveAnyway: () => void;
@@ -27,8 +31,11 @@ export function OutOfAreaView({
   if (joined) {
     return (
       <section aria-labelledby="joined-heading" data-testid="waitlist-joined">
-        <h1 id="joined-heading">You are on the waitlist</h1>
-        <p>We will tell you when Fixora serves your area.</p>
+        <h1 id="joined-heading" tabIndex={-1}>
+          You are on the waitlist
+        </h1>
+        <p>{WAITLIST_COPY.joinedPromise}</p>
+        <p className="muted">{WAITLIST_COPY.promiseNote}</p>
         <p>
           <Link href={ROUTES.waitlist}>See or change your waitlist entries</Link>
         </p>
@@ -43,7 +50,9 @@ export function OutOfAreaView({
   }
   return (
     <section aria-labelledby="out-heading" data-testid="out-of-area">
-      <h1 id="out-heading">Fixora does not serve your area yet</h1>
+      <h1 id="out-heading" tabIndex={-1}>
+        Fixora does not serve your area yet
+      </h1>
       <p>You can join the waitlist for your area, or save this address as your home.</p>
       <fieldset>
         <legend>Waitlist</legend>
@@ -59,7 +68,18 @@ export function OutOfAreaView({
           <label htmlFor="waitlist-consent">{WAITLIST_COPY.consentLabel}</label>
         </p>
         <p className="muted">{WAITLIST_COPY.consentNote}</p>
-        {consentChecked ? null : <p>{WAITLIST_COPY.nothingKept}</p>}
+        {consentChecked ? null : (
+          <>
+            <p>{WAITLIST_COPY.nothingKept}</p>
+            <p className="muted">{WAITLIST_COPY.promiseNote}</p>
+          </>
+        )}
+        {consentOnRecord ? (
+          <p role="status" data-testid="consent-on-record">
+            Your consent is on record but you are not on the waitlist. You can withdraw it on{' '}
+            <Link href={ROUTES.waitlist}>your waitlist page</Link>.
+          </p>
+        ) : null}
         <button type="button" disabled={busy || !consentChecked} onClick={onJoin}>
           Join the waitlist
         </button>
@@ -96,10 +116,12 @@ export function CreatedView({
   const served = geography.market_name !== null;
   return (
     <section aria-labelledby="created-heading" data-testid="created">
-      <h1 id="created-heading">Your home is saved</h1>
+      <h1 id="created-heading" tabIndex={-1}>
+        Your home is saved
+      </h1>
       <dl>
         <dt>Status</dt>
-        <dd data-testid="property-status">{property.status}</dd>
+        <dd data-testid="property-status">{statusLabel(property.status)}</dd>
         {served ? (
           <>
             <dt>Market</dt>

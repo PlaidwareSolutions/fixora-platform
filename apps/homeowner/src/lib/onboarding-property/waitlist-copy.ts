@@ -6,11 +6,16 @@
 export const WAITLIST_CONSENT_VERSION = 'waitlist-consent-placeholder-0-not-for-release';
 export const WAITLIST_CONSENT_TYPE = 'waitlist';
 
+const PLACEHOLDER_NOTE =
+  'Placeholder wording, not for release; for counsel review under FD-14 F-1.';
+
 export const WAITLIST_COPY = Object.freeze({
   consentLabel: 'Contact me when Fixora serves my area',
-  consentNote: 'Placeholder wording, not for release.',
-  nothingKept: 'Without your consent we keep nothing about this address.',
+  consentNote: PLACEHOLDER_NOTE,
+  nothingKept: 'Without your consent we do not add you to the waitlist.',
+  joinedPromise: 'We will tell you when Fixora serves your area.',
+  promiseNote: PLACEHOLDER_NOTE,
   leaveExplainer:
     'Leaving the waitlist does not withdraw your consent. Withdrawing your consent removes your waitlist entries first.',
-  explainerNote: 'Placeholder wording, not for release.',
+  explainerNote: PLACEHOLDER_NOTE,
 });

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { PropertyTwinResponse } from '@fixora/api-client';
 
 import { equipmentLabel, systemLabel } from '../../lib/onboarding-property/equipment';
+import { statusLabel } from '../../lib/onboarding-property/status';
 import { ROUTES } from '../../lib/routes';
 
 /** The confirmation (D4, D10): what the server returned; no provenance wording of its own. */
@@ -11,7 +12,9 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
   const address = property.address;
   return (
     <section aria-labelledby="done-heading" data-testid="done">
-      <h1 id="done-heading">Your home is added</h1>
+      <h1 id="done-heading" tabIndex={-1}>
+        Your home is added
+      </h1>
       <dl>
         {address === null ? null : (
           <>
@@ -24,7 +27,7 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
           </>
         )}
         <dt>Status</dt>
-        <dd data-testid="property-status">{property.status}</dd>
+        <dd data-testid="property-status">{statusLabel(property.status)}</dd>
         {property.geography.market_name === null ? null : (
           <>
             <dt>Market</dt>
@@ -48,7 +51,7 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
         </>
       )}
       <p>
-        <Link href={ROUTES.property}>See your home</Link>
+        <Link href={ROUTES.propertyFor(property.property_id)}>See your home</Link>
       </p>
       <p>
         <Link href={ROUTES.home}>Back to home</Link>

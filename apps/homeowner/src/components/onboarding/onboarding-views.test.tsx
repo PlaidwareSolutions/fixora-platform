@@ -91,6 +91,7 @@ describe('the out-of-area view (AC-02, AC-03)', () => {
         consentChecked={checked}
         onConsent={noop}
         joined={false}
+        consentOnRecord={false}
         busy={false}
         onJoin={noop}
         onSaveAnyway={noop}
@@ -100,7 +101,9 @@ describe('the out-of-area view (AC-02, AC-03)', () => {
     const markup = view(false);
     expect(markup).not.toContain('checked=""');
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Join the waitlist/);
-    expect(markup).toContain('Placeholder wording, not for release.');
+    expect(markup).toContain(
+      'Placeholder wording, not for release; for counsel review under FD-14 F-1.',
+    );
     expect(markup).toContain('does not serve your area yet');
     expect(markup).not.toContain('Your home is saved');
   });
@@ -192,8 +195,9 @@ describe('the equipment step (AC-07, AC-12)', () => {
 describe('the confirmation', () => {
   it('shows the status the server returned and links to the dashboard', () => {
     const markup = html(<DoneView twin={twin(1)} />);
-    expect(markup).toContain('DRAFT');
-    expect(markup).toContain('href="/property"');
+    expect(markup).toContain('Saved as a draft');
+    expect(markup).not.toContain('>DRAFT<');
+    expect(markup).toContain('href="/property?property=');
     expect(markup).toContain('Plumbing');
   });
 });
@@ -217,7 +221,9 @@ describe('the waitlist view (AC-04, AC-12)', () => {
     );
     expect(markup).toContain('Leave the waitlist');
     expect(markup).toContain('Withdraw my consent');
-    expect(markup).toContain('Placeholder wording, not for release.');
+    expect(markup).toContain(
+      'Placeholder wording, not for release; for counsel review under FD-14 F-1.',
+    );
   });
   it('says so when there are no entries and offers no withdraw without consent', () => {
     const markup = html(
@@ -231,5 +237,47 @@ describe('the waitlist view (AC-04, AC-12)', () => {
     );
     expect(markup).toContain('You are not on a waitlist');
     expect(markup).not.toContain('Withdraw my consent');
+  });
+});
+
+describe('review copy and paths', () => {
+  const view = (consentOnRecord: boolean, checked = false) =>
+    html(
+      <OutOfAreaView
+        consentChecked={checked}
+        onConsent={noop}
+        joined={false}
+        consentOnRecord={consentOnRecord}
+        busy={false}
+        onJoin={noop}
+        onSaveAnyway={noop}
+      />,
+    );
+  it('shows the withdraw path when consent is on record without a waitlist entry (L2)', () => {
+    const markup = view(true);
+    expect(markup).toContain('consent-on-record');
+    expect(markup).toContain('href="/waitlist"');
+    expect(view(false)).not.toContain('consent-on-record');
+  });
+  it('scopes the no-consent sentence to the waitlist and marks it a placeholder (review 4)', () => {
+    const markup = view(false);
+    expect(markup).toContain('we do not add you to the waitlist');
+    expect(markup).not.toContain('keep nothing');
+    expect(markup).toContain('counsel review under FD-14 F-1');
+  });
+  it('marks the joined promise a placeholder too', () => {
+    const markup = html(
+      <OutOfAreaView
+        consentChecked
+        onConsent={noop}
+        joined
+        consentOnRecord={false}
+        busy={false}
+        onJoin={noop}
+        onSaveAnyway={noop}
+      />,
+    );
+    expect(markup).toContain('We will tell you when Fixora serves your area.');
+    expect(markup).toContain('counsel review under FD-14 F-1');
   });
 });

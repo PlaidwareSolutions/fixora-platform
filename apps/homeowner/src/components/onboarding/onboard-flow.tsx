@@ -1,7 +1,8 @@
 'use client';
 
-import type { ApiFailure, ClientState, PropertyResponse } from '@fixora/api-client';
+import type { ApiFailure, PropertyResponse } from '@fixora/api-client';
 import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
@@ -17,6 +18,14 @@ import {
   validateAddress,
   zipForCheck,
 } from '../../lib/onboarding-property/address';
+import {
+  type Failure,
+  INITIAL_OUT_STATE,
+  type OutState,
+  consentWithoutEntry,
+  forNewAddress,
+} from '../../lib/onboarding-property/out-state';
+import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import {
@@ -31,12 +40,6 @@ import { useLoad } from '../../lib/use-server';
 import { StateView } from '../state-view';
 import { AddressFormView } from './address-form';
 import { CreatedView, OutOfAreaView } from './outcome-views';
-
-interface Failure {
-  readonly state: ClientState;
-  readonly failure: ApiFailure;
-  readonly retryAfterMs?: number | undefined;
-}
 
 type Phase = 'form' | 'out' | 'created';
 
@@ -59,12 +62,13 @@ export function OnboardFlow() {
   const [phase, setPhase] = useState<Phase>('form');
   const [checking, setChecking] = useState(false);
   const [zoneFailure, setZoneFailure] = useState<Failure | undefined>(undefined);
-  const [createFailure, setCreateFailure] = useState<Failure | undefined>(undefined);
   const [created, setCreated] = useState<PropertyResponse | undefined>(undefined);
-  const [consentChecked, setConsentChecked] = useState(false);
-  const [consentGranted, setConsentGranted] = useState(false);
-  const [joined, setJoined] = useState(false);
-  const [joinFailure, setJoinFailure] = useState<Failure | undefined>(undefined);
+  const [out, setOut] = useState<OutState>(INITIAL_OUT_STATE);
+  const { consentChecked, consentGranted, joined, joinFailure, createFailure, areaServed } = out;
+  const patch = (change: Partial<OutState>) => {
+    setOut((current) => ({ ...current, ...change }));
+  };
+  const alive = useAlive();
   const [zoneMarket, setZoneMarket] = useState<string | undefined>(undefined);
   const started = useRef(false);
 
@@ -86,6 +90,16 @@ export function OnboardFlow() {
     }
   }, [context, route, reporter]);
 
+  // a phase change replaces the page's content: move focus to the new heading (skipping the first render)
+  const firstPhase = useRef(true);
+  useEffect(() => {
+    if (firstPhase.current) {
+      firstPhase.current = false;
+      return;
+    }
+    document.querySelector('h1')?.focus();
+  }, [phase, joined]);
+
   const access = usePropertyAccess(created?.property_id);
 
   if (result.phase === 'error')
@@ -100,7 +114,7 @@ export function OnboardFlow() {
   };
 
   const create = async (): Promise<void> => {
-    setCreateFailure(undefined);
+    patch({ createFailure: undefined });
     const key = payloadKey(householdId, fields);
     const outcome = await commands.run('create', key, (intent) =>
       api.call('createProperty', {
@@ -109,11 +123,14 @@ export function OnboardFlow() {
         body: { household_id: householdId, address: buildAddressPayload(fields) },
       }),
     );
+    if (!alive()) return; // the person changed or left: nothing of theirs continues
     if (!outcome.ok) {
-      setCreateFailure({
-        state: outcome.state,
-        failure: outcome.failure,
-        retryAfterMs: outcome.retryAfterMs,
+      patch({
+        createFailure: {
+          state: outcome.state,
+          failure: outcome.failure,
+          retryAfterMs: outcome.retryAfterMs,
+        },
       });
       return;
     }
@@ -129,7 +146,7 @@ export function OnboardFlow() {
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     setZoneFailure(undefined);
-    setCreateFailure(undefined);
+    patch({ createFailure: undefined, areaServed: false });
     setChecking(true);
     const { correlationId } = createCorrelation();
     const answer = await session.withRenewal(
@@ -140,6 +157,7 @@ export function OnboardFlow() {
         }),
       isExpiredAnswer,
     );
+    if (!alive()) return;
     if (!answer.ok) {
       setChecking(false);
       setZoneFailure({
@@ -171,11 +189,11 @@ export function OnboardFlow() {
       return;
     }
     await create();
-    setChecking(false);
+    if (alive()) setChecking(false);
   };
 
   const join = async (): Promise<void> => {
-    setJoinFailure(undefined);
+    patch({ joinFailure: undefined });
     const zip = zipForCheck(fields);
     if (nextJoinStep({ consentChecked, consentGranted }) === 'blocked') return;
     if (!consentGranted) {
@@ -187,15 +205,18 @@ export function OnboardFlow() {
           correlationId: intent.correlationId,
         }),
       );
+      if (!alive()) return;
       if (!grant.ok) {
-        setJoinFailure({
-          state: grant.state,
-          failure: grant.failure,
-          retryAfterMs: grant.retryAfterMs,
+        patch({
+          joinFailure: {
+            state: grant.state,
+            failure: grant.failure,
+            retryAfterMs: grant.retryAfterMs,
+          },
         });
         return;
       }
-      setConsentGranted(true);
+      patch({ consentGranted: true });
     }
     const joinOutcome = await commands.run('join', zip, (intent) =>
       api.call('joinWaitlist', {
@@ -204,25 +225,28 @@ export function OnboardFlow() {
         correlationId: intent.correlationId,
       }),
     );
+    if (!alive()) return;
     if (joinOutcome.ok) {
-      setJoined(true);
+      patch({ joined: true });
       report('waitlist_joined_viewed', zoneMarket === undefined ? {} : { marketId: zoneMarket });
       return;
     }
     const recovery = joinRecovery(codeOf(joinOutcome.failure));
     if (recovery === 'recheck_zone') {
+      // the area opened meanwhile: say so and let the person press Continue; nothing is created
+      setOut((current) => ({ ...forNewAddress(current), areaServed: true }));
       setPhase('form');
-      void submit();
       return;
     }
     if (recovery === 'ask_consent') {
-      setConsentGranted(false);
-      setConsentChecked(false);
+      patch({ consentGranted: false, consentChecked: false });
     }
-    setJoinFailure({
-      state: joinOutcome.state,
-      failure: joinOutcome.failure,
-      retryAfterMs: joinOutcome.retryAfterMs,
+    patch({
+      joinFailure: {
+        state: joinOutcome.state,
+        failure: joinOutcome.failure,
+        retryAfterMs: joinOutcome.retryAfterMs,
+      },
     });
   };
 
@@ -274,8 +298,11 @@ export function OnboardFlow() {
       <>
         <OutOfAreaView
           consentChecked={consentChecked}
-          onConsent={setConsentChecked}
+          onConsent={(checked) => {
+            patch({ consentChecked: checked });
+          }}
           joined={joined}
+          consentOnRecord={consentWithoutEntry(out)}
           busy={busy}
           onJoin={() => void join()}
           onSaveAnyway={() => void create()}
@@ -292,6 +319,8 @@ export function OnboardFlow() {
             type="button"
             disabled={busy}
             onClick={() => {
+              setOut(forNewAddress);
+              setZoneFailure(undefined);
               setPhase('form');
             }}
           >
@@ -311,10 +340,22 @@ export function OnboardFlow() {
       householdId={householdId}
       onHousehold={setChosenHousehold}
       onChange={(name, value) => {
+        if (name === 'postal' && value !== fields.postal) setOut(forNewAddress);
         setFields((current) => ({ ...current, [name]: value }));
       }}
       onSubmit={() => void submit()}
     >
+      {areaServed ? (
+        <p role="status" data-testid="area-served">
+          Good news: this area is now served. Press Continue to add your home.{' '}
+          {consentGranted ? (
+            <>
+              Your waitlist consent is still on record and you did not join the waitlist; you can
+              withdraw it on <Link href={ROUTES.waitlist}>your waitlist page</Link>.
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {failureView(zoneFailure, () => void submit())}
       {failureView(
         createFailure,

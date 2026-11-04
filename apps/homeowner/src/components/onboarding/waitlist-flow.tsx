@@ -17,7 +17,7 @@ import { WaitlistView } from './waitlist-view';
 interface Failure {
   readonly state: ClientState;
   readonly failure: ApiFailure;
-  readonly step: string;
+  readonly step: 'leave' | 'withdraw-leave' | 'withdraw';
 }
 
 /** `/waitlist`: Leave per entry, and Withdraw (leave each, then withdraw), FIX-HO-002 D7. */
@@ -63,7 +63,7 @@ export function WaitlistFlow() {
     (consent) => consent.consent_type === WAITLIST_CONSENT_TYPE && consent.status === 'GRANTED',
   );
 
-  const leave = async (entryId: string): Promise<boolean> => {
+  const leave = async (entryId: string, inWithdraw = false): Promise<boolean> => {
     const outcome = await commands.run(`leave:${entryId}`, entryId, (intent) =>
       api.call('leaveWaitlist', {
         params: { entryId },
@@ -75,7 +75,11 @@ export function WaitlistFlow() {
       // an entry that is already gone is gone: re-read instead of failing the sequence
       const gone = outcome.state === 'not_found';
       if (!gone) {
-        setFailure({ state: outcome.state, failure: outcome.failure, step: 'leave' });
+        setFailure({
+          state: outcome.state,
+          failure: outcome.failure,
+          step: inWithdraw ? 'withdraw-leave' : 'leave',
+        });
         return false;
       }
     }
@@ -95,7 +99,7 @@ export function WaitlistFlow() {
     await withdrawSequence(
       list.map((entry) => entry.waitlist_entry_id),
       {
-        leave,
+        leave: (entryId) => leave(entryId, true),
         withdraw: async () => {
           const outcome = await commands.run('withdraw', WAITLIST_CONSENT_TYPE, (intent) =>
             api.call('withdrawConsent', {
@@ -129,7 +133,9 @@ export function WaitlistFlow() {
           <p role="alert" data-testid="withdraw-step">
             {failure.step === 'withdraw'
               ? 'Your entries were removed, but withdrawing your consent did not finish.'
-              : 'We could not remove a waitlist entry, so your consent was not changed.'}
+              : failure.step === 'withdraw-leave'
+                ? 'We could not remove a waitlist entry, so your consent was not changed.'
+                : 'We could not remove that waitlist entry.'}
           </p>
           <StateView
             state={failure.state}

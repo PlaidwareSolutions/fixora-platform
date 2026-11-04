@@ -48,7 +48,7 @@ export function AddressFormView({
         onSubmit();
       }}
     >
-      <h1>Add your home</h1>
+      <h1 tabIndex={-1}>Add your home</h1>
       <p>Tell us where your home is. We use the address to find out whether Fixora serves it.</p>
       {households.length > 1 ? (
         <p>

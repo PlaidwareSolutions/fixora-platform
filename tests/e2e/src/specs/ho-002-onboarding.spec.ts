@@ -47,7 +47,7 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   await checkAccessibility();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByTestId('created')).toBeVisible();
-  await expect(page.getByTestId('property-status')).toHaveText('DRAFT');
+  await expect(page.getByTestId('property-status')).toHaveText('Saved as a draft');
   await expect(page.getByTestId('market-name')).not.toBeEmpty();
   await expect(page.getByRole('link', { name: 'Add equipment details' })).toBeVisible();
   await checkAccessibility();
@@ -60,11 +60,14 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   await expect(page.getByTestId('added-list')).toContainText('Heating and cooling');
   await page.getByLabel('Type of equipment').selectOption('furnace');
   await page.getByLabel('Model number (optional)').fill('FX-100');
+  await page.getByLabel('Serial number (optional)').fill('SN-200');
   await page.getByRole('button', { name: 'Add equipment' }).click();
   await expect(page.getByTestId('added-list')).toContainText('Furnace');
+  // model and serial in one go: the second identify uses the version the first one returned (review 1)
+  await expect(page.locator('section.state')).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish' }).click();
   await expect(page.getByTestId('done')).toBeVisible();
-  await expect(page.getByTestId('property-status')).toHaveText('DRAFT');
+  await expect(page.getByTestId('property-status')).toHaveText('Saved as a draft');
   await checkAccessibility();
 
   // what was recorded is the user's own report (AC-07), and the property is still a draft (D4)
@@ -76,6 +79,13 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   }>(principal, 'GET', `/properties/${propertyId}/twin`);
   expect(twin.body.data?.property.status).toBe('DRAFT');
   expect(twin.body.data?.facts.length).toBeGreaterThan(0);
+  const equipment = await api<{
+    equipment: { identifiers: { model: string | null; serial: string | null } }[];
+  }>(principal, 'GET', `/properties/${propertyId}/twin`);
+  expect(equipment.body.data?.equipment[0]?.identifiers).toEqual({
+    model: 'FX-100',
+    serial: 'SN-200',
+  });
   for (const fact of twin.body.data?.facts ?? []) {
     expect(fact).toMatchObject({ category: 'USER_PROVIDED', status: 'REPORTED' });
   }
@@ -84,6 +94,7 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
     expect(text).not.toContain(FIXTURE_ADDRESS.line1);
     expect(text).not.toContain(FIXTURE_ZIPS.open[0]);
     expect(text).not.toContain('FX-100');
+    expect(text).not.toContain('SN-200');
   }
   expect(reports.some((text) => text.includes('property_created_viewed'))).toBe(true);
 });

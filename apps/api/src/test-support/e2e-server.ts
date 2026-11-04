@@ -59,6 +59,7 @@ import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
+import { assertLocalTestRun } from './e2e-guard.js';
 
 const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
@@ -86,6 +87,7 @@ function databaseUrl(): string {
     throw new Error('DATABASE_URL must be set (a dedicated test database)');
   const outcome = databaseSection.fields.DATABASE_URL.spec.parse(raw);
   if (!outcome.ok) throw new Error(`DATABASE_URL ${outcome.reason}`);
+  assertLocalTestRun(raw, process.env.NODE_ENV);
   return outcome.value;
 }
 

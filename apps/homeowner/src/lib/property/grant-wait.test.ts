@@ -10,12 +10,12 @@ const ok = (data: string): ApiResult<string> => ({
   replayed: false,
   correlationId: 'c',
 });
-const fail = (status: number): ApiResult<string> => ({
+const fail = (status: number, code?: string): ApiResult<string> => ({
   ok: false,
   failure: {
     kind: 'api',
     status,
-    code: `E_${String(status)}`,
+    code: code ?? (status === 404 ? 'HOME_PROPERTY_NOT_FOUND' : `E_${String(status)}`),
     message: 'm',
     retryable: false,
     details: {},
@@ -78,6 +78,14 @@ describe('waitForPropertyAccess (AC-14)', () => {
     const out = await waitForPropertyAccess(s.read, { expectGrant: true, schedule: s.schedule });
     expect(out.kind).toBe('failed');
     expect(s.reads()).toBe(1);
+  });
+
+  it('treats a 404 with any other code as final, not as the access window', async () => {
+    const s = script([fail(404, 'API_ROUTE_NOT_FOUND'), ok('p')]);
+    const out = await waitForPropertyAccess(s.read, { expectGrant: true, schedule: s.schedule });
+    expect(out.kind).toBe('not_found');
+    expect(s.reads()).toBe(1);
+    expect(s.waits).toEqual([]);
   });
 
   it('never retries a network failure', async () => {
