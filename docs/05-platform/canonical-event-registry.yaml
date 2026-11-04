@@ -15,6 +15,11 @@ events:
   owner: customer-identity
   version: 1
   classification: business_fact
+- constant: USER_REINSTATED
+  event_type: fixora.customer_identity.user_reinstated
+  owner: customer-identity
+  version: 1
+  classification: business_fact
 - constant: USER_CLOSED
   event_type: fixora.customer_identity.user_closed
   owner: customer-identity
@@ -32,6 +37,11 @@ events:
   classification: business_fact
 - constant: HOUSEHOLD_MEMBER_JOINED
   event_type: fixora.customer_identity.household_member_joined
+  owner: customer-identity
+  version: 1
+  classification: business_fact
+- constant: HOUSEHOLD_OWNER_PROMOTED
+  event_type: fixora.customer_identity.household_owner_promoted
   owner: customer-identity
   version: 1
   classification: business_fact
@@ -72,6 +82,11 @@ events:
   classification: business_fact
 - constant: ROLE_REVOKED
   event_type: fixora.customer_identity.role_revoked
+  owner: customer-identity
+  version: 1
+  classification: business_fact
+- constant: USER_DELETION_DUE
+  event_type: fixora.customer_identity.user_deletion_due
   owner: customer-identity
   version: 1
   classification: business_fact

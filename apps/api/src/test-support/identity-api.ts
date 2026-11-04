@@ -64,7 +64,11 @@ import {
   createDatabaseTestAdmin,
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
-import { type SystemActorRegistry, loadEventContracts } from '@fixora/platform-events';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  loadEventContracts,
+} from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
 import {
   type MemorySink,
@@ -95,13 +99,18 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '.
 /** The fake provider's label: every identity of these suites is `{ provider: 'fake', subject }`. */
 export const PROVIDER = 'fake';
 
-/** A test system actor registered only in the suites' registry (D10), never in `SYSTEM_ACTORS`. */
+/**
+ * A test system actor registered only in the suites' registry (D10), never in `SYSTEM_ACTORS`.
+ * Since FIX-ID-005 (D8) the registry is the production one plus the two fixtures, at the production
+ * version, so the registration actor `customer-identity.registration` validates under it.
+ */
 export const TEST_SYSTEM_ACTOR_ID = '8b0f9e1a-8a07-47f8-9e8d-167c19a0a08d';
 /** A registered test system actor that no operation names (FIX-HOME-006 AC-07). */
 export const TEST_UNNAMED_SYSTEM_ACTOR_ID = '5e2f6c41-3d0b-4a8e-9c71-2b6d0f4a9e13';
 const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
-  version: 1,
+  version: SYSTEM_ACTORS.version,
   entries: Object.freeze([
+    ...SYSTEM_ACTORS.entries,
     Object.freeze({
       key: 'fixture-api-identity-system',
       actor_id: TEST_SYSTEM_ACTOR_ID,
@@ -153,10 +162,17 @@ export interface SwitchableAuthorizer extends Authorizer {
   allow(grants: readonly FakeAuthorizationGrant[]): void;
   /** Every request rejects with `error`: the authoriser-unavailable path. */
   fail(error: Error): void;
+  /**
+   * The real Customer & Identity `Authorizer` (FIX-ID-005 D15) over the suite's database, composed
+   * exactly as production composes it; it stays in use until `use` or `allow` replaces it.
+   */
+  useReal(): void;
+  /** Whether the real authoriser is in use. */
+  readonly real: boolean;
   readonly decisions: number;
 }
 
-function createSwitchableAuthorizer(): SwitchableAuthorizer {
+function createSwitchableAuthorizer(realAuthorizer: Authorizer): SwitchableAuthorizer {
   let current: Authorizer | undefined;
   let failure: Error | undefined;
   let decisions = 0;
@@ -164,6 +180,13 @@ function createSwitchableAuthorizer(): SwitchableAuthorizer {
     name: 'switchable-test-authorizer',
     get decisions() {
       return decisions;
+    },
+    get real() {
+      return current === realAuthorizer;
+    },
+    useReal() {
+      failure = undefined;
+      current = realAuthorizer;
     },
     decide(request: AuthorizationRequest): Promise<AuthorizationDecision> {
       decisions += 1;
@@ -314,6 +337,8 @@ export interface IdentityApi {
   readonly sink: MemorySink;
   /** Every telemetry record the Home Intelligence application emitted (FIX-HOME-006 R2: gauges). */
   readonly metrics: readonly TelemetryRecord[];
+  /** Every telemetry record the identity composition emitted (FIX-ID-005 D14: the authoriser). */
+  readonly identityMetrics: readonly TelemetryRecord[];
   readonly contract: ApiContract;
   /** An unused principal of the pool. */
   principal(): Principal;
@@ -392,12 +417,30 @@ export async function startIdentityApi(
       [expiredToken]: { subject: `expired-${run}`, expired: true },
     },
   });
-  const authorizer = createSwitchableAuthorizer();
+  // FIX-HOME-004 D6 and FIX-ID-004 D7: one real outbox over the repository's event contracts, as the
+  // bootstrap composes it; the application with the test system actor appends through a second
+  // one that also accepts the suites' registry (production composes no override)
+  const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
+  const testActorOutbox = createOutbox({
+    contracts: loadEventContracts({ repositoryRoot }),
+    registry: TEST_SYSTEM_ACTORS.registry,
+  });
+  // FIX-ID-005 D14: the identity composition records its telemetry (the authoriser's counters)
+  const identityMetrics: TelemetryRecord[] = [];
   const composition = composeCustomerIdentity({
     database: faults,
     logger,
-    telemetry: NOOP_TELEMETRY,
+    telemetry: createTelemetry({
+      identity: IDENTITY,
+      exporter: {
+        export(record) {
+          identityMetrics.push(record);
+        },
+      },
+    }),
+    outbox,
   });
+  const authorizer = createSwitchableAuthorizer(composition.authorizer);
   let resolverFailure: Error | undefined;
   const resolver = {
     resolve: (...args: Parameters<ActorResolver['resolve']>) =>
@@ -413,6 +456,7 @@ export async function startIdentityApi(
     database: faults,
     logger,
     telemetry: NOOP_TELEMETRY,
+    outbox: testActorOutbox,
     systemActors: TEST_SYSTEM_ACTORS,
   });
   // FIX-HOME-006 D8: the real consent adapter over the facade on the decision pool, counted and
@@ -439,7 +483,6 @@ export async function startIdentityApi(
   // FIX-HOME-002: the home routes too, with the composed list over the identity facade;
   // FIX-HOME-004 D6: over a real outbox on the repository's event contracts, as the bootstrap does
   const metrics: TelemetryRecord[] = [];
-  const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
   const home = createHomeIntelligenceApplication({
     database: faults,
     outbox,
@@ -599,6 +642,7 @@ export async function startIdentityApi(
     resolver,
     sink,
     metrics,
+    identityMetrics,
     contract,
     expiredToken,
     principal() {
@@ -711,7 +755,8 @@ export async function register(
   api: IdentityApi,
   principal: Principal = api.principal(),
 ): Promise<{ readonly principal: Principal; readonly userId: string; readonly version: number }> {
-  api.authorizer.allow([grant(principal, 'account.register')]);
+  // the real authoriser allows registration to every principal (FIX-ID-005 D3)
+  if (!api.authorizer.real) api.authorizer.allow([grant(principal, 'account.register')]);
   const registered = await api.call({
     operationId: 'registerUser',
     method: 'POST',
@@ -733,7 +778,7 @@ export async function register(
 /** Verifies a user through the application as the test system actor (`VerifyUser` has no route). */
 export async function verify(api: IdentityApi, userId: string, version: number): Promise<number> {
   // a system command runs in a job's unit of work: its audit row carries the job's correlation
-  const result = await runWithContext({ correlation_id: `fixture-verify-${randomUUID()}` }, () =>
+  const result = await runWithContext({ correlation_id: randomUUID() }, () =>
     api.faults.transaction((tx) =>
       api.application.commands.verifyUser(tx, {
         actor: { type: 'system', id: TEST_SYSTEM_ACTOR_ID },

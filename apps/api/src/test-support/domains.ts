@@ -20,7 +20,7 @@ const NO_DATABASE = Object.freeze({
   transaction: () => Promise.reject(new Error('the route-table stub runs no transaction')),
 }) as unknown as Database;
 
-// FIX-HOME-004 D5: the application needs an outbox; the stub's rejects like its database
+// FIX-HOME-004 D5, FIX-ID-004 D6: the applications need an outbox; the stub's rejects like its database
 const NO_OUTBOX = Object.freeze({
   append: () => Promise.reject(new Error('the route-table stub appends no event')),
 }) as unknown as Outbox;
@@ -37,6 +37,7 @@ export function stubApiDomains(): ApiDomains {
   return Object.freeze({
     customerIdentity: createCustomerIdentityApplication({
       database: NO_DATABASE,
+      outbox: NO_OUTBOX,
       logger,
       telemetry: NOOP_TELEMETRY,
     }),

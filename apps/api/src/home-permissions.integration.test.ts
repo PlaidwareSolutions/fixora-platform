@@ -74,14 +74,17 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
     );
   });
 
-  test('platform_admin is linked to every Home key (R17 (b)) and no other role to any', async () => {
+  test('platform_admin is linked to every Home key (R17 (b)); since FIX-ID-005 (I-1) homeowner holds property.list and no other role any', async () => {
     const links = await a().admin.rows<{ role: string; key: string }>(
       `SELECT r.key AS role, p.key AS key FROM identity.role_permissions l
          JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id
        WHERE p.key = ANY($1::text[]) ORDER BY r.key COLLATE "C", p.key COLLATE "C"`,
       [homeKeys()],
     );
-    expect(links).toEqual(homeKeys().map((key) => ({ role: 'platform_admin', key })));
+    expect(links).toEqual([
+      { role: 'homeowner', key: 'property.list' },
+      ...homeKeys().map((key) => ({ role: 'platform_admin', key })),
+    ]);
   });
 });
 

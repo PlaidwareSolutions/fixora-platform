@@ -1,0 +1,105 @@
+import { DelayedError } from 'bullmq';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+
+type Processor = (job: unknown, token?: string) => Promise<void>;
+const captured: { processor?: Processor | undefined } = {};
+
+vi.mock('bullmq', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  class FakeWorker {
+    constructor(_queue: string, processor: Processor) {
+      captured.processor = processor;
+    }
+    on(): this {
+      return this;
+    }
+    run(): Promise<void> {
+      return Promise.resolve();
+    }
+    close(): Promise<void> {
+      return Promise.resolve();
+    }
+  }
+  return { ...actual, Worker: FakeWorker };
+});
+
+const { createEventJobWorker } = await import('./event-worker.js');
+
+const SETTINGS = {
+  concurrency: 1,
+  maxAttempts: 2,
+  backoffBaseMs: 10,
+  backoffMaxMs: 500,
+  jobTimeoutMs: 1_000,
+  jobRetentionMs: 60_000,
+};
+const logger = { warn: vi.fn(), error: vi.fn() } as never;
+
+function build(over: { process?: () => Promise<void>; onExhausted?: () => Promise<void> }) {
+  createEventJobWorker({
+    connection: { close: () => Promise.resolve(), client: {} } as never,
+    environment: 'development',
+    logger,
+    settings: SETTINGS,
+    process: over.process ?? (() => Promise.reject(new Error('handler failed'))),
+    onExhausted: over.onExhausted ?? (() => Promise.resolve()),
+  });
+  const processor = captured.processor;
+  if (processor === undefined) throw new Error('no processor');
+  return processor;
+}
+
+const fakeJob = (attemptsStarted: number, moveToDelayed = vi.fn(() => Promise.resolve())) => ({
+  id: 'job-1',
+  name: 'event.dispatch',
+  data: {},
+  attemptsStarted,
+  moveToDelayed,
+});
+
+describe('the event job processor (FIX-ID-004 review A and H)', () => {
+  beforeEach(() => {
+    captured.processor = undefined;
+  });
+
+  test('A: when the failure record cannot be written the last attempt is delayed, not completed', async () => {
+    const processor = build({ onExhausted: () => Promise.reject(new Error('postgres down')) });
+    const job = fakeJob(2);
+    const before = Date.now();
+    await expect(processor(job, 'tok')).rejects.toBeInstanceOf(DelayedError);
+    expect(job.moveToDelayed).toHaveBeenCalledTimes(1);
+    const [when, token] = job.moveToDelayed.mock.calls[0] as unknown as [number, string];
+    expect(token).toBe('tok');
+    expect(when).toBeGreaterThanOrEqual(before + SETTINGS.backoffMaxMs);
+  });
+
+  test('A: when the record is written the last attempt completes', async () => {
+    const processor = build({});
+    const job = fakeJob(2);
+    await expect(processor(job, 'tok')).resolves.toBeUndefined();
+    expect(job.moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  test('A: with no lock token a record failure fails the job instead of completing it', async () => {
+    const processor = build({ onExhausted: () => Promise.reject(new Error('postgres down')) });
+    await expect(processor(fakeJob(2))).rejects.toThrow('postgres down');
+  });
+
+  test('H: a failing moveToDelayed is retried and the job still recovers', async () => {
+    const processor = build({});
+    const move = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('script error'))
+      .mockResolvedValue(undefined);
+    const job = fakeJob(1, move);
+    await expect(processor(job, 'tok')).rejects.toBeInstanceOf(DelayedError);
+    expect(move).toHaveBeenCalledTimes(2);
+  });
+
+  test('H: if moveToDelayed never succeeds the error propagates so BullMQ fails the job for the failed listener to record', async () => {
+    const processor = build({});
+    const move = vi.fn(() => Promise.reject(new Error('script error')));
+    await expect(processor(fakeJob(1, move), 'tok')).rejects.toThrow('script error');
+    expect(move).toHaveBeenCalledTimes(3);
+  });
+});

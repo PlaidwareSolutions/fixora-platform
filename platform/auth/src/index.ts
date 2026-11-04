@@ -60,9 +60,11 @@ export {
   MAX_RESOURCE_ID_LENGTH,
   MAX_RESOURCE_TYPE_LENGTH,
   isAuthorizationDecision,
+  isAuthorizationPurpose,
 } from './authorizer.js';
 export type {
   AuthorizationDecision,
+  AuthorizationPurpose,
   AuthorizationRequest,
   AuthorizationResource,
   Authorizer,

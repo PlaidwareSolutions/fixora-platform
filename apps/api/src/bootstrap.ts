@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
-import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
@@ -160,7 +159,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const telemetry = createTelemetry({ identity, exporter: createLogExporter(logger) });
     // FIX-ID-002 D4, D5: the Customer & Identity application and the actor step over its facade;
     // no test-only system-actor override (D10)
-    const customerIdentity = composeCustomerIdentity({ database, logger, telemetry });
+    // FIX-ID-004 D7: the identity commands append through the same one outbox (FIX-HOME-004 H-2)
+    const customerIdentity = composeCustomerIdentity({ database, logger, telemetry, outbox });
     // FIX-HOME-006 D7, D8 (ADR-0011 P1, S2): the decision pool, on which the cross-domain reads a
     // request makes while it holds a request connection run; its acquire wait is bounded
     decisionDatabase = openDatabase({
@@ -228,8 +228,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       database,
       provider: UNSELECTED_PROVIDER,
-      // FIX-ID-005 provides the Customer & Identity authoriser; until then every route is denied
-      authorizer: DENY_ALL_AUTHORIZER,
+      // FIX-ID-005 D15: the Customer & Identity authoriser decides every protected route
+      authorizer: customerIdentity.authorizer,
       actorResolver: customerIdentity.actorResolver,
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
@@ -249,7 +249,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         health_check_timeout_ms: settings.healthCheckTimeoutMs,
         log_level: settings.logLevel,
         auth_provider: UNSELECTED_PROVIDER.name,
-        authorizer: DENY_ALL_AUTHORIZER.name,
+        authorizer: customerIdentity.authorizer.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
         declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7

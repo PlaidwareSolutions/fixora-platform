@@ -33,10 +33,24 @@ export const QUEUE_PUBLISH_FAILED = defineError({
   owner: 'FIX-EVT-003',
 });
 
+/**
+ * A consumer job outlived its per-job bound (FIX-ID-004 D8): the attempt counts as failed and the job
+ * is retried; the abandoned work's late commit is harmless because consumers are idempotent.
+ */
+export const EVENT_CONSUMER_TIMEOUT = defineError({
+  code: 'EVENT_CONSUMER_TIMEOUT',
+  category: 'QUEUE',
+  status: 503,
+  retryable: true,
+  message: 'An event consumer did not finish within its time bound.',
+  owner: 'FIX-ID-004',
+});
+
 export const REDIS_ERRORS = Object.freeze([
   REDIS_UNAVAILABLE,
   REDIS_COMMAND_FAILED,
   QUEUE_PUBLISH_FAILED,
+  EVENT_CONSUMER_TIMEOUT,
 ]);
 
 /**

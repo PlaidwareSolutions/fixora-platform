@@ -158,8 +158,8 @@ describe('fixora-api bootstrap against the real database', () => {
         error: { code: 'AUTH_PROVIDER_UNAVAILABLE', retryable: true },
       });
 
-      // FIX-ID-002: the identity routes are mounted and, with the unselected provider and the
-      // deny-all authoriser, refuse an anonymous caller before anything is read
+      // FIX-ID-002: the identity routes are mounted and, with the unselected provider, refuse an
+      // anonymous caller before the Customer & Identity authoriser (FIX-ID-005) is consulted
       const me = await fetch(`${base}/api/v1/me`);
       expect(me.status).toBe(401);
       expect(await json(me)).toMatchObject({ error: { code: 'AUTH_REQUIRED' } });
@@ -189,7 +189,7 @@ describe('fixora-api bootstrap against the real database', () => {
     ).toMatchObject({
       routes: 64, // the root, two health probes, the Customer & Identity, Home Intelligence and, since FIX-RISK-005, the 11 Trust & Risk routes
       auth_provider: 'unselected',
-      authorizer: 'deny-all',
+      authorizer: 'customer-identity', // FIX-ID-005 AC-01: the domain authoriser, not deny-all
       log_level: 'info',
       port: bound?.port,
       cors_allowed_origins: 1,

@@ -3,18 +3,26 @@ import { describe, expect, test } from 'vitest';
 
 import {
   REDIS_COMMAND_FAILED,
+  EVENT_CONSUMER_TIMEOUT,
   REDIS_ERRORS,
   REDIS_UNAVAILABLE,
   normalizeRedisFailure,
 } from './errors.js';
 
 describe('the Redis error definitions', () => {
-  test('are two INTERNAL definitions owned by FIX-DATA-005 and one QUEUE definition owned by FIX-EVT-003', () => {
+  test('are two INTERNAL definitions owned by FIX-DATA-005 and QUEUE definitions owned by FIX-EVT-003 and FIX-ID-004', () => {
     expect(REDIS_ERRORS.map((d) => d.code)).toEqual([
       'REDIS_UNAVAILABLE',
       'REDIS_COMMAND_FAILED',
       'QUEUE_PUBLISH_FAILED',
+      'EVENT_CONSUMER_TIMEOUT',
     ]);
+    expect(EVENT_CONSUMER_TIMEOUT).toMatchObject({
+      category: 'QUEUE',
+      status: 503,
+      retryable: true,
+      owner: 'FIX-ID-004',
+    });
     expect(REDIS_UNAVAILABLE).toMatchObject({
       category: 'INTERNAL',
       status: 503,

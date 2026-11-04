@@ -1035,7 +1035,7 @@ paths:
     post:
       operationId: inviteHouseholdMember
       summary: Invite a household member
-      description: 'InviteHouseholdMember: declared and authorised against the household (owners only), and refused with IDENTITY_INVITATIONS_UNAVAILABLE before anything is written while the invitation validity (OD-ID-002-01) and what marks an invitation sent (OD-ID-003-01) are open. Permission household.invite.'
+      description: 'InviteHouseholdMember: declared and authorised against the household (owners only; a household the caller may not see answers 404 IDENTITY_HOUSEHOLD_NOT_FOUND, FIX-ID-005), and refused with IDENTITY_INVITATIONS_UNAVAILABLE before anything is written while the invitation validity (OD-ID-002-01) and what marks an invitation sent (OD-ID-003-01) are open. Permission household.invite.'
       security:
         - bearerAuth: []
       parameters:
@@ -1080,6 +1080,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -1108,6 +1110,7 @@ paths:
         - IDEMPOTENCY_KEY_REQUIRED
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_HOUSEHOLD_NOT_FOUND
         - IDENTITY_INVITATIONS_UNAVAILABLE
         - IDENTITY_REQUEST_INVALID
         - INTERNAL_UNEXPECTED

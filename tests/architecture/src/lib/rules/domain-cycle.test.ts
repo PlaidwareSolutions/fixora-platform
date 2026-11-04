@@ -129,14 +129,18 @@ describe('ARCH_DOMAIN_CYCLE', () => {
     ]);
   });
 
-  test('the committed manifests declare an acyclic port graph, and Trust & Risk none', () => {
+  test('the committed manifests declare an acyclic port graph, and Trust & Risk declares none of its own', () => {
     const workspace = scanWorkspace(resolve(import.meta.dirname, '..', '..', '..', '..', '..'));
     const declared = workspace.packages
       .filter((pkg) => pkg.kind === 'domain')
       .flatMap((pkg) =>
         pkg.declaredPorts.map((port) => `${pkg.dir} ${port.port} ${port.provider}`),
       );
-    expect(declared).toEqual(['domains/home-intelligence WaitlistConsent customer-identity']);
+    // FIX-ID-004 D11 adds Customer & Identity's RetentionHolds query port on Trust & Risk
+    expect(declared).toEqual([
+      'domains/customer-identity RetentionHolds trust-risk',
+      'domains/home-intelligence WaitlistConsent customer-identity',
+    ]);
     expect(domainCycleRule(workspace)).toEqual([]);
   });
 });

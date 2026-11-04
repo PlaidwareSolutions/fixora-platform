@@ -34,12 +34,10 @@ configuration, before anything opens, so a checkout without valid contracts refu
 Trust & Risk composition (`src/composition/trust-risk.ts`, FIX-RISK-005 D1, D4, D8: the domain's
 application through its `./application` entry with the declared policies and the same outbox; its
 create route reads a scope's geography path from Home Intelligence's facade `getGeographyPath` on the
-decision pool, and its approve route reads the sole-holder fact through `REFUSING_SOLE_HOLDER_QUERY`,
-which answers `false` for everyone until FIX-ID-005 provides the Customer & Identity facade query
-`isSoleActivePlatformHolder`, so every Development self-approval is refused until then; this is the
-founder's 2026-11-03 decision, not a defect), the
-router and the server (still the unselected provider and the deny-all authoriser until the identity
-vendor and FIX-ID-005 arrive), listens on `PORT` until the signal aborts, then stops accepting connections,
+decision pool, and its approve route reads the sole-holder fact from the Customer & Identity facade
+query `isSoleActivePlatformHolder` on the decision pool, advisory and failing closed), the
+router and the server (the unselected provider until the identity vendor arrives, and the Customer &
+Identity authoriser of FIX-ID-005), listens on `PORT` until the signal aborts, then stops accepting connections,
 closes each connection as its response finishes, waits at most the request deadline for the rest,
 closes them and the database. A stop signal that arrives during start-up ends the process without
 listening; a start-up failure is logged as one with the stable code of its cause (a driver code such
@@ -92,8 +90,10 @@ Every request runs the same pipeline (`src/http/pipeline.ts`), in this order:
    selected (Architecture Constitution section 33), the bootstrap composes the **unselected
    provider** (`src/http/authentication.ts`): it verifies nothing, so every presented credential is
    refused as `AUTH_PROVIDER_UNAVAILABLE` (503, retryable) and the start-up log says so. The
-   authoriser composed is `DENY_ALL_AUTHORIZER` (FIX-PLAT-005); the pipeline authorises every
-   authenticated route with it (step 11), so FIX-PLAT-005 finding Z-8 is closed (ADR-0011 S5).
+   authoriser composed is the Customer & Identity `Authorizer` (FIX-ID-005 D15, through
+   `composeCustomerIdentity`; the start-up line says `authorizer: 'customer-identity'`); the
+   pipeline authorises every authenticated route with it (step 11), so FIX-PLAT-005 finding Z-8 is
+   closed (ADR-0011 S5). `DENY_ALL_AUTHORIZER` stays the platform default where nothing is composed.
 6. **Rate limit (FIX-SEC-002).** A route declared with `rateLimit: { bucket }` (only an
    authenticated route that is neither a stream nor a probe; `createRequestListener` refuses a bucket
    the composed `RateLimiter` of `@fixora/platform-security` has no rule for, or no limiter) counts
@@ -283,7 +283,12 @@ same code, status and body as an unknown id, and an outage fails closed with
 `AUTH_AUTHORIZER_UNAVAILABLE`. The pipeline then authorises the route's own permission, so a caller
 who may see the property but lacks that permission gets 403; on the read routes both checks ask
 `property.read`, so their refusal is 404 (reading R-1). The rule lives in the Home route module
-only; FIX-ID-005 decides the 404 rule for the Customer & Identity routes. The list asks Customer &
+only. The Customer & Identity household routes follow the same rule (FIX-ID-005 D7): their
+resource step authorises `household.read` (or the route's own key) on the household and answers
+`IDENTITY_HOUSEHOLD_NOT_FOUND` otherwise, and the grant revocation answers
+`IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND` for an unknown grant and for a grant of a household the
+caller cannot see alike. `authorization-matrix.integration.test.ts` holds the seeded links equal to
+the approved matrix and every route key to its row. The list asks Customer &
 Identity for the caller's property ids through the `propertyAccess` function the bootstrap builds
 over that domain's facade and Home Intelligence for those properties (ADR-0011 R1); the route
 module imports only Home Intelligence's application entry (`ARCH_ROUTE_SINGLE_APPLICATION`).
@@ -383,9 +388,8 @@ FIX-SEC-002's `API_CORS_ORIGIN_NOT_ALLOWED` (POLICY 403) and `API_CORS_PREFLIGHT
 - The domain modules other than Customer & Identity and their endpoints, each mounted by its own
   requirement through its own composition module and route module (no module but `main.ts`,
   `bootstrap.ts` and `routes/index.ts` reaches two domains' application entries through its
-  imports, `ARCH_ROUTE_SINGLE_APPLICATION`). The real `Authorizer` and the authorisation matrix
-  (FIX-ID-005) and the identity provider adapter (OD-HO-001-04): the deployed API still refuses
-  every credential and denies every route.
+  imports, `ARCH_ROUTE_SINGLE_APPLICATION`). The identity provider adapter (OD-HO-001-04): the
+  deployed API still refuses every credential.
 
 ## Tests
 

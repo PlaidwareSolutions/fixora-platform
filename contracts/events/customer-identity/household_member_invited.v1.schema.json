@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:household_member_invited:v1",
+  "title": "fixora.customer_identity.household_member_invited payload, version 1",
+  "description": "A household owner invited someone to the household. Never the invitee's address. No Wave 1 producer: invitations fail closed (OD-ID-002-01, OD-ID-003-01). Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["household_id", "invitation_id", "invited_by_user_id"],
+  "properties": {
+    "household_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "invitation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "invited_by_user_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

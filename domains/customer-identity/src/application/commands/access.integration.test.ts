@@ -92,6 +92,7 @@ describe('FIX-ID-002 household, role and property access commands against a real
       'identity.household_members',
       'identity.households',
       'platform.audit_events',
+      'platform.outbox_events',
     ]);
     t1();
     expect(await h().app.queries.getHousehold(created.household_id)).toMatchObject({
@@ -184,15 +185,19 @@ describe('FIX-ID-002 household, role and property access commands against a real
         }),
       ),
     ).toBe('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
+    // only the automatic assignment of registration (FIX-ID-005 D8, OD-ID-002-03) exists
     expect(
       await count('SELECT count(*)::text AS n FROM identity.role_assignments WHERE user_id = $1', [
         target.userId,
       ]),
-    ).toBe(0);
+    ).toBe(1);
   });
 
   test('AC-09, D16: an assignment reaches GetPermissions through RolePermission; its revocation shows on the next read', async () => {
     const target = await userAt(h(), 'ACTIVE');
+    // what registration's automatic assignment already lists (FIX-ID-005 D8)
+    const { permissions: registered } = await h().app.queries.getPermissions(target.userId);
+    const withFixture = [...new Set([...registered, 'consent.read', 'household.read'])].sort();
     // a test-only role linked to two declared permissions: FIX-ID-005 seeds the real matrix
     const roleKey = `fixture_role_${randomUUID().slice(0, 8)}`;
     await db().transaction(async (tx) => {
@@ -215,11 +220,15 @@ describe('FIX-ID-002 household, role and property access commands against a real
         body: { role_key: roleKey, scope: { type: 'platform' }, reason: 'Fixture access' },
       }),
     );
-    expect(assigned.tables).toEqual(['identity.role_assignments', 'platform.audit_events']);
+    expect(assigned.tables).toEqual([
+      'identity.role_assignments',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
     t1();
     const assignmentId = valueOf(assigned).data.role_assignment_id;
     expect(await h().app.queries.getPermissions(target.userId)).toEqual({
-      permissions: ['consent.read', 'household.read'],
+      permissions: withFixture,
     });
     const repeat = await h().run((tx) =>
       h().app.commands.assignRole(tx, {
@@ -238,7 +247,9 @@ describe('FIX-ID-002 household, role and property access commands against a real
     );
     expect(valueOf(revoked).data).toEqual({ role_assignment_id: assignmentId, state: 'revoked' });
     t1();
-    expect(await h().app.queries.getPermissions(target.userId)).toEqual({ permissions: [] });
+    expect(await h().app.queries.getPermissions(target.userId)).toEqual({
+      permissions: registered,
+    });
     const audit = (await readAuditEvents(db(), { actorId: operator })).filter(
       (row) => row.resource_id === assignmentId,
     );
@@ -269,7 +280,11 @@ describe('FIX-ID-002 household, role and property access commands against a real
         body: { property_id: propertyId, grantee_type: 'household', grantee_id: householdId },
       }),
     );
-    expect(granted.tables).toEqual(['identity.property_access_grants', 'platform.audit_events']);
+    expect(granted.tables).toEqual([
+      'identity.property_access_grants',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
     t1();
     const grantId = valueOf(granted).data.property_access_grant_id;
     const facade = createCustomerIdentityFacade({ database: db() });

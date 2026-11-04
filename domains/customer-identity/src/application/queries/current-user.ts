@@ -20,6 +20,7 @@ import { userAccountRepository } from '../../infrastructure/repositories/user-ac
 
 export const ACCOUNT_READ = declareIdentityPermission({
   key: 'account.read',
+  ownContext: true,
   description:
     "Read one's own account context: status, households and effective permissions (GetCurrentUserContext). Allowed to a principal no user maps yet.",
 });

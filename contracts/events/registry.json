@@ -11,7 +11,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/user_registered.v1.schema.json",
+      "examples": "customer-identity/user_registered.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "USER_VERIFIED",
@@ -19,7 +23,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/user_verified.v1.schema.json",
+      "examples": "customer-identity/user_verified.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "USER_SUSPENDED",
@@ -27,7 +35,23 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/user_suspended.v1.schema.json",
+      "examples": "customer-identity/user_suspended.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "USER_REINSTATED",
+      "event_type": "fixora.customer_identity.user_reinstated",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/user_reinstated.v1.schema.json",
+      "examples": "customer-identity/user_reinstated.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "USER_CLOSED",
@@ -35,7 +59,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/user_closed.v1.schema.json",
+      "examples": "customer-identity/user_closed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "HOUSEHOLD_CREATED",
@@ -43,7 +71,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/household_created.v1.schema.json",
+      "examples": "customer-identity/household_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "HOUSEHOLD_MEMBER_INVITED",
@@ -51,7 +83,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/household_member_invited.v1.schema.json",
+      "examples": "customer-identity/household_member_invited.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "HOUSEHOLD_MEMBER_JOINED",
@@ -59,7 +95,23 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/household_member_joined.v1.schema.json",
+      "examples": "customer-identity/household_member_joined.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "HOUSEHOLD_OWNER_PROMOTED",
+      "event_type": "fixora.customer_identity.household_owner_promoted",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/household_owner_promoted.v1.schema.json",
+      "examples": "customer-identity/household_owner_promoted.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PROPERTY_ACCESS_GRANTED",
@@ -67,7 +119,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/property_access_granted.v1.schema.json",
+      "examples": "customer-identity/property_access_granted.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PROPERTY_ACCESS_REVOKED",
@@ -75,7 +131,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/property_access_revoked.v1.schema.json",
+      "examples": "customer-identity/property_access_revoked.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CONSENT_GRANTED",
@@ -95,7 +155,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/consent_withdrawn.v1.schema.json",
+      "examples": "customer-identity/consent_withdrawn.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "TERMS_ACCEPTED",
@@ -103,7 +167,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/terms_accepted.v1.schema.json",
+      "examples": "customer-identity/terms_accepted.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "COMMUNICATION_PREFERENCE_CHANGED",
@@ -111,7 +179,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/communication_preference_changed.v1.schema.json",
+      "examples": "customer-identity/communication_preference_changed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "ROLE_ASSIGNED",
@@ -119,7 +191,11 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/role_assigned.v1.schema.json",
+      "examples": "customer-identity/role_assigned.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "ROLE_REVOKED",
@@ -127,7 +203,23 @@
       "owner": "customer-identity",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "customer-identity/role_revoked.v1.schema.json",
+      "examples": "customer-identity/role_revoked.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "USER_DELETION_DUE",
+      "event_type": "fixora.customer_identity.user_deletion_due",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/user_deletion_due.v1.schema.json",
+      "examples": "customer-identity/user_deletion_due.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PROPERTY_CREATED",

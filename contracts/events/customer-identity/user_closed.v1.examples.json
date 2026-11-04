@@ -1,0 +1,63 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004141",
+    "event_type": "fixora.customer_identity.user_closed",
+    "event_version": 1,
+    "aggregate_type": "User",
+    "aggregate_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004001",
+    "occurred_at": "2026-11-05T09:15:00.000Z",
+    "recorded_at": "2026-11-05T09:15:00.030Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004001",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004141",
+    "causation_id": null,
+    "payload": {
+      "user_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004001",
+      "account_status": "CLOSED",
+      "user_version": 5,
+      "ended_memberships": [
+        {
+          "household_id": "8e7d6c5b-4a39-4281-9f0e-000000004101",
+          "household_member_id": "8e7d6c5b-4a39-4281-9f0e-000000004111"
+        }
+      ],
+      "promotions": [
+        {
+          "household_id": "8e7d6c5b-4a39-4281-9f0e-000000004101",
+          "household_member_id": "8e7d6c5b-4a39-4281-9f0e-000000004112",
+          "user_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004002"
+        }
+      ]
+    },
+    "metadata": {
+      "producer": "customer-identity",
+      "schema": "fixora.customer_identity.user_closed.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004142",
+    "event_type": "fixora.customer_identity.user_closed",
+    "event_version": 1,
+    "aggregate_type": "User",
+    "aggregate_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004002",
+    "occurred_at": "2026-11-05T09:15:00.000Z",
+    "recorded_at": "2026-11-05T09:15:00.030Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004009",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004142",
+    "causation_id": null,
+    "payload": {
+      "user_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004002",
+      "account_status": "CLOSED",
+      "user_version": 2,
+      "ended_memberships": [],
+      "promotions": []
+    },
+    "metadata": {
+      "producer": "customer-identity",
+      "schema": "fixora.customer_identity.user_closed.v1"
+    }
+  }
+]
