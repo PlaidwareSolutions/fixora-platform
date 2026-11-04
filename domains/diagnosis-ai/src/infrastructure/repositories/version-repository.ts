@@ -1,14 +1,14 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import { assertThat, isChecksum, isPositiveInt, isRecord, isToken, isUuid } from '../../domain/checks.js';
-import { DIAGNOSIS_VERSION_RECORD_CONFLICT } from '../../domain/errors.js';
+import { assertThat, isChecksum, isPositiveInt, isRecord, isToken, isUuid } from '../../domain/value-objects/checks.js';
+import { DIAGNOSIS_VERSION_RECORD_CONFLICT } from '../../domain/errors/diagnosis-errors.js';
 import type {
   ModelVersion,
   PromptVersion,
   RuleVersion,
   VersionRecordRepository,
-} from '../../domain/model.js';
+} from '../../domain/aggregates/model.js';
 import { assertTransaction, write } from './sql.js';
 
 /**

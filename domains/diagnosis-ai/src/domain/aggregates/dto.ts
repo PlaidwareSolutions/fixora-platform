@@ -9,7 +9,7 @@ import type {
   CaseStatus,
   MediaProcessingStatus,
   ReviewStatus,
-} from './vocabulary.js';
+} from '../value-objects/vocabulary.js';
 
 /**
  * The DTOs of the public contract (FIX-DIAG-001 decision D-20): identifiers, closed-vocabulary

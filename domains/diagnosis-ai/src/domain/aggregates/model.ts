@@ -11,7 +11,7 @@ import type {
   RecommendationSource,
   ReviewStatus,
   TranscriptSource,
-} from './vocabulary.js';
+} from '../value-objects/vocabulary.js';
 
 /**
  * The aggregates and repository interfaces of Diagnosis & AI (FIX-DIAG-001 decisions D-3, D-4, D-19).

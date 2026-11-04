@@ -14,7 +14,7 @@ import type {
   Recommendation,
   SafetyFinding,
   Transcript,
-} from '../../domain/model.js';
+} from '../../domain/aggregates/model.js';
 import type {
   AnalysisOutcome,
   CaseStatus,
@@ -25,7 +25,7 @@ import type {
   RecommendationSource,
   ReviewStatus,
   TranscriptSource,
-} from '../../domain/vocabulary.js';
+} from '../../domain/value-objects/vocabulary.js';
 import { toNumber } from './sql.js';
 
 /** Row shapes of the `diagnosis` tables and their mappers; the only place a column name meets a domain field. */

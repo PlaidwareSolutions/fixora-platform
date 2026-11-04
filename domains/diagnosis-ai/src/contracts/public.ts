@@ -13,7 +13,7 @@ export {
   MEDIA_PROCESSING_STATUSES,
   MEDIA_RETENTION_POLICIES,
   REVIEW_STATUSES,
-} from '../domain/vocabulary.js';
+} from '../domain/value-objects/vocabulary.js';
 export type {
   AnalysisOutcome,
   CaseStatus,
@@ -22,13 +22,13 @@ export type {
   MediaProcessingStatus,
   MediaRetentionPolicy,
   ReviewStatus,
-} from '../domain/vocabulary.js';
+} from '../domain/value-objects/vocabulary.js';
 export type {
   AIAnalysisDto,
   DiagnosticCaseDto,
   HumanReviewDto,
   MediaAssetDto,
-} from '../domain/dto.js';
+} from '../domain/aggregates/dto.js';
 
 /** Opaque identifiers: the domain's records are referred to by uuid strings. */
 export type DiagnosticCaseId = string;

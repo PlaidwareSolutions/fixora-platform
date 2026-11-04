@@ -1,3 +1,4 @@
+import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -15,8 +16,10 @@ import {
   recordAnalysis,
   registerVersions,
   rejection,
+  type TestHandle,
+  closeTestDatabase,
+  openTestDatabase,
 } from './diagnosis.test-support.js';
-import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * AC-4 of FIX-DIAG-001: version records and estimate versions have no update path. The repository
@@ -32,7 +35,7 @@ describe('FIX-DIAG-001 AC-4: append-only records', () => {
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(work);
 
   beforeAll(async () => {
-    handle = await openTestDatabase();
+    handle = await openTestDatabase(testing);
   });
   afterAll(async () => {
     await closeTestDatabase(handle);

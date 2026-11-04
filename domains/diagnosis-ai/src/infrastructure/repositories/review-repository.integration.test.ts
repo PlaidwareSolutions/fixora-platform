@@ -1,3 +1,4 @@
+import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -10,8 +11,10 @@ import {
   newId,
   recordAnalysis,
   rejection,
+  type TestHandle,
+  closeTestDatabase,
+  openTestDatabase,
 } from './diagnosis.test-support.js';
-import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * AC-5 and AC-7 for the HumanReview aggregate (FIX-DIAG-001 D-4, D-8, D-9): a review is its own row
@@ -27,7 +30,7 @@ describe('FIX-DIAG-001 AC-5, AC-7: the HumanReview repository', () => {
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(work);
 
   beforeAll(async () => {
-    handle = await openTestDatabase();
+    handle = await openTestDatabase(testing);
   });
   afterAll(async () => {
     await closeTestDatabase(handle);

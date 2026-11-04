@@ -11,13 +11,13 @@ import {
   isRecord,
   isToken,
   isUuid,
-} from '../../domain/checks.js';
+} from '../../domain/value-objects/checks.js';
 import type {
   AIAnalysisAggregate,
   AnalysisRepository,
   NewAIAnalysis,
-} from '../../domain/model.js';
-import { isAnalysisOutcome, isFindingSource } from '../../domain/vocabulary.js';
+} from '../../domain/aggregates/model.js';
+import { isAnalysisOutcome, isFindingSource } from '../../domain/value-objects/vocabulary.js';
 import {
   type AnalysisRow,
   type FindingRow,

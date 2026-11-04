@@ -1,3 +1,4 @@
+import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -14,8 +15,10 @@ import {
   newId,
   registerVersions,
   rejection,
+  type TestHandle,
+  closeTestDatabase,
+  openTestDatabase,
 } from './diagnosis.test-support.js';
-import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 import { humanReviewRepository } from './review-repository.js';
 
 /**
@@ -34,7 +37,7 @@ describe('FIX-DIAG-001: rollback and logging', () => {
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(work);
 
   beforeAll(async () => {
-    handle = await openTestDatabase(sink);
+    handle = await openTestDatabase(testing, sink);
   });
   afterAll(async () => {
     await closeTestDatabase(handle);

@@ -1,3 +1,4 @@
+import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -10,8 +11,10 @@ import {
   newId,
   recordAnalysis,
   rejection,
+  type TestHandle,
+  closeTestDatabase,
+  openTestDatabase,
 } from './diagnosis.test-support.js';
-import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * Recommendations, preliminary scopes and the estimate with its versions (FIX-DIAG-001 D-5, D-10,
@@ -28,7 +31,7 @@ describe('FIX-DIAG-001: the results repository', () => {
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(work);
 
   beforeAll(async () => {
-    handle = await openTestDatabase();
+    handle = await openTestDatabase(testing);
   });
   afterAll(async () => {
     await closeTestDatabase(handle);

@@ -11,8 +11,8 @@ import {
   isPositiveInt,
   isRecord,
   isUuid,
-} from '../../domain/checks.js';
-import { DIAGNOSIS_ESTIMATE_NOT_FOUND } from '../../domain/errors.js';
+} from '../../domain/value-objects/checks.js';
+import { DIAGNOSIS_ESTIMATE_NOT_FOUND } from '../../domain/errors/diagnosis-errors.js';
 import type {
   Estimate,
   EstimateVersion,
@@ -22,8 +22,8 @@ import type {
   PreliminaryScope,
   Recommendation,
   ResultRepository,
-} from '../../domain/model.js';
-import { isRecommendationSource } from '../../domain/vocabulary.js';
+} from '../../domain/aggregates/model.js';
+import { isRecommendationSource } from '../../domain/value-objects/vocabulary.js';
 import {
   type EstimateRow,
   type EstimateVersionRow,

@@ -10,7 +10,7 @@ import {
 import { type AppError, isAppError } from '@fixora/platform-errors';
 import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-observability';
 
-import type { NewAIAnalysis } from '../../domain/model.js';
+import type { NewAIAnalysis } from '../../domain/aggregates/model.js';
 import { analysisRepository } from './analysis-repository.js';
 import { diagnosticCaseRepository } from './case-repository.js';
 import { versionRecordRepository } from './version-repository.js';
@@ -146,4 +146,57 @@ export function analysisInput(
 export async function recordAnalysis(tx: Transaction, caseId: string, fields: Partial<NewAIAnalysis> = {}) {
   const versions = await registerVersions(tx);
   return analysisRepository.recordAnalysis(tx, analysisInput(caseId, versions, fields));
+}
+
+// suite lifecycle -------------------------------------------------------------------------------
+
+/**
+ * The part of `@fixora/platform-database/testing` the lifecycle needs. A suite passes the entry
+ * itself (`import * as testing from '@fixora/platform-database/testing'`), because the lint rule
+ * lets only test files import a `/testing` entry.
+ */
+export interface TestingEntry {
+  readonly BUNDLED_MIGRATION_TABLES: readonly string[];
+  readonly BUNDLED_MIGRATION_FUNCTIONS: readonly string[];
+  readonly createDatabaseTestAdmin: (
+    database: Database,
+    options: {
+      readonly applyBundledMigrations: boolean;
+      readonly tables: readonly string[];
+      readonly functions: readonly string[];
+    },
+  ) => TestAdmin;
+}
+
+export interface TestAdmin {
+  assertDedicated(): Promise<void>;
+  tearDown(): Promise<void>;
+  setUp(): Promise<void>;
+}
+
+export interface TestHandle {
+  readonly database: Database;
+  readonly admin: TestAdmin;
+}
+
+/** The marker-guarded reset every suite starts with: bundled migrations applied to an empty database. */
+export async function openTestDatabase(testing: TestingEntry, sink?: LogSink): Promise<TestHandle> {
+  const database = connectTestDatabase(sink);
+  const admin = testing.createDatabaseTestAdmin(database, {
+    applyBundledMigrations: true,
+    tables: testing.BUNDLED_MIGRATION_TABLES,
+    functions: testing.BUNDLED_MIGRATION_FUNCTIONS,
+  });
+  await admin.assertDedicated();
+  await admin.tearDown();
+  await admin.setUp();
+  return { database, admin };
+}
+
+export async function closeTestDatabase(handle: TestHandle | undefined): Promise<void> {
+  try {
+    await handle?.admin.tearDown();
+  } finally {
+    await handle?.database.close();
+  }
 }

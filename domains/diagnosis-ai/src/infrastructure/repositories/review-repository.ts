@@ -3,15 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { type Transaction, versionedUpdate } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import { assertThat, isDate, isRecord, isText, isUuid } from '../../domain/checks.js';
-import { DIAGNOSIS_REVIEW_NOT_FOUND } from '../../domain/errors.js';
+import { assertThat, isDate, isRecord, isText, isUuid } from '../../domain/value-objects/checks.js';
+import { DIAGNOSIS_REVIEW_NOT_FOUND } from '../../domain/errors/diagnosis-errors.js';
 import type {
   HumanReview,
   HumanReviewRepository,
   HumanReviewState,
   NewHumanReview,
-} from '../../domain/model.js';
-import { isAnalysisOutcome, isReviewStatus } from '../../domain/vocabulary.js';
+} from '../../domain/aggregates/model.js';
+import { isAnalysisOutcome, isReviewStatus } from '../../domain/value-objects/vocabulary.js';
 import { type ReviewRow, REVIEW_COLUMNS, toReview } from './rows.js';
 import { assertLimit, assertTransaction, translateWriteFailure, write } from './sql.js';
 

@@ -9,7 +9,7 @@ import {
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
-import { DIAGNOSIS_WRITE_REJECTED } from '../../domain/errors.js';
+import { DIAGNOSIS_WRITE_REJECTED } from '../../domain/errors/diagnosis-errors.js';
 
 /**
  * What the Diagnosis & AI repositories share (FIX-DIAG-001 decision D-19, the `sql.ts` pattern of

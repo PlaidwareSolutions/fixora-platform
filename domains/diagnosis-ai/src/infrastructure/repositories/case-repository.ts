@@ -20,9 +20,9 @@ import {
   isToken,
   isUuid,
   isText,
-} from '../../domain/checks.js';
-import { DIAGNOSIS_CASE_NOT_FOUND } from '../../domain/errors.js';
-import { mediaObjectKey } from '../../domain/media-key.js';
+} from '../../domain/value-objects/checks.js';
+import { DIAGNOSIS_CASE_NOT_FOUND } from '../../domain/errors/diagnosis-errors.js';
+import { mediaObjectKey } from '../../domain/value-objects/media-key.js';
 import type {
   DiagnosticCase,
   DiagnosticCaseAggregate,
@@ -32,7 +32,7 @@ import type {
   NewDiagnosticCase,
   NewMediaAsset,
   Transcript,
-} from '../../domain/model.js';
+} from '../../domain/aggregates/model.js';
 import {
   isCaseStatus,
   isMediaDeletionStatus,
@@ -40,7 +40,7 @@ import {
   isMediaProcessingStatus,
   isMediaRetentionPolicy,
   isTranscriptSource,
-} from '../../domain/vocabulary.js';
+} from '../../domain/value-objects/vocabulary.js';
 import {
   type AnswerRow,
   type CaseRow,

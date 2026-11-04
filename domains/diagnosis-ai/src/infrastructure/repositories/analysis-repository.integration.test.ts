@@ -1,3 +1,4 @@
+import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -12,8 +13,10 @@ import {
   recordAnalysis,
   registerVersions,
   rejection,
+  type TestHandle,
+  closeTestDatabase,
+  openTestDatabase,
 } from './diagnosis.test-support.js';
-import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * AC-3 and AC-5 of FIX-DIAG-001 (invariants 1 and 2): an AIAnalysis cannot be stored without the
@@ -30,7 +33,7 @@ describe('FIX-DIAG-001 AC-3: the AIAnalysis repository and table', () => {
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(work);
 
   beforeAll(async () => {
-    handle = await openTestDatabase();
+    handle = await openTestDatabase(testing);
   });
   afterAll(async () => {
     await closeTestDatabase(handle);

@@ -1,3 +1,4 @@
+import * as testing from '@fixora/platform-database/testing';
 import type { Database } from '@fixora/platform-database';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -8,13 +9,15 @@ import {
   MEDIA_PROCESSING_STATUSES,
   MEDIA_RETENTION_POLICIES,
   REVIEW_STATUSES,
-} from '../../domain/vocabulary.js';
+} from '../../domain/value-objects/vocabulary.js';
 import {
   constraintOf,
   newId,
   rejection,
+  type TestHandle,
+  closeTestDatabase,
+  openTestDatabase,
 } from './diagnosis.test-support.js';
-import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * AC-1, AC-2, AC-5 and AC-6 of FIX-DIAG-001 against a real PostgreSQL: migration `0021` creates all
@@ -63,7 +66,7 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
   };
 
   beforeAll(async () => {
-    handle = await openTestDatabase();
+    handle = await openTestDatabase(testing);
   });
   afterAll(async () => {
     await closeTestDatabase(handle);

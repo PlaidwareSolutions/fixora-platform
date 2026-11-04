@@ -1,3 +1,4 @@
+import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -10,8 +11,10 @@ import {
   newId,
   rejection,
   registerVersions,
+  type TestHandle,
+  closeTestDatabase,
+  openTestDatabase,
 } from './diagnosis.test-support.js';
-import { type TestHandle, closeTestDatabase, openTestDatabase } from '../../test-support/database.js';
 
 /**
  * AC-7 for the DiagnosticCase aggregate against a real PostgreSQL (FIX-DIAG-001 D-3, D-4, D-12,
@@ -37,7 +40,7 @@ describe('FIX-DIAG-001 AC-7: the DiagnosticCase repository', () => {
   });
 
   beforeAll(async () => {
-    handle = await openTestDatabase();
+    handle = await openTestDatabase(testing);
   });
   afterAll(async () => {
     await closeTestDatabase(handle);

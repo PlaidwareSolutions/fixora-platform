@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { isUuid, isToken, isCode, isConfidence, isText, isChecksum } from './checks.js';
-import { DIAGNOSIS_ERRORS } from './errors.js';
+import { DIAGNOSIS_ERRORS } from '../errors/diagnosis-errors.js';
 import { diagnosisLogContext } from './log-context.js';
 import { mediaObjectKey } from './media-key.js';
 import * as vocabulary from './vocabulary.js';
