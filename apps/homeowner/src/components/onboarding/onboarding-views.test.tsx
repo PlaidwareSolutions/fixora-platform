@@ -1,0 +1,283 @@
+import type { PropertyResponse, PropertyTwinResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import { EMPTY_ADDRESS } from '../../lib/onboarding-property/address';
+import { AddressFormView } from './address-form';
+import { DoneView } from './done-view';
+import { EquipmentStepView } from './equipment-step-view';
+import { CreatedView, OutOfAreaView } from './outcome-views';
+import { WaitlistView } from './waitlist-view';
+
+const noop = () => undefined;
+
+const property = (market: string | null): PropertyResponse => ({
+  property_id: '11111111-1111-4111-8111-111111111111',
+  household_id: '22222222-2222-4222-8222-222222222222',
+  status: 'DRAFT',
+  version: 1,
+  address: null,
+  geography: {
+    market_id: null,
+    market_name: market,
+    time_zone: null,
+    service_region_id: null,
+    service_region_name: market === null ? null : 'Region',
+    community_id: null,
+    community_name: null,
+  },
+  status_changed_at: '2026-01-01T00:00:00Z',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+});
+
+const twin = (systems: number): PropertyTwinResponse => ({
+  property: property('Market'),
+  systems: Array.from({ length: systems }, (_, i) => ({
+    system_id: `s${String(i)}`,
+    category_key: 'plumbing',
+    created_at: '2026-01-01T00:00:00Z',
+  })),
+  equipment: [],
+  facts: [],
+});
+
+const html = (node: React.ReactElement): string => renderToStaticMarkup(node);
+
+describe('the address form (AC-12)', () => {
+  it('starts empty, labelled, with browser autocomplete tokens and no location use', () => {
+    const markup = html(
+      <AddressFormView
+        fields={EMPTY_ADDRESS}
+        errors={{}}
+        busy={false}
+        households={['a']}
+        householdId="a"
+        onHousehold={noop}
+        onChange={noop}
+        onSubmit={noop}
+      />,
+    );
+    for (const label of ['Street address', 'City', 'State (two letters)', 'ZIP code']) {
+      expect(markup).toContain(label);
+    }
+    expect(markup).toContain('postal-code');
+    expect(markup).not.toContain('geolocation');
+  });
+
+  it('shows field errors as alerts and a household choice only for several', () => {
+    const markup = html(
+      <AddressFormView
+        fields={EMPTY_ADDRESS}
+        errors={{ postal: 'Enter a five-digit ZIP code.' }}
+        busy
+        households={['a', 'b']}
+        householdId="a"
+        onHousehold={noop}
+        onChange={noop}
+        onSubmit={noop}
+      />,
+    );
+    expect(markup).toContain('role="alert"');
+    expect(markup).toContain('Household 2');
+    expect(markup).toContain('disabled');
+  });
+});
+
+describe('the out-of-area view (AC-02, AC-03)', () => {
+  const view = (checked: boolean) =>
+    html(
+      <OutOfAreaView
+        consentChecked={checked}
+        onConsent={noop}
+        joined={false}
+        consentOnRecord={false}
+        busy={false}
+        onJoin={noop}
+        onSaveAnyway={noop}
+      />,
+    );
+  it('renders the consent unchecked, the join disabled, the placeholder note and no served wording', () => {
+    const markup = view(false);
+    expect(markup).not.toContain('checked=""');
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Join the waitlist/);
+    expect(markup).toContain(
+      'Placeholder wording, not for release; for counsel review under FD-14 F-1.',
+    );
+    expect(markup).toContain('does not serve your area yet');
+    expect(markup).not.toContain('Your home is saved');
+  });
+  it('enables the join once the box is checked', () => {
+    expect(view(true)).not.toMatch(/<button[^>]*disabled[^>]*>Join the waitlist/);
+  });
+});
+
+describe('the created view and the access states (AC-01, AC-11, AC-14)', () => {
+  const view = (market: string | null, access: 'waiting' | 'ready' | 'pending') =>
+    html(
+      <CreatedView
+        property={property(market)}
+        access={access}
+        onRecheck={noop}
+        equipmentHref="/e"
+        doneHref="/d"
+      />,
+    );
+  it('names the market the server returned and links on once ready', () => {
+    const markup = view('Some market', 'ready');
+    expect(markup).toContain('Some market');
+    expect(markup).toContain('href="/e"');
+  });
+  it('shows the waiting state without links and never not-found', () => {
+    const markup = view('Some market', 'waiting');
+    expect(markup).toContain('Setting up access');
+    expect(markup).not.toContain('href="/e"');
+    expect(markup).not.toContain('Not found');
+  });
+  it('shows the pending state with a manual re-check, not an error', () => {
+    const markup = view('Some market', 'pending');
+    expect(markup).toContain('still finishing setting up access');
+    expect(markup).toContain('Check again');
+    expect(markup).not.toContain('Not found');
+  });
+  it('offers no service action for an unserved area', () => {
+    const markup = view(null, 'ready');
+    expect(markup).toContain('does not serve this area yet');
+    expect(markup).not.toContain('Market</dt>');
+  });
+});
+
+describe('the equipment step (AC-07, AC-12)', () => {
+  const values = {
+    systemCategory: 'plumbing',
+    systemId: 's0',
+    equipmentCategory: 'furnace',
+    model: '',
+    serial: '',
+  } as const;
+  it('offers only the system form until a system exists, and a skip', () => {
+    const markup = html(
+      <EquipmentStepView
+        twin={twin(0)}
+        values={values}
+        errors={{}}
+        busy={false}
+        onChange={noop}
+        onAddSystem={noop}
+        onAddEquipment={noop}
+        onFinish={noop}
+      />,
+    );
+    expect(markup).toContain('Add system');
+    expect(markup).not.toContain('Add equipment</button>');
+    expect(markup).toContain('Skip for now');
+    expect(markup).not.toMatch(/brand|age of/i);
+  });
+  it('offers the equipment form and Finish once a system exists', () => {
+    const markup = html(
+      <EquipmentStepView
+        twin={twin(1)}
+        values={values}
+        errors={{ model: 'That is too long.' }}
+        busy={false}
+        onChange={noop}
+        onAddSystem={noop}
+        onAddEquipment={noop}
+        onFinish={noop}
+      />,
+    );
+    expect(markup).toContain('Add equipment</button>');
+    expect(markup).toContain('Finish');
+    expect(markup).toContain('That is too long.');
+  });
+});
+
+describe('the confirmation', () => {
+  it('shows the status the server returned and links to the dashboard', () => {
+    const markup = html(<DoneView twin={twin(1)} />);
+    expect(markup).toContain('Saved as a draft');
+    expect(markup).not.toContain('>DRAFT<');
+    expect(markup).toContain('href="/property?property=');
+    expect(markup).toContain('Plumbing');
+  });
+});
+
+describe('the waitlist view (AC-04, AC-12)', () => {
+  const entry = {
+    waitlist_entry_id: 'e1',
+    postal_code: '12345',
+    market_id: null,
+    created_at: '2026-01-01T00:00:00Z',
+  };
+  it('shows Leave per entry and Withdraw as a separate control, with the placeholder note', () => {
+    const markup = html(
+      <WaitlistView
+        entries={[entry]}
+        consentGranted
+        busy={false}
+        onLeave={noop}
+        onWithdraw={noop}
+      />,
+    );
+    expect(markup).toContain('Leave the waitlist');
+    expect(markup).toContain('Withdraw my consent');
+    expect(markup).toContain(
+      'Placeholder wording, not for release; for counsel review under FD-14 F-1.',
+    );
+  });
+  it('says so when there are no entries and offers no withdraw without consent', () => {
+    const markup = html(
+      <WaitlistView
+        entries={[]}
+        consentGranted={false}
+        busy={false}
+        onLeave={noop}
+        onWithdraw={noop}
+      />,
+    );
+    expect(markup).toContain('You are not on a waitlist');
+    expect(markup).not.toContain('Withdraw my consent');
+  });
+});
+
+describe('review copy and paths', () => {
+  const view = (consentOnRecord: boolean, checked = false) =>
+    html(
+      <OutOfAreaView
+        consentChecked={checked}
+        onConsent={noop}
+        joined={false}
+        consentOnRecord={consentOnRecord}
+        busy={false}
+        onJoin={noop}
+        onSaveAnyway={noop}
+      />,
+    );
+  it('shows the withdraw path when consent is on record without a waitlist entry (L2)', () => {
+    const markup = view(true);
+    expect(markup).toContain('consent-on-record');
+    expect(markup).toContain('href="/waitlist"');
+    expect(view(false)).not.toContain('consent-on-record');
+  });
+  it('scopes the no-consent sentence to the waitlist and marks it a placeholder (review 4)', () => {
+    const markup = view(false);
+    expect(markup).toContain('we do not add you to the waitlist');
+    expect(markup).not.toContain('keep nothing');
+    expect(markup).toContain('counsel review under FD-14 F-1');
+  });
+  it('marks the joined promise a placeholder too', () => {
+    const markup = html(
+      <OutOfAreaView
+        consentChecked
+        onConsent={noop}
+        joined
+        consentOnRecord={false}
+        busy={false}
+        onJoin={noop}
+        onSaveAnyway={noop}
+      />,
+    );
+    expect(markup).toContain('We will tell you when Fixora serves your area.');
+    expect(markup).toContain('counsel review under FD-14 F-1');
+  });
+});

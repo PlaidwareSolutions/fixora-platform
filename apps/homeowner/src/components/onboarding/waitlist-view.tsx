@@ -1,0 +1,67 @@
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+
+import type { WaitlistEntryResponse } from '@fixora/api-client';
+
+import { WAITLIST_COPY } from '../../lib/onboarding-property/waitlist-copy';
+import { ROUTES } from '../../lib/routes';
+
+/** `/waitlist`: entries with Leave, and the consent with its separate Withdraw (D7). */
+export function WaitlistView({
+  entries,
+  consentGranted,
+  busy,
+  onLeave,
+  onWithdraw,
+  children,
+}: {
+  readonly entries: readonly WaitlistEntryResponse[];
+  readonly consentGranted: boolean;
+  readonly busy: boolean;
+  readonly onLeave: (entryId: string) => void;
+  readonly onWithdraw: () => void;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <>
+      <h1 tabIndex={-1}>Your waitlist</h1>
+      {entries.length === 0 ? (
+        <p data-testid="no-entries">
+          You are not on a waitlist. <Link href={ROUTES.propertyOnboarding}>Add your home</Link>
+        </p>
+      ) : (
+        <ul>
+          {entries.map((entry) => (
+            <li key={entry.waitlist_entry_id}>
+              ZIP {entry.postal_code}{' '}
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`Leave the waitlist for ZIP ${entry.postal_code}`}
+                onClick={() => {
+                  onLeave(entry.waitlist_entry_id);
+                }}
+              >
+                Leave the waitlist
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h2>Your consent</h2>
+      <p data-testid="consent-state">
+        {consentGranted
+          ? 'You agreed to be contacted when Fixora serves your area.'
+          : 'You have not agreed to be contacted about the waitlist.'}
+      </p>
+      <p>{WAITLIST_COPY.leaveExplainer}</p>
+      <p className="muted">{WAITLIST_COPY.explainerNote}</p>
+      {consentGranted ? (
+        <button type="button" disabled={busy} onClick={onWithdraw}>
+          Withdraw my consent
+        </button>
+      ) : null}
+      {children}
+    </>
+  );
+}

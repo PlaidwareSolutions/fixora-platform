@@ -7,7 +7,11 @@ import { CONTROL_ORIGIN } from './ports.js';
 
 /** The fixture profiles (`apps/api/src/test-support/e2e-authorizer.ts`); FIX-HO-002/003 may append. */
 export type E2eProfile =
-  'homeowner' | 'homeowner-unverified' | 'no-permissions' | 'registration-denied';
+  | 'homeowner'
+  | 'homeowner-unverified'
+  | 'no-permissions'
+  | 'registration-denied'
+  | 'platform-admin';
 
 export interface TestPrincipal {
   /** The fixture bearer token, `fixture-<uuid>`. */
@@ -60,4 +64,24 @@ export async function restoreProvider(): Promise<void> {
  */
 export async function drainOutbox(): Promise<void> {
   await post('/outbox/drain');
+}
+
+/**
+ * Gives the registered user behind a minted `platform-admin` token the platform_admin assignment
+ * (FIX-HO-002 D11). The user must exist first (register through the API); answers 404 until then.
+ */
+export async function grantPlatformAdmin(principal: TestPrincipal): Promise<void> {
+  await post(`/principals/${principal.token}/platform-admin`);
+}
+
+/**
+ * Adds the registered user behind `member` to a household as a plain `member` (FIX-HO-002 D11).
+ * Invitations fail closed (`IDENTITY_INVITATIONS_UNAVAILABLE`, OD-ID-002-01 open), so the fixture
+ * seeds the membership row from the control server instead of inviting and accepting.
+ */
+export async function addHouseholdMember(
+  householdId: string,
+  member: TestPrincipal,
+): Promise<void> {
+  await post(`/households/${householdId}/members`, { token: member.token });
 }

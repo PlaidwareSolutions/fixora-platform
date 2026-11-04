@@ -32,8 +32,21 @@ export interface GrantWaitOptions {
   readonly schedule?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-function isNotFound(result: ApiResult<unknown>): boolean {
+/** The stable code `getProperty` and `getPropertyTwin` answer for a property the caller cannot see yet. */
+export const PROPERTY_NOT_FOUND_CODE = 'HOME_PROPERTY_NOT_FOUND';
+
+function isNotFoundStatus(result: ApiResult<unknown>): boolean {
   return !result.ok && result.failure.kind === 'api' && result.failure.status === 404;
+}
+
+/** The expected window is that code on a 404; any other 404 (a missing route, say) is final. */
+function isNotYet(result: ApiResult<unknown>): boolean {
+  return (
+    !result.ok &&
+    result.failure.kind === 'api' &&
+    result.failure.status === 404 &&
+    result.failure.code === PROPERTY_NOT_FOUND_CODE
+  );
 }
 
 function isAborted(signal?: AbortSignal): boolean {
@@ -73,7 +86,9 @@ export async function waitForPropertyAccess<T>(
     const result = await read();
     if (isAborted(signal)) return { kind: 'aborted' };
     if (result.ok) return { kind: 'ready', data: result.data };
-    if (!isNotFound(result)) return { kind: 'failed', result };
+    if (!isNotYet(result)) {
+      return isNotFoundStatus(result) ? { kind: 'not_found', result } : { kind: 'failed', result };
+    }
     if (!options.expectGrant) return { kind: 'not_found', result };
     if (waited >= ACCESS_GRANT_WAIT.totalMs) return { kind: 'pending' };
     const step = Math.min(delay, ACCESS_GRANT_WAIT.totalMs - waited);
