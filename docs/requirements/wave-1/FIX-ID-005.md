@@ -193,7 +193,7 @@ None. Authorisation is never switched by a flag.
 ## Acceptance Criteria
 
 - [x] AC-01: The deployed `apps/api` composition uses the Customer & Identity `Authorizer`. `DENY_ALL_AUTHORIZER` remains the default only where no implementation is composed (bootstrap test).
-- [ ] AC-02: For every Customer & Identity route: anonymous gets 401; authenticated without the permission gets 403 and writes no `identity`, audit, outbox or idempotency row; a household or property outside the actor's relationships gets 404 (route-table-driven test).
+- [x] AC-02: For every Customer & Identity route: anonymous gets 401; authenticated without the permission gets 403 and writes no `identity`, audit, outbox or idempotency row; a household or property outside the actor's relationships gets 404 (route-table-driven test).
 - [x] AC-03: A `market` or `organization` assignment grants nothing in Wave 1, and `platform_admin` is allowed through ADR-0012 R17 (b) (ADR-0012 R9 and Verification).
 - [ ] AC-04: A member of household H1 is refused on household H2 and on H2's properties, with 404. No household role holds a payer permission (ADR-0012 R15).
 - [x] AC-05: After `RevokeRole` or `RevokePropertyAccess` commits, the next request is denied (ADR-0011 R2).
@@ -267,4 +267,4 @@ None here. FIX-VS-001 exercises authorisation end to end. After merge, the `apps
 - [x] Tests pass (all root commands of operating model section 4 at the PR head).
 - [x] Observability added (authorisation outcome metrics and latency; `error_code` on every refusal).
 - [x] Failure/Ops behavior implemented (fail-closed outage paths, no bypass).
-- [ ] Docs updated (`platform/auth/README.md` "Boundaries", `apps/api/README.md` composition, domain README with the matrix, progress report findings Z-5, Z-6, Z-8 and Z-11 updated by the reconciliation).
+- [x] Docs updated (`platform/auth/README.md` "Boundaries", `apps/api/README.md` composition, domain README with the matrix, progress report findings Z-5, Z-6, Z-8 and Z-11 updated by the reconciliation).

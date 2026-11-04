@@ -331,8 +331,8 @@ internal `actor_id` enters once the identity mapping exists.
   (section 31).
 - Not here, with owners: HTTP wiring, request pipeline and anonymous-route policy (FIX-API-001);
   OpenAPI security schemes and the codes in the contract (FIX-API-002); roles, permissions as
-  data, memberships, access grants and the `Authorizer` implementation (Customer & Identity,
-  FIX-ID-001); route-level enforcement that every privileged handler calls `authorize`, and 404
+  data, memberships and access grants (Customer & Identity, FIX-ID-001) and the `Authorizer`
+  implementation (Customer & Identity, FIX-ID-005); route-level enforcement that every privileged handler calls `authorize`, and 404
   hiding (FIX-API-001 and the owning domains); step-up, recent authentication, separation of
   duties and system principals (no owner assigned); policy (FIX-PLAT-006); audit and the audit `actor` (FIX-SEC-003);
   the identity mapping and `identity` persistence (Customer & Identity, FIX-ID-001); metrics
