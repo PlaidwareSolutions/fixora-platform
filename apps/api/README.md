@@ -31,6 +31,11 @@ pool uses `REQUEST_POOL_SETTINGS`; ADR-0011 P1 to P3; since FIX-HOME-004 D6 with
 outbox, `createOutbox` over the event contracts loaded and validated from the repository checkout
 (`loadEventContracts`, the root found from the module's own path as the worker does) right after the
 configuration, before anything opens, so a checkout without valid contracts refuses to start), the
+Trust & Risk composition (`src/composition/trust-risk.ts`, FIX-RISK-005 D1, D4, D8: the domain's
+application through its `./application` entry with the declared policies and the same outbox; its
+create route reads a scope's geography path from Home Intelligence's facade `getGeographyPath` on the
+decision pool, and its approve route reads the sole-holder fact from the Customer & Identity facade
+query `isSoleActivePlatformHolder` on the decision pool, advisory and failing closed), the
 router and the server (the unselected provider until the identity vendor arrives, and the Customer &
 Identity authoriser of FIX-ID-005), listens on `PORT` until the signal aborts, then stops accepting connections,
 closes each connection as its response finishes, waits at most the request deadline for the rest,
@@ -304,6 +309,22 @@ waitlist-size gauge read with `request.afterCommit`, a pipeline hook (`src/http/
 runs once the request transaction has committed and the result was applied (never on a rollback or
 a replay), after the response is written; a failing hook is logged and changes nothing.
 
+FIX-RISK-005 (decisions D2 to D9; the route table of `docs/implementation/FIX-RISK-005-plan.md`
+section 1.2.1) adds the 11 Trust & Risk authoring routes in `src/routes/trust-risk.ts`, under
+`/api/v1/manage`: `GET /policies`, `POST /policies/{policyName}/versions`,
+`GET /policy-versions/{versionId}`, the versioned `POST`s `validate`, `approve`, `activate` and
+`retire` on a version, `GET /policy-decisions/{decisionId}`, `POST /retention-holds`, the versioned
+`POST /retention-holds/{holdId}/release` and `GET /retention-holds?subject_type=&subject_id=`. Each
+declares `access` with its Trust & Risk permission, on the version, decision or hold where the key has
+a resource type (ADR-0012 R17); each mutation is idempotent and calls one FIX-RISK-002 command in the
+request transaction. Two facts are command input read in the route (ADR-0011 S4): a Market or Service
+Region scope's path (an unknown node is `POLICY_SCOPE_INVALID` `unknown-node`) and the sole-holder
+fact, read on every approval; a failed, timed-out or malformed read is `RISK_INPUT_SOURCE_UNAVAILABLE`
+(503, retryable) with nothing written. A decision or hold the caller may not read answers its
+not-found code exactly like an unknown id (D5). Refusals are counted on `trust_risk.route.refused`
+(`operation`, `error_code`); the retire route counts `trust_risk.policy_version.retired{path=command}`
+after its commit, for a retirement only (FIX-RISK-004 hand-off H-3).
+
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
 `API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted;
 `API_CORS_ALLOWED_ORIGINS`, required and undefaulted: `none` or exact `https` origins, `http` only
@@ -425,7 +446,29 @@ deadline whose late commit a retry replays (`home-failures`). FIX-HOME-006 adds 
 refusals), `home-waitlist` (consent granted, refused and unavailable, duplicate joins, leave and the
 removal path, demand, no ZIP in logs or audit rows), the `0018` rows in `home-permissions`, the port
 contract suite `waitlist-consent-port` (the fake and the real adapter on a one-connection decision
-pool) and the P1 pool-saturation test `waitlist-pools`.
+pool) and the P1 pool-saturation test `waitlist-pools`. FIX-RISK-005 adds `risk-routes` (each
+lifecycle route end to end, the scoped versions over the seeded placeholder market and region, the
+refused and failed geography reads, idempotent replays, stale versions, the hold routes),
+`risk-access` (the authorization matrix over every route, with row counts of `identity`, `risk`,
+audit, outbox and idempotency), `risk-approval` (separation of duties in Staging, Production and
+Development), `risk-failures` (a failure before commit on each mutating route, the database outage,
+concurrent activation, the job and retire race), `risk-audit` (coverage and content) and
+`risk-permissions` (the `0020` rows), with `src/test-support/risk-api.ts` (the fixture policy, a
+platform-scope test authoriser and the route walk). `risk-real-authorizer` re-proves the matrix against
+the Customer & Identity `Authorizer`.
+FIX-HOME-005 adds the authorization matrix `home-matrix` (all 27 Home routes against the six actor
+kinds of `src/test-support/home-actors.ts` - anonymous, stranger, a `market`-only holder, member,
+owner and admin - including the archived property, the precise 403/404 denies, hidden and unknown
+ids, another user's waitlist entry, the authoriser unavailable or malformed, and the denial log
+lines), the audit inventory `home-audit` (the 18 material actions, one minimised row each, and the
+FIX-HOME-004 event per mapped command), `home-concurrency` (two commands at one version, two
+archives, two coverage replacements), two more `home-failures` cases (a geography command and a join
+failing after the audit write) and the unit suite `home-policy-review` (no `EvaluatePolicy` port, no
+policy or feature-flag import, no role name in the matrix). **A new Home route is added to the
+matrix table in `home-matrix.integration.test.ts`;** its first test fails until it is, and
+`routes/home.test.ts` refuses a route without a permission (AC-10). The matrix runs once per actor
+provider: the test authoriser, then the composed Customer & Identity `Authorizer`
+(`test-support/home-actors.ts`).
 Every response they read is checked against its schema with `assertResponseMatchesSchema`
 (`@fixora/platform-api-contract/testing`) and every error code against the operation's catalog.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap

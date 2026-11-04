@@ -44,7 +44,10 @@ property access revocation and the privileged commands under `/api/v1/manage` (t
 Intelligence operations under `/api/v1/properties`: the composed property list, creation, the reads
 of a property, its Digital Twin, its equipment and a fact's provenance history, and the commands on
 an existing property (address, activation, archiving, systems, equipment, identification, a fact's
-dispute and correction; `docs/implementation/FIX-HOME-002-plan.md` section 1.2.1). Each is
+dispute and correction; `docs/implementation/FIX-HOME-002-plan.md` section 1.2.1), the FIX-HOME-006
+serviceability, waitlist and geography operations and, since FIX-RISK-005, the 11 Trust & Risk
+authoring operations under `/api/v1/manage` (policies, policy versions and their four transitions,
+policy decisions and retention holds; `docs/implementation/FIX-RISK-005-plan.md` section 1.2.1). Each is
 authenticated with `bearerAuth`, each mutation declares the required `Idempotency-Key` header (kept
 30 days, FD-14 statement 8; a retry after that is a new request), the four account commands and the
 eleven Home commands on an existing property require `expected_version` and declare 409, each request and success body is a named `*Request` or
