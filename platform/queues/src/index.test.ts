@@ -8,6 +8,7 @@ describe('the entry points', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'DEFAULT_EVENT_QUEUE',
       'EVENT_CONSUMER_TIMEOUT',
+      'EVENT_REDISPATCH_EXPIRED',
       'EVENT_DISPATCH_JOB',
       'EVENT_QUEUE_ROUTES',
       'KEY_SEGMENT',

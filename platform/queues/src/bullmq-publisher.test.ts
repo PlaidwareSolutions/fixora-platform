@@ -37,6 +37,7 @@ function fakeQueues(failure?: Error) {
         added.push({ queue: name, name: jobName, data, jobId: opts.jobId });
         return Promise.resolve({ id: opts.jobId });
       },
+      getJob: () => Promise.resolve(undefined),
       close: () => {
         closed.push(name);
         return Promise.resolve();

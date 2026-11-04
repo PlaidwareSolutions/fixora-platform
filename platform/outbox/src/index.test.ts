@@ -21,13 +21,16 @@ describe('the entry points', () => {
       'outboxDispatchSection',
       'parkEvent',
       'readDispatchFailures',
+      'readOpenJobFailureKeys',
       'readOpenJobFailures',
       'readOutboxBacklog',
       'readOutboxHealth',
+      'readWatchedEvents',
       'recordDispatchFailure',
       'recordJobFailure',
       'resolveJobFailure',
       'retryParked',
+      'settleRedispatch',
       'withPublishTimeout',
     ]);
     expect(entry.OUTBOX_TABLE).toBe('platform.outbox_events');
