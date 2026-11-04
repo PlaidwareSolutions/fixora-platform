@@ -51,7 +51,10 @@ export interface EventQueuePublisher {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function assertEnvelopeIdentity(envelope: unknown, where: string): asserts envelope is EventEnvelope {
+function assertEnvelopeIdentity(
+  envelope: unknown,
+  where: string,
+): asserts envelope is EventEnvelope {
   if (
     !isRecord(envelope) ||
     typeof envelope.event_id !== 'string' ||
@@ -59,7 +62,9 @@ function assertEnvelopeIdentity(envelope: unknown, where: string): asserts envel
     typeof envelope.event_type !== 'string' ||
     envelope.event_type === ''
   ) {
-    throw new TypeError(`${where}: envelope must carry a lower-case uuid event_id and an event_type`);
+    throw new TypeError(
+      `${where}: envelope must carry a lower-case uuid event_id and an event_type`,
+    );
   }
 }
 

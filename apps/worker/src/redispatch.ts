@@ -1,0 +1,253 @@
+import type { Database } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
+import {
+  type EventConsumer,
+  consumerOperation,
+  readProcessedEvents,
+} from '@fixora/platform-idempotency';
+import {
+  type Logger,
+  type Telemetry,
+  defineCounter,
+  describeError,
+} from '@fixora/platform-observability';
+import {
+  type WatchedEvent,
+  type WatchedEventsPosition,
+  readOpenJobFailureKeys,
+  readWatchedEvents,
+  recordJobFailure,
+  settleRedispatch,
+} from '@fixora/platform-outbox';
+import { EVENT_REDISPATCH_EXPIRED, type EventQueuePublisher } from '@fixora/platform-queues';
+import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
+import { isRecord } from '@fixora/shared-types';
+
+/**
+ * The redispatch sweep (FIX-EVT-003B; closes open limitation N of FIX-ID-004 plan section 1.11).
+ * PostgreSQL decides what is delivered; Redis only carries jobs. A published outbox row is
+ * *watched* until the sweep marks it settled (`redispatch_settled_at`, migration 0022). For each
+ * watched row the sweep finds the registered consumers that read its version and have neither a
+ * marker (`consumeOnce` applied it) nor an open failure record (the retry path or an operator owns
+ * it): those are the consumers still owed the event. If none is owed, the row is settled. If some
+ * are owed and Redis no longer holds the job (`hasJob`), the stored envelope is published again
+ * through the normal path with the event id as the job id, so the consumers apply it under
+ * `consumeOnce`; a job that is still in Redis (waiting, delayed, active, or retained) is left alone.
+ * A row older than the redelivery cutoff (the marker window less the redelivery horizon of
+ * `assertRedeliveryHorizon`) is never redispatched: it is recorded in `platform.job_failures`
+ * (`event-redispatch`, `EVENT_REDISPATCH_EXPIRED`) for an operator check and settled. Nothing is
+ * logged or recorded but ids, names and codes: never a payload.
+ */
+
+/** The `job_type` of an expired-row record, and the scheduler job's name. */
+export const EVENT_REDISPATCH_JOB_NAME = 'event-redispatch';
+
+/** Engineering constants (D4): no worker variable, so no deployment change. */
+export const EVENT_REDISPATCH_SETTINGS = Object.freeze({
+  intervalMs: 60_000,
+  runBoundMs: 30_000,
+  pageSize: 200,
+});
+
+export const EVENTS_REDISPATCHED = defineCounter({
+  name: 'events.redispatch.redispatched',
+  unit: '1',
+  description:
+    'Consumer deliveries re-sent from the outbox after Redis lost the job (FIX-EVT-003B)',
+  labels: ['consumer'],
+});
+export const EVENTS_REDISPATCH_EXPIRED = defineCounter({
+  name: 'events.redispatch.expired',
+  unit: '1',
+  description:
+    'Published rows past the redelivery cutoff recorded for an operator check (FIX-EVT-003B)',
+  labels: [],
+});
+
+export interface RedispatchSettings {
+  readonly intervalMs: number;
+  readonly runBoundMs: number;
+  /** Rows read per page, 1 to 1000. */
+  readonly pageSize: number;
+}
+
+export interface RedispatchJobOptions {
+  readonly database: Pick<Database, 'transaction'>;
+  readonly publisher: Pick<EventQueuePublisher, 'publish' | 'hasJob' | 'isAvailable'>;
+  readonly consumers: readonly EventConsumer[];
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  readonly settings: RedispatchSettings;
+  /**
+   * The oldest age, in milliseconds, at which a row is still redispatched: the 30-day marker window
+   * less the redelivery horizon (the worker computes it from the same settings
+   * `assertRedeliveryHorizon` checks).
+   */
+  readonly maxAgeMs: number;
+  readonly clock?: () => Date;
+}
+
+const pair = (consumer: string, eventId: string): string => `${consumer}|${eventId}`;
+
+export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob {
+  if (!isRecord(options) || !isRecord(options.database) || !isRecord(options.publisher)) {
+    throw new TypeError('createRedispatchJob: database and publisher are required');
+  }
+  const { settings } = options;
+  if (
+    !Number.isSafeInteger(settings.intervalMs) ||
+    !Number.isSafeInteger(settings.runBoundMs) ||
+    settings.runBoundMs < 1 ||
+    settings.runBoundMs >= settings.intervalMs ||
+    !Number.isSafeInteger(settings.pageSize) ||
+    settings.pageSize < 1 ||
+    settings.pageSize > 1000
+  ) {
+    throw new TypeError(
+      'createRedispatchJob: settings need a run bound below the interval and a page size from 1 to 1000',
+    );
+  }
+  if (!Number.isSafeInteger(options.maxAgeMs) || options.maxAgeMs < 1) {
+    throw new TypeError('createRedispatchJob: maxAgeMs must be a positive integer');
+  }
+  const { database, publisher, telemetry } = options;
+  const logger = options.logger.child({ component: 'event-redispatch' });
+  const clock = options.clock ?? (() => new Date());
+  const redispatched = telemetry.counter(EVENTS_REDISPATCHED);
+  const expiredCount = telemetry.counter(EVENTS_REDISPATCH_EXPIRED);
+  const byType = new Map<string, EventConsumer[]>();
+  for (const consumer of options.consumers) {
+    byType.set(consumer.eventType, [...(byType.get(consumer.eventType) ?? []), consumer]);
+  }
+  const readers = (event: WatchedEvent): EventConsumer[] =>
+    (byType.get(event.envelope.event_type) ?? []).filter((c) =>
+      c.versions.includes(event.envelope.event_version),
+    );
+
+  async function run(context: JobRunContext): Promise<JobRunResult> {
+    const totals = { scanned: 0, settled: 0, redispatched: 0, expired: 0, in_flight: 0 };
+    const summary = (extra?: string) => ({
+      ...totals,
+      ...(extra === undefined ? {} : { stopped: extra }),
+    });
+    // Redis down: nothing is read, redispatched or marked; the next run retries (AC-06)
+    if (!publisher.isAvailable()) {
+      return { outcome: 'failed', summary: summary('redis_unavailable') };
+    }
+    const stop = (): boolean => context.signal.aborted || context.boundReached();
+    let after: WatchedEventsPosition | undefined;
+    try {
+      while (!stop()) {
+        const now = clock();
+        const expiryBefore = now.getTime() - options.maxAgeMs;
+        const page = await database.transaction((tx) =>
+          readWatchedEvents(tx, {
+            limit: settings.pageSize,
+            ...(after === undefined ? {} : { after }),
+          }),
+        );
+        if (page.length === 0) break;
+        totals.scanned += page.length;
+        const last = page.at(-1) as WatchedEvent;
+        after = { publishedAt: last.publishedAt, eventId: last.envelope.event_id };
+        const ids = page.map((e) => e.envelope.event_id);
+        const names = [...new Set(page.flatMap((e) => readers(e).map((c) => c.name)))];
+        const [processed, owned] = await database.transaction(async (tx) => [
+          await readProcessedEvents(tx, { consumers: names, eventIds: ids }),
+          await readOpenJobFailureKeys(tx, {
+            jobTypes: names.map(consumerOperation),
+            jobIds: ids,
+          }),
+        ]);
+        // who is still owed each event: reads the version, no marker, no open record
+        const owedBy = (event: WatchedEvent): string[] =>
+          readers(event)
+            .filter(
+              (c) =>
+                !processed.has(pair(c.name, event.envelope.event_id)) &&
+                !owned.has(`${consumerOperation(c.name)}|${event.envelope.event_id}`),
+            )
+            .map((c) => c.name);
+        const settle: string[] = [];
+        const candidates: { event: WatchedEvent; owed: string[] }[] = [];
+        const toRecord: { event: WatchedEvent; owed: string[] }[] = [];
+        for (const event of page) {
+          const owed = owedBy(event);
+          if (owed.length === 0) settle.push(event.envelope.event_id);
+          else if (event.publishedAt.getTime() < expiryBefore) toRecord.push({ event, owed });
+          else candidates.push({ event, owed });
+        }
+        // PostgreSQL decisions first, in one transaction: settle the finished rows and record the
+        // rows past the cutoff for an operator (never redispatched), then settle those too
+        await database.transaction(async (tx) => {
+          for (const { event } of toRecord) {
+            await recordJobFailure(tx, {
+              jobType: EVENT_REDISPATCH_JOB_NAME,
+              jobId: event.envelope.event_id,
+              entityType: event.envelope.aggregate_type,
+              entityId: event.envelope.aggregate_id,
+              code: EVENT_REDISPATCH_EXPIRED.code,
+              attemptCount: 1,
+              failedAt: now,
+              correlationId: event.envelope.correlation_id,
+            });
+          }
+          totals.settled += await settleRedispatch(
+            tx,
+            [...settle, ...toRecord.map((r) => r.event.envelope.event_id)],
+            now,
+          );
+        });
+        for (const { event, owed } of toRecord) {
+          totals.expired += 1;
+          expiredCount.add(1);
+          logger.warn('event past the redelivery cutoff recorded for an operator check', {
+            event_id: event.envelope.event_id,
+            event_type: event.envelope.event_type,
+            consumers: owed,
+            correlation_id: event.envelope.correlation_id,
+            outcome: 'expired',
+            error_code: EVENT_REDISPATCH_EXPIRED.code,
+          });
+        }
+        // then Redis: a row whose job is gone is published again; one whose job is there is left
+        for (const { event, owed } of candidates) {
+          if (stop()) return { outcome: 'interrupted', summary: summary('bound') };
+          if (await publisher.hasJob(event.envelope)) {
+            totals.in_flight += 1;
+            continue;
+          }
+          await publisher.publish(event.envelope);
+          totals.redispatched += owed.length;
+          for (const consumer of owed) {
+            redispatched.add(1, { consumer });
+            logger.info('event redispatched', {
+              event_id: event.envelope.event_id,
+              event_type: event.envelope.event_type,
+              consumer,
+              correlation_id: event.envelope.correlation_id,
+              outcome: 'redispatched',
+            });
+          }
+        }
+        if (page.length < settings.pageSize) break;
+      }
+    } catch (error) {
+      // a Redis or database failure: what was decided stays decided, nothing is re-marked, the
+      // next run retries; the code only, never the message
+      logger.warn('event redispatch run failed', describeError(error));
+      return {
+        outcome: 'failed',
+        summary: summary(isAppError(error) ? error.code : 'UNKNOWN'),
+      };
+    }
+    return { outcome: stop() ? 'interrupted' : 'succeeded', summary: summary() };
+  }
+
+  return Object.freeze({
+    name: EVENT_REDISPATCH_JOB_NAME,
+    intervalMs: settings.intervalMs,
+    runBoundMs: settings.runBoundMs,
+    run,
+  });
+}
