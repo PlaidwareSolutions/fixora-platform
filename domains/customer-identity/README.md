@@ -13,7 +13,7 @@ tables (migrations `0006` and `0007` in `platform/database/migrations/`, owner
 domain-private repositories and their domain errors, tested against a real PostgreSQL. Both
 contract entry points stay empty: commands, queries, routes and the facade are FIX-ID-002's,
 transition rules and invariants FIX-ID-003's, events FIX-ID-004's and the `Authorizer`
-FIX-ID-005's. `apps/api` keeps composing `DENY_ALL_AUTHORIZER`. Record:
+FIX-ID-005's. Record:
 `docs/implementation/FIX-ID-001-plan.md`. **FIX-ID-003** added the state machines, the invariant
 guards, the transition runners and the database backstop (migration `0012`); see "State machines
 and invariants" below and `docs/implementation/FIX-ID-003-plan.md`. **FIX-ID-002** adds the
@@ -197,8 +197,9 @@ with `recordAuditEvent`'s test-only `{ registry }` argument.
 Queries read on their own transaction: `GetCurrentUserContext` (`{ registered: false }` for an
 unmapped or erased principal; otherwise status, version, active households with their household
 roles as opaque strings, and the effective permissions), `GetPermissions` (keys reached through
-active `platform`-scope assignments and `RolePermission`, bytewise order; empty until FIX-ID-005
-seeds the matrix), `GetHousehold`, `ListHouseholdMembers` (active members),
+active `platform`-scope assignments and `RolePermission` and, since FIX-ID-005 D10, through the
+user's active household roles and `household_role_permissions`, for navigation only; distinct,
+bytewise order), `GetHousehold`, `ListHouseholdMembers` (active members),
 `GetPropertyAccess`, `GetEffectiveConsent` (the five types, `NOT_GRANTED` without a record) and
 `GetCommunicationPreferences`. Nothing caches an access, role or consent answer.
 
@@ -207,12 +208,38 @@ seeds the matrix), `GetHousehold`, `ListHouseholdMembers` (active members),
 `identity-application-migration` suite holds each equal to its `identity.permissions` row. `account.close` and
 `consent.withdraw` carry the R18 mark, `user.close` does not. The table, with intended holders, is
 in section 1.2.2 of the plan record and in the requirement's Authorization section; FIX-ID-005
-links roles to them. Registration and `account.read` must be allowed to an unmapped principal (an
-input to FIX-ID-005).
+links roles to them. Registration and `account.read` carry the `ownContext` mark (FIX-ID-005 D3):
+the `Authorizer` allows them to every authenticated principal, mapped or not.
+
+**Authorization (FIX-ID-005;** record `docs/implementation/FIX-ID-005-plan.md`**).**
+`createCustomerIdentityAuthorizer({ database, telemetry })` on `.` is the platform `Authorizer`
+port's implementation, named `customer-identity`, composed by `apps/api` in place of
+`DENY_ALL_AUTHORIZER`. Each decision opens one read transaction and reads current rows only (no
+cache): the principal through `AuthIdentityReference` (unmapped or erased: only the own-context
+keys); the permission row (none: deny); account status (`CLOSED`: own context only; `SUSPENDED`:
+own context and the R18 recovery keys only); then the resource: a key with no resource type is
+allowed on no resource or the user's own id when an active `platform`-scope assignment links it;
+a resource-bound key needs a resource of its type and is allowed through a `platform`-scope `staff`
+role (R17 (b)) or, for `household` and `property`, through the user's active membership and the
+household role's links in `identity.household_role_permissions` (R17 (a); a property through an
+active household grant). A `market` or `organization` assignment, a grant to a user directly and a
+`customer` role's link to a resource-bound key grant nothing. A failure is thrown as
+`AUTH_AUTHORIZER_UNAVAILABLE` (503). It records `identity.authorization.decisions` (`permission`,
+`result`) and `identity.authorization.duration_ms`; a request marked `purpose: 'visibility'` (the
+`apps/api` 404-rule probes) is counted on `identity.authorization.visibility_checks` instead, so a
+probe never shows as a decision (review R2). The matrix is migration `0019` and the plan's
+section 1.2.1; `platform_admin` holds no household key in Wave 1 (OD-ID-005-02).
+`RegisterUser` assigns the `homeowner` role in `platform` scope in the same transaction
+(OD-ID-002-03), audited with the registered system actor `customer-identity.registration`, and
+appends `USER_REGISTERED` (the user as actor) and `ROLE_ASSIGNED` (the registration actor) through
+the outbox in the same transaction (FIX-ID-004 D6). The facade
+query `isSoleActivePlatformHolder(userId, permissionKey)` answers whether the user is the only
+`ACTIVE` holder of a platform-scope permission (ADR-0010 PE-19), naming no role.
 
 **Entry points.** `.` (`src/contracts/public.ts`) is the cross-domain facade:
 `createCustomerIdentityFacade({ database })` with `resolveActor(provider, subject)`,
-`getPropertyAccess(userId)` and `getEffectiveConsent(userId)`, each on its own transaction; it
+`getPropertyAccess(userId)`, `getEffectiveConsent(userId)` and `isSoleActivePlatformHolder(userId,
+permissionKey)` (FIX-ID-005), each on its own transaction; it
 imports no `Transaction` and names no role key (`ARCH_FACADE_TRANSACTION`, `ARCH_FACADE_ROLE_KEY`).
 `./application` (`src/contracts/application.ts`) is the composition-root entry, importable only
 from `apps/*/src` (`ARCH_DOMAIN_APPLICATION_IMPORT`):

@@ -21,6 +21,7 @@ import { policyDefinitionSnapshotRule } from './policy-definition-snapshot.js';
 import { policyPurityRule } from './policy-purity.js';
 import { policyVersionWriteImportRule } from './policy-version-write-import.js';
 import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
+import { roleLiteralComparisonRule } from './role-literal-comparison.js';
 
 export interface ArchitectureRule {
   readonly code: ArchCode;
@@ -137,6 +138,12 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_BULLMQ_IMPORT',
     title: 'bullmq is imported only under platform/queues (FIX-ID-004 AC-10)',
     run: bullmqImportRule,
+  },
+  {
+    code: 'ARCH_ROLE_LITERAL_COMPARISON',
+    title:
+      'outside domains/customer-identity no module compares a role or household-role member with a string literal (ADR-0012 R10)',
+    run: roleLiteralComparisonRule,
   },
 ]);
 

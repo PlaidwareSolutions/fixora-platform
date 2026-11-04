@@ -362,10 +362,37 @@ activated fails closed with `POLICY_UNRESOLVED`.
   `trust_risk.policy_version.window_closed_active` (zero after a healthy run), one
   `policy effective-date run finished` line per run; the scheduler records duration and outcome.
 
+### Authoring routes (FIX-RISK-005)
+
+- **Composition-root entry.** `@fixora/domain-trust-risk/application` (`src/contracts/application.ts`,
+  decision D1, closing FIX-RISK-002 hand-off H-8) is imported only by `apps/*`: `createTrustRiskApplication`
+  with the request-pool database, the declared policies, the logger, the telemetry and a required
+  outbox returns `commands` (the seven lifecycle and hold commands, each `(tx, input)` in the route's
+  transaction), `queries` (`listPolicies`, `getPolicyVersion`, `getPolicyDecision`,
+  `getRetentionHolds`, each on its own transaction), the closed request readers `requests` and
+  `observations.retiredByCommand`. Responses use the API contract's snake_case names
+  (`src/application/queries/responses.ts`); the retire response says whether it retired or abandoned
+  (`operation`).
+- **`GetPolicyVersion`** (`src/application/queries/get-policy-version.ts`; specification section 8 as
+  amended by PR #187): one version's state, stored scope path, window and own values, placeholders kept
+  as `{ kind: 'unresolved', decision }`, never an actor id.
+- **The audited hold read.** The administrator's `getRetentionHolds` writes one audit row
+  (`retention-hold.read`, the subject reference, `after { held, count }`) in its own transaction;
+  the answer has no reason or placing actor.
+- **New codes.** `RISK_REQUEST_INVALID` (VALIDATION 400; `details.fields` names fields, never values)
+  from the request readers of `src/application/commands/request-bodies.ts`, and
+  `RISK_INPUT_SOURCE_UNAVAILABLE` (INTERNAL 503, retryable; `details.source` `geography` or
+  `sole-holder`) when a fact the route reads as command input cannot be read. `POLICY_SCOPE_INVALID`
+  gains the `details.reason` `unknown-node` (the route found no Market or Service Region of that id
+  and level). Trust & Risk declares no port: the route reads both facts (ADR-0011 S4).
+- **Rows.** The ten permissions land in the Customer & Identity migration `0020_identity-risk-permissions.sql`,
+  held by `platform_admin` only; who may place or release a hold beyond that is open (FD-14 F-6).
+
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-trust-risk` resolves to
-  `src/contracts/public.ts` and `@fixora/domain-trust-risk/events` to `src/contracts/events.ts`. The
+  `src/contracts/public.ts`, `@fixora/domain-trust-risk/events` to `src/contracts/events.ts` and,
+  since FIX-RISK-005, `@fixora/domain-trust-risk/application` to `src/contracts/application.ts`. The
   `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported
   by another package.
 - No dependency on another domain package is declared. Cross-domain interaction goes through public

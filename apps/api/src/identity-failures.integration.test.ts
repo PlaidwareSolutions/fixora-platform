@@ -157,7 +157,8 @@ describe('FIX-ID-002 failure paths through the API', () => {
     expect(retried.status).toBe(201);
     expect(retried.headers.get('idempotency-replayed')).toBeNull();
     const after = await rowCounts(a().admin);
-    expect(after.audit).toBe(before.audit + 1);
+    // one audit row per change: the registration and its automatic assignment (FIX-ID-005 D8)
+    expect(after.audit).toBe(before.audit + 2);
     expect(after.idempotency).toBe(before.idempotency + 1);
   });
 
