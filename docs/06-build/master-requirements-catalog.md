@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 219  
+**Total catalog items:** 225  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -53,6 +53,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-EVT-001` | Canonical event registry and schema validation | Events | 0 | platform | - | - | P0 |
 | `FIX-EVT-002` | Transactional outbox | Events | 0 | platform | - | - | P0 |
 | `FIX-EVT-003` | Outbox dispatcher and retry visibility | Events | 0 | platform | - | - | P0 |
+| `FIX-EVT-003B` | Events: redispatch of a job lost from Redis after publication | Events | 2 | platform | - | FIX-EVT-003,FIX-ID-004 | P0 |
 | `FIX-EVT-004` | Consumer idempotency/dedupe foundation | Events | 0 | platform | - | - | P0 |
 | `FIX-API-001` | API server and /api/v1 routing foundation | API | 0 | platform | - | - | P0 |
 | `FIX-API-002` | OpenAPI contract pipeline | API | 0 | platform | - | - | P0 |
@@ -79,18 +80,22 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-ID-003` | Customer & Identity: state-machine and invariant enforcement | Domain | 1 | customer-identity | - | FIX-ID-001 | P0 |
 | `FIX-ID-004` | Customer & Identity: canonical events and consumers | Domain | 1 | customer-identity | - | FIX-ID-002,FIX-EVT-002 | P0 |
 | `FIX-ID-005` | Customer & Identity: authorization, policy, audit and failure tests | Domain | 1 | customer-identity | - | FIX-ID-002 | P0 |
-| `FIX-ID-006` | Customer & Identity: homeowner privacy controls and data export | Domain | 2 | customer-identity | Homeowner | FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001 | P0 |
+| `FIX-ID-006` | Customer & Identity: homeowner privacy controls and data export | Domain | 2 | customer-identity | Homeowner | FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001,FIX-DIAG-004,FIX-DIAG-008,FIX-DATA-007,FIX-RISK-002 | P0 |
 | `FIX-HOME-001` | Home Intelligence: schema, aggregate and repository foundation | Domain | 1 | home-intelligence | - | - | P0 |
 | `FIX-HOME-002` | Home Intelligence: command/query application layer | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
 | `FIX-HOME-003` | Home Intelligence: state-machine and invariant enforcement | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
 | `FIX-HOME-004` | Home Intelligence: canonical events and consumers | Domain | 1 | home-intelligence | - | FIX-HOME-002,FIX-EVT-002 | P0 |
 | `FIX-HOME-005` | Home Intelligence: authorization, policy, audit and failure tests | Domain | 1 | home-intelligence | - | FIX-HOME-002 | P0 |
 | `FIX-HOME-006` | Home Intelligence: geography, market model and out-of-area waitlist | Domain | 1 | home-intelligence | - | FIX-HOME-001,FIX-HOME-002,FIX-ID-002 | P0 |
-| `FIX-DIAG-001` | Diagnosis & AI: schema, aggregate and repository foundation | Domain | 2 | diagnosis-ai | - | - | P0 |
-| `FIX-DIAG-002` | Diagnosis & AI: command/query application layer | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001 | P0 |
+| `FIX-HOME-007` | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | Domain | 2 | home-intelligence | - | FIX-HOME-005,FIX-ID-004,FIX-RISK-002 | P0 |
+| `FIX-DIAG-001` | Diagnosis & AI: schema, aggregate and repository foundation | Domain | 2 | diagnosis-ai | - | FIX-SEC-003,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-ID-001 | P0 |
+| `FIX-DIAG-002` | Diagnosis & AI: command/query application layer | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001,FIX-DIAG-003,FIX-ID-002,FIX-HOME-002,FIX-RISK-002,FIX-API-003,FIX-API-004,FIX-DATA-004 | P0 |
 | `FIX-DIAG-003` | Diagnosis & AI: state-machine and invariant enforcement | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001 | P0 |
-| `FIX-DIAG-004` | Diagnosis & AI: canonical events and consumers | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002,FIX-EVT-002 | P0 |
-| `FIX-DIAG-005` | Diagnosis & AI: authorization, policy, audit and failure tests | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002 | P0 |
+| `FIX-DIAG-004` | Diagnosis & AI: canonical events and consumers | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002,FIX-ID-004,FIX-HOME-004,FIX-EVT-001,FIX-EVT-002,FIX-EVT-004,FIX-RISK-002 | P0 |
+| `FIX-DIAG-005` | Diagnosis & AI: authorization, policy, audit and failure tests | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002,FIX-DIAG-004,FIX-ID-005,FIX-RISK-002,FIX-RISK-006 | P0 |
+| `FIX-DIAG-006` | Diagnosis & AI: media processing jobs | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002,FIX-DIAG-004,FIX-ID-004,FIX-EVT-004,FIX-DATA-004,FIX-DEP-005,FIX-PLAT-008 | P0 |
+| `FIX-DIAG-007` | Diagnosis & AI: AI provider adapters and orchestrator | Domain | 2 | diagnosis-ai | - | FIX-DIAG-006,FIX-DIAG-004,FIX-PLAT-008,FIX-RISK-002 | P0 |
+| `FIX-DIAG-008` | Diagnosis & AI: raw-media retention and deletion | Domain | 2 | diagnosis-ai | - | FIX-DIAG-004,FIX-DIAG-006,FIX-ID-004,FIX-DATA-007,FIX-DATA-004,FIX-RISK-002 | P0 |
 | `FIX-SUP-001` | Marketplace Supply: schema, aggregate and repository foundation | Domain | 3 | marketplace-supply | - | - | P0 |
 | `FIX-SUP-002` | Marketplace Supply: command/query application layer | Domain | 3 | marketplace-supply | - | FIX-SUP-001 | P0 |
 | `FIX-SUP-003` | Marketplace Supply: state-machine and invariant enforcement | Domain | 3 | marketplace-supply | - | FIX-SUP-001 | P0 |
@@ -116,7 +121,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-RISK-003` | Trust & Risk: state-machine and invariant enforcement | Domain | 1 | trust-risk | - | FIX-RISK-001 | P0 |
 | `FIX-RISK-004` | Trust & Risk: canonical events and consumers | Domain | 1 | trust-risk | - | FIX-RISK-002,FIX-EVT-002 | P0 |
 | `FIX-RISK-005` | Trust & Risk: authorization, policy, audit and failure tests | Domain | 1 | trust-risk | - | FIX-RISK-002 | P0 |
-| `FIX-RISK-006` | Trust & Risk: risk findings | Domain | 2 | trust-risk | - | FIX-RISK-002,FIX-DIAG-004 | P1 |
+| `FIX-RISK-006` | Trust & Risk: risk findings | Domain | 2 | trust-risk | - | FIX-RISK-002,FIX-RISK-004,FIX-DIAG-004 | P1 |
 | `FIX-RISK-007` | Trust & Risk: incidents | Domain | 5 | trust-risk | - | FIX-RISK-002,FIX-SVC-004 | P1 |
 | `FIX-RISK-008` | Trust & Risk: complaints | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-SVC-004 | P1 |
 | `FIX-RISK-009` | Trust & Risk: claims | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-SVC-004,FIX-COM-004 | P0 |
@@ -150,7 +155,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-ECO-004` | Ecosystem Platform: canonical events and consumers | Domain | 10 | ecosystem | - | FIX-ECO-002,FIX-EVT-002 | P0 |
 | `FIX-ECO-005` | Ecosystem Platform: authorization, policy, audit and failure tests | Domain | 10 | ecosystem | - | FIX-ECO-002 | P0 |
 | `FIX-VS-001` | Account + Property end-to-end | Vertical Slice | 1 | customer-identity/home-intelligence | Homeowner | FIX-ID-001,FIX-HOME-001 | P0 |
-| `FIX-VS-002` | Video-first Diagnose end-to-end | Vertical Slice | 2 | diagnosis-ai | Homeowner/Ops | FIX-DIAG-001,FIX-DATA-004 | P0 |
+| `FIX-VS-002` | Video-first Diagnose end-to-end | Vertical Slice | 2 | diagnosis-ai | Homeowner/Ops | FIX-DIAG-001,FIX-DIAG-002,FIX-DIAG-003,FIX-DIAG-004,FIX-DIAG-005,FIX-DIAG-006,FIX-DIAG-007,FIX-DIAG-008,FIX-RISK-006,FIX-HO-004,FIX-HO-005,FIX-HO-006,FIX-HO-007,FIX-ID-006,FIX-HOME-007,FIX-EVT-003B,FIX-VS-001,FIX-DATA-004 | P0 |
 | `FIX-VS-003` | Technician onboarding end-to-end | Vertical Slice | 3 | marketplace-supply | Technician/Contractor/Ops | FIX-SUP-001 | P0 |
 | `FIX-VS-004` | Book + Match + Dispatch end-to-end | Vertical Slice | 4 | marketplace-fulfillment | Homeowner/Technician/Ops | FIX-FUL-001,FIX-SUP-005 | P0 |
 | `FIX-VS-005` | Service execution end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-SVC-001,FIX-VS-004 | P0 |
@@ -164,10 +169,10 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-HO-001` | Authentication and household entry | Client | 1 | platform | Homeowner | - | P0 |
 | `FIX-HO-002` | Property onboarding | Client | 1 | platform | Homeowner | - | P0 |
 | `FIX-HO-003` | Property dashboard / Digital Twin | Client | 1 | platform | Homeowner | - | P0 |
-| `FIX-HO-004` | Start diagnostic intake | Client | 2 | platform | Homeowner | FIX-DIAG-002 | P0 |
-| `FIX-HO-005` | Guided video capture and upload | Client | 2 | platform | Homeowner | FIX-DIAG-002,FIX-DATA-004,FIX-DEP-005 | P0 |
-| `FIX-HO-006` | Diagnostic processing status | Client | 2 | platform | Homeowner | FIX-DIAG-002 | P1 |
-| `FIX-HO-007` | Diagnostic result and safety guidance | Client | 2 | platform | Homeowner | FIX-DIAG-002 | P1 |
+| `FIX-HO-004` | Start diagnostic intake | Client | 2 | platform | Homeowner | FIX-HO-001,FIX-HO-003,FIX-DIAG-002,FIX-DIAG-005,FIX-HOME-005 | P0 |
+| `FIX-HO-005` | Guided video capture and upload | Client | 2 | platform | Homeowner | FIX-HO-004,FIX-DIAG-002,FIX-DIAG-004,FIX-DATA-004,FIX-DEP-005,FIX-DEP-007,FIX-SEC-002 | P0 |
+| `FIX-HO-006` | Diagnostic processing status | Client | 2 | platform | Homeowner | FIX-HO-005,FIX-DIAG-002,FIX-DIAG-004,FIX-API-006 | P1 |
+| `FIX-HO-007` | Diagnostic result and safety guidance | Client | 2 | platform | Homeowner | FIX-HO-006,FIX-DIAG-002,FIX-DIAG-005,FIX-RISK-006 | P1 |
 | `FIX-HO-008` | Create service request / booking | Client | 4 | platform | Homeowner | - | P1 |
 | `FIX-HO-009` | Assignment and appointment tracking | Client | 4 | platform | Homeowner | - | P1 |
 | `FIX-HO-010` | Technician ETA/status | Client | 4 | platform | Homeowner | - | P1 |
@@ -181,6 +186,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-HO-018` | PWA install/update behavior | Client | 7 | platform | Homeowner | - | P1 |
 | `FIX-HO-019` | Offline/read-only resilience | Client | 7 | platform | Homeowner | - | P1 |
 | `FIX-HO-020` | Accessibility and analytics baseline | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-HO-021` | Password sign-up, email verification, password reset and passkey registration | Client | 2 | platform | Homeowner | FIX-HO-001,FIX-ID-005,FIX-SEC-002 | P0 |
 | `FIX-TECH-001` | Authentication and technician context | Client | 3 | platform | Technician | - | P0 |
 | `FIX-TECH-002` | Job-offer inbox | Client | 3 | platform | Technician | - | P0 |
 | `FIX-TECH-003` | Job-offer accept/decline | Client | 3 | platform | Technician | - | P0 |
@@ -200,11 +206,11 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-TECH-017` | Reconnect/conflict Sync Center | Client | 5 | platform | Technician | - | P1 |
 | `FIX-TECH-018` | Location/ETA permission behavior | Client | 5 | platform | Technician | - | P1 |
 | `FIX-TECH-019` | Accessibility and field observability | Client | 5 | platform | Technician | - | P1 |
-| `FIX-OPSW-001` | Authentication/role-gated shell | Client | 8 | platform | Operations | - | P0 |
+| `FIX-OPSW-001` | Authentication/role-gated shell | Client | 2 | platform | Operations | FIX-HO-001,FIX-ID-005,FIX-SEC-002 | P0 |
 | `FIX-OPSW-002` | Queue dashboard | Client | 8 | platform | Operations | - | P0 |
 | `FIX-OPSW-003` | Unified operational search | Client | 8 | platform | Operations | - | P0 |
 | `FIX-OPSW-004` | Customer/property/service timeline | Client | 8 | platform | Operations | - | P0 |
-| `FIX-OPSW-005` | AI review queue/workbench | Client | 8 | platform | Operations | - | P0 |
+| `FIX-OPSW-005` | AI review queue/workbench | Client | 2 | platform | Operations | FIX-OPSW-001,FIX-DIAG-002,FIX-DIAG-004,FIX-DIAG-005 | P0 |
 | `FIX-OPSW-006` | Dispatch exception workbench | Client | 8 | platform | Operations | - | P1 |
 | `FIX-OPSW-007` | Credential review workbench | Client | 8 | platform | Operations | - | P1 |
 | `FIX-OPSW-008` | Payment/payout exception workbench | Client | 8 | platform | Operations | - | P1 |
@@ -258,6 +264,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - New requirements receive new IDs; never renumber existing rows.
 - Splitting a requirement creates new child IDs or new IDs with traceability.
 - Completed requirements remain in the catalog.
+- 2026-11-04 (owner-approved, Wave 2 plan): 6 rows added (FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B, FIX-HO-021; 219 to 225); FIX-OPSW-001 and FIX-OPSW-005 moved from Wave 8 to Wave 2; the Wave 2 dependency columns now carry the specification-derived dependencies (FIX identifiers). No ID was reused or renumbered.
 
 # 5. Implementation Order
 

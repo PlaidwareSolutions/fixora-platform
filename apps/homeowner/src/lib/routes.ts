@@ -1,6 +1,6 @@
 /**
- * The homeowner routes (FIX-HO-001 D9). Shared file: FIX-HO-002 and FIX-HO-003 append their entries
- * (plan D19) and never change one.
+ * The homeowner routes (FIX-HO-001 D9). Shared kernel file (FIX-HO-002 D14, the K1 pull request):
+ * every route constant of FIX-HO-002 and FIX-HO-003 is added here once; neither branch edits it again.
  */
 export const ROUTES = Object.freeze({
   entry: '/',
@@ -13,6 +13,23 @@ export const ROUTES = Object.freeze({
   accountPending: '/account/pending',
   accountRestricted: '/account/restricted',
   support: '/support',
-  /** FIX-HO-002's entry ("add your home"); a not-found page until it lands. */
+  /** FIX-HO-002's entry ("add your home"). */
   propertyOnboarding: '/property/onboard',
+  /** FIX-HO-002: the equipment step; works for any property the household can read. */
+  propertyOnboardEquipment: (propertyId: string) =>
+    `/property/onboard/equipment?property=${encodeURIComponent(propertyId)}`,
+  /** FIX-HO-002: the confirmation after the onboarding. */
+  propertyOnboardDone: (propertyId: string) =>
+    `/property/onboard/done?property=${encodeURIComponent(propertyId)}`,
+  /** FIX-HO-002: my waitlist entries, leave and withdraw consent. */
+  waitlist: '/waitlist',
+  /** FIX-HO-003: the property dashboard (the picker when the household has several homes). */
+  property: '/property',
+  propertyFor: (propertyId: string) => `/property?property=${encodeURIComponent(propertyId)}`,
+  /** FIX-HO-003: the read-only equipment list of one property. */
+  propertyEquipmentList: (propertyId: string) =>
+    `/property/equipment?property=${encodeURIComponent(propertyId)}`,
+  /** FIX-HO-003: one equipment item with its facts. */
+  propertyEquipmentItem: (propertyId: string, equipmentId: string) =>
+    `/property/equipment/${encodeURIComponent(equipmentId)}?property=${encodeURIComponent(propertyId)}`,
 });
