@@ -168,7 +168,7 @@ describe('passkey registration through the controller', () => {
 
 describe('session renewal (FIX-HO-001 review 2)', () => {
   type Answer = 'ok' | 'expired';
-  function provider(restores: Array<'signed_in' | 'signed_out' | 'unavailable'>) {
+  function provider(restores: ('signed_in' | 'signed_out' | 'unavailable')[]) {
     const calls = { restore: 0 };
     const value: SignInProvider = {
       name: 'scripted',
@@ -187,7 +187,7 @@ describe('session renewal (FIX-HO-001 review 2)', () => {
   }
   const expired = (answer: Answer) => answer === 'expired';
 
-  async function signedIn(restores: Array<'signed_in' | 'signed_out' | 'unavailable'>) {
+  async function signedIn(restores: ('signed_in' | 'signed_out' | 'unavailable')[]) {
     const { value, calls } = provider(['signed_in', ...restores]);
     const controller = createSessionController({ provider: value });
     await controller.restore();
@@ -251,7 +251,7 @@ describe('session renewal (FIX-HO-001 review 2)', () => {
 });
 
 describe('a different person signing in over an expired session (FIX-HO-001 review 16)', () => {
-  function withPeople(people: Array<string | undefined>) {
+  function withPeople(people: (string | undefined)[]) {
     let current: string | undefined;
     const value: SignInProvider = {
       name: 'scripted',

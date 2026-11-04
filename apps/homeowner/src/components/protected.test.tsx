@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // a server render always reads the "restoring" snapshot; these tests render the client's states
-const held = vi.hoisted(
-  () => ({ state: { status: 'restoring' } }),
-);
+const held = vi.hoisted(() => ({ state: { status: 'restoring' } }));
 vi.mock('../lib/app-context', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useSessionState: () => held.state,
