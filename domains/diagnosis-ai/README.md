@@ -35,8 +35,13 @@ the retry key of decision D-14.
 - `DiagnosticCase` and `HumanReview` are saved by compare-and-set on `version`: a stale save writes
   nothing and fails with `VERSION_CONFLICT` (409, `details.current_version`).
 - Model, prompt and rule versions, estimate versions, preliminary scopes, analyses, hypotheses and
-  safety findings have no update method, and the database refuses an UPDATE of each; the version
-  records and estimate versions refuse DELETE and TRUNCATE too.
+  safety findings have no update method, and the database refuses UPDATE, DELETE and TRUNCATE of
+  each (they hold opaque codes and references; the personal data is in intake answers, transcripts,
+  reviewer notes and media metadata, which stay deletable).
+- A transcript has a `revision` per media asset: the AI original is 1, a human correction a later
+  one. Saving a stored transcript id again with different content is `DIAGNOSIS_TRANSCRIPT_CONFLICT`
+  (409); a taken revision, scope or estimate version, a second estimate or a second open review is
+  `DIAGNOSIS_WRITE_CONFLICT` (409).
 - An `AIAnalysis` needs its provider key, model, prompt and rule version, at least one input
   reference and the property-context version, in the repository and again in the table.
 - `human_reviews` and `ai_analyses` are separate tables with no shared evidence column. No table has
@@ -55,8 +60,9 @@ answer or reviewer notes.
 
 OD-W2-01 (AI vendor: `provider_key` is an opaque token), OD-W2-02 (media limits: none checked),
 OD-W2-03 (trades), OD-W2-04 (hazards and recommendations are opaque codes; no threshold),
-OD-DIAG-001-01 (the transcript retention conflict of FD-14 statements 2 and 5: nothing is deleted
-and no deletion path is written). Proposed amendments A-1 to A-3 are in the plan.
+OD-DIAG-001-01 (whether a transcript can ever be an anonymised property fact; account deletion
+deletes the transcript, and no deletion path is written here), OD-DIAG-001-02 (photos and the
+extracted audio track in `DIAGNOSTIC_RAW_MEDIA`, which means original video and audio until confirmed). Proposed amendments A-1 to A-3 are in the plan.
 
 ## Tests
 

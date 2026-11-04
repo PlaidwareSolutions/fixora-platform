@@ -179,7 +179,7 @@ Rolled-back write leaves nothing; conflicting version is refused with the stable
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-DIAG-001-01 | Reconciliation of FD-14 statement 2 (transcripts of a deleted account) with statement 5 (transcripts kept with the home record) | Founder with counsel (FD-14 F-1 item 6) | The deletion consumer of FIX-DIAG-004; nothing is deleted meanwhile |
+| OD-DIAG-001-01 | Whether a transcript can ever be an anonymised property fact (FD-14 F-1 counsel item 6). FD-14 "Consequences by data class" already settles statement 2 against 5: account deletion deletes the transcript | Founder with counsel | Nothing; it does not block the deletion of transcripts by FIX-DIAG-004 |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, a governed placeholder keeps the build going and stops only the part that depends on it.
 
