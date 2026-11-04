@@ -22,6 +22,9 @@ export const E2E_PROFILES = Object.freeze([
   'no-permissions',
   // may read its context but is refused registration (review finding I: no automatic retry loop)
   'registration-denied',
+  // FIX-HO-002 D11: a staff principal; the control server gives its registered user the platform_admin
+  // role (`POST /principals/:token/platform-admin`) and the real authoriser decides every request
+  'platform-admin',
 ] as const);
 export type E2eProfile = (typeof E2E_PROFILES)[number];
 

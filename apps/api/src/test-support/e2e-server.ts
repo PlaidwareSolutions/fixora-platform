@@ -38,7 +38,7 @@ import {
   createFakeAuthenticationProvider,
 } from '@fixora/platform-auth/testing';
 import { SecretValue } from '@fixora/platform-config';
-import { createDatabase, databaseSection } from '@fixora/platform-database';
+import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
@@ -109,6 +109,7 @@ interface MintingProvider extends AuthenticationProvider {
   renew(token: string): { readonly token: string; readonly subject: string } | undefined;
   unavailable(on: boolean): void;
   profileOf(subject: string): E2eProfile | undefined;
+  subjectOf(token: string): string | undefined;
 }
 
 function createMintingProvider(): MintingProvider {
@@ -156,6 +157,7 @@ function createMintingProvider(): MintingProvider {
       else current.setAvailable();
     },
     profileOf: (subject: string) => profiles.get(subject),
+    subjectOf: (token: string) => credentials.get(token)?.subject,
   };
 }
 
@@ -169,6 +171,48 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 function send(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { 'content-type': 'application/json' });
   response.end(JSON.stringify(body));
+}
+
+/** Gives the registered user behind a provider subject the platform_admin assignment; 0 when unknown. */
+async function grantPlatformAdmin(database: Database, subject: string): Promise<number> {
+  return database.transaction(async (tx) => {
+    const result = await tx.query(
+      `INSERT INTO identity.role_assignments (user_id, role_id, scope_type)
+       SELECT a.user_id, r.id, 'platform'
+         FROM identity.auth_identity_references a, identity.roles r
+        WHERE a.subject = $1 AND r.key = 'platform_admin' AND r.scope_type = 'platform'
+          AND NOT EXISTS (
+            SELECT 1 FROM identity.role_assignments x
+             WHERE x.user_id = a.user_id AND x.role_id = r.id AND x.revoked_at IS NULL)
+       RETURNING id`,
+      [subject],
+    );
+    if (result.rows.length > 0) return result.rows.length;
+    const known = await tx.query(
+      'SELECT 1 FROM identity.auth_identity_references WHERE subject = $1',
+      [subject],
+    );
+    return known.rows.length;
+  });
+}
+
+/** Adds the registered user behind a provider subject to a household as a plain `member`. */
+async function addHouseholdMember(
+  database: Database,
+  householdId: string,
+  subject: string,
+): Promise<number> {
+  return database.transaction(async (tx) => {
+    const result = await tx.query(
+      `INSERT INTO identity.household_members (household_id, user_id, household_role)
+       SELECT $1, a.user_id, 'member'
+         FROM identity.auth_identity_references a
+        WHERE a.subject = $2
+       RETURNING id`,
+      [householdId, subject],
+    );
+    return result.rows.length;
+  });
 }
 
 export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
@@ -323,6 +367,30 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         if (request.method === 'POST' && renew !== null) {
           const renewed = provider.renew(renew[1] ?? '');
           send(response, renewed === undefined ? 404 : 201, renewed ?? {});
+          return;
+        }
+        // FIX-HO-002 D11 (spike result: the application's assignRole needs a registered operator, and
+        // the first platform_admin has none, so the fixture is seeded the way FIX-ID-005's own
+        // fixtures are): the registered user of a token gets the platform_admin assignment.
+        const admin = /^\/principals\/([A-Za-z0-9-]+)\/platform-admin$/.exec(url.pathname);
+        if (request.method === 'POST' && admin !== null) {
+          const subject = provider.subjectOf(admin[1] ?? '');
+          const done = subject === undefined ? 0 : await grantPlatformAdmin(database, subject);
+          send(response, done === 0 ? 404 : 204, {});
+          return;
+        }
+        // Invitations fail closed (IDENTITY_INVITATIONS_UNAVAILABLE, OD-ID-002-01 open), so a household
+        // member is seeded as a household_members row, as FIX-HOME-005's real-actor fixtures do.
+        const member = /^\/households\/([0-9a-f-]{36})\/members$/.exec(url.pathname);
+        if (request.method === 'POST' && member !== null) {
+          const body = (await readJson(request)) as { token?: unknown };
+          const subject =
+            typeof body.token === 'string' ? provider.subjectOf(body.token) : undefined;
+          const done =
+            subject === undefined
+              ? 0
+              : await addHouseholdMember(database, member[1] ?? '', subject);
+          send(response, done === 0 ? 404 : 204, {});
           return;
         }
         if (request.method === 'POST' && url.pathname === '/provider/unavailable') {
