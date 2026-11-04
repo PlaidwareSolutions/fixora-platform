@@ -6,7 +6,13 @@ import type { AuthorizationDecision, Authorizer } from '@fixora/platform-auth';
 import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
-import type { ApiRequest } from '../http/router.js';
+import {
+  API_PREFIX,
+  type ApiRequest,
+  type ApiResponse,
+  createRouter,
+  defineRoute,
+} from '../http/router.js';
 import { stubApiDomains } from '../test-support/domains.js';
 import { homeRoutes, visibleProperty } from './home.js';
 
@@ -250,5 +256,71 @@ describe('FIX-HOME-002 routes', () => {
     );
     expect(isAppError(error) && error.code).toBe('HOME_REQUEST_INVALID');
     expect(allowing.asked).toEqual([]);
+  });
+});
+
+/**
+ * FIX-HOME-005 D6, AC-10: the deliberate-violation fixture. "Every route declares a permission" is
+ * enforced by the route contract (`defineRoute`, and again by `createRouter` for a forged definition;
+ * ADR-0011 S5), so a Home route without one fails `pnpm test` and the API's start-up.
+ */
+describe('FIX-HOME-005 a Home route without a permission', () => {
+  const handle = (): Promise<ApiResponse> => Promise.resolve({ data: null });
+
+  test('is refused by defineRoute, as a read and as a command', () => {
+    expect(() =>
+      defineRoute({
+        method: 'GET',
+        path: `${API_PREFIX}/properties/:propertyId/unguarded`,
+        operationId: 'getUnguardedProperty',
+        auth: 'authenticated',
+        handle,
+      }),
+    ).toThrow(/declares access \{ permission/);
+    expect(() =>
+      defineRoute({
+        method: 'POST',
+        path: `${API_PREFIX}/properties/:propertyId/unguarded`,
+        operationId: 'updateUnguardedProperty',
+        auth: 'authenticated',
+        body: 'json',
+        idempotency: 'required',
+        handle,
+      }),
+    ).toThrow(/declares access \{ permission/);
+  });
+
+  test('is refused by createRouter when a composed Home route has its access stripped', () => {
+    for (const operationId of ['getProperty', 'archiveProperty', 'joinWaitlist', 'updateMarket']) {
+      const found = ROUTES.find((route) => route.operationId === operationId);
+      if (found === undefined) throw new Error(`no route ${operationId}`);
+      expect(() => createRouter([{ ...found, access: undefined }]), operationId).toThrow(TypeError);
+    }
+    // the composed table itself is accepted
+    expect(() => createRouter(ROUTES)).not.toThrow();
+  });
+
+  test('ADR-0012 R17: a key with a resource type is declared with a resource function, a key without one never', () => {
+    const declared = new Map(
+      [...HOME_PERMISSIONS, ...HOME_GEOGRAPHY_PERMISSIONS].map((permission) => [
+        permission.permission.key,
+        permission.resourceType,
+      ]),
+    );
+    for (const route of ROUTES) {
+      const key = route.access?.permission.key ?? '';
+      expect(declared.has(key), route.operationId).toBe(true);
+      expect(route.access?.resource !== undefined, route.operationId).toBe(
+        declared.get(key) !== null,
+      );
+    }
+  });
+
+  test('Plan D6: every declared Home permission key is used by a route (no dead declaration)', () => {
+    const used = new Set(ROUTES.map((route) => route.access?.permission.key));
+    const declared = [...HOME_PERMISSIONS, ...HOME_GEOGRAPHY_PERMISSIONS].map(
+      (permission) => permission.permission.key,
+    );
+    for (const key of declared) expect(used.has(key), key).toBe(true);
   });
 });

@@ -19,6 +19,7 @@ import { describe, expect, test } from 'vitest';
 import { API_ERRORS } from './http/errors.js';
 import { routeErrorCodes } from './http/route-errors.js';
 import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.js';
+import { homeRoutes } from './routes/home.js';
 import { apiRoutes } from './routes/index.js';
 import { stubApiDomains } from './test-support/domains.js';
 
@@ -143,5 +144,64 @@ describe('the API and its OpenAPI contract', () => {
     expect(ROUTE_GRAMMAR.operationId.source).toBe(CONTRACT_GRAMMAR.operationId.source);
     expect([API_PREFIX, ...UNVERSIONED_PREFIXES]).toEqual([...PATH_PREFIXES]);
     expect(IDEMPOTENCY_KEY_HEADER).toBe('idempotency-key'); // the header name the contract rule recognises
+  });
+});
+
+/**
+ * FIX-HOME-005 D12, AC-11: every negative response of the Home Intelligence matrix is published. Each
+ * of the 27 Home operations declares 401, 403 and 503 with `AUTH_REQUIRED`, `AUTH_FORBIDDEN` and
+ * `AUTH_AUTHORIZER_UNAVAILABLE`; each property route 404 `HOME_PROPERTY_NOT_FOUND`; each property
+ * command 409 `VERSION_CONFLICT` and `HOME_PROPERTY_ARCHIVED`; `leaveWaitlist` 404
+ * `HOME_WAITLIST_ENTRY_NOT_FOUND`; `joinWaitlist` 422 `HOME_WAITLIST_CONSENT_REQUIRED` and 503
+ * `HOME_WAITLIST_CONSENT_UNAVAILABLE`.
+ */
+describe('the Home Intelligence negative responses in the contract', () => {
+  const HOME = homeRoutes(stubApiDomains().homeIntelligence);
+  const contract = loadApiContract({ repositoryRoot, baseline: false });
+  const byId = new Map(contract.operations.map((operation) => [operation.operationId, operation]));
+  const expectPublished = (
+    operationId: string,
+    path: string,
+    method: string,
+    pairs: readonly (readonly [string, string])[],
+  ): void => {
+    const operation = byId.get(operationId);
+    expect(operation, operationId).toBeDefined();
+    const statuses = declaredStatuses(contract.document, method, path);
+    for (const [status, code] of pairs) {
+      expect(operation?.errorCodes, `${operationId} ${code}`).toContain(code);
+      expect(statuses, `${operationId} ${status}`).toContain(status);
+    }
+  };
+
+  test('every Home operation publishes the authorization failures; property routes the hidden 404; commands the 409s; the waitlist its own', () => {
+    expect(HOME).toHaveLength(27);
+    for (const route of HOME) {
+      const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+      expectPublished(route.operationId, path, route.method, [
+        ['401', 'AUTH_REQUIRED'],
+        ['403', 'AUTH_FORBIDDEN'],
+        ['503', 'AUTH_AUTHORIZER_UNAVAILABLE'],
+      ]);
+      if (route.path.includes(':propertyId')) {
+        expectPublished(route.operationId, path, route.method, [
+          ['404', 'HOME_PROPERTY_NOT_FOUND'],
+        ]);
+        if (route.method === 'POST') {
+          expectPublished(route.operationId, path, route.method, [
+            ['409', 'VERSION_CONFLICT'],
+            ['409', 'HOME_PROPERTY_ARCHIVED'],
+          ]);
+        }
+      }
+    }
+    expect(HOME.filter((route) => route.path.includes(':propertyId'))).toHaveLength(13);
+    expectPublished('leaveWaitlist', '/api/v1/waitlist-entries/{entryId}/leave', 'POST', [
+      ['404', 'HOME_WAITLIST_ENTRY_NOT_FOUND'],
+    ]);
+    expectPublished('joinWaitlist', '/api/v1/waitlist-entries', 'POST', [
+      ['422', 'HOME_WAITLIST_CONSENT_REQUIRED'],
+      ['503', 'HOME_WAITLIST_CONSENT_UNAVAILABLE'],
+    ]);
   });
 });
