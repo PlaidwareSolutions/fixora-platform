@@ -2,12 +2,12 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 11 of 12  
+**Sequence:** 16 of 20  
 **Priority:** P0  
 **Owner:** customer-identity  
 **Participating domains:** Customer & Identity (consents, closure, deletion request, export); Home Intelligence and Diagnosis & AI (their export sections and deletion consumers, through events); Trust & Risk (hold query)  
 **Client applications:** Homeowner (`apps/homeowner`, Account/Privacy screens)  
-**Dependencies:** FIX-ID-004, FIX-ID-005, FIX-HOME-005, FIX-HO-001, FIX-DIAG-004, FIX-DATA-007, FIX-RISK-002, ADR-0011, ADR-0014  
+**Dependencies:** FIX-ID-004, FIX-ID-005, FIX-HOME-005, FIX-HO-001, FIX-DIAG-004, FIX-DIAG-008, FIX-DATA-007, FIX-RISK-002, ADR-0011, ADR-0014  
 **Required reading:** Customer & Identity Domain Specification sections 5 to 10, 16 and the FIX-ID-004 amendment; Data Architecture section 25; Homeowner App Specification sections 4, 10 and 17; ADR-0011 ("Account closure", "Account deletion"); ADR-0014 (recent sign-in); FD-14 statements 1 to 3; counsel brief questions 1, 2 and 8; FIX-ID-002 to FIX-ID-004 and FIX-HO-001 records; Architecture Constitution (sections 3, 5, 6, 11, 14, 20, 21, 23, 31, 33); the Wave 2 execution sequence (`docs/execution/wave-2/execution-sequence.md`); `docs/execution/wave-2/founder-decisions-needed.md`
 
 **Early start (analysis, not an approval):** CANNOT START before the Wave 1 exit gate as a whole. Part of it could: the consent overview and withdrawal screens need only FIX-ID-005 and FIX-HO-001, but the screens live in `apps/homeowner` (the FIX-HO-001 file-ownership rule), and the export and deletion parts need counsel (OD-W2-07, OD-0011-2). The export of diagnosis media also needs FIX-DIAG-004. The catalog places it in Wave 2 "before the first invited homeowners". The owner has not approved any early start.
@@ -22,7 +22,7 @@ The signed-in homeowner (any household role for their own data); a platform admi
 
 ## Preconditions
 
-- FIX-ID-004, FIX-ID-005, FIX-HOME-005 (part A), FIX-HO-001 and FIX-DIAG-004 are DONE.
+- FIX-ID-004, FIX-ID-005, FIX-HOME-005 (part A), FIX-HO-001, FIX-DIAG-004 and FIX-DIAG-008 (raw-media retention and deletion) are DONE.
 - Counsel's answers on deletion timing and rights are recorded, or the safe defaults below apply (OD-W2-07).
 - Recent-sign-in (15 minutes) is enforced for closure, deletion and sign-in email change (ADR-0014).
 
@@ -38,7 +38,7 @@ The homeowner opens Account then Privacy.
 4. Request export: `RequestDataExport` records the request and publishes an export-requested event; each domain's consumer builds its section from its own data and writes it to a private object under `exports/privacy/`; Customer & Identity assembles the manifest and `GetPrivacyExportStatus` reports progress; the homeowner downloads through a short-lived signed read. Format, contents and deadline wait for counsel (OD-W2-08); the placeholder export is clearly marked and contains only identifiers and a media list.
 5. Expired exports are deleted by a retention class (30 days is a proposal, not a decision: OD-ID-006-02) registered in `@fixora/platform-retention`.
 6. Staff can see request status and failures; they cannot read the export contents.
-7. Mark the closure of the wave-1 note in FIX-HOME-005 part B (waitlist removal) as delivered with FIX-HOME-005B, not here.
+7. Mark the closure of the wave-1 note in FIX-HOME-005 part B (waitlist removal) as delivered with FIX-HOME-007, not here.
 
 ## Alternative Flows
 
@@ -180,7 +180,7 @@ Hold, missing section, step-up missing, duplicate.
 - Account recovery, sign-in email change screens (provider-hosted).
 - Marketing preference screens beyond the consent (Engagement, Wave 7).
 - Provider-side deletion at the identity vendor unless counsel requires it (brief question 1.4).
-- Waitlist removal consumers (FIX-HOME-005B).
+- Waitlist removal consumers (FIX-HOME-007).
 
 ## Open Decisions
 

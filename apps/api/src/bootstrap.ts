@@ -2,7 +2,9 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import { stytchSection } from '@fixora/platform-auth-stytch';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
@@ -26,9 +28,10 @@ import { createOutbox } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
+import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
 import { apiSection, apiSettingsFrom } from './config.js';
-import { UNSELECTED_PROVIDER } from './http/authentication.js';
+import { selectAuthenticationProvider } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
@@ -109,7 +112,7 @@ function causeCode(error: unknown): string | undefined {
 export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
     source: options.source,
-    sections: [databaseSection, apiSection],
+    sections: [databaseSection, apiSection, stytchSection],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens; the
@@ -166,9 +169,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       pool: DECISION_POOL_SETTINGS,
     });
-    const waitlistConsent = createWaitlistConsentAdapter(
-      createCustomerIdentityFacade({ database: decisionDatabase }),
-    );
+    const identityFacade = createCustomerIdentityFacade({ database: decisionDatabase });
+    const waitlistConsent = createWaitlistConsentAdapter(identityFacade);
     // FIX-HOME-002 D1, D11: the Home Intelligence application; its composed property list reads
     // the caller's property ids from the Customer & Identity facade (ADR-0011 R1); FIX-HOME-006 D8:
     // its waitlist reads the consent through the port over the decision pool; FIX-HOME-004 D6: its
@@ -180,6 +182,19 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       waitlistConsent,
       outbox,
     });
+    // FIX-RISK-005 D1, D8: the Trust & Risk application over the request transaction, with the
+    // declared policies and the process outbox (FIX-RISK-004 H-2); D3: its create route reads the
+    // scope's geography path from Home Intelligence's facade on the decision pool (ADR-0011 P1,
+    // S4); D4: its approve route reads the sole-holder fact, refused (always false) until FIX-ID-005
+    // provides the Customer & Identity facade query, which then replaces the stub here
+    const trustRisk = composeTrustRisk({
+      database,
+      declared: declaredPolicies,
+      logger,
+      telemetry,
+      outbox,
+    });
+    const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -197,6 +212,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             application: homeIntelligence,
             propertyAccess: customerIdentity.propertyAccess,
           },
+          trustRisk: {
+            application: trustRisk,
+            geography: (id) => homeGeography.getGeographyPath(id),
+            // FIX-RISK-005 D4 (ADR-0011 P1): the sole-holder fact is read from the Customer & Identity
+            // facade on the decision pool; advisory, and the route fails closed when it cannot answer
+            isSoleActivePlatformHolder: (userId, permissionKey) =>
+              identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
+            environment: config.runtime.APP_ENV,
+            telemetry,
+          },
         },
       ),
     );
@@ -205,10 +230,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       database,
-      provider: UNSELECTED_PROVIDER,
+      provider: selectAuthenticationProvider(config.stytch, { appEnv: config.runtime.APP_ENV }),
       // FIX-ID-005 D15: the Customer & Identity authoriser decides every protected route
       authorizer: customerIdentity.authorizer,
       actorResolver: customerIdentity.actorResolver,
+      // FIX-HO-001, ADR-0014 decision 4: verifies the account on the provider's email-verified report
+      accountVerifier: customerIdentity.accountVerifier,
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
         requestTimeoutMs: settings.requestTimeoutMs,
@@ -226,15 +253,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         request_timeout_ms: settings.requestTimeoutMs,
         health_check_timeout_ms: settings.healthCheckTimeoutMs,
         log_level: settings.logLevel,
-        auth_provider: UNSELECTED_PROVIDER.name,
+        auth_provider: config.stytch.AUTH_PROVIDER,
         authorizer: customerIdentity.authorizer.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
         declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
       });
-      logger.warn(
-        'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',
-      );
+      if (config.stytch.AUTH_PROVIDER === 'unselected') {
+        logger.warn(
+          'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',
+        );
+      }
       options.onListening?.(address);
       await aborted(options.signal);
       logger.info('fixora-api stopping: no longer accepting connections');

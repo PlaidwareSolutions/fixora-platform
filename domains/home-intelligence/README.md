@@ -372,6 +372,40 @@ through the real outbox validation, the redaction rule over every payload schema
 `home-events.integration.test.ts` (one event per command, the market on the envelope, atomicity);
 its API suite is `apps/api/src/home-events.integration.test.ts`.
 
+## Authorization matrix and audit inventory (FIX-HOME-005 part A)
+
+Proved in `apps/api` (`home-matrix`, `home-audit`, `home-concurrency`, `home-failures`,
+`home-policy-review`; plan `docs/implementation/FIX-HOME-005-plan.md` sections 1.2.1 to 1.2.4).
+Every non-2xx cell writes no `home`, audit, outbox or idempotency row.
+
+| Routes                                | anonymous | stranger                         | `market`-only     | member                    | owner | admin |
+| ------------------------------------- | --------- | -------------------------------- | ----------------- | ------------------------- | ----- | ----- |
+| `GET /properties`                     | 401       | 200                              | 403               | 200                       | 200   | 200   |
+| `POST /properties`                    | 401       | 403                              | 403               | 403 (OD-HOME-002-01)      | 201   | 201   |
+| 5 property reads                      | 401       | 404                              | 404               | 200                       | 200   | 200   |
+| 6 property detail commands            | 401       | 404                              | 404               | 2xx                       | 2xx   | 2xx   |
+| activate, archive                     | 401       | 404                              | 404               | 403 (OD-HOME-002-01)      | 200   | 200   |
+| any command on an `ARCHIVED` property | 401       | 404                              | 404               | 409, or 403 where refused | 409   | 409   |
+| serviceability, waitlist self-service | 401       | 2xx (own entries; another's 404) | 403               | 2xx                       | 2xx   | 2xx   |
+| 8 administration routes               | 401       | 403                              | 403 (ADR-0012 R9) | 403                       | 403   | 200   |
+
+A caller who may see a property but lacks a command's key answers 403; on the read routes the key is
+the visibility check, so the refusal is 404 (OD-HOME-002-02, open, kept). The authoriser unavailable
+or answering a malformed decision is 503 `AUTH_AUTHORIZER_UNAVAILABLE` on every route, and so is the
+real `Authorizer` failing to read its permission data. The matrix runs under the test authoriser and
+under the real Customer & Identity `Authorizer`. A user holding only a `market` assignment answers
+403 on every route, `GET /properties` included (R9); one who also holds the automatic `homeowner`
+assignment answers 200 with an empty list there.
+
+Audit: exactly one row per material action - `home.property.{create, address.update, activate,
+archive}`, `home.property_system.add`, `home.equipment.{add, identify}`, `home.fact.{dispute,
+supersede}`, `home.market.update`, `home.service_region.{rename, coverage.replace, open, close}`,
+`home.community.rename`, `home.waitlist_entry.{join, leave, remove}` - with the internal actor id, the
+request and correlation ids and the resource, and no address part, ZIP code, serial, model, fact or
+category value. Queries, a repeat join, refusals and failures write none; a denial is a request log
+line, never an audit row. No Wave 1 Home command is policy-governed, so the domain declares no
+`EvaluatePolicy` port.
+
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-home-intelligence` resolves to

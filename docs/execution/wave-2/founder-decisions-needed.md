@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 2 and Wave 3
 
-**Status:** Draft for the owner's question rounds. This file asks nothing by itself: the owner answers in question rounds, not in pull request approvals, and an answer is then recorded in a founder-decision record (`docs/01-business/founder-decisions/`).
+**Status:** Merged to `main` on the founder's decision of 2026-11-04; open decisions stay as named placeholders. This file asks nothing by itself: the owner answers in question rounds, not in pull request approvals, and an answer is then recorded in a founder-decision record (`docs/01-business/founder-decisions/`).
 **Covers:** Wave 2 (Diagnosis) and Wave 3 (Supply / Technician Onboarding).
 **Rule:** this file invents no value and chooses no vendor (Architecture Constitution section 33; `CLAUDE.md`, "Core Rules"). Where a recommendation is given it is about the order, the process or a safe default, never a threshold or a vendor.
 
@@ -37,6 +37,10 @@ Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn,
 | Lost-job redispatch | A job lost from Redis after its outbox row was marked published is redispatched from the outbox. This closes open limitation N (`docs/implementation/FIX-ID-004-plan.md` section 1.11) as the new Wave 2 item `FIX-EVT-003B` (proposed ID, needs a catalog row), delivered before the first invited users; its design is in its own plan | Founder decision round 1, 2026-11-03, item 2 |
 | Case review, alpha and beta (OD-W2-05) | Internal alpha: an audited script or API client run by a named engineer. Before the invited beta: `FIX-OPSW-001` and `FIX-OPSW-005` move forward into Wave 2 (correction C-3). The turnaround target stays open and is the founder's number | Founder decision round 1, 2026-11-03, item 3 |
 | Estimates in Wave 2 (OD-W2-06) | Build the versioned estimate record (FIX-DIAG-001 to 003); show no figures in Wave 2 | Founder decision round 1, 2026-11-03, item 4 |
+| Plan merges now (round 2, item 1) | The Wave 2 plan merges to `main` now; open decisions stay as named placeholders | Founder decision round 2, 2026-11-04, item 1 |
+| Password and passkey sign-up (round 2, item 2) | Password sign-up with email verification, password reset and passkey registration become one new Wave 2 item, `FIX-HO-021`, delivered before the first invited users. It covers: a password created in the SDK has an unverified email so an account can stick at `/account/pending`; `Manage user data` is off in Stytch and may need turning on (OD-HO-021-02); the `HOMEOWNER_OFFERED` configuration brings the hidden buttons back; Google and Apple need provider credentials and Apple needs a paid developer account, which stays a spend decision (OD-HO-021-01) | Founder decision round 2, 2026-11-04, item 2 |
+| Catalog corrections (round 2, item 3) | Approved and applied: FIX-DIAG-004 split into four rows (FIX-DIAG-004, -006, -007, -008); FIX-HOME-007 for FIX-HOME-005 part B; FIX-EVT-003B; FIX-HO-021; the real dependencies in place of `-` for the Wave 2 rows; FIX-OPSW-001 and FIX-OPSW-005 moved to Wave 2 (round 1, C-3). Catalog now 225 rows, 20 in Wave 2. Whether FIX-OPS-001 to 005 must also move: no, per the analysis in the sequence; they are not moved. Wave 3 corrections are not approved and stay proposed | Founder decision round 2, 2026-11-04, item 3 |
+| Diagnosis photos (round 2, item 4) | Treated like key frames: kept with the home record, deleted with personal media on account deletion (FIX-DIAG-001 OD-DIAG-001-02; FIX-DIAG-004 and FIX-DIAG-008). The extracted audio track stays open: FD-14 statement 5 names raw audio deleted one year after close and lists key frames, transcript and findings as kept, but does not name the extracted track (default reading: deleted with the raw media). Counsel may still review | Founder decision round 2, 2026-11-04, item 4; FD-14 statements 2 and 5 |
 
 ## 2. How the decisions are grouped
 
@@ -168,9 +172,13 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-W2-13 Child IDs for the catalog corrections (owner)
 
-- **Question.** Approve the catalog changes listed in the execution sequence (C-1 to C-4).
-- **Recommendation.** Approve C-1 (split the largest requirement) and C-2 (child ID for FIX-HOME-005 part B); decide C-3 with OD-W2-05.
-- **Decided 2026-11-03.** C-3 (pull `FIX-OPSW-001` and `FIX-OPSW-005` forward) is decided with OD-W2-05. The catalog change itself is still to be approved (correction C-6 in the execution sequence). C-1 and C-2 remain open.
+- **Decided 2026-11-04 (round 2, item 3).** C-1, C-2, C-3, C-4 and C-6 are approved and applied to the catalog, with FIX-HO-021 added: new IDs FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B and FIX-HO-021; FIX-OPSW-001 and FIX-OPSW-005 now Wave 2. Totals: 225 rows, Wave 2 = 20, Wave 8 = 30. See the execution sequence, "Catalog corrections". Wave 3 corrections (`docs/execution/wave-3/outline.md`) are not approved.
+
+### OD-HO-021-01 and OD-HO-021-02 Sign-in provider setup for FIX-HO-021 (owner)
+
+- **OD-HO-021-01.** Credentials for Sign in with Google (an OAuth client) and Sign in with Apple (a paid Apple Developer Program membership). Apple's membership is a spend decision and stays the founder's. Blocks only offering Google or Apple in `HOMEOWNER_OFFERED`.
+- **OD-HO-021-02.** Turn on `Manage user data` (and any other SDK setting the plan names) in the Stytch project, with the sealed variables of OD-HO-001-03. Blocks the live proof and password and passkey in a real environment.
+- **OD-HO-021-03.** Any password rule beyond the provider's policy is a founder value; none is proposed.
 
 ## 4. Wave 3 decisions
 
@@ -274,4 +282,4 @@ The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due bef
 2. Round B: OD-W2-01 and OD-W2-02 together; OD-W2-12 right after.
 3. Round C: OD-W2-03, OD-W2-04. OD-W2-05 and OD-W2-06 are decided (2026-11-03, section 1).
 4. Round D: OD-W3-01 to OD-W3-14, starting with OD-W3-12, OD-W3-07, OD-W3-06.
-5. Catalog corrections OD-W2-13.
+5. Catalog corrections OD-W2-13: decided 2026-11-04 (Wave 3 corrections still to ask).

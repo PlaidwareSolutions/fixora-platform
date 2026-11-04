@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-HO-005 - Guided video capture and upload**
 
-Wave 2 sequence: **08/12**
+Wave 2 sequence: **09/20**
 
 ## Dependencies
 

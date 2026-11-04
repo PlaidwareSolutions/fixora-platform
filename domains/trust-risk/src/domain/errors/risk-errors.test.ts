@@ -34,8 +34,11 @@ const LIFECYCLE_CODES = [
 
 const APPLICATION_CODES = ['POLICY_CONTEXT_INVALID', 'POLICY_DECISION_OPERATION_MISMATCH'];
 
+const AUTHORING_CODES = ['RISK_REQUEST_INVALID', 'RISK_INPUT_SOURCE_UNAVAILABLE'];
+
 function ownerOf(code: string): string {
   if (FOUNDATION_CODES.includes(code)) return 'FIX-RISK-001';
+  if (AUTHORING_CODES.includes(code)) return 'FIX-RISK-005';
   return APPLICATION_CODES.includes(code) ? 'FIX-RISK-002' : 'FIX-RISK-003';
 }
 
@@ -46,12 +49,14 @@ describe('trust and risk errors (FIX-RISK-001 D11, FIX-RISK-003 D3, FIX-RISK-002
       ...FOUNDATION_CODES,
       ...LIFECYCLE_CODES,
       ...APPLICATION_CODES,
+      ...AUTHORING_CODES,
     ]);
     expect(Object.isFrozen(RISK_ERRORS)).toBe(true);
     for (const definition of RISK_ERRORS) {
       expect(catalog.get(definition.code)).toBe(definition);
       expect(definition.owner).toBe(ownerOf(definition.code));
-      expect(definition.retryable).toBe(false);
+      // FIX-RISK-005 D8: only a failed read of a route-input fact is worth retrying
+      expect(definition.retryable).toBe(definition.code === 'RISK_INPUT_SOURCE_UNAVAILABLE');
     }
   });
 

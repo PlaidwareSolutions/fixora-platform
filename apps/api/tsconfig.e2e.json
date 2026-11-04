@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "${configDir}/dist/e2e",
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["src/test-support/e2e-server.ts"]
+}

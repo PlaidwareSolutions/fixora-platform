@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-HO-006 - Diagnostic processing status**
 
-Wave 2 sequence: **09/12**
+Wave 2 sequence: **10/20**
 
 ## Dependencies
 

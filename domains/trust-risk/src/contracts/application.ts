@@ -1,0 +1,364 @@
+/**
+ * @fixora/domain-trust-risk/application - the composition-root entry (`./application`).
+ *
+ * FIX-RISK-005 decision D1, in the pattern the founder confirmed as standard (OD-ID-002-04;
+ * FIX-ID-002 D5, FIX-HOME-002 D1), closing FIX-RISK-002 hand-off H-8: the lifecycle and hold
+ * commands run in the caller's request transaction (FIX-API-003 D2), so they cannot sit behind the
+ * cross-domain facade of `public.ts`, which never accepts a `Transaction` (ADR-0011 T2). This entry
+ * is imported only by the bootstraps and route modules of `apps/*` (`ARCH_DOMAIN_APPLICATION_IMPORT`),
+ * and a route module reaches one domain's application entry at most (`ARCH_ROUTE_SINGLE_APPLICATION`).
+ *
+ * - `commands` take `(tx, input)` and return the API response of the FIX-RISK-002 DTO; each writes
+ *   its audit row (and, for activate and retire, its event through the outbox) in `tx` (PE-20).
+ * - `queries` read on their own transaction of `database`; the hold read writes its audit row in
+ *   that transaction (decision D10; Trust & Risk specification section 18).
+ * - `requests` are the closed request readers of decision D7 (`RISK_REQUEST_INVALID`).
+ * - `observations.retiredByCommand` counts one `path=command` retirement; the route calls it after
+ *   its transaction commits (decision D9; FIX-RISK-004 hand-off H-3).
+ *
+ * Authorisation happens before, at the route's `access` declaration (ADR-0011 S5); nothing here
+ * holds an `Authorizer`. Nothing here exports a repository, and this module imports no write
+ * repository (`ARCH_POLICY_VERSION_WRITE_IMPORT`): the command modules import their own.
+ */
+import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
+import type { PermissionDefinition } from '@fixora/platform-auth';
+import type { AppEnvironment } from '@fixora/platform-config';
+import type { Database, Transaction } from '@fixora/platform-database';
+import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
+import { isRecord } from '@fixora/shared-types';
+
+import { createActivatePolicyVersion } from '../application/commands/activate-policy-version.js';
+import { createApprovePolicyVersion } from '../application/commands/approve-policy-version.js';
+import {
+  type TestSystemActors,
+  countRetired,
+  outboxOf,
+} from '../application/commands/command-support.js';
+import { createCreatePolicyVersion } from '../application/commands/create-policy-version.js';
+import {
+  PERMISSION_TABLE,
+  POLICY_DECISION_READ,
+  POLICY_VERSION_ACTIVATE,
+  POLICY_VERSION_APPROVE,
+  POLICY_VERSION_CREATE,
+  POLICY_VERSION_READ,
+  POLICY_VERSION_RETIRE,
+  POLICY_VERSION_VALIDATE,
+  RETENTION_HOLD_PLACE,
+  RETENTION_HOLD_READ,
+  RETENTION_HOLD_RELEASE,
+  TRUST_RISK_PERMISSIONS,
+} from '../application/commands/permissions.js';
+import { createPlaceRetentionHold } from '../application/commands/place-retention-hold.js';
+import { createReleaseRetentionHold } from '../application/commands/release-retention-hold.js';
+import {
+  readCreateVersion,
+  readHoldQuery,
+  readId,
+  readPlaceHold,
+  readTransition,
+  requestInvalid,
+} from '../application/commands/request-bodies.js';
+import { createRetirePolicyVersion } from '../application/commands/retire-policy-version.js';
+import { createValidatePolicyVersion } from '../application/commands/validate-policy-version.js';
+import { createGetPolicyDecision } from '../application/queries/get-policy-decision.js';
+import { createGetPolicyVersion } from '../application/queries/get-policy-version.js';
+import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
+import { createListPolicies } from '../application/queries/list-policies.js';
+import {
+  type PolicyDecisionResponse,
+  type PolicyListResponse,
+  type PolicyVersionDetailResponse,
+  type PolicyVersionResponse,
+  type RetentionHoldListResponse,
+  type RetentionHoldResponse,
+  type RetiredPolicyVersionResponse,
+  policyDecisionResponse,
+  policyListResponse,
+  policyVersionDetailResponse,
+  policyVersionResponse,
+  retentionHoldListResponse,
+  retentionHoldResponse,
+  retiredPolicyVersionResponse,
+} from '../application/queries/responses.js';
+import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
+
+export {
+  POLICY_APPROVAL_SEPARATION_REQUIRED,
+  POLICY_DECISION_NOT_FOUND,
+  POLICY_EFFECTIVE_WINDOW_INVALID,
+  POLICY_NOT_DECLARED,
+  POLICY_SCOPE_CONFLICT,
+  POLICY_SCOPE_INVALID,
+  POLICY_VERSION_IMMUTABLE,
+  POLICY_VERSION_NOT_FOUND,
+  POLICY_VERSION_TRANSITION_INVALID,
+  POLICY_VERSION_VALUES_INVALID,
+  RETENTION_HOLD_NOT_FOUND,
+  RETENTION_HOLD_TRANSITION_INVALID,
+  RISK_ACTOR_NOT_PERMITTED,
+  RISK_ERRORS,
+  RISK_INPUT_SOURCE_UNAVAILABLE,
+  RISK_REQUEST_INVALID,
+  RISK_TRANSITION_REASON_REQUIRED,
+  RISK_WRITE_REJECTED,
+} from '../domain/errors/risk-errors.js';
+export {
+  PERMISSION_TABLE,
+  POLICY_DECISION_READ,
+  POLICY_VERSION_ACTIVATE,
+  POLICY_VERSION_APPROVE,
+  POLICY_VERSION_CREATE,
+  POLICY_VERSION_READ,
+  POLICY_VERSION_RETIRE,
+  POLICY_VERSION_VALIDATE,
+  RETENTION_HOLD_PLACE,
+  RETENTION_HOLD_READ,
+  RETENTION_HOLD_RELEASE,
+  TRUST_RISK_PERMISSIONS,
+};
+export type {
+  PermissionTableRow,
+  TrustRiskResourceType,
+} from '../application/commands/permissions.js';
+export type {
+  CreateVersionRequest,
+  PlaceHoldRequest,
+  ScopeNode,
+  SubjectRequest,
+  TransitionKind,
+  TransitionRequest,
+} from '../application/commands/request-bodies.js';
+export type * from '../application/queries/responses.js';
+export { POLICY_VERSION_RETIRED_COUNT } from '../domain/state-machines/lifecycle-metrics.js';
+
+/** The internal `user` actor of an authoring request; a route never takes it from a body. */
+export interface TrustRiskUserActor {
+  readonly type: 'user';
+  readonly id: string;
+}
+
+export interface CreatePolicyVersionCommand {
+  readonly policyName: string;
+  /** The full geography path the route built (ADR-0010 PE-2; decision D3): `{ geography: {...} }`. */
+  readonly scope: unknown;
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly effectiveFrom: Date | null;
+  readonly effectiveTo: Date | null;
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface TransitionCommand {
+  readonly versionId: string;
+  readonly expectedVersion: number;
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface ReasonedTransitionCommand extends TransitionCommand {
+  readonly reason: unknown;
+}
+
+export interface ApprovePolicyVersionCommand extends ReasonedTransitionCommand {
+  /** The deployment environment, from configuration (OD-0010-1). */
+  readonly environment: AppEnvironment;
+  /** Read by the route from Customer & Identity (ADR-0011 "Sole-approver check"). */
+  readonly approverIsSoleHolder: boolean;
+}
+
+export interface ActivatePolicyVersionCommand extends ReasonedTransitionCommand {
+  readonly effectiveFrom?: Date;
+  readonly effectiveTo?: Date | null;
+}
+
+export interface PlaceRetentionHoldCommand {
+  readonly subject: { readonly type: string; readonly id: string };
+  readonly kind: 'legal' | 'claim';
+  readonly reason: unknown;
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface ReleaseRetentionHoldCommand {
+  readonly holdId: string;
+  readonly expectedVersion: number;
+  readonly reason: unknown;
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface RetentionHoldsQuery {
+  readonly subject: { readonly type: string; readonly id: string };
+  /** The administrator whose read is audited (decision D10). */
+  readonly actor: TrustRiskUserActor;
+}
+
+type Command<I, R> = (tx: Transaction, input: I) => Promise<R>;
+
+export interface TrustRiskCommands {
+  readonly createPolicyVersion: Command<CreatePolicyVersionCommand, PolicyVersionResponse>;
+  readonly validatePolicyVersion: Command<TransitionCommand, PolicyVersionResponse>;
+  readonly approvePolicyVersion: Command<ApprovePolicyVersionCommand, PolicyVersionResponse>;
+  readonly activatePolicyVersion: Command<ActivatePolicyVersionCommand, PolicyVersionResponse>;
+  readonly retirePolicyVersion: Command<ReasonedTransitionCommand, RetiredPolicyVersionResponse>;
+  readonly placeRetentionHold: Command<PlaceRetentionHoldCommand, RetentionHoldResponse>;
+  readonly releaseRetentionHold: Command<ReleaseRetentionHoldCommand, RetentionHoldResponse>;
+}
+
+export interface TrustRiskQueries {
+  readonly listPolicies: () => Promise<PolicyListResponse>;
+  readonly getPolicyVersion: (versionId: string) => Promise<PolicyVersionDetailResponse>;
+  readonly getPolicyDecision: (decisionId: string) => Promise<PolicyDecisionResponse>;
+  readonly getRetentionHolds: (query: RetentionHoldsQuery) => Promise<RetentionHoldListResponse>;
+}
+
+/** The closed request readers (decision D7); each throws `RISK_REQUEST_INVALID`. */
+export const TRUST_RISK_REQUESTS = Object.freeze({
+  createVersion: readCreateVersion,
+  transition: readTransition,
+  placeHold: readPlaceHold,
+  holdQuery: readHoldQuery,
+  id: readId,
+  invalid: requestInvalid,
+});
+
+export interface TrustRiskObservations {
+  /**
+   * Counts one `trust_risk.policy_version.retired{path=command}`; called by the retire route only
+   * after its transaction committed a retirement (never an abandonment, a rollback or a replay).
+   * Never fails.
+   */
+  readonly retiredByCommand: () => void;
+}
+
+export interface TrustRiskApplication {
+  readonly commands: TrustRiskCommands;
+  readonly queries: TrustRiskQueries;
+  readonly requests: typeof TRUST_RISK_REQUESTS;
+  readonly observations: TrustRiskObservations;
+  /** The declared permissions with their resource types and intended holder (ADR-0012 R11). */
+  readonly permissions: readonly PermissionDefinition[];
+}
+
+export interface TrustRiskApplicationOptions {
+  /** The handle the queries read on, each in its own transaction: the request pool. */
+  readonly database: Database;
+  /** The declared policies the bootstrap built with `createDeclaredPolicies` (PE-17). */
+  readonly declared: DeclaredPolicies;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  /**
+   * The process's one transactional outbox (FIX-HOME-004 D6), for `POLICY_VERSION_ACTIVATED` and
+   * `POLICY_VERSION_RETIRED` (FIX-RISK-004 D4, hand-off H-2). Required.
+   */
+  readonly outbox: Outbox;
+  /** Test-only: a fixed command clock; production reads the time. */
+  readonly clock?: () => Date;
+  /** Test-only: a system-actor registry replacing `SYSTEM_ACTORS`. */
+  readonly systemActors?: TestSystemActors;
+  /** Test-only: an audit writer wrapping `recordAuditEvent`. */
+  readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+}
+
+/** The action of the audited administrator hold read (decision D10). */
+export const RETENTION_HOLD_READ_AUDIT_ACTION = RETENTION_HOLD_READ.key;
+
+export function createTrustRiskApplication(
+  options: TrustRiskApplicationOptions,
+): TrustRiskApplication {
+  const owner = 'createTrustRiskApplication';
+  if (!isRecord(options)) throw new TypeError(`${owner}: options must be an object`);
+  const { database, telemetry } = options;
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError(`${owner}: database must be a Database`);
+  }
+  const outbox = outboxOf(options, owner);
+  const audit = options.audit ?? recordAuditEvent;
+  if (typeof audit !== 'function') throw new TypeError(`${owner}: audit must be a function`);
+  const shared = {
+    logger: options.logger,
+    telemetry,
+    audit,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
+  };
+  const policy = { ...shared, declared: options.declared };
+  const events = { ...policy, outbox };
+
+  const create = createCreatePolicyVersion(policy);
+  const validate = createValidatePolicyVersion(policy);
+  const approve = createApprovePolicyVersion(policy);
+  const activate = createActivatePolicyVersion(events);
+  const retire = createRetirePolicyVersion(events);
+  const place = createPlaceRetentionHold(shared);
+  const release = createReleaseRetentionHold(shared);
+  const listPolicies = createListPolicies(policy);
+  const getPolicyVersion = createGetPolicyVersion(shared);
+  const getPolicyDecision = createGetPolicyDecision(shared);
+  const getRetentionHolds = createGetRetentionHolds(shared);
+
+  const commands: TrustRiskCommands = {
+    createPolicyVersion: async (tx, input) => policyVersionResponse(await create.handle(tx, input)),
+    validatePolicyVersion: async (tx, input) =>
+      policyVersionResponse(await validate.handle(tx, input)),
+    approvePolicyVersion: async (tx, input) =>
+      policyVersionResponse(await approve.handle(tx, input)),
+    activatePolicyVersion: async (tx, input) =>
+      policyVersionResponse(await activate.handle(tx, input)),
+    retirePolicyVersion: async (tx, input) =>
+      retiredPolicyVersionResponse(await retire.handle(tx, input)),
+    placeRetentionHold: async (tx, input) => retentionHoldResponse(await place.handle(tx, input)),
+    releaseRetentionHold: async (tx, input) =>
+      retentionHoldResponse(await release.handle(tx, input)),
+  };
+  const queries: TrustRiskQueries = {
+    listPolicies: () =>
+      database.transaction(async (tx) => policyListResponse(await listPolicies.handle(tx, {}))),
+    getPolicyVersion: (versionId) =>
+      database.transaction(async (tx) =>
+        policyVersionDetailResponse(await getPolicyVersion.handle(tx, { versionId })),
+      ),
+    getPolicyDecision: (decisionId) =>
+      database.transaction(async (tx) =>
+        policyDecisionResponse(await getPolicyDecision.handle(tx, { decisionId })),
+      ),
+    // D10: the administrator's read of a subject's holds is audited in the read's own transaction,
+    // with the subject reference (internal identifiers) and the answer's shape, never a reason
+    getRetentionHolds: (query) =>
+      database.transaction(async (tx) => {
+        const result = await getRetentionHolds.handle(tx, { subject: query.subject });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: RETENTION_HOLD_READ_AUDIT_ACTION,
+          resource: { type: query.subject.type, id: query.subject.id },
+          after: { held: result.held, count: result.holds.length },
+        });
+        return retentionHoldListResponse(result);
+      }),
+  };
+  const observations: TrustRiskObservations = {
+    retiredByCommand: () => {
+      countRetired(telemetry, 'command');
+    },
+  };
+  return Object.freeze({
+    commands: Object.freeze(commands),
+    queries: Object.freeze(queries),
+    requests: TRUST_RISK_REQUESTS,
+    observations: Object.freeze(observations),
+    permissions: TRUST_RISK_PERMISSIONS,
+  });
+}
+
+/** Every operation the entry exposes with its permission, for a route module's declarations. */
+export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
+  listPolicies: POLICY_VERSION_READ,
+  createPolicyVersion: POLICY_VERSION_CREATE,
+  getPolicyVersion: POLICY_VERSION_READ,
+  validatePolicyVersion: POLICY_VERSION_VALIDATE,
+  approvePolicyVersion: POLICY_VERSION_APPROVE,
+  activatePolicyVersion: POLICY_VERSION_ACTIVATE,
+  retirePolicyVersion: POLICY_VERSION_RETIRE,
+  getPolicyDecision: POLICY_DECISION_READ,
+  placeRetentionHold: RETENTION_HOLD_PLACE,
+  releaseRetentionHold: RETENTION_HOLD_RELEASE,
+  getRetentionHolds: RETENTION_HOLD_READ,
+} as const);

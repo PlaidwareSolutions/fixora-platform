@@ -2,7 +2,7 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 09 of 12  
+**Sequence:** 10 of 20  
 **Priority:** P1  
 **Owner:** client/homeowner  
 **Participating domains:** Diagnosis & AI (status query and stream)  

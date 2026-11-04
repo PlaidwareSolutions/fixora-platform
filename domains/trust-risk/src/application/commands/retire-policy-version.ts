@@ -60,13 +60,22 @@ export interface RetirePolicyVersionInput {
   readonly actor: unknown;
 }
 
+/**
+ * What `RetirePolicyVersion` returns (FIX-RISK-005 decision D9): the version and which of the two
+ * operations ran, so the route counts `trust_risk.policy_version.retired{path=command}` for a
+ * retirement only, never for an abandonment (FIX-RISK-004 hand-off H-3).
+ */
+export interface RetiredPolicyVersionDto extends PolicyVersionDto {
+  readonly operation: 'retire' | 'abandon';
+}
+
 const NAME = 'RetirePolicyVersion';
 
 const ABANDONABLE: readonly string[] = ['DRAFT', 'VALIDATED', 'APPROVED'];
 
 export function createRetirePolicyVersion(
   deps: EventCommandDeps,
-): TrustRiskOperation<RetirePolicyVersionInput, PolicyVersionDto> {
+): TrustRiskOperation<RetirePolicyVersionInput, RetiredPolicyVersionDto> {
   const runtime = commandRuntime(deps, NAME);
   declaredOf(deps, NAME);
   const outbox = outboxOf(deps, NAME);
@@ -83,7 +92,7 @@ export function createRetirePolicyVersion(
       type: 'policy_version' as const,
       id: inputId(input.versionId, 'versionId', NAME),
     }),
-    handle(tx: Transaction, input: RetirePolicyVersionInput): Promise<PolicyVersionDto> {
+    handle(tx: Transaction, input: RetirePolicyVersionInput): Promise<RetiredPolicyVersionDto> {
       const context: CommandLogContext = {};
       return runtime.observe(NAME, context, async () => {
         const fields = inputRecord(input, NAME);
@@ -111,7 +120,7 @@ export function createRetirePolicyVersion(
         if (ABANDONABLE.includes(stored.state)) {
           const { version, record } = await lifecycle.abandon(tx, transition);
           await runtime.audit(tx, versionAudit(POLICY_VERSION_RETIRE.key, record));
-          return policyVersionDto(version);
+          return Object.freeze({ ...policyVersionDto(version), operation: 'abandon' as const });
         }
         const { version, record } = await lifecycle.retire(tx, transition);
         await runtime.audit(tx, versionAudit(POLICY_VERSION_RETIRE.key, record));
@@ -128,7 +137,7 @@ export function createRetirePolicyVersion(
         // open transaction a count would survive a later rollback. The job counts `path=window` after
         // its own commit; the `path=command` count belongs to the FIX-RISK-005 route after its commit
         // (hand-off H-3).
-        return policyVersionDto(version);
+        return Object.freeze({ ...policyVersionDto(version), operation: 'retire' as const });
       });
     },
   });

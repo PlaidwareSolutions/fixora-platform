@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ApiResult } from './client.js';
+import { runCommand } from './command.js';
+import type { Intent } from './ids.js';
+
+const C = '22222222-2222-4222-8222-222222222222';
+const noSleep = (): Promise<void> => Promise.resolve();
+
+function failure(
+  status: number,
+  code: string,
+  details: Record<string, unknown> = {},
+): ApiResult<never> {
+  return {
+    ok: false,
+    failure: {
+      kind: 'api',
+      status,
+      code,
+      message: '',
+      retryable: false,
+      details,
+      correlationId: C,
+    },
+  };
+}
+
+describe('runCommand', () => {
+  it('retries a timeout and an in-progress answer with the same key, and a replay is success (AC-09)', async () => {
+    const keys: string[] = [];
+    const answers: ApiResult<{ id: string }>[] = [
+      { ok: false, failure: { kind: 'timeout', correlationId: C } },
+      failure(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'),
+      { ok: true, status: 201, data: { id: 'h1' }, replayed: true, correlationId: C },
+    ];
+    const outcome = await runCommand(
+      (intent: Intent) => {
+        keys.push(intent.idempotencyKey);
+        return Promise.resolve(answers.shift() ?? failure(500, 'INTERNAL_UNEXPECTED'));
+      },
+      { sleep: noSleep },
+    );
+    expect(outcome).toMatchObject({ ok: true, data: { id: 'h1' }, replayed: true });
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it('keeps the intent of an offline failure so the next attempt reuses the key', async () => {
+    const outcome = await runCommand(
+      () => Promise.resolve({ ok: false, failure: { kind: 'network', correlationId: C } }),
+      {
+        sleep: noSleep,
+        attempts: 2,
+      },
+    );
+    expect(outcome.ok).toBe(false);
+    const keys: string[] = [];
+    await runCommand(
+      (intent) => {
+        keys.push(intent.idempotencyKey);
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          data: null,
+          replayed: false,
+          correlationId: C,
+        });
+      },
+      { intent: outcome.intent },
+    );
+    expect(keys).toEqual([outcome.intent.idempotencyKey]);
+  });
+
+  it('ends on VERSION_CONFLICT with the current version and does not retry (AC-10)', async () => {
+    let calls = 0;
+    const outcome = await runCommand(
+      () => {
+        calls += 1;
+        return Promise.resolve(failure(409, 'VERSION_CONFLICT', { current_version: 7 }));
+      },
+      { sleep: noSleep },
+    );
+    expect(calls).toBe(1);
+    expect(outcome).toMatchObject({ ok: false, state: 'conflict', currentVersion: 7 });
+  });
+
+  it('never retries IDEMPOTENCY_KEY_REUSED and honours Retry-After on 429', async () => {
+    const reused = await runCommand(() => Promise.resolve(failure(409, 'IDEMPOTENCY_KEY_REUSED')), {
+      sleep: noSleep,
+    });
+    expect(reused).toMatchObject({ ok: false, state: 'key_reused' });
+    const waits: number[] = [];
+    const limited: ApiResult<never> = {
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: 429,
+        code: 'RATE_LIMITED',
+        message: '',
+        retryable: true,
+        details: {},
+        retryAfterMs: 2000,
+        correlationId: C,
+      },
+    };
+    const outcome = await runCommand(() => Promise.resolve(limited), {
+      attempts: 2,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    expect(waits).toEqual([2000]);
+    expect(outcome).toMatchObject({ ok: false, state: 'rate_limited' });
+  });
+
+  it('does not sit through a long Retry-After: it ends at once with the state and the wait (review 14)', async () => {
+    const waits: number[] = [];
+    let sent = 0;
+    const limited: ApiResult<never> = {
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: 429,
+        code: 'RATE_LIMITED',
+        message: '',
+        retryable: true,
+        details: {},
+        retryAfterMs: 60_000,
+        correlationId: C,
+      },
+    };
+    const outcome = await runCommand(
+      () => {
+        sent += 1;
+        return Promise.resolve(limited);
+      },
+      {
+        attempts: 3,
+        sleep: (ms) => {
+          waits.push(ms);
+          return Promise.resolve();
+        },
+      },
+    );
+    expect(sent).toBe(1);
+    expect(waits).toEqual([]);
+    expect(outcome).toMatchObject({ ok: false, state: 'rate_limited', retryAfterMs: 60_000 });
+  });
+
+  it('still sleeps through a wait at the cap', async () => {
+    const waits: number[] = [];
+    const limited: ApiResult<never> = {
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: 429,
+        code: 'RATE_LIMITED',
+        message: '',
+        retryable: true,
+        details: {},
+        retryAfterMs: 10_000,
+        correlationId: C,
+      },
+    };
+    await runCommand(() => Promise.resolve(limited), {
+      attempts: 2,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    expect(waits).toEqual([10_000]);
+  });
+});

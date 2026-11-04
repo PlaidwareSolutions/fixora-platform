@@ -1,6 +1,6 @@
 # FIX-HOME-005 - Home Intelligence: authorization, policy, audit and failure tests
 
-**Status:** READY  
+**Status:** DONE (part A, PR #185; part B deferred to Wave 2, founder decision 2026-11-03 Q4)  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 16 of 21  
 **Priority:** P0  
@@ -196,20 +196,26 @@ None. A test asserts that no Home Intelligence route branches authorization on a
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The authorization matrix in the plan covers every Home Intelligence route and actor kind, and each cell is a passing test.
-- [ ] AC-02: Every route answers 401 for an anonymous caller and 403 for a caller without the permission. Nothing is written in either case: no `home`, audit, outbox or idempotency row.
-- [ ] AC-03: Every property route answers 404 for a property the caller may not see, identical to an unknown id in status, code and body shape.
-- [ ] AC-04: Administration by a user holding only a `market` assignment answers 403 (ADR-0012 R9). Reading another user's waitlist entry answers 404. The demand query returns no user id.
-- [ ] AC-05: With the authorizer, the consent read or the hold query unavailable, the command or consumer fails closed with a stable code and writes nothing.
-- [ ] AC-06: The audit inventory test shows exactly one audit row per material action, with the internal actor id, request and correlation ids and the resource, and with no address, ZIP code, serial number or fact value.
-- [ ] AC-07: Refused and failed commands append no outbox row. A successful command that FIX-HOME-004 maps to an event appends exactly one; a successful FIX-HOME-006 command appends none.
-- [ ] AC-08: The idempotency and concurrency cases above pass.
-- [ ] AC-09: The policy applicability review is recorded and shows no Wave 1 Home Intelligence command is policy-governed; `CreateProperty` for an out-of-area address succeeds and records a null market reference (OD-HOME-006-01), and the manifest declares no `EvaluatePolicy` port.
-- [ ] AC-10: A route declared without a permission fails the architecture or route contract test (a deliberate-violation fixture).
-- [ ] AC-11: Every negative response is documented in `contracts/api/openapi.yaml`; `pnpm contracts:validate` passes.
-- [ ] AC-12: `CONSENT_WITHDRAWN` for the waitlist consent type (OD-0011-3) removes the user's waitlist entries, `CONSENT_WITHDRAWN` for another consent type removes nothing, and a duplicate delivery removes nothing more (ADR-0011 Verification).
-- [ ] AC-13: The account-deletion event removes the user's waitlist entries and clears the household reference, and deletes nothing while a hold is active or while the hold query fails; the job retries (ADR-0011 Verification). Each consumer writes as its registered system actor, and an unlisted system actor is refused on the removal path.
-- [ ] AC-14: The property cells of the matrix follow OD-ID-005-01 (ADR-0012 R20) with the real `Authorizer`: a household `member` may read a property and update its details, equipment and fact disputes, and is refused `property.create` and `property.archive` with 403, the deny-until-decided default of open decision OD-HOME-002-01; an `owner` may do all of them.
+- [x] AC-01: The authorization matrix in the plan covers every Home Intelligence route and actor kind, and each cell is a passing test.
+- [x] AC-02: Every route answers 401 for an anonymous caller and 403 for a caller without the permission. Nothing is written in either case: no `home`, audit, outbox or idempotency row.
+- [x] AC-03: Every property route answers 404 for a property the caller may not see, identical to an unknown id in status, code and body shape.
+- [x] AC-04: Administration by a user holding only a `market` assignment answers 403 (ADR-0012 R9). Reading another user's waitlist entry answers 404. The demand query returns no user id.
+- [ ] AC-05: With the authorizer, the consent read or the hold query unavailable, the command or consumer fails closed with a stable code and writes nothing. (Part A proves the authorizer and consent-read halves, including the real `Authorizer`'s outage; the consumer and hold-query half is part B, deferred to Wave 2, so the box stays open.)
+- [x] AC-06: The audit inventory test shows exactly one audit row per material action, with the internal actor id, request and correlation ids and the resource, and with no address, ZIP code, serial number or fact value.
+- [x] AC-07: Refused and failed commands append no outbox row. A successful command that FIX-HOME-004 maps to an event appends exactly one; a successful FIX-HOME-006 command appends none.
+- [x] AC-08: The idempotency and concurrency cases above pass.
+- [x] AC-09: The policy applicability review is recorded and shows no Wave 1 Home Intelligence command is policy-governed; `CreateProperty` for an out-of-area address succeeds and records a null market reference (OD-HOME-006-01), and the manifest declares no `EvaluatePolicy` port.
+- [x] AC-10: A route declared without a permission fails the architecture or route contract test (a deliberate-violation fixture).
+- [x] AC-11: Every negative response is documented in `contracts/api/openapi.yaml`; `pnpm contracts:validate` passes.
+- [ ] AC-12 (part B, deferred to Wave 2; founder 2026-11-03 Q4): `CONSENT_WITHDRAWN` for the waitlist consent type (OD-0011-3) removes the user's waitlist entries, `CONSENT_WITHDRAWN` for another consent type removes nothing, and a duplicate delivery removes nothing more (ADR-0011 Verification).
+- [ ] AC-13 (part B, deferred to Wave 2; founder 2026-11-03 Q4): The account-deletion event removes the user's waitlist entries and clears the household reference, and deletes nothing while a hold is active or while the hold query fails; the job retries (ADR-0011 Verification). Each consumer writes as its registered system actor, and an unlisted system actor is refused on the removal path.
+- [x] AC-14: The property cells of the matrix follow OD-ID-005-01 (ADR-0012 R20) with the real `Authorizer`: a household `member` may read a property and update its details, equipment and fact disputes, and is refused `property.create` and `property.archive` with 403, the deny-until-decided default of open decision OD-HOME-002-01; an `owner` may do all of them.
+
+## Part A / part B status (plan D1, D13)
+
+- **Part A (this branch, draft PR #185):** the authorization matrix, audit inventory, policy applicability review, failure and concurrency tests (AC-01 to AC-11, AC-14). AC-01 to AC-04 and AC-14 are ticked: `home-matrix.integration.test.ts` passes under both actor providers, the test authoriser and the real Customer & Identity `Authorizer` (FIX-ID-005, merged). AC-05 stays open for its consumer and hold-query half (part B); AC-06 to AC-11 are ticked on this branch with their proof recorded in the plan section 2.3. The plan section 1.5 maps each criterion to its test.
+- **Part B (deferred to Wave 2, founder decision 2026-11-03 Q4):** the two consumers `home-intelligence.consent-withdrawn` and `home-intelligence.account-deleted`, the hold query and the specification section 10 amendment: AC-12, AC-13 and the consumer half of AC-05. They wait on OD-0011-2 and OD-RISK-002-04.
+- **Real-authoriser proof (done, FIX-ID-005 merged):** AC-01, AC-14 (household `owner` and `member` cells), AC-04 (a user holding only a `market` assignment) and the real authoriser's outage case of AC-05 (statement failure inside the authoriser: 503 `AUTH_AUTHORIZER_UNAVAILABLE` on all 27 routes, nothing written) are proved by provider B. A user holding only a `market` assignment answers 403 on `GET /properties`; a user who also holds the automatic `homeowner` assignment answers 200 with an empty list.
 
 ## Unit Tests
 
@@ -268,9 +274,9 @@ None. FIX-VS-001 runs the journey.
 
 ## Definition of Done
 
-- [ ] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
-- [ ] Applicable lint, format, typecheck, architecture, unit, integration, contract and build checks pass at the final commit.
-- [ ] OpenAPI negative responses, README and implementation record are current.
-- [ ] Every gap found is fixed in the owning code or recorded with its owner.
-- [ ] No hidden architecture, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
+- [x] Acceptance criteria pass, each mapped to a test or recorded evidence in the PR body.
+- [x] Applicable lint, format, typecheck, architecture, unit, integration, contract and build checks pass at the final commit.
+- [x] OpenAPI negative responses, README and implementation record are current.
+- [x] Every gap found is fixed in the owning code or recorded with its owner.
+- [x] No hidden architecture, founder, legal or commercial decision was introduced; open decisions carry their register IDs.
 - [ ] Independent review recorded at tier HIGH (authorization, audit, personal data); `/security-review` run; progress report row updated on the branch; reconciliation and smoke check follow the merge.

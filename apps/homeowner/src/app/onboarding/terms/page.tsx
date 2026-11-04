@@ -1,0 +1,122 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef } from 'react';
+
+import { Protected } from '../../../components/protected';
+import { StateView } from '../../../components/state-view';
+import { useServices } from '../../../lib/app-context';
+import { TERMS_PLACEHOLDER } from '../../../lib/onboarding';
+import { ROUTES } from '../../../lib/routes';
+import { useCommand, useLoad } from '../../../lib/use-server';
+
+function Terms() {
+  const { api, reporter } = useServices();
+  const router = useRouter();
+  const { result, retry } = useLoad(
+    (correlationId) => api.call('getCurrentUserContext', { correlationId }),
+    'me',
+  );
+  const registration = useCommand(retry);
+  const acceptance = useCommand(retry);
+  const registering = useRef(false);
+  const context = result.phase === 'success' ? result.data : undefined;
+
+  // Step 4 of the primary flow: a principal no user maps registers once. `runCommand` already
+  // retried the transient failures with the same key; any other failure stops here with its state
+  // and a manual retry, never an automatic loop (review finding I)
+  const register = () => {
+    registering.current = true;
+    void registration
+      .submit((intent) =>
+        api.call('registerUser', {
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      )
+      .then((outcome) => {
+        if (outcome.ok) retry();
+      });
+  };
+  const registerOnce = useRef(register);
+  useEffect(() => {
+    registerOnce.current = register;
+  });
+  useEffect(() => {
+    if (context === undefined || context.registered || registering.current) return;
+    registerOnce.current();
+  }, [context]);
+  useEffect(() => {
+    if (context?.registered === true && (context.households ?? []).length > 0)
+      router.replace(ROUTES.home);
+  }, [context, router]);
+
+  if (result.phase === 'error')
+    return (
+      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+    );
+  if (registration.outcome !== undefined && !registration.outcome.ok) {
+    return (
+      <StateView
+        state={registration.outcome.state}
+        reference={registration.outcome.failure.correlationId}
+        retryAfterMs={registration.outcome.retryAfterMs}
+        onRetry={register}
+        alwaysRetry
+      />
+    );
+  }
+  if (!context?.registered) return <StateView state="loading" />;
+  return (
+    <>
+      <h1>Terms of service</h1>
+      <article aria-label="Terms of service" className="notice">
+        <p>
+          <strong>Placeholder — not for release.</strong> The terms of service are being prepared.
+          Version <code>{TERMS_PLACEHOLDER.version}</code>.
+        </p>
+      </article>
+      {acceptance.outcome !== undefined && !acceptance.outcome.ok ? (
+        <StateView
+          state={acceptance.outcome.state}
+          reference={acceptance.outcome.failure.correlationId}
+          retryAfterMs={acceptance.outcome.retryAfterMs}
+        />
+      ) : null}
+      <button
+        type="button"
+        disabled={acceptance.pending}
+        onClick={() => {
+          void acceptance
+            .submit((intent) =>
+              api.call('acceptTerms', {
+                idempotencyKey: intent.idempotencyKey,
+                correlationId: intent.correlationId,
+                body: TERMS_PLACEHOLDER,
+              }),
+            )
+            .then((outcome) => {
+              if (!outcome.ok) return;
+              reporter.report({
+                kind: 'funnel',
+                name: 'terms_accepted_viewed',
+                route: ROUTES.onboardingTerms,
+              });
+              router.push(ROUTES.onboardingHousehold);
+            });
+        }}
+      >
+        Accept and continue
+      </button>
+    </>
+  );
+}
+
+/** `/onboarding/terms`: registration if needed, then the placeholder terms; no consent here (AC-06). */
+export default function TermsPage() {
+  return (
+    <Protected>
+      <Terms />
+    </Protected>
+  );
+}

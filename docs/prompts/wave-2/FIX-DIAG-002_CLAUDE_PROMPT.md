@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-DIAG-002 - Diagnosis & AI: command/query application layer**
 
-Wave 2 sequence: **03/12**
+Wave 2 sequence: **03/20**
 
 ## Dependencies
 

@@ -48,7 +48,7 @@ Each: recommended option (adopted inside the delegated boundary), alternatives, 
 | D-10 | Provenance on AI-derived records | `source_type`, `confidence`, `recorded_at` on hypotheses, findings, recommendations and transcripts; the `source_reference` of a hypothesis or finding is its `analysis_id` foreign key, of a recommendation its analysis or review. `AI_INFERRED` needs an analysis (or a model version for a transcript), `HUMAN_REVIEWED` needs a review. The columns `observed_at`, `status`, `created_by`, `supersedes_reference` of Data Architecture section 8 are not stored on these rows: they are immutable results with their actor in the analysis or review row | All nine columns everywhere | No invented provenance |
 | D-11 | Meaning not defined by the specification | `AIHypothesis` is a rank, an opaque `hypothesis_code` and a confidence; `SafetyFinding` an opaque `finding_code` (hazard list = OD-W2-04, severity not stored); `Recommendation` an opaque `recommendation_code`; `PreliminaryScope` and `EstimateVersion` carry a `content jsonb` object whose shape FIX-DIAG-002 defines, a `finality` column that can only hold `NON_FINAL` (invariant 5), and no price column (OD-W2-06, FD-12). Codes are `^[A-Z][A-Z0-9_]{0,63}$` | Invent vocabularies | Trade list, hazard list and DIY rules arrive as data with their open decisions |
 | D-12 | `media_assets` | The seventeen columns of Data Architecture section 17 (renaming `asset_id` to `id`, with `owner_domain = 'diagnosis-ai'`, `owner_entity_type = 'DiagnosticCase'`, `owner_entity_id` = the case id, a foreign key); `object_key` unique; `classification` fixed at `RESTRICTED`; `bucket` text; key shape checked against the four prefixes of Data Architecture section 16 (`diagnostics/{case}/original|frames|audio|processed/`); `retention_policy`, `deletion_status`, `processing_status` closed vocabularies below. No byte, no URL, no signed link is stored | Free text vocabularies | Authorization uses the row, not the key |
-| D-13 | Media vocabularies | `retention_policy`: `DIAGNOSTIC_RAW_MEDIA` (original video and audio only, as FD-14 statement 5 says; bound to that class by FIX-DIAG-004; photos and the extracted audio track are open question OD-DIAG-001-02 below) and `DIAGNOSTIC_DERIVED` (key frames and processed objects); no duration is stored or computed. `deletion_status`: `ACTIVE`, `DELETION_PENDING`, `DELETED`; there is no `HELD`, because a legal or claim hold is Trust & Risk's `RetentionHold` (ADR-0010) and a copy here would be a second source of truth. `processing_status`: `PENDING_UPLOAD`, `UPLOADED`, `PROCESSING`, `PROCESSED`, `REJECTED`, `FAILED`. `verified_at` is null until `verifyUpload` confirms (Constitution section 23). Content type, size and count limits are not checked: OD-W2-02 | Defer vocabulary | FIX-DIAG-004 binds retention; no limit invented |
+| D-13 | Media vocabularies | `retention_policy`: `DIAGNOSTIC_RAW_MEDIA` (original video and audio only, as FD-14 statement 5 says; bound to that class by FIX-DIAG-004) and `DIAGNOSTIC_DERIVED` (key frames, diagnosis photos and processed objects). The founder decided on 2026-11-04 (round 2) that photos are treated like key frames, so a photo takes `DIAGNOSTIC_DERIVED`; the extracted audio track stays open (OD-DIAG-001-02 below); no duration is stored or computed. `deletion_status`: `ACTIVE`, `DELETION_PENDING`, `DELETED`; there is no `HELD`, because a legal or claim hold is Trust & Risk's `RetentionHold` (ADR-0010) and a copy here would be a second source of truth. `processing_status`: `PENDING_UPLOAD`, `UPLOADED`, `PROCESSING`, `PROCESSED`, `REJECTED`, `FAILED`. `verified_at` is null until `verifyUpload` confirms (Constitution section 23). Content type, size and count limits are not checked: OD-W2-02 | Defer vocabulary | FIX-DIAG-004 binds retention; no limit invented |
 | D-14 | Idempotency key | `case_operations (diagnostic_case_id, operation_id)` primary key plus `command` text; `recordOperation` inserts `ON CONFLICT DO NOTHING` and returns `{ recorded: false }` for a replay. The HTTP store stays FIX-API-003's. The table has no expiry; FD-14 statement 8 keeps idempotency keys 30 days, so the retention requirement must cover `case_operations` | A column on each table | FIX-DIAG-002 retries without duplicates |
 | D-15 | Cross-schema ids | `user_id`, `household_id`, `property_id`, `equipment_id`, `reviewer_user_id` are bare uuids, no foreign key; the migration names no other schema | Foreign keys | Service extraction (Data Architecture section 10) |
 | D-16 | Classification | Recorded in the column comments (`COMMENT ON COLUMN`) and in the README: transcripts, media metadata, safety findings, reviewer notes and intake answers CONFIDENTIAL; the object itself RESTRICTED | Not recorded | Review by grep |
@@ -83,7 +83,7 @@ Each: recommended option (adopted inside the delegated boundary), alternatives, 
 | OD-W2-04 safety rules and DIY | Founder, counsel | `finding_code` and `recommendation_code` are opaque; no threshold |
 | OD-W2-06 estimates | Decided (build, show nothing) | no price column |
 | OD-DIAG-001-01 transcript as an anonymised property fact | Founder with counsel (FD-14 F-1 item 6); the single question left, since FD-14 "Consequences by data class" settles that account deletion deletes the transcript | none; it does not block FIX-DIAG-004's deletion of transcripts |
-| OD-DIAG-001-02 photos and the extracted audio track | Founder (FD-14 statement 5 says raw video and audio only) | `DIAGNOSTIC_RAW_MEDIA` is documented as original video and audio only until confirmed; the class of photos and of `audio/` derivatives is not decided here |
+| OD-DIAG-001-02 photos and the extracted audio track | Photos: decided 2026-11-04 (founder, round 2): treated like key frames, kept with the home record, deleted with personal media on account deletion. Audio track: founder with counsel (FD-14 statement 5 names raw audio deleted at one year and lists key frames, transcript and findings as kept) | Photos are `DIAGNOSTIC_DERIVED` (D-13). `DIAGNOSTIC_RAW_MEDIA` is original video and audio; the default reading is that the extracted `audio/` track is deleted with the raw media, which counsel may confirm. FIX-DIAG-004 binds the classes |
 
 Proposed amendments (written here, specifications untouched): A-1 the case status set (requirement); A-2 the `HumanReview` states of D-9; A-3 the media retention, deletion and processing vocabularies of D-13 become part of the Data Architecture section 17.
 
@@ -111,5 +111,65 @@ Proposed amendments (written here, specifications untouched): A-1 the case statu
 - Test files: `schema`, `case-repository`, `analysis-repository`, `review-repository`, `results-repository`, `append-only` and `rollback` integration suites, unit suites for vocabulary, DTOs and the SQL helpers, and `contracts/public.contract.test.ts`. Rollback includes the log assertion of D-17.
 - The suite lifecycle takes the `@fixora/platform-database/testing` entry as an argument, because only test files may import it.
 - `listCasesByStatus` and `listReviewsByStatus` serve the status/time indexes; they return DTO-free domain objects and are not exported.
-- Verification run: `pnpm test` and `pnpm test:integration` of the domain, `pnpm test:contract`, `pnpm test:architecture`, `pnpm db:validate`, lint, typecheck and build of the domain, lint and typecheck of `platform/database`, the `platform/database` unit and integration suites (the migration gate holds `BUNDLED_MIGRATION_TABLES` equal to the catalogue), on PostgreSQL 16 and 18. Not run: the full battery.
+- Verification run: `pnpm test` and `pnpm test:integration` of the domain, `pnpm test:contract`, `pnpm test:architecture`, `pnpm db:validate`, lint, typecheck and build of the domain, lint and typecheck of `platform/database`, the `platform/database` unit and integration suites (the migration gate holds `BUNDLED_MIGRATION_TABLES` equal to the catalogue), on PostgreSQL 16 and 18. The full battery ran later; section 9.2 records it.
 - Not done here by design: progress-report edit (outside the lane's file boundary; the lead updates it with the merge), manifest change (none needed), `apps/api/src/bootstrap.ts` (not touched).
+
+## 9. Completion evidence
+
+Written at the end of implementation (2026-11-04), on this branch, for PR #196. The requirement started early by founder decision (2026-11-03, lane A); Wave 1 merges come first. This branch sets no row of the progress report: DONE there means merged to `main`, and the post-merge reconciliation sets the row. The requirement file is marked DONE here as the completion step, as FIX-HOME-004's was (PR #180), with every box ticked that this record proves; the progress-report box stays open.
+
+### 9.1 What was built
+
+- **Migration** `platform/database/migrations/0021_diagnosis-foundation.sql` (owner `diagnosis-ai`): the fifteen owned entities of specification section 3 plus `case_operations` (the per-case operation key), named `CHECK` vocabularies, append-only triggers on the version records, estimate versions, analyses, hypotheses, findings and scopes. The migration ledger goes from 20 to 21.
+- **Domain** (`domains/diagnosis-ai`): value objects and closed vocabularies, aggregate types and DTOs, four repositories plus the version-record repository over a caller-supplied transaction, the stable error codes, the log context, and the README.
+- **Public contract:** `src/contracts/public.ts` exports identifiers, DTO types and the closed vocabularies only.
+- **Registry:** one block in `BUNDLED_MIGRATION_TABLES` and `BUNDLED_MIGRATION_FUNCTIONS` (`platform/database/src/testing.ts`).
+- **Not changed:** the manifest, `apps/api/src/bootstrap.ts`, any other domain, the specifications. No API route, event, job, Redis key, R2 object or Railway variable. The domain has no routes yet, so nothing is exposed.
+
+### 9.2 Battery (branch head `23dfc0d`, 2026-11-04)
+
+Logs are kept in the lead's scratchpad `diag001-battery` directory. All 15 steps exited 0.
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` (82 tasks), `typecheck` (80), `build` (53), `contracts:validate` (64 operations, contract version 1.0.0), `events:validate` (164 catalogued event types, 27 registered contracts), `db:validate` (21 migrations, 0001..0021), `bundles:check`, `format:check`, planning docs (67 files) | all exit 0 |
+| `pnpm test:architecture` | 27 passed (28 tasks) |
+| `pnpm test` | 63 Turbo tasks; root `node:test` 1,293 pass, 0 fail; Vitest 3,132 passed across 36 packages, 1 skipped (pre-existing, `platform-policy`); Diagnosis & AI 24 passed in 4 files |
+| `pnpm test:contract` (35 tasks) | 63 passed across 8 packages, of which Diagnosis & AI 3 |
+| `pnpm test:integration`, local PostgreSQL | 42 of 42 tasks; 1,219 passed across 15 packages; Diagnosis & AI 48 passed in 7 files |
+| `pnpm test:integration`, PostgreSQL 18 | 42 of 42 tasks; 1,219 passed; Diagnosis & AI 48 passed in 7 files |
+| `pnpm test:integration:recovery` | 9 pass, 0 fail |
+
+### 9.3 Acceptance criteria to proof
+
+| AC | Proof |
+| --- | --- |
+| AC-1 migrations create every owned entity; `db:validate` passes | `pnpm db:validate` OK (21 migrations). `schema.integration.test.ts` "AC-1" (fifteen entity tables plus the operation key) and "the domain vocabularies equal their named CHECK constraints" run on local PostgreSQL and on PostgreSQL 18, where the migration is applied |
+| AC-2 no foreign key crosses a schema; the architecture suite refuses cross-domain writes and imports | `schema.integration.test.ts` "AC-2" (in or out of `diagnosis`); `pnpm test:architecture` 27 passed, including `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` |
+| AC-3 an `AIAnalysis` cannot be stored without provider, model, prompt, rule versions, input references and property-context version | `analysis-repository.integration.test.ts`: the repository refuses each as a `TypeError`, and the table refuses a row written without them, by constraint name (a write that bypasses the repository) |
+| AC-4 version records and estimate versions have no update path | `append-only.integration.test.ts`: no update or delete method on any repository; model, prompt and rule versions refuse UPDATE, DELETE and TRUNCATE by named trigger; estimate versions, analyses and scopes likewise |
+| AC-5 a human review and an AI analysis are separate rows; no column mixes them | `schema.integration.test.ts` "AC-5" (no shared column; no technician or final-outcome column); `review-repository.integration.test.ts` "a review of an analysis is a separate row from it" |
+| AC-6 `media_assets` carries the section 17 columns and a unique object key | `schema.integration.test.ts` "AC-6"; `case-repository.integration.test.ts` "media: the object key is unique, a verification needs an upload, and the identity columns are fixed" |
+| AC-7 repository tests cover create, load, compare-and-set conflict and rollback | `case-repository` (create, load, save, stale version, two concurrent saves), `review-repository` and `results-repository` suites; `rollback.integration.test.ts` (a throw after a write leaves nothing; a failed child write rolls back the case row; `VERSION_CONFLICT` with no partial row) |
+| AC-8 the public contract exports no repository or persistence type | `public.contract.test.ts` (3 tests): runtime exports are the closed vocabularies only; the source names no repository, row, SQL, `Transaction` or infrastructure module; the events entry stays empty |
+
+Failure tests besides: a write outside a transaction is a `TypeError` (the repository opens none); the log assertion of D-17 (no answer, transcript, reviewer note or object key in a log line).
+
+### 9.4 Review record
+
+One independent STANDARD review ran. It found no blocker and no data-leak finding. Its ten findings were closed at `9a3376b` (transcript revisions, append-only analyses, the provider foreign key, conflict codes, no `HELD`, typed fixtures; section 7a records the follow-ups for later requirements).
+
+- **No mutation proof.** The new tests were not run against the old code: they depend on new columns, codes and constraints, so they cannot compile or run without the new code. The proof is the passing suites at `23dfc0d`, not a failing-then-passing pair.
+
+### 9.5 Open limitations and decisions, stated plainly
+
+- **OD-DIAG-001-01** (a transcript as an anonymised property fact) stays with the founder and counsel; it does not block the deletion of transcripts.
+- **OD-DIAG-001-02:** photos decided 2026-11-04 (treated like key frames, `DIAGNOSTIC_DERIVED`); the extracted audio track stays open.
+- **OD-W2-01, OD-W2-02, OD-W2-04** (vendor, media limits, safety thresholds) stay open; no limit, vendor or threshold is invented.
+- **Contracts box:** no OpenAPI, event schema or generated client applies; there is no route or event here.
+- Follow-ups for FIX-DIAG-003 and FIX-DIAG-004 are in section 7a.
+
+### 9.6 Lifecycle and after merge
+
+- The requirement file is marked DONE on this branch; the progress report is not edited here, and its DONE comes after merge through reconciliation.
+- After merge: migration `0021` takes the ledger to 21 (renumber at merge if another lane took the number); no new Railway variables; the smoke check must pass on Development and Staging. Nothing is exposed: the domain has no routes.

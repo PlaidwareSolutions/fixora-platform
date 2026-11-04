@@ -30,9 +30,14 @@
     "test:contract": {
       "dependsOn": ["^build"]
     },
-    "test:e2e": {
+    "build:e2e": {
       "dependsOn": ["^build"],
-      "cache": false
+      "outputs": ["dist/e2e/**"]
+    },
+    "test:e2e": {
+      "dependsOn": ["^build", "@fixora/api#build:e2e", "@fixora/homeowner-web#build"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "E2E_API_PORT", "E2E_CONTROL_PORT", "E2E_WEB_PORT", "CI"]
     },
     "db:validate": {
       "dependsOn": ["build"]

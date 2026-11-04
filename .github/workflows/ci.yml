@@ -115,3 +115,16 @@ jobs:
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
           REDIS_URL: redis://localhost:6379/0
+      # FIX-HO-001 D14: the browser end-to-end suites, in this job after the integration suites (they
+      # share the one test database and run alone). The Chromium build of the pinned Playwright is
+      # cached by version; the install step adds the system libraries it needs.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-1.64.1
+      - run: pnpm e2e:install
+        if: steps.scope.outputs.docs_only != 'true'
+      - run: pnpm test:e2e
+        if: steps.scope.outputs.docs_only != 'true'
+        env:
+          DATABASE_URL: postgres://fixora@localhost:5432/fixora_test

@@ -9,6 +9,27 @@ const PERMISSION = definePermission({ key: 'test.route', owner: 'tests', descrip
 const handle = () => Promise.resolve({ data: null });
 
 describe('pipelineErrors', () => {
+  test('ADR-0014: recency and factor declarations add their codes, and only then', () => {
+    const base = {
+      method: 'POST' as const,
+      path: '/api/v1/x',
+      operationId: 'x',
+      auth: 'authenticated' as const,
+      handle,
+    };
+    const plain = routeErrorCodes(defineRoute({ ...base, access: { permission: PERMISSION } }));
+    expect(plain).not.toContain('AUTH_RECENT_SIGN_IN_REQUIRED');
+    expect(plain).not.toContain('AUTH_MULTI_FACTOR_REQUIRED');
+    const strict = routeErrorCodes(
+      defineRoute({
+        ...base,
+        access: { permission: PERMISSION, recentAuthentication: true, requiredFactors: 'multi' },
+      }),
+    );
+    expect(strict).toContain('AUTH_RECENT_SIGN_IN_REQUIRED');
+    expect(strict).toContain('AUTH_MULTI_FACTOR_REQUIRED');
+  });
+
   test('an anonymous read answers only the unexpected failure and the deadline', () => {
     const route = defineRoute({
       method: 'GET',

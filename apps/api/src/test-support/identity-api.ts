@@ -27,6 +27,12 @@ import {
   createHomeIntelligenceApplication,
 } from '@fixora/domain-home-intelligence/application';
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
+import { type DeclaredPolicies, createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import {
+  type TrustRiskApplication,
+  createTrustRiskApplication,
+} from '@fixora/domain-trust-risk/application';
 import { type ApiContract, loadApiContract } from '@fixora/platform-api-contract';
 import { assertResponseMatchesSchema } from '@fixora/platform-api-contract/testing';
 import type {
@@ -40,7 +46,7 @@ import {
   createFakeAuthenticationProvider,
   createFakeAuthorizer,
 } from '@fixora/platform-auth/testing';
-import { SecretValue } from '@fixora/platform-config';
+import { type AppEnvironment, SecretValue } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
   type Database,
@@ -75,6 +81,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import type { ActorResolver } from '../http/actor.js';
 import { createRouter } from '../http/router.js';
@@ -270,6 +277,8 @@ export interface CallInput {
   /** The `Idempotency-Key`; a fresh one when omitted on a mutation, none when `null`. */
   readonly key?: string | null;
   readonly body?: unknown;
+  /** FIX-VS-001: the `x-correlation-id` the caller sends (a client's own); the pipeline mints one when omitted. */
+  readonly correlationId?: string;
 }
 
 export interface CallResult {
@@ -301,6 +310,31 @@ export interface IdentityApi {
     readonly reads: number;
     fail(error: Error | undefined): void;
   };
+  /** FIX-RISK-005: the Trust & Risk application the authoring routes run. */
+  readonly risk: TrustRiskApplication;
+  /** FIX-RISK-005: the declared policies the Trust & Risk application was given. */
+  readonly declared: DeclaredPolicies;
+  /**
+   * FIX-RISK-005 D3: the geography lookup the create route reads, the real Home Intelligence facade
+   * on the decision pool unless replaced; it counts reads and can fail or answer a fixed value.
+   */
+  readonly geography: {
+    readonly reads: number;
+    fail(error: Error | undefined): void;
+    answer(value: unknown): void;
+    real(): void;
+  };
+  /**
+   * FIX-RISK-005 D4: the switchable sole-holder double the approve route reads; it answers `false`
+   * (the bootstrap's `REFUSING_SOLE_HOLDER_QUERY`) until a test sets it.
+   */
+  readonly soleHolder: {
+    readonly reads: readonly { readonly userId: string; readonly permissionKey: string }[];
+    answer(value: unknown): void;
+    fail(error: Error | undefined): void;
+    /** Reads the real Customer & Identity facade query on the decision pool (production's). */
+    real(): void;
+  };
   readonly authorizer: SwitchableAuthorizer;
   readonly provider: FakeAuthenticationProvider;
   readonly resolver: ActorResolver & { fail(error: Error | undefined): void };
@@ -329,6 +363,10 @@ export interface StartIdentityApiOptions {
   readonly decisionPool?: DatabasePoolSettings;
   /** FIX-HOME-006: a pause inside each decision-pool transaction, holding its connection. */
   readonly decisionDelayMs?: number;
+  /** FIX-RISK-005: the deployment environment the approve route passes; `development` by default. */
+  readonly environment?: AppEnvironment;
+  /** FIX-RISK-005: the declared policies of the Trust & Risk application; none by default. */
+  readonly declared?: DeclaredPolicies;
 }
 
 /** Starts the API over the test database; `assertDedicated`, tear-down and set-up first. */
@@ -427,9 +465,8 @@ export async function startIdentityApi(
   });
   // FIX-HOME-006 D8: the real consent adapter over the facade on the decision pool, counted and
   // switchable to a failure
-  const adapter = createWaitlistConsentAdapter(
-    createCustomerIdentityFacade({ database: decision }),
-  );
+  const identityFacade = createCustomerIdentityFacade({ database: decision });
+  const adapter = createWaitlistConsentAdapter(identityFacade);
   let consentFailure: Error | undefined;
   let consentReads = 0;
   const consent = {
@@ -464,11 +501,89 @@ export async function startIdentityApi(
     waitlistConsent: consent,
     systemActors: TEST_HOME_SYSTEM_ACTORS,
   });
+  // FIX-RISK-005 D1, D8: the Trust & Risk application over the same outbox and telemetry
+  const declared = options.declared ?? createDeclaredPolicies([]);
+  const riskTelemetry = createTelemetry({
+    identity: IDENTITY,
+    exporter: {
+      export(record) {
+        metrics.push(record);
+      },
+    },
+  });
+  const risk = createTrustRiskApplication({
+    database: faults,
+    declared,
+    outbox,
+    logger,
+    telemetry: riskTelemetry,
+  });
+  // D3: the real geography query on the decision pool, counted and replaceable
+  const homeFacade = createHomeIntelligenceFacade({ database: decision });
+  let geographyFailure: Error | undefined;
+  let geographyAnswer: { readonly value: unknown } | undefined;
+  let geographyReads = 0;
+  const geography = {
+    get reads() {
+      return geographyReads;
+    },
+    fail(error: Error | undefined) {
+      geographyFailure = error;
+    },
+    answer(value: unknown) {
+      geographyAnswer = { value };
+    },
+    real() {
+      geographyFailure = undefined;
+      geographyAnswer = undefined;
+    },
+  };
+  const lookup = (id: string): Promise<unknown> => {
+    geographyReads += 1;
+    if (geographyFailure !== undefined) return Promise.reject(geographyFailure);
+    if (geographyAnswer !== undefined) return Promise.resolve(geographyAnswer.value);
+    return homeFacade.getGeographyPath(id);
+  };
+  // D4: the sole-holder double, `false` (the refusing stub) until a test sets it
+  let soleAnswer: unknown = false;
+  let soleFailure: Error | undefined;
+  let soleReal = false;
+  const soleReads: { userId: string; permissionKey: string }[] = [];
+  const soleHolder = {
+    get reads() {
+      return soleReads;
+    },
+    answer(value: unknown) {
+      soleReal = false;
+      soleFailure = undefined;
+      soleAnswer = value;
+    },
+    fail(error: Error | undefined) {
+      soleFailure = error;
+    },
+    real() {
+      soleReal = true;
+      soleFailure = undefined;
+    },
+  };
+  const isSoleActivePlatformHolder: SoleHolderQuery = (userId, permissionKey) => {
+    soleReads.push({ userId, permissionKey });
+    if (soleFailure !== undefined) return Promise.reject(soleFailure);
+    if (soleReal) return identityFacade.isSoleActivePlatformHolder(userId, permissionKey);
+    return Promise.resolve(soleAnswer as boolean);
+  };
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
         customerIdentity: application,
         homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+        trustRisk: {
+          application: risk,
+          geography: lookup,
+          isSoleActivePlatformHolder,
+          environment: options.environment ?? 'development',
+          telemetry: riskTelemetry,
+        },
       }),
     ),
     logger,
@@ -492,6 +607,7 @@ export async function startIdentityApi(
       headers['idempotency-key'] = input.key ?? `key-${randomUUID()}`;
     }
     if (input.body !== undefined) headers['content-type'] = 'application/json';
+    if (input.correlationId !== undefined) headers['x-correlation-id'] = input.correlationId;
     const response = await fetch(`${base}${input.path}`, {
       method: input.method,
       headers,
@@ -528,6 +644,10 @@ export async function startIdentityApi(
     home,
     decision,
     consent,
+    risk,
+    declared,
+    geography,
+    soleHolder,
     authorizer,
     provider,
     resolver,
@@ -599,18 +719,33 @@ export interface RowCounts {
   readonly identity: number;
   readonly audit: number;
   readonly idempotency: number;
+  /** FIX-RISK-005: every row of the `risk` schema. */
+  readonly risk: number;
+  /** FIX-RISK-005: the platform outbox rows. */
+  readonly outbox: number;
 }
 
 export async function rowCounts(admin: DatabaseTestAdmin): Promise<RowCounts> {
-  const tables = await admin.rows<{ name: string }>(
-    "SELECT format('%I.%I', schemaname, relname) AS name FROM pg_stat_user_tables WHERE schemaname = 'identity' ORDER BY relname COLLATE \"C\"",
-  );
-  let identity = 0;
-  for (const table of tables) {
-    // the names come from the catalog, never from input
-    const [row] = await admin.rows<{ n: string }>(`SELECT count(*)::text AS n FROM ${table.name}`);
-    identity += Number(row?.n ?? '0');
+  async function schemaRows(schema: string): Promise<number> {
+    const tables = await admin.rows<{ name: string }>(
+      'SELECT format(\'%I.%I\', schemaname, relname) AS name FROM pg_stat_user_tables WHERE schemaname = $1 ORDER BY relname COLLATE "C"',
+      [schema],
+    );
+    let total = 0;
+    for (const table of tables) {
+      // the names come from the catalog, never from input
+      const [row] = await admin.rows<{ n: string }>(
+        `SELECT count(*)::text AS n FROM ${table.name}`,
+      );
+      total += Number(row?.n ?? '0');
+    }
+    return total;
   }
+  const identity = await schemaRows('identity');
+  const risk = await schemaRows('risk');
+  const [outbox] = await admin.rows<{ n: string }>(
+    'SELECT count(*)::text AS n FROM platform.outbox_events',
+  );
   const [audit] = await admin.rows<{ n: string }>(
     'SELECT count(*)::text AS n FROM platform.audit_events',
   );
@@ -621,6 +756,8 @@ export async function rowCounts(admin: DatabaseTestAdmin): Promise<RowCounts> {
     identity,
     audit: Number(audit?.n ?? '0'),
     idempotency: Number(idempotency?.n ?? '0'),
+    risk,
+    outbox: Number(outbox?.n ?? '0'),
   };
 }
 

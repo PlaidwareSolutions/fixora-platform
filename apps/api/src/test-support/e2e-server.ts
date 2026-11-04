@@ -1,0 +1,390 @@
+/**
+ * The E2E API composition of FIX-HO-001 (plan D14): the real `fixora-api` pipeline, routes and
+ * migrations over the dedicated PostgreSQL database named by `DATABASE_URL`, composed with the fake
+ * authentication provider of `@fixora/platform-auth/testing` and the E2E authoriser, for the browser
+ * suites of `tests/e2e`. A loopback control server lets a test mint principals and drive failures.
+ * Test-only: under `src/test-support/`, excluded from the deployable build; `build:e2e` emits it to
+ * `dist/e2e/` and the harness starts it by path, so nothing depends on the application.
+ *
+ * Environment: `DATABASE_URL` (required; a dedicated test database, torn down at start),
+ * `E2E_API_PORT` (4310), `E2E_CONTROL_PORT` (4311), `E2E_WEB_ORIGIN` (the homeowner origin CORS
+ * allows, `http://127.0.0.1:3101`). Authorisation is the real Customer & Identity `Authorizer`
+ * (the re-proof after FIX-ID-005) and account verification is the real ADR-0014 step: a `homeowner`
+ * principal is minted with the provider fact "email verified", so the API itself verifies its
+ * account on the next request as the `identity.email-verification` system actor; no test-only
+ * system actor remains. Property access is granted by the real `customer-identity.property-created`
+ * consumer, fed by the real outbox dispatcher in-process (see `startE2eApi`); tests call
+ * `drainOutbox()` of the harness to wait for it.
+ */
+import { randomUUID } from 'node:crypto';
+import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
+
+import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
+import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import {
+  PROPERTY_CREATED_CONSUMER,
+  UNRESOLVED_RETENTION_HOLDS,
+  createCustomerIdentityWorker,
+} from '@fixora/domain-customer-identity/application';
+import type {
+  AuthCredential,
+  AuthenticationFacts,
+  AuthenticationProvider,
+} from '@fixora/platform-auth';
+import {
+  type FakeAuthenticationProvider,
+  type FakeIdentityRecord,
+  createFakeAuthenticationProvider,
+} from '@fixora/platform-auth/testing';
+import { SecretValue } from '@fixora/platform-config';
+import { createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  createDatabaseTestAdmin,
+} from '@fixora/platform-database/testing';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { NOOP_TELEMETRY, createLogger, createStdoutSink } from '@fixora/platform-observability';
+import { consumeOnce } from '@fixora/platform-idempotency';
+import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
+
+import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import { composeHomeIntelligence } from '../composition/home-intelligence.js';
+import { composeTrustRisk } from '../composition/trust-risk.js';
+import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
+import { parseCorsOrigins } from '../http/cors.js';
+import { createRouter } from '../http/router.js';
+import { createApiServer } from '../http/server.js';
+import { POLICY_DEFINITIONS } from '../policy-definitions.js';
+import { apiRoutes } from '../routes/index.js';
+import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
+
+const IDENTITY = Object.freeze({
+  service_name: 'fixora-api',
+  service_version: 'e2e',
+  environment: 'development' as const,
+});
+
+function repositoryRoot(): string {
+  const root = findRepositoryRoot(process.cwd());
+  if (root === undefined) throw new Error('the E2E composition runs inside the repository');
+  return root;
+}
+
+function port(name: string, fallback: number): number {
+  const raw = process.env[name];
+  const value = raw === undefined || raw === '' ? fallback : Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 65_535)
+    throw new Error(`${name} must be a port`);
+  return value;
+}
+
+function databaseUrl(): string {
+  const raw = process.env.DATABASE_URL;
+  if (raw === undefined || raw === '')
+    throw new Error('DATABASE_URL must be set (a dedicated test database)');
+  const outcome = databaseSection.fields.DATABASE_URL.spec.parse(raw);
+  if (!outcome.ok) throw new Error(`DATABASE_URL ${outcome.reason}`);
+  return outcome.value;
+}
+
+/**
+ * What the fixture provider reports about a fresh sign-in (ADR-0014 decision 1): just now, by email
+ * code, the address verified for every profile but `homeowner-unverified`.
+ */
+function factsFor(profile: E2eProfile): AuthenticationFacts {
+  return {
+    authenticatedAt: new Date().toISOString(),
+    factors: ['email_code'],
+    emailVerified: profile !== 'homeowner-unverified',
+  };
+}
+
+/** The fake provider, rebuilt as principals are minted; one switch for the provider-unavailable path. */
+interface MintingProvider extends AuthenticationProvider {
+  mint(profile: E2eProfile): { readonly token: string; readonly subject: string };
+  expire(token: string): boolean;
+  /** A new token for the same subject and profile: the same person signing in again. */
+  renew(token: string): { readonly token: string; readonly subject: string } | undefined;
+  unavailable(on: boolean): void;
+  profileOf(subject: string): E2eProfile | undefined;
+}
+
+function createMintingProvider(): MintingProvider {
+  const credentials = new Map<string, FakeIdentityRecord>();
+  const profiles = new Map<string, E2eProfile>();
+  let current: FakeAuthenticationProvider = createFakeAuthenticationProvider({ credentials: {} });
+  let down = false;
+  const rebuild = (): void => {
+    current = createFakeAuthenticationProvider({ credentials: Object.fromEntries(credentials) });
+    if (down) current.setUnavailable(new Error('the E2E provider is switched off'));
+  };
+  return {
+    name: 'fake',
+    verify: (credential: AuthCredential) => current.verify(credential),
+    mint(profile: E2eProfile) {
+      const id = randomUUID();
+      const token = `fixture-${id}`;
+      const subject = `e2e-${profile}-${id}`;
+      credentials.set(token, { subject, authentication: factsFor(profile) });
+      profiles.set(subject, profile);
+      rebuild();
+      return { token, subject };
+    },
+    expire(token: string) {
+      const record = credentials.get(token);
+      if (record === undefined) return false;
+      credentials.set(token, { ...record, expired: true });
+      rebuild();
+      return true;
+    },
+    renew(token: string) {
+      const record = credentials.get(token);
+      if (record === undefined) return undefined;
+      const next = `fixture-${randomUUID()}`;
+      credentials.set(next, {
+        subject: record.subject,
+        authentication: factsFor(profiles.get(record.subject) ?? 'homeowner'),
+      });
+      rebuild();
+      return { token: next, subject: record.subject };
+    },
+    unavailable(on: boolean) {
+      down = on;
+      if (on) current.setUnavailable(new Error('the E2E provider is switched off'));
+      else current.setAvailable();
+    },
+    profileOf: (subject: string) => profiles.get(subject),
+  };
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  const text = Buffer.concat(chunks).toString('utf8');
+  return text === '' ? {} : (JSON.parse(text) as unknown);
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
+export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
+  const logger = createLogger({ identity: IDENTITY, sink: createStdoutSink(), level: 'warn' });
+  const database = createDatabase({
+    config: { DATABASE_URL: new SecretValue(databaseUrl()) },
+    logger,
+  });
+  const admin = createDatabaseTestAdmin(database, {
+    applyBundledMigrations: true,
+    tables: BUNDLED_MIGRATION_TABLES,
+    functions: BUNDLED_MIGRATION_FUNCTIONS,
+  });
+  await admin.assertDedicated();
+  await admin.tearDown();
+  await admin.setUp();
+  const provider = createMintingProvider();
+  // as the bootstrap: the process's one outbox over the repository's event contracts (FIX-ID-004 D7,
+  // FIX-HOME-004 D6)
+  const outbox = createOutbox({
+    contracts: loadEventContracts({ repositoryRoot: repositoryRoot() }),
+  });
+  const composition = composeCustomerIdentity({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+  });
+  const application = composition.application;
+  // as the bootstrap: the waitlist consent is read through the facade on its own pool (FIX-HOME-006 D8)
+  const decisionDatabase = createDatabase({
+    config: { DATABASE_URL: new SecretValue(databaseUrl()) },
+    logger,
+  });
+  const identityFacade = createCustomerIdentityFacade({ database: decisionDatabase });
+  const home = composeHomeIntelligence({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    waitlistConsent: createWaitlistConsentAdapter(identityFacade),
+  });
+  const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
+
+  // What grants property access after a property is created: Home Intelligence's PROPERTY_CREATED
+  // event goes through the outbox, and Customer & Identity's real consumer
+  // (`customer-identity.property-created`, run by `fixora-worker` in a deployment) calls
+  // GrantPropertyAccess as its registered system actor. Here the real outbox dispatcher hands each
+  // event to that consumer in-process through `consumeOnce` (no Redis, no queue), on a short timer
+  // and on demand (`POST /outbox/drain`), so a test never depends on timing.
+  const identityWorker = createCustomerIdentityWorker({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    retentionHolds: UNRESOLVED_RETENTION_HOLDS,
+    accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+  });
+  const consumers = identityWorker.consumers.filter((c) => c.name === PROPERTY_CREATED_CONSUMER);
+  const dispatcher = createOutboxDispatcher({
+    database,
+    logger,
+    publisher: {
+      async publish(event) {
+        for (const consumer of consumers) {
+          if (consumer.eventType !== event.event_type) continue;
+          if (!consumer.versions.includes(event.event_version)) continue;
+          await database.transaction((tx) =>
+            consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
+              consumer.handle(handlerTx, event),
+            ),
+          );
+        }
+      },
+    },
+    settings: {
+      batchSize: 50,
+      maxAttempts: 3,
+      backoffBaseMs: 100,
+      backoffMaxMs: 1_000,
+      publishTimeoutMs: 10_000,
+    },
+  });
+  const dispatching = new AbortController();
+  const dispatchLoop = dispatcher.run(dispatching.signal, 250);
+
+  const authorizer = createE2eAuthorizer({
+    real: composition.authorizer,
+    profileOf: (subject) => provider.profileOf(subject),
+  });
+  const webOrigin = process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101';
+  const server = createApiServer({
+    router: createRouter(
+      apiRoutes(
+        IDENTITY,
+        { checks: [], checkTimeoutMs: 1000, draining: () => false },
+        {
+          customerIdentity: application,
+          homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+          trustRisk: {
+            application: composeTrustRisk({
+              database,
+              declared: createDeclaredPolicies(POLICY_DEFINITIONS),
+              logger,
+              telemetry: NOOP_TELEMETRY,
+              outbox,
+            }),
+            geography: (id) => homeGeography.getGeographyPath(id),
+            isSoleActivePlatformHolder: (userId, permissionKey) =>
+              identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
+            environment: 'development',
+            telemetry: NOOP_TELEMETRY,
+          },
+        },
+      ),
+    ),
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    database,
+    provider,
+    authorizer,
+    actorResolver: composition.actorResolver,
+    accountVerifier: composition.accountVerifier,
+    settings: {
+      bodyLimitBytes: 16_384,
+      requestTimeoutMs: 10_000,
+      cors: parseCorsOrigins(webOrigin, 'development'),
+    },
+  });
+  await server.listen(port('E2E_API_PORT', 4310));
+
+  const control = createServer((request, response) => {
+    void (async () => {
+      try {
+        const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+        if (request.method === 'POST' && url.pathname === '/principals') {
+          const body = await readJson(request);
+          const profile = (body as { profile?: unknown }).profile;
+          if (!isE2eProfile(profile)) {
+            send(response, 400, { error: 'unknown profile' });
+            return;
+          }
+          send(response, 201, provider.mint(profile));
+          return;
+        }
+        const expire = /^\/principals\/([A-Za-z0-9-]+)\/expire$/.exec(url.pathname);
+        if (request.method === 'POST' && expire !== null) {
+          send(response, provider.expire(expire[1] ?? '') ? 204 : 404, {});
+          return;
+        }
+        const renew = /^\/principals\/([A-Za-z0-9-]+)\/renew$/.exec(url.pathname);
+        if (request.method === 'POST' && renew !== null) {
+          const renewed = provider.renew(renew[1] ?? '');
+          send(response, renewed === undefined ? 404 : 201, renewed ?? {});
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/provider/unavailable') {
+          provider.unavailable(true);
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/provider/available') {
+          provider.unavailable(false);
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/outbox/drain') {
+          // ticks until nothing is due, so every event recorded so far has reached its consumer
+          for (let pass = 0; pass < 20; pass += 1) {
+            if ((await dispatcher.tick()).claimed === 0) break;
+          }
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/ready') {
+          send(response, 200, { ready: true });
+          return;
+        }
+        send(response, 404, {});
+        return;
+      } catch {
+        send(response, 500, {});
+        return;
+      }
+    })();
+  });
+  await new Promise<void>((resolve) => {
+    control.listen(port('E2E_CONTROL_PORT', 4311), '127.0.0.1', resolve);
+  });
+  return {
+    async close() {
+      await new Promise<void>((resolve) => {
+        control.close(() => {
+          resolve();
+        });
+      });
+      dispatching.abort();
+      await dispatchLoop;
+      await server.close(1000);
+      await admin.tearDown();
+      await decisionDatabase.close();
+      await database.close();
+    },
+  };
+}
+
+// started by path (`node dist/e2e/test-support/e2e-server.js`): run until SIGTERM or SIGINT
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === new URL(`file://${process.argv[1]}`).href
+) {
+  const running = await startE2eApi();
+  process.stdout.write('fixora-api e2e composition ready\n');
+  const stop = (): void => {
+    void running.close().finally(() => process.exit(0));
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}

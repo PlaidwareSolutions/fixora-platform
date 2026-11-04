@@ -1,16 +1,16 @@
-# Claude Implementation Prompt - FIX-HOME-005B
+# Claude Implementation Prompt - FIX-HO-021
 
-IMPLEMENT **FIX-HOME-005B - Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B)**
+IMPLEMENT **FIX-HO-021 - Password sign-up, email verification, password reset and passkey registration**
 
-Wave 2 sequence: **carried in (merges before FIX-VS-002)**
+Wave 2 sequence: **12/20**
 
 ## Dependencies
 
-FIX-HOME-005, FIX-ID-004, FIX-RISK-002, ADR-0011
+FIX-HO-001, FIX-ID-005, FIX-SEC-002
 
 Do not start until every dependency is DONE on `main` and every named ADR is Accepted on `main`, and the Wave 2 entry gates of `docs/execution/wave-2/execution-sequence.md` hold. The owner has approved no early start; unless a decision record says otherwise, the Wave 1 exit gate (FIX-VS-001) is an entry gate. If one is not met, stop and report which.
 
-**Start analysis:** CANNOT START before OD-0011-2 (deletion timing) and OD-RISK-002-04 (hold check-then-act protocol) are decided, by the founder's own condition (Wave 1 sequence, 2026-11-03 Q4). Once decided it MAY start before the Wave 1 exit gate: its code inputs (FIX-ID-004 runner and events) are DONE, but it needs FIX-HOME-005 part A merged first.
+**Start analysis:** CAN START as soon as FIX-HO-001 is DONE on `main` (it is, 2026-11-04); it needs a free implementation slot and, if another requirement is editing `apps/homeowner`, a recorded file-ownership agreement. Live Stytch checks wait for the owner's sealed variables (OD-HO-001-03) and the dashboard settings of OD-HO-021-02. It is delivered before the first invited users.
 
 ## Required Reading
 
@@ -19,14 +19,14 @@ Do not start until every dependency is DONE on `main` and every named ADR is Acc
 3. Fixora Claude Engineering Operating Manual
 4. Claude-Led Engineering Operating Model (`docs/00-governance/claude-led-engineering-operating-model.md`)
 5. Repository & Workspace Specification
-6. Wave 1 execution sequence ("Founder decisions of 2026-11-03", Q4); FIX-HOME-005 requirement (AC-13 and the part B text); ADR-0011 ("Waitlist", "Account deletion"); FD-14 statement 2 and the 2026-11-02 amendment; FIX-HOME-006 and FIX-ID-004 records
+6. FIX-HO-001 requirement and its dated notes of 2026-11-04; `docs/implementation/FIX-HO-001-plan.md` sections 2.7 to 2.10; `apps/homeowner/src/lib/sign-in-provider.ts`; `packages/auth-client/README.md`; OD-HO-001-04 (`docs/01-business/founder-decisions/`); Homeowner App Specification (sections 5, 7, 10, 11, 14, 16 to 22); Client & Experience Architecture Standard (sections 3 to 8, 15 to 17, 21 to 26); Customer & Identity Domain Specification (registration, verification)
 7. `docs/execution/wave-2/execution-sequence.md` and `docs/execution/wave-2/founder-decisions-needed.md`
 8. FD-01 and FD-14 (`docs/01-business/founder-decisions/`); ADR-0010 to ADR-0014
-- Authoritative requirement: `docs/requirements/wave-2/FIX-HOME-005B.md`
+- Authoritative requirement: `docs/requirements/wave-2/FIX-HO-021.md`
 
 ## Objective
 
-Remove a homeowner's waitlist entry when they withdraw the waitlist consent or when their account is deleted, as FD-14 statement 2 and the 2026-11-02 amendment require. Until it lands, `LeaveWaitlist` is the only removal.
+Let a homeowner create an account with an email address and a password, prove the email address, reset a forgotten password and register a passkey, so that every sign-in method the founder decided on is usable before the first invited users. The problem to solve, from FIX-HO-001: a password created in the provider's SDK has an unverified email, so an account can stick at `/account/pending`; `Manage user data` is off in Stytch and may need turning on; the `HOMEOWNER_OFFERED` configuration brings the hidden buttons back; Google and Apple need provider credentials, and Apple needs a paid developer account, which stays a spend decision (OD-HO-021-01). The design is left to your plan.
 
 ## Non-Negotiable Rules
 
@@ -48,8 +48,8 @@ Remove a homeowner's waitlist entry when they withdraw the waitlist consent or w
 Follow operating model section 2:
 
 1. Confirm eligibility as above.
-2. Create `req/FIX-HOME-005B-<slug>` from current `main`, push it, open its draft PR at once and keep its `fixora-now` block current (`node scripts/progress-site/now.mjs`).
-3. Write `docs/implementation/FIX-HOME-005B-plan.md` with the Operating Manual section 3 checklist, proportional to the requirement. Review tier: **STANDARD**.
+2. Create `req/FIX-HO-021-<slug>` from current `main`, push it, open its draft PR at once and keep its `fixora-now` block current (`node scripts/progress-site/now.mjs`).
+3. Write `docs/implementation/FIX-HO-021-plan.md` with the Operating Manual section 3 checklist, proportional to the requirement. Review tier: **HIGH** (authentication; run `/security-review`).
 4. The plan covers the Primary Flow, the acceptance criteria mapped to tests, the files and packages expected to change, the shared-file ownership with any requirement running at the same time, and a numbered decision list (recommended option, alternatives, what adopting it permits).
 5. Validate the plan against the Constitution and the accepted ADRs.
 6. Adopt every recommendation inside the delegated boundary (operating model section 6) and record the adoption. A decision that selects a vendor, sets a founder, legal or commercial value, meets an ADR trigger, or changes sequence, ownership, a deployable, infrastructure, spend or a security control is an open owner decision: record it, label the PR `needs-owner`, stop that part and continue the rest.
@@ -57,7 +57,7 @@ Follow operating model section 2:
 
 ## Phase 2 - Implement
 
-Implement only this requirement plus minimum supporting code, tests beside the code, commit subjects starting with `FIX-HOME-005B`. Set the requirement to `IN PROGRESS` in the progress report when implementation starts and to `IMPLEMENTED / AWAITING MERGE` when the PR is ready (Operating Manual section 24).
+Implement only this requirement plus minimum supporting code, tests beside the code, commit subjects starting with `FIX-HO-021`. Set the requirement to `IN PROGRESS` in the progress report when implementation starts and to `IMPLEMENTED / AWAITING MERGE` when the PR is ready (Operating Manual section 24).
 
 ## Phase 3 - Verify
 
@@ -86,7 +86,7 @@ If a command does not exist or does not apply, say so with the reason; never fab
 ## Phase 4 - Completion Report
 
 ```text
-Requirement: FIX-HOME-005B - Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B)
+Requirement: FIX-HO-021 - Password sign-up, email verification, password reset and passkey registration
 Status:
 Review tier:
 Implemented:

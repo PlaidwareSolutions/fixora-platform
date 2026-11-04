@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-HO-004 - Start diagnostic intake**
 
-Wave 2 sequence: **07/12**
+Wave 2 sequence: **08/20**
 
 ## Dependencies
 

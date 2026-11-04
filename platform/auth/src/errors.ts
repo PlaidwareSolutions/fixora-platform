@@ -62,10 +62,41 @@ export const AUTH_PROVIDER_UNAVAILABLE = defineError({
   owner: OWNER,
 });
 
+const ADR_OWNER = 'FIX-HO-001';
+
+/**
+ * ADR-0014 decision 2: the route requires a sign-in within the recent-authentication window and the
+ * session's last authentication is older, or the provider did not say. Not retryable without a fresh
+ * sign-in; the client shows "sign in again to continue" and returns to the action.
+ */
+export const AUTH_RECENT_SIGN_IN_REQUIRED = defineError({
+  code: 'AUTH_RECENT_SIGN_IN_REQUIRED',
+  category: 'AUTH',
+  status: 401,
+  retryable: false,
+  message: 'A recent sign-in is required for this action.',
+  owner: ADR_OWNER,
+});
+
+/**
+ * ADR-0014 decision 3: the route requires more than one distinct sign-in factor kind (staff MFA) and
+ * the session shows fewer.
+ */
+export const AUTH_MULTI_FACTOR_REQUIRED = defineError({
+  code: 'AUTH_MULTI_FACTOR_REQUIRED',
+  category: 'AUTH',
+  status: 401,
+  retryable: false,
+  message: 'A second sign-in factor is required for this action.',
+  owner: ADR_OWNER,
+});
+
 /** Every error definition this package owns, for a bootstrap's catalog composition. */
 export const AUTH_ERRORS = Object.freeze([
   AUTH_REQUIRED,
   AUTH_CREDENTIAL_INVALID,
   AUTH_CREDENTIAL_EXPIRED,
   AUTH_PROVIDER_UNAVAILABLE,
+  AUTH_RECENT_SIGN_IN_REQUIRED,
+  AUTH_MULTI_FACTOR_REQUIRED,
 ] as const);
