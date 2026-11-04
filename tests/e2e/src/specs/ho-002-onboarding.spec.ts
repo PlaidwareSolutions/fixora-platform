@@ -12,6 +12,7 @@ import {
   getEffectiveConsent,
   mintMember,
   test,
+  WEB_ORIGIN,
 } from '../harness/index.js';
 
 /**
@@ -300,4 +301,84 @@ test('AC-08: two creations with one key and one body make one property', async (
   await drainOutbox();
   const access = await api<{ property_ids: string[] }>(principal, 'GET', '/me/property-access');
   expect(access.body.data?.property_ids).toHaveLength(1);
+});
+
+test('review 3: when the area opens during the waitlist offer, nothing is created until the person presses Continue', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  let areaOpened = false;
+  const created: string[] = [];
+  const cors = { 'access-control-allow-origin': WEB_ORIGIN };
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/v1/properties')) {
+      created.push(request.url());
+    }
+  });
+  // the join is refused because the area has just opened, and from then on the zone check says so
+  await page.route('**/api/v1/waitlist-entries', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    areaOpened = true;
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      headers: cors,
+      body: JSON.stringify({
+        error: { code: 'HOME_WAITLIST_AREA_SERVED', message: 'x', retryable: false, details: {} },
+      }),
+    });
+  });
+  await page.route('**/api/v1/serviceability*', async (route) => {
+    if (!areaOpened) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: cors,
+      body: JSON.stringify({
+        data: {
+          postal_code: FIXTURE_ZIPS.uncovered,
+          result: 'serviceable',
+          serviceable: true,
+          waitlist_offered: false,
+          market: null,
+          service_region: null,
+        },
+        meta: {},
+      }),
+    });
+  });
+  await fillAddress(page, FIXTURE_ZIPS.uncovered);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Contact me when Fixora serves my area').check();
+  await page.getByRole('button', { name: 'Join the waitlist' }).click();
+
+  const notice = page.getByTestId('area-served');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('this area is now served');
+  await expect(notice.getByRole('link', { name: 'your waitlist page' })).toHaveAttribute(
+    'href',
+    '/waitlist',
+  );
+  // the consent was granted for real and is still on record; the person has not been added anywhere
+  expect(await getEffectiveConsent(principal)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ consent_type: 'waitlist', status: 'GRANTED' }),
+    ]),
+  );
+  await page.waitForTimeout(1000); // time for a silent creation to show up, were there one
+  expect(created).toEqual([]);
+  await expect(page.getByTestId('created')).toHaveCount(0);
+
+  // only the person's own Continue creates the property
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('created')).toBeVisible();
+  expect(created).toHaveLength(1);
 });
