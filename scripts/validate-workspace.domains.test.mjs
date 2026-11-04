@@ -149,7 +149,11 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
         `${domain.dir} commands`,
       );
       assert.deepEqual(manifest.operations.queries, specTable(spec, 8), `${domain.dir} queries`);
-      assert.deepEqual(manifest.publishes, specTable(spec, 9), `${domain.dir} publishes`);
+      assert.deepEqual(
+        manifest.publishes,
+        [...specTable(spec, 9), ...amendedNames(spec, 9)],
+        `${domain.dir} publishes`,
+      );
       assert.ok(spec.includes(manifest.purpose), `${domain.dir} purpose is verbatim`);
       for (const statement of manifest.sync_dependencies)
         assert.ok(spec.includes(`- ${statement}`), `${domain.dir} sync dependency is verbatim`);
@@ -219,6 +223,11 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
     assert.deepEqual(amendedNames(spec, 8), []);
     const identitySpec = readFileSync(join(repoRoot, identity.spec), 'utf8');
     assert.deepEqual(amendedNames(identitySpec, 7), ['ReinstateUser']);
+    assert.deepEqual(amendedNames(identitySpec, 9), [
+      'USER_REINSTATED',
+      'HOUSEHOLD_OWNER_PROMOTED',
+      'USER_DELETION_DUE',
+    ]);
   });
 
   test('the optional application entry is accepted when exported with its source file, and refused otherwise (FIX-ID-002 D5)', () => {

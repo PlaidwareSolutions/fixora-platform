@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:terms_accepted:v1",
+  "title": "fixora.customer_identity.terms_accepted payload, version 1",
+  "description": "A user accepted a version of a terms document (AcceptTerms). The version is the identifier the client supplied, never document text. Registered by FIX-ID-004. Identifiers, closed values and keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_id", "terms_acceptance_id", "document_type", "terms_version", "accepted_at"],
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "terms_acceptance_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "document_type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "terms_version": {
+      "type": "string",
+      "pattern": "^(?=[\\s\\S]*\\S)\\P{Cc}+$",
+      "maxLength": 64
+    },
+    "accepted_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

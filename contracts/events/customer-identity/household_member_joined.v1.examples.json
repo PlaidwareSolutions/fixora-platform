@@ -1,0 +1,27 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004171",
+    "event_type": "fixora.customer_identity.household_member_joined",
+    "event_version": 1,
+    "aggregate_type": "Household",
+    "aggregate_id": "8e7d6c5b-4a39-4281-9f0e-000000004101",
+    "occurred_at": "2026-11-05T09:15:00.000Z",
+    "recorded_at": "2026-11-05T09:15:00.030Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004002",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004171",
+    "causation_id": null,
+    "payload": {
+      "household_id": "8e7d6c5b-4a39-4281-9f0e-000000004101",
+      "invitation_id": "3c2b1a09-8f7e-4d6c-9b5a-000000004501",
+      "household_member_id": "8e7d6c5b-4a39-4281-9f0e-000000004112",
+      "user_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004002",
+      "household_role": "member"
+    },
+    "metadata": {
+      "producer": "customer-identity",
+      "schema": "fixora.customer_identity.household_member_joined.v1"
+    }
+  }
+]

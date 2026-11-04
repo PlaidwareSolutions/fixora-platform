@@ -2,10 +2,12 @@ import { describe, expect, test } from 'vitest';
 
 import { BearerCredential } from './credential.js';
 import { definePermission } from './permission.js';
+import type { Authorizer } from './authorizer.js';
 import { authenticatedPrincipal } from './principal.js';
 import {
   type FakeAuthenticationProviderOptions,
   type FakeAuthorizerOptions,
+  authorizerPortContractCases,
   createFakeAuthenticationProvider,
   createFakeAuthorizer,
 } from './testing.js';
@@ -186,5 +188,74 @@ describe('createFakeAuthorizer', () => {
         'createFakeAuthorizer:',
       );
     }
+  });
+});
+
+describe('authorizerPortContractCases against the fake authoriser (FIX-ID-005 D13)', () => {
+  const permission = definePermission({
+    key: 'contract.widget.read',
+    owner: 'contract-test',
+    description: 'A permission of the port contract suite.',
+  });
+  const identity = { provider: 'fake', subject: 'alice' };
+  const authorizer = createFakeAuthorizer({
+    grants: [
+      {
+        provider: 'fake',
+        subject: 'alice',
+        permission: permission.key,
+        resource: { type: 'widget', id: 'w1' },
+      },
+    ],
+  });
+  const cases = authorizerPortContractCases({
+    authorizer,
+    allowed: {
+      principal: authenticatedPrincipal(identity),
+      permission,
+      resource: { type: 'widget', id: 'w1' },
+    },
+    denied: {
+      principal: authenticatedPrincipal(identity),
+      permission,
+      resource: { type: 'widget', id: 'w2' },
+    },
+    unavailable: {
+      fail: () => {
+        authorizer.setUnavailable(new Error('fixture outage'));
+      },
+      restore: () => {
+        authorizer.setAvailable();
+      },
+    },
+  });
+
+  test('offers the two outage cases only when the subject can be made unavailable', () => {
+    expect(cases).toHaveLength(10);
+    const withoutOutage = authorizerPortContractCases({
+      authorizer,
+      allowed: {
+        principal: authenticatedPrincipal(identity),
+        permission,
+        resource: { type: 'widget', id: 'w1' },
+      },
+      denied: { principal: authenticatedPrincipal(identity), permission },
+    });
+    expect(withoutOutage).toHaveLength(8);
+    expect(Object.isFrozen(withoutOutage)).toBe(true);
+  });
+
+  for (const contractCase of cases) {
+    test(contractCase.name, contractCase.run);
+  }
+
+  test('a case fails loudly for an authoriser that answers wrongly', async () => {
+    const wrong: Authorizer = { name: 'wrong', decide: () => Promise.resolve({ kind: 'allow' }) };
+    const [, , deniedCase] = authorizerPortContractCases({
+      authorizer: wrong,
+      allowed: { principal: authenticatedPrincipal(identity), permission },
+      denied: { principal: authenticatedPrincipal(identity), permission },
+    });
+    await expect(deniedCase?.run()).rejects.toThrow(/exactly \{ kind: 'deny' \}/);
   });
 });

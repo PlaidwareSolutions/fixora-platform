@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 3,
+  version: 5,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -81,6 +81,42 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 3,
       description:
         'The scheduled PolicyEffectiveDateActivation job of fixora-worker (FIX-RISK-004, ADR-0010 PE-16, ADR-0012): retires ACTIVE policy versions whose effective window has closed through RetirePolicyVersion with the fixed reason EFFECTIVE_WINDOW_CLOSED; the only system actor RetirePolicyVersion accepts.',
+    }),
+    Object.freeze({
+      key: 'customer-identity.property-created',
+      actor_id: '1b7f3c9e-2d4a-4e8b-9f61-7a0c5d3e2b14',
+      kind: 'consumer',
+      owner: 'FIX-ID-004',
+      since: 4,
+      description:
+        'The PROPERTY_CREATED consumer of fixora-worker (FIX-ID-004 D9; ADR-0011 P-a, ADR-0012 R4): grants the household named in the event access to the new property through GrantPropertyAccess, the only system actor that operation names.',
+    }),
+    Object.freeze({
+      key: 'customer-identity.account-deleted',
+      actor_id: '2c8a4d0f-3e5b-4f9c-8a72-8b1d6e4f3c25',
+      kind: 'consumer',
+      owner: 'FIX-ID-004',
+      since: 4,
+      description:
+        "The USER_DELETION_DUE consumer of fixora-worker (FIX-ID-004 D11; ADR-0011 Account deletion, FD-14 statements 2 and 3): asks the Trust & Risk hold query and erases the user's personal data through EraseUserPersonalData, the only system actor that operation names.",
+    }),
+    Object.freeze({
+      key: 'customer-identity.account-deletion-workflow',
+      actor_id: '9e4b2d71-6c3a-4f85-8b0e-3d1a7c5f9e26',
+      kind: 'job',
+      owner: 'FIX-ID-004',
+      since: 4,
+      description:
+        'The scheduled AccountDeletionWorkflow of fixora-worker (FIX-ID-004 D10; ADR-0011 Account deletion): publishes USER_DELETION_DUE for each user whose deletion is due; publishes nothing while OD-0011-2 is open.',
+    }),
+    Object.freeze({
+      key: 'customer-identity.registration',
+      actor_id: '5d2c7e14-9b3a-4f6e-8a1d-2c4b6e8f0a13',
+      kind: 'automation',
+      owner: 'FIX-ID-005',
+      since: 5,
+      description:
+        'The automatic homeowner role assignment at registration (FIX-ID-005 D8; founder decision OD-ID-002-03 of 2026-11-03, ADR-0012 R8): the recorded actor of the identity.role_assignment.assign audit row RegisterUser writes for the new user, and the only system actor that assignment names.',
     }),
   ]),
 });

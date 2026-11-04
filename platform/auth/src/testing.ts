@@ -8,17 +8,22 @@
  * configured with. No network, environment, clock, randomness or persistence is involved, and no
  * fixture here is realistic credential material.
  */
+import { isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
+import { AUTH_AUTHORIZER_UNAVAILABLE, AUTH_FORBIDDEN } from './authorization-errors.js';
+import { authorize } from './authorize.js';
 import {
   type AuthorizationDecision,
   type AuthorizationRequest,
+  type AuthorizationResource,
   type Authorizer,
   readResource,
 } from './authorizer.js';
+import { AUTH_REQUIRED } from './errors.js';
 import type { AuthCredential } from './credential.js';
 import { isPermissionKey } from './permission.js';
-import { isProviderName, isSubject } from './principal.js';
+import { ANONYMOUS, type Principal, isProviderName, isSubject } from './principal.js';
 import type { AuthenticationProvider, AuthenticationVerdict } from './provider.js';
 
 /** What a configured token resolves to: a subject, optionally marked as expired. */
@@ -207,4 +212,203 @@ export function createFakeAuthorizer(options: FakeAuthorizerOptions): FakeAuthor
     },
   };
   return Object.freeze(authorizer);
+}
+
+/**
+ * What an `Authorizer` port contract case needs (FIX-ID-005 decision D13; ADR-0011 Verification,
+ * "Port contract tests"): the implementation under test, a request it allows, a request it denies
+ * and, when the implementation can be made unavailable, the two switches. The same cases run
+ * against the fake authoriser above and against the Customer & Identity implementation over
+ * PostgreSQL, so the two cannot drift.
+ */
+export interface AuthorizerContractSubject {
+  readonly authorizer: Authorizer;
+  /** A request the implementation allows. */
+  readonly allowed: AuthorizationRequest;
+  /** A request the implementation denies. */
+  readonly denied: AuthorizationRequest;
+  /** Makes every `decide` fail operationally until `restore`; omitted when the suite cannot. */
+  readonly unavailable?: {
+    readonly fail: () => void | Promise<void>;
+    readonly restore: () => void | Promise<void>;
+  };
+}
+
+/** One named case; `run` throws on failure and never imports a test runner. */
+export interface AuthorizerContractCase {
+  readonly name: string;
+  readonly run: () => Promise<void>;
+}
+
+/** An `AuthorizeInput` from a request, omitting `resource` when the request names none. */
+function inputOf(
+  principal: Principal,
+  request: AuthorizationRequest,
+): {
+  principal: Principal;
+  permission: AuthorizationRequest['permission'];
+  resource?: AuthorizationResource;
+} {
+  return request.resource === undefined
+    ? { principal, permission: request.permission }
+    : { principal, permission: request.permission, resource: request.resource };
+}
+
+function fail(message: string): never {
+  throw new Error(`authorizer port contract: ${message}`);
+}
+
+function assertDecision(value: unknown, kind: 'allow' | 'deny', what: string): void {
+  if (!isRecord(value) || Object.keys(value).length !== 1 || value.kind !== kind) {
+    fail(`${what} must be exactly { kind: '${kind}' }`);
+  }
+}
+
+/**
+ * The shared contract cases of the `Authorizer` port. A suite iterates them with its runner:
+ * `for (const c of authorizerPortContractCases(subject)) test(c.name, c.run)`.
+ */
+export function authorizerPortContractCases(
+  subject: AuthorizerContractSubject,
+): readonly AuthorizerContractCase[] {
+  const { authorizer, allowed, denied, unavailable } = subject;
+  const deps = { authorizer };
+  const cases: AuthorizerContractCase[] = [
+    {
+      name: 'has a diagnostic name within the provider-name grammar',
+      run: () => {
+        if (!isProviderName(authorizer.name)) fail('name must be a valid label');
+        return Promise.resolve();
+      },
+    },
+    {
+      name: 'answers an allowed request with exactly { kind: allow } and nothing else',
+      run: async () => {
+        assertDecision(await authorizer.decide(allowed), 'allow', 'the allowed decision');
+      },
+    },
+    {
+      name: 'answers a denied request with exactly { kind: deny }',
+      run: async () => {
+        assertDecision(await authorizer.decide(denied), 'deny', 'the denied decision');
+      },
+    },
+    {
+      name: 'is deterministic: the same request answers the same way twice, with no cache to invalidate',
+      run: async () => {
+        assertDecision(await authorizer.decide(allowed), 'allow', 'the first allowed decision');
+        assertDecision(await authorizer.decide(allowed), 'allow', 'the second allowed decision');
+        assertDecision(await authorizer.decide(denied), 'deny', 'the first denied decision');
+        assertDecision(await authorizer.decide(denied), 'deny', 'the second denied decision');
+      },
+    },
+    {
+      name: 'the visibility purpose is a hint only: the same requests answer the same way with it',
+      run: async () => {
+        assertDecision(
+          await authorizer.decide(Object.freeze({ ...allowed, purpose: 'visibility' as const })),
+          'allow',
+          'the allowed decision of a visibility probe',
+        );
+        assertDecision(
+          await authorizer.decide(Object.freeze({ ...denied, purpose: 'visibility' as const })),
+          'deny',
+          'the denied decision of a visibility probe',
+        );
+      },
+    },
+    {
+      name: 'through authorize, an allowed request yields a frozen AuthorizedAction naming the request',
+      run: async () => {
+        const action = await authorize(inputOf(allowed.principal, allowed), deps);
+        if (!Object.isFrozen(action)) fail('the AuthorizedAction must be frozen');
+        if (action.permission !== allowed.permission) fail('the action must name the permission');
+        if (
+          action.principal.identity.subject !== allowed.principal.identity.subject ||
+          action.principal.identity.provider !== allowed.principal.identity.provider
+        ) {
+          fail('the action must name the principal');
+        }
+      },
+    },
+    {
+      name: 'through authorize, a denied request is AUTH_FORBIDDEN (403, not retryable)',
+      run: async () => {
+        try {
+          await authorize(inputOf(denied.principal, denied), deps);
+        } catch (error) {
+          if (!isAppError(error) || error.code !== AUTH_FORBIDDEN.code || error.status !== 403) {
+            fail('a denial must surface as AUTH_FORBIDDEN');
+          }
+          return;
+        }
+        fail('a denied request must not be authorised');
+      },
+    },
+    {
+      name: 'through authorize, an anonymous principal is refused before decide is consulted',
+      run: async () => {
+        const consulted = { value: false };
+        const spy: Authorizer = {
+          name: authorizer.name,
+          decide: (request) => {
+            consulted.value = true;
+            return authorizer.decide(request);
+          },
+        };
+        try {
+          await authorize(inputOf(ANONYMOUS, allowed), { authorizer: spy });
+        } catch (error) {
+          if (!isAppError(error) || error.code !== AUTH_REQUIRED.code) {
+            fail('an anonymous principal must be AUTH_REQUIRED');
+          }
+          if (consulted.value) fail('decide must not be consulted for an anonymous principal');
+          return;
+        }
+        fail('an anonymous principal must not be authorised');
+      },
+    },
+  ];
+  if (unavailable !== undefined) {
+    cases.push({
+      name: 'through authorize, an operational failure is AUTH_AUTHORIZER_UNAVAILABLE (503, retryable) and never an allow',
+      run: async () => {
+        await unavailable.fail();
+        try {
+          try {
+            await authorize(inputOf(allowed.principal, allowed), deps);
+          } catch (error) {
+            if (
+              !isAppError(error) ||
+              error.code !== AUTH_AUTHORIZER_UNAVAILABLE.code ||
+              error.status !== 503 ||
+              !error.retryable
+            ) {
+              fail('an outage must surface as AUTH_AUTHORIZER_UNAVAILABLE');
+            }
+            return;
+          }
+          fail('an unavailable authoriser must not allow');
+        } finally {
+          await unavailable.restore();
+        }
+      },
+    });
+    cases.push({
+      name: 'after the outage ends, the same requests are decided again from current data',
+      run: async () => {
+        assertDecision(
+          await authorizer.decide(allowed),
+          'allow',
+          'the allowed decision after restore',
+        );
+        assertDecision(
+          await authorizer.decide(denied),
+          'deny',
+          'the denied decision after restore',
+        );
+      },
+    });
+  }
+  return Object.freeze(cases);
 }
