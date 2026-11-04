@@ -1,0 +1,23 @@
+{
+  "name": "@fixora/e2e-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Browser end-to-end tests behind `pnpm test:e2e` (FIX-HO-001 D14): Playwright over the built homeowner app and the E2E composition of the API (real pipeline and PostgreSQL, the test sign-in provider and the E2E authoriser), with a control endpoint to mint test principals and drive failures. Test-time only; exports nothing.",
+  "type": "module",
+  "exports": {},
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test:e2e": "playwright test --config src/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

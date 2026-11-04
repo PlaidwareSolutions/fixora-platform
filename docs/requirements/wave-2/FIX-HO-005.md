@@ -2,7 +2,7 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 08 of 12  
+**Sequence:** 09 of 20  
 **Priority:** P0  
 **Owner:** client/homeowner  
 **Participating domains:** Diagnosis & AI (media commands); Customer & Identity (consent grant and read, by the existing consent operations)  

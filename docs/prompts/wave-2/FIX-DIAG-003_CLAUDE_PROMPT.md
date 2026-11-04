@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-DIAG-003 - Diagnosis & AI: state-machine and invariant enforcement**
 
-Wave 2 sequence: **02/12**
+Wave 2 sequence: **02/20**
 
 ## Dependencies
 

@@ -2,11 +2,11 @@
 
 IMPLEMENT **FIX-ID-006 - Customer & Identity: homeowner privacy controls and data export**
 
-Wave 2 sequence: **11/12**
+Wave 2 sequence: **16/20**
 
 ## Dependencies
 
-FIX-ID-004, FIX-ID-005, FIX-HOME-005, FIX-HO-001, FIX-DIAG-004, FIX-DATA-007, FIX-RISK-002, ADR-0011, ADR-0014
+FIX-ID-004, FIX-ID-005, FIX-HOME-005, FIX-HO-001, FIX-DIAG-004, FIX-DIAG-008, FIX-DATA-007, FIX-RISK-002, ADR-0011, ADR-0014
 
 Do not start until every dependency is DONE on `main` and every named ADR is Accepted on `main`, and the Wave 2 entry gates of `docs/execution/wave-2/execution-sequence.md` hold. The owner has approved no early start; unless a decision record says otherwise, the Wave 1 exit gate (FIX-VS-001) is an entry gate. If one is not met, stop and report which.
 

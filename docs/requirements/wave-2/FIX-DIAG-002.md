@@ -2,7 +2,7 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 03 of 12  
+**Sequence:** 03 of 20  
 **Priority:** P0  
 **Owner:** diagnosis-ai  
 **Participating domains:** Diagnosis & AI; Customer & Identity (consent query, permissions); Home Intelligence (property context, read by the route); Trust & Risk (`EvaluatePolicy` for the safety check, the hold query)  

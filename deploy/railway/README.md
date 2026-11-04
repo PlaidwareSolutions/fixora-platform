@@ -31,6 +31,7 @@ and, per code service, every setting `scripts/railway/apply.mjs` writes:
 | `deploy.restartPolicyType`, `deploy.restartPolicyMaxRetries` | `ON_FAILURE`, 10 retries.                                                                                                                                                                                                                                                                                                                                                         |
 | `deploy.sleepApplication`                                    | `true` on the five web clients only (D11).                                                                                                                                                                                                                                                                                                                                        |
 | `variables`                                                  | Non-secret literals or Railway references. Never a secret.                                                                                                                                                                                                                                                                                                                        |
+| `sealedVariables`                                            | Optional, code services only (FIX-HO-001 D8): the **names** of variables the owner creates as sealed Railway variables, never their values. Each is a key the service reads and none is also in `variables` (`RAILWAY_VARIABLE_SEALED`). See "Sealed variables and the identity provider".                                                                                        |
 | `template` (`postgres`, `redis`)                             | Railway's database templates as shipped (D2); only their region and ceilings are set. Versions are recorded at provisioning beside CI's PostgreSQL 16 and Redis 7 (OD-DEP-001-07).                                                                                                                                                                                                |
 
 `null` means "must be unset". There is no TCP proxy field and no Railway-generated domain: FIX-DEP-001
@@ -62,7 +63,53 @@ hostnames; `customDomains` repeats it and the rules refuse any difference. Every
   `RAILWAY_PORT`). Elsewhere (`operations-web`, `management-web`) Railway injects it, and a `PORT`
   variable there is a `RAILWAY_PORT` finding.
 - Web clients: `PUBLIC_APP_ENV=development` and `NEXT_TELEMETRY_DISABLED=1`.
-- No R2, Turnstile, AI or provider variable.
+- `fixora-api`: `AUTH_PROVIDER=unselected` (FIX-HO-001 D5); `homeowner-web`: `PUBLIC_API_BASE_URL`,
+  the API domain already bound in the environment (`https://fixora-api.nawazcoded.me` here,
+  `https://fixora-staging-api.nawazcoded.me` on Staging), and `PUBLIC_AUTH_PROVIDER=none`
+  (FIX-HO-001 D7, D8). The Stytch keys are sealed variables, never manifest values (below).
+- No R2, Turnstile or AI variable.
+
+### Sealed variables and the identity provider (FIX-HO-001 D8)
+
+A provider credential never sits in a manifest, and a `${{shared.*}}` reference is refused
+(`RAILWAY_ISOLATION`), so a variable the owner sets by hand has a declared place: a service's
+`sealedVariables` lists its **names**. On Development and Staging:
+
+| Service         | `sealedVariables`                                  | Selected by                           |
+| --------------- | -------------------------------------------------- | ------------------------------------- |
+| `fixora-api`    | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`unselected` today)  |
+| `homeowner-web` | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`none` today) |
+
+- `rules.mjs`: each name is a key the service reads and is not also in `variables`
+  (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
+  is required".
+- `apply.mjs`: never writes a sealed name; `verify` reads a live sealed variable by presence only
+  (never its value, and never as "not in the manifest"), and reports each sealed name **absent** live
+  while the service's provider key (`AUTH_PROVIDER` or `PUBLIC_AUTH_PROVIDER`) is `stytch` as
+  `RAILWAY_DRIFT`: the service would refuse to start.
+- Nothing deployed changes behaviour while the providers are `unselected` and `none`: the API answers
+  a credential with `AUTH_PROVIDER_UNAVAILABLE` and the entry screen says sign-in is not available
+  yet.
+
+**Owner action (OD-HO-001-03), per environment.** Create the Stytch project (its `test` environment
+for Development and Staging), then in Railway set on `fixora-api` the sealed variables
+`STYTCH_PROJECT_ID`, `STYTCH_SECRET` and `STYTCH_ENV` (`test`), and on `homeowner-web` the sealed
+variable `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` (the project's public token). Then flip
+`AUTH_PROVIDER` and `PUBLIC_AUTH_PROVIDER` to `stytch` in the manifest, one line each, and run
+`apply`; `verify` then reports any sealed variable still missing. The adapter is unverified against
+a live Stytch project until this is done (`platform/auth-stytch/README.md`).
+
+**Stytch dashboard steps, per Test environment (state on 2026-11-04).** Already done on both the
+Development and Staging Test environments: authorised domains and redirect URLs (including
+`<homeowner origin>/auth/callback`), email one-time codes, passwords, OAuth and passkeys enabled,
+and the maximum session length set to 43200 minutes (30 days). Left off on purpose: "Manage user
+data" and TOTP. Google and Apple OAuth also need provider credentials entered in the dashboard,
+which nobody has yet; the app does not offer those buttons until they are configured.
+
+**Do not flip `AUTH_PROVIDER` or `PUBLIC_AUTH_PROVIDER` to `stytch` before the FIX-HO-001 review fix
+for the server render is deployed** (the browser provider read `window` during server rendering, so
+every page answered 500 with `stytch`). The fix is on the FIX-HO-001 branch; flip only after it has
+merged and released.
 
 ### Development values
 
@@ -115,6 +162,7 @@ differences:
 | `APP_ENV`, `PUBLIC_APP_ENV`   | `staging`.                                                                                                                                                                                                                                                                                    |
 | `source.branch`               | `req/FIX-DEP-002-railway-staging` while PR #130 is open, so Staging is proven before the merge; switched to `main` right after it (D6). Staging then deploys every `main` commit once CI passes, as Development does (OD-DEP-002-03); FIX-DEP-007 kept that path as Staging's promotion (D1). |
 | `customDomains`, `PORT`, CORS | While `deploy/cloudflare/staging.json` binds nothing: no custom domain, no `PORT` on the web clients or `fixora-api` (`fixora-worker` keeps `PORT` = `WORKER_HEALTH_PORT` = `8080`), `API_CORS_ALLOWED_ORIGINS` `none`.                                                                       |
+| `PUBLIC_API_BASE_URL`         | `https://fixora-staging-api.nawazcoded.me`, the Staging API domain (`homeowner-web`, FIX-HO-001 D8).                                                                                                                                                                                          |
 | `budget`                      | Identical to Development's: the one shared $50 monitored budget (D9).                                                                                                                                                                                                                         |
 
 `DATABASE_URL` and `REDIS_URL` are the same Railway references, which resolve inside the Staging
@@ -399,6 +447,9 @@ The references come from the repository:
   reference, and one project ID, environment ID or project name in two files; `RAILWAY_BUDGET`
   refuses a `shared` list that does not name its own environment, names one with no manifest, or
   manifests of one shared budget whose budgets differ. Findings name the files, never an ID.
+- a code service's `sealedVariables` (FIX-HO-001 D8): `RAILWAY_VARIABLE_SEALED` refuses a name the
+  service does not read, a name listed twice, a list that is not of names, or a name also in
+  `variables`; on a database template the field is a `RAILWAY_SOURCE_PATH` finding;
 - the declared backup posture (FIX-DATA-006 D7): `RAILWAY_RECOVERY` refuses a missing `recovery`
   block, a provider backup schedule, `pitr: true`, another drill or any other key (see "Recovery").
 

@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 5,
+  version: 6,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -117,6 +117,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 5,
       description:
         'The automatic homeowner role assignment at registration (FIX-ID-005 D8; founder decision OD-ID-002-03 of 2026-11-03, ADR-0012 R8): the recorded actor of the identity.role_assignment.assign audit row RegisterUser writes for the new user, and the only system actor that assignment names.',
+    }),
+    Object.freeze({
+      key: 'identity.email-verification',
+      actor_id: '7a3e9c52-4d1b-4b86-9f30-6c2d8e1a5b47',
+      kind: 'automation',
+      owner: 'FIX-HO-001',
+      since: 6,
+      description:
+        "The email-verification step of fixora-api (FIX-HO-001, ADR-0014 decision 4; OD-ID-002-02): when the authentication provider reports the signed-in person's email address verified, runs VerifyUser for a PENDING_VERIFICATION account; the only system actor VerifyUser names.",
     }),
   ]),
 });

@@ -77,18 +77,20 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     // FIX-HOME-006's identity-home-geography-permissions adds seven more, linking homeowner to four
     // and platform_admin to all seven (apps/api home-permissions suite); FIX-ID-005's
     // identity-authorization-matrix links homeowner to twelve more and platform_admin to seven more
-    // (apps/api authorization-matrix suite holds the exact matrix)
+    // (apps/api authorization-matrix suite holds the exact matrix); FIX-RISK-005's
+    // identity-risk-permissions adds the ten Trust & Risk keys, all linked to platform_admin only
+    // (apps/api risk-permissions suite)
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    expect(keys).toHaveLength(38);
+    expect(keys).toHaveLength(48);
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
       'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
     );
     expect(linked).toEqual([
       { role: 'homeowner', links: 16 },
-      { role: 'platform_admin', links: 22 },
+      { role: 'platform_admin', links: 32 },
     ]);
   });
 

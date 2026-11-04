@@ -7,6 +7,7 @@
   "exports": {},
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "build:e2e": "tsc -p tsconfig.e2e.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "start": "node dist/main.js",
@@ -19,6 +20,7 @@
     "@fixora/domain-home-intelligence": "workspace:*",
     "@fixora/domain-trust-risk": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
+    "@fixora/platform-auth-stytch": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
@@ -32,9 +34,11 @@
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
+    "@fixora/api-client": "workspace:*",
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
+    "@fixora/platform-policy": "workspace:*",
     "@fixora/platform-queues": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",

@@ -2,12 +2,12 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 12 of 12  
+**Sequence:** 20 of 20  
 **Priority:** P0  
 **Owner:** diagnosis-ai  
 **Participating domains:** Diagnosis & AI; Customer & Identity; Home Intelligence; Trust & Risk; Operations (interim fallback only)  
 **Client applications:** Homeowner; reviewer path per OD-W2-05 (alpha script; FIX-OPSW-001 and FIX-OPSW-005 before the beta)  
-**Dependencies:** FIX-DIAG-001, FIX-DIAG-002, FIX-DIAG-003, FIX-DIAG-004, FIX-DIAG-005, FIX-RISK-006, FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-ID-006, FIX-VS-001, FIX-DATA-004  
+**Dependencies:** FIX-DIAG-001, FIX-DIAG-002, FIX-DIAG-003, FIX-DIAG-004, FIX-DIAG-005, FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-RISK-006, FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-ID-006, FIX-HOME-007, FIX-EVT-003B, FIX-VS-001, FIX-DATA-004  
 **Required reading:** Revised roadmap section 10 (Phase D exit gate); FIX-VS-001 record (the model); Initial Deployment Specification section 67; `docs/runbooks/`; all Wave 2 requirement files; Architecture Constitution (sections 3, 5, 6, 11, 14, 20, 21, 23, 31, 33); the Wave 2 execution sequence (`docs/execution/wave-2/execution-sequence.md`); `docs/execution/wave-2/founder-decisions-needed.md`
 
 **Early start (analysis, not an approval):** CANNOT START before the Wave 1 exit gate. It is the Wave 2 exit proof and requires the Wave 1 vertical slice (FIX-VS-001) as evidence that the domain pattern works end to end. The owner has not approved any early start.

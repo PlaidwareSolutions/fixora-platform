@@ -1,8 +1,8 @@
 # FIX-EVT-003B - Events: redispatch of a job lost from Redis after publication
 
-**Status:** READY (proposed ID; needs a catalog row, correction C-6)  
-**Wave:** 2 - Diagnosis (carried in; delivered before the first invited users)  
-**Sequence:** Carried in (merges before FIX-VS-002)  
+**Status:** READY  
+**Wave:** 2 - Diagnosis (delivered before the first invited users)  
+**Sequence:** 17 of 20 (merges before FIX-VS-002; delivered before the first invited users)  
 **Priority:** P0  
 **Owner:** platform (outbox, queues, worker)  
 **Participating domains:** none; the registered consumers of each event are referenced, not changed  

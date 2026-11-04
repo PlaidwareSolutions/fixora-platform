@@ -1,8 +1,8 @@
-# FIX-HOME-005B - Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B)
+# FIX-HOME-007 - Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B)
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** Carried in (no sequence number; merges before FIX-VS-002)  
+**Sequence:** 15 of 20 (merges before FIX-VS-002)  
 **Priority:** P0  
 **Owner:** home-intelligence  
 **Participating domains:** Home Intelligence; Customer & Identity (events); Trust & Risk (hold query)  

@@ -38,12 +38,13 @@ describe('the CI workflow', () => {
     assert.equal(main([]), 0);
   });
 
-  test('the required list starts with a frozen install and ends with the integration suite', () => {
+  test('the required list starts with a frozen install and ends with the integration and browser suites', () => {
     assert.equal(REQUIRED_COMMANDS[0], 'pnpm install --frozen-lockfile');
-    assert.equal(
-      REQUIRED_COMMANDS.at(-1),
+    assert.deepEqual(REQUIRED_COMMANDS.slice(-3), [
       'pnpm test:integration --concurrency=1 && pnpm test:integration:recovery',
-    );
+      'pnpm e2e:install',
+      'pnpm test:e2e',
+    ]);
     assert.ok(REQUIRED_COMMANDS.includes('pnpm test:architecture'), 'the architecture gate runs');
   });
 });

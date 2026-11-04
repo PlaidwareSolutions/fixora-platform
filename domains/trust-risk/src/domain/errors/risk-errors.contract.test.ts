@@ -29,6 +29,8 @@ const CONTRACT: readonly (readonly [string, string, number, boolean, string])[] 
   ['RETENTION_HOLD_TRANSITION_INVALID', 'CONFLICT', 409, false, 'FIX-RISK-003'],
   ['POLICY_CONTEXT_INVALID', 'VALIDATION', 422, false, 'FIX-RISK-002'],
   ['POLICY_DECISION_OPERATION_MISMATCH', 'CONFLICT', 409, false, 'FIX-RISK-002'],
+  ['RISK_REQUEST_INVALID', 'VALIDATION', 400, false, 'FIX-RISK-005'],
+  ['RISK_INPUT_SOURCE_UNAVAILABLE', 'INTERNAL', 503, true, 'FIX-RISK-005'],
 ];
 
 describe('the Trust & Risk error contract', () => {

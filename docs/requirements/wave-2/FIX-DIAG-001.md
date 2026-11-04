@@ -2,7 +2,7 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 01 of 12  
+**Sequence:** 01 of 20  
 **Priority:** P0  
 **Owner:** diagnosis-ai  
 **Participating domains:** Diagnosis & AI (owner of the `diagnosis` schema); Customer & Identity and Home Intelligence by reference only (identifiers, no foreign keys across schemas)  
@@ -94,7 +94,7 @@ New tables in `diagnosis` for every entity of section 3, indexes on case status 
 
 ## R2 Objects
 
-Table `media_assets` records objects under `diagnostics/{diagnostic_case_id}/original|frames|audio|processed/` (Data Architecture section 16). No object is written here. `retention_policy` and `deletion_status` use a vocabulary this requirement defines and FIX-DIAG-004 binds to the FD-14 statement 5 class.
+Table `media_assets` records objects under `diagnostics/{diagnostic_case_id}/original|frames|audio|processed/` (Data Architecture section 16). No object is written here. `retention_policy` and `deletion_status` use a vocabulary this requirement defines and FIX-DIAG-008 binds to the FD-14 statement 5 class. The vocabulary distinguishes raw media (video and its audio, deleted one year after close) from objects kept with the home record (key frames and diagnosis photos, OD-DIAG-001-02).
 
 ## Redis Usage
 
@@ -179,7 +179,8 @@ Rolled-back write leaves nothing; conflicting version is refused with the stable
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-DIAG-001-01 | Whether a transcript can ever be an anonymised property fact (FD-14 F-1 counsel item 6). FD-14 "Consequences by data class" already settles statement 2 against 5: account deletion deletes the transcript | Founder with counsel | Nothing; it does not block the deletion of transcripts by FIX-DIAG-004 |
+| OD-DIAG-001-01 | Whether a transcript can ever be an anonymised property fact (FD-14 F-1 counsel item 6). FD-14 "Consequences by data class" already settles statement 2 against 5: account deletion deletes the transcript | Founder with counsel | Nothing; it does not block the deletion of transcripts by FIX-DIAG-008 |
+| OD-DIAG-001-02 | Diagnosis photos and the extracted audio track. Decided 2026-11-04 (founder, round 2): photos are treated like key frames, kept with the home record and deleted with personal media on account deletion. The extracted audio track stays open: FD-14 statement 5 names raw audio deleted at one year and lists key frames, transcript and findings as kept, so the default reading is that the track is deleted with the raw media; counsel may confirm | Photos: founder, decided. Audio track: founder with counsel | The `media_assets` retention vocabulary of this requirement (a `kept_with_home_record` kind for photos and key frames) and the deletion consumer of FIX-DIAG-008 |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, a governed placeholder keeps the build going and stops only the part that depends on it.
 

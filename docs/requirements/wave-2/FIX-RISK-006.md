@@ -2,7 +2,7 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 05 of 12  
+**Sequence:** 06 of 20  
 **Priority:** P1  
 **Owner:** trust-risk  
 **Participating domains:** Trust & Risk; Diagnosis & AI (publishes `SAFETY_ESCALATED`)  
@@ -27,7 +27,7 @@ The Diagnosis safety escalation (system consumer); a platform reviewer reading t
 
 ## Trigger
 
-FIX-RISK-006 reaches sequence position 5 and FIX-DIAG-004 Part A is merged.
+FIX-RISK-006 reaches sequence position 6 and FIX-DIAG-004 Part A is merged.
 
 ## Primary Flow
 

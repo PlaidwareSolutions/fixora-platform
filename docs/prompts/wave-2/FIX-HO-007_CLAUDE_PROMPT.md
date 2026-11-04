@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-HO-007 - Diagnostic result and safety guidance**
 
-Wave 2 sequence: **10/12**
+Wave 2 sequence: **11/20**
 
 ## Dependencies
 

@@ -54,6 +54,7 @@ import {
   listCount,
   main,
   mergeDomains,
+  pendingSettings,
   STORED_DEFAULTS,
   storedTypeMatches,
   templateOrphans,
@@ -1155,6 +1156,36 @@ describe('deploy/railway/development.json', () => {
       'a memory ceiling above 2 GiB',
       (m) => (byName(m, 'fixora-api').limits.memoryBytes = 2147483649),
       'RAILWAY_LIMITS fixora-api',
+    ],
+    [
+      'a sealed name also set as a manifest variable (FIX-HO-001 D8)',
+      (m) => (byName(m, 'fixora-api').variables.STYTCH_ENV = 'test'),
+      'RAILWAY_VARIABLE_SEALED fixora-api',
+    ],
+    [
+      'a sealed name the service does not read',
+      (m) => byName(m, 'fixora-api').sealedVariables.push('R2_SECRET_KEY'),
+      'RAILWAY_VARIABLE_SEALED fixora-api',
+    ],
+    [
+      'a sealed name listed twice',
+      (m) => byName(m, 'fixora-api').sealedVariables.push('STYTCH_SECRET'),
+      'RAILWAY_VARIABLE_SEALED fixora-api',
+    ],
+    [
+      'sealedVariables that is not a list of names',
+      (m) => (byName(m, 'homeowner-web').sealedVariables = 'PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN'),
+      'RAILWAY_VARIABLE_SEALED homeowner-web',
+    ],
+    [
+      'a web template key neither set nor sealed',
+      (m) => (byName(m, 'homeowner-web').sealedVariables = []),
+      'RAILWAY_VARIABLE_MISSING homeowner-web',
+    ],
+    [
+      'sealed variables on a database',
+      (m) => (byName(m, 'postgres').sealedVariables = []),
+      'RAILWAY_SOURCE_PATH postgres',
     ],
   ];
 
@@ -2331,6 +2362,91 @@ describe('verify', () => {
     assert.doesNotMatch(lower, /RAILWAY_LIMITS/);
   });
 
+  describe('sealed variables (FIX-HO-001 D8)', () => {
+    const SEALED_VALUE = 'fixture-sealed-value-never-printed';
+    /** Sets the owner's sealed variables of `name` live, as Railway stores them. */
+    const seal = (state, name, keys) => {
+      const id = state.services.find((service) => service.name === name).id;
+      for (const key of keys) state.config.services[id].variables[key] = { value: SEALED_VALUE };
+    };
+    const STYTCH_KEYS = ['STYTCH_PROJECT_ID', 'STYTCH_SECRET', 'STYTCH_ENV'];
+
+    test('a live sealed variable is neither unknown nor drift, and its value is never read', () => {
+      const state = appliedState(copy(IDS));
+      seal(state, 'fixora-api', STYTCH_KEYS);
+      seal(state, 'homeowner-web', ['PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN']);
+      const result = liveFindings(state);
+      assert.equal(result.code, 0, result.output);
+      assert.equal(result.output.includes(SEALED_VALUE), false);
+    });
+
+    test('absent while the provider is unselected or none: no finding', () => {
+      const result = liveFindings(appliedState(copy(IDS)));
+      assert.equal(result.code, 0, result.output);
+    });
+
+    test('absent while AUTH_PROVIDER is stytch: drift per missing name', () => {
+      const manifest = copy(IDS);
+      byName(manifest, 'fixora-api').variables.AUTH_PROVIDER = 'stytch';
+      const state = appliedState(manifest);
+      seal(state, 'fixora-api', ['STYTCH_ENV']);
+      const fake = fakeRailway(state);
+      const result = run('verify', manifest, fake);
+      assert.equal(result.code, 1);
+      for (const key of ['STYTCH_PROJECT_ID', 'STYTCH_SECRET']) {
+        assert.ok(
+          result.output.includes(
+            `RAILWAY_DRIFT fixora-api: sealed variable ${key} is not set while AUTH_PROVIDER is stytch`,
+          ),
+          `${key} in ${result.output}`,
+        );
+      }
+      assert.equal(result.output.includes('sealed variable STYTCH_ENV'), false);
+      seal(state, 'fixora-api', STYTCH_KEYS);
+      const sealed = run('verify', manifest, fakeRailway(state));
+      assert.equal(sealed.code, 0, sealed.output);
+    });
+
+    test('absent while PUBLIC_AUTH_PROVIDER is stytch live: drift on the web client', () => {
+      const state = appliedState(copy(IDS));
+      const id = state.services.find((service) => service.name === 'homeowner-web').id;
+      state.config.services[id].variables.PUBLIC_AUTH_PROVIDER = { value: 'stytch' };
+      const result = liveFindings(state);
+      assert.match(
+        result.output,
+        /RAILWAY_DRIFT homeowner-web: sealed variable PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN is not set while PUBLIC_AUTH_PROVIDER is stytch/,
+      );
+    });
+
+    test('plan and apply never write a sealed name', () => {
+      const manifest = copy(IDS);
+      const fake = fakeRailway(emptyState(), { apiStatus: 'SUCCESS' });
+      run('apply', manifest, fake);
+      const api = fake.state.services.find((service) => service.name === 'fixora-api').id;
+      const web = fake.state.services.find((service) => service.name === 'homeowner-web').id;
+      const apiVariables = Object.keys(fake.state.config.services[api].variables ?? {});
+      const webVariables = Object.keys(fake.state.config.services[web].variables ?? {});
+      assert.ok(apiVariables.includes('AUTH_PROVIDER'), apiVariables.join(', '));
+      assert.ok(webVariables.includes('PUBLIC_AUTH_PROVIDER'), webVariables.join(', '));
+      for (const key of STYTCH_KEYS) assert.equal(apiVariables.includes(key), false, key);
+      assert.equal(webVariables.includes('PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN'), false);
+      const planned = run('plan', manifest, fakeRailway(emptyState()));
+      assert.equal(/STYTCH_|PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN/.test(planned.output), false);
+      // defence in depth: even a sealed name in variables is skipped by the patch builder
+      assert.deepEqual(
+        pendingSettings(
+          {
+            variables: { STYTCH_SECRET: 'x', AUTH_PROVIDER: 'stytch' },
+            sealedVariables: ['STYTCH_SECRET'],
+          },
+          { variables: {} },
+          [],
+        ),
+        [['variables.AUTH_PROVIDER.value', 'stytch']],
+      );
+    });
+  });
+
   test('a missing resource is a finding', () => {
     const state = appliedState(copy(IDS));
     state.services = state.services.filter((service) => service.name !== 'redis');
@@ -2462,7 +2578,8 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
   test("is Development's topology with the environment as a parameter, nothing else changed", () => {
     // D2: the only differences are the IDs, the names, the requirement, APP_ENV and PUBLIC_APP_ENV,
     // the source branch (D6) and the binding (D7): each custom domain on the Staging host of its
-    // role, the same target port and PORT, and CORS the three Staging web origins.
+    // role, the same target port and PORT, and CORS the three Staging web origins; FIX-HO-001 D8
+    // adds the homeowner client's PUBLIC_API_BASE_URL, the Staging API domain.
     const expected = copy();
     expected.requirement = 'FIX-DEP-002';
     expected.project = { name: 'Fixora Staging', id: PROVISIONED.project };
@@ -2476,6 +2593,10 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
         if (service.variables[key] !== undefined) service.variables[key] = 'staging';
       }
       if (service.name === 'fixora-api') service.variables.API_CORS_ALLOWED_ORIGINS = STAGING_CORS;
+      // FIX-HO-001 D8: the homeowner client calls its own environment's API domain
+      if (service.name === 'homeowner-web') {
+        service.variables.PUBLIC_API_BASE_URL = `https://${STAGING_HOSTS['fixora-api']}`;
+      }
     }
     const actual = staging();
     delete expected.description;

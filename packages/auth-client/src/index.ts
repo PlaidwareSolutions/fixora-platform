@@ -1,8 +1,28 @@
 /**
- * @fixora/auth-client - Client-side session handling built on the platform authentication abstraction.
- *
- * FIX-REPO-003 establishes this package's structure and build only. This package remains a
- * browser-facing authentication-client skeleton. FIX-PLAT-004 provides the server-side platform
- * authentication abstraction and does not define this package's browser API. Nothing is exported.
+ * @fixora/auth-client (FIX-HO-001): the sign-in port, the session controller and the deep-link
+ * store of the Fixora web clients. Browser-safe and vendor-free: adapters live on their own
+ * entries (`@fixora/auth-client/fixture`; the identity provider's adapter on its own entry), so a
+ * client bundles only the adapter it composes.
  */
-export {};
+export { NO_ORIGINS, OAUTH_PROVIDERS, SIGN_IN_METHODS } from './port.js';
+export type {
+  ContentSecurityOrigins,
+  OAuthProviderName,
+  RegisterPasskeyOutcome,
+  RestoreOutcome,
+  SignInFailureReason,
+  SignInMethodName,
+  SignInOutcome,
+  SignInProvider,
+  SignInRequest,
+} from './port.js';
+export { createSessionController } from './session.js';
+export type {
+  SessionController,
+  SessionControllerOptions,
+  SessionListener,
+  SessionState,
+  SessionStatus,
+} from './session.js';
+export { DESTINATION_KEY, createDestinationStore, isSafePath } from './destination.js';
+export type { DestinationStore, KeyValueStorage } from './destination.js';

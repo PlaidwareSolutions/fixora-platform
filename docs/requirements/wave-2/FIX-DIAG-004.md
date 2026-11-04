@@ -2,19 +2,19 @@
 
 **Status:** READY  
 **Wave:** 2 - Diagnosis  
-**Sequence:** 04 of 12  
+**Sequence:** 04 of 20  
 **Priority:** P0  
 **Owner:** diagnosis-ai  
 **Participating domains:** Diagnosis & AI; Home Intelligence (events consumed); Customer & Identity (deletion event consumed, consent withdrawal); Trust & Risk (hold query; consumer of `SAFETY_ESCALATED` is FIX-RISK-006)  
 **Client applications:** none  
-**Dependencies:** FIX-DIAG-002, FIX-ID-004, FIX-HOME-004, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004, FIX-DATA-007, FIX-DEP-005, FIX-PLAT-008, FIX-RISK-002  
+**Dependencies:** FIX-DIAG-002, FIX-ID-004, FIX-HOME-004, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004, FIX-RISK-002 (Part A, this row). Parts B to D are catalog rows of their own with their own dependencies: FIX-DIAG-006 (media jobs: also FIX-DIAG-004, FIX-DATA-004, FIX-DEP-005, FIX-PLAT-008), FIX-DIAG-007 (AI provider: also FIX-DIAG-006, FIX-PLAT-008; Accepted AI provider ADR for the real adapter), FIX-DIAG-008 (retention and deletion: also FIX-DIAG-006, FIX-DATA-007, FIX-DATA-004)
 **Required reading:** Canonical Event Catalog sections 3 to 10, 14 and 24 to 26; Initial Deployment Specification sections 22, 42, 65 and 66; `apps/ai-worker/README.md` ("What is deliberately not here"); `platform/retention/README.md`; `platform/queues`; `contracts/events/README.md`; FD-14 statements 5, 7 and 8; FIX-HOME-004 and FIX-ID-004 records; ADR-0011 (T3, E1, "Account deletion", "Retention expiry"); Architecture Constitution (sections 3, 5, 6, 11, 14, 20, 21, 23, 31, 33); the Wave 2 execution sequence (`docs/execution/wave-2/execution-sequence.md`); `docs/execution/wave-2/founder-decisions-needed.md`
 
-**Early start (analysis, not an approval):** PART A (events and the property consumers) CAN START before the Wave 1 exit gate, after FIX-DIAG-002 merges: FIX-ID-004 and FIX-HOME-004 are DONE, so the consumer runner and the Home event contracts exist. PART B (media jobs) CAN START on a fake provider. PART C (AI provider adapter) CANNOT START until the AI vendor is chosen (OD-W2-01) and its ADR accepted. PART D (retention and deletion) CANNOT START until OD-W2-11 (hold protocol) is decided. The owner has not approved any early start.
+**Early start (analysis, not an approval):** FIX-DIAG-004 (Part A, events and the property consumers) CAN START before the Wave 1 exit gate, after FIX-DIAG-002 merges: FIX-ID-004 and FIX-HOME-004 are DONE, so the consumer runner and the Home event contracts exist. FIX-DIAG-006 (Part B, media jobs) CAN START on a fake provider once Part A has registered `MEDIA_UPLOADED` and `MEDIA_PROCESSING_COMPLETED`. FIX-DIAG-007 (Part C, AI provider adapter) CANNOT START until the AI vendor is chosen (OD-W2-01) and its ADR accepted. FIX-DIAG-008 (Part D, retention and deletion) CANNOT START until OD-W2-11 (hold protocol) is decided. The owner has not approved any early start.
 
 ## Business Objective
 
-Publish Diagnosis's material state changes as registered canonical events through the outbox, consume the events it needs, and run the media and AI pipeline as idempotent jobs in the AI worker, with raw-media retention and deletion. This is the largest Wave 2 requirement: the catalog row says "events and consumers", but specification section 16 puts all eight jobs here too and no other row owns them. It is therefore delivered in four parts, each its own pull request, as FIX-HOME-005 was split (proposed catalog correction C-1).
+Publish Diagnosis's material state changes as registered canonical events through the outbox, consume the events it needs, and run the media and AI pipeline as idempotent jobs in the AI worker, with raw-media retention and deletion. This is the largest Wave 2 requirement: the catalog row says "events and consumers", but specification section 16 puts all eight jobs here too and no other row owns them. It is therefore delivered as four catalog rows, each its own pull request: Part A is this row, FIX-DIAG-004 (events and the property consumers); Part B is FIX-DIAG-006 (media processing jobs); Part C is FIX-DIAG-007 (AI provider adapters and orchestrator); Part D is FIX-DIAG-008 (raw-media retention and deletion). The split was approved by the owner on 2026-11-04 (catalog correction C-1). This file stays the one detailed requirement for all four until a part's plan starts; the part's own requirement file (`FIX-DIAG-006.md`, `FIX-DIAG-007.md`, `FIX-DIAG-008.md`) is then cut from it, with the acceptance criteria and tests of that part, before any code. This row is DONE when Part A is DONE, not the whole of this file.
 
 ## User / Actor
 
@@ -25,18 +25,18 @@ No end-user actor. System actors: the AI worker and the consumers, each register
 - FIX-DIAG-002 is DONE (append call sites are marked there).
 - FIX-ID-004 is DONE: the consumer runner, `USER_DELETION_DUE`, `CONSENT_WITHDRAWN` and `PROPERTY_CREATED` contracts exist.
 - FIX-DEP-005 (private bucket) is DONE.
-- Part C needs OD-W2-01 and an Accepted AI provider ADR; Part D needs OD-W2-11.
+- FIX-DIAG-007 (Part C) needs OD-W2-01 and an Accepted AI provider ADR; FIX-DIAG-008 (Part D) needs OD-W2-11.
 
 ## Trigger
 
-FIX-DIAG-004 reaches sequence position 4 and its dependencies are DONE.
+FIX-DIAG-004 reaches sequence position 4 and its dependencies are DONE; each later part reaches its own position (5, 13, 14) when its own row's dependencies are DONE.
 
 ## Primary Flow
 
-1. PART A. Register the 14 events of specification section 9 (`contracts/events/diagnosis-ai/*.v1.schema.json`, `registry.json` entries to `registered`, payload types in `@fixora/event-types`), payload minimums of Event Catalog section 14 (case id, analysis id, model, prompt and rule version references, result status, safety classification references; no raw media). Append each in the same transaction as the state change, with `pii_classification` and `retention_class` set (FIX-HOME-004 D9 fields). Consume `PROPERTY_CREATED` and `EQUIPMENT_IDENTIFIED` only if the plan shows a use (property context is read synchronously by the route; a projection is non-authoritative, ADR-0011 R2). The other consumed events of specification section 10 (`PROPERTY_FACT_CONFIRMED`, `WORK_COMPLETED`, `SERVICE_OUTCOME_RECORDED`) have no registered contract (`PROPERTY_FACT_CONFIRMED` is `pending`) and no producer before Waves 5 to 7: out of scope here, proposed amendment A-3.
-2. PART B. In `apps/ai-worker`: the consumer of `MEDIA_UPLOADED` and the jobs `ValidateMedia`, `ExtractFrames`, `ExtractAudio`, `TranscribeMedia` (the last on the provider port), each with idempotency, timeout, retry, backoff, terminal failure handling and a job failure record (specification section 16; platform queue topology). Validation before expensive work: type, size, duration, corruption, ownership (Initial Deployment Specification section 66). Media processing adds FFmpeg to the worker image: a build change recorded for the owner (an infrastructure change, no new service). Publish `MEDIA_PROCESSING_COMPLETED`.
-3. PART C. Behind the provider adapter conventions of FIX-PLAT-008: the ports `TranscriptionProvider`, `VisionProvider`, `MultimodalReasoningProvider` (Initial Deployment Specification section 42) and the orchestrator capabilities `AnalyzeDiagnosticEvidence`, `ClassifySafetySignal`, `GenerateCustomerExplanation`. Jobs `RunMultimodalAnalysis`, `ValidateStructuredAIOutput`, `AIProviderRetry`: validate the structured result against a versioned schema; invalid, timed-out or unsupported output never becomes a result (Constitution section 11 rule 9); route to more evidence or human review; record version references; track cost and latency per call (section 65). CI runs only on a fake provider; a real adapter is added when the vendor ADR is accepted. `ModelEvaluationProjection` builds a non-authoritative projection of AI against human outcome.
-4. PART D. Add the raw diagnosis media retention class (deletes one year after the case closes, FD-14 statement 5) to `@fixora/platform-retention` as a reviewed registry change; the operation lives in Diagnosis, asks the hold query first and treats a failed query as held (ADR-0011 S6), deletes the R2 object and marks the `media_assets` row, writes the audit contract of FIX-DATA-007 D16. Add the consumers of `USER_DELETION_DUE` (personal media and personal data, keeping anonymised property facts, FD-14 statement 2) and of `CONSENT_WITHDRAWN` for media capture, audio and AI training (what withdrawal means for existing media is OD-DIAG-004-01). Nothing is deleted in any real environment until OD-0011-2 is decided.
+1. PART A (FIX-DIAG-004). Register the 14 events of specification section 9 (`contracts/events/diagnosis-ai/*.v1.schema.json`, `registry.json` entries to `registered`, payload types in `@fixora/event-types`), payload minimums of Event Catalog section 14 (case id, analysis id, model, prompt and rule version references, result status, safety classification references; no raw media). Append each in the same transaction as the state change, with `pii_classification` and `retention_class` set (FIX-HOME-004 D9 fields). Consume `PROPERTY_CREATED` and `EQUIPMENT_IDENTIFIED` only if the plan shows a use (property context is read synchronously by the route; a projection is non-authoritative, ADR-0011 R2). The other consumed events of specification section 10 (`PROPERTY_FACT_CONFIRMED`, `WORK_COMPLETED`, `SERVICE_OUTCOME_RECORDED`) have no registered contract (`PROPERTY_FACT_CONFIRMED` is `pending`) and no producer before Waves 5 to 7: out of scope here, proposed amendment A-3.
+2. PART B (FIX-DIAG-006). In `apps/ai-worker`: the consumer of `MEDIA_UPLOADED` and the jobs `ValidateMedia`, `ExtractFrames`, `ExtractAudio`, `TranscribeMedia` (the last on the provider port), each with idempotency, timeout, retry, backoff, terminal failure handling and a job failure record (specification section 16; platform queue topology). Validation before expensive work: type, size, duration, corruption, ownership (Initial Deployment Specification section 66). Media processing adds FFmpeg to the worker image: a build change recorded for the owner (an infrastructure change, no new service). Publish `MEDIA_PROCESSING_COMPLETED`.
+3. PART C (FIX-DIAG-007). Behind the provider adapter conventions of FIX-PLAT-008: the ports `TranscriptionProvider`, `VisionProvider`, `MultimodalReasoningProvider` (Initial Deployment Specification section 42) and the orchestrator capabilities `AnalyzeDiagnosticEvidence`, `ClassifySafetySignal`, `GenerateCustomerExplanation`. Jobs `RunMultimodalAnalysis`, `ValidateStructuredAIOutput`, `AIProviderRetry`: validate the structured result against a versioned schema; invalid, timed-out or unsupported output never becomes a result (Constitution section 11 rule 9); route to more evidence or human review; record version references; track cost and latency per call (section 65). CI runs only on a fake provider; a real adapter is added when the vendor ADR is accepted. `ModelEvaluationProjection` builds a non-authoritative projection of AI against human outcome.
+4. PART D (FIX-DIAG-008). Add the raw diagnosis media retention class (deletes one year after the case closes, FD-14 statement 5) to `@fixora/platform-retention` as a reviewed registry change; the operation lives in Diagnosis, asks the hold query first and treats a failed query as held (ADR-0011 S6), deletes the R2 object and marks the `media_assets` row, writes the audit contract of FIX-DATA-007 D16. Add the consumers of `USER_DELETION_DUE` (personal media and personal data, keeping anonymised property facts, FD-14 statement 2; diagnosis photos are personal media and go with it, see "Diagnosis photos" in Business Rules) and of `CONSENT_WITHDRAWN` for media capture, audio and AI training (what withdrawal means for existing media is OD-DIAG-004-01). Nothing is deleted in any real environment until OD-0011-2 is decided.
 5. Every consumer runs under `consumeOnce` with the name `<domain>.<handler>`; a duplicate delivery is processed once.
 
 ## Alternative Flows
@@ -66,6 +66,12 @@ Drives FIX-DIAG-003 operations from jobs: `MEDIA_PROCESSING -> ANALYZING -> REVI
 - Jobs run in `runWithContext` with correlation and causation ids.
 - A job that changes state does so through the owning application operation in one transaction.
 - Raw media is never read into logs or events.
+
+## Diagnosis photos (founder decision, 2026-11-04, round 2)
+
+Diagnosis photos are treated like key frames: they are kept with the home record and are not subject to the one-year raw-media deletion of FD-14 statement 5; they are deleted, with the other personal media, when the homeowner's account is deleted (FD-14 statement 2), unless they are anonymised property facts. The retention class and the deletion consumer of Part D (FIX-DIAG-008) therefore separate three kinds of object: raw video (and its audio) deleted one year after close; key frames, **photos**, transcript and confirmed findings kept with the home record; everything personal deleted on account deletion. A legal or claim hold overrides all of it. Counsel may still review this reading (brief question 8; OD-DIAG-001-02). The media job of Part B stores a photo under `diagnostics/{case}/processed/` or the plan's own `photos/` prefix, and the record marks it as kept with the home record, not as raw.
+
+**The extracted audio track stays open.** FD-14 statement 5 says "raw diagnosis video and audio are deleted one year after the job closes" and lists what is kept (key frames, the transcript and confirmed findings); the audio track extracted from a video is not in the kept list, so the default reading is that it is deleted at one year with the raw media and with personal media on account deletion. FD-14 does not name the extracted track, so the founder has not settled it; the default is stated, the question stays open in OD-DIAG-001-02 and counsel may confirm it.
 
 ## Policy Decisions
 
@@ -97,7 +103,7 @@ Possibly processing-status columns and frame and transcript rows already created
 
 ## R2 Objects
 
-Writes frames, audio and processed outputs under `diagnostics/{case}/frames|audio|processed/`; deletes `original` and `audio` objects at expiry. All private.
+Writes frames, audio and processed outputs under `diagnostics/{case}/frames|audio|processed/`; deletes `original` and `audio` objects at expiry; photos, key frames and processed outputs are kept with the home record and are deleted only on account deletion. All private.
 
 ## Redis Usage
 
@@ -186,9 +192,10 @@ Provider timeout, malformed output, hold query failure, R2 delete failure, worke
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-W2-01 | AI vendor and model | Founder (vendor choice) | Part C real adapter |
-| OD-W2-11 | Hold check-then-act protocol (OD-RISK-002-04) | Founder on an ADR amendment | Part D |
+| OD-W2-01 | AI vendor and model | Founder (vendor choice) | Part C (FIX-DIAG-007) real adapter |
+| OD-W2-11 | Hold check-then-act protocol (OD-RISK-002-04) | Founder on an ADR amendment | Part D (FIX-DIAG-008) |
 | OD-0011-2 | Deletion timing | Founder with counsel | Any real deletion |
+| OD-DIAG-001-02 | Diagnosis photos: decided 2026-11-04, kept with the home record like key frames and deleted with personal media on account deletion; the extracted audio track stays open (FD-14 statement 5 names raw audio, not the extracted track; default deleted at one year) | Photos: founder, decided; audio track: founder with counsel | The retention class and deletion consumer of Part D (FIX-DIAG-008) |
 | OD-DIAG-004-01 | What withdrawing media capture, audio or AI training consent does to media already stored | Founder with counsel (brief question 8) | The consent withdrawal consumer; default keeps data and blocks new use |
 | OD-W2-12 | AI monthly spend ceiling | Founder | Enabling a paid provider |
 

@@ -24,12 +24,19 @@ import { AUTH_REQUIRED } from './errors.js';
 import type { AuthCredential } from './credential.js';
 import { isPermissionKey } from './permission.js';
 import { ANONYMOUS, type Principal, isProviderName, isSubject } from './principal.js';
-import type { AuthenticationProvider, AuthenticationVerdict } from './provider.js';
+import {
+  type AuthenticationFacts,
+  type AuthenticationProvider,
+  type AuthenticationVerdict,
+  readAuthenticationFacts,
+} from './provider.js';
 
 /** What a configured token resolves to: a subject, optionally marked as expired. */
 export interface FakeIdentityRecord {
   readonly subject: string;
   readonly expired?: boolean;
+  /** ADR-0014: the facts the verdict carries; omitted means the verdict carries none. */
+  readonly authentication?: AuthenticationFacts;
 }
 
 export interface FakeAuthenticationProviderOptions {
@@ -75,16 +82,26 @@ export function createFakeAuthenticationProvider(
     const fields: Record<string, unknown> = isRecord(record) ? record : {};
     const subject: unknown = fields.subject;
     const expired: unknown = fields.expired;
+    const facts = fields.authentication;
+    const authentication = facts === undefined ? undefined : readAuthenticationFacts(facts);
     if (
       token === '' ||
       !isSubject(subject) ||
-      (expired !== undefined && typeof expired !== 'boolean')
+      (expired !== undefined && typeof expired !== 'boolean') ||
+      (facts !== undefined && authentication === undefined)
     ) {
       throw new TypeError(
-        `createFakeAuthenticationProvider: credential ${String(credentials.size + 1)} must map a non-empty token to { subject, expired? }`,
+        `createFakeAuthenticationProvider: credential ${String(credentials.size + 1)} must map a non-empty token to { subject, expired?, authentication? }`,
       );
     }
-    credentials.set(token, Object.freeze({ subject, expired: expired === true }));
+    credentials.set(
+      token,
+      Object.freeze({
+        subject,
+        expired: expired === true,
+        ...(authentication === undefined ? {} : { authentication }),
+      }),
+    );
   }
 
   let unavailable: Error | undefined;
@@ -103,6 +120,7 @@ export function createFakeAuthenticationProvider(
       return Promise.resolve<AuthenticationVerdict>({
         kind: 'authenticated',
         subject: record.subject,
+        ...(record.authentication === undefined ? {} : { authentication: record.authentication }),
       });
     },
     setUnavailable(error: Error) {

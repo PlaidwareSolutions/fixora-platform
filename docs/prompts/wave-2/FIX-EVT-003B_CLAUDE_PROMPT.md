@@ -2,7 +2,7 @@
 
 IMPLEMENT **FIX-EVT-003B - Events: redispatch of a job lost from Redis after publication**
 
-Wave 2 sequence: **carried in (merges before FIX-VS-002; delivered before the first invited users)**
+Wave 2 sequence: **17/20**
 
 ## Dependencies
 
@@ -94,7 +94,7 @@ Security/privacy:
 Observability:
 Open decisions:                (register ID, owner, what it blocks)
 ADR created/needed:
-Proposed specification or catalog amendments: (catalog row for the proposed ID, correction C-6)
+Proposed specification or catalog amendments: (none; the catalog row exists)
 Follow-ups:
 Progress report:               updated for this requirement on the branch | not affected (reason)
 ```

@@ -302,7 +302,7 @@ describe('FIX-HOME-006 waitlist through the API', () => {
     await join(owner.principal, ZIP_IN_CLOSED);
     await join(owner.principal, ZIP_IN_NONE);
     const remove = (actor: { type: 'user'; userId: string } | { type: 'system'; id: string }) =>
-      runWithContext({ correlation_id: `fixture-remove-${randomUUID()}` }, () =>
+      runWithContext({ correlation_id: randomUUID() }, () =>
         a().faults.transaction((tx) =>
           a().home.commands.removeUserWaitlistEntries(tx, { actor, userId: owner.userId }),
         ),

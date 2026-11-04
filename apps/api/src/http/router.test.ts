@@ -217,6 +217,8 @@ describe('defineRoute', () => {
       permission: thingUpdate,
       resource,
       allowUnregistered: false,
+      recentAuthentication: false,
+      requiredFactors: undefined,
     });
     expect(Object.isFrozen(declared.access)).toBe(true);
     expect(
@@ -233,7 +235,13 @@ describe('defineRoute', () => {
       createRouter([
         {
           ...defineRoute(base),
-          access: { permission: thingUpdate, resource: undefined, allowUnregistered: false },
+          access: {
+            permission: thingUpdate,
+            resource: undefined,
+            allowUnregistered: false,
+            recentAuthentication: false,
+            requiredFactors: undefined,
+          },
         },
       ]),
     ).toThrow(TypeError);

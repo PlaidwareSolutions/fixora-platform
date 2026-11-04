@@ -207,6 +207,15 @@ requirements:
   deps: '-'
   priority: P0
   status: PLANNED
+- id: FIX-EVT-003B
+  title: 'Events: redispatch of a job lost from Redis after publication'
+  category: Events
+  wave: 2
+  owner: platform
+  clients: '-'
+  deps: FIX-EVT-003,FIX-ID-004
+  priority: P0
+  status: PLANNED
 - id: FIX-EVT-004
   title: Consumer idempotency/dedupe foundation
   category: Events
@@ -447,7 +456,7 @@ requirements:
   wave: 2
   owner: customer-identity
   clients: Homeowner
-  deps: FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001
+  deps: FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001,FIX-DIAG-004,FIX-DIAG-008,FIX-DATA-007,FIX-RISK-002
   priority: P0
   status: PLANNED
 - id: FIX-HOME-001
@@ -504,13 +513,22 @@ requirements:
   deps: FIX-HOME-001,FIX-HOME-002,FIX-ID-002
   priority: P0
   status: PLANNED
+- id: FIX-HOME-007
+  title: 'Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B)'
+  category: Domain
+  wave: 2
+  owner: home-intelligence
+  clients: '-'
+  deps: FIX-HOME-005,FIX-ID-004,FIX-RISK-002
+  priority: P0
+  status: PLANNED
 - id: FIX-DIAG-001
   title: 'Diagnosis & AI: schema, aggregate and repository foundation'
   category: Domain
   wave: 2
   owner: diagnosis-ai
   clients: '-'
-  deps: '-'
+  deps: FIX-SEC-003,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-ID-001
   priority: P0
   status: PLANNED
 - id: FIX-DIAG-002
@@ -519,7 +537,7 @@ requirements:
   wave: 2
   owner: diagnosis-ai
   clients: '-'
-  deps: FIX-DIAG-001
+  deps: FIX-DIAG-001,FIX-DIAG-003,FIX-ID-002,FIX-HOME-002,FIX-RISK-002,FIX-API-003,FIX-API-004,FIX-DATA-004
   priority: P0
   status: PLANNED
 - id: FIX-DIAG-003
@@ -537,7 +555,7 @@ requirements:
   wave: 2
   owner: diagnosis-ai
   clients: '-'
-  deps: FIX-DIAG-002,FIX-EVT-002
+  deps: FIX-DIAG-002,FIX-ID-004,FIX-HOME-004,FIX-EVT-001,FIX-EVT-002,FIX-EVT-004,FIX-RISK-002
   priority: P0
   status: PLANNED
 - id: FIX-DIAG-005
@@ -546,7 +564,34 @@ requirements:
   wave: 2
   owner: diagnosis-ai
   clients: '-'
-  deps: FIX-DIAG-002
+  deps: FIX-DIAG-002,FIX-DIAG-004,FIX-ID-005,FIX-RISK-002,FIX-RISK-006
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-006
+  title: 'Diagnosis & AI: media processing jobs'
+  category: Domain
+  wave: 2
+  owner: diagnosis-ai
+  clients: '-'
+  deps: FIX-DIAG-002,FIX-DIAG-004,FIX-ID-004,FIX-EVT-004,FIX-DATA-004,FIX-DEP-005,FIX-PLAT-008
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-007
+  title: 'Diagnosis & AI: AI provider adapters and orchestrator'
+  category: Domain
+  wave: 2
+  owner: diagnosis-ai
+  clients: '-'
+  deps: FIX-DIAG-006,FIX-DIAG-004,FIX-PLAT-008,FIX-RISK-002
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-008
+  title: 'Diagnosis & AI: raw-media retention and deletion'
+  category: Domain
+  wave: 2
+  owner: diagnosis-ai
+  clients: '-'
+  deps: FIX-DIAG-004,FIX-DIAG-006,FIX-ID-004,FIX-DATA-007,FIX-DATA-004,FIX-RISK-002
   priority: P0
   status: PLANNED
 - id: FIX-SUP-001
@@ -780,7 +825,7 @@ requirements:
   wave: 2
   owner: trust-risk
   clients: '-'
-  deps: FIX-RISK-002,FIX-DIAG-004
+  deps: FIX-RISK-002,FIX-RISK-004,FIX-DIAG-004
   priority: P1
   status: PLANNED
 - id: FIX-RISK-007
@@ -1087,7 +1132,7 @@ requirements:
   wave: 2
   owner: diagnosis-ai
   clients: Homeowner/Ops
-  deps: FIX-DIAG-001,FIX-DATA-004
+  deps: FIX-DIAG-001,FIX-DIAG-002,FIX-DIAG-003,FIX-DIAG-004,FIX-DIAG-005,FIX-DIAG-006,FIX-DIAG-007,FIX-DIAG-008,FIX-RISK-006,FIX-HO-004,FIX-HO-005,FIX-HO-006,FIX-HO-007,FIX-ID-006,FIX-HOME-007,FIX-EVT-003B,FIX-VS-001,FIX-DATA-004
   priority: P0
   status: PLANNED
 - id: FIX-VS-003
@@ -1213,7 +1258,7 @@ requirements:
   wave: 2
   owner: platform
   clients: Homeowner
-  deps: FIX-DIAG-002
+  deps: FIX-HO-001,FIX-HO-003,FIX-DIAG-002,FIX-DIAG-005,FIX-HOME-005
   priority: P0
   status: PLANNED
 - id: FIX-HO-005
@@ -1222,7 +1267,7 @@ requirements:
   wave: 2
   owner: platform
   clients: Homeowner
-  deps: FIX-DIAG-002,FIX-DATA-004,FIX-DEP-005
+  deps: FIX-HO-004,FIX-DIAG-002,FIX-DIAG-004,FIX-DATA-004,FIX-DEP-005,FIX-DEP-007,FIX-SEC-002
   priority: P0
   status: PLANNED
 - id: FIX-HO-006
@@ -1231,7 +1276,7 @@ requirements:
   wave: 2
   owner: platform
   clients: Homeowner
-  deps: FIX-DIAG-002
+  deps: FIX-HO-005,FIX-DIAG-002,FIX-DIAG-004,FIX-API-006
   priority: P1
   status: PLANNED
 - id: FIX-HO-007
@@ -1240,7 +1285,7 @@ requirements:
   wave: 2
   owner: platform
   clients: Homeowner
-  deps: FIX-DIAG-002
+  deps: FIX-HO-006,FIX-DIAG-002,FIX-DIAG-005,FIX-RISK-006
   priority: P1
   status: PLANNED
 - id: FIX-HO-008
@@ -1359,6 +1404,15 @@ requirements:
   clients: Homeowner
   deps: '-'
   priority: P1
+  status: PLANNED
+- id: FIX-HO-021
+  title: 'Password sign-up, email verification, password reset and passkey registration'
+  category: Client
+  wave: 2
+  owner: platform
+  clients: Homeowner
+  deps: FIX-HO-001,FIX-ID-005,FIX-SEC-002
+  priority: P0
   status: PLANNED
 - id: FIX-TECH-001
   title: Authentication and technician context
@@ -1534,10 +1588,10 @@ requirements:
 - id: FIX-OPSW-001
   title: Authentication/role-gated shell
   category: Client
-  wave: 8
+  wave: 2
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: FIX-HO-001,FIX-ID-005,FIX-SEC-002
   priority: P0
   status: PLANNED
 - id: FIX-OPSW-002
@@ -1570,10 +1624,10 @@ requirements:
 - id: FIX-OPSW-005
   title: AI review queue/workbench
   category: Client
-  wave: 8
+  wave: 2
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: FIX-OPSW-001,FIX-DIAG-002,FIX-DIAG-004,FIX-DIAG-005
   priority: P0
   status: PLANNED
 - id: FIX-OPSW-006

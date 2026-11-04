@@ -2,11 +2,11 @@
 
 IMPLEMENT **FIX-VS-002 - Video-first Diagnose end-to-end**
 
-Wave 2 sequence: **12/12**
+Wave 2 sequence: **20/20**
 
 ## Dependencies
 
-FIX-DIAG-001, FIX-DIAG-002, FIX-DIAG-003, FIX-DIAG-004, FIX-DIAG-005, FIX-RISK-006, FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-ID-006, FIX-VS-001, FIX-DATA-004
+FIX-DIAG-001, FIX-DIAG-002, FIX-DIAG-003, FIX-DIAG-004, FIX-DIAG-005, FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-RISK-006, FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-ID-006, FIX-HOME-007, FIX-EVT-003B, FIX-VS-001, FIX-DATA-004
 
 Do not start until every dependency is DONE on `main` and every named ADR is Accepted on `main`, and the Wave 2 entry gates of `docs/execution/wave-2/execution-sequence.md` hold. The owner has approved no early start; unless a decision record says otherwise, the Wave 1 exit gate (FIX-VS-001) is an entry gate. If one is not met, stop and report which.
 
