@@ -54,6 +54,9 @@
  *      when the start line is there; the API's pre-deploy lines are reported when the log holds them;
  *  (7) version: the start line of every backend deployed at the commit carries the commit as
  *      `service_version` and the environment.
+ * A deployment Railway marked SKIPPED at the commit is accepted only as a proven skip: the running
+ * deployment's commit is an ancestor of the commit and no file changed between them matches the
+ * service's watch patterns (git, fail closed); checks (4) to (7) then read the running deployment.
  * Checks (6) and (7) never fail a service merely because it did not deploy at the commit.
  *
  * Output: one line per check, then one summary line with the commit and the UTC time; never a
@@ -224,6 +227,7 @@ export function smokeTargets(manifest, edge, environment) {
       name: service.name,
       type: service.type,
       sleeps: service.deploy?.sleepApplication === true,
+      watchPatterns: Array.isArray(service.build?.watchPatterns) ? service.build.watchPatterns : [],
     }));
   const repos = new Set((manifest.services ?? []).map((s) => s?.source?.repo).filter(Boolean));
   if (repos.size !== 1) throw new Refusal('the code services do not share one repository');
@@ -580,13 +584,19 @@ const realSleep = (ms) =>
 // ---------------------------------------------------------------------------------------------
 
 function createReport(out) {
-  const counts = { pass: 0, fail: 0, refused: 0 };
+  const counts = { pass: 0, fail: 0, refused: 0, provenSkips: 0 };
   const line = (word, check, subject, detail) =>
     out(`${TAG} ${word} (${String(check)}) ${subject}: ${detail}`);
   return {
     counts,
     pass(check, subject, detail) {
       counts.pass += 1;
+      line('PASS', check, subject, detail);
+    },
+    /** A proven watch-path skip: a PASS that the summary also counts on its own. */
+    provenSkip(check, subject, detail) {
+      counts.pass += 1;
+      counts.provenSkips += 1;
       line('PASS', check, subject, detail);
     },
     fail(check, subject, detail) {
@@ -611,7 +621,7 @@ function createReport(out) {
 /** The summary line: environment, commit, result, counts and the UTC time, ready to paste. */
 export function summaryLine({ environment, sha, code, counts, at }) {
   const result = code === 0 ? 'PASS' : code === 1 ? 'FAIL' : 'REFUSED';
-  return `${TAG} SUMMARY environment=${environment} sha=${sha ?? 'none'} result=${result} passed=${String(counts.pass)} failed=${String(counts.fail)} refused=${String(counts.refused)} at=${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
+  return `${TAG} SUMMARY environment=${environment} sha=${sha ?? 'none'} result=${result} passed=${String(counts.pass)} failed=${String(counts.fail)} refused=${String(counts.refused)}${counts.provenSkips > 0 ? ` proven_skips=${String(counts.provenSkips)}` : ''} at=${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -783,8 +793,170 @@ async function awaitStatuses(io, targets, sha, newer) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// A proven skip: Railway marked the deployment at the commit SKIPPED
+// ---------------------------------------------------------------------------------------------
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+const MIGRATIONS_DIR = 'platform/database/migrations';
+
+/**
+ * The regular expression of one Railway watch pattern (root-relative, leading `/`, `**` any depth,
+ * `*` within a segment), or `undefined` for a pattern this tool does not understand: the caller
+ * refuses, never guesses.
+ */
+export function watchPatternRegex(pattern) {
+  if (typeof pattern !== 'string' || !pattern.startsWith('/') || /[?[\]{}!\\]/.test(pattern)) {
+    return undefined;
+  }
+  const body = pattern
+    .slice(1)
+    .split('**')
+    .map((part) =>
+      part
+        .split('*')
+        .map((piece) => piece.replace(/[.+^$()|]/g, '\\$&'))
+        .join('[^/]*'),
+    )
+    .join('.*');
+  return new RegExp(`^${body}$`);
+}
+
+/** The `git` argv runner: `{ status, stdout }`, in the repository root. */
+export function createGitRunner(cwd) {
+  return (args) => {
+    const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    return { status: result.status ?? 1, stdout: result.stdout ?? '' };
+  };
+}
+
+/**
+ * Proves that the SKIPPED deployment at `sha` was legitimate: the running deployment's commit is in
+ * the local git, an ancestor of `sha`, and no file changed between them matches a watch pattern of
+ * the service. Fails closed: `{ ok: true }`, `{ verdict: 'fail', detail }` (a real deploy was missed)
+ * or `{ verdict: 'refuse', detail }` (not provable here).
+ */
+function proveSkip(git, service, running, sha) {
+  const refuse = (detail) => ({ verdict: 'refuse', detail });
+  const commit = running.commit;
+  if (typeof commit !== 'string' || !FULL_SHA.test(commit)) {
+    return refuse(
+      `the running deployment ${running.id} records no full commit, so the skip cannot be proven`,
+    );
+  }
+  for (const value of [commit, sha]) {
+    if (git(['cat-file', '-e', `${value}^{commit}`]).status !== 0) {
+      return refuse(`commit ${value} is not in the local git; run git fetch origin and rerun`);
+    }
+  }
+  const ancestry = git(['merge-base', '--is-ancestor', commit, sha]);
+  if (ancestry.status !== 0) {
+    return refuse(
+      ancestry.status === 1
+        ? `the running commit ${commit} is not an ancestor of ${sha}; the skip cannot be proven`
+        : `git could not relate ${commit} to ${sha}`,
+    );
+  }
+  const diff = git(['diff', '--name-only', '--no-renames', '-z', commit, sha]);
+  if (diff.status !== 0) return refuse(`git diff ${commit} ${sha} failed`);
+  const files = diff.stdout.split('\0').filter((file) => file !== '');
+  const compiled = [];
+  for (const pattern of service.watchPatterns) {
+    const regex = watchPatternRegex(pattern);
+    if (regex === undefined)
+      return refuse(`the watch pattern "${String(pattern)}" is not understood`);
+    compiled.push({ pattern, regex });
+  }
+  if (compiled.length === 0) return refuse(`${service.name} declares no watch patterns`);
+  for (const file of files) {
+    const hit = compiled.find(({ regex }) => regex.test(file));
+    if (hit !== undefined) {
+      return {
+        verdict: 'fail',
+        detail: `deployment skipped at ${sha}, but ${file} changed since the running commit ${commit} and matches ${hit.pattern}: a real deploy was missed`,
+      };
+    }
+    if (file.startsWith(`${MIGRATIONS_DIR}/`)) {
+      return {
+        verdict: 'fail',
+        detail: `deployment skipped at ${sha}, but a migration (${file}) changed since ${commit} and no watch pattern covers it`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
+/** The highest migration version in the repository at `sha` (the build the target expects). */
+function expectedLedger(git, sha) {
+  const listing = git(['ls-tree', '--name-only', sha, `${MIGRATIONS_DIR}/`]);
+  if (listing.status !== 0) throw new Refusal(`git cannot list the migrations at ${sha}`);
+  const versions = listing.stdout
+    .split('\n')
+    .map((name) => /\/(\d{4})_[^/]*\.sql$/.exec(name)?.[1])
+    .filter((version) => version !== undefined);
+  if (versions.length === 0) throw new Refusal(`no migration found at ${sha}`);
+  return versions.sort().at(-1);
+}
+
+/**
+ * A deployment that Railway marked SKIPPED at the commit: finds the deployment actually serving (the
+ * newest SUCCESS, or a SLEEPING web client), proves the skip with git, and records the running
+ * deployment as the one the later checks read. Any other state of the commit's deployment is not a
+ * skip and never reaches here.
+ */
+function provenSkippedService(report, io, targets, service, sha, entries, facts) {
+  const { active, newer, unrecognised } = activeDeployment(entries);
+  const fail = (detail) => report.fail(1, service.name, detail);
+  if (unrecognised !== undefined) {
+    report.refuse(
+      1,
+      service.name,
+      `skipped at ${sha}; its deployment ${unrecognised.id} has the unrecognised state ${String(unrecognised.status)}`,
+    );
+    return;
+  }
+  const healthy =
+    active !== undefined &&
+    (HEALTHY_DEPLOYMENT.includes(active.status) ||
+      (service.sleeps && active.status === SLEEPING_DEPLOYMENT));
+  if (!healthy) {
+    fail(
+      `skipped at ${sha}, and its active deployment is ${active === undefined ? 'missing' : `${String(active.status)} (${active.id})`}`,
+    );
+    return;
+  }
+  const proof = proveSkip(io.git, service, active, sha);
+  if (proof.verdict === 'fail') {
+    fail(proof.detail);
+    return;
+  }
+  if (proof.verdict === 'refuse') {
+    report.refuse(1, service.name, `skipped at ${sha}; ${proof.detail}`);
+    return;
+  }
+  facts.set(service.name, {
+    deployed: false,
+    provenSkip: true,
+    deployment: active.id,
+    commit: active.commit,
+  });
+  report.provenSkip(
+    1,
+    service.name,
+    `skipped at ${sha}, serving ${active.commit} (deployment ${active.id}, ${active.status}), no watched path changed`,
+  );
+  for (const entry of newer) {
+    if (entry.status === 'SKIPPED') continue;
+    report.note(
+      1,
+      service.name,
+      `a newer deployment ${entry.id} is ${String(entry.status)} and not serving; ${active.id} still is`,
+    );
+  }
+}
+
 /** Check (1); returns each service's deployment facts for the later checks. */
-function checkDeployments(report, io, targets, contexts, superseded) {
+function checkDeployments(report, io, targets, contexts, superseded, sha) {
   const facts = new Map();
   if (contexts.extra.length > 0) {
     report.fail(
@@ -821,6 +993,11 @@ function checkDeployments(report, io, targets, contexts, superseded) {
       continue;
     }
     if (status.kind === 'deployed') {
+      const entries = readDeploymentList(io, targets, service.name);
+      if (entries.find((entry) => entry.id === status.deployment)?.status === 'SKIPPED') {
+        provenSkippedService(report, io, targets, service, sha, entries, facts);
+        continue;
+      }
       facts.set(service.name, { deployed: true, deployment: status.deployment });
       report.pass(1, service.name, `deployed at the commit, deployment ${status.deployment}`);
       continue;
@@ -1240,13 +1417,15 @@ async function checkBackends(report, io, targets, facts, sha) {
   for (const service of BACKENDS) {
     const fact = facts.get(service);
     if (fact === undefined) continue; // check (1) already reported it
-    if (!fact.deployed) {
+    if (!fact.deployed && !fact.provenSkip) {
       if (service !== 'fixora-api') {
         report.pass(5, service, 'skipped; its current deployment is healthy (1)');
       }
       report.note(6, service, 'not deployed at the commit; nothing to read');
       continue;
     }
+    // a proven skip is read as the deployment that serves: its own commit is the version it carries
+    const version = fact.provenSkip ? fact.commit : sha;
     const read = () =>
       logRecords(
         railwayText(
@@ -1287,6 +1466,18 @@ async function checkBackends(report, io, targets, facts, sha) {
         service,
         `no "${GATE_LINE}" line in deployment ${fact.deployment} after ${String(BUDGETS.logAttempts)} attempts${why}`,
       );
+    } else if (
+      fact.provenSkip &&
+      !(
+        gate.ledger_version === gate.bundled_version &&
+        gate.bundled_version === expectedLedger(io.git, sha)
+      )
+    ) {
+      report.fail(
+        6,
+        service,
+        `${GATE_LINE} reads ledger ${String(gate.ledger_version)}, build ${String(gate.bundled_version)}, but the target ${sha} expects ${expectedLedger(io.git, sha)}`,
+      );
     } else {
       report.pass(
         6,
@@ -1300,22 +1491,22 @@ async function checkBackends(report, io, targets, facts, sha) {
         service,
         `no start line in deployment ${fact.deployment} after ${String(BUDGETS.logAttempts)} attempts`,
       );
-    } else if (start.service_version !== sha || start.environment !== targets.environment) {
+    } else if (start.service_version !== version || start.environment !== targets.environment) {
       report.fail(
         7,
         service,
-        `start line carries version ${String(start.service_version)} and environment ${String(start.environment)}, not ${sha} and ${targets.environment}`,
+        `start line carries version ${String(start.service_version)} and environment ${String(start.environment)}, not ${version} and ${targets.environment}`,
       );
     } else {
       report.pass(
         7,
         service,
-        `start line carries version ${sha} and environment ${targets.environment}`,
+        `start line carries version ${version} and environment ${targets.environment}`,
       );
     }
     if (service === 'fixora-api') {
       const preDeploy = own(read()).find(
-        (record) => PRE_DEPLOY_LINES.includes(record.message) && record.service_version === sha,
+        (record) => PRE_DEPLOY_LINES.includes(record.message) && record.service_version === version,
       );
       if (preDeploy === undefined) {
         report.note(
@@ -1327,7 +1518,7 @@ async function checkBackends(report, io, targets, facts, sha) {
         report.note(
           6,
           service,
-          `pre-deploy: ${String(preDeploy.message)} (ledger ${String(preDeploy.ledger_version)}, ${String(preDeploy.environment)}, ${sha})`,
+          `pre-deploy: ${String(preDeploy.message)} (ledger ${String(preDeploy.ledger_version)}, ${String(preDeploy.environment)}, ${version})`,
         );
       }
     }
@@ -1351,6 +1542,7 @@ export async function main(
     fetch: fetchImpl = globalThis.fetch,
     tlsProtocol = tlsProtocolOf,
     resolves = nameResolves,
+    git: injectedGit,
     sleep = realSleep,
     now = Date.now,
     manifests,
@@ -1429,7 +1621,16 @@ export async function main(
       throw error;
     }
 
-    const io = { gh, railway, fetch: fetchImpl, tlsProtocol, resolves, sleep, now };
+    const io = {
+      gh,
+      railway,
+      git: injectedGit ?? createGitRunner(base),
+      fetch: fetchImpl,
+      tlsProtocol,
+      resolves,
+      sleep,
+      now,
+    };
     out(`${TAG} ${targets.projectName} at ${sha}: waiting for every status to be terminal`);
     const contexts = await awaitStatuses(io, targets, sha, newer);
     const facts = checkDeployments(
@@ -1438,6 +1639,7 @@ export async function main(
       targets,
       contexts,
       supersededServices(gh, targets, newer),
+      sha,
     );
     const answered = await checkHosts(report, io, targets);
     await checkRouting(report, io, targets, facts, answered);
