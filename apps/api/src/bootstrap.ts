@@ -210,6 +210,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // FIX-ID-005 D15: the Customer & Identity authoriser decides every protected route
       authorizer: customerIdentity.authorizer,
       actorResolver: customerIdentity.actorResolver,
+      // FIX-HO-001, ADR-0014 decision 4: verifies the account on the provider's email-verified report
+      accountVerifier: customerIdentity.accountVerifier,
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
         requestTimeoutMs: settings.requestTimeoutMs,

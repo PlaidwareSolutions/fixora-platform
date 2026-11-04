@@ -2,10 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import {
   ANONYMOUS,
+  type AuthIdentity,
   type AuthenticationProvider,
   type Authorizer,
   type Principal,
   authorize,
+  requireFactors,
+  requireRecentAuthentication,
 } from '@fixora/platform-auth';
 import { type Database, readExpectedVersion } from '@fixora/platform-database';
 import { AppError, toAppError } from '@fixora/platform-errors';
@@ -128,6 +131,24 @@ export interface PipelineDependencies {
    * yet: no route binds a bucket.
    */
   readonly rateLimiter?: RateLimiter;
+  /** ADR-0014 decision 4: the email-verification step of an authenticated request; none when absent. */
+  readonly accountVerifier?: AccountVerifier;
+  /** The wall clock the recent-sign-in check reads; the system clock by default. Injected for tests. */
+  readonly wallClock?: () => Date;
+}
+
+/**
+ * ADR-0014 decision 4: verifies a `PENDING_VERIFICATION` account whose provider reported the email
+ * address verified. The composition implements it with the Customer & Identity `VerifyUser`
+ * command run as the registered system actor `identity.email-verification`; it returns the actor as
+ * it stands afterwards. Idempotent: an account that is not pending is returned untouched.
+ */
+export interface AccountVerifier {
+  verify(input: {
+    readonly identity: AuthIdentity;
+    readonly actor: ResolvedActor;
+    readonly signal: AbortSignal;
+  }): Promise<ResolvedActor>;
 }
 
 export interface RequestListener {
@@ -302,6 +323,28 @@ async function resolveActor(
   return actor;
 }
 
+/**
+ * ADR-0014 decision 4: runs the verifier under the deadline. A verification that fails (a concurrent
+ * request verified the same account first, a database fault) never fails the request: the account
+ * stays as it was and the next request tries again; only the request's own deadline is rethrown.
+ */
+async function verifyAccount(
+  verifier: AccountVerifier,
+  identity: AuthIdentity,
+  actor: ResolvedActor,
+  signal: AbortSignal,
+): Promise<ResolvedActor> {
+  try {
+    const next = readResolvedActor(
+      await underDeadline(verifier.verify({ identity, actor, signal }), signal),
+    );
+    return next ?? actor;
+  } catch (cause) {
+    if (signal.aborted) throw cause;
+    return actor;
+  }
+}
+
 /** The limiter's own refusal to count, as it is; anything else that stopped the count, wrapped (D13). */
 function rateLimitUnavailable(cause: unknown): AppError {
   return cause instanceof AppError && cause.code === RATE_LIMIT_UNAVAILABLE.code
@@ -321,7 +364,8 @@ function rateLimitUnavailable(cause: unknown): AppError {
  */
 export function createRequestListener(deps: PipelineDependencies): RequestListener {
   const { router, logger, provider, authorizer, settings } = deps;
-  const { database, actorResolver } = deps;
+  const { database, actorResolver, accountVerifier } = deps;
+  const wallClock = deps.wallClock ?? ((): Date => new Date());
   if (
     router.routes.some((route) => route.auth === 'authenticated') &&
     (actorResolver === undefined || typeof actorResolver.resolve !== 'function')
@@ -481,6 +525,17 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             throw new AppError(RATE_LIMITED);
           }
         }
+        // ADR-0014 decisions 2 and 3: a route that declares recency or factor strength refuses a
+        // session that does not show it, before the actor is read and before authorisation; the
+        // client's claim is never consulted, only what the provider reported
+        const access = matched.access;
+        if (access !== undefined && verified.kind === 'authenticated') {
+          if (access.requiredFactors !== undefined)
+            requireFactors(verified, access.requiredFactors);
+          if (access.recentAuthentication) {
+            requireRecentAuthentication(verified, { now: wallClock() });
+          }
+        }
         // FIX-ID-002 D4: after the rate limit (a limited request reads nothing, FIX-SEC-002) and
         // before the key and the body. A principal no user maps is refused unless the route lets it
         // through (registration, GET /me); a lookup that failed refuses the request, never anonymous.
@@ -491,6 +546,21 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             throw new Error('an authenticated route was reached without its actor resolver');
           }
           resolved = await resolveActor(actorResolver, verified, controller.signal);
+          // ADR-0014 decision 4: the provider's verdict is the only source of "email verified"
+          if (
+            accountVerifier !== undefined &&
+            resolved.kind === 'user' &&
+            resolved.status === 'PENDING_VERIFICATION' &&
+            verified.kind === 'authenticated' &&
+            verified.authentication?.emailVerified === true
+          ) {
+            resolved = await verifyAccount(
+              accountVerifier,
+              verified.identity,
+              resolved,
+              controller.signal,
+            );
+          }
           actor = resolved;
           if (resolved.kind === 'unregistered' && matched.access?.allowUnregistered !== true) {
             throw new AppError(API_ACTOR_NOT_REGISTERED);
