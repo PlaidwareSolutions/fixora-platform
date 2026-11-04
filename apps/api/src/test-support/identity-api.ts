@@ -277,6 +277,8 @@ export interface CallInput {
   /** The `Idempotency-Key`; a fresh one when omitted on a mutation, none when `null`. */
   readonly key?: string | null;
   readonly body?: unknown;
+  /** FIX-VS-001: the `x-correlation-id` the caller sends (a client's own); the pipeline mints one when omitted. */
+  readonly correlationId?: string;
 }
 
 export interface CallResult {
@@ -605,6 +607,7 @@ export async function startIdentityApi(
       headers['idempotency-key'] = input.key ?? `key-${randomUUID()}`;
     }
     if (input.body !== undefined) headers['content-type'] = 'application/json';
+    if (input.correlationId !== undefined) headers['x-correlation-id'] = input.correlationId;
     const response = await fetch(`${base}${input.path}`, {
       method: input.method,
       headers,
