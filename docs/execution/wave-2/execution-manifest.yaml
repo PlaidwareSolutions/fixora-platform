@@ -1,0 +1,173 @@
+wave: 2
+# Draft. Dependencies are the merge gate (execution-sequence.md, "Ordered Sequence").
+# Early-start analysis is in the sequence; no early start is approved.
+requirements:
+- sequence: 1
+  id: FIX-DIAG-001
+  title: 'Diagnosis & AI: schema, aggregate and repository foundation'
+  dependencies:
+  - FIX-SEC-003
+  - FIX-DATA-002
+  - FIX-DATA-003
+  - FIX-DATA-004
+  - FIX-ID-001
+  - ADR-0011
+  - ADR-0012
+  requirement: docs/requirements/wave-2/FIX-DIAG-001.md
+  prompt: docs/prompts/wave-2/FIX-DIAG-001_CLAUDE_PROMPT.md
+- sequence: 2
+  id: FIX-DIAG-003
+  title: 'Diagnosis & AI: state-machine and invariant enforcement'
+  dependencies:
+  - FIX-DIAG-001
+  requirement: docs/requirements/wave-2/FIX-DIAG-003.md
+  prompt: docs/prompts/wave-2/FIX-DIAG-003_CLAUDE_PROMPT.md
+- sequence: 3
+  id: FIX-DIAG-002
+  title: 'Diagnosis & AI: command/query application layer'
+  dependencies:
+  - FIX-DIAG-001
+  - FIX-DIAG-003
+  - FIX-ID-002
+  - FIX-HOME-002
+  - FIX-RISK-002
+  - FIX-API-003
+  - FIX-API-004
+  - FIX-DATA-004
+  - ADR-0011
+  - ADR-0012
+  requirement: docs/requirements/wave-2/FIX-DIAG-002.md
+  prompt: docs/prompts/wave-2/FIX-DIAG-002_CLAUDE_PROMPT.md
+- sequence: 4
+  id: FIX-DIAG-004
+  title: 'Diagnosis & AI: canonical events and consumers'
+  dependencies:
+  - FIX-DIAG-002
+  - FIX-ID-004
+  - FIX-HOME-004
+  - FIX-EVT-001
+  - FIX-EVT-002
+  - FIX-EVT-004
+  - FIX-DATA-007
+  - FIX-DEP-005
+  - FIX-PLAT-008
+  - FIX-RISK-002
+  requirement: docs/requirements/wave-2/FIX-DIAG-004.md
+  prompt: docs/prompts/wave-2/FIX-DIAG-004_CLAUDE_PROMPT.md
+- sequence: 5
+  id: FIX-RISK-006
+  title: 'Trust & Risk: risk findings'
+  dependencies:
+  - FIX-RISK-002
+  - FIX-RISK-004
+  - FIX-DIAG-004
+  - ADR-0010
+  - ADR-0011
+  requirement: docs/requirements/wave-2/FIX-RISK-006.md
+  prompt: docs/prompts/wave-2/FIX-RISK-006_CLAUDE_PROMPT.md
+- sequence: 6
+  id: FIX-DIAG-005
+  title: 'Diagnosis & AI: authorization, policy, audit and failure tests'
+  dependencies:
+  - FIX-DIAG-002
+  - FIX-DIAG-004
+  - FIX-ID-005
+  - FIX-RISK-002
+  - FIX-RISK-006
+  - ADR-0010
+  - ADR-0011
+  - ADR-0012
+  requirement: docs/requirements/wave-2/FIX-DIAG-005.md
+  prompt: docs/prompts/wave-2/FIX-DIAG-005_CLAUDE_PROMPT.md
+- sequence: 7
+  id: FIX-HO-004
+  title: 'Start diagnostic intake'
+  dependencies:
+  - FIX-HO-001
+  - FIX-HO-003
+  - FIX-DIAG-002
+  - FIX-DIAG-005
+  - FIX-HOME-005
+  requirement: docs/requirements/wave-2/FIX-HO-004.md
+  prompt: docs/prompts/wave-2/FIX-HO-004_CLAUDE_PROMPT.md
+- sequence: 8
+  id: FIX-HO-005
+  title: 'Guided video capture and upload'
+  dependencies:
+  - FIX-HO-004
+  - FIX-DIAG-002
+  - FIX-DIAG-004
+  - FIX-DATA-004
+  - FIX-DEP-005
+  - FIX-DEP-007
+  - FIX-SEC-002
+  requirement: docs/requirements/wave-2/FIX-HO-005.md
+  prompt: docs/prompts/wave-2/FIX-HO-005_CLAUDE_PROMPT.md
+- sequence: 9
+  id: FIX-HO-006
+  title: 'Diagnostic processing status'
+  dependencies:
+  - FIX-HO-005
+  - FIX-DIAG-002
+  - FIX-DIAG-004
+  - FIX-API-006
+  requirement: docs/requirements/wave-2/FIX-HO-006.md
+  prompt: docs/prompts/wave-2/FIX-HO-006_CLAUDE_PROMPT.md
+- sequence: 10
+  id: FIX-HO-007
+  title: 'Diagnostic result and safety guidance'
+  dependencies:
+  - FIX-HO-006
+  - FIX-DIAG-002
+  - FIX-DIAG-005
+  - FIX-RISK-006
+  requirement: docs/requirements/wave-2/FIX-HO-007.md
+  prompt: docs/prompts/wave-2/FIX-HO-007_CLAUDE_PROMPT.md
+- sequence: 11
+  id: FIX-ID-006
+  title: 'Customer & Identity: homeowner privacy controls and data export'
+  dependencies:
+  - FIX-ID-004
+  - FIX-ID-005
+  - FIX-HOME-005
+  - FIX-HO-001
+  - FIX-DIAG-004
+  - FIX-DATA-007
+  - FIX-RISK-002
+  - ADR-0011
+  - ADR-0014
+  requirement: docs/requirements/wave-2/FIX-ID-006.md
+  prompt: docs/prompts/wave-2/FIX-ID-006_CLAUDE_PROMPT.md
+- sequence: 12
+  id: FIX-VS-002
+  title: 'Video-first Diagnose end-to-end'
+  dependencies:
+  - FIX-DIAG-001
+  - FIX-DIAG-002
+  - FIX-DIAG-003
+  - FIX-DIAG-004
+  - FIX-DIAG-005
+  - FIX-RISK-006
+  - FIX-HO-004
+  - FIX-HO-005
+  - FIX-HO-006
+  - FIX-HO-007
+  - FIX-ID-006
+  - FIX-VS-001
+  - FIX-DATA-004
+  requirement: docs/requirements/wave-2/FIX-VS-002.md
+  prompt: docs/prompts/wave-2/FIX-VS-002_CLAUDE_PROMPT.md
+carried_in:
+- id: FIX-HOME-005B
+  title: 'Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B)'
+  note: Part B of FIX-HOME-005; no catalog ID of its own (proposed correction C-2)
+  dependencies:
+  - FIX-HOME-005
+  - FIX-ID-004
+  - FIX-RISK-002
+  - ADR-0011
+  requirement: docs/requirements/wave-2/FIX-HOME-005B.md
+  prompt: docs/prompts/wave-2/FIX-HOME-005B_CLAUDE_PROMPT.md
+- id: OD-DEP-007-04
+  title: Staging signed-upload smoke check
+  note: carried by FIX-HO-005 acceptance criterion AC-08
