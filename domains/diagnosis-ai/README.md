@@ -7,12 +7,67 @@ Diagnosis & AI domain module. Owning PostgreSQL schema: `diagnosis`. Specificati
 
 ## Status
 
-Skeleton created by FIX-REPO-004. The package compiles, typechecks and lints; `manifest.yaml`
-declares the boundary transcribed from the specification; both contract entry points are
-intentionally empty. Entities, state machines, commands, queries, repositories, migrations, events
-and tests arrive with the domain's foundation requirements (Build System Reference section 14,
-Layer 2). The schema itself is created by FIX-DATA-001. Nothing is added ahead of those
-requirements.
+FIX-DIAG-001 (Wave 2, sequence 01) adds the schema, aggregate and repository foundation. Commands,
+queries, state transitions, events and jobs are not here: they arrive with FIX-DIAG-002 to
+FIX-DIAG-005. `manifest.yaml` is unchanged (it already lists the fifteen entities). The record is
+[docs/implementation/FIX-DIAG-001-plan.md](../../docs/implementation/FIX-DIAG-001-plan.md).
+
+## What the package holds
+
+| Layer                         | Content                                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domain/value-objects`        | The closed vocabularies (`vocabulary.ts`), input checks, the media object key, the log context                                                                                              |
+| `domain/aggregates`           | The aggregate types and repository interfaces (`model.ts`), the public DTOs (`dto.ts`)                                                                                                      |
+| `domain/errors`               | `DIAGNOSIS_CASE_NOT_FOUND`, `DIAGNOSIS_REVIEW_NOT_FOUND`, `DIAGNOSIS_ESTIMATE_NOT_FOUND`, `DIAGNOSIS_VERSION_RECORD_CONFLICT`, `DIAGNOSIS_WRITE_REJECTED`                                   |
+| `infrastructure/repositories` | Five repositories over the `diagnosis` tables of migration `0021`: `DiagnosticCaseRepository`, `AnalysisRepository`, `HumanReviewRepository`, `ResultRepository`, `VersionRecordRepository` |
+| `contracts/public.ts`         | Type-only identifiers and DTOs plus the closed vocabulary constants; no repository or persistence type                                                                                      |
+
+The migration is `platform/database/migrations/0021_diagnosis-foundation.sql` (owner `diagnosis-ai`).
+It creates one table for each of the fifteen entities of specification section 3 and `case_operations`,
+the retry key of decision D-14.
+
+## Repository rules
+
+- Every method takes the caller's `Transaction` and opens none; a call outside one is a `TypeError`.
+  The repositories write no audit row and no event (commands do, FIX-DIAG-002 and FIX-DIAG-004), and
+  they log nothing: the `database.transaction` line is their record. `diagnosisLogContext` gives the
+  commands the `domain`, `aggregate_type` and `aggregate_id` fields.
+- `DiagnosticCase` and `HumanReview` are saved by compare-and-set on `version`: a stale save writes
+  nothing and fails with `VERSION_CONFLICT` (409, `details.current_version`).
+- Model, prompt and rule versions, estimate versions, preliminary scopes, analyses, hypotheses and
+  safety findings have no update method, and the database refuses UPDATE, DELETE and TRUNCATE of
+  each (they hold opaque codes and references; the personal data is in intake answers, transcripts,
+  reviewer notes and media metadata, which stay deletable).
+- A transcript has a `revision` per media asset: the AI original is 1, a human correction a later
+  one. Saving a stored transcript id again with different content is `DIAGNOSIS_TRANSCRIPT_CONFLICT`
+  (409); a taken revision, scope or estimate version, a second estimate or a second open review is
+  `DIAGNOSIS_WRITE_CONFLICT` (409).
+- An `AIAnalysis` needs its provider key, model, prompt and rule version, at least one input
+  reference and the property-context version, in the repository and again in the table.
+- `human_reviews` and `ai_analyses` are separate tables with no shared evidence column. No table has
+  a technician finding, a final outcome or a price column.
+- `user_id`, `household_id`, `property_id`, `equipment_id` and `reviewer_user_id` are bare ids of
+  other domains; no foreign key crosses a schema.
+
+## Classification (Data Architecture section 9)
+
+CONFIDENTIAL: intake answers, transcripts, media metadata, safety findings, reviewer notes. RESTRICTED:
+the media objects themselves, which live in private R2 and are never stored here (`media_assets` holds
+the section 17 metadata only). No DTO carries a bucket, an object key, a checksum, a transcript, an
+answer or reviewer notes.
+
+## Open decisions this package leaves open
+
+OD-W2-01 (AI vendor: `provider_key` is an opaque token), OD-W2-02 (media limits: none checked),
+OD-W2-03 (trades), OD-W2-04 (hazards and recommendations are opaque codes; no threshold),
+OD-DIAG-001-01 (whether a transcript can ever be an anonymised property fact; account deletion
+deletes the transcript, and no deletion path is written here), OD-DIAG-001-02 (photos and the
+extracted audio track in `DIAGNOSTIC_RAW_MEDIA`, which means original video and audio until confirmed). Proposed amendments A-1 to A-3 are in the plan.
+
+## Tests
+
+`pnpm test` (unit and contract), `pnpm test:integration` (needs `DATABASE_URL` naming the dedicated
+test database; run with `--concurrency=1` in CI), `pnpm test:contract`.
 
 ## Boundary
 
@@ -26,6 +81,5 @@ requirements.
   `domains/README.md`).
 - Layers under `src/` follow Repository & Workspace Specification section 5; `domains/README.md`
   documents the layout and the validator rules that keep it.
-- Compiled with `@fixora/tsconfig/library.json`: no Node.js globals until a requirement adds
-  Node-dependent infrastructure and switches the preset.
+- Compiled with `@fixora/tsconfig/node.json` since FIX-DIAG-001 (the repositories use `node:crypto`).
 - Other domains never write the `diagnosis` schema, and this domain never writes theirs.
