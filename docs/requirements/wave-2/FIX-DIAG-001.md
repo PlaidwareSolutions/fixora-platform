@@ -1,6 +1,6 @@
 # FIX-DIAG-001 - Diagnosis & AI: schema, aggregate and repository foundation
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 01 of 20  
 **Priority:** P0  
@@ -138,14 +138,14 @@ None.
 
 ## Acceptance Criteria
 
-- Migrations create every owned entity; `pnpm db:validate` passes statically and against PostgreSQL 16 and 18.
-- No foreign key crosses a schema; the architecture suite refuses a cross-domain table write or repository import.
-- An `AIAnalysis` row cannot be stored without provider, model, prompt and rule versions, input references and property-context version.
-- Version records and estimate versions have no update path (test).
-- A human review and an AI analysis of the same case are separate rows; no column mixes them.
-- `media_assets` carries the section 17 columns and a unique object key.
-- Repository integration tests cover create, load, compare-and-set conflict and rollback.
-- Public contract exports no repository or persistence type.
+- [x] Migrations create every owned entity; `pnpm db:validate` passes statically and against PostgreSQL 16 and 18.
+- [x] No foreign key crosses a schema; the architecture suite refuses a cross-domain table write or repository import.
+- [x] An `AIAnalysis` row cannot be stored without provider, model, prompt and rule versions, input references and property-context version.
+- [x] Version records and estimate versions have no update path (test).
+- [x] A human review and an AI analysis of the same case are separate rows; no column mixes them.
+- [x] `media_assets` carries the section 17 columns and a unique object key.
+- [x] Repository integration tests cover create, load, compare-and-set conflict and rollback.
+- [x] Public contract exports no repository or persistence type.
 
 ## Unit Tests
 
@@ -180,18 +180,18 @@ Rolled-back write leaves nothing; conflicting version is refused with the stable
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | OD-DIAG-001-01 | Whether a transcript can ever be an anonymised property fact (FD-14 F-1 counsel item 6). FD-14 "Consequences by data class" already settles statement 2 against 5: account deletion deletes the transcript | Founder with counsel | Nothing; it does not block the deletion of transcripts by FIX-DIAG-008 |
-| OD-DIAG-001-02 | Diagnosis photos and the extracted audio track. Decided 2026-11-04 (founder, round 2): photos are treated like key frames, kept with the home record and deleted with personal media on account deletion. The extracted audio track stays open: FD-14 statement 5 names raw audio deleted at one year and lists key frames, transcript and findings as kept, so the default reading is that the track is deleted with the raw media; counsel may confirm | Photos: founder, decided. Audio track: founder with counsel | The `media_assets` retention vocabulary of this requirement (a `kept_with_home_record` kind for photos and key frames) and the deletion consumer of FIX-DIAG-008 |
+| OD-DIAG-001-02 | Diagnosis photos and the extracted audio track. Decided 2026-11-04 (founder, round 2): photos are treated like key frames, kept with the home record and deleted with personal media on account deletion. The extracted audio track stays open: FD-14 statement 5 names raw audio deleted at one year and lists key frames, transcript and findings as kept, so the default reading is that the track is deleted with the raw media; counsel may confirm | Photos: founder, decided. Audio track: founder with counsel | The `media_assets` retention vocabulary of this requirement (photos use the `DIAGNOSTIC_DERIVED` class with key frames, plan D-13) and the deletion consumer of FIX-DIAG-008 |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, a governed placeholder keeps the build going and stops only the part that depends on it.
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
-- [ ] Migrations tested (or none, stated)
-- [ ] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable
-- [ ] Tests pass: unit, integration, contract, E2E and failure tests listed above
-- [ ] Observability added; no sensitive content in logs, events or analytics
-- [ ] Failure and Ops behaviour implemented as stated
-- [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
-- [ ] Independent review recorded at tier STANDARD (operating model section 3)
+- [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
+- [x] Migrations tested (or none, stated)
+- [x] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable
+- [x] Tests pass: unit, integration, contract, E2E and failure tests listed above
+- [x] Observability added; no sensitive content in logs, events or analytics
+- [x] Failure and Ops behaviour implemented as stated
+- [x] Docs updated: package and app READMEs, `docs/runbooks/` where named
+- [x] Independent review recorded at tier STANDARD (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
