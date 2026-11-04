@@ -6,6 +6,7 @@ import {
   api,
   createHouseholdFor,
   createPropertyFor,
+  drainOutbox,
   ensureFixtureZone,
   expect,
   getEffectiveConsent,
@@ -274,4 +275,18 @@ test('AC-14: a property read that answers 404 until the bound shows the pending 
   await expect(page.getByTestId('access-waiting')).toBeVisible();
   await expect(page.getByTestId('access-pending')).toBeVisible({ timeout: 45_000 });
   await expect(page.getByText('We could not find what you asked for.')).toHaveCount(0);
+});
+
+test('AC-08: two creations with one key and one body make one property', async ({ signInAs }) => {
+  const principal = await signInAs('homeowner');
+  const householdId = await createHouseholdFor(principal);
+  const key = crypto.randomUUID();
+  const body = { household_id: householdId, address: FIXTURE_ADDRESS };
+  const first = await api<{ property_id: string }>(principal, 'POST', '/properties', body, key);
+  const second = await api<{ property_id: string }>(principal, 'POST', '/properties', body, key);
+  expect(first.status).toBe(201);
+  expect(second.body.data?.property_id).toBe(first.body.data?.property_id);
+  await drainOutbox();
+  const access = await api<{ property_ids: string[] }>(principal, 'GET', '/me/property-access');
+  expect(access.body.data?.property_ids).toHaveLength(1);
 });

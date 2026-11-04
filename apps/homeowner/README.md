@@ -39,6 +39,29 @@ and `src/components/state-view.tsx` renders each client state of `classifyFailur
 the message), with the correlation id as the support reference on an unexpected failure. The guard
 `Protected` only redirects or waits; every protected screen reads the server.
 
+## Property onboarding (FIX-HO-002)
+
+| Route                                         | What it shows                                                                                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/property/onboard`                           | address form, zone check, creation (the property stays `DRAFT`, no activation), the out-of-area choices (waitlist with its own consent, or save) |
+| `/property/onboard/equipment?property=<uuid>` | the optional equipment step: a system, equipment, optional model and serial; Skip writes nothing                                                 |
+| `/property/onboard/done?property=<uuid>`      | the confirmation, with the status the server returns                                                                                             |
+| `/waitlist`                                   | my entries with Leave, and the consent with a separate Withdraw (leaves each entry first, then withdraws, stopping on the first failure)         |
+
+The address lives only in component memory (never a storage area, cookie or URL). A property created in
+this tab is remembered by id in memory (`src/lib/property/recent-creation.ts`); only for such an id does
+`waitForPropertyAccess` wait for the access grant (404 only, bounded, then a pending state with a manual
+re-check). The wait bound is an engineering default that FIX-VS-001 replaces. The client holds no ZIP,
+zone, market, time-zone or compatibility table (`scripts/check-homeowner-geography.mjs`); the only
+geography literal is the country `US` in `src/lib/onboarding-property/address.ts`. The equipment step
+sends only the contract's fields: the contract has no write for brand or approximate age (HO2-F1), so the
+step ships without them. The waitlist consent wording and the privacy statements are governed
+placeholders marked "not for release" (`waitlist-copy.ts`, FD-14 F-1). Funnel events added:
+`property_onboarding_started`, `zone_check_completed`, `property_created_viewed`,
+`equipment_step_completed`, `equipment_step_skipped`, `waitlist_offer_viewed`, `waitlist_joined_viewed`
+(FIX-HO-003 adds its three in the same kernel); `marketId` (a uuid) is the only identifier a report may
+carry. The page never calls the Geolocation API.
+
 ## Configuration (FIX-HO-001 D7)
 
 Loaded at request time by the root layout (`dynamic = 'force-dynamic'`) and the proxy, never at

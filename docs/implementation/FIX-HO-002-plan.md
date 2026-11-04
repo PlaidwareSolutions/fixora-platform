@@ -204,4 +204,16 @@ Judged fine: the 30 s bound as one named constant, the consent control and two-c
 
 ## 2. Phase 2 implementation record
 
-Not started. Filled in at Phase 2 (commits, deviations, review, battery, acceptance criteria to proof, lifecycle).
+**Status:** implemented on `req/FIX-HO-002-property-onboarding`; draft PR #197; AWAITING REVIEW (never DONE on a branch).
+
+### 2.1 Findings recorded during implementation
+
+1. **Invitations fail closed.** `inviteHouseholdMember` and `acceptHouseholdInvitation` answer `IDENTITY_INVITATIONS_UNAVAILABLE` while OD-ID-002-01 and OD-ID-003-01 are open, so the member of AC-09 is seeded as an `identity.household_members` row by the control server (`POST /households/{id}/members`), not invited and accepted. D11 and the AC-09 row are read that way.
+2. **`platform_admin` is inserted by the control server.** `assignRole` needs a registered operator and the first administrator has none; the control server inserts the platform assignment for the registered user (`POST /principals/{token}/platform-admin`). The real `Authorizer` decides every request afterwards.
+3. **No ZIP-to-community operation.** The contract can only rename a community, so `ensureFixtureZone()` sets the region coverage and opens the region; the community keeps the seeded name.
+4. **Brand and approximate age are absent (HO2-F1).** The equipment step sends only the contract's fields; FIX-VS-001's review must not expect them.
+5. The property stays `DRAFT`; no screen calls `activateProperty` (D4, HO2-Q1).
+
+### 2.2 Tests that ran
+
+See the pull request #197 description for the results of the runs of the homeowner, api-client and api suites, the E2E journeys, `test:architecture`, `bundles:check`, lint and typecheck.
