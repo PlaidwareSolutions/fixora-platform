@@ -625,6 +625,165 @@ export type FactSupersededResponse = {
   readonly fact: FactResponse;
 };
 
+/** The one geography node a policy version is scoped to (FIX-RISK-005 D3): {} (global), { country }, { country, state }, { market } or { service_region }; any other key, a trade node included, is refused. The route reads a market or service region path from Home Intelligence. */
+export type PolicyScopeNodeRequest = {
+  readonly country?: string;
+  readonly state?: string;
+  readonly market?: string;
+  readonly service_region?: string;
+};
+
+/** A version's parameter values by declared parameter name: a number, boolean, string or string list, or a governed placeholder { kind: unresolved, decision }. */
+export type PolicyValues = Readonly<Record<string, unknown>>;
+
+/** A draft policy version (FIX-RISK-005): its scope node, values and optional window (RFC 3339 instants; an end needs a start). */
+export type CreatePolicyVersionRequest = {
+  readonly scope: PolicyScopeNodeRequest;
+  readonly values: PolicyValues;
+  readonly effective_from?: string | null;
+  readonly effective_to?: string | null;
+};
+
+/** A validation at the version the client read (FIX-API-004). */
+export type PolicyVersionValidateRequest = {
+  readonly expected_version: number;
+};
+
+/** A transition with a reason (1 to 1,000 characters, no control character) at the version the client read (FIX-API-004). */
+export type PolicyVersionReasonRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** An activation with a reason and an optional window at the version the client read: effective_from defaults to the stored start, else now; effective_to absent keeps the stored end, null opens it. */
+export type PolicyVersionActivateRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+  readonly effective_from?: string;
+  readonly effective_to?: string | null;
+};
+
+/** A legal or claim hold on a subject (internal identifiers), with a reason. */
+export type PlaceRetentionHoldRequest = {
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly kind: "legal" | "claim";
+  readonly reason: string;
+};
+
+/** A policy version as a command returns it (FIX-RISK-005): identifiers, state, version and window; no value. */
+export type PolicyVersionResponse = {
+  readonly policy_version_id: string;
+  readonly policy_name: string;
+  readonly policy_version: string;
+  readonly state: "DRAFT" | "VALIDATED" | "APPROVED" | "ACTIVE" | "RETIRED";
+  readonly version: number;
+  readonly effective_from: string | null;
+  readonly effective_to: string | null;
+};
+
+/** A retired or abandoned policy version; operation says which. */
+export type RetiredPolicyVersionResponse = {
+  readonly policy_version_id: string;
+  readonly policy_name: string;
+  readonly policy_version: string;
+  readonly state: "RETIRED";
+  readonly version: number;
+  readonly effective_from: string | null;
+  readonly effective_to: string | null;
+  readonly operation: "retire" | "abandon";
+};
+
+/** A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global. */
+export type PolicyScopeResponse = {
+  readonly geography: {
+    readonly country?: string;
+    readonly state?: string;
+    readonly market?: string;
+    readonly service_region?: string;
+  };
+};
+
+/** One policy version with its stored scope path, its own values and its lifecycle instants (FIX-RISK-005); never an actor id. */
+export type PolicyVersionDetailResponse = {
+  readonly policy_version_id: string;
+  readonly policy_name: string;
+  readonly policy_version: string;
+  readonly state: "DRAFT" | "VALIDATED" | "APPROVED" | "ACTIVE" | "RETIRED";
+  readonly version: number;
+  readonly effective_from: string | null;
+  readonly effective_to: string | null;
+  readonly scope: PolicyScopeResponse;
+  readonly values: PolicyValues;
+  readonly created_at: string;
+  readonly approved_at: string | null;
+  readonly state_changed_at: string;
+  readonly activated_at: string | null;
+  readonly retired_at: string | null;
+};
+
+/** The policies declared or registered (FIX-RISK-005), by name in byte order. */
+export type PolicyListResponse = {
+  readonly policies: ReadonlyArray<{
+    readonly name: string;
+    readonly owner: string;
+    readonly declared: boolean;
+    readonly registered: boolean;
+    readonly active_versions: readonly string[];
+  }>;
+};
+
+/** A reference to another domain's aggregate by internal identifier. */
+export type PolicySubjectReference = {
+  readonly type: string;
+  readonly id: string;
+};
+
+/** One recorded policy decision with everything needed to reproduce it (ADR-0010 PE-22, PE-24): the exact version, the scope path and context it was evaluated on, the outcome and reason codes, and the trace identifiers. */
+export type PolicyDecisionResponse = {
+  readonly decision_id: string;
+  readonly operation_id: string;
+  readonly policy_name: string;
+  readonly policy_version: string;
+  readonly subject: PolicySubjectReference;
+  readonly inputs: {
+    readonly scope: Readonly<Record<string, unknown>>;
+    readonly context: unknown;
+  };
+  readonly outcome: "allow" | "deny" | "review";
+  readonly reason_codes: readonly string[];
+  readonly evaluated_at: string;
+  readonly service_version: string;
+  readonly request_id: string | null;
+  readonly correlation_id: string;
+  readonly causation_id: string | null;
+  readonly actor: {
+    readonly type: "user" | "system";
+    readonly id: string;
+  };
+  readonly recorded_at: string;
+};
+
+/** A retention hold as a command returns it: no subject, reason or actor. */
+export type RetentionHoldResponse = {
+  readonly hold_id: string;
+  readonly kind: "legal" | "claim";
+  readonly state: "ACTIVE" | "RELEASED";
+  readonly version: number;
+  readonly placed_at: string;
+};
+
+/** Whether a subject is held and its ACTIVE holds, oldest first, without reasons or actors (least privilege). */
+export type RetentionHoldListResponse = {
+  readonly held: boolean;
+  readonly holds: ReadonlyArray<{
+    readonly hold_id: string;
+    readonly kind: "legal" | "claim";
+    readonly placed_at: string;
+    readonly version: number;
+  }>;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -681,11 +840,77 @@ export interface OperationTypes {
     readonly body: UpdateMarketRequest;
     readonly data: MarketResponse;
   };
+  readonly listPolicies: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PolicyListResponse;
+  };
+  readonly createPolicyVersion: {
+    readonly params: { readonly policyName: string; };
+    readonly query: undefined;
+    readonly body: CreatePolicyVersionRequest;
+    readonly data: PolicyVersionResponse;
+  };
+  readonly getPolicyDecision: {
+    readonly params: { readonly decisionId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PolicyDecisionResponse;
+  };
+  readonly getPolicyVersion: {
+    readonly params: { readonly versionId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PolicyVersionDetailResponse;
+  };
+  readonly activatePolicyVersion: {
+    readonly params: { readonly versionId: string; };
+    readonly query: undefined;
+    readonly body: PolicyVersionActivateRequest;
+    readonly data: PolicyVersionResponse;
+  };
+  readonly approvePolicyVersion: {
+    readonly params: { readonly versionId: string; };
+    readonly query: undefined;
+    readonly body: PolicyVersionReasonRequest;
+    readonly data: PolicyVersionResponse;
+  };
+  readonly retirePolicyVersion: {
+    readonly params: { readonly versionId: string; };
+    readonly query: undefined;
+    readonly body: PolicyVersionReasonRequest;
+    readonly data: RetiredPolicyVersionResponse;
+  };
+  readonly validatePolicyVersion: {
+    readonly params: { readonly versionId: string; };
+    readonly query: undefined;
+    readonly body: PolicyVersionValidateRequest;
+    readonly data: PolicyVersionResponse;
+  };
   readonly grantPropertyAccess: {
     readonly params: undefined;
     readonly query: undefined;
     readonly body: GrantPropertyAccessRequest;
     readonly data: PropertyAccessGrantResponse;
+  };
+  readonly getRetentionHolds: {
+    readonly params: undefined;
+    readonly query: { readonly subject_type: string; readonly subject_id: string; };
+    readonly body: undefined;
+    readonly data: RetentionHoldListResponse;
+  };
+  readonly placeRetentionHold: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: PlaceRetentionHoldRequest;
+    readonly data: RetentionHoldResponse;
+  };
+  readonly releaseRetentionHold: {
+    readonly params: { readonly holdId: string; };
+    readonly query: undefined;
+    readonly body: PolicyVersionReasonRequest;
+    readonly data: RetentionHoldResponse;
   };
   readonly revokeRole: {
     readonly params: { readonly assignmentId: string; };

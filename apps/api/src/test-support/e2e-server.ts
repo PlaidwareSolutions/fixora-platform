@@ -20,6 +20,8 @@ import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
+import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import {
   PROPERTY_CREATED_CONSUMER,
   UNRESOLVED_RETENTION_HOLDS,
@@ -49,10 +51,12 @@ import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
+import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { parseCorsOrigins } from '../http/cors.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
+import { POLICY_DEFINITIONS } from '../policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 
@@ -199,15 +203,15 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     config: { DATABASE_URL: new SecretValue(databaseUrl()) },
     logger,
   });
+  const identityFacade = createCustomerIdentityFacade({ database: decisionDatabase });
   const home = composeHomeIntelligence({
     database,
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
-    waitlistConsent: createWaitlistConsentAdapter(
-      createCustomerIdentityFacade({ database: decisionDatabase }),
-    ),
+    waitlistConsent: createWaitlistConsentAdapter(identityFacade),
   });
+  const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
 
   // What grants property access after a property is created: Home Intelligence's PROPERTY_CREATED
   // event goes through the outbox, and Customer & Identity's real consumer
@@ -264,6 +268,20 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         {
           customerIdentity: application,
           homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+          trustRisk: {
+            application: composeTrustRisk({
+              database,
+              declared: createDeclaredPolicies(POLICY_DEFINITIONS),
+              logger,
+              telemetry: NOOP_TELEMETRY,
+              outbox,
+            }),
+            geography: (id) => homeGeography.getGeographyPath(id),
+            isSoleActivePlatformHolder: (userId, permissionKey) =>
+              identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
+            environment: 'development',
+            telemetry: NOOP_TELEMETRY,
+          },
         },
       ),
     ),
