@@ -8,9 +8,9 @@ Wave 2 sequence: **02/12**
 
 FIX-DIAG-001
 
-Do not start until every dependency is DONE on `main` and every named ADR is Accepted on `main`, and the Wave 2 entry gates of `docs/execution/wave-2/execution-sequence.md` hold. The owner has approved no early start; unless a decision record says otherwise, the Wave 1 exit gate (FIX-VS-001) is an entry gate. If one is not met, stop and report which.
+Do not start until every dependency is DONE on `main` and every named ADR is Accepted on `main`, and the Wave 2 entry gates of `docs/execution/wave-2/execution-sequence.md` hold. The owner approved one early start on 2026-11-03 (lane A: this requirement, alongside Wave 1; `docs/execution/wave-2/founder-decisions-needed.md` section 1). Otherwise the Wave 1 exit gate (FIX-VS-001) is an entry gate. If one is not met, stop and report which.
 
-**Start analysis:** CAN START before the Wave 1 exit gate once FIX-DIAG-001 has merged, or stacked on its branch. It needs nothing from the Wave 1 clients.
+**Start analysis:** Approved 2026-11-03 as lane A, alongside Wave 1, once FIX-DIAG-001 has merged, or stacked on its branch. It needs nothing from the Wave 1 clients.
 
 ## Required Reading
 

@@ -167,7 +167,7 @@ Not ready, denied, stale, offline.
 ## Out of Scope
 
 - Booking (Wave 4).
-- Estimate display (OD-W2-06).
+- Estimate display (OD-W2-06, decided 2026-11-03: no figure in Wave 2).
 - DIY guidance (OD-W2-04).
 - Sharing a result.
 
@@ -176,7 +176,7 @@ Not ready, denied, stale, offline.
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | OD-W2-04 | Safety instructions and result wording | Founder and counsel | Real use |
-| OD-W2-06 | Whether any price range is shown | Founder (FD-12) | Showing any figure |
+| OD-W2-06 | Whether any price range is shown | Founder (FD-12) | Showing any figure. Decided 2026-11-03: none is shown in Wave 2 |
 | OD-W2-07 | Disclaimer and advisory language (FD-13) | Counsel | Release |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, a governed placeholder keeps the build going and stops only the part that depends on it.

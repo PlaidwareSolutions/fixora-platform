@@ -35,7 +35,7 @@ FIX-DIAG-005 reaches sequence position 6.
 3. Prove audit completeness: each sensitive action (reviewer reads of evidence, human review, safety escalation, media deletion) writes an audit row naming the actor by internal id and no content.
 4. Failure tests of specification section 22: AI timeout, malformed output, provider outage, storage mismatch, port failures (consent, policy, hold) all fail closed; outbox atomicity; duplicate delivery.
 5. Policy version tests: a decision records the policy name and version, and a changed version changes the recorded reference.
-6. Record the Operations fallback honestly: specification section 25 item 11 ("Ops fallback exists") cannot be met by an `OpsCase`, because the Operations domain is Wave 8. The plan states the interim fallback (human review queue plus job failure records plus a runbook `docs/runbooks/diagnosis-review.md`) and the owner decides OD-W2-05.
+6. Record the Operations fallback honestly: specification section 25 item 11 ("Ops fallback exists") cannot be met by an `OpsCase`, because the Operations domain is Wave 8. The plan states the interim fallback (human review queue plus job failure records plus a runbook `docs/runbooks/diagnosis-review.md`) and OD-W2-05 is decided (2026-11-03): an audited script run by a named engineer for the internal alpha; FIX-OPSW-001 and FIX-OPSW-005 before the invited beta.
 
 ## Alternative Flows
 
@@ -172,7 +172,7 @@ As above.
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-W2-05 | Reviewer surface and staffing | Founder | The operational half of AC-07 |
+| OD-W2-05 | Reviewer surface and staffing | Founder | Decided 2026-11-03: alpha by audited script run by a named engineer; beta by FIX-OPSW-001 and FIX-OPSW-005. Staffing beyond the named engineer stays open. The operational half of AC-07 |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, a governed placeholder keeps the build going and stops only the part that depends on it.
 

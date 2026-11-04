@@ -1,6 +1,6 @@
 wave: 2
 # Draft. Dependencies are the merge gate (execution-sequence.md, "Ordered Sequence").
-# Early-start analysis is in the sequence; no early start is approved.
+# Early-start analysis is in the sequence. Approved 2026-11-03: lane A (FIX-DIAG-001, FIX-DIAG-003) alongside Wave 1; no other early start is approved.
 requirements:
 - sequence: 1
   id: FIX-DIAG-001
@@ -171,3 +171,21 @@ carried_in:
 - id: OD-DEP-007-04
   title: Staging signed-upload smoke check
   note: carried by FIX-HO-005 acceptance criterion AC-08
+- id: FIX-EVT-003B
+  title: 'Events: redispatch of a job lost from Redis after publication'
+  note: Proposed ID, needs a catalog row (correction C-6); FIX-ID-004 plan open limitation N; decided 2026-11-03 (item 2)
+  dependencies:
+  - FIX-EVT-003
+  - FIX-ID-004
+  requirement: docs/requirements/wave-2/FIX-EVT-003B.md
+  prompt: docs/prompts/wave-2/FIX-EVT-003B_CLAUDE_PROMPT.md
+- id: FIX-OPSW-001
+  title: 'Authentication/role-gated shell'
+  note: Catalog Wave 8, moved forward before the invited beta (OD-W2-05, decided 2026-11-03); dependencies to confirm in its requirement file, which is not yet written
+  dependencies: []
+  requirement: null
+- id: FIX-OPSW-005
+  title: 'AI review queue/workbench'
+  note: Catalog Wave 8, moved forward before the invited beta (OD-W2-05, decided 2026-11-03); dependencies to confirm in its requirement file, which is not yet written
+  dependencies: []
+  requirement: null

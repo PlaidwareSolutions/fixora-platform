@@ -33,6 +33,10 @@ Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn,
 | Signed-upload smoke | FIX-HO-005 adds the Staging signed-upload check (OD-DEP-007-04) | `docs/implementation/FIX-DEP-007-plan.md` D8 |
 | Hosting | Railway Development and Staging in the existing workspace, $50 monthly monitored budget; Cloudflare account of solutions@plaidware.com | Progress report; Railway decisions of 2026-11-01 |
 | Contractor roles (proposed default only) | One `contractor_admin` per organization, a sole proprietor holds both roles: proposed in ADR-0012 OD-0012-2, not yet decided | ADR-0012 (listed in section 4 as OD-W3-07) |
+| Wave 2 early start (lane A) | `FIX-DIAG-001` and `FIX-DIAG-003` start alongside Wave 1 as one lane. Wave 1 merges always come first; this lane pauses first if usage limits bite | Founder decision round 1, 2026-11-03, item 1 |
+| Lost-job redispatch | A job lost from Redis after its outbox row was marked published is redispatched from the outbox. This closes open limitation N (`docs/implementation/FIX-ID-004-plan.md` section 1.11) as the new Wave 2 item `FIX-EVT-003B` (proposed ID, needs a catalog row), delivered before the first invited users; its design is in its own plan | Founder decision round 1, 2026-11-03, item 2 |
+| Case review, alpha and beta (OD-W2-05) | Internal alpha: an audited script or API client run by a named engineer. Before the invited beta: `FIX-OPSW-001` and `FIX-OPSW-005` move forward into Wave 2 (correction C-3). The turnaround target stays open and is the founder's number | Founder decision round 1, 2026-11-03, item 3 |
+| Estimates in Wave 2 (OD-W2-06) | Build the versioned estimate record (FIX-DIAG-001 to 003); show no figures in Wave 2 | Founder decision round 1, 2026-11-03, item 4 |
 
 ## 2. How the decisions are grouped
 
@@ -100,6 +104,7 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 | C. Delay the invited beta to the Operations wave | Safest scope; the first real user comes much later |
 
 - **Recommendation.** A for the internal alpha, B before the invited beta. This is a catalog and sequence change and needs the owner (catalog correction C-3 in the Wave 2 execution sequence). The turnaround target is the founder's number and is not proposed here.
+- **Decided 2026-11-03 (founder, round 1, item 3).** Option A for the internal alpha: an audited script run by a named engineer. Option B before the invited beta: `FIX-OPSW-001` and `FIX-OPSW-005` move forward into Wave 2 (correction C-3). The turnaround target stays open and is the founder's number. The options above stay as the record of what was considered.
 
 ### OD-W2-06 Estimates in Wave 2 (FD-12 pricing inputs, founder)
 
@@ -108,6 +113,7 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - **Blocks.** Showing any range in FIX-HO-007; the estimate content of `CreateEstimateVersion`.
 - **Options.** (A) Build the versioned estimate record and show no figures; (B) show a range from a founder-approved rate table; (C) show a range from AI output unreviewed (not offered: it would put an unreviewed number in front of a homeowner).
 - **Recommendation.** A for Wave 2.
+- **Decided 2026-11-03 (founder, round 1, item 4).** Option A: the versioned estimate record is built (FIX-DIAG-001 to 003) and no figure is shown in Wave 2 (FIX-HO-007). Options B and C are not taken for Wave 2.
 
 ### OD-W2-07 Counsel's questions for Wave 2 (counsel)
 
@@ -162,6 +168,7 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 - **Question.** Approve the catalog changes listed in the execution sequence (C-1 to C-4).
 - **Recommendation.** Approve C-1 (split the largest requirement) and C-2 (child ID for FIX-HOME-005 part B); decide C-3 with OD-W2-05.
+- **Decided 2026-11-03.** C-3 (pull `FIX-OPSW-001` and `FIX-OPSW-005` forward) is decided with OD-W2-05. The catalog change itself is still to be approved (correction C-6 in the execution sequence). C-1 and C-2 remain open.
 
 ## 4. Wave 3 decisions
 
@@ -263,6 +270,6 @@ The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due bef
 
 1. Send the counsel engagement now (OD-W2-07), because counsel is the longest lead time.
 2. Round B: OD-W2-01 and OD-W2-02 together; OD-W2-12 right after.
-3. Round C: OD-W2-03, OD-W2-04, OD-W2-05, OD-W2-06.
+3. Round C: OD-W2-03, OD-W2-04. OD-W2-05 and OD-W2-06 are decided (2026-11-03, section 1).
 4. Round D: OD-W3-01 to OD-W3-14, starting with OD-W3-12, OD-W3-07, OD-W3-06.
 5. Catalog corrections OD-W2-13.

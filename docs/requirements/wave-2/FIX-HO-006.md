@@ -171,7 +171,7 @@ Stream failure, 404, expiry.
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-W2-05 | Turnaround target for human review | Founder (FD-15) | Whether any time estimate is shown; none is shown by default |
+| OD-W2-05 | Turnaround target for human review | Founder (FD-15) | Whether any time estimate is shown; none is shown by default. The reviewer surface is decided (2026-11-03: alpha script, then FIX-OPSW-001 and FIX-OPSW-005 before the beta); the target stays open |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, a governed placeholder keeps the build going and stops only the part that depends on it.
 

@@ -8,9 +8,9 @@ Wave 2 sequence: **01/12**
 
 FIX-SEC-003, FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-ID-001, ADR-0011, ADR-0012
 
-Do not start until every dependency is DONE on `main` and every named ADR is Accepted on `main`, and the Wave 2 entry gates of `docs/execution/wave-2/execution-sequence.md` hold. The owner has approved no early start; unless a decision record says otherwise, the Wave 1 exit gate (FIX-VS-001) is an entry gate. If one is not met, stop and report which.
+Do not start until every dependency is DONE on `main` and every named ADR is Accepted on `main`, and the Wave 2 entry gates of `docs/execution/wave-2/execution-sequence.md` hold. The owner approved one early start on 2026-11-03 (lane A: this requirement, alongside Wave 1; `docs/execution/wave-2/founder-decisions-needed.md` section 1). Otherwise the Wave 1 exit gate (FIX-VS-001) is an entry gate. If one is not met, stop and report which.
 
-**Start analysis:** CAN START before the Wave 1 exit gate (needs a free implementation slot and the owner's approval). Every input is DONE on `main`: the migration layout and system-actor registry (FIX-ID-001), the storage metadata contract (FIX-DATA-004), the repository transaction helper (FIX-DATA-003). It touches only `domains/diagnosis-ai`, a package no Wave 1 lane edits.
+**Start analysis:** Approved 2026-11-03 as lane A, alongside Wave 1 (needs a free implementation slot). Every input is DONE on `main`: the migration layout and system-actor registry (FIX-ID-001), the storage metadata contract (FIX-DATA-004), the repository transaction helper (FIX-DATA-003). It touches only `domains/diagnosis-ai`, a package no Wave 1 lane edits.
 
 ## Required Reading
 

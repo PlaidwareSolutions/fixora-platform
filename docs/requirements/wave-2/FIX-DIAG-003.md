@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DIAG-001  
 **Required reading:** Diagnosis & AI Domain Specification sections 5, 6, 13 and 17; business plan section 9.1 and 11.2; FIX-ID-003, FIX-RISK-003 and FIX-HOME-003 records (the pattern); Architecture Constitution (sections 3, 5, 6, 11, 14, 20, 21, 23, 31, 33); the Wave 2 execution sequence (`docs/execution/wave-2/execution-sequence.md`); `docs/execution/wave-2/founder-decisions-needed.md`
 
-**Early start (analysis, not an approval):** CAN START before the Wave 1 exit gate once FIX-DIAG-001 has merged, or stacked on its branch. It needs nothing from the Wave 1 clients. The owner has not approved any early start.
+**Early start (approved 2026-11-03, lane A):** Starts alongside Wave 1 once FIX-DIAG-001 has merged, or stacked on its branch. It needs nothing from the Wave 1 clients. Wave 1 merges come first; this lane pauses first if usage limits bite.
 
 ## Business Objective
 

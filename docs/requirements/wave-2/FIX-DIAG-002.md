@@ -184,7 +184,7 @@ Consent port down; policy port down; storage mismatch; stale version.
 - Publishing events (FIX-DIAG-004).
 - Media processing and AI calls (FIX-DIAG-004).
 - The authorization matrix and failure tests (FIX-DIAG-005).
-- Estimate engine and pricing (OD-W2-06).
+- Estimate pricing and any figure (OD-W2-06, decided 2026-11-03: the versioned estimate record is built by FIX-DIAG-001 to 003; no price or range is computed or shown in Wave 2).
 - Any client screen.
 
 ## Open Decisions

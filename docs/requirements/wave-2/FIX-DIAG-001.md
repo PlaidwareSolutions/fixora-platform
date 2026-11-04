@@ -10,7 +10,7 @@
 **Dependencies:** FIX-SEC-003, FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-ID-001, ADR-0011, ADR-0012  
 **Required reading:** Data Architecture sections 5 to 8, 16, 17 and 25; Canonical Event Catalog section 14; `platform/storage/README.md`; `docs/implementation/FIX-DATA-004-plan.md` (follow-ups: the first owning domain creates `diagnosis.media_assets`); FIX-ID-001 and FIX-HOME-001 records (the pattern to repeat); ADR-0011 and ADR-0012; Architecture Constitution (sections 3, 5, 6, 11, 14, 20, 21, 23, 31, 33); the Wave 2 execution sequence (`docs/execution/wave-2/execution-sequence.md`); `docs/execution/wave-2/founder-decisions-needed.md`
 
-**Early start (analysis, not an approval):** CAN START before the Wave 1 exit gate (needs a free implementation slot and the owner's approval). Every input is DONE on `main`: the migration layout and system-actor registry (FIX-ID-001), the storage metadata contract (FIX-DATA-004), the repository transaction helper (FIX-DATA-003). It touches only `domains/diagnosis-ai`, a package no Wave 1 lane edits. The owner has not approved any early start.
+**Early start (approved 2026-11-03, lane A):** Starts alongside Wave 1 as lane A (approved 2026-11-03; needs a free implementation slot). Every input is DONE on `main`: the migration layout and system-actor registry (FIX-ID-001), the storage metadata contract (FIX-DATA-004), the repository transaction helper (FIX-DATA-003). It touches only `domains/diagnosis-ai`, a package no Wave 1 lane edits. Wave 1 merges come first; this lane pauses first if usage limits bite.
 
 ## Business Objective
 

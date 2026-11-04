@@ -6,7 +6,7 @@
 **Priority:** P0  
 **Owner:** diagnosis-ai  
 **Participating domains:** Diagnosis & AI; Customer & Identity; Home Intelligence; Trust & Risk; Operations (interim fallback only)  
-**Client applications:** Homeowner; reviewer path per OD-W2-05  
+**Client applications:** Homeowner; reviewer path per OD-W2-05 (alpha script; FIX-OPSW-001 and FIX-OPSW-005 before the beta)  
 **Dependencies:** FIX-DIAG-001, FIX-DIAG-002, FIX-DIAG-003, FIX-DIAG-004, FIX-DIAG-005, FIX-RISK-006, FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-ID-006, FIX-VS-001, FIX-DATA-004  
 **Required reading:** Revised roadmap section 10 (Phase D exit gate); FIX-VS-001 record (the model); Initial Deployment Specification section 67; `docs/runbooks/`; all Wave 2 requirement files; Architecture Constitution (sections 3, 5, 6, 11, 14, 20, 21, 23, 31, 33); the Wave 2 execution sequence (`docs/execution/wave-2/execution-sequence.md`); `docs/execution/wave-2/founder-decisions-needed.md`
 
@@ -174,7 +174,7 @@ Provider failure, no policy, consent withdrawn, hold.
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | OD-W2-01 | AI vendor | Founder | Part 5 |
-| OD-W2-05 | Reviewer surface | Founder | The review half of Part 3 for real users |
+| OD-W2-05 | Reviewer surface | Founder | The review half of Part 3 for real users. Decided 2026-11-03: FIX-OPSW-001 and FIX-OPSW-005 before the beta; the alpha uses the script |
 | OD-W2-09 | Vendor terms meet FD-14 statement 7 | Founder with counsel | Beta checklist |
 | OD-W2-10 | ADR-0013 and OD-0011-1 revisited before beta | Founder | Beta checklist |
 

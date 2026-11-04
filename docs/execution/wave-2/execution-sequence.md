@@ -1,9 +1,9 @@
 # FIXORA
 # Wave 2 Execution Sequence
 
-**Requirements:** 12 catalog rows in sequence, plus 1 carried-in item (FIX-HOME-005 part B)
+**Requirements:** 12 catalog rows in sequence, plus carried-in items: FIX-HOME-005 part B, FIX-EVT-003B (new, proposed ID) and FIX-OPSW-001 and FIX-OPSW-005 (moved forward from Wave 8)
 **Wave:** 2 - Diagnosis
-**Status:** DRAFT proposal for the owner. It takes effect only when the owner approves it; the owner has not approved any early start. Nothing here changes the Wave 1 documents, the catalog, the progress report, `CLAUDE.md` or a specification: proposed corrections are listed at the end.
+**Status:** DRAFT proposal for the owner. It takes effect only when the owner approves it; the owner approved one early start on 2026-11-03 (lane A, FIX-DIAG-001 and FIX-DIAG-003) and no other. Nothing here changes the Wave 1 documents, the catalog, the progress report, `CLAUDE.md` or a specification: proposed corrections are listed at the end.
 **Authority:** this plan follows `CLAUDE.md`'s order. Where the catalog's dependency column (`-`) disagrees with the specifications, the specification-derived dependency is used and the difference is listed under "Catalog corrections proposed".
 
 ## Purpose
@@ -27,7 +27,7 @@ Catalog `deps: -` is not reliable. The dependencies in the table below come from
 
 ## Entry Gates
 
-1. **Wave 1 exit gate met.** All 21 Wave 1 requirements DONE on `main`, FIX-VS-001 last, and the smoke check passed at the last Wave 1 merge. Early starts are the exception (below) and only with the owner's approval.
+1. **Wave 1 exit gate met.** All 21 Wave 1 requirements DONE on `main`, FIX-VS-001 last, and the smoke check passed at the last Wave 1 merge. Early starts are the exception (below) and only with the owner's approval. The lane A exception is approved (2026-11-03): Wave 1 merges come first, and this lane pauses first if usage limits bite.
 2. **This sequence approved** by the owner. It changes the order of work and proposes catalog changes, so it is the owner's.
 3. **Counsel engagement sent** (OD-W2-07). Not a gate for building, a gate for any real-environment use of consent text, deletion and export.
 4. Per requirement, the decisions in its Open Decisions table; each names what it blocks.
@@ -57,6 +57,9 @@ The Dependencies column is a merge gate, identifiers only, as in Wave 1. An `ADR
 |---|---|---|---|
 | `FIX-HOME-005B` | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | FIX-HOME-005, FIX-ID-004, FIX-RISK-002, ADR-0011; decisions OD-0011-2 and OD-RISK-002-04 | After seq 10, with FIX-ID-006; must merge before FIX-VS-002 |
 | OD-DEP-007-04 | Staging signed-upload smoke check | carried by FIX-HO-005 (AC-08) | Seq 08 |
+| `FIX-EVT-003B` (proposed ID; needs a catalog row, C-6) | Events: redispatch of a job lost from Redis after publication (FIX-EVT-003 follow-up; FIX-ID-004 plan open limitation N) | FIX-EVT-003, FIX-ID-004 | After FIX-ID-006 with FIX-HOME-005B; before the first invited users; must merge before FIX-VS-002 |
+| `FIX-OPSW-001` (catalog Wave 8) | Authentication/role-gated shell | Catalog says `-`; the real dependencies (staff MFA, the Operations app shell) are to be confirmed in its requirement file, not yet written | Moved forward (OD-W2-05 option B, decided 2026-11-03): before the invited beta |
+| `FIX-OPSW-005` (catalog Wave 8) | AI review queue/workbench | Catalog says `-`; expected: FIX-OPSW-001 and the review commands of FIX-DIAG-002. The Operations domain rows it may read (FIX-OPS-001 to 005, Wave 8) are not moved by the decision; that need is open analysis | Moved forward (OD-W2-05 option B, decided 2026-11-03): before the invited beta |
 
 ## Notes on the order
 
@@ -65,21 +68,22 @@ The Dependencies column is a merge gate, identifiers only, as in Wave 1. An `ADR
 - **FIX-RISK-006 after FIX-DIAG-004 Part A.** Trust & Risk consumes `SAFETY_ESCALATED` (Trust & Risk specification section 10). It reads the event by its registered schema and declares no port (ADR-0011 E1, S4).
 - **FIX-DIAG-005 before the screens.** Same reason as the Wave 1 `-005` rows: the clients run against enforced authorization.
 - **Client rows in order 04 to 07**, all in `apps/homeowner`, so they run one after another or under a file-ownership agreement (Wave 1 Parallel Lanes rule 3).
+- **FIX-EVT-003B.** Open limitation N of the FIX-ID-004 plan (section 1.11), decided 2026-11-03 (item 2): a lost job is redispatched from the outbox before the first invited users. It changes `platform/outbox`, `platform/queues` and `apps/worker`, so it waits for FIX-ID-004 on `main`. Its design is in its own plan.
 - **FIX-ID-006 and FIX-HOME-005B before FIX-VS-002.** The catalog and the founder's 2026-11-02 decision place privacy controls "before the first invited homeowners"; the export also covers diagnosis media, which is why it follows FIX-DIAG-004.
 - **Port graph (ADR-0011 S4).** Diagnosis declares ports to Customer & Identity (`GetEffectiveConsent`), Trust & Risk (`EvaluatePolicy`, `kind: command`; the hold query). Home Intelligence's property context is read by the route and passed in (R1). The graph stays acyclic: Diagnosis depends on three domains; none depends on it. Trust & Risk receives `SAFETY_ESCALATED` as an event. Proposed ADR-0011 table update A-9.
 - **Events consumed by Diagnosis (specification section 10).** `PROPERTY_CREATED` and `EQUIPMENT_IDENTIFIED` are registered. `PROPERTY_FACT_CONFIRMED` is `pending` in the registry and `WORK_COMPLETED`, `SERVICE_OUTCOME_RECORDED` have no producer before Waves 5 to 7: they are not built in Wave 2 (A-3).
-- **No operations domain.** The Operations domain and its AI review workbench are Wave 8 (FIX-OPS-001 to 005, FIX-OPSW-005). Specification section 25 item 11 ("Ops fallback exists") and the revised roadmap's human-review requirement therefore have no tool in Wave 2. Decision OD-W2-05 and correction C-3. The interim fallback is the review queue, the job failure records and a runbook.
+- **No operations domain.** The Operations domain and its AI review workbench are Wave 8 (FIX-OPS-001 to 005, FIX-OPSW-005). Specification section 25 item 11 ("Ops fallback exists") and the revised roadmap's human-review requirement therefore have no tool in Wave 2. Decided 2026-11-03 (OD-W2-05 and correction C-3): FIX-OPSW-001 and FIX-OPSW-005 move forward before the invited beta. The decision does not move the Operations domain rows (FIX-OPS-001 to 005); whether the reviewer surface needs them is open analysis. The interim fallback is the review queue, the job failure records and a runbook.
 - **No policy is active anywhere.** With no safety policy active the outcome is human review (fail closed). The hazard list, thresholds and DIY catalog (FD-03, FD-04) are founder values (OD-W2-04).
 - **ADR-0013 and OD-0011-1** are due for revisit before the invited beta (OD-W2-10).
 
 ## Which requirements could start before the Wave 1 exit gate (FIX-VS-001)
 
-**The owner has not approved any early start.** This table is an analysis of what the real dependencies would allow, so that the owner can decide. "Could" means every input is already DONE on `main` and the requirement touches no file a Wave 1 lane owns; it still needs a free implementation slot (the cap is three, and Wave 1 holds them) and the owner's approval. Reasons follow the Wave 1 precedent of 2026-11-03: start times may move; the merge order does not.
+**Approved 2026-11-03: lane A only** (FIX-DIAG-001 and FIX-DIAG-003, alongside Wave 1). No other early start is approved; the rest of this table is analysis for the owner's later decisions. "Could" means every input is already DONE on `main` and the requirement touches no file a Wave 1 lane owns; it still needs a free implementation slot (the cap is three, and Wave 1 holds them) and the owner's approval. Reasons follow the Wave 1 precedent of 2026-11-03: start times may move; the merge order does not.
 
 | Requirement | Could start early? | Reason |
 |---|---|---|
-| `FIX-DIAG-001` | Could | All inputs DONE; touches only `domains/diagnosis-ai`. |
-| `FIX-DIAG-003` | Could | Needs only FIX-DIAG-001; no client or Wave 1 input. |
+| `FIX-DIAG-001` | Approved 2026-11-03 (lane A) | All inputs DONE; touches only `domains/diagnosis-ai`. Starts alongside Wave 1; Wave 1 merges come first. |
+| `FIX-DIAG-003` | Approved 2026-11-03 (lane A) | Needs only FIX-DIAG-001; no client or Wave 1 input. Starts after FIX-DIAG-001 merges, or stacked on it. |
 | `FIX-DIAG-002` | Plan now; implement after FIX-ID-005 merges | Permission seed rows and the real `Authorizer` belong to FIX-ID-005 until it merges. |
 | `FIX-DIAG-004` | Part A and B could; Part C cannot (OD-W2-01); Part D cannot (OD-W2-11, OD-0011-2) | Consumer runner and Home events are DONE; the AI vendor and the hold protocol are undecided. |
 | `FIX-RISK-006` | Could, after FIX-DIAG-004 Part A | Touches only `domains/trust-risk`; needs the registered `SAFETY_ESCALATED` contract. |
@@ -92,24 +96,26 @@ The Dependencies column is a merge gate, identifiers only, as in Wave 1. An `ADR
 | `FIX-VS-002` | Cannot | It is the Wave 2 exit proof and needs FIX-VS-001 as evidence. |
 | `FIX-HOME-005B` | Cannot until OD-0011-2 and OD-RISK-002-04 are decided; then could | Founder's own condition (Wave 1 sequence, 2026-11-03 Q4); code inputs are DONE. |
 
-Summary: **could** start early, if approved and a slot is free: FIX-DIAG-001, FIX-DIAG-003, FIX-DIAG-004 Parts A and B, FIX-RISK-006 (all server-side, in packages Wave 1 does not touch), FIX-DIAG-002 and FIX-DIAG-005 once FIX-ID-005 has merged. **Cannot** start before the gate: all four homeowner screens, FIX-ID-006, FIX-VS-002, FIX-DIAG-004 Parts C and D, FIX-HOME-005B.
+Summary: **approved** to start early: FIX-DIAG-001 and FIX-DIAG-003 (lane A, 2026-11-03), if a slot is free. **Could** start early, if the owner approves: FIX-DIAG-004 Parts A and B, FIX-RISK-006 (all server-side, in packages Wave 1 does not touch), FIX-DIAG-002 and FIX-DIAG-005 once FIX-ID-005 has merged. **Cannot** start before the gate: all four homeowner screens, FIX-ID-006, FIX-VS-002, FIX-DIAG-004 Parts C and D, FIX-HOME-005B, FIX-EVT-003B, FIX-OPSW-001 and FIX-OPSW-005.
 
 ## Parallel Lanes
 
 | Lane | Requirements, in order | Owner |
 |---|---|---|
-| A - Diagnosis | FIX-DIAG-001, FIX-DIAG-003, FIX-DIAG-002, FIX-DIAG-004 (A, B, C, D), FIX-DIAG-005 | diagnosis-ai |
+| A - Diagnosis | FIX-DIAG-001, FIX-DIAG-003, FIX-DIAG-002, FIX-DIAG-004 (A, B, C, D), FIX-DIAG-005 | diagnosis-ai; FIX-DIAG-001 and FIX-DIAG-003 start alongside Wave 1 (approved 2026-11-03) and pause first if usage limits bite |
 | B - Trust & Risk | FIX-RISK-006 | trust-risk |
 | C - Identity and Home | FIX-HOME-005B, FIX-ID-006 | customer-identity, home-intelligence |
 | D - Homeowner client | FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, then FIX-VS-002 | client/homeowner; FIX-VS-002 diagnosis-ai |
+| E - Platform events | FIX-EVT-003B | platform (outbox, queues, worker); after FIX-ID-004 is DONE |
+| F - Reviewer surface | FIX-OPSW-001, FIX-OPSW-005 (before the invited beta) | client/operations; staff MFA is already decided (OD-HO-001-04) |
 
-Rules (the Wave 1 conventions, proposed for approval): FIX-DIAG-001 runs alone first because it sets the `diagnosis` migration layout; afterwards at most **three requirements in implementation at once**; two requirements run in parallel only on disjoint packages. The shared files to watch: `apps/api/src/bootstrap.ts` (every domain composition), the Customer & Identity permission seed (FIX-DIAG-002, FIX-ID-006), `contracts/api/openapi.yaml`, `contracts/events/registry.json`, `@fixora/platform-retention` (FIX-DIAG-004 Part D), `apps/ai-worker` (FIX-DIAG-004 Parts B, C), `apps/homeowner` (lane D). Each plan records a file-ownership map before implementation.
+Rules (the Wave 1 conventions, proposed for approval): FIX-DIAG-001 runs alone first because it sets the `diagnosis` migration layout; afterwards at most **three requirements in implementation at once** (Wave 1 holds the slots; lane A takes a free one, and Wave 1 merges still come first); two requirements run in parallel only on disjoint packages. The shared files to watch: `apps/api/src/bootstrap.ts` (every domain composition), the Customer & Identity permission seed (FIX-DIAG-002, FIX-ID-006), `contracts/api/openapi.yaml`, `contracts/events/registry.json`, `@fixora/platform-retention` (FIX-DIAG-004 Part D), `apps/ai-worker` (FIX-DIAG-004 Parts B, C), `apps/homeowner` (lane D). Each plan records a file-ownership map before implementation.
 
 ## Wave 2 Exit Gate
 
 Each criterion is checked on `main` by a test, a command or a recorded run.
 
-- All 12 catalog rows and FIX-HOME-005 part B DONE; `node scripts/progress-metrics.mjs` shows Wave 2 at 12 / 12 (13 / 13 once part B has its own ID).
+- All 12 catalog rows and FIX-HOME-005 part B DONE; `node scripts/progress-metrics.mjs` shows Wave 2 at 12 / 12 (13 / 13 once part B has its own ID). FIX-EVT-003B and FIX-OPSW-001 and FIX-OPSW-005 DONE before the invited beta (their catalog rows are not in Wave 2 yet: C-3 and C-6).
 - Diagnosis persists only in `diagnosis`, changes state only through its operations, and imports no other domain's repository; the architecture suite refuses a violation.
 - Cross-domain calls follow ADR-0011; the Diagnosis port graph is acyclic.
 - AI analysis, human review and technician finding are separate records; every AI result records provider, model, prompt, rule and property-context versions; a provider timeout or malformed output never produces a result (tests).
@@ -118,9 +124,10 @@ Each criterion is checked on `main` by a test, a command or a recorded run.
 - Consents are checked before each upload and fail closed; withdrawal blocks further upload.
 - The raw-media retention class deletes one year after close unless held, and not while the hold query fails (integration test); nothing is deleted in a real environment until OD-0011-2 is decided.
 - A homeowner can see and withdraw each consent, close the account, request deletion and request an export that includes diagnosis media (FIX-ID-006); waitlist entries go on withdrawal and deletion (FIX-HOME-005B).
+- A job lost from Redis after publication is redispatched from the outbox and applied once per consumer (FIX-EVT-003B tests).
 - The Staging signed-upload check is part of `scripts/railway/smoke.mjs` and passes on Development and Staging (OD-DEP-007-04 closed).
 - FIX-VS-002 passes in CI and on Staging with one correlation id through the chain; the smoke check passes at the last Wave 2 merge.
-- The beta entry checklist exists with every open item tied to its register ID: AI vendor terms (OD-W2-09), counsel answers (OD-W2-07), reviewer surface (OD-W2-05), ADR-0013 and OD-0011-1 revisits (OD-W2-10), safety policy (OD-W2-04), media limits (OD-W2-02).
+- The beta entry checklist exists with every open item tied to its register ID: AI vendor terms (OD-W2-09), counsel answers (OD-W2-07), reviewer surface (OD-W2-05: alpha script; FIX-OPSW-001 and FIX-OPSW-005 before the beta; turnaround target open), ADR-0013 and OD-0011-1 revisits (OD-W2-10), safety policy (OD-W2-04), media limits (OD-W2-02).
 - Every open decision met is recorded with its register ID.
 
 ## Catalog corrections proposed (none applied)
@@ -129,9 +136,10 @@ Each criterion is checked on `main` by a test, a command or a recorded run.
 |---|---|---|---|
 | C-1 | Split FIX-DIAG-004 into FIX-DIAG-004 (events and consumers), plus new child rows for the media jobs, the AI provider adapter and orchestrator, and raw-media retention and deletion (IDs for the owner to assign; none exists in the catalog) | Row title covers one of four deliverables; specification section 16 jobs have no owner; Part C is blocked on a vendor decision, Part A is not | OD-W2-13 |
 | C-2 | Give FIX-HOME-005 part B its own row (suggested `FIX-HOME-007`, Wave 2, home-intelligence, deps FIX-HOME-005, FIX-ID-004, FIX-RISK-002) | Part B cannot be tracked separately; catalog governance section 4 allows child IDs | OD-W2-13 |
-| C-3 | Pull FIX-OPSW-001 and FIX-OPSW-005 forward to Wave 2, or record an interim reviewer procedure as the exit-gate evidence | The human review the specifications require has no tool before Wave 8 | OD-W2-05 |
+| C-3 | Pull FIX-OPSW-001 and FIX-OPSW-005 forward to Wave 2, or record an interim reviewer procedure as the exit-gate evidence | The human review the specifications require has no tool before Wave 8 | Decided 2026-11-03 (pull forward before the invited beta; alpha uses the audited script). Catalog change not yet made |
 | C-4 | Replace `-` and the short dependency lists of the 12 Wave 2 rows with the dependencies in the table above | The catalog column is unreliable; the tooling reads the sequence, not the catalog, for ordering | Delegated (decision record) |
 | C-5 | No count change: the catalog and the report agree on 12 for Wave 2 | See "Count reconciliation" | None |
+| C-6 | Add a catalog row for FIX-EVT-003B (proposed ID; Wave 2, platform, deps FIX-EVT-003, FIX-ID-004) and move FIX-OPSW-001 and FIX-OPSW-005 to Wave 2 (C-3) | The progress tooling reads one catalog row per ID; the carried-in items would otherwise be untracked | Item decided 2026-11-03 (item 2); the catalog change needs the owner's approval |
 
 ## Specification amendments proposed (none applied)
 
