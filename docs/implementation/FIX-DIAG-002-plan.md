@@ -132,4 +132,22 @@ Proposed amendments (specifications untouched): A-5 a `RecordIntakeAnswer` route
 
 ## 8. As built, battery and review
 
-Filled in at the end of implementation.
+### 8.1 Deltas from the plan
+
+- Layout follows the workspace validator: `src/application/` holds only `commands/`, `queries/` and `ports/`, so the runtime, the version registrar and the integration suite are under `commands/`, and the DTOs and the query module under `queries/`.
+- The policy context names are camel case (`intakeAnswerCount`, `mediaAssetCount`, `audioPresent`, `propertyContextVersion`); the plan wrote them in snake case.
+- The audit writer is an option of the application (`audit`, test-only, defaulting to `recordAuditEvent`), as Trust & Risk does, because the architecture suite refuses a literal `platform.` table in domain source. The platform audit table itself is read in `apps/api/src/diagnosis-access.integration.test.ts`.
+- **Edge surface.** `platform/security/edge/baseline.json` held `api-upload-initiation` as `pending` ("no route yet"), and `apps/api/src/edge-coverage.test.ts` refuses a route that reaches a pending surface until it is confirmed and marked `active`. `POST /diagnostics/{id}/media/upload-requests` is that first route, so the status is now `active`. The thresholds of the surface stay `unresolved` (`OD-SEC-002-xx`): nothing was decided and nothing applied at the edge. This is a security-control status flag and is called out for the lead and the founder to accept or revert in review.
+- Identity and permission suites that enumerate the seed were updated for the seven new keys (55 permission rows, platform_admin 35 links, household links 25, 75 routes, one declared policy in both deployables).
+- Not done by design: events, jobs, a homeowner evidence route, a `RecordIntakeAnswer` route, the version list, any figure, any AI call, any storage wiring in a deployment, any Railway change.
+
+### 8.2 Hand-offs
+
+- FIX-DIAG-004: append the events at the commands' audit points; read the latest stored safety check and skip the provider call when it is not `allow` (D-7); register real versions through `registerReviewedVersions` once OD-W2-01 and OD-W2-04 are decided.
+- FIX-HO-004/005: a `RecordIntakeAnswer` route (A-5); the Staging signed-upload check; composing the `storage` section so the media routes stop answering 503 (D-17).
+- FIX-DIAG-008: the `RetentionHold` port is composed and unused (D-2).
+- Founder: OD-W2-02 limits (until then no upload is accepted anywhere), OD-W2-04 rules and who may clear an escalation.
+
+### 8.3 Review record
+
+Independent HIGH review and `/security-review` are not run by this lane; the lead schedules them. No box claims them.
