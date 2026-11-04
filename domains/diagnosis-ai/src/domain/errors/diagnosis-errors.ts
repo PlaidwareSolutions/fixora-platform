@@ -199,3 +199,160 @@ export const DIAGNOSIS_ERRORS = Object.freeze([
   DIAGNOSIS_WRITE_CONFLICT,
   DIAGNOSIS_WRITE_REJECTED,
 ]);
+
+const APPLICATION_OWNER = 'FIX-DIAG-002';
+
+/**
+ * The stable refusals of the command and query layer (FIX-DIAG-002 decision D-24). Messages are
+ * fixed text; `details` hold closed vocabulary values or field names only, never an id, an answer,
+ * a transcript, a note, an object key or a link. Each refusal writes nothing.
+ */
+const refusal = (
+  code: string,
+  category: 'VALIDATION' | 'POLICY' | 'CONFLICT' | 'NOT_FOUND' | 'MEDIA' | 'PROVIDER' | 'INTERNAL',
+  status: 400 | 403 | 404 | 409 | 422 | 503,
+  retryable: boolean,
+  message: string,
+) => defineError({ code, category, status, retryable, message, owner: APPLICATION_OWNER });
+
+/** The request body is not the closed shape of the operation; `details.fields` names the fields. */
+export const DIAGNOSIS_REQUEST_INVALID = refusal(
+  'DIAGNOSIS_REQUEST_INVALID',
+  'VALIDATION',
+  400,
+  false,
+  'The diagnostic request is not valid.',
+);
+
+/** OD-W2-02 is open: no media limit is set, so no upload is accepted (fail closed, not for release). */
+export const DIAGNOSIS_MEDIA_LIMITS_NOT_SET = refusal(
+  'DIAGNOSIS_MEDIA_LIMITS_NOT_SET',
+  'INTERNAL',
+  503,
+  false,
+  'Media upload is not available yet.',
+);
+
+/** The media capture consent (and the audio narration consent for audio) is not granted (FD-14). */
+export const DIAGNOSIS_MEDIA_CONSENT_REQUIRED = refusal(
+  'DIAGNOSIS_MEDIA_CONSENT_REQUIRED',
+  'POLICY',
+  403,
+  false,
+  'The required consent has not been given.',
+);
+
+/** The consent could not be read: fail closed (ADR-0011 S6). */
+export const DIAGNOSIS_CONSENT_UNAVAILABLE = refusal(
+  'DIAGNOSIS_CONSENT_UNAVAILABLE',
+  'INTERNAL',
+  503,
+  true,
+  'Consent could not be checked. Try again.',
+);
+
+/** The safety policy could not be evaluated: fail closed, nothing written (ADR-0011 S6). */
+export const DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE = refusal(
+  'DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE',
+  'INTERNAL',
+  503,
+  true,
+  'The safety check could not be completed. Try again.',
+);
+
+/** No object store is composed, or it cannot answer: never verified, never signed. */
+export const DIAGNOSIS_STORAGE_UNAVAILABLE = refusal(
+  'DIAGNOSIS_STORAGE_UNAVAILABLE',
+  'MEDIA',
+  503,
+  true,
+  'Media storage is not available. Try again.',
+);
+
+export const DIAGNOSIS_MEDIA_NOT_FOUND = refusal(
+  'DIAGNOSIS_MEDIA_NOT_FOUND',
+  'NOT_FOUND',
+  404,
+  false,
+  'The media asset was not found.',
+);
+
+/** The object is not in storage yet (`missing`); the asset stays unverified. */
+export const DIAGNOSIS_MEDIA_NOT_UPLOADED = refusal(
+  'DIAGNOSIS_MEDIA_NOT_UPLOADED',
+  'MEDIA',
+  409,
+  true,
+  'The media has not been uploaded yet.',
+);
+
+/** The stored object differs from the request in size or type (`mismatch`); `details.fields` names them. */
+export const DIAGNOSIS_MEDIA_MISMATCH = refusal(
+  'DIAGNOSIS_MEDIA_MISMATCH',
+  'MEDIA',
+  422,
+  false,
+  'The uploaded media does not match the request.',
+);
+
+/** The type, size or count is outside the governed limits (OD-W2-02). */
+export const DIAGNOSIS_MEDIA_LIMIT_EXCEEDED = refusal(
+  'DIAGNOSIS_MEDIA_LIMIT_EXCEEDED',
+  'MEDIA',
+  422,
+  false,
+  'The media is outside the allowed limits.',
+);
+
+/** Capture and intake change only while the case is a draft. */
+export const DIAGNOSIS_CASE_NOT_EDITABLE = refusal(
+  'DIAGNOSIS_CASE_NOT_EDITABLE',
+  'CONFLICT',
+  409,
+  false,
+  'The diagnostic case can no longer be changed.',
+);
+
+/** OD-W2-06: no price, range or other figure is stored or shown in Wave 2. */
+export const DIAGNOSIS_ESTIMATE_FIGURE_REFUSED = refusal(
+  'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED',
+  'VALIDATION',
+  422,
+  false,
+  'Figures are not allowed in a preliminary result in this release.',
+);
+
+/** The preliminary result is not published yet. */
+export const DIAGNOSIS_RESULT_NOT_READY = refusal(
+  'DIAGNOSIS_RESULT_NOT_READY',
+  'CONFLICT',
+  409,
+  false,
+  'The preliminary result is not ready.',
+);
+
+/** A worker-driven command was called by an actor that is not the registered AI worker. */
+export const DIAGNOSIS_ACTOR_NOT_PERMITTED = refusal(
+  'DIAGNOSIS_ACTOR_NOT_PERMITTED',
+  'POLICY',
+  403,
+  false,
+  'This actor may not perform the operation.',
+);
+
+export const DIAGNOSIS_APPLICATION_ERRORS = Object.freeze([
+  DIAGNOSIS_REQUEST_INVALID,
+  DIAGNOSIS_MEDIA_LIMITS_NOT_SET,
+  DIAGNOSIS_MEDIA_CONSENT_REQUIRED,
+  DIAGNOSIS_CONSENT_UNAVAILABLE,
+  DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE,
+  DIAGNOSIS_STORAGE_UNAVAILABLE,
+  DIAGNOSIS_MEDIA_NOT_FOUND,
+  DIAGNOSIS_MEDIA_NOT_UPLOADED,
+  DIAGNOSIS_MEDIA_MISMATCH,
+  DIAGNOSIS_MEDIA_LIMIT_EXCEEDED,
+  DIAGNOSIS_CASE_NOT_EDITABLE,
+  DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
+  DIAGNOSIS_RESULT_NOT_READY,
+  DIAGNOSIS_ACTOR_NOT_PERMITTED,
+]);
