@@ -147,8 +147,10 @@ function world(options = {}) {
     ghLoggedIn = true,
     linkFails = false,
     statusSequence,
+    verify = () => 0,
+    verifyLines = [],
   } = options;
-  const calls = { gh: [], railway: [], fetch: [] };
+  const calls = { gh: [], railway: [], fetch: [], verify: [] };
   const sleeps = [];
   let clock = Date.parse('2026-11-01T22:00:00Z');
   let statusReads = 0;
@@ -310,6 +312,11 @@ function world(options = {}) {
       railwayConfig: configPath,
       git,
       fetch: fetchImpl,
+      verify: (environment, dir, write) => {
+        calls.verify.push([environment, dir]);
+        for (const line of verifyLines) write(line);
+        return verify(environment);
+      },
       tlsProtocol: async (host) => tls(host),
       resolves: async (name) =>
         unresolvable.includes(name) ? undefined : resolvesNames.includes(name),
@@ -1311,4 +1318,137 @@ describe('a deployment skipped at the commit (proven watch-path skip)', () => {
       assert.doesNotMatch(w.text(), /railway-smoke PASS \(1\) homeowner-web: skipped/);
     });
   }
+});
+
+describe('check (8): a real page on each web service, check (9): the live configuration', () => {
+  const HOMEOWNER = 'fixora-staging-homeowner.nawazcoded.me';
+  const onPage = (host, answer) => (url) =>
+    url.hostname === host && url.pathname === '/' && url.protocol === 'https:'
+      ? answer(url)
+      : undefined;
+
+  test('a 500 on / while /health answers 200 fails (8), naming the service and printing only the status', async () => {
+    const w = world({
+      fetchOverride: onPage(
+        HOMEOWNER,
+        () => new Response('PUBLIC_API_BASE_URL is required', { status: 500 }),
+      ),
+    });
+    assert.equal(await w.run(), 1, w.text());
+    const failed = linesOf(w, 'FAIL', 8);
+    assert.equal(failed.length, 1, w.text());
+    assert.match(failed[0], /FAIL \(8\) homeowner-web: \/ answered 500 after 3 attempts/);
+    assert.doesNotMatch(w.text(), /PUBLIC_API_BASE_URL/);
+    // /health stayed healthy: the old checks alone would have passed
+    assert.ok(linesOf(w, 'PASS', 2).some((l) => l.includes(`${HOMEOWNER}: /health 200`)));
+    assert.equal(linesOf(w, 'PASS', 8).length, 2);
+    assertNoLeak(w);
+  });
+
+  test('a redirect and a 200 pass (8), the status printed', async () => {
+    const w = world({
+      fetchOverride: onPage(
+        HOMEOWNER,
+        () => new Response(null, { status: 307, headers: { location: '/sign-in' } }),
+      ),
+    });
+    assert.equal(await w.run(), 0, w.text());
+    assert.ok(linesOf(w, 'PASS', 8).some((l) => l.includes('homeowner-web: / answered 307')));
+    assert.ok(linesOf(w, 'PASS', 8).some((l) => l.includes('technician-web: / answered 200')));
+    assert.equal(linesOf(w, 'FAIL', 8).length, 0);
+  });
+
+  test('a web service with no public origin gets a NOTE (8), never a silent pass', async () => {
+    const w = world();
+    assert.equal(await w.run(), 0, w.text());
+    const notes = linesOf(w, 'NOTE', 8);
+    assert.equal(notes.length, 2, w.text());
+    assert.match(notes[0], /NOTE \(8\) operations-web: no public origin/);
+    assert.match(notes[1], /NOTE \(8\) management-web: no public origin/);
+    assert.equal(
+      w.calls.fetch.filter((c) => /operations|management/.test(c)).length,
+      0,
+      'nothing is invented for a service with no origin',
+    );
+  });
+
+  test('a domain in the manifest of an unbound service is its origin; smokeTargets reads it', () => {
+    const none = smokeTargets(STAGING, STAGING_EDGE, 'staging');
+    assert.deepEqual(
+      none.unboundWeb.map((u) => [u.role, u.origin]),
+      [
+        ['operations-web', undefined],
+        ['management-web', undefined],
+      ],
+    );
+    const manifest = structuredClone(STAGING);
+    manifest.services.find((s) => s.name === 'operations-web').customDomains = [
+      { hostname: 'ops.example.test', targetPort: 8080 },
+    ];
+    const targets = smokeTargets(manifest, STAGING_EDGE, 'staging');
+    assert.equal(targets.unboundWeb[0].origin, 'https://ops.example.test');
+  });
+
+  test('no answer on / fails (8) after the bounded attempts and their pauses', async () => {
+    const w = world({
+      fetchOverride: onPage(HOMEOWNER, () => {
+        throw new TypeError('fetch failed');
+      }),
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(
+      linesOf(w, 'FAIL', 8)[0],
+      /FAIL \(8\) homeowner-web: \/ answered nothing after 3 attempts/,
+    );
+    assert.deepEqual(w.sleeps, [...BUDGETS.coldStartBackoffMs]);
+  });
+
+  test('a sleeping service waking with a 502 then answering passes (8) after one pause', async () => {
+    let first = true;
+    const w = world({
+      fetchOverride: onPage(HOMEOWNER, () => {
+        if (first) {
+          first = false;
+          return new Response('waking', { status: 502 });
+        }
+        return undefined;
+      }),
+    });
+    assert.equal(await w.run(), 0, w.text());
+    assert.deepEqual(w.sleeps, [BUDGETS.coldStartBackoffMs[0]]);
+  });
+
+  test('apply.mjs verify runs for the environment and its findings fail (9), names only', async () => {
+    const w = world({
+      verify: () => 1,
+      verifyLines: [
+        'railway-apply FAIL RAILWAY_DRIFT homeowner-web: variable PUBLIC_API_BASE_URL is not in the live service',
+        'railway-apply verify: 1 finding(s)',
+      ],
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.deepEqual(w.calls.verify, [['staging', repoRoot]]);
+    assert.match(
+      linesOf(w, 'FAIL', 9)[0],
+      /FAIL \(9\) staging: RAILWAY_DRIFT homeowner-web: variable PUBLIC_API_BASE_URL is not in the live service/,
+    );
+  });
+
+  test('a clean verify passes (9); a refused or crashing verify is ambiguous, exit 2', async () => {
+    const clean = world();
+    assert.equal(await clean.run(), 0, clean.text());
+    assert.equal(linesOf(clean, 'PASS', 9).length, 1);
+    const refused = world({
+      verify: () => 2,
+      verifyLines: ['railway-apply REFUSED link not proven'],
+    });
+    assert.equal(await refused.run(), 2, refused.text());
+    assert.equal(linesOf(refused, 'REFUSED', 9).length, 1);
+    const crash = world({
+      verify: () => {
+        throw new Error('boom');
+      },
+    });
+    assert.equal(await crash.run(), 2, crash.text());
+  });
 });

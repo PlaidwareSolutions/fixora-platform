@@ -53,7 +53,16 @@
  *      (FIX-DEP-007 D4); its absence is ambiguous (exit 2), and named as a build from before the gate
  *      when the start line is there; the API's pre-deploy lines are reported when the log holds them;
  *  (7) version: the start line of every backend deployed at the commit carries the commit as
- *      `service_version` and the environment.
+ *      `service_version` and the environment;
+ *  (8) page: a real page (`/`) on the public origin of every web service answers below 500 (a 2xx
+ *      or a redirect passes; a 4xx is not a server failure and passes, the status printed). A 5xx or
+ *      no answer fails after the cold-start retries; /health alone cannot see a client whose
+ *      required configuration is missing. A web service with no public origin (no bound host and no
+ *      domain in its manifest) gets a NOTE saying so: never a silent pass. Only the status code is
+ *      printed;
+ *  (9) live configuration: `apply.mjs verify` for the environment, read-only (the same Railway
+ *      login and link as the other reads): any finding (a missing required variable is
+ *      RAILWAY_DRIFT) fails; names only, no value.
  * A deployment Railway marked SKIPPED at the commit is accepted only as a proven skip: the running
  * deployment's commit is an ancestor of the commit and no file changed between them matches the
  * service's watch patterns (git, fail closed); checks (4) to (7) then read the running deployment.
@@ -70,7 +79,13 @@ import { connect as tlsConnect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { RAILWAY_CONFIG_PATH, createRunner, linkDirOf, linkGuard } from './apply.mjs';
+import {
+  RAILWAY_CONFIG_PATH,
+  createRunner,
+  linkDirOf,
+  linkGuard,
+  main as applyMain,
+} from './apply.mjs';
 import { RAILWAY_ENVIRONMENTS, manifestPathOf, sameOrigins } from './rules.mjs';
 
 const TAG = 'railway-smoke';
@@ -240,6 +255,16 @@ export function smokeTargets(manifest, edge, environment) {
     .filter(([role, host]) => byName.get(role)?.type === 'web' && typeof host === 'string')
     .map(([role, host]) => ({ role, host }));
   const origins = web.map(({ host }) => `https://${host}`);
+  // web services with no bound host: their own manifest domain is the only other public origin
+  const unboundWeb = Object.entries(hosts)
+    .filter(([role, host]) => host === null && byName.get(role)?.type === 'web')
+    .map(([role]) => {
+      const declared = (manifest.services ?? []).find((service) => service?.name === role);
+      const hostname = (declared?.customDomains ?? [])
+        .map((domain) => (typeof domain === 'string' ? domain : domain?.hostname))
+        .find((name) => typeof name === 'string' && name.length > 0);
+      return { role, origin: hostname === undefined ? undefined : `https://${hostname}` };
+    });
   const api = (manifest.services ?? []).find((service) => service?.name === 'fixora-api');
   if (!sameOrigins(api?.variables?.API_CORS_ALLOWED_ORIGINS, origins.join(','))) {
     throw new Refusal(
@@ -276,6 +301,7 @@ export function smokeTargets(manifest, edge, environment) {
     apiHost,
     web: Object.freeze(web),
     origins: Object.freeze(origins),
+    unboundWeb: Object.freeze(unboundWeb),
     mustNotResolve: Object.freeze([...unbound, `${prefix}smoke-undeclared.${zone}`]),
   });
 }
@@ -1258,6 +1284,76 @@ async function checkHosts(report, io, targets) {
   return { requestIds, unreachable };
 }
 
+/**
+ * Check (8): a real page on each web service's public origin. `/health` answers from the server
+ * process alone, so a client that fails on a missing required variable still looks healthy; its
+ * pages answer 5xx. A 5xx or no answer is retried like a cold start (the bounded attempts), then
+ * fails. Only the status code is printed.
+ */
+async function checkPages(report, io, targets) {
+  const pages = [
+    ...targets.web.map(({ role, host }) => ({ role, origin: `https://${host}` })),
+    ...targets.unboundWeb.filter(({ origin }) => origin !== undefined),
+  ];
+  for (const { role, origin } of pages) {
+    let last;
+    for (let attempt = 0; attempt < BUDGETS.coldStartAttempts; attempt += 1) {
+      try {
+        last = await request(io, `${origin}/`);
+      } catch {
+        last = undefined;
+      }
+      if (last !== undefined && last.status < 500) break;
+      const pause = BUDGETS.coldStartBackoffMs[attempt];
+      if (pause !== undefined && attempt < BUDGETS.coldStartAttempts - 1) await io.sleep(pause);
+    }
+    if (last !== undefined && last.status < 500) {
+      report.pass(8, role, `/ answered ${String(last.status)}`);
+    } else {
+      report.fail(
+        8,
+        role,
+        `/ answered ${last === undefined ? 'nothing' : String(last.status)} after ${String(BUDGETS.coldStartAttempts)} attempts; the service is up but its page does not load (a missing required variable?)`,
+      );
+    }
+  }
+  for (const { role, origin } of targets.unboundWeb) {
+    if (origin === undefined) {
+      report.note(
+        8,
+        role,
+        'no public origin (host not bound in the edge configuration, no domain in the manifest): a real page could not be checked',
+      );
+    }
+  }
+}
+
+/**
+ * Check (9): `apply.mjs verify` for the environment, read-only. Its findings fail the smoke; a
+ * refusal or a crash is ambiguous.
+ */
+function checkLiveConfiguration(report, io, environment, base) {
+  const lines = [];
+  let code;
+  try {
+    code = io.verify(environment, base, (line) => lines.push(line));
+  } catch {
+    report.refuse(9, environment, 'apply.mjs verify stopped unexpectedly; rerun');
+    return;
+  }
+  const detail = (line) => line.replace(/^railway-apply\s+(?:FAIL|REFUSED|ERROR)?\s*/, '');
+  const findings = lines.filter((line) => /^railway-apply (FAIL|REFUSED|ERROR)\b/.test(line));
+  if (code === 0) {
+    report.pass(9, environment, 'live configuration matches the manifest (apply.mjs verify)');
+  } else if (code === 2) {
+    report.refuse(9, environment, findings.map(detail).join('; ') || 'apply.mjs verify refused');
+  } else if (findings.length === 0) {
+    report.fail(9, environment, 'apply.mjs verify failed without a finding');
+  } else {
+    for (const line of findings) report.fail(9, environment, detail(line));
+  }
+}
+
 /** Retries a log read until `found` returns a value, Railway's ingestion delay allowing. */
 async function withLogRetries(io, read, found) {
   for (let attempt = 1; attempt <= BUDGETS.logAttempts; attempt += 1) {
@@ -1546,6 +1642,7 @@ export async function main(
     sleep = realSleep,
     now = Date.now,
     manifests,
+    verify: injectedVerify,
   } = {},
 ) {
   let parsed;
@@ -1630,6 +1727,14 @@ export async function main(
       resolves,
       sleep,
       now,
+      verify:
+        injectedVerify ??
+        ((env, dir, write) =>
+          applyMain(['verify', '--environment', env, '--root', dir], {
+            runner: railwayRunner,
+            out: write,
+            railwayConfig,
+          })),
     };
     out(`${TAG} ${targets.projectName} at ${sha}: waiting for every status to be terminal`);
     const contexts = await awaitStatuses(io, targets, sha, newer);
@@ -1644,6 +1749,8 @@ export async function main(
     const answered = await checkHosts(report, io, targets);
     await checkRouting(report, io, targets, facts, answered);
     await checkBackends(report, io, targets, facts, sha);
+    await checkPages(report, io, targets);
+    checkLiveConfiguration(report, io, environment, base);
     return finish(report.exitCode());
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
