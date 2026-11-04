@@ -4,7 +4,10 @@ import { type Transaction, versionedUpdate } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import { assertThat, isDate, isRecord, isText, isUuid } from '../../domain/value-objects/checks.js';
-import { DIAGNOSIS_REVIEW_NOT_FOUND } from '../../domain/errors/diagnosis-errors.js';
+import {
+  DIAGNOSIS_REVIEW_COMPLETED,
+  DIAGNOSIS_REVIEW_NOT_FOUND,
+} from '../../domain/errors/diagnosis-errors.js';
 import type {
   HumanReview,
   HumanReviewRepository,
@@ -27,13 +30,20 @@ const INSERT_REVIEW_SQL = `INSERT INTO diagnosis.human_reviews
 const SELECT_REVIEW_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews WHERE id = $1`;
 export const UPDATE_REVIEW_SQL = `UPDATE diagnosis.human_reviews SET status = $2, reviewer_user_id = $3,
   outcome = $4, reviewer_notes = $5, completed_at = $6, updated_at = now(), version = version + 1
-  WHERE id = $1 AND version = $7 RETURNING version`;
+  WHERE id = $1 AND version = $7 AND status <> 'COMPLETED' RETURNING version`;
 export const SELECT_REVIEW_VERSION_SQL =
   'SELECT version FROM diagnosis.human_reviews WHERE id = $1';
 const SELECT_OPEN_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
   WHERE diagnostic_case_id = $1 AND status <> 'COMPLETED'`;
+const LIST_FOR_CASE_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
+  WHERE diagnostic_case_id = $1 ORDER BY requested_at, id`;
+// The reviewer queue leaves out the reviews of cancelled cases (FIX-DIAG-003 review fix 7): a
+// cancelled case keeps its open review (decision D-8), but nobody should be asked to work on it.
 const LIST_BY_STATUS_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews
-  WHERE status = $1 ORDER BY requested_at, id LIMIT $2`;
+  WHERE status = $1 AND NOT EXISTS (
+    SELECT 1 FROM diagnosis.diagnostic_cases c
+    WHERE c.id = human_reviews.diagnostic_case_id AND c.status = 'CANCELLED')
+  ORDER BY requested_at, id LIMIT $2`;
 
 export function createHumanReviewRepository(): HumanReviewRepository {
   return Object.freeze<HumanReviewRepository>({
@@ -128,11 +138,9 @@ export function createHumanReviewRepository(): HumanReviewRepository {
         throw translateWriteFailure(error);
       }
       if (outcome.outcome === 'not-found') throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
-      if (outcome.outcome === 'not-applied') {
-        throw new Error(
-          `${operation}: the update has no condition besides the version, yet did not apply`,
-        );
-      }
+      // The only condition besides the version is the completed guard (FIX-DIAG-003 D-10): a
+      // COMPLETED review is final, so a current version with no row updated means exactly that.
+      if (outcome.outcome === 'not-applied') throw new AppError(DIAGNOSIS_REVIEW_COMPLETED);
       const row = (await tx.query<ReviewRow>(SELECT_REVIEW_SQL, [next.id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved review cannot be read`);
       return toReview(row);
@@ -151,6 +159,21 @@ export function createHumanReviewRepository(): HumanReviewRepository {
       );
       const row = (await tx.query<ReviewRow>(SELECT_OPEN_SQL, [diagnosticCaseId])).rows[0];
       return row === undefined ? undefined : toReview(row);
+    },
+
+    async listReviewsForCase(
+      tx: Transaction,
+      diagnosticCaseId: string,
+    ): Promise<readonly HumanReview[]> {
+      assertTransaction(tx, 'listReviewsForCase');
+      assertThat(
+        isUuid(diagnosticCaseId),
+        'listReviewsForCase',
+        'diagnosticCaseId',
+        'a lowercase uuid',
+      );
+      const rows = (await tx.query<ReviewRow>(LIST_FOR_CASE_SQL, [diagnosticCaseId])).rows;
+      return Object.freeze(rows.map(toReview));
     },
 
     async listReviewsByStatus(tx: Transaction, status, limit): Promise<readonly HumanReview[]> {

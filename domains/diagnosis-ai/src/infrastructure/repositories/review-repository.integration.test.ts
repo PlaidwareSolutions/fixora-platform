@@ -261,4 +261,42 @@ describe('FIX-DIAG-001 AC-5, AC-7: the HumanReview repository', () => {
     expect(ids.indexOf(older.id)).toBeGreaterThanOrEqual(0);
     expect(ids.indexOf(older.id)).toBeLessThan(ids.indexOf(newer.id));
   });
+  test('FIX-DIAG-003 D-10: a COMPLETED review cannot change, and a stale save is still a conflict', async () => {
+    const c = await inTx((tx) => createCase(tx));
+    const review = await inTx((tx) =>
+      repository.createReview(tx, {
+        diagnosticCaseId: c.case.id,
+        requestedAt: new Date(Date.now() - 1000),
+      }),
+    );
+    const done = await inTx((tx) =>
+      repository.saveReview(tx, {
+        id: review.id,
+        version: review.version,
+        status: 'COMPLETED',
+        reviewerUserId: newId(),
+        outcome: 'RESULT_READY',
+        reviewerNotes: null,
+        completedAt: new Date(Date.now() - 500),
+      }),
+    );
+    const change = {
+      id: review.id,
+      version: done.version,
+      status: 'IN_PROGRESS' as const,
+      reviewerUserId: done.reviewerUserId,
+      outcome: null,
+      reviewerNotes: null,
+      completedAt: null,
+    };
+    const refused = await appRejection(inTx((tx) => repository.saveReview(tx, change)));
+    expect(refused.code).toBe('DIAGNOSIS_REVIEW_COMPLETED');
+    const stale = await appRejection(
+      inTx((tx) => repository.saveReview(tx, { ...change, version: done.version - 1 })),
+    );
+    expect(stale.code).toBe('VERSION_CONFLICT');
+    expect(await inTx((tx) => repository.loadReview(tx, review.id))).toEqual(done);
+    const listed = await inTx((tx) => repository.listReviewsForCase(tx, c.case.id));
+    expect(listed.map((r) => r.id)).toEqual([review.id]);
+  });
 });
