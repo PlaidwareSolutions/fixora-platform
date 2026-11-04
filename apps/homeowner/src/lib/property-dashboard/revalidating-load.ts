@@ -8,6 +8,8 @@ import type { ApiFailure, ClientState } from '@fixora/api-client';
 
 export type DataState<T> =
   | { readonly phase: 'loading' }
+  /** A just-created property whose access grant has not arrived within the bound (D7). */
+  | { readonly phase: 'pending' }
   | { readonly phase: 'success'; readonly data: T; readonly stale: false }
   | {
       readonly phase: 'success';
@@ -28,6 +30,7 @@ export type DataEvent<T> =
   | { readonly type: 'start' }
   | { readonly type: 'loaded'; readonly data: T }
   | { readonly type: 'failed'; readonly state: ClientState; readonly failure: ApiFailure }
+  | { readonly type: 'pending' }
   | { readonly type: 'signed_out' };
 
 export const INITIAL: DataState<never> = Object.freeze({ phase: 'loading' });
@@ -39,6 +42,8 @@ export function reduceData<T>(state: DataState<T>, event: DataEvent<T>): DataSta
       return state;
     case 'loaded':
       return { phase: 'success', data: event.data, stale: false };
+    case 'pending':
+      return { phase: 'pending' };
     case 'signed_out':
       return { phase: 'loading' };
     case 'failed':

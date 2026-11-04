@@ -29,7 +29,11 @@ describe('source scans', () => {
   it('shows no warranty, coverage, document, manual or photo wording (AC-10)', () => {
     for (const file of files) {
       // the contract's enumerated source type DOCUMENT_EXTRACTED is a key, not wording shown to the person
-      const text = readFileSync(file, 'utf8').replaceAll('DOCUMENT_EXTRACTED', '').toLowerCase();
+      const text = readFileSync(file, 'utf8')
+        .replaceAll('DOCUMENT_EXTRACTED', '')
+        // the browser global (`document.addEventListener`) is code, not wording
+        .replace(/\bdocument\.(?=[a-z])/g, '')
+        .toLowerCase();
       for (const token of TOKENS) expect(text.includes(token), `${file}: ${token}`).toBe(false);
     }
   });
