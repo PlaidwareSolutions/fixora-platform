@@ -1,0 +1,24 @@
+import { createSessionController } from '@fixora/auth-client';
+import { describe, expect, it } from 'vitest';
+
+import { scriptedProvider } from '../test-services';
+
+import { propertyStores } from './stores';
+
+describe('the property stores', () => {
+  it('is one set per session and is cleared at sign-out', async () => {
+    const session = createSessionController({ provider: scriptedProvider() });
+    const first = propertyStores(session);
+    expect(propertyStores(session)).toBe(first);
+    first.recentCreation.add('p');
+    await session.signOut();
+    expect(first.recentCreation.has('p')).toBe(false);
+  });
+
+  it('gives another session its own set', () => {
+    const a = createSessionController({ provider: scriptedProvider() });
+    const b = createSessionController({ provider: scriptedProvider() });
+    propertyStores(a).recentCreation.add('p');
+    expect(propertyStores(b).recentCreation.has('p')).toBe(false);
+  });
+});
