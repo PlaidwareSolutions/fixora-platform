@@ -162,8 +162,11 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
   async function onReviewCase(request: ApiRequest): Promise<AuthorizationResource> {
     const reviewId = pathId(request, 'reviewId', 'review_id');
     const caseId = await queries.resolveReviewCase(reviewId);
-    if (caseId === undefined) throw new AppError(REVIEW_NOT_FOUND);
-    return Object.freeze({ type: 'diagnostic_case', id: caseId });
+    // L2: an unknown review is not answered 404 here, before authorisation, or a caller without the
+    // permission could tell known ids from unknown ones. It resolves to a resource that exists for
+    // nobody; the pipeline refuses a non-reviewer 403 either way, and a reviewer meets the command's
+    // own REVIEW_NOT_FOUND.
+    return Object.freeze({ type: 'diagnostic_case', id: caseId ?? reviewId });
   }
 
   async function contextOf(propertyId: string): Promise<PropertyContext> {
@@ -227,7 +230,12 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         if (typeof id !== 'string' || !UUID.test(id)) throw requestInvalid(['property_id']);
         return Object.freeze({ type: 'property', id });
       },
-      errors: [REQUEST_INVALID, CASE_NOT_FOUND, error('DIAGNOSIS_WRITE_REJECTED')],
+      errors: [
+        REQUEST_INVALID,
+        CASE_NOT_FOUND,
+        error('DIAGNOSIS_PROPERTY_ARCHIVED'),
+        error('DIAGNOSIS_WRITE_REJECTED'),
+      ],
       handle: async (request) => {
         const { property_id: propertyId, ...rest } = request.body as Record<string, unknown>;
         return respond(
@@ -256,7 +264,12 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       permission: DIAGNOSTIC_SUBMIT,
       resource: visibleCase,
       versioned: true,
-      errors: [...COMMAND_ERRORS, error('DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE')],
+      errors: [
+        ...COMMAND_ERRORS,
+        error('DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE'),
+        error('DIAGNOSIS_MEDIA_UNVERIFIED'),
+        error('DIAGNOSIS_PROPERTY_ARCHIVED'),
+      ],
       handle: async (request) => {
         const propertyId = await queries.resolveCaseProperty(caseId(request));
         if (propertyId === undefined) throw new AppError(CASE_NOT_FOUND);
@@ -292,6 +305,38 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       handle: async (request) =>
         respond(
           await commands.confirmMediaUpload(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            caseId: caseId(request),
+            assetId: pathId(request, 'assetId', 'asset_id'),
+          }),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/diagnostics/:diagnosticId/intake-answers',
+      operationId: 'recordIntakeAnswer',
+      permission: DIAGNOSTIC_CREATE,
+      resource: visibleCase,
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('DIAGNOSIS_CASE_NOT_EDITABLE')],
+      handle: async (request) =>
+        respond(
+          await commands.recordIntakeAnswer(transactionOf(request), caseCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/diagnostics/:diagnosticId/media/:assetId/abandon',
+      operationId: 'abandonMediaUpload',
+      permission: DIAGNOSTIC_MEDIA_UPLOAD,
+      resource: visibleCase,
+      errors: [...MEDIA_ERRORS, error('DIAGNOSIS_MEDIA_VERIFIED')],
+      handle: async (request) =>
+        respond(
+          await commands.abandonMediaUpload(transactionOf(request), {
             actor: actingUser(request),
             operationId: crypto.randomUUID(),
             caseId: caseId(request),
@@ -351,7 +396,11 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       operationId: 'getDiagnosticEvidence',
       permission: DIAGNOSTIC_EVIDENCE_READ,
       resource: onCase,
-      errors: [...READ_ERRORS, error('DIAGNOSIS_STORAGE_UNAVAILABLE')],
+      errors: [
+        ...READ_ERRORS,
+        error('DIAGNOSIS_STORAGE_UNAVAILABLE'),
+        error('DIAGNOSIS_CASE_NOT_UNDER_REVIEW'),
+      ],
       handle: async (request) =>
         ok(
           await queries.getDiagnosticEvidence({

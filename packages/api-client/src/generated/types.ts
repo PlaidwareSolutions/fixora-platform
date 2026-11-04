@@ -818,6 +818,16 @@ export type RequestMediaUploadRequest = {
 /** An empty confirmation body. */
 export type ConfirmMediaUploadRequest = Readonly<Record<string, never>>;
 
+/** An empty abandon body. */
+export type AbandonMediaUploadRequest = Readonly<Record<string, never>>;
+
+/** One answer to one intake question, at the version the client read. The answer is private to the household. */
+export type RecordIntakeAnswerRequest = {
+  readonly expected_version: number;
+  readonly question_key: string;
+  readonly answer: unknown;
+};
+
 /** A media asset of a case; the object key and bucket are never returned. */
 export type MediaAssetResponse = {
   readonly asset_id: string;
@@ -825,6 +835,8 @@ export type MediaAssetResponse = {
   readonly size_bytes: number;
   readonly processing_status: string;
   readonly verified: boolean;
+  readonly rejection?: "DIAGNOSIS_MEDIA_MISMATCH";
+  readonly mismatch_fields?: readonly string[];
 };
 
 /** A diagnostic case. */
@@ -836,6 +848,10 @@ export type DiagnosticCaseResponse = {
   readonly version: number;
   readonly created_at: string;
   readonly intake_answer_count: number;
+  readonly intake_answers: ReadonlyArray<{
+    readonly question_key: string;
+    readonly answer: unknown;
+  }>;
   readonly media: readonly MediaAssetResponse[];
 };
 
@@ -885,6 +901,7 @@ export type HumanReviewResponse = {
   readonly status: string;
   readonly outcome: string | null;
   readonly version: number;
+  readonly case_version: number;
   readonly requested_at: string;
 };
 
@@ -939,11 +956,23 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: DiagnosticCaseResponse;
   };
+  readonly recordIntakeAnswer: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: RecordIntakeAnswerRequest;
+    readonly data: DiagnosticCaseResponse;
+  };
   readonly requestMediaUpload: {
     readonly params: { readonly diagnosticId: string; };
     readonly query: undefined;
     readonly body: RequestMediaUploadRequest;
     readonly data: UploadRequestResponse;
+  };
+  readonly abandonMediaUpload: {
+    readonly params: { readonly diagnosticId: string; readonly assetId: string; };
+    readonly query: undefined;
+    readonly body: AbandonMediaUploadRequest;
+    readonly data: MediaAssetResponse;
   };
   readonly confirmMediaUpload: {
     readonly params: { readonly diagnosticId: string; readonly assetId: string; };

@@ -187,7 +187,7 @@ describe('fixora-api bootstrap against the real database', () => {
     expect(
       sink.records.find((record) => record.message === 'fixora-api started: listening'),
     ).toMatchObject({
-      routes: 75, // FIX-DIAG-002 adds eleven; the root, two health probes, the Customer & Identity, Home Intelligence and, since FIX-RISK-005, the 11 Trust & Risk routes
+      routes: 77, // FIX-DIAG-002 adds thirteen; the root, two health probes, the Customer & Identity, Home Intelligence and, since FIX-RISK-005, the 11 Trust & Risk routes
       auth_provider: 'unselected',
       authorizer: 'customer-identity', // FIX-ID-005 AC-01: the domain authoriser, not deny-all
       log_level: 'info',

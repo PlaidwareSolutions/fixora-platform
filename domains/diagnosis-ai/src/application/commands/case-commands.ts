@@ -6,6 +6,8 @@ import type { DiagnosticCaseAggregate } from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_CASE_NOT_EDITABLE,
   DIAGNOSIS_CASE_NOT_FOUND,
+  DIAGNOSIS_MEDIA_UNVERIFIED,
+  DIAGNOSIS_PROPERTY_ARCHIVED,
   DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isToken, isUuid } from '../../domain/value-objects/checks.js';
@@ -24,6 +26,7 @@ import {
   DIAGNOSTIC_SUBMIT,
   assertUserActor,
   auditActor,
+  isCommitted,
   observed,
   readBody,
   readId,
@@ -52,6 +55,18 @@ export function expectVersion(aggregate: DiagnosticCaseAggregate, expected: unkn
   }
 }
 
+/** The version pre-check, skipped for a retry of a committed operation id so the service can replay it. */
+export async function checkVersion(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  aggregate: DiagnosticCaseAggregate,
+  expected: unknown,
+  operationId: string,
+): Promise<void> {
+  if (await isCommitted(runtime, tx, aggregate.case.id, operationId)) return;
+  expectVersion(aggregate, expected);
+}
+
 export interface CreateCaseInput {
   readonly actor: UserCommandBase['actor'];
   readonly body: unknown;
@@ -70,6 +85,11 @@ export async function createDiagnosticCase(
     const equipmentId = body.equipment_id === undefined ? null : body.equipment_id;
     if (equipmentId !== null && !isUuid(equipmentId)) throw requestInvalid(['equipment_id']);
     const context = input.propertyContext;
+    // L3: the property must be live, and the equipment must be the property's own
+    if (context.archived) throw new AppError(DIAGNOSIS_PROPERTY_ARCHIVED);
+    if (equipmentId !== null && !(await context.hasEquipment(equipmentId))) {
+      throw requestInvalid(['equipment_id']);
+    }
     const created = await runtime.cases.createCase(tx, {
       userId: actor.userId,
       householdId: context.householdId,
@@ -170,8 +190,10 @@ async function evaluateSafety(
       scope: input.propertyContext.scope,
       context: {
         intakeAnswerCount: aggregate.intakeAnswers.length,
-        mediaAssetCount: aggregate.mediaAssets.length,
-        audioPresent: aggregate.mediaAssets.some((a) => a.objectKey.includes('/audio/')),
+        mediaAssetCount: aggregate.mediaAssets.filter((a) => a.verifiedAt !== null).length,
+        audioPresent: aggregate.mediaAssets.some(
+          (a) => a.verifiedAt !== null && a.objectKey.includes('/audio/'),
+        ),
         propertyContextVersion: openingVersion,
       },
       operationId: runtime.newId(),
@@ -204,11 +226,25 @@ export async function submitDiagnosticCase(
   return observed(runtime, 'SubmitDiagnosticCase', input.caseId, async () => {
     const body = readBody(input.body, ['expected_version']);
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
-    expectVersion(aggregate, body.expected_version);
+    await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
+    const committed = await isCommitted(runtime, tx, aggregate.case.id, input.operationId);
+    // F1 (Constitution section 23): an issued link is not an upload. An unverified asset blocks the
+    // submit until it is confirmed or abandoned. How much verified evidence a case needs is a
+    // founder decision (OD-DIAG-002-02) and is not invented here.
+    if (
+      !committed &&
+      aggregate.mediaAssets.some((a) => a.processingStatus !== 'REJECTED' && a.verifiedAt === null)
+    ) {
+      throw new AppError(DIAGNOSIS_MEDIA_UNVERIFIED);
+    }
+    if (!committed && input.propertyContext.archived) {
+      throw new AppError(DIAGNOSIS_PROPERTY_ARCHIVED);
+    }
     const opening = (await runtime.app.findOpeningVersion(tx, aggregate.case.id)) ?? 1;
-    // Evaluated before any write; a status that cannot be submitted is still refused by the table
+    // Evaluated before any write; a status that cannot be submitted is still refused by the table.
+    // A committed operation id is a retry: it replays and evaluates nothing (S3 applies to a new run).
     const evaluated =
-      aggregate.case.status === 'DRAFT'
+      !committed && aggregate.case.status === 'DRAFT'
         ? await evaluateSafety(runtime, aggregate, opening, input)
         : undefined;
     const outcome = await runtime.transitions.run(tx, {
@@ -270,7 +306,7 @@ export async function closeDiagnosticCase(
   return observed(runtime, 'CloseDiagnosticCase', input.caseId, async () => {
     const body = readBody(input.body, ['expected_version']);
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
-    expectVersion(aggregate, body.expected_version);
+    await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
     const done = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,

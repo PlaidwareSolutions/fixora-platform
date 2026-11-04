@@ -11,6 +11,7 @@ import {
   DIAGNOSIS_MEDIA_MISMATCH,
   DIAGNOSIS_MEDIA_NOT_FOUND,
   DIAGNOSIS_MEDIA_NOT_UPLOADED,
+  DIAGNOSIS_MEDIA_VERIFIED,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isChecksum, isSizeBytes } from '../../domain/value-objects/checks.js';
@@ -23,11 +24,13 @@ import {
 } from '../queries/dto.js';
 import {
   type DiagnosisRuntime,
+  UPLOAD_LINK_SECONDS,
   assertUserActor,
   observed,
   readBody,
   readId,
   requestInvalid,
+  withLifetime,
 } from './runtime.js';
 import { loadCaseOrNotFound } from './case-commands.js';
 import type { CommandResult, UserCommandBase } from './command-types.js';
@@ -64,6 +67,11 @@ export async function requestMediaUpload(
       (body.checksum !== undefined && !isChecksum(body.checksum))
     ) {
       throw requestInvalid(['content_type', 'size_bytes', 'purpose', 'checksum']);
+    }
+    // F5: the audio family is the audio purpose, and only it: audio sent as `diagnostic_original`
+    // would skip the audio narration consent
+    if ((purpose === 'audio') !== body.content_type.startsWith('audio/')) {
+      throw requestInvalid(['content_type', 'purpose']);
     }
     const store = runtime.store;
     if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
@@ -107,11 +115,20 @@ export async function requestMediaUpload(
     }
     const assetId = runtime.newId();
     const key = mediaObjectKey(aggregate.case.id, purpose, assetId);
-    const signed = store.signUpload({
-      key,
-      contentType: body.content_type,
-      contentLength: body.size_bytes,
-    });
+    const contentType = body.content_type;
+    const contentLength = body.size_bytes;
+    // M2: an explicit short lifetime (the store may shorten it). A replay of this request through
+    // the HTTP idempotency record returns this same link; it does not mint a new one.
+    const signed = withLifetime(
+      (expiresInSeconds) =>
+        store.signUpload({
+          key,
+          contentType,
+          contentLength,
+          ...(expiresInSeconds === undefined ? {} : { expiresInSeconds }),
+        }),
+      UPLOAD_LINK_SECONDS,
+    );
     await runtime.cases.saveCase(tx, {
       case: {
         id: aggregate.case.id,
@@ -168,8 +185,11 @@ export async function confirmMediaUpload(
     const store = runtime.store;
     if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
+    // F1: a confirmation changes the evidence of the case, which is fixed once it is submitted
+    if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
     const asset = aggregate.mediaAssets.find((a) => a.id === assetId);
     if (asset === undefined) throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);
+    if (asset.processingStatus === 'REJECTED') throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);
     if (asset.verifiedAt !== null) {
       return { outcome: 'unchanged', aggregateId: aggregate.case.id, data: toMediaResponse(asset) };
     }
@@ -212,6 +232,46 @@ export async function confirmMediaUpload(
           changes: { uploadedAt: now, verifiedAt: now, processingStatus: 'UPLOADED' },
         },
       ],
+    });
+    const updated = saved.mediaAssets.find((a) => a.id === assetId);
+    if (updated === undefined) throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);
+    return { outcome: 'changed', aggregateId: aggregate.case.id, data: toMediaResponse(updated) };
+  });
+}
+
+export interface AbandonMediaUploadInput extends UserCommandBase {
+  readonly caseId: string;
+  readonly assetId: string;
+}
+
+/**
+ * `AbandonMediaUpload` (F10; proposed amendment A-8): the way out of an upload that was requested
+ * and never completed. An unverified asset blocks the submit and holds a slot of the case's limit;
+ * abandoning it rejects the asset, which frees both. A verified asset is evidence and is refused.
+ */
+export async function abandonMediaUpload(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: AbandonMediaUploadInput,
+): Promise<CommandResult<MediaAssetResponse>> {
+  assertUserActor(input.actor, 'AbandonMediaUpload');
+  return observed(runtime, 'AbandonMediaUpload', input.caseId, async () => {
+    const assetId = readId(input.assetId, 'asset_id');
+    const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
+    if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
+    const asset = aggregate.mediaAssets.find((a) => a.id === assetId);
+    if (asset === undefined) throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);
+    if (asset.verifiedAt !== null) throw new AppError(DIAGNOSIS_MEDIA_VERIFIED);
+    if (asset.processingStatus === 'REJECTED') {
+      return { outcome: 'unchanged', aggregateId: aggregate.case.id, data: toMediaResponse(asset) };
+    }
+    const saved = await runtime.cases.saveCase(tx, {
+      case: {
+        id: aggregate.case.id,
+        status: aggregate.case.status,
+        version: aggregate.case.version,
+      },
+      mediaAssets: [{ kind: 'update', id: asset.id, changes: { processingStatus: 'REJECTED' } }],
     });
     const updated = saved.mediaAssets.find((a) => a.id === assetId);
     if (updated === undefined) throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);

@@ -4700,6 +4700,7 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - DIAGNOSIS_CASE_NOT_FOUND
+        - DIAGNOSIS_PROPERTY_ARCHIVED
         - DIAGNOSIS_REQUEST_INVALID
         - DIAGNOSIS_WRITE_REJECTED
         - IDEMPOTENCY_KEY_INVALID
@@ -4846,6 +4847,8 @@ paths:
         - DIAGNOSIS_ESTIMATE_FINALITY_REFUSED
         - DIAGNOSIS_IDEMPOTENCY_MISMATCH
         - DIAGNOSIS_INVALID_STATE_TRANSITION
+        - DIAGNOSIS_MEDIA_UNVERIFIED
+        - DIAGNOSIS_PROPERTY_ARCHIVED
         - DIAGNOSIS_RECORD_MISMATCH
         - DIAGNOSIS_REQUEST_INVALID
         - DIAGNOSIS_REVIEW_COMPLETED
@@ -5045,6 +5048,202 @@ paths:
         - DIAGNOSIS_MEDIA_MISMATCH
         - DIAGNOSIS_MEDIA_NOT_FOUND
         - DIAGNOSIS_MEDIA_NOT_UPLOADED
+        - DIAGNOSIS_REQUEST_INVALID
+        - DIAGNOSIS_STORAGE_UNAVAILABLE
+        - DIAGNOSIS_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/diagnostics/{diagnosticId}/intake-answers:
+    post:
+      operationId: recordIntakeAnswer
+      summary: 'Record an intake answer'
+      description: 'RecordIntakeAnswer at the version the client read: one current answer per question while the case is a draft. The answer is private to the household and is never logged. Permission diagnostic.create.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: diagnosticId
+          in: path
+          required: true
+          description: The diagnostic case id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordIntakeAnswerRequest'
+      responses:
+        '200':
+          description: The case.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DiagnosticCaseResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - DIAGNOSIS_ANALYSIS_STALE
+        - DIAGNOSIS_CASE_NOT_EDITABLE
+        - DIAGNOSIS_CASE_NOT_FOUND
+        - DIAGNOSIS_ESTIMATE_FINALITY_REFUSED
+        - DIAGNOSIS_IDEMPOTENCY_MISMATCH
+        - DIAGNOSIS_INVALID_STATE_TRANSITION
+        - DIAGNOSIS_RECORD_MISMATCH
+        - DIAGNOSIS_REQUEST_INVALID
+        - DIAGNOSIS_REVIEW_COMPLETED
+        - DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE
+        - DIAGNOSIS_SAFETY_ESCALATION_ACTIVE
+        - DIAGNOSIS_WRITE_REJECTED
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/diagnostics/{diagnosticId}/media/{assetId}/abandon:
+    post:
+      operationId: abandonMediaUpload
+      summary: 'Abandon a media upload'
+      description: 'AbandonMediaUpload: rejects an upload that was requested and will not be completed, which frees its slot and unblocks the submit. A verified asset cannot be abandoned. Permission diagnostic.media.upload.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: diagnosticId
+          in: path
+          required: true
+          description: The diagnostic case id.
+          schema:
+            type: string
+            format: uuid
+        - name: assetId
+          in: path
+          required: true
+          description: The media asset id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbandonMediaUploadRequest'
+      responses:
+        '200':
+          description: The asset.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MediaAssetResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - DIAGNOSIS_CASE_NOT_EDITABLE
+        - DIAGNOSIS_CASE_NOT_FOUND
+        - DIAGNOSIS_CONSENT_UNAVAILABLE
+        - DIAGNOSIS_MEDIA_CONSENT_REQUIRED
+        - DIAGNOSIS_MEDIA_LIMITS_NOT_SET
+        - DIAGNOSIS_MEDIA_LIMIT_EXCEEDED
+        - DIAGNOSIS_MEDIA_MISMATCH
+        - DIAGNOSIS_MEDIA_NOT_FOUND
+        - DIAGNOSIS_MEDIA_NOT_UPLOADED
+        - DIAGNOSIS_MEDIA_VERIFIED
         - DIAGNOSIS_REQUEST_INVALID
         - DIAGNOSIS_STORAGE_UNAVAILABLE
         - DIAGNOSIS_WRITE_REJECTED
@@ -5390,6 +5589,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -5408,6 +5609,7 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - DIAGNOSIS_CASE_NOT_FOUND
+        - DIAGNOSIS_CASE_NOT_UNDER_REVIEW
         - DIAGNOSIS_REQUEST_INVALID
         - DIAGNOSIS_STORAGE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
@@ -7865,6 +8067,28 @@ components:
       type: object
       additionalProperties: false
       properties: {}
+    AbandonMediaUploadRequest:
+      description: 'An empty abandon body.'
+      type: object
+      additionalProperties: false
+      properties: {}
+    RecordIntakeAnswerRequest:
+      description: 'One answer to one intake question, at the version the client read. The answer is private to the household.'
+      type: object
+      required:
+        - expected_version
+        - question_key
+        - answer
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        question_key:
+          type: string
+          pattern: '^[a-z][a-z0-9._-]{0,63}$'
+        answer:
+          description: Any JSON value except null, at most 8 KiB.
     MediaAssetResponse:
       description: 'A media asset of a case; the object key and bucket are never returned.'
       type: object
@@ -7887,6 +8111,14 @@ components:
           type: string
         verified:
           type: boolean
+        rejection:
+          type: string
+          enum:
+            - DIAGNOSIS_MEDIA_MISMATCH
+        mismatch_fields:
+          type: array
+          items:
+            type: string
     DiagnosticCaseResponse:
       description: 'A diagnostic case.'
       type: object
@@ -7898,6 +8130,7 @@ components:
         - version
         - created_at
         - intake_answer_count
+        - intake_answers
         - media
       additionalProperties: false
       properties:
@@ -7921,6 +8154,19 @@ components:
           format: date-time
         intake_answer_count:
           type: integer
+        intake_answers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - question_key
+              - answer
+            properties:
+              question_key:
+                type: string
+              answer:
+                description: The household's answer; private, never logged.
         media:
           type: array
           items:
@@ -8052,6 +8298,7 @@ components:
         - status
         - outcome
         - version
+        - case_version
         - requested_at
       additionalProperties: false
       properties:
@@ -8068,6 +8315,8 @@ components:
             - string
             - 'null'
         version:
+          type: integer
+        case_version:
           type: integer
         requested_at:
           type: string

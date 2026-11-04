@@ -17,6 +17,9 @@ export interface MediaAssetResponse {
   readonly size_bytes: number;
   readonly processing_status: string;
   readonly verified: boolean;
+  /** Set only on the confirmation of an object that does not match: the asset was rejected. */
+  readonly rejection?: 'DIAGNOSIS_MEDIA_MISMATCH';
+  readonly mismatch_fields?: readonly string[];
 }
 
 export interface SafetyCheckResponse {
@@ -34,6 +37,11 @@ export interface DiagnosticCaseResponse {
   readonly version: number;
   readonly created_at: string;
   readonly intake_answer_count: number;
+  /**
+   * The household's own answers (CONFIDENTIAL): returned to a caller authorised to read the case,
+   * never logged, never audited, never in an event (FIX-DIAG-002 F12).
+   */
+  readonly intake_answers: readonly { readonly question_key: string; readonly answer: unknown }[];
   readonly media: readonly MediaAssetResponse[];
 }
 
@@ -105,6 +113,8 @@ export interface HumanReviewResponse {
   readonly status: string;
   readonly outcome: string | null;
   readonly version: number;
+  /** The case version a reviewer sends as `expected_version` on start and complete. */
+  readonly case_version: number;
   readonly requested_at: string;
 }
 
@@ -166,6 +176,9 @@ export const toCaseResponse = (aggregate: DiagnosticCaseAggregate): DiagnosticCa
     version: aggregate.case.version,
     created_at: aggregate.case.createdAt.toISOString(),
     intake_answer_count: aggregate.intakeAnswers.length,
+    intake_answers: Object.freeze(
+      aggregate.intakeAnswers.map((a) => ({ question_key: a.questionKey, answer: a.answer })),
+    ),
     media: Object.freeze(aggregate.mediaAssets.map(toMediaResponse)),
   });
 
@@ -176,13 +189,14 @@ export const toSafetyCheckResponse = (check: SafetyCheck): SafetyCheckResponse =
     reason_codes: check.reasonCodes,
   });
 
-export const toReviewResponse = (review: HumanReview): HumanReviewResponse =>
+export const toReviewResponse = (review: HumanReview, caseVersion: number): HumanReviewResponse =>
   Object.freeze({
     review_id: review.id,
     diagnostic_case_id: review.diagnosticCaseId,
     status: review.status,
     outcome: review.outcome,
     version: review.version,
+    case_version: caseVersion,
     requested_at: review.requestedAt.toISOString(),
   });
 

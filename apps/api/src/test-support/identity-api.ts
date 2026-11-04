@@ -587,6 +587,15 @@ export async function startIdentityApi(
         householdId: property.household_id,
         version: property.version,
         scope: { geography: {} },
+        archived: property.status === 'ARCHIVED',
+        hasEquipment: async (equipmentId: string) => {
+          try {
+            await home.queries.getEquipment(propertyId, equipmentId);
+            return true;
+          } catch {
+            return false;
+          }
+        },
       };
     },
   });

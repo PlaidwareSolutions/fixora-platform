@@ -272,6 +272,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 householdId: property.household_id,
                 version: property.version,
                 scope: { geography: path?.found === true ? path.path : {} },
+                archived: property.status === 'ARCHIVED',
+                // L3: the equipment is the property's own; Home Intelligence answers not-found
+                hasEquipment: async (equipmentId: string) => {
+                  try {
+                    await homeIntelligence.queries.getEquipment(propertyId, equipmentId);
+                    return true;
+                  } catch (error) {
+                    if (isAppError(error) && error.code === 'HOME_SUBJECT_NOT_FOUND') return false;
+                    throw error;
+                  }
+                },
               };
             },
           },

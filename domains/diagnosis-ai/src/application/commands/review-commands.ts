@@ -17,7 +17,7 @@ import {
   readId,
   requestInvalid,
 } from './runtime.js';
-import { expectVersion } from './case-commands.js';
+import { checkVersion } from './case-commands.js';
 import type { CommandResult, UserCommandBase } from './command-types.js';
 
 /** A reviewer (a `platform_admin` in Wave 2) acting on one review; the route authorised it. */
@@ -46,8 +46,8 @@ export async function startHumanReview(
   return observed(runtime, 'StartHumanReview', input.reviewId, async () => {
     const body = readBody(input.body, ['expected_version']);
     const { review, aggregate } = await reviewCase(runtime, tx, input.reviewId);
-    expectVersion(aggregate, body.expected_version);
-    await runtime.transitions.run(tx, {
+    await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
+    const started = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,
       expectedVersion: aggregate.case.version,
@@ -61,7 +61,11 @@ export async function startHumanReview(
       resource: { type: 'human_review', id: review.id },
       after: { status: after.status, version: after.version },
     });
-    return { outcome: 'changed', aggregateId: review.id, data: toReviewResponse(after) };
+    return {
+      outcome: 'changed',
+      aggregateId: review.id,
+      data: toReviewResponse(after, started.aggregate.case.version),
+    };
   });
 }
 
@@ -82,7 +86,7 @@ async function complete(
     const notes = body.notes === undefined ? null : body.notes;
     if (notes !== null && !isText(notes, MAX_NOTES)) throw requestInvalid(['notes']);
     const { review, aggregate } = await reviewCase(runtime, tx, input.reviewId);
-    expectVersion(aggregate, body.expected_version);
+    await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
     const done = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,
@@ -105,7 +109,11 @@ async function complete(
         after: { outcome, case_status: done.aggregate.case.status },
       });
     }
-    return { outcome: 'changed', aggregateId: review.id, data: toReviewResponse(after) };
+    return {
+      outcome: 'changed',
+      aggregateId: review.id,
+      data: toReviewResponse(after, done.aggregate.case.version),
+    };
   });
 }
 

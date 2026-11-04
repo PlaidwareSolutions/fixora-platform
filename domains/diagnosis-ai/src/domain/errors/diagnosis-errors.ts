@@ -260,13 +260,17 @@ export const DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE = refusal(
   'The safety check could not be completed. Try again.',
 );
 
-/** No object store is composed, or it cannot answer: never verified, never signed. */
+/**
+ * No object store is composed in this deployment: never verified, never signed. Not retryable: a
+ * retry cannot help until a deployment wires the storage section. A provider that cannot answer is
+ * the platform's own `PROVIDER_*` code, which is retryable.
+ */
 export const DIAGNOSIS_STORAGE_UNAVAILABLE = refusal(
   'DIAGNOSIS_STORAGE_UNAVAILABLE',
   'MEDIA',
   503,
-  true,
-  'Media storage is not available. Try again.',
+  false,
+  'Media storage is not configured.',
 );
 
 export const DIAGNOSIS_MEDIA_NOT_FOUND = refusal(
@@ -340,6 +344,50 @@ export const DIAGNOSIS_ACTOR_NOT_PERMITTED = refusal(
   'This actor may not perform the operation.',
 );
 
+/** An issued link is not an upload (Constitution section 23): an unverified asset blocks the submit. */
+export const DIAGNOSIS_MEDIA_UNVERIFIED = refusal(
+  'DIAGNOSIS_MEDIA_UNVERIFIED',
+  'CONFLICT',
+  409,
+  false,
+  'A media upload has not been confirmed. Confirm or abandon it before submitting.',
+);
+
+/** A verified asset is evidence and cannot be abandoned. */
+export const DIAGNOSIS_MEDIA_VERIFIED = refusal(
+  'DIAGNOSIS_MEDIA_VERIFIED',
+  'CONFLICT',
+  409,
+  false,
+  'The media has been verified and cannot be abandoned.',
+);
+
+/** Invariant 3 in code: media is not analysed unless the stored safety check allows it. */
+export const DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED = refusal(
+  'DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED',
+  'POLICY',
+  422,
+  false,
+  'The safety check does not allow analysis of this case.',
+);
+
+export const DIAGNOSIS_PROPERTY_ARCHIVED = refusal(
+  'DIAGNOSIS_PROPERTY_ARCHIVED',
+  'CONFLICT',
+  409,
+  false,
+  'The property is archived.',
+);
+
+/** The evidence of a case is read only while it is waiting for or under human review. */
+export const DIAGNOSIS_CASE_NOT_UNDER_REVIEW = refusal(
+  'DIAGNOSIS_CASE_NOT_UNDER_REVIEW',
+  'CONFLICT',
+  409,
+  false,
+  'The case is not waiting for or under human review.',
+);
+
 export const DIAGNOSIS_APPLICATION_ERRORS = Object.freeze([
   DIAGNOSIS_REQUEST_INVALID,
   DIAGNOSIS_MEDIA_LIMITS_NOT_SET,
@@ -355,4 +403,9 @@ export const DIAGNOSIS_APPLICATION_ERRORS = Object.freeze([
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
   DIAGNOSIS_RESULT_NOT_READY,
   DIAGNOSIS_ACTOR_NOT_PERMITTED,
+  DIAGNOSIS_MEDIA_UNVERIFIED,
+  DIAGNOSIS_MEDIA_VERIFIED,
+  DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED,
+  DIAGNOSIS_PROPERTY_ARCHIVED,
+  DIAGNOSIS_CASE_NOT_UNDER_REVIEW,
 ]);

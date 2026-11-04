@@ -4,6 +4,7 @@ import type { ObjectStore } from '@fixora/platform-storage';
 
 import {
   DIAGNOSIS_CASE_NOT_FOUND,
+  DIAGNOSIS_CASE_NOT_UNDER_REVIEW,
   DIAGNOSIS_RESULT_NOT_READY,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
@@ -21,11 +22,13 @@ import {
   toTraceEntry,
 } from './dto.js';
 import {
+  EVIDENCE_LINK_SECONDS,
   type DiagnosisRuntime,
   type UserActor,
   assertUserActor,
   auditActor,
   readId,
+  withLifetime,
 } from '../commands/runtime.js';
 
 /**
@@ -119,6 +122,15 @@ export function getDiagnosticEvidence(
   const actor = assertUserActor(input.actor, 'GetDiagnosticEvidence');
   return withCase(deps, input.caseId, async (tx, aggregate) => {
     if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
+    // L4: a reviewer reads evidence while the case waits for or is under review, not at will
+    const open = await deps.runtime.reviews.findOpenReview(tx, aggregate.case.id);
+    if (
+      open === undefined &&
+      aggregate.case.status !== 'REVIEW_REQUIRED' &&
+      aggregate.case.status !== 'REVIEWING'
+    ) {
+      throw new AppError(DIAGNOSIS_CASE_NOT_UNDER_REVIEW);
+    }
     const assets = aggregate.mediaAssets.filter(
       (a) =>
         a.verifiedAt !== null &&
@@ -134,7 +146,15 @@ export function getDiagnosticEvidence(
     return Object.freeze({
       diagnostic_case_id: aggregate.case.id,
       assets: assets.map((a) => {
-        const signed = store.signRead({ key: a.objectKey });
+        // M3: an explicit short lifetime (the store may shorten it)
+        const signed = withLifetime(
+          (expiresInSeconds) =>
+            store.signRead({
+              key: a.objectKey,
+              ...(expiresInSeconds === undefined ? {} : { expiresInSeconds }),
+            }),
+          EVIDENCE_LINK_SECONDS,
+        );
         return {
           asset_id: a.id,
           content_type: a.contentType,
@@ -167,7 +187,14 @@ export function listHumanReviewQueue(
       .flat()
       .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime())
       .slice(0, limit);
-    return Object.freeze({ reviews: reviews.map(toReviewResponse) });
+    const versions = new Map<string, number>();
+    for (const review of reviews) {
+      const found = await deps.runtime.cases.loadCase(tx, review.diagnosticCaseId);
+      if (found !== undefined) versions.set(review.diagnosticCaseId, found.case.version);
+    }
+    return Object.freeze({
+      reviews: reviews.map((r) => toReviewResponse(r, versions.get(r.diagnosticCaseId) ?? 0)),
+    });
   });
 }
 

@@ -1,11 +1,14 @@
 import type { Transaction } from '@fixora/platform-database';
+import { VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import type { AIAnalysisAggregate, HumanReview } from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_CASE_NOT_EDITABLE,
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
+  DIAGNOSIS_IDEMPOTENCY_MISMATCH,
   DIAGNOSIS_INVALID_STATE_TRANSITION,
+  DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED,
 } from '../../domain/errors/diagnosis-errors.js';
 import { guardEstimateVersionInput } from '../../domain/state-machines/estimate-guard.js';
 import {
@@ -28,7 +31,7 @@ import {
   observed,
   requestInvalid,
 } from './runtime.js';
-import { expectVersion, loadCaseOrNotFound } from './case-commands.js';
+import { checkVersion, loadCaseOrNotFound } from './case-commands.js';
 import type { CommandResult, WorkerCommandBase } from './command-types.js';
 
 export interface PlainTransitionInput extends WorkerCommandBase {
@@ -46,7 +49,16 @@ async function plainTransition(
   assertAiWorker(runtime, name, input.actor);
   return observed(runtime, name, input.caseId, async () => {
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
-    expectVersion(aggregate, input.expectedVersion);
+    await checkVersion(runtime, tx, aggregate, input.expectedVersion, input.operationId);
+    if (operation === 'startAnalysis' && aggregate.case.status === 'MEDIA_PROCESSING') {
+      // Invariant 3 in code, not in a comment: media never reaches an analysis (and so never an AI
+      // vendor) unless the stored submit-time safety check allows it. A case held here waits; how a
+      // held case reaches a reviewer is OD-W2-04 (amendment A-7).
+      const check = await runtime.app.findLatestSafetyCheck(tx, aggregate.case.id);
+      if (check?.allowsResult !== true) {
+        throw new AppError(DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED);
+      }
+    }
     const done = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,
@@ -97,12 +109,10 @@ async function recordAndApply(
   commandName: string,
   forced: Forced,
   input: RecordAnalysisInput,
-  auditAction: string | undefined,
 ): Promise<CommandResult<AnalysisRecordedResponse>> {
   const worker = assertAiWorker(runtime, name, input.actor);
   return observed(runtime, name, input.caseId, async () => {
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
-    expectVersion(aggregate, input.expectedVersion);
     const respond = (
       status: string,
       version: number,
@@ -138,25 +148,28 @@ async function recordAndApply(
       );
     };
 
+    // F2: an operation id that is already committed is a retry. It is replayed before any
+    // pre-check, so the version the first run bumped does not turn the retry into a 409.
+    const stored = await runtime.cases.getOperationCommand(
+      tx,
+      aggregate.case.id,
+      input.operationId,
+    );
+    if (stored === commandName) return replay();
+    if (stored !== undefined) return reject('MALFORMED_OUTPUT', false); // the service refuses: another operation
+    await checkVersion(runtime, tx, aggregate, input.expectedVersion, input.operationId);
+
     if (input.analysis.kind === 'failure') {
       if (!ANALYSIS_FAILURE_REASONS.includes(input.analysis.reason)) {
         throw requestInvalid(['analysis']);
       }
       return reject(input.analysis.reason, false);
     }
-    const stored = await runtime.cases.getOperationCommand(
-      tx,
-      aggregate.case.id,
-      input.operationId,
-    );
     const submission = readAnalysisSubmission(input.analysis.output);
     if (submission === undefined || (forced !== undefined && submission.outcome !== forced)) {
       if (forced !== undefined && submission !== undefined) throw requestInvalid(['outcome']);
-      // Replaying a committed analysis must not turn into a rejection
-      if (stored === commandName) return replay();
       return reject('MALFORMED_OUTPUT', false);
     }
-    if (stored === commandName) return replay();
 
     const [model, prompt, rule, opening] = await Promise.all([
       runtime.versions.getModelVersion(tx, submission.modelVersionId),
@@ -173,7 +186,13 @@ async function recordAndApply(
         findingRulesOk = false;
       }
     }
+    // F8: an input reference of kind media_asset names an asset of this case, never another case's
+    const caseAssets = new Set(aggregate.mediaAssets.map((a) => a.id));
+    const referencesOk = submission.inputReferences.every(
+      (ref) => ref.kind !== 'media_asset' || caseAssets.has(ref.id),
+    );
     if (
+      !referencesOk ||
       model === undefined ||
       prompt === undefined ||
       rule === undefined ||
@@ -221,10 +240,11 @@ async function recordAndApply(
         safetyPolicy,
       },
     });
-    if (auditAction !== undefined) {
+    // F7: the escalation is audited by what was recorded, whichever command recorded it
+    if (submission.outcome === 'SAFETY_ESCALATION') {
       await runtime.audit(tx, {
         actor: auditActor(worker),
-        action: auditAction,
+        action: 'diagnostic-case.escalate-safety',
         resource: { type: 'diagnostic_case', id: aggregate.case.id },
         after: { status: done.aggregate.case.status, version: done.aggregate.case.version },
       });
@@ -238,25 +258,18 @@ async function recordAndApply(
     );
 
     async function replay(): Promise<CommandResult<AnalysisRecordedResponse>> {
-      // the operation id was committed earlier: the service returns the case as it now is
+      // The operation id was committed earlier: the service returns the case as it now is, applying
+      // nothing. The analysis id handed to it is the case's newest real one (it is not read on a replay).
+      const analyses = await runtime.analyses.listAnalyses(tx, aggregate.case.id);
+      const latest = analyses.at(-1)?.analysis.id;
+      if (latest === undefined) return reject('MALFORMED_OUTPUT', false);
       const done = await runtime.transitions.run(tx, {
         caseId: aggregate.case.id,
         operationId: input.operationId,
         expectedVersion: input.expectedVersion,
-        command: {
-          operation: 'applyAnalysisResult',
-          analysisId: aggregate.case.id,
-          safetyPolicy: null,
-        },
+        command: { operation: 'applyAnalysisResult', analysisId: latest, safetyPolicy: null },
       });
-      const analyses = await runtime.analyses.listAnalyses(tx, aggregate.case.id);
-      return respond(
-        done.aggregate.case.status,
-        done.aggregate.case.version,
-        true,
-        analyses.at(-1)?.analysis.id ?? null,
-        null,
-      );
+      return respond(done.aggregate.case.status, done.aggregate.case.version, true, latest, null);
     }
   });
 }
@@ -268,23 +281,14 @@ export const recordAIAnalysis = (
   runtime: DiagnosisRuntime,
   tx: Transaction,
   input: RecordAnalysisInput,
-) => recordAndApply(runtime, tx, 'RecordAIAnalysis', APPLY, undefined, input, undefined);
+) => recordAndApply(runtime, tx, 'RecordAIAnalysis', APPLY, undefined, input);
 
 /** `EscalateSafety`: an analysis with outcome `SAFETY_ESCALATION` (OD-W2-04 keeps other triggers out). */
 export const escalateSafety = (
   runtime: DiagnosisRuntime,
   tx: Transaction,
   input: RecordAnalysisInput,
-) =>
-  recordAndApply(
-    runtime,
-    tx,
-    'EscalateSafety',
-    APPLY,
-    'SAFETY_ESCALATION',
-    input,
-    'diagnostic-case.escalate-safety',
-  );
+) => recordAndApply(runtime, tx, 'EscalateSafety', APPLY, 'SAFETY_ESCALATION', input);
 
 /** `RequestHumanReview`: an analysis with outcome `HUMAN_REVIEW_REQUIRED`, or the open review of a case already waiting. */
 export async function requestHumanReview(
@@ -313,15 +317,7 @@ export async function requestHumanReview(
       }),
     };
   }
-  return recordAndApply(
-    runtime,
-    tx,
-    'RequestHumanReview',
-    APPLY,
-    'HUMAN_REVIEW_REQUIRED',
-    input,
-    undefined,
-  );
+  return recordAndApply(runtime, tx, 'RequestHumanReview', APPLY, 'HUMAN_REVIEW_REQUIRED', input);
 }
 
 export interface PublishInput extends PlainTransitionInput {
@@ -346,7 +342,7 @@ export async function publishPreliminaryResult(
       throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
     }
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
-    expectVersion(aggregate, input.expectedVersion);
+    await checkVersion(runtime, tx, aggregate, input.expectedVersion, input.operationId);
     const done = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,
@@ -407,6 +403,11 @@ export async function publishPreliminaryResult(
 export interface EstimateInput extends WorkerCommandBase {
   readonly caseId: string;
   readonly content: unknown;
+  /**
+   * The highest estimate version number the caller read (0 when there is none): a stale value is
+   * `VERSION_CONFLICT`, so two callers cannot both append "the next" version (F13).
+   */
+  readonly expectedEstimateVersion: number;
   /** Present only so the finality guard can refuse it (invariant 5). */
   readonly finality?: unknown;
 }
@@ -425,10 +426,47 @@ export async function createEstimateVersion(
     if (!['PRELIMINARY_RESULT_READY', 'CUSTOMER_DECISION'].includes(aggregate.case.status)) {
       throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
     }
+    if (!Number.isSafeInteger(input.expectedEstimateVersion) || input.expectedEstimateVersion < 0) {
+      throw requestInvalid(['expected_estimate_version']);
+    }
+    // F13: the operation id makes a retry safe; a retry returns the version the first run appended
+    const recorded = await runtime.cases.recordOperation(
+      tx,
+      aggregate.case.id,
+      input.operationId,
+      'CreateEstimateVersion',
+    );
+    const existing = await runtime.results.findEstimate(tx, aggregate.case.id);
+    if (!recorded.recorded) {
+      const name = await runtime.cases.getOperationCommand(
+        tx,
+        aggregate.case.id,
+        input.operationId,
+      );
+      if (name !== 'CreateEstimateVersion' || existing === undefined) {
+        throw new AppError(DIAGNOSIS_IDEMPOTENCY_MISMATCH);
+      }
+      const prior = await runtime.results.listEstimateVersions(tx, existing.id);
+      const at = prior.at(-1);
+      return {
+        outcome: 'unchanged',
+        aggregateId: aggregate.case.id,
+        data: {
+          diagnostic_case_id: aggregate.case.id,
+          estimate_id: existing.id,
+          version_number: at?.versionNumber ?? 0,
+          finality: 'NON_FINAL',
+        },
+      };
+    }
     const estimate =
-      (await runtime.results.findEstimate(tx, aggregate.case.id)) ??
+      existing ??
       (await runtime.results.createEstimate(tx, { diagnosticCaseId: aggregate.case.id }));
     const versions = await runtime.results.listEstimateVersions(tx, estimate.id);
+    const current = versions.reduce((max, v) => Math.max(max, v.versionNumber), 0);
+    if (current !== input.expectedEstimateVersion) {
+      throw new AppError(VERSION_CONFLICT, { details: { current_version: current } });
+    }
     const scopes = await runtime.results.listPreliminaryScopes(tx, aggregate.case.id);
     const appended = await runtime.results.appendEstimateVersion(tx, {
       estimateId: estimate.id,

@@ -271,3 +271,43 @@ export const DIAGNOSIS_PERMISSIONS: readonly DiagnosisPermission[] = Object.free
   DIAGNOSTIC_REVIEW_COMPLETE,
   DIAGNOSTIC_EVIDENCE_READ,
 ]);
+
+/** The service's name for an operation (`submitCase` is recorded as `SubmitCase`). */
+export const operationRecordName = (operation: string): string =>
+  `${operation.charAt(0).toUpperCase()}${operation.slice(1)}`;
+
+/**
+ * True when `operationId` was already committed for the case (a retry of a finished command). The
+ * pre-checks of a command, the version above all, are skipped for such a retry so that the
+ * transition service can replay it: a replay returns the prior result and applies nothing
+ * (FIX-DIAG-002 F2; specification section 13).
+ */
+export async function isCommitted(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  caseId: string,
+  operationId: string,
+): Promise<boolean> {
+  return (await runtime.cases.getOperationCommand(tx, caseId, operationId)) !== undefined;
+}
+
+/** The lifetimes of the links this domain hands out (FIX-DIAG-002 M2, M3); the store may shorten them. */
+export const UPLOAD_LINK_SECONDS = 900;
+export const EVIDENCE_LINK_SECONDS = 300;
+
+/**
+ * Signs with an explicit short lifetime. A store whose configured lifetime is shorter refuses a
+ * longer request, so the request is retried with the store's own (shorter) lifetime: a link never
+ * outlives the shorter of the two. The link is a bearer credential and is never logged.
+ */
+export function withLifetime<T>(
+  sign: (expiresInSeconds: number | undefined) => T,
+  seconds: number,
+): T {
+  try {
+    return sign(seconds);
+  } catch (error) {
+    if (error instanceof TypeError) return sign(undefined);
+    throw error;
+  }
+}

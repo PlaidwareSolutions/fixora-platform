@@ -19,6 +19,10 @@ export interface PropertyContext {
   readonly version: number;
   /** `{ geography: {...} }`, the subject path of the safety policy (ADR-0010 PE-2). */
   readonly scope: unknown;
+  /** True when Home Intelligence reports the property archived (FIX-DIAG-002 L3). */
+  readonly archived: boolean;
+  /** Whether the equipment is the property's own, asked of Home Intelligence (L3). */
+  readonly hasEquipment: (equipmentId: string) => Promise<boolean>;
 }
 
 export interface UserCommandBase {

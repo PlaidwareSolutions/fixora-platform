@@ -7,9 +7,11 @@ import { isRecord } from './checks.js';
  * price or range is computed or shown in Wave 2), the guard FIX-DIAG-001 plan section 7a left to
  * this requirement's shape validator. A preliminary scope or an estimate version carries content
  * whose leaves are strings, booleans and null only: a number is refused, a key that names a money
- * term is refused, and a string holding a currency amount is refused. It is conservative on purpose
- * (a legitimate quantity travels as a string); loosening it is a reviewed change once the founder
- * allows figures. Fixed messages: the offending value never appears in an error.
+ * term is refused, and a string is refused if it holds a currency amount, any digit, or a number
+ * word (zero to ninety, hundred, thousand, million, dozen). Prose that carries no figure still
+ * passes; a quantity cannot travel in a string either (it would be a figure by another route), so
+ * the content is words, not amounts. It is conservative on purpose and refuses some innocent prose
+ * ("one of the parts"); loosening it is a reviewed change once the founder allows figures. Fixed messages: the offending value never appears in an error.
  */
 
 /** Key tokens (split on case, `_`, `-` and digits) that name a money figure. */
@@ -37,12 +39,56 @@ const MONEY_TOKENS: ReadonlySet<string> = new Set([
   'quote',
 ]);
 
+/** Number words: a figure spelled out is still a figure ("about five hundred"). */
+const NUMBER_WORDS: ReadonlySet<string> = new Set([
+  'zero',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+  'eleven',
+  'twelve',
+  'thirteen',
+  'fourteen',
+  'fifteen',
+  'sixteen',
+  'seventeen',
+  'eighteen',
+  'nineteen',
+  'twenty',
+  'thirty',
+  'forty',
+  'fifty',
+  'sixty',
+  'seventy',
+  'eighty',
+  'ninety',
+  'hundred',
+  'thousand',
+  'million',
+  'billion',
+  'dozen',
+]);
+
 const CURRENCY_SYMBOL_AMOUNT = /[$€£¥]\s*\d|\d\s*[$€£¥]/u;
 const CURRENCY_WORD_AMOUNT = /\d\s*(?:usd|dollars?|bucks|cents?)\b|\b(?:usd|dollars?)\s*\d/iu;
 const MAX_DEPTH = 8;
 const MAX_NODES = 2000;
 
-export type FigureViolation = 'not-object' | 'number' | 'money-key' | 'currency-text' | 'too-large';
+export type FigureViolation =
+  | 'not-object'
+  | 'number'
+  | 'money-key'
+  | 'currency-text'
+  | 'digit-text'
+  | 'number-word'
+  | 'too-large';
 
 function tokens(key: string): string[] {
   return key
@@ -61,9 +107,11 @@ export function findFigure(content: unknown): FigureViolation | undefined {
     if (nodes > MAX_NODES || depth > MAX_DEPTH) return 'too-large';
     if (value === null || typeof value === 'boolean') return undefined;
     if (typeof value === 'string') {
-      return CURRENCY_SYMBOL_AMOUNT.test(value) || CURRENCY_WORD_AMOUNT.test(value)
-        ? 'currency-text'
-        : undefined;
+      if (CURRENCY_SYMBOL_AMOUNT.test(value) || CURRENCY_WORD_AMOUNT.test(value)) {
+        return 'currency-text';
+      }
+      if (/\d/u.test(value)) return 'digit-text';
+      return tokens(value).some((token) => NUMBER_WORDS.has(token)) ? 'number-word' : undefined;
     }
     if (typeof value === 'number') return 'number';
     if (Array.isArray(value)) {

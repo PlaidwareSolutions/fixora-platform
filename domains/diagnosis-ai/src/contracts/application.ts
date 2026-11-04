@@ -32,8 +32,10 @@ import {
 } from '../application/commands/case-commands.js';
 import type { Command } from '../application/commands/command-types.js';
 import {
+  type AbandonMediaUploadInput,
   type ConfirmMediaUploadInput,
   type RequestMediaUploadInput,
+  abandonMediaUpload,
   confirmMediaUpload,
   requestMediaUpload,
 } from '../application/commands/media-commands.js';
@@ -162,6 +164,7 @@ export type {
   CreateCaseInput,
   RecordIntakeInput,
   SubmitInput,
+  AbandonMediaUploadInput,
   ConfirmMediaUploadInput,
   RequestMediaUploadInput,
   ReviewCommandInput,
@@ -201,6 +204,7 @@ export interface DiagnosisCommands {
   readonly submitDiagnosticCase: Command<SubmitInput, SubmittedResponse>;
   readonly requestMediaUpload: Command<RequestMediaUploadInput, UploadRequestResponse>;
   readonly confirmMediaUpload: Command<ConfirmMediaUploadInput, MediaAssetResponse>;
+  readonly abandonMediaUpload: Command<AbandonMediaUploadInput, MediaAssetResponse>;
   readonly startMediaProcessing: Command<PlainTransitionInput, CaseTransitionResponse>;
   readonly startAnalysis: Command<PlainTransitionInput, CaseTransitionResponse>;
   readonly recordAIAnalysis: Command<RecordAnalysisInput, AnalysisRecordedResponse>;
@@ -234,7 +238,6 @@ export interface DiagnosisApplication {
   readonly permissions: typeof DIAGNOSIS_PERMISSIONS;
   /** Registered at start-up by the composition; whether a retention-hold port was composed. */
   readonly retentionHold: RetentionHoldPort | undefined;
-  readonly runtime: DiagnosisRuntime;
 }
 
 export function createDiagnosisApplication(
@@ -302,6 +305,7 @@ export function createDiagnosisApplication(
     submitDiagnosticCase: bind(submitDiagnosticCase),
     requestMediaUpload: bind(requestMediaUpload),
     confirmMediaUpload: bind(confirmMediaUpload),
+    abandonMediaUpload: bind(abandonMediaUpload),
     startMediaProcessing: bind(startMediaProcessing),
     startAnalysis: bind(startAnalysis),
     recordAIAnalysis: bind(recordAIAnalysis),
@@ -330,6 +334,5 @@ export function createDiagnosisApplication(
     }),
     permissions: DIAGNOSIS_PERMISSIONS,
     retentionHold: options.retentionHold,
-    runtime,
   });
 }
