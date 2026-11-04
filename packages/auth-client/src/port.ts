@@ -98,6 +98,13 @@ export interface SignInProvider {
    * provider cannot). Needs a live session and a user gesture; sign-in with a passkey is `signIn`.
    */
   registerPasskey?(): Promise<RegisterPasskeyOutcome>;
+  /**
+   * A stable, non-secret id of the signed-in person at the provider (additive after the freeze;
+   * absent when the provider cannot tell). The session controller compares it before and after an
+   * in-place re-sign-in, so a different person never inherits the first person's screen. Never
+   * shown, logged or sent anywhere.
+   */
+  subject?(): string | undefined;
   /** The credential for the next API request, refreshed by the provider as needed; `undefined` when signed out. */
   credential(): Promise<string | undefined>;
   /** Ends the session at the provider and clears every copy the adapter holds. Never throws. */

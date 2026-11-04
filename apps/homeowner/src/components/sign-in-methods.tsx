@@ -6,15 +6,7 @@ import { type SyntheticEvent, useState } from 'react';
 import { StateView, type ViewState } from './state-view';
 import { useServices } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
-
-const REASON_STATE: Readonly<Record<string, ViewState>> = {
-  invalid: 'validation',
-  expired: 'session_expired',
-  rate_limited: 'rate_limited',
-  unavailable: 'provider_unavailable',
-  cancelled: 'aborted',
-  not_supported: 'sign_in_unavailable',
-};
+import { stateOfSignInFailure } from '../lib/sign-in-reasons';
 
 /**
  * The sign-in methods of the composed provider (FIX-HO-001 D9), shared by `/sign-in` and the in-place
@@ -28,6 +20,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
   const [codeSent, setCodeSent] = useState(false);
+  const [resent, setResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ViewState | undefined>(undefined);
 
@@ -37,7 +30,11 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
     reporter.report({ kind: 'funnel', name: 'sign_in_started', route: ROUTES.signIn });
     const outcome = await session.signIn(request);
     setBusy(false);
-    if (outcome.kind === 'failed') setFailure(REASON_STATE[outcome.reason] ?? 'unexpected');
+    if (outcome.kind === 'failed') {
+      const state = stateOfSignInFailure(outcome.reason);
+      setFailure(state);
+      reporter.report({ kind: 'error', name: 'sign_in_failed', route: ROUTES.signIn, state });
+    }
     if (outcome.kind === 'signed_in')
       reporter.report({ kind: 'funnel', name: 'sign_in_completed', route: ROUTES.signIn });
     return outcome;
@@ -48,6 +45,20 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
     void run(request()).then((outcome) => {
       if (outcome.kind === 'code_sent') setCodeSent(true);
     });
+  };
+
+  // a new code to the same address, and a way back to a mistyped one (review 17)
+  const resend = () => {
+    setCode('');
+    void run({ method: 'email_code', step: 'send', email }).then((outcome) => {
+      if (outcome.kind === 'code_sent') setResent(true);
+    });
+  };
+  const changeEmail = () => {
+    setCodeSent(false);
+    setResent(false);
+    setCode('');
+    setFailure(undefined);
   };
 
   if (provider.methods.length === 0) return <StateView state="sign_in_unavailable" />;
@@ -91,6 +102,15 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             <button type="submit" disabled={busy}>
               Continue
             </button>
+            {resent ? <p role="status">We sent a new code to {email}.</p> : null}
+            <p>
+              <button type="button" disabled={busy} onClick={resend}>
+                Send a new code
+              </button>{' '}
+              <button type="button" disabled={busy} onClick={changeEmail}>
+                Use a different email
+              </button>
+            </p>
           </form>
         ) : (
           <form onSubmit={submit(() => ({ method: 'email_code', step: 'send', email }))}>

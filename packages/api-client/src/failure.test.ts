@@ -13,6 +13,8 @@ describe('classifyFailure', () => {
     [401, 'AUTH_REQUIRED', 'session_expired'],
     [401, 'AUTH_CREDENTIAL_INVALID', 'session_expired'],
     [401, 'AUTH_CREDENTIAL_EXPIRED', 'session_expired'],
+    [401, 'AUTH_RECENT_SIGN_IN_REQUIRED', 'session_expired'], // not the `_REQUIRED` validation family
+    [401, 'AUTH_MULTI_FACTOR_REQUIRED', 'session_expired'],
     [503, 'AUTH_PROVIDER_UNAVAILABLE', 'provider_unavailable'],
     [403, 'AUTH_FORBIDDEN', 'forbidden'],
     [403, 'API_ACTOR_NOT_REGISTERED', 'not_registered'],

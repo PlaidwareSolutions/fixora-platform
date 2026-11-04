@@ -114,4 +114,63 @@ describe('runCommand', () => {
     expect(waits).toEqual([2000]);
     expect(outcome).toMatchObject({ ok: false, state: 'rate_limited' });
   });
+
+  it('does not sit through a long Retry-After: it ends at once with the state and the wait (review 14)', async () => {
+    const waits: number[] = [];
+    let sent = 0;
+    const limited: ApiResult<never> = {
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: 429,
+        code: 'RATE_LIMITED',
+        message: '',
+        retryable: true,
+        details: {},
+        retryAfterMs: 60_000,
+        correlationId: C,
+      },
+    };
+    const outcome = await runCommand(
+      () => {
+        sent += 1;
+        return Promise.resolve(limited);
+      },
+      {
+        attempts: 3,
+        sleep: (ms) => {
+          waits.push(ms);
+          return Promise.resolve();
+        },
+      },
+    );
+    expect(sent).toBe(1);
+    expect(waits).toEqual([]);
+    expect(outcome).toMatchObject({ ok: false, state: 'rate_limited', retryAfterMs: 60_000 });
+  });
+
+  it('still sleeps through a wait at the cap', async () => {
+    const waits: number[] = [];
+    const limited: ApiResult<never> = {
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: 429,
+        code: 'RATE_LIMITED',
+        message: '',
+        retryable: true,
+        details: {},
+        retryAfterMs: 10_000,
+        correlationId: C,
+      },
+    };
+    await runCommand(() => Promise.resolve(limited), {
+      attempts: 2,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    expect(waits).toEqual([10_000]);
+  });
 });

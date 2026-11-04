@@ -32,7 +32,7 @@ import type {
 interface VendorSession {
   getTokens(): { readonly session_token: string; readonly session_jwt: string } | null;
   /** The local session, with the time it started (ISO 8601). */
-  getSync(): { readonly started_at: string } | null;
+  getSync(): { readonly started_at: string; readonly user_id?: string } | null;
   /** Without a duration the provider checks the session and leaves its expiry where it is. */
   authenticate(options?: { session_duration_minutes: number }): Promise<unknown>;
   /** `forceClear` drops the local session even when the provider call fails. */
@@ -124,6 +124,8 @@ export interface StytchSignInOptions {
 const PUBLIC_TOKEN = /^public-token-(test|live)-[A-Za-z0-9-]{8,128}$/;
 const EMAIL_CODE_MINUTES = 10;
 
+const DEPLOYMENT_ERROR = /domain|origin|redirect|public_token|project|sdk|cors/i;
+
 function reasonOf(error: unknown): SignInFailureReason {
   const status =
     typeof error === 'object' && error !== null
@@ -136,6 +138,11 @@ function reasonOf(error: unknown): SignInFailureReason {
   if (status === 429) return 'rate_limited';
   if (type === 'weak_password') return 'weak_password';
   if (typeof type === 'string' && type.includes('expired')) return 'expired';
+  // a project or deployment problem (an origin or redirect URL the dashboard does not authorise, a
+  // wrong public token) is the app's fault, never "check what you entered"; the error type names
+  // are from Stytch's public reference and are unverified against a live project
+  if (typeof type === 'string' && DEPLOYMENT_ERROR.test(type)) return 'unavailable';
+  if ((status === 401 || status === 403) && typeof type !== 'string') return 'unavailable';
   if (typeof status === 'number' && status >= 400 && status < 500) return 'invalid';
   if (error instanceof DOMException && error.name === 'NotAllowedError') return 'cancelled';
   return 'unavailable';
@@ -153,10 +160,12 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     options.load ?? (() => import('@stytch/vanilla-js/headless'));
   let client: Promise<VendorClient> | undefined;
   let methodId: string | undefined;
+  let loaded: VendorClient | undefined;
   const vendor = (): Promise<VendorClient> => {
-    client ??= load().then(
-      (module) => module.createStytchHeadlessClient(options.publicToken) as VendorClient,
-    );
+    client ??= load().then((module) => {
+      loaded = module.createStytchHeadlessClient(options.publicToken) as VendorClient;
+      return loaded;
+    });
     return client;
   };
   // the duration is asked for only when a session is created: restoring never extends it, so a
@@ -270,6 +279,12 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
       } catch (error) {
         return { kind: 'failed', reason: reasonOf(error) };
       }
+    },
+    subject(): string | undefined {
+      // the SDK's local session is read synchronously once the SDK has loaded; before that, unknown
+      if (loaded === undefined) return undefined;
+      const id = loaded.session.getSync()?.user_id;
+      return typeof id === 'string' && id !== '' ? id : undefined;
     },
     async credential() {
       const sdk = await vendor();

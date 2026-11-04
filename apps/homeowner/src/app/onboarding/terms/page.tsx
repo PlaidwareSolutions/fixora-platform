@@ -17,8 +17,8 @@ function Terms() {
     (correlationId) => api.call('getCurrentUserContext', { correlationId }),
     'me',
   );
-  const registration = useCommand();
-  const acceptance = useCommand();
+  const registration = useCommand(retry);
+  const acceptance = useCommand(retry);
   const registering = useRef(false);
   const context = result.phase === 'success' ? result.data : undefined;
 
@@ -60,6 +60,7 @@ function Terms() {
       <StateView
         state={registration.outcome.state}
         reference={registration.outcome.failure.correlationId}
+        retryAfterMs={registration.outcome.retryAfterMs}
         onRetry={register}
         alwaysRetry
       />
@@ -79,6 +80,7 @@ function Terms() {
         <StateView
           state={acceptance.outcome.state}
           reference={acceptance.outcome.failure.correlationId}
+          retryAfterMs={acceptance.outcome.retryAfterMs}
         />
       ) : null}
       <button

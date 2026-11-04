@@ -165,3 +165,151 @@ describe('passkey registration through the controller', () => {
     expect(await bare.registerPasskey()).toEqual({ kind: 'failed', reason: 'not_supported' });
   });
 });
+
+describe('session renewal (FIX-HO-001 review 2)', () => {
+  type Answer = 'ok' | 'expired';
+  function provider(restores: Array<'signed_in' | 'signed_out' | 'unavailable'>) {
+    const calls = { restore: 0 };
+    const value: SignInProvider = {
+      name: 'scripted',
+      methods: ['email_code'],
+      oauthProviders: [],
+      contentSecurityOrigins: { connect: [], frame: [], script: [] },
+      restore: () => {
+        calls.restore += 1;
+        return Promise.resolve(restores.shift() ?? 'signed_out');
+      },
+      signIn: () => Promise.resolve({ kind: 'signed_in' }),
+      credential: () => Promise.resolve('c'),
+      signOut: () => Promise.resolve(),
+    };
+    return { value, calls };
+  }
+  const expired = (answer: Answer) => answer === 'expired';
+
+  async function signedIn(restores: Array<'signed_in' | 'signed_out' | 'unavailable'>) {
+    const { value, calls } = provider(['signed_in', ...restores]);
+    const controller = createSessionController({ provider: value });
+    await controller.restore();
+    calls.restore = 0;
+    return { controller, calls };
+  }
+
+  it('renews once and resends once: a renewed session never reaches the expired state', async () => {
+    const { controller, calls } = await signedIn(['signed_in']);
+    const answers: Answer[] = ['expired', 'ok'];
+    let sent = 0;
+    const result = await controller.withRenewal(() => {
+      sent += 1;
+      return Promise.resolve(answers.shift() ?? 'expired');
+    }, expired);
+    expect(result).toBe('ok');
+    expect(sent).toBe(2);
+    expect(calls.restore).toBe(1);
+    expect(controller.getState().status).toBe('signed_in');
+  });
+
+  it('marks the session expired when the provider cannot renew it, without resending', async () => {
+    const { controller, calls } = await signedIn(['signed_out']);
+    let sent = 0;
+    const result = await controller.withRenewal(() => {
+      sent += 1;
+      return Promise.resolve<Answer>('expired');
+    }, expired);
+    expect(result).toBe('expired');
+    expect(sent).toBe(1);
+    expect(calls.restore).toBe(1);
+    expect(controller.getState().status).toBe('session_expired');
+  });
+
+  it('never loops: still expired after the renewal and the one resend marks it expired', async () => {
+    const { controller, calls } = await signedIn(['signed_in', 'signed_in', 'signed_in']);
+    let sent = 0;
+    await controller.withRenewal(() => {
+      sent += 1;
+      return Promise.resolve<Answer>('expired');
+    }, expired);
+    expect(sent).toBe(2);
+    expect(calls.restore).toBe(1);
+    expect(controller.getState().status).toBe('session_expired');
+  });
+
+  it('leaves a call that was not refused alone, and shares one renewal between concurrent calls', async () => {
+    const { controller, calls } = await signedIn(['signed_in']);
+    expect(await controller.withRenewal(() => Promise.resolve<Answer>('ok'), expired)).toBe('ok');
+    expect(calls.restore).toBe(0);
+    const first = new Map<number, Answer>();
+    const run = (id: number) =>
+      controller.withRenewal(() => {
+        const seen = first.get(id);
+        first.set(id, 'ok');
+        return Promise.resolve<Answer>(seen === undefined ? 'expired' : 'ok');
+      }, expired);
+    expect(await Promise.all([run(1), run(2)])).toEqual(['ok', 'ok']);
+    expect(calls.restore).toBe(1);
+  });
+});
+
+describe('a different person signing in over an expired session (FIX-HO-001 review 16)', () => {
+  function withPeople(people: Array<string | undefined>) {
+    let current: string | undefined;
+    const value: SignInProvider = {
+      name: 'scripted',
+      methods: ['email_code'],
+      oauthProviders: [],
+      contentSecurityOrigins: { connect: [], frame: [], script: [] },
+      restore: () => {
+        current = people.shift();
+        return Promise.resolve('signed_in');
+      },
+      signIn: () => {
+        current = people.shift();
+        return Promise.resolve({ kind: 'signed_in' });
+      },
+      subject: () => current,
+      credential: () => Promise.resolve('c'),
+      signOut: () => Promise.resolve(),
+    };
+    return value;
+  }
+  const request = { method: 'email_code', step: 'confirm', code: '1' } as const;
+
+  it('runs the sign-out cleanups, drops the deep link and bumps the epoch', async () => {
+    const storage = memoryStorage();
+    const destinations = createDestinationStore(storage);
+    const controller = createSessionController({
+      provider: withPeople(['user-a', 'user-b']),
+      destinations,
+    });
+    await controller.restore();
+    let cleaned = 0;
+    controller.onSignOut(() => {
+      cleaned += 1;
+    });
+    destinations.remember('/households/a');
+    controller.markExpired();
+    await controller.signIn(request);
+    expect(cleaned).toBe(1);
+    expect(destinations.take()).toBeUndefined();
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
+
+  it('keeps the screen when the same person signs in again, or the provider cannot tell', async () => {
+    for (const people of [
+      ['user-a', 'user-a'],
+      [undefined, 'user-b'],
+      ['user-a', undefined],
+    ]) {
+      const controller = createSessionController({ provider: withPeople(people) });
+      await controller.restore();
+      let cleaned = 0;
+      controller.onSignOut(() => {
+        cleaned += 1;
+      });
+      controller.markExpired();
+      await controller.signIn(request);
+      expect(cleaned).toBe(0);
+      expect(controller.getState()).toEqual({ status: 'signed_in' });
+    }
+  });
+});

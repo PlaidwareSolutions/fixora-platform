@@ -329,3 +329,80 @@ describe('the passkey domain (FIX-HO-001 review 1)', () => {
     expect(reads).toBe(1);
   });
 });
+
+describe('the provider user id (FIX-HO-001 review 16)', () => {
+  it('is the local session user id once the SDK is loaded, never a credential', async () => {
+    const { load } = fakeSdk();
+    const provider = createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 1,
+      passkeyDomain: 'h',
+      load,
+    });
+    expect(provider.subject?.()).toBeUndefined();
+    await provider.restore();
+    expect(provider.subject?.()).toBeUndefined(); // no local session in this fake
+
+    const withUser = fakeSdk({
+      session: {
+        getTokens: () => ({ session_token: 's', session_jwt: 'a.b.c' }),
+        getSync: () => ({ started_at: '2026-11-01T00:00:00Z', user_id: 'user-test-1' }),
+        authenticate: () => Promise.resolve({}),
+        revoke: () => Promise.resolve({}),
+      },
+    });
+    const live = createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 60 * 24 * 365,
+      passkeyDomain: 'h',
+      load: withUser.load,
+      now: () => Date.parse('2026-11-02T00:00:00Z'),
+    });
+    await live.restore();
+    expect(live.subject?.()).toBe('user-test-1');
+  });
+});
+
+describe('a refusal that is the deployment, not the person (FIX-HO-001 review 18)', () => {
+  const rejecting = (status: number, type?: string) =>
+    fakeSdk({
+      passwords: {
+        authenticate: () =>
+          Promise.reject(
+            Object.assign(new Error('x'), {
+              status_code: status,
+              ...(type === undefined ? {} : { error_type: type }),
+            }),
+          ),
+      },
+    });
+  const reasonFor = async (status: number, type?: string) => {
+    const provider = createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 1,
+      passkeyDomain: 'h',
+      load: rejecting(status, type).load,
+    });
+    return provider.signIn({ method: 'password', email: 'e', password: 'p' });
+  };
+
+  it.each([
+    [401, 'unauthorized_domain'],
+    [401, 'redirect_url_not_allowed'],
+    [403, 'invalid_public_token'],
+    [401, undefined],
+  ] as const)('%i %s is reported as the service being unavailable', async (status, type) => {
+    expect(await reasonFor(status, type)).toEqual({ kind: 'failed', reason: 'unavailable' });
+  });
+
+  it('still reads a wrong password or code as invalid', async () => {
+    expect(await reasonFor(401, 'unauthorized_credentials')).toEqual({
+      kind: 'failed',
+      reason: 'invalid',
+    });
+    expect(await reasonFor(400, 'otp_code_not_found')).toEqual({
+      kind: 'failed',
+      reason: 'invalid',
+    });
+  });
+});

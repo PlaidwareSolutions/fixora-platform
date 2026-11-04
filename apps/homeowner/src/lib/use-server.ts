@@ -8,11 +8,11 @@ import {
   type Intent,
   classifyFailure,
   createCorrelation,
-  runCommand,
 } from '@fixora/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './app-context';
+import { isExpiredAnswer, submitCommand } from './commands';
 
 /**
  * Server reads and submissions of the screens (FIX-HO-001 D9, D12). Remote data is held only as a
@@ -53,26 +53,26 @@ export function useLoad<T>(
   useEffect(() => {
     let live = true;
     const { correlationId } = createCorrelation();
-    void loader.current(correlationId).then((answer) => {
-      if (!live) return;
-      if (answer.ok) {
-        setStored({ token, result: { phase: 'success', data: answer.data } });
-        return;
-      }
-      const state = classifyFailure(answer.failure);
-      if (state === 'session_expired') {
-        expiredLoad.current = true;
-        session.markExpired();
-      }
-      reporter.report({
-        kind: 'error',
-        name: 'load_failed',
-        route: window.location.pathname,
-        state,
-        correlationId,
+    // a refused credential is renewed once where the provider allows it (review 2) before the person is asked
+    void session
+      .withRenewal(() => loader.current(correlationId), isExpiredAnswer)
+      .then((answer) => {
+        if (!live) return;
+        if (answer.ok) {
+          setStored({ token, result: { phase: 'success', data: answer.data } });
+          return;
+        }
+        const state = classifyFailure(answer.failure);
+        if (state === 'session_expired') expiredLoad.current = true; // the controller has marked it
+        reporter.report({
+          kind: 'error',
+          name: 'load_failed',
+          route: window.location.pathname,
+          state,
+          correlationId,
+        });
+        setStored({ token, result: { phase: 'error', state, failure: answer.failure } });
       });
-      setStored({ token, result: { phase: 'error', state, failure: answer.failure } });
-    });
     return () => {
       live = false;
     };
@@ -89,24 +89,34 @@ export function useLoad<T>(
  * One submission: its intent (one `Idempotency-Key`) is kept across retries of the same submission
  * and dropped only after a success, so a retry after a timeout or an offline failure reuses the key.
  */
-export function useCommand<T>(): {
+export function useCommand<T>(
+  /** Reloads what the screen shows; a version conflict calls it (AC-10). */
+  refetch?: () => void,
+): {
   readonly pending: boolean;
   readonly outcome: CommandOutcome<T> | undefined;
   readonly submit: (send: (intent: Intent) => Promise<ApiResult<T>>) => Promise<CommandOutcome<T>>;
 } {
   const { session } = useServices();
   const intent = useRef<Intent | undefined>(undefined);
+  const reload = useRef(refetch);
+  useEffect(() => {
+    reload.current = refetch;
+  });
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<CommandOutcome<T> | undefined>(undefined);
   const submit = useCallback(
     async (send: (intent: Intent) => Promise<ApiResult<T>>) => {
       setPending(true);
-      const result = await runCommand(
+      const result = await submitCommand({
+        session,
         send,
-        intent.current === undefined ? {} : { intent: intent.current },
-      );
+        ...(intent.current === undefined ? {} : { intent: intent.current }),
+        refetch: () => {
+          reload.current?.();
+        },
+      });
       intent.current = result.ok ? undefined : result.intent;
-      if (!result.ok && result.state === 'session_expired') session.markExpired();
       setOutcome(result);
       setPending(false);
       return result;
