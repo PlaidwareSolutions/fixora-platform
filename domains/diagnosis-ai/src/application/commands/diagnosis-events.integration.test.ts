@@ -106,8 +106,8 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
   const short = (row: OutboxEventRow): string => row.event_type.replace('fixora.diagnosis_ai.', '');
   /**
    * The event types of a case in outbox order. Rows of one transaction share a millisecond and so
-   * sort by event id; the platform orders the events of an aggregate by `case_version`, and events
-   * of one transition share it (plan critique 6). Callers compare such a group as a set.
+   * sort by event id, so the platform gives them no order; events of one transition share a
+   * `case_version` (plan critique 6). Callers compare such a group as a set.
    */
   const types = async (caseId: string): Promise<string[]> =>
     (await readOutboxEvents(db(), { aggregateId: caseId })).map(short);
@@ -482,7 +482,6 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
 
   test('a refused command appends nothing', async () => {
     const app = make();
-    safety.script(new AppError(POLICY_UNRESOLVED));
     const c = await open(app);
     const refusedStale = inTx((tx) =>
       app.commands.submitDiagnosticCase(tx, {
@@ -495,7 +494,56 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
     );
     await expect(refusedStale).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
     expect(await types(c.caseId)).toEqual(['diagnostic_case_created']);
-    safety.script(ALLOW);
+  });
+
+  test('a submit whose safety evaluation fails appends nothing', async () => {
+    const app = make();
+    const c = await open(app);
+    safety.script(new Error('policy source down'));
+    try {
+      await expect(submit(app, c)).rejects.toMatchObject({
+        code: 'DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE',
+      });
+    } finally {
+      safety.script(ALLOW);
+    }
+    expect(await types(c.caseId)).toEqual(['diagnostic_case_created']);
+  });
+
+  test('an unresolved policy holds the case: submitted, then never analysed', async () => {
+    const app = make();
+    const c = await open(app);
+    safety.script(new AppError(POLICY_UNRESOLVED));
+    try {
+      const held = await submit(app, c);
+      const m = await worker2(app, held, 'startMediaProcessing', newId());
+      await expect(worker2(app, m, 'startAnalysis', newId())).rejects.toMatchObject({
+        code: 'DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED',
+      });
+    } finally {
+      safety.script(ALLOW);
+    }
+    const published = await types(c.caseId);
+    expect(published).toContain('diagnostic_case_submitted');
+    expect(published).not.toContain('ai_analysis_started');
+  });
+
+  test('two concurrent runs of one analysis operation publish one analysis', async () => {
+    const app = make();
+    const versions = await inTx((tx) => registerVersions(tx));
+    const c = await submit(app, await open(app));
+    const m = await worker2(app, c, 'startMediaProcessing', newId());
+    const a = await worker2(app, m, 'startAnalysis', newId());
+    const operation = newId();
+    const input = { kind: 'output' as const, output: submission(versions, 'SAFETY_ESCALATION') };
+    const runs = await Promise.allSettled([
+      record(app, a, input, operation),
+      record(app, a, input, operation),
+    ]);
+    expect(runs.some((run) => run.status === 'fulfilled')).toBe(true);
+    const published = await types(c.caseId);
+    expect(published.filter((name) => name === 'ai_analysis_completed')).toHaveLength(1);
+    expect(published.filter((name) => name === 'safety_escalated')).toHaveLength(1);
   });
 
   test('MEDIA_PROCESSING_COMPLETED is accepted by the real outbox: committed with its transaction, absent when that rolls back (D-2)', async () => {

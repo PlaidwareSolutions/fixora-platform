@@ -1,6 +1,6 @@
 # FIX-DIAG-004 - Diagnosis & AI: canonical events and consumers
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 04 of 20  
 **Priority:** P0  
@@ -147,8 +147,8 @@ None.
 
 ## Acceptance Criteria
 
-- AC-01 (A) Each of the 14 events has a registered contract and is appended in the same transaction as its change; a rolled-back change leaves no row.
-- AC-02 (A) A duplicate delivery of each consumed event is processed once.
+- [x] AC-01 (A) Each of the 14 events has a registered contract and is appended in the same transaction as its change; a rolled-back change leaves no row.
+- [x] AC-02 (A) A duplicate delivery of each consumed event is processed once.
 - AC-03 (B) A set of invalid media (wrong type, oversize, corrupt, other owner) is rejected before any provider call.
 - AC-04 (B) Each job is idempotent: a repeated run produces one result.
 - AC-05 (C) Provider timeout, malformed output and unsupported content never produce `PRELIMINARY_RESULT_READY`.
@@ -156,8 +156,13 @@ None.
 - AC-07 (C) CI passes with the fake provider only; no vendor name appears outside the adapter.
 - AC-08 (D) The raw-media class deletes one year after close in integration tests, not while a hold is active or the hold query fails.
 - AC-09 (D) Account deletion removes personal media and personal data and keeps anonymised property facts; nothing is deleted while OD-0011-2 is open in a real environment.
-- AC-10 `pnpm events:validate` passes with the new registered events.
+- [x] AC-10 `pnpm events:validate` passes with the new registered events.
 - AC-11 The AI worker starts, processes a test job and stops cleanly in the integration smoke test.
+
+**Recorded notes (2026-11-05, Part A; this row is DONE when Part A is DONE, and AC-03 to AC-09 and AC-11 belong to Parts B to D):**
+
+- AC-01: thirteen of the fourteen events are appended by their commands. `MEDIA_PROCESSING_COMPLETED` is registered and proven through the real outbox, but nothing writes the per-asset result until FIX-DIAG-006, so it has no call site yet.
+- AC-02: Part A adds no consumer. The primary flow allows `PROPERTY_CREATED` and `EQUIPMENT_IDENTIFIED` only if the plan shows a use, and that context is read synchronously (plan D-3). The duplicate-delivery proof belongs to the consumers of Parts B and D.
 
 ## Unit Tests
 

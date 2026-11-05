@@ -92,3 +92,18 @@ Shared files with lanes running now: `contracts/events/registry.json`, `packages
 ### 7.2 Battery (final commit, Redis db 7)
 
 secrets:scan, lint, format:check, typecheck, test:architecture (27), test (3,465 vitest and 1,315 node tests), build, bundles:check, contracts:validate, test:contract (69), events:validate (41 registered contracts), db:validate, test:integration on PostgreSQL 16 (1,291) and 18 (1,291), test:integration:recovery, check-planning-docs, test:e2e (43): all exit 0.
+
+### 7.3 Review record
+
+An independent HIGH-tier review found no blocker and no major item; its four minor items are closed. `/security-review` ran on the branch diff and reported no findings.
+
+- **Two racing runs of one analysis operation could publish twice.** Both can pass the unlocked pre-check, and the loser's second analysis row and events were committed. `recordAndApply` now throws `DIAGNOSIS_IDEMPOTENCY_MISMATCH` when the transition reports a replay, so the loser rolls back and a retry replays the winner. This also removes the existing duplicate analysis row. Tested with two concurrent runs.
+- **Estimate events share one `case_version`,** because `CreateEstimateVersion` does not bump the case. The README tells consumers to use `estimate_version_id` or `version_number`.
+- **A test comment said the platform orders events by `case_version`.** Corrected.
+- **The refused-command test proved only the version check and could leak its script.** It is split: a version refusal; a failing safety evaluation (`DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE`, nothing appended); and an unresolved policy, which is not a refusal but a hold: the case is submitted and `StartAnalysis` refuses it. Scripts are reset in `finally`.
+
+`SAFETY_ESCALATED` needs no `property_id` for FIX-RISK-006: its requirement names the case id as the subject. FIX-DIAG-006 must confirm that `object_class` and `failure_code` of `MEDIA_PROCESSING_COMPLETED` fit its model before the first row, because a v1 schema does not change after that.
+
+Battery on this tree after the fixes, all 16 steps exit 0: integration on PostgreSQL 16 and 18 (1,294 tests each), E2E (43 of 43).
+
+**After merge:** no migration and no new Railway variables. Smoke on Development and Staging once main CI has finished.

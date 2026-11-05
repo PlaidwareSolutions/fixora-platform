@@ -275,6 +275,9 @@ async function recordAndApply(
         safetyPolicy,
       },
     });
+    // two runs of one operation can both pass the pre-check: the loser rolls back, so its analysis
+    // row and its events are never written, and a retry replays the winner
+    if (done.replayed) throw new AppError(DIAGNOSIS_IDEMPOTENCY_MISMATCH);
     // F7: the escalation is audited by what was recorded, whichever command recorded it
     if (submission.outcome === 'SAFETY_ESCALATION') {
       await runtime.audit(tx, {

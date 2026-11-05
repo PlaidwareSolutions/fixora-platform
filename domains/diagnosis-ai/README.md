@@ -125,7 +125,7 @@ route's transaction, so a failed append rolls the change back and a replay appen
 - Payloads are identifiers, closed statuses and counts. Version references are record ids; there is
   no provider key, finding code, hypothesis code, recommendation code, note, answer, key, link,
   scope or estimate content. `case_version` is the saved version; events of one transition share it
-  and are not ordered among themselves by the platform, so a consumer must not rely on their order.
+  and are not ordered among themselves by the platform, so a consumer must not rely on their order. `CreateEstimateVersion` does not bump the case, so every `ESTIMATE_CREATED` of a case carries one `case_version`: order and de-duplicate those by `estimate_version_id` or `version_number`.
 - `MEDIA_PROCESSING_COMPLETED` is registered and its builder exists, but nothing appends it yet:
   the media job of FIX-DIAG-006 (Part B) adds the command that records the per-asset result and
   may adjust the unused v1 schema before the first row is written.
