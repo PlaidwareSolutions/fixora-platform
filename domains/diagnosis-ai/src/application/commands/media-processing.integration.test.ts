@@ -77,6 +77,7 @@ describe('FIX-DIAG-006 media processing commands', () => {
     environment: 'development',
   } as const;
   const sink = createMemorySink();
+  const audited: unknown[] = [];
   const logger = createLogger({ identity, sink, level: 'debug' });
   const telemetry = createTelemetry({ identity, exporter: createMemoryExporter() });
   const db = (): Database => {
@@ -96,7 +97,10 @@ describe('FIX-DIAG-006 media processing commands', () => {
       consent,
       safety,
       objectStore: store,
-      audit: (tx, input) => recordAuditEvent(tx, input),
+      audit: (tx, input) => {
+        audited.push(input);
+        return recordAuditEvent(tx, input);
+      },
     });
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
     runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
@@ -453,11 +457,7 @@ describe('FIX-DIAG-006 media processing commands', () => {
     expect(must(text.rows[0]).transcript_text).toBe(NEEDLE_TEXT);
     const all = JSON.stringify([
       (await readOutboxEvents(db(), { aggregateId: c.caseId })).map((r) => r.payload_json),
-      (
-        await db().transaction((tx) =>
-          tx.query('SELECT * FROM platform.audit_events WHERE resource_id = $1', [audioId]),
-        )
-      ).rows,
+      audited,
       sink.records,
     ]);
     expect(all).not.toContain(NEEDLE_TEXT);

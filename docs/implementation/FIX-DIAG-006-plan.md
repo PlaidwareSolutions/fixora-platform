@@ -84,3 +84,11 @@ Shared with the FIX-RISK-006 lane: `contracts/schemas/system-actors.json` and `p
 | H-Part-D | Deletion finds derivatives by `source_asset_id`; frames and photos `DIAGNOSTIC_DERIVED`, raw video and extracted audio `DIAGNOSTIC_RAW_MEDIA` | FIX-DIAG-008 | |
 | A-10 (proposed) | Specification section 5: a row `MEDIA_PROCESSING` to `REVIEW_REQUIRED` (media failed) and its command, beside A-7 | Engineering lead, with OD-W2-04 | closes D-15 |
 | A-11 (applied as amendment) | Specification sections 7, 8, 10 and 16: the four commands, the query and the consumer | Engineering lead | transcribes this build |
+
+## 7. As built
+
+- Built as planned: migration `0025`, four domain commands and the admission consumer, registry v8 (`diagnosis.media-uploaded`), the AI worker pipeline, processor and queue worker on fakes, amendment A-11, manifest. `MEDIA_PROCESSING_COMPLETED` v1 was **not changed** (D-1: it fits).
+- Deltas: `GetMediaProcessingPlan` is an internal read, not a section 8 query, because the spec/manifest check supports amendment bullets for commands, events and consumers only; the amendment says so in prose. `consumers` was added to the application's returned keys (the test listing them was updated, its claim "no runtime, no repository" still holds). A review of my own pipeline test found a missing-setting gap (`settings` iterated only present keys); fixed in code, with a test.
+- Tests of note: mutation checks run by hand showed the AC-03 tests fail if a rejection falls through to extraction, and the retry test fails if recorded steps are re-run. A repeat of a finished job is short-circuited by the final status (that is what the duplicate-delivery test proves); step-level skipping is proved by the provider-retry and crash-resume tests.
+- Not run: independent HIGH review and `/security-review` (the lead runs them). No Railway, Staging or Development action. Progress report untouched.
+- Battery note: the PostgreSQL 18 run of the first battery failed one test in `domain-trust-risk` (`lifecycle-guards`, a one-second timestamp rounding in a file this requirement does not touch); see the report.
