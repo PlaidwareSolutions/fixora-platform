@@ -138,9 +138,8 @@ export const sequencePath = (wave) => `${EXECUTION_DIR}/wave-${wave}/execution-s
 export function parseSequence(text) {
   const rows = [];
   for (const line of text.split('\n')) {
-    const match = /^\|\s*(\d+)\s*\|\s*`(FIX-[A-Z]+-\d+[A-Z]?)`\s*\|\s*(.*?)\s*\|\s*(.*?)\s*\|\s*$/.exec(
-      line,
-    );
+    const match =
+      /^\|\s*(\d+)\s*\|\s*`(FIX-[A-Z]+-\d+[A-Z]?)`\s*\|\s*(.*?)\s*\|\s*(.*?)\s*\|\s*$/.exec(line);
     if (!match) continue;
     const deps =
       match[4] === '-'
