@@ -1,7 +1,13 @@
 import { createRecordingTransaction } from '@fixora/platform-outbox/testing';
 import { describe, expect, test } from 'vitest';
 
-import { consumeOnce, consumerOperation, defineEventConsumer, isConsumerName } from './consume.js';
+import {
+  consumeOnce,
+  consumerOperation,
+  defineEventConsumer,
+  isConsumerName,
+  readProcessedEvents,
+} from './consume.js';
 import { CLAIM_PROCESSED_EVENT_SQL, RELEASE_PROCESSED_EVENT_SQL } from './sql.js';
 
 const EVENT_ID = '0f6a9a3e-6c2b-4f0e-9b1a-00000000e001';
@@ -174,5 +180,42 @@ describe('defineEventConsumer (FIX-ID-004 D8)', () => {
     ['no handler', { handle: undefined }],
   ])('refuses %s', (_name, change) => {
     expect(() => defineEventConsumer({ ...valid, ...change } as never)).toThrow(TypeError);
+  });
+});
+
+describe('readProcessedEvents (FIX-EVT-003B)', () => {
+  test('answers the consumer|event pairs that have a marker, from one read keyed by operation and lower-case event id', async () => {
+    const { tx, calls } = createRecordingTransaction({
+      rows: [
+        { operation: consumerOperation('a.one'), idempotency_key: EVENT_ID },
+        { operation: 'http:other', idempotency_key: EVENT_ID },
+      ],
+    });
+    const found = await readProcessedEvents(tx, {
+      consumers: ['a.one', 'b.two'],
+      eventIds: [EVENT_ID.toUpperCase()],
+    });
+    expect([...found]).toEqual([`a.one|${EVENT_ID}`]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.params).toEqual([
+      [consumerOperation('a.one'), consumerOperation('b.two')],
+      [EVENT_ID],
+    ]);
+  });
+
+  test('sends nothing for no consumers or no events, and refuses a bad consumer name or event id', async () => {
+    const { tx, calls } = createRecordingTransaction();
+    expect((await readProcessedEvents(tx, { consumers: [], eventIds: [EVENT_ID] })).size).toBe(0);
+    expect((await readProcessedEvents(tx, { consumers: ['a.one'], eventIds: [] })).size).toBe(0);
+    expect(calls).toHaveLength(0);
+    await expect(
+      readProcessedEvents(tx, { consumers: ['nodot'], eventIds: [EVENT_ID] }),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      readProcessedEvents(tx, { consumers: ['a.one'], eventIds: ['x'] }),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      readProcessedEvents({} as never, { consumers: ['a.one'], eventIds: [EVENT_ID] }),
+    ).rejects.toThrow(TypeError);
   });
 });

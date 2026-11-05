@@ -63,10 +63,9 @@ hostnames; `customDomains` repeats it and the rules refuse any difference. Every
   `RAILWAY_PORT`). Elsewhere (`operations-web`, `management-web`) Railway injects it, and a `PORT`
   variable there is a `RAILWAY_PORT` finding.
 - Web clients: `PUBLIC_APP_ENV=development` and `NEXT_TELEMETRY_DISABLED=1`.
-- `fixora-api`: `AUTH_PROVIDER=stytch` in Development, `unselected` in Staging (FIX-HO-001 D5); `homeowner-web`: `PUBLIC_API_BASE_URL`,
+- `fixora-api`: `AUTH_PROVIDER=stytch` (FIX-HO-001 D5); `homeowner-web`: `PUBLIC_API_BASE_URL`,
   the API domain already bound in the environment (`https://fixora-api.nawazcoded.me` here,
   `https://fixora-staging-api.nawazcoded.me` on Staging), and `PUBLIC_AUTH_PROVIDER=stytch`
-  in Development, `none` in Staging
   (FIX-HO-001 D7, D8). The Stytch keys are sealed variables, never manifest values (below).
 - No R2, Turnstile or AI variable.
 
@@ -76,10 +75,10 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
 (`RAILWAY_ISOLATION`), so a variable the owner sets by hand has a declared place: a service's
 `sealedVariables` lists its **names**. On Development and Staging:
 
-| Service         | `sealedVariables`                                  | Selected by                                                         |
-| --------------- | -------------------------------------------------- | ------------------------------------------------------------------- |
-| `fixora-api`    | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch` in Development; `unselected` in Staging)  |
-| `homeowner-web` | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch` in Development; `none` in Staging) |
+| Service         | `sealedVariables`                                  | Selected by                       |
+| --------------- | -------------------------------------------------- | --------------------------------- |
+| `fixora-api`    | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)        |
+| `homeowner-web` | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`) |
 
 - `rules.mjs`: each name is a key the service reads and is not also in `variables`
   (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
@@ -88,12 +87,11 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
   (never its value, and never as "not in the manifest"), and reports each sealed name **absent** live
   while the service's provider key (`AUTH_PROVIDER` or `PUBLIC_AUTH_PROVIDER`) is `stytch` as
   `RAILWAY_DRIFT`: the service would refuse to start.
-- Development's providers are `stytch` (sealed variables confirmed present by name; live Stytch is
-  unverified until the live test after that change merges). Staging stays `unselected` and `none`,
-  and is not switched until the live test passes in Development; the topology test names those two
-  keys as the only, temporary, Development-only difference. While the providers are `unselected`
-  and `none`, the API answers a credential with `AUTH_PROVIDER_UNAVAILABLE` and the entry screen
-  says sign-in is not available yet. To undo in Development, set both back.
+- Both environments' providers are `stytch`, with the sealed variables confirmed present by name. A
+  live email-code sign-in passed in Development on 2026-11-04: the account reached `ACTIVE`. To undo
+  in an environment, set `AUTH_PROVIDER` to `unselected` and `PUBLIC_AUTH_PROVIDER` to `none`; the
+  API then answers a credential with `AUTH_PROVIDER_UNAVAILABLE`, and the entry screen says sign-in
+  is not available yet.
 
 **Owner action (OD-HO-001-03), per environment.** Create the Stytch project (its `test` environment
 for Development and Staging), then in Railway set on `fixora-api` the sealed variables
@@ -577,10 +575,20 @@ REMOVED fails), for `fixora-worker`, whose status followed its health check only
 `fixora-ai-worker`, which has none; a skipped worker by (1); (6) the `database migrations current`
 line of each backend deployed at the commit, and the API's pre-deploy lines when the deployment log
 holds them (otherwise a NOTE: record them from the dashboard); (7) each deployed backend's start
-line carrying the commit and the environment. Not in the smoke: the signed upload through the
+line carrying the commit and the environment; (8) a real page: `GET /` on each web service's public
+origin must answer below 500 (a 200 or a redirect passes, only the status is printed), because
+`/health` answers from the server process alone and cannot see a client that fails on a missing
+required variable; a 5xx or no answer is retried like a cold start (three attempts, `BUDGETS`) and
+then fails. A web service with no public origin (no bound host and no domain in its manifest:
+Operations and Management today) gets `NOTE (8)` saying its page could not be checked, never a
+silent pass; (9) the live configuration: `node scripts/railway/apply.mjs verify --environment
+<environment>` run read-only with the same Railway login and link, any finding failing the smoke
+(a required variable missing or changed live is `RAILWAY_DRIFT`; names only, no value). Not in the
+smoke: the signed upload through the
 Staging API, which needs an uploading feature and is assigned to FIX-HO-005 (OD-DEP-007-04; the
-bucket-level `r2.mjs prove` result of FIX-DEP-002 section 2.2 is the interim evidence), Operations
-and Management (unbound), and any authenticated or mutating request.
+bucket-level `r2.mjs prove` result of FIX-DEP-002 section 2.2 is the interim evidence), the pages
+of Operations and Management while they have no public origin (a NOTE, check 8), and any
+authenticated or mutating request.
 
 **A proven skip.** When a merge touches no path a service watches, Railway marks that service's
 deployment at the commit `SKIPPED` and keeps the previous one serving. The smoke accepts that only

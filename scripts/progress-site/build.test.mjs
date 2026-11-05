@@ -232,12 +232,15 @@ describe('the page carries the report content and navigation', () => {
       // A completed wave whose successor has no ledger yet: the status view describes it and its
       // gate, and names the next step without claiming the next wave starts by itself.
       assert.equal(shown.done, shown.total);
-      assert.equal(model.claims.next, null);
-      // between waves the report states the next step in words (claims `next_step`)
-      assert.ok(model.claims.nextStep && !/[<>&]/.test(model.claims.nextStep));
+      // the claims name a requirement when an early start is on the next wave's sequence;
+      // otherwise the report states the next step in words (claims `next_step`)
+      const nextText = model.claims.next
+        ? `<code class="req">${model.claims.next}</code>`
+        : model.claims.nextStep;
+      assert.ok(model.claims.next || !/[<>&]/.test(nextText));
       assert.ok(
         status.includes(
-          `<strong>Wave ${shown.wave}, ${shown.scope}:</strong> complete, ${shown.done} of ${shown.total} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: ${model.claims.nextStep}. Nothing is blocked.`,
+          `<strong>Wave ${shown.wave}, ${shown.scope}:</strong> complete, ${shown.done} of ${shown.total} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: ${nextText}. Nothing is blocked.`,
         ),
       );
       assert.ok(!status.includes(`<strong>Wave ${shown.wave + 1}`));

@@ -85,3 +85,29 @@ export async function addHouseholdMember(
 ): Promise<void> {
   await post(`/households/${householdId}/members`, { token: member.token });
 }
+
+export interface CorrelationRows {
+  readonly audit: readonly {
+    readonly action: string;
+    readonly actor_type: string;
+    readonly actor_id: string;
+    readonly request_id: string | null;
+    readonly correlation_id: string;
+  }[];
+  readonly outbox: readonly {
+    readonly id: string;
+    readonly event_type: string;
+    readonly correlation_id: string;
+    readonly market_id: string | null;
+    readonly published: boolean;
+  }[];
+}
+
+/** Read-only: the audit and outbox rows one correlation identifier left (FIX-VS-001 AC-02). */
+export async function rowsByCorrelation(correlationId: string): Promise<CorrelationRows> {
+  const response = await fetch(
+    `${CONTROL_ORIGIN}/rows/by-correlation?id=${encodeURIComponent(correlationId)}`,
+  );
+  if (!response.ok) throw new Error(`control rows answered ${String(response.status)}`);
+  return (await response.json()) as CorrelationRows;
+}

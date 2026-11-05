@@ -19,6 +19,7 @@ export {
   defineEventConsumer,
   isConsumerName,
   isEventProcessed,
+  readProcessedEvents,
 } from './consume.js';
 export type {
   ConsumeOnceInput,

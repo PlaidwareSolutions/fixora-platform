@@ -138,9 +138,8 @@ export const sequencePath = (wave) => `${EXECUTION_DIR}/wave-${wave}/execution-s
 export function parseSequence(text) {
   const rows = [];
   for (const line of text.split('\n')) {
-    const match = /^\|\s*(\d+)\s*\|\s*`(FIX-[A-Z]+-\d+)`\s*\|\s*(.*?)\s*\|\s*(.*?)\s*\|\s*$/.exec(
-      line,
-    );
+    const match =
+      /^\|\s*(\d+)\s*\|\s*`(FIX-[A-Z]+-\d+[A-Z]?)`\s*\|\s*(.*?)\s*\|\s*(.*?)\s*\|\s*$/.exec(line);
     if (!match) continue;
     const deps =
       match[4] === '-'
@@ -166,7 +165,7 @@ export function parseAdrStatus(text) {
  * accepted. Any other token is unmet, so an unrecognised dependency never makes a row eligible.
  */
 export function dependencyMet(dep, doneIds, acceptedAdrs) {
-  if (/^FIX-[A-Z]+-\d+$/.test(dep)) return doneIds.has(dep);
+  if (/^FIX-[A-Z]+-\d+[A-Z]?$/.test(dep)) return doneIds.has(dep);
   if (/^ADR-\d{4}$/.test(dep)) return acceptedAdrs.has(dep);
   return false;
 }
@@ -306,7 +305,7 @@ function listRequirementFiles(root, ref) {
     for (const wave of readdirSync(dir, { withFileTypes: true })) {
       if (!wave.isDirectory()) continue;
       for (const name of readdirSync(join(dir, wave.name))) {
-        if (/^FIX-[A-Z]+-\d+\.md$/.test(name))
+        if (/^FIX-[A-Z]+-\d+[A-Z]?\.md$/.test(name))
           files.push(`${REQUIREMENTS_DIR}/${wave.name}/${name}`);
       }
     }
@@ -316,7 +315,7 @@ function listRequirementFiles(root, ref) {
   return listing
     ? listing
         .split('\n')
-        .filter((path) => /\/FIX-[A-Z]+-\d+\.md$/.test(path))
+        .filter((path) => /\/FIX-[A-Z]+-\d+[A-Z]?\.md$/.test(path))
         .sort()
     : [];
 }
@@ -327,7 +326,7 @@ function readAt(root, ref, path) {
   return tryGit(root, ['show', `${ref}:${path}`]);
 }
 
-const idOf = (path) => /(FIX-[A-Z]+-\d+)\.md$/.exec(path)[1];
+const idOf = (path) => /(FIX-[A-Z]+-\d+[A-Z]?)\.md$/.exec(path)[1];
 
 /** Waves with an execution sequence in the working tree, in ascending order. */
 function listSequenceWaves(root) {

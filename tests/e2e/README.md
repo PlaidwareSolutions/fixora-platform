@@ -54,3 +54,11 @@ its own specs.
   (`POST /households/{id}/members`) adds a plain `member` row, as the FIX-HOME-005 real-actor fixtures do.
 - `createHouseholdFor`, `createPropertyFor` (drains the outbox so the real consumer grants access),
   `getEffectiveConsent` and `api()` call the real API with the principal's token.
+
+## FIX-VS-001 part 2 additions
+
+- `GET /rows/by-correlation?id=<uuid>` on the control server (read-only; audit `action`, actor and
+  request id, outbox event type, market and published flag for one correlation id; never a payload) and
+  the client `rowsByCorrelation(id)`. `specs/vs-001-slice.spec.ts` uses them for the browser end of
+  AC-02 (and AC-04, AC-05). The composition has no worker process or Redis, so the queue hops stay with
+  the part 1 integration suite and the Staging run.

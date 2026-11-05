@@ -46,11 +46,26 @@ export const EVENT_CONSUMER_TIMEOUT = defineError({
   owner: 'FIX-ID-004',
 });
 
+/**
+ * A published outbox row lost its job and aged past the redelivery cutoff (FIX-EVT-003B D3): the
+ * sweep does not redispatch it (a consumer marker may already have expired), and records it for an
+ * operator check under this code.
+ */
+export const EVENT_REDISPATCH_EXPIRED = defineError({
+  code: 'EVENT_REDISPATCH_EXPIRED',
+  category: 'QUEUE',
+  status: 503,
+  retryable: false,
+  message: 'A published event is past the redelivery window and needs an operator check.',
+  owner: 'FIX-EVT-003B',
+});
+
 export const REDIS_ERRORS = Object.freeze([
   REDIS_UNAVAILABLE,
   REDIS_COMMAND_FAILED,
   QUEUE_PUBLISH_FAILED,
   EVENT_CONSUMER_TIMEOUT,
+  EVENT_REDISPATCH_EXPIRED,
 ]);
 
 /**

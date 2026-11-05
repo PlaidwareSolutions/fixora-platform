@@ -1,6 +1,6 @@
 # FIX-EVT-003B - Events: redispatch of a job lost from Redis after publication
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis (delivered before the first invited users)  
 **Sequence:** 17 of 20 (merges before FIX-VS-002; delivered before the first invited users)  
 **Priority:** P0  
@@ -136,14 +136,14 @@ None.
 
 ## Acceptance Criteria
 
-- AC-01 A job removed from Redis after its outbox row is marked published, and before any consumer applies it, is redispatched and applied once per consumer (integration, real PostgreSQL and Redis; the queue is emptied in the test).
-- AC-02 An event that every consumer has already applied is not redispatched, or if it is, changes nothing.
-- AC-03 Running the sweep twice gives one application per consumer.
-- AC-04 An outbox row older than the consumer marker window is not redispatched automatically; it is recorded for an operator check.
-- AC-05 Each redispatch records the event id, consumer and correlation id, and no payload (log-capture test).
-- AC-06 Redis unavailable during the sweep loses nothing and re-marks nothing; the next sweep after Redis returns completes the work (failure test).
-- AC-07 No event payload, registry entry or consumer contract changes (contract suite unchanged).
-- AC-08 The completion report cites FIX-ID-004 plan section 1.11, item N, as closed.
+- [x] AC-01 A job removed from Redis after its outbox row is marked published, and before any consumer applies it, is redispatched and applied once per consumer (integration, real PostgreSQL and Redis; the queue is emptied in the test).
+- [x] AC-02 An event that every consumer has already applied is not redispatched, or if it is, changes nothing.
+- [x] AC-03 Running the sweep twice gives one application per consumer.
+- [x] AC-04 An outbox row older than the consumer marker window is not redispatched automatically; it is recorded for an operator check.
+- [x] AC-05 Each redispatch records the event id, consumer and correlation id, and no payload (log-capture test).
+- [x] AC-06 Redis unavailable during the sweep loses nothing and re-marks nothing; the next sweep after Redis returns completes the work (failure test).
+- [x] AC-07 No event payload, registry entry or consumer contract changes (contract suite unchanged).
+- [x] AC-08 The completion report cites FIX-ID-004 plan section 1.11, item N, as closed.
 
 ## Unit Tests
 
@@ -181,12 +181,12 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
-- [ ] Migrations tested (or none, stated)
-- [ ] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable (none expected)
-- [ ] Tests pass: unit, integration, contract, E2E and failure tests listed above
-- [ ] Observability added; no sensitive content in logs, events or analytics
-- [ ] Failure and Ops behaviour implemented as stated
-- [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
-- [ ] Independent review recorded at tier STANDARD (operating model section 3)
+- [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
+- [x] Migrations tested (0022, expand only; static checks and the real-database suites)
+- [x] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable (none expected)
+- [x] Tests pass: unit, integration, contract, E2E and failure tests listed above
+- [x] Observability added; no sensitive content in logs, events or analytics
+- [x] Failure and Ops behaviour implemented as stated
+- [x] Docs updated: package and app READMEs, `docs/runbooks/` where named
+- [x] Independent review recorded at tier STANDARD (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge

@@ -11,7 +11,7 @@
 
 export const STATUSES = Object.freeze(['DONE', 'IN PROGRESS', 'NOT STARTED', 'BLOCKED']);
 
-const REQUIREMENT_ID = /^FIX-[A-Z]+-\d+$/;
+const REQUIREMENT_ID = /^FIX-[A-Z]+-\d+[A-Z]?$/;
 const SEQUENCE_NUMBER = /^\d{1,3}$/;
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MERGE_EVIDENCE = /\bmerged via pull request #(\d+) on (\d{4}-\d{2}-\d{2})\b/g;

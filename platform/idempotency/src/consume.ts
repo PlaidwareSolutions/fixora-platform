@@ -7,6 +7,7 @@ import {
   CLAIM_PROCESSED_EVENT_SQL,
   CONSUMER_OPERATION_PREFIX,
   RELEASE_PROCESSED_EVENT_SQL,
+  SELECT_PROCESSED_EVENTS_SQL,
   SELECT_PROCESSED_EVENT_SQL,
 } from './sql.js';
 
@@ -195,4 +196,33 @@ export async function isEventProcessed(tx: Transaction, input: ConsumeOnceInput)
     eventId.toLowerCase(),
   ]);
   return found.rows.length > 0;
+}
+
+/**
+ * Which consumers have applied which events (FIX-EVT-003B), in one read with no lock: the set of
+ * `${consumer}|${event_id}` keys (event id lower case) that have a marker. Used by the worker's
+ * redispatch sweep to find the consumers that have not applied an event; a marker is the only
+ * record that a consumer did.
+ */
+export async function readProcessedEvents(
+  tx: Transaction,
+  input: { readonly consumers: readonly string[]; readonly eventIds: readonly string[] },
+): Promise<ReadonlySet<string>> {
+  if (!isTransaction(tx)) throw new TypeError('readProcessedEvents: tx must be a Transaction');
+  if (input.consumers.length === 0 || input.eventIds.length === 0) return new Set();
+  const byOperation = new Map(input.consumers.map((c) => [consumerOperation(c), c]));
+  const ids = input.eventIds.map((id) => {
+    if (!UUID.test(id)) throw new TypeError('readProcessedEvents: event ids must be UUID strings');
+    return id.toLowerCase();
+  });
+  const found = await tx.query<{ operation: string; idempotency_key: string }>(
+    SELECT_PROCESSED_EVENTS_SQL,
+    [[...byOperation.keys()], ids],
+  );
+  return new Set(
+    found.rows.flatMap((row) => {
+      const consumer = byOperation.get(row.operation);
+      return consumer === undefined ? [] : [`${consumer}|${row.idempotency_key}`];
+    }),
+  );
 }

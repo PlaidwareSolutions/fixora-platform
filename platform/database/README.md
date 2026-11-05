@@ -593,6 +593,13 @@ R17) is expand only: the ten Trust & Risk `identity.permissions` rows with their
 (`policy_version`, `policy_decision`, `retention_hold` or none) and their `identity.role_permissions`
 links, `platform_admin` to all ten and no other role to any. The migration ledger is 20 after it.
 
+`0022_outbox-redispatch.sql` (FIX-EVT-003B, owner `platform`) is expand only: the nullable delivery
+column `platform.outbox_events.redispatch_settled_at` (set by the worker's redispatch sweep, see
+`apps/worker/README.md`), a partial index over the published rows not yet settled, and a backfill that
+settles rows already published with their own `published_at`. The immutability trigger names only the
+fourteen event columns, so it is unchanged. No retention class of its own (the column lives with its
+row, class `delivered-outbox-event`). The migration ledger is 22 after it.
+
 ### Connection pools (FIX-HOME-006 D7; ADR-0011 P1 to P3)
 
 `createDatabase({ config, logger, pool })` takes an optional size and acquire bound
