@@ -6,7 +6,7 @@ import type { ApiResult } from '@fixora/api-client';
  * consumes PROPERTY_CREATED, so a read naming the property answers 404 until then.
  *
  * ENGINEERING VALUE, not a founder, legal or commercial one: FIX-VS-001 AC-16 measured it (CI max
- * 245 ms; the Staging figure is pending, see apps/homeowner/README.md). First read after 500 ms,
+ * 245 ms, Staging about 485 ms in one sample, see apps/homeowner/README.md). First read after 500 ms,
  * doubling to a 4 s ceiling, 30 s in all.
  */
 export const ACCESS_GRANT_WAIT = Object.freeze({

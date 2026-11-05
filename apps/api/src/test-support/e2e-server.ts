@@ -457,7 +457,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               [correlation],
             );
             const outbox = await tx.query(
-              `SELECT id, event_type, correlation_id, market_id, actor_id, (published_at IS NOT NULL) AS published
+              `SELECT id, event_type, correlation_id, market_id, (published_at IS NOT NULL) AS published
                  FROM platform.outbox_events WHERE correlation_id = $1 ORDER BY recorded_at`,
               [correlation],
             );

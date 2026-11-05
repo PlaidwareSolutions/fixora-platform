@@ -37,13 +37,14 @@ interface Seen {
 }
 
 /** Records every answer the API gave this tab, with the correlation the browser sent. */
-function recordApi(page: Page): Seen[] {
+function recordApi(page: Page): { seen: Seen[]; settled: () => Promise<unknown> } {
   const seen: Seen[] = [];
+  const pending: Promise<void>[] = [];
   page.on('response', (response: Response) => {
     if (!response.url().startsWith(API_ORIGIN)) return;
     const request = response.request();
     if (request.method() === 'OPTIONS') return;
-    void (async () => {
+    const recorded = (async () => {
       let body: Seen['body'];
       try {
         body = (await response.json()) as Seen['body'];
@@ -59,15 +60,17 @@ function recordApi(page: Page): Seen[] {
         body,
       });
     })();
+    pending.push(recorded);
   });
-  return seen;
+  return { seen, settled: () => Promise.all(pending) };
 }
 
 test('AC-01, AC-02, AC-04, AC-05, AC-11: sign in, household, home, equipment and dashboard through the screens; one correlation identifier from the browser to the rows', async ({
   page,
   checkAccessibility,
 }) => {
-  const seen = recordApi(page);
+  test.setTimeout(90_000); // the whole journey in one test, last in the run
+  const { seen, settled } = recordApi(page);
   const principal = await mintPrincipal('homeowner');
 
   // sign in through the sign-in screen, then the terms and the household
@@ -109,10 +112,14 @@ test('AC-01, AC-02, AC-04, AC-05, AC-11: sign in, household, home, equipment and
   await expect(page.getByRole('heading', { name: 'Your home', level: 1 })).toBeVisible();
   await expect(page.getByText(FIXTURE_ADDRESS.line1)).toBeVisible();
   await expect(page.getByText(marketName).first()).toBeVisible();
-  await expect(page.getByText('Provided by you').first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Furnace' })).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Equipment: Furnace' }).getByText('Provided by you').first(),
+  ).toBeVisible();
   await checkAccessibility();
 
   // AC-02, the browser end: the id the browser sent is the id the API echoed and put in meta
+  await settled();
   const created = seen.find((call) => call.method === 'POST' && call.path === '/api/v1/properties');
   expect(created?.status).toBe(201);
   const correlation = created?.sentCorrelation ?? '';
