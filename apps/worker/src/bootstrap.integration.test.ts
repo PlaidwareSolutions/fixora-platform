@@ -240,6 +240,7 @@ describe('fixora-worker bootstrap against real services', () => {
       'scheduler.last_success.age',
       'trust_risk.policy.placeholder_active', // FIX-RISK-002 D19, over the real risk schema
       'trust_risk.policy_version.window_closed_active', // FIX-RISK-004 D11, after the job's run
+      'trust_risk.risk_findings.open', // FIX-RISK-006 D-11, per severity of the scale
     ]);
     expect(messages).not.toContain('trust-risk policy health sample failed');
     expect(messages).not.toContain('fixora-worker sample failed');

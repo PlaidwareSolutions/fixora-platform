@@ -51,7 +51,7 @@ describe('composeTrustRisk', () => {
     ]);
   });
 
-  test('composes the seven commands and four queries; refuses a missing outbox or database', () => {
+  test('composes the eight commands and five queries; refuses a missing outbox or database', () => {
     const application = composeTrustRisk({
       database,
       declared,
@@ -59,9 +59,9 @@ describe('composeTrustRisk', () => {
       telemetry: NOOP_TELEMETRY,
       outbox,
     });
-    expect(Object.keys(application.commands)).toHaveLength(7);
-    expect(Object.keys(application.queries)).toHaveLength(4);
-    expect(application.permissions).toHaveLength(10);
+    expect(Object.keys(application.commands)).toHaveLength(8);
+    expect(Object.keys(application.queries)).toHaveLength(5);
+    expect(application.permissions).toHaveLength(12);
     expect(() => composeTrustRisk(undefined as never)).toThrow(TypeError);
     expect(() =>
       composeTrustRisk({ database, declared, logger, telemetry: NOOP_TELEMETRY } as never),

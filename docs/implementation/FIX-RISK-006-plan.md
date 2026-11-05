@@ -81,4 +81,15 @@ Shared files with FIX-DIAG-006 (running now): `contracts/events/registry.json`, 
 
 ## 7. As built
 
-(Filled in at the end of the work.)
+### 7.1 Deltas from the plan
+
+- Built as planned: the table with its guards (migration `0025_risk-findings.sql`, local numbering: this tree lacks FIX-DIAG-006's `0025`, and `db:validate` and the migration gate refuse a gap, so the next free numbers `0025` and `0026_identity-risk-finding-permissions.sql` are used and the lead renumbers to `0026` and `0027` at merge, updating the headers, `platform/database/src/testing.ts` and the README text that names them); `RecordRiskFinding`; the `trust-risk.safety-escalated` consumer; `RISK_FINDING_CREATED` v1; `ListRiskQueue` with `GET /api/v1/manage/risk-findings`; the system actor at registry version 9 (the history test accepts the gap in versions); the open findings gauge; the dated specification amendment.
+- The amendment's bullets carry no code span, because `scripts/validate-workspace.domains.test.mjs` reads the first code span of a `**Section N, ...**` bullet as an added name and `RecordRiskFinding` and `ListRiskQueue` are already in the specification tables (a code span made them duplicates).
+- Premises that were counts and are updated, not weakened: the risk schema suite (six tables, ten functions, 21 triggers, four foreign keys, the new columns, indexes and class); the permission suite (twelve keys; a key may have three segments, because the requirement fixes `risk.finding.read`); the instrument list; the API route counts (75 operations, 78 routes, twelve Trust & Risk routes); the composition counts (eight commands, five queries, twelve permissions); the identity seed counts (57 permission keys, 37 `platform_admin` links); the worker gauge list; the permission-row suite, where `risk.finding.record` is the one declared key no route authorises (route-less command, D-5).
+- The policy health sampler test used a fake transaction; with the findings read added it needs an injected findings reader, and three tests prove the gauge per severity, zero included, and that a failing findings read never hides the policy gauge.
+- AC-06 is met structurally only (section 3); no Diagnosis media deletion was run, because that path is FIX-DIAG-008's and a Trust & Risk test may not write the `diagnosis` schema.
+- Not run: the independent STANDARD-tier review and `/security-review` (the lead runs them). No Railway, Staging or Development action. The progress report is untouched.
+
+### 7.2 Battery
+
+See the final report of the lane; the last full run is recorded there with its test counts.
