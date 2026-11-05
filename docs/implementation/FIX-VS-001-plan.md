@@ -130,8 +130,8 @@ Domain ownership (section 5): the suite writes no domain table; fixtures go thro
 | Item                                                | State                                                                                                                                                        |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | AC-01 (CI browser flow) and the browser end of AC-02 | **Built on this branch** (`tests/e2e/src/specs/vs-001-slice.spec.ts`), section 2.2                                                                         |
-| AC-16 client bound                                  | **Set from CI** in `apps/homeowner/README.md`, marked pending the Staging figure, section 2.3                                                                |
-| AC-14, AC-15, Staging half of AC-10 and AC-17       | **Runbook below; not run.** Needs the owner (section 2.5) and one decision the owner has not made (section 2.4: the first `platform_admin`)               |
+| AC-16 client bound | **Confirmed**: CI and Staging figures recorded in `apps/homeowner/README.md`, section 2.3 |
+| AC-14, AC-15, Staging half of AC-10 and AC-17 | **Run on Staging on 2026-11-05 (UTC)**, record in section 2.9 |
 
 ### 2.2 The CI browser spec
 
@@ -145,6 +145,8 @@ Harness limit, recorded: the E2E composition runs the outbox dispatcher in-proce
 ### 2.3 AC-16, the client retry bound
 
 CI measurement (part 1, CI run 41914863056 on `main`): creation response to the grant visible in `getPropertyAccess`, 9 samples, min 71 ms, median 107 ms, max 245 ms (the worker there polls on a short test interval). Staging differs by design: `deploy/railway/staging.json` sets `OUTBOX_DISPATCH_POLL_INTERVAL_MS=1000`, so the expected Staging figure is the 1 s dispatcher tick plus queue and consumer time, about 1 to 2 s. The existing client wait (`ACCESS_GRANT_WAIT`: first read after 500 ms, doubling to a 4 s ceiling, 30 s in all) reads at about 0.5, 1.5, 3.5, 7.5 s, so it already sees a 1 to 2 s grant on its second or third read and leaves a 10x margin to 30 s. **Decision: keep the three numbers, remove the "engineering default FIX-VS-001 replaces" caveat, and mark the bound "confirmed in CI, pending the Staging figure"**. If the Staging figure exceeds 8 s the bound is revisited in a follow-up, not guessed here. The Staging figure is taken in step S12.
+
+**Staging result (2026-11-05 UTC, one sample):** creation response logged at 02:06:42.257, grant row at 02:06:42.742, about 485 ms; about 531 ms from the `home.property.create` audit row. That is under the expected 1 to 2 s because the dispatcher tick happened to fall soon after the commit, so one sample does not show the worst case of about one tick plus consumer time. It is far under the 8 s revisit line, so the three numbers stay and the bound is confirmed.
 
 ### 2.4 The first `platform_admin` on Staging (answer: there is no legitimate path today)
 
@@ -160,7 +162,7 @@ Facts read in the repository:
 - **B.** A small new requirement, "first platform administrator", through Customer & Identity (an audited, one-time operation run by the worker or a script, needing an ADR because it changes who may grant authority). Correct for production, adds a requirement and delays the Wave 2 readiness evidence.
 - **C.** Run Staging without an administrator: only the out-of-area path (no zone needed) and the negative paths. Honest but it does not prove the primary flow, so AC-14 stays open.
 
-Recorded as **OD-VS-001-04** (owner, blocks AC-14 and AC-17 on Staging). Production's first administrator stays an open item for the production-readiness work either way.
+Recorded as **OD-VS-001-04**, answered on 2026-11-04: option A, for this run only. Production's first administrator stays an open item for the production-readiness work either way.
 
 ### 2.5 Staging runbook
 
@@ -184,7 +186,7 @@ Recorded as **OD-VS-001-04** (owner, blocks AC-14 and AC-17 on Staging). Product
 | S7 | O or E on the same machine | In a terminal: `API=https://fixora-staging-api.nawazcoded.me/api/v1; TOKEN=$(pbpaste)` (never echoed, never in shell history: start the line with a space), then `curl -sS -H "authorization: Bearer $TOKEN" $API/manage/markets` to read the region id and its `version`; `curl -sS -X POST -H "authorization: Bearer $TOKEN" -H "content-type: application/json" -H "idempotency-key: $(uuidgen)" -d '{"expected_version":<v>,"postal_codes":["99701","99702"]}' $API/manage/service-regions/<rid>/coverage`; re-read the version; `.../open` with the new `expected_version`. Re-copy the cookie if it expires (401). | HTTP statuses and the `x-correlation-id` of each call (AC-17 first half) |
 | S8 | O | As `H1` (fresh private window): sign in with the email code, terms, household, "Add your home" with `100 Fixture Row`, `Fixtureville`, `XX`, `99701`; the zone check answers served; save; add one furnace; open "See your home". DevTools, Network: select `POST …/api/v1/properties`; copy its request header `x-correlation-id`, the request time and the time of the first successful property read (the measurement of S12). Screenshot the dashboard without the address bar's email. | correlation id C1, timestamps |
 | S9 | O | As `H2`: sign in, terms, household, address `100 Fixture Row`, `Fixtureville`, `XX`, `99799`; the app offers the waitlist, no service. Try "Join" before ticking the consent (disabled); tick it, join. Then "Leave the waitlist" and "Withdraw my consent". (AC-10, Staging half.) | screenshots of the offer and the join; correlation id C2 of the join |
-| S10 | E | Logs, from `.railway-link/staging/`: list deployments (`railway deployment list --service fixora-api --json`, the same for `fixora-worker`) and take those that served the run; `railway logs <deploymentId> --deployment --lines 2000 --json` for each, then keep only lines containing C1 (`grep` on the correlation id, never printing other lines). Expect: the `api request` line(s) for C1 on `fixora-api`; the `event consumer` line (`outcome: processed`, same `event_id`, `correlation_id` C1) on `fixora-worker`. If a log line is not found after two retries, record it as a failed hop (do not conclude). | the matching lines, redacted |
+| S10 | E | Logs, from `.railway-link/staging/`: list deployments (`railway deployment list --service fixora-api --json`, the same for `fixora-worker`) and take those that served the run; `railway logs <deploymentId> --service <service> --deployment --lines 2000 --json` for each, then keep only lines containing C1 (`grep` on the correlation id, never printing other lines). Expect: the `api request` line(s) for C1 on `fixora-api`; the `event consumer` line (`outcome: applied`, same `event_id`, `correlation_id` C1) on `fixora-worker`. If a log line is not found after two retries, record it as a failed hop (do not conclude). | the matching lines, redacted |
 | S11 | E | Read-only rows, `railway ssh --service postgres`, one `BEGIN READ ONLY` transaction: audit rows for C1 (`action`, `actor_type`, `actor_id`, `request_id`, `correlation_id`), outbox rows for C1 (`event_type`, `published_at IS NOT NULL`, `market_id`, `correlation_id`), the processed marker (`platform.idempotency_records` key for the event id), the grant (`identity.property_access_grants` count for the property). The audit `actor_id` is compared with the internal id of `H1` (read in S5a style), never with the provider subject, which is not selected. Ids and counts only. | the rows as ids |
 | S12 | E | AC-16: compute the difference between the `POST /properties` response time and the first successful read (from S8, or the `recorded_at` and the grant row's `created_at` from S11 for a server-side figure). Repeat S8 once more with a second property or note the one sample honestly. | the figure, ms |
 | S13 | E | Negative paths on Staging by API (no credentials in the PR): anonymous `curl -X POST $API/properties` returns 401 and the S3 counts are unchanged. | statuses, counts |
@@ -210,9 +212,9 @@ Recorded as **OD-VS-001-04** (owner, blocks AC-14 and AC-17 on Staging). Product
 | AC | State on this branch |
 | -- | -------------------- |
 | AC-01 | CI browser spec (section 2.2); with part 1, the worker and Redis hops |
-| AC-02 | CI browser end done; Staging end in S10 and S11 |
-| AC-10, AC-14, AC-15, AC-17 (Staging) | Runbook S0 to S17; not run |
-| AC-16 | CI figure recorded; Staging figure in S12 |
+| AC-02 | CI browser end done; Staging end in section 2.9 |
+| AC-10, AC-14, AC-15, AC-17 (Staging) | Run on 2026-11-05 (UTC), section 2.9 |
+| AC-16 | CI and Staging figures recorded, section 2.3 |
 
 ### 2.8 Decisions (part 2)
 
@@ -221,4 +223,31 @@ Recorded as **OD-VS-001-04** (owner, blocks AC-14 and AC-17 on Staging). Product
 | D8 | How the browser sees rows | A read-only control route in the E2E composition (ids and names only) | A `pg` dependency in `tests/e2e` (new dependency) |
 | D9 | Client bound | Keep `ACCESS_GRANT_WAIT` as measured, marked pending Staging | Invent a new figure |
 | D10 | Staging browser run | By hand with a human reading the emailed code | Automation that reads the owner's mailbox (a credential and a new integration) |
-| D11 | First administrator | Not decided; OD-VS-001-04 with A recommended | A silent direct insert (refused) |
+| D11 | First administrator | OD-VS-001-04 = A (owner, 2026-11-04): one logged insert, revoked after the run, Staging only | A silent direct insert (refused) |
+| D12 | Revoke scope in S16 | Revoke the one bootstrap row by its id. The runbook's `WHERE user_id` would also have revoked the homeowner role FIX-ID-005 assigns at registration, which the approval does not cover | The runbook SQL as written, with active assignments 0 |
+
+### 2.9 Staging run record (2026-11-05 UTC)
+
+Commit `ce69f84` throughout: smoke 50 of 50 on Development and Staging before the run (posted on PR #208) and 50 of 50 on Staging after it (02:31:52Z). No merge reached `main` during the run. Provider: Stytch Test (`staging-hkrl`). Sign-in used emailed codes typed by the owner. Identifiers below are internal ids; no address, email, payload, provider subject or token is recorded.
+
+| Step | Result |
+| ---- | ------ |
+| S3 baseline | every count 0 |
+| S4 | `A` is `40689f1c-d97b-4a71-b10b-10c0bc30a737`, status `ACTIVE`, homeowner role assigned at registration |
+| S5 | Role row `66c07c94-4d36-4b6d-81b3-8ddf0e15b99c`, audit correlation `1b460172-a2d4-484a-b03b-42f6706f6f89`. A first attempt failed on a `RETURNING id` engineering added to the audit insert (that table's key is `audit_id`); its transaction rolled back and wrote nothing, then the runbook SQL ran as written |
+| S7 (AC-17) | Coverage `200` `511b3a55-d722-4bd1-942c-72b1dc129e8f`; open `200` `b3cc3508-69d4-49cf-89e5-4f938c055ab4`; region `CLOSED` v1 to `OPEN` v3, 2 codes |
+| S8 (AC-14) | `H1` is `e29b25ea-8501-4e44-8394-5bff810f1f97`. C1 is `3e071948-0d43-45cf-9157-97a59afa58fd`. Zone served, property saved, furnace added, the dashboard showed both (owner) |
+| S10 `fixora-api` | Deployment `ebe5074b-2139-455a-a112-39b7d8112068`: `home command`, then `api request` `POST /api/v1/properties` `201`, 183 ms, both with C1 |
+| S10 `fixora-worker` | Deployment `d3fd76f6-56b9-4692-bb0d-b7ca5be1c491`: `identity command`, then `event consumer` with outcome `applied`, event `f8359203-1843-4e0f-9951-3988eb21d2b7`, consumer `customer-identity.property-created`, C1. `applied` is the first-delivery value of `platform/idempotency`; the runbook's `processed` was a wording error |
+| S11 audit | `home.property.create`, actor `user` = `H1`, request `5bd3616a-e406-47e3-af6e-5da8f3e90953`; `identity.property_access_grant.grant`, system actor; both C1 |
+| S11 outbox | `property_created` `f8359203-…` and `property_access_granted` `2bc2577d-0050-41f3-b55b-3cc5f585c9c2`, both published, 0 failed attempts, not parked, both C1; the first carries the market id |
+| S11 marker, grant | `event-consumer:customer-identity.property-created` `completed` for that event; grant `fd14b120-eade-48da-8dcc-3e8f32d8aba8`, household, active, for property `38eda708-a918-40d0-b226-83a7136f38fd`; one grant in total |
+| S12 (AC-16) | About 485 ms, one sample, section 2.3 |
+| S9 (AC-10) | `H2` is `b4aea724-f180-4bf1-a3bb-85f001b3e539`. Waitlist offered and no service (owner screenshot); Join disabled until consent was ticked; join C2 `e52e3f1c-cf63-471c-a7ca-0ccefdcc7728`; audit shows consent grant, join, leave, withdraw, all by `H2`; consent rows `GRANTED` then `WITHDRAWN`; 0 waitlist entries; no property for `H2` |
+| S13 | Anonymous `POST /properties` returned `401`; property count stayed 1 |
+| Log scan | All lines the two deployments returned (180 and 235), by count: 0 email, 0 street, 0 ZIP, 0 bearer or session-cookie matches |
+| S14 (AC-17) | Close `200` `2c5b7cee-00f5-4efc-9ace-ec26a1b851ed`; coverage cleared `200` `0fb26717-9074-4e98-9ebe-1d200bcde3bb`; `OPEN` v3 to `CLOSED` v5, 0 codes |
+| S15 | After the run: 3 users, 3 households, 1 property, 1 grant, 0 waitlist entries, 29 audit rows, 21 outbox rows with none unpublished or parked. Audit by actor: `A` 7 (register, terms, household, coverage twice, open, close), `H1` 6 (register, terms, household, property, system, equipment), `H2` 7 (register, terms, household, consent grant, join, leave, withdraw), system actors 7 (3 verify, 3 homeowner role, 1 grant), `ops-bootstrap` 2. Outbox: the 21 events of those commands; the bootstrap writes emit none. All stay by OD-VS-001-02 |
+| S16 | Row `66c07c94-…` revoked (D12), audit correlation `d0be6025-2603-4608-aa63-f44437a751d2`; 0 active `platform_admin` assignments; `A` keeps the homeowner role |
+
+**Limits, stated plainly.** AC-16 on Staging is one sample. The browser steps on Staging were done by hand (D10), so "the same suite, configured for Staging" of the requirement's test section is met by the runbook, not by an automated run. The `POST` time the owner read from the clock did not match the server's; the server times above are the evidence. The first attempt at S5 and the two log searches that returned nothing (no service linked, hidden by a redirect) were engineering errors in the run, corrected by adding `--service`; the runbook's S10 commands need that flag when run from the Staging link directory.
