@@ -139,6 +139,9 @@ describe('ARCH_DOMAIN_CYCLE', () => {
     // FIX-ID-004 D11 adds Customer & Identity's RetentionHolds query port on Trust & Risk
     expect(declared).toEqual([
       'domains/customer-identity RetentionHolds trust-risk',
+      'domains/diagnosis-ai MediaConsent customer-identity',
+      'domains/diagnosis-ai SafetyPolicy trust-risk',
+      'domains/diagnosis-ai RetentionHold trust-risk',
       'domains/home-intelligence WaitlistConsent customer-identity',
     ]);
     expect(domainCycleRule(workspace)).toEqual([]);
