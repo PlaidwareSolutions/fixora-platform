@@ -38,20 +38,33 @@ import {
 
 /** The diagnostic intake screens (FIX-HO-004 D5 to D9): thin glue over the flow and the views. */
 
+/**
+ * A failure keeps no closure. "Try again" runs the screen's action of the render that shows it, so
+ * a retry never replays a stale version or a stale draft (a conflict dismisses instead: the case
+ * was reloaded and the person looks before sending again).
+ */
 interface Failure {
   readonly state: ViewState;
   readonly failure: ApiFailure;
-  readonly retry: () => void;
+  readonly mode: 'again' | 'dismiss';
   readonly retryAfterMs?: number | undefined;
 }
 
-function FailureView({ failure }: { readonly failure: Failure | undefined }) {
+function FailureView({
+  failure,
+  onAgain,
+  onDismiss,
+}: {
+  readonly failure: Failure | undefined;
+  readonly onAgain: () => void;
+  readonly onDismiss: () => void;
+}) {
   if (failure === undefined) return null;
   return (
     <StateView
       state={failure.state}
       reference={failure.failure.correlationId}
-      onRetry={failure.retry}
+      onRetry={failure.mode === 'again' ? onAgain : onDismiss}
       retryAfterMs={failure.retryAfterMs}
     />
   );
@@ -113,9 +126,7 @@ function StartScreen() {
     setFailure({
       state: outcome.state,
       failure: outcome.failure,
-      retry: () => {
-        void start();
-      },
+      mode: 'again',
       retryAfterMs: outcome.retryAfterMs,
     });
   };
@@ -131,7 +142,15 @@ function StartScreen() {
         }}
         busy={busy}
       />
-      <FailureView failure={failure} />
+      <FailureView
+        failure={failure}
+        onAgain={() => {
+          void start();
+        }}
+        onDismiss={() => {
+          setFailure(undefined);
+        }}
+      />
     </>
   );
 }
@@ -198,26 +217,15 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
     ]),
   );
 
-  const fail = (
-    state: ClientState,
-    cause: ApiFailure,
-    again: () => void,
-    retryAfterMs?: number,
-  ): void => {
+  const fail = (state: ClientState, cause: ApiFailure, retryAfterMs?: number): void => {
     if (state === 'conflict') {
       // the case changed in the meantime: reload it, keep what was typed, never overwrite (AC-10)
       setLatest(undefined);
       loadedCase.retry();
-      setFailure({
-        state,
-        failure: cause,
-        retry: () => {
-          setFailure(undefined);
-        },
-      });
+      setFailure({ state, failure: cause, mode: 'dismiss' });
       return;
     }
-    setFailure({ state, failure: cause, retry: again, retryAfterMs });
+    setFailure({ state, failure: cause, mode: 'again', retryAfterMs });
   };
 
   const proceed = async (): Promise<void> => {
@@ -232,14 +240,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
     if (result.case !== undefined) setLatest(result.case);
     if (!result.ok) {
       setBusy(false);
-      fail(
-        result.outcome.state,
-        result.outcome.failure,
-        () => {
-          void proceed();
-        },
-        result.outcome.retryAfterMs,
-      );
+      fail(result.outcome.state, result.outcome.failure, result.outcome.retryAfterMs);
       return;
     }
     // what is saved is now the server's; the draft of those keys is dropped
@@ -259,14 +260,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
     if (!alive()) return;
     setBusy(false);
     if (!sent.ok) {
-      fail(
-        sent.outcome.state,
-        sent.outcome.failure,
-        () => {
-          void proceed();
-        },
-        sent.outcome.retryAfterMs,
-      );
+      fail(sent.outcome.state, sent.outcome.failure, sent.outcome.retryAfterMs);
       return;
     }
     if (sent.view.kind === 'proceed') {
@@ -296,7 +290,15 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
         busy={busy}
         actionLabel={last ? 'Save and send' : 'Save and continue'}
       />
-      <FailureView failure={failure} />
+      <FailureView
+        failure={failure}
+        onAgain={() => {
+          void proceed();
+        }}
+        onDismiss={() => {
+          setFailure(undefined);
+        }}
+      />
     </>
   );
 }
