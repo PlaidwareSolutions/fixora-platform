@@ -132,6 +132,67 @@ New: `platform/database/migrations/0028_diagnosis-safety-close.sql`; `contracts/
 Changed: `transitions.ts`, `operation-support.ts`, `case-operations.ts`, `review-operations.ts`, `transition-service.ts`, `settings.ts`, the review repository, `model.ts`, `rows.ts`, errors, `application.ts`, `runtime.ts` (no change expected), `diagnosis-events.ts`, `contracts/events.ts`, `registry.json`, `packages/event-types`, `manifest.yaml`, README, `routes/diagnosis.ts`, `contracts/api/openapi.yaml` and its generated artefacts, the edge baseline if it lists routes, suites that enumerate routes, events or commands, the specification amendment (done first), the requirement file.
 Shared files with other lanes: `contracts/events/registry.json`, `pnpm-lock.yaml` (no new dependency expected). `contracts/schemas/system-actors.json` and `platform/events/src/actors.ts` are not touched.
 
-## 10. As built
+## 10. As built (deltas from the plan above, 2026-11-05)
 
-Written at the end of implementation.
+- **Built as planned:** the amendment (A-12 to A-15, first), the two table rows, `routeHeldCaseToReview` and `closeWithSafetyGuidance` (pure, `safety-operations.ts`), their service cases, the commands `RouteHeldCaseToReview` and `CloseWithSafetyGuidance` (`safety-commands.ts`), migration `0028`, the event `DIAGNOSTIC_CASE_SAFETY_CLOSED` v1 (schema, examples, registry, payload type, builder), two routes (`POST /api/v1/manage/diagnostics/{id}/route-to-review`, `POST /api/v1/manage/diagnostic-reviews/{id}/close-with-safety-guidance`), the OpenAPI additions and generated artefacts, the matrix, the audit, failure and log suites, the runbook, the READMEs. No new system actor, no registry change (D-15), no new permission, no Railway variable.
+- **Deltas found by the tests:**
+  1. **A safety-closed case was served as a result.** `getPreliminaryResult` answered 200 for any `CLOSED` case, with an empty recommendation list. Both it and `getTechnicianDiagnosticBrief` now answer `DIAGNOSIS_RESULT_NOT_READY` when the case has no recommendation (changed `diagnosis-queries.ts`; proved in the domain and the API suites).
+  2. **The migration check let a half reference through.** `(id IS NULL AND version IS NULL) OR (id ~ ... AND version >= 0 ...)` passes when only the version is null (`NULL >= 0` is `NULL`). The schema test refused to be written without catching it; the check now names `IS NOT NULL` for both.
+  3. **`DIAGNOSIS_SAFETY_ERRORS` is its own list** (not in `DIAGNOSIS_TRANSITION_ERRORS`), so the four new codes are published only by the routes that can answer them and the `x-fixora-error-codes` of the other routes are unchanged.
+  4. **The canonical event registry and catalog** (`docs/05-platform/canonical-event-registry.yaml`, `canonical-event-catalog.md`) each gained the one row, as FIX-ID-004 did for its three events; `scripts/validate-workspace.domains.test.mjs` requires it.
+  5. **Fixtures that complete a review needed a stored check.** A case with no stored safety check is held (fail closed, D-2); `transition-service.integration.test.ts` now stores an allow check where it models a submitted case. No assertion was weakened; the new tests there cover the absent-check case.
+  6. `assertReleaseSettings` also refuses an empty or placeholder `approvedSafetyGuidance` (D-8); its unit test gained the new cases and the old `not.toThrow` case now lists a counsel-approved test reference.
+  7. The transition table test reads both plans (`plan-table.test.ts`); the review table has a third row (`closeWithSafetyGuidance`).
+- **Changed behaviour of existing paths (all stated in A-13 and A-15):** a review cannot complete `MORE_EVIDENCE_REQUIRED` on an escalated case (it could, if a limit allowed); a cancel of a safety-sticky case is refused by the service (no cancel command exists).
+- **EscalateSafety and RequestHumanReview (D-3):** unchanged. They record the outcome of an analysis for the AI worker. The review request that a policy refusal needs is `RouteHeldCaseToReview`. A human-triggered escalation is not built (section 7).
+- **Not built, stated:** the automatic caller of the routing (FIX-DIAG-007); the hold-port failure test beyond "no command consults it" (FIX-DIAG-008); media deletion audit (no deletion command exists; FIX-DIAG-008); a reason code for a media-failed review request; any guidance text.
+
+### 10.1 Tests added (names are the claims)
+
+| File | What it proves |
+| --- | --- |
+| `domains/diagnosis-ai/src/domain/state-machines/safety-operations.test.ts` | the pure rules of A-12 to A-15; decision 3 (no DIY status, outcome, operation or row) |
+| `domains/diagnosis-ai/src/application/commands/safety-close.integration.test.ts` | S-01 to S-12 through the commands on PostgreSQL, including both refusals of decision 2 |
+| `domains/diagnosis-ai/src/application/commands/failures.integration.test.ts` | AI timeout, outage, malformed output; storage mismatch and outage; consent and safety port failures; the hold port is never consulted; outbox atomicity; policy versions; log scan with a positive control |
+| `domains/diagnosis-ai/src/application/commands/transition-service.integration.test.ts` (added) | A-15 cancel and more-evidence refusals; an absent check is held |
+| `domains/diagnosis-ai/src/infrastructure/repositories/schema.integration.test.ts` (added) | the database refuses `DIY_RESOLVED`; migration 0028 check |
+| `apps/api/src/diagnosis-matrix.integration.test.ts` | 15 routes x 6 actors on the real `Authorizer`; nothing written on a refusal; the worker-driven commands refuse every other actor; the harness can fail |
+| `apps/api/src/diagnosis-safety.integration.test.ts` | decisions 1 to 3 over HTTP; AC-03, AC-04, AC-06; a fault before commit |
+| `apps/api/src/api.contract.test.ts` (added) | the Diagnosis response codes are published for every route |
+
+### 10.2 Break-by-hand record (decisions 1 to 3)
+
+Each rule was broken once in the source, the named tests were run and watched to fail, and the source was restored with `git checkout`.
+
+| Break | Result |
+| --- | --- |
+| B1 the named-reviewer check removed from the close | unit `the reviewer must be the user the review names...` failed; integration S-01, S-04 and the transition-service absent-check test failed |
+| B2 the safety-sticky check removed from the close | unit `a case that is neither escalated nor refused is not a safety case` failed; integration S-04 failed |
+| B3 the close made to end in `PRELIMINARY_RESULT_READY` (table row and target) | 5 unit tests failed (the close, `no status reachable...`, the plan table, the DIY test); 8 integration tests failed |
+| B4 the held guard removed from the review completion | unit `a refused case: RESULT_READY and MORE_EVIDENCE_REQUIRED are refused...` failed; integration S-06 to S-08, S-10 and the absent-check test failed |
+| B5 `StartAnalysis` no longer refuses a refused case | unit untouched (the guard is in the command); integration S-06 to S-08 and S-10 failed |
+| B6 `DIY_RESOLVED` added to the case statuses | 5 unit tests failed (`no do-it-yourself outcome`, D-7, reachability); integration `DIY_RESOLVED is refused by the database` and the vocabulary-equals-CHECK test failed |
+| B7 (A-15) escalated `MORE_EVIDENCE_REQUIRED` guard removed | unit and integration S-05 and the transition-service A-15 test failed |
+
+### 10.3 Acceptance criteria, stated plainly
+
+| ID | Status | Note |
+| --- | --- | --- |
+| AC-01 | Met | 15 routes x 6 actors on the real `Authorizer`; the table is held equal to the running routes; the contract test publishes every response code |
+| AC-02 | Met | every non-2xx cell compares `diagnosis`, audit and outbox row counts before and after (and the idempotency table for a pipeline refusal) |
+| AC-03 | Partly met | reviewer evidence read, review start, review completion, safety escalation, routing and the safety close each write one audit row; **media deletion is not applicable until FIX-DIAG-008** (no deletion command exists) |
+| AC-04 | Met | the evidence read is audited once per read; a household reading its own case writes none |
+| AC-05 | Partly met | the consent and safety ports fail closed with a stable retryable code and write nothing; **the retention-hold port is consulted by no Wave 2 command**, so there is no failure to close until FIX-DIAG-008 |
+| AC-06 | Met | domain log scan and API log scan, each with a positive control |
+| AC-07 | Met (operational half partly) | `docs/runbooks/diagnosis-review.md` states the interim and the gap to specification section 25 item 11; no script is committed (OD-W2-05) |
+| AC-08 | Not met as worded | two items are partly met, as named above, and recorded, not hidden |
+| S-01 to S-12 | Met | section 10.1 |
+| S-13 | Met | section 10.2 |
+
+### 10.4 Review record and what was not run
+
+No independent HIGH review and no `/security-review` ran in this lane (the lead runs them); no box claiming either is ticked. The battery results are in the lane report; the requirement file and the progress report are untouched (DONE comes from the reconciliation after merge).
+
+### 10.5 Open items and proposed amendments
+
+A-16 (a reason code for the review request of a media-failed case, and a human-triggered escalation: a `HUMAN_REVIEW_REQUESTED` v2 or a new event); RISK-006 H-1 (whether the close waits for the Trust & Risk finding); the automatic caller of `RouteHeldCaseToReview` (FIX-DIAG-007); the hold-port consumer (FIX-DIAG-008); a script for the named engineer (OD-W2-05); the hazards, review thresholds and guidance wording (OD-W2-04, counsel). Release: `assertReleaseSettings` refuses a release composition until counsel-approved guidance is listed, so no production API can start until then (stated in the README).

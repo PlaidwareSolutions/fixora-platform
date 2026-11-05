@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { recordAuditEvent } from '@fixora/platform-audit';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { type AppError, isAppError } from '@fixora/platform-errors';
@@ -86,6 +87,7 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
     return handle.database;
   };
   const holdCalls: unknown[] = [];
+  const auditActors = new Set<string>();
   const make = (
     extra: Partial<Parameters<typeof createDiagnosisApplication>[0]> = {},
   ): DiagnosisApplication =>
@@ -107,7 +109,10 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
           return Promise.reject(new Error('hold port down'));
         },
       },
-      audit: (tx, input) => recordAuditEvent(tx, input),
+      audit: (tx, input) => {
+        auditActors.add(input.actor.id);
+        return recordAuditEvent(tx, input);
+      },
       ...extra,
     });
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -145,12 +150,10 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
         'SELECT count(*)::int AS n FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1',
         [caseId],
       ),
-      count('SELECT count(*)::int AS n FROM platform.outbox_events WHERE aggregate_id = $1', [
-        caseId,
-      ]),
-      count('SELECT count(*)::int AS n FROM platform.audit_events WHERE resource_id = $1', [
-        caseId,
-      ]),
+      readOutboxEvents(db(), { aggregateId: caseId }).then((rows) => rows.length),
+      Promise.all([...auditActors].map((actorId) => readAuditEvents(db(), { actorId }))).then(
+        (all) => all.flat().filter((row) => row.resource_id === caseId).length,
+      ),
     ]);
 
   async function open(app: DiagnosisApplication, ctx = context()) {

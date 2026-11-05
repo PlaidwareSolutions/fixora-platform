@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { recordAuditEvent } from '@fixora/platform-audit';
+import { type AuditEventRow, readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { AppError, isAppError } from '@fixora/platform-errors';
@@ -90,6 +91,7 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     if (handle === undefined) throw new Error('database not initialised');
     return handle.database;
   };
+  const auditActors = new Set<string>();
   const make = (
     outbox: Outbox = testOutbox(),
     approvedSafetyGuidance: readonly { id: string; version: number }[] = [
@@ -108,7 +110,11 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
       consent,
       safety,
       objectStore: store,
-      audit: (tx, input) => recordAuditEvent(tx, input),
+      audit: (tx, input) => {
+        // remember who wrote an audit row, so the rows of a resource can be read back by actor
+        auditActors.add(input.actor.id);
+        return recordAuditEvent(tx, input);
+      },
     });
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
     runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
@@ -288,10 +294,6 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
         'SELECT count(*)::int AS n FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1',
         [caseId],
       );
-      const audits = await tx.query<{ n: number }>(
-        'SELECT count(*)::int AS n FROM platform.audit_events WHERE resource_id = ANY($1::text[])',
-        [[caseId, reviewId]],
-      );
       const analyses = await tx.query<{ n: number }>(
         'SELECT count(*)::int AS n FROM diagnosis.ai_analyses WHERE diagnostic_case_id = $1',
         [caseId],
@@ -301,7 +303,7 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
         case: c.rows[0],
         review: r.rows[0],
         checks: checks.rows[0]?.n,
-        audits: audits.rows[0]?.n,
+        audits: (await auditRowsOf([caseId, reviewId])).length,
         analyses: analyses.rows[0]?.n,
         events: events.length,
       };
@@ -311,15 +313,14 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     (await readOutboxEvents(db(), { aggregateId: caseId })).map((r: OutboxEventRow) =>
       r.event_type.replace('fixora.diagnosis_ai.', ''),
     );
+  /** Every audit row written on the given resources by any actor this suite used, oldest first. */
+  const auditRowsOf = async (resourceIds: readonly string[]): Promise<readonly AuditEventRow[]> =>
+    (await Promise.all([...auditActors].map((actorId) => readAuditEvents(db(), { actorId }))))
+      .flat()
+      .filter((row) => row.resource_id !== null && resourceIds.includes(row.resource_id))
+      .sort((a, b) => a.occurred_at.getTime() - b.occurred_at.getTime());
   const auditActions = async (resourceId: string): Promise<string[]> =>
-    (
-      await inTx((tx) =>
-        tx.query<{ action: string }>(
-          'SELECT action FROM platform.audit_events WHERE resource_id = $1 ORDER BY occurred_at',
-          [resourceId],
-        ),
-      )
-    ).rows.map((r) => r.action);
+    (await auditRowsOf([resourceId])).map((r) => r.action);
   const closeAudits = async (reviewId: string): Promise<string[]> =>
     (await auditActions(reviewId)).filter(
       (a) => a === 'diagnostic-review.close-with-safety-guidance',
@@ -351,14 +352,11 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     });
     // audited once, by the reviewer's internal id, with the reference and no content
     expect(await closeAudits(c.reviewId)).toEqual(['diagnostic-review.close-with-safety-guidance']);
-    const audit = await inTx((tx) =>
-      tx.query<{ actor_id: string; actor_type: string; after_summary: unknown }>(
-        "SELECT actor_id, actor_type, after_summary FROM platform.audit_events WHERE resource_id = $1 AND action = 'diagnostic-review.close-with-safety-guidance'",
-        [c.reviewId],
-      ),
+    const audit = (await auditRowsOf([c.reviewId])).filter(
+      (r) => r.action === 'diagnostic-review.close-with-safety-guidance',
     );
-    expect(audit.rows[0]).toMatchObject({ actor_id: reviewer, actor_type: 'user' });
-    expect(audit.rows[0]?.after_summary).toEqual({
+    expect(audit[0]).toMatchObject({ actor_id: reviewer, actor_type: 'user' });
+    expect(audit[0]?.after_summary).toEqual({
       case_status: 'CLOSED',
       outcome: 'SAFETY_ESCALATION',
       guidance_id: 'TEST_GUIDANCE',
@@ -769,13 +767,10 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     );
     expect(requested?.payload_json).toMatchObject({ fallback_reasons: [], analysis_id: null });
     expect(await auditActions(healthy.caseId)).toContain('diagnostic-case.route-to-review');
-    const audit = await inTx((tx) =>
-      tx.query<{ after_summary: { basis: string[] } }>(
-        "SELECT after_summary FROM platform.audit_events WHERE action = 'diagnostic-case.route-to-review' AND resource_id = $1",
-        [healthy.caseId],
-      ),
+    const routeAudit = (await auditRowsOf([healthy.caseId])).filter(
+      (r) => r.action === 'diagnostic-case.route-to-review',
     );
-    expect(audit.rows[0]?.after_summary.basis).toEqual(['MEDIA_FAILED']);
+    expect(routeAudit[0]?.after_summary).toMatchObject({ basis: ['MEDIA_FAILED'] });
     expect(routed.reviewId).toMatch(/^[0-9a-f-]{36}$/);
 
     // REJECTED with a validation code counts too
@@ -875,14 +870,10 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     const reviewer = newId();
     const version = await startReview(routed, reviewer);
     await close(routed.reviewId, version, user(reviewer));
-    const audits = await inTx((tx) =>
-      tx.query('SELECT * FROM platform.audit_events WHERE resource_id = ANY($1::text[])', [
-        [caseId, routed.reviewId],
-      ]),
-    );
+    const audits = await auditRowsOf([caseId, routed.reviewId]);
     const events = await readOutboxEvents(db(), { aggregateId: caseId });
     for (const haystack of [
-      JSON.stringify(audits.rows),
+      JSON.stringify(audits),
       JSON.stringify(events.map((e) => e.payload_json)),
       JSON.stringify(sink.records),
     ]) {
