@@ -44,6 +44,9 @@ function Home() {
       <p>
         <Link href={ROUTES.propertyOnboarding}>Add your home</Link>
       </p>
+      <p>
+        <Link href={ROUTES.diagnose}>Start a diagnosis</Link>
+      </p>
     </>
   );
 }

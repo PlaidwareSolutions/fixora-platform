@@ -32,4 +32,11 @@ export const ROUTES = Object.freeze({
   /** FIX-HO-003: one equipment item with its facts. */
   propertyEquipmentItem: (propertyId: string, equipmentId: string) =>
     `/property/equipment/${encodeURIComponent(equipmentId)}?property=${encodeURIComponent(propertyId)}`,
+  /** FIX-HO-004: start a diagnosis; `?property=<uuid>` preselects a property. */
+  diagnose: '/diagnose',
+  diagnoseFor: (propertyId: string) => `/diagnose?property=${encodeURIComponent(propertyId)}`,
+  /** FIX-HO-004: the guided questions of one case (`?case=<uuid>`, an identifier only). */
+  diagnoseIntake: '/diagnose/intake',
+  /** FIX-HO-005 owns this route; FIX-HO-004 lands on an honest placeholder. */
+  diagnoseCapture: (caseId: string) => `/diagnose/capture?case=${encodeURIComponent(caseId)}`,
 });

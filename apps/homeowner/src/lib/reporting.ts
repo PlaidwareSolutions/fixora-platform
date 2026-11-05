@@ -25,6 +25,11 @@ export const FUNNEL_EVENTS = Object.freeze([
   'property_dashboard_viewed',
   'equipment_list_viewed',
   'fact_provenance_viewed',
+  // FIX-HO-004 (diagnostic intake): names only, never a question key, an answer or a case id
+  'diagnostic_started',
+  'diagnostic_question_answered',
+  'diagnostic_safety_shown',
+  'diagnostic_submitted',
 ] as const);
 
 export interface ClientReport {

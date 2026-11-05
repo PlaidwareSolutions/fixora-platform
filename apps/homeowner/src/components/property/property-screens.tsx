@@ -191,6 +191,9 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
       <p>
         <Link href={ROUTES.property}>All your homes</Link>
       </p>
+      <p>
+        <Link href={ROUTES.diagnoseFor(property.property_id)}>Start a diagnosis for this home</Link>
+      </p>
       {empty ? (
         <EmptyTwin addHref={ROUTES.propertyOnboardEquipment(property.property_id)} />
       ) : (
