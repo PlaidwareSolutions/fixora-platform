@@ -396,6 +396,14 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     );
     expect(results.rows[0]?.n).toBe(0);
 
+    // the closed case is not a result: neither the household's read nor the technician brief serves it
+    expect((await refusal(app.queries.getPreliminaryResult(c.caseId))).code).toBe(
+      'DIAGNOSIS_RESULT_NOT_READY',
+    );
+    expect((await refusal(app.queries.getTechnicianDiagnosticBrief(c.caseId))).code).toBe(
+      'DIAGNOSIS_RESULT_NOT_READY',
+    );
+
     // a repeat of the committed operation id replays: no second audit row, no second event
     const op = newId();
     const c2 = await escalated();

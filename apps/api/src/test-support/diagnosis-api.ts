@@ -47,7 +47,12 @@ export function diagnosisRoutesForTests(input: {
     telemetry: input.telemetry,
     outbox: input.outbox,
     governance: {
-      settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+      settings: {
+        maxEvidenceReturns: 1,
+        maxWaitSeconds: null,
+        // a test reference standing for guidance counsel has approved; it carries no wording
+        approvedSafetyGuidance: [{ id: 'TEST_GUIDANCE', version: 1 }],
+      },
       mediaLimits: TEST_MEDIA_LIMITS,
     },
     consent,

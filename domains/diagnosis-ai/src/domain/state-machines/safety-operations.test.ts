@@ -193,10 +193,11 @@ describe('closeWithSafetyGuidance (A-12)', () => {
   });
 
   test('the reviewer must be the user the review names: a system id, another user, a malformed id and an unnamed review are refused', () => {
-    for (const actorUserId of [randomUUID(), 'not-a-uuid', '', 'system', undefined as never]) {
+    const impostors = [randomUUID(), 'not-a-uuid', '', 'system', undefined];
+    for (const [index, actorUserId] of impostors.entries()) {
       expect(
         refusal(() => closeWithSafetyGuidance(c, review, input({ actorUserId }))).code,
-        String(actorUserId),
+        'impostor ' + index.toString(),
       ).toBe('DIAGNOSIS_ACTOR_NOT_PERMITTED');
     }
     // a review nobody started names no reviewer, so nobody is the named reviewer
