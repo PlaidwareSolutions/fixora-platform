@@ -409,3 +409,44 @@ export const DIAGNOSIS_APPLICATION_ERRORS = Object.freeze([
   DIAGNOSIS_PROPERTY_ARCHIVED,
   DIAGNOSIS_CASE_NOT_UNDER_REVIEW,
 ]);
+
+const MEDIA_JOB_OWNER = 'FIX-DIAG-006';
+
+const mediaJobError = (
+  code: string,
+  category: 'CONFLICT' | 'NOT_FOUND' | 'MEDIA' | 'PROVIDER',
+  status: 404 | 409 | 422 | 503,
+  retryable: boolean,
+  message: string,
+) => defineError({ code, category, status, retryable, message, owner: MEDIA_JOB_OWNER });
+
+/**
+ * The refusals of the media processing commands (FIX-DIAG-006). Worker-facing only: no route
+ * returns them, so they are not in the API contract. Fixed text, no value in a message.
+ */
+export const DIAGNOSIS_MEDIA_NOT_PROCESSING = mediaJobError(
+  'DIAGNOSIS_MEDIA_NOT_PROCESSING',
+  'CONFLICT',
+  409,
+  false,
+  'The media asset is not being processed.',
+);
+export const DIAGNOSIS_MODEL_VERSION_NOT_FOUND = mediaJobError(
+  'DIAGNOSIS_MODEL_VERSION_NOT_FOUND',
+  'NOT_FOUND',
+  404,
+  false,
+  'The model version was not found.',
+);
+export const DIAGNOSIS_MEDIA_OUTPUT_MISMATCH = mediaJobError(
+  'DIAGNOSIS_MEDIA_OUTPUT_MISMATCH',
+  'MEDIA',
+  409,
+  false,
+  'A derived media object already exists with different content.',
+);
+export const DIAGNOSIS_MEDIA_JOB_ERRORS = Object.freeze([
+  DIAGNOSIS_MEDIA_NOT_PROCESSING,
+  DIAGNOSIS_MODEL_VERSION_NOT_FOUND,
+  DIAGNOSIS_MEDIA_OUTPUT_MISMATCH,
+]);

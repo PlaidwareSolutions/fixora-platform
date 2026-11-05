@@ -126,15 +126,18 @@ route's transaction, so a failed append rolls the change back and a replay appen
   no provider key, finding code, hypothesis code, recommendation code, note, answer, key, link,
   scope or estimate content. `case_version` is the saved version; events of one transition share it
   and are not ordered among themselves by the platform, so a consumer must not rely on their order. `CreateEstimateVersion` does not bump the case, so every `ESTIMATE_CREATED` of a case carries one `case_version`: order and de-duplicate those by `estimate_version_id` or `version_number`.
-- `MEDIA_PROCESSING_COMPLETED` is registered and its builder exists, but nothing appends it yet:
-  the media job of FIX-DIAG-006 (Part B) adds the command that records the per-asset result and
-  may adjust the unused v1 schema before the first row is written.
+- `MEDIA_PROCESSING_COMPLETED` is appended by `BeginMediaProcessing` (a rejected asset) and
+  `CompleteMediaProcessing` (processed, rejected or failed), once per source asset, in the same
+  transaction as the status change (FIX-DIAG-006). Its v1 schema fit the media model and was not
+  changed: `object_class` is the class of the source asset (`original` or `audio`), `failure_code`
+  a closed code (plan D-1, D-5).
 - `market_id` is `null` (the commands are not given one); a consumer that needs the market reads
   Home Intelligence.
 - Diagnosis consumes no event in Part A: the route reads property and equipment context
   synchronously, and `PROPERTY_FACT_CONFIRMED`, `WORK_COMPLETED` and `SERVICE_OUTCOME_RECORDED`
-  have no contract and no producer before Waves 5 to 7 (plan D-3). The consumers of Parts B and D
-  (`MEDIA_UPLOADED`, `USER_DELETION_DUE`, `CONSENT_WITHDRAWN`) run under `consumeOnce`.
+  have no contract and no producer before Waves 5 to 7 (plan D-3). Part B adds the consumer
+  `diagnosis.media-uploaded` (below); the consumers of Part D (`USER_DELETION_DUE`,
+  `CONSENT_WITHDRAWN`) run under `consumeOnce` too.
 - No escalated-case operation exists: `SAFETY_ESCALATED` announces the escalation an analysis
   records; clearing one waits for the specification amendment (OD-W2-04).
 
@@ -159,3 +162,26 @@ test database; run with `--concurrency=1` in CI), `pnpm test:contract`.
   documents the layout and the validator rules that keep it.
 - Compiled with `@fixora/tsconfig/node.json` since FIX-DIAG-001 (the repositories use `node:crypto`).
 - Other domains never write the `diagnosis` schema, and this domain never writes theirs.
+
+## Media processing (FIX-DIAG-006, Part B)
+
+The AI worker (`apps/ai-worker`) runs the media jobs `ValidateMedia`, `ExtractFrames`,
+`ExtractAudio` and `TranscribeMedia` on a fake toolkit and a fake provider; this domain owns the
+state they change. Per uploaded asset: `UPLOADED` to `PROCESSING` to `PROCESSED`, `REJECTED` or
+`FAILED` (plan D-4, D-5).
+
+- `BeginMediaProcessing` (actor `diagnosis.media-uploaded`, the consumer of `MEDIA_UPLOADED`, run
+  under `consumeOnce`) checks the stored row against the governed limits (OD-W2-02: with none set it
+  refuses and changes nothing); a type or size outside them is `REJECTED` before any object is read.
+  An asset that is not in the case the event names is `DIAGNOSIS_MEDIA_NOT_FOUND` and nothing changes.
+- `RecordMediaDerivatives`, `RecordTranscript` and `CompleteMediaProcessing` (actor
+  `diagnosis.ai-worker`) record the frames and the audio track of a video (assets of their own, with
+  `source_asset_id`, ids that are a function of source, step and index), revision 1 of a transcript,
+  and the final status with `MEDIA_PROCESSING_COMPLETED`. Every one is idempotent by recorded state.
+- Frames and photos are `DIAGNOSTIC_DERIVED` (kept with the home record); raw video and the
+  extracted audio track are `DIAGNOSTIC_RAW_MEDIA` (the audio track is the default reading of
+  OD-DIAG-001-02, still open). Derived objects are not the homeowner's uploads: they do not count
+  toward the media limit, the submit's unverified check or the safety context, and are not in the
+  case response or the reviewer's evidence list.
+- Nothing here moves the case: routing a case whose media was rejected or failed is open (plan D-15,
+  proposed amendment A-10).

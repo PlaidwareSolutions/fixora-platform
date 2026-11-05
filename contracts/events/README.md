@@ -68,8 +68,9 @@ identifiers, closed statuses and counts only, `additionalProperties: false`: `DI
 `HUMAN_REVIEW_REQUESTED`, `HUMAN_REVIEW_COMPLETED`, `DIAGNOSTIC_RESULT_READY`,
 `PRELIMINARY_SCOPE_CREATED` and `ESTIMATE_CREATED`. Payload types are in `@fixora/event-types`
 (`diagnosis-ai.ts`) and re-exported by the domain's `./events` entry. All fourteen are `INTERNAL`
-with `retention_class` `delivered-outbox-event`. `MEDIA_PROCESSING_COMPLETED` has no appender until
-FIX-DIAG-006; the other thirteen are appended by the commands of FIX-DIAG-002. Events of one
+with `retention_class` `delivered-outbox-event`. `MEDIA_PROCESSING_COMPLETED` is appended by the media
+commands of FIX-DIAG-006 (its v1 schema fit the model and is unchanged); the other thirteen are appended
+by the commands of FIX-DIAG-002. Events of one
 transition share a `case_version` and are not ordered among themselves.
 
 ## Registry metadata: `pii_classification` and `retention_class`

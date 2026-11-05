@@ -52,6 +52,11 @@ operations:
     - StartHumanReview
     # Amendment A-8 (2026-11-04): the way out of an upload that will not be completed
     - AbandonMediaUpload
+    # Amendment A-11 (2026-11-05): the media processing commands of FIX-DIAG-006
+    - BeginMediaProcessing
+    - RecordMediaDerivatives
+    - RecordTranscript
+    - CompleteMediaProcessing
   # Section 8
   queries:
     - GetDiagnosticCase
@@ -91,6 +96,8 @@ publishes:
 consumes:
   - PROPERTY_CREATED
   - EQUIPMENT_IDENTIFIED
+  # Amendment A-11 (2026-11-05): the own event the admission consumer reads
+  - MEDIA_UPLOADED
   - PROPERTY_FACT_CONFIRMED
   - WORK_COMPLETED
   - SERVICE_OUTCOME_RECORDED
