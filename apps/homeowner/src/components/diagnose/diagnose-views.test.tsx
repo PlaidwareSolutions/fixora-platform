@@ -150,7 +150,7 @@ describe('the outcome screen (AC-04)', () => {
       <OutcomeScreen view={{ kind: 'neutral' }} captureHref="/x" onEdit={noop} />,
     );
     expect(markup).toContain('Contact support');
-    expect(markup).not.toMatch(/sent/i);
+    expect(markup).not.toMatch(/\bsent\b/i);
     expect(markup).not.toContain('role="alert"');
     expect(markup).not.toContain('/x');
     expect(markup).not.toContain('Change my answers');

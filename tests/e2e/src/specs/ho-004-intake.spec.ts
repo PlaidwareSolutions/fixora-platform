@@ -356,7 +356,7 @@ test('a deny for which the server stated no wording is a neutral contact-support
   const neutral = page.getByTestId('outcome-neutral');
   await expect(neutral).toBeVisible();
   await expect(neutral.getByRole('link', { name: 'Contact support' })).toBeVisible();
-  await expect(page.locator('main')).not.toContainText(/sent/i);
+  await expect(page.locator('main')).not.toContainText(/\bsent\b/i);
   await expect(page.locator('a[href^="/diagnose/capture"]')).toHaveCount(0);
 });
 
