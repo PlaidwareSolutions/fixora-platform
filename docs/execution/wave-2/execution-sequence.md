@@ -36,7 +36,7 @@ Catalog `deps: -` is not reliable. The dependencies in the table below come from
 ## Entry Gates
 
 1. **Wave 1 exit gate met.** All 21 Wave 1 requirements DONE on `main`, FIX-VS-001 last, and the smoke check passed at the last Wave 1 merge. Early starts are the exception (below) and only with the owner's approval. The lane A exception is approved (2026-11-03): Wave 1 merges come first, and this lane pauses first if usage limits bite.
-2. **This sequence approved** by the owner. It changes the order of work and proposes catalog changes, so it is the owner's.
+2. **This sequence approved** by the owner. It changes the order of work and proposes catalog changes, so it is the owner's. Approved by the owner as it stands on 2026-11-05; open decisions stay placeholders.
 3. **Counsel engagement sent** (OD-W2-07). Not a gate for building, a gate for any real-environment use of consent text, deletion and export.
 4. Per requirement, the decisions in its Open Decisions table; each names what it blocks.
 

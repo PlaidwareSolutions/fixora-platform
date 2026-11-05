@@ -248,6 +248,7 @@ Founder, legal and vendor items:
 | FD-03 | AI confidence and human-review thresholds | Nothing here: no automatic confirmation exists |
 | FD-13 | Warranty language and the warranty lifecycle (`UNKNOWN -> ACTIVE -> EXPIRING -> EXPIRED`) | The warranty lifecycle (deferred); nothing here |
 | FD-14 F-4 | Retention of property documents | Nothing here |
+| OD-HOME-003-03 | Which sources may supersede which (truth precedence). Safe default in force: a confirmed fact is replaced only by an equal or stronger confirmation | Nothing |
 
 Engineering decisions for the plan:
 

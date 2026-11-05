@@ -82,7 +82,7 @@ export const REPORT_SECTIONS = Object.freeze(
   ].map(Object.freeze),
 );
 
-const REQUIREMENT_ID = /^FIX-[A-Z]+-\d+$/;
+const REQUIREMENT_ID = /^FIX-[A-Z]+-\d+[A-Z]?$/;
 const NUMBERED = /^(\d+)\.\s+(.+)$/;
 const APPENDIX = /^Appendix\s+([A-Z])\.\s+(.+)$/;
 

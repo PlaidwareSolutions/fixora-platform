@@ -15,7 +15,7 @@ const PULL_NUMBER = /^[1-9]\d{0,8}$/;
 const RUN_ID = /^[1-9]\d{0,17}$/;
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
 const BRANCH_SEGMENT = /^[A-Za-z0-9._-]+$/;
-const REQUIREMENT_ID = /^FIX-[A-Z]+-\d+$/;
+const REQUIREMENT_ID = /^FIX-[A-Z]+-\d+[A-Z]?$/;
 const WAVE = /^\d{1,2}$/;
 /** Characters a path, query or fragment under the repository URL may use. */
 const REPOSITORY_PATH = /^[A-Za-z0-9/_.\-#?=&]*$/;

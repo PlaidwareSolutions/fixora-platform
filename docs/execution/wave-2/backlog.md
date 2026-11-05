@@ -1,6 +1,6 @@
 # Wave 2 consolidated development backlog
 
-**Derived view, not authority.** The requirement files in `docs/requirements/wave-2/` and `execution-sequence.md` are authoritative. Rows FIX-DIAG-001 (PR #196, `d350481`) and FIX-DIAG-003 (PR #199, `a7b598d`) are DONE (2026-11-04, lane A); all other rows are READY and NOT STARTED; nothing else is eligible until the Wave 2 entry gates hold (the Wave 1 exit gate and the owner's approval of the sequence). Exception: lane A (FIX-DIAG-001 and FIX-DIAG-003) is approved to start alongside Wave 1 (2026-11-03).
+**Derived view, not authority.** The requirement files in `docs/requirements/wave-2/` and `execution-sequence.md` are authoritative. Rows FIX-DIAG-001 (PR #196, `d350481`) and FIX-DIAG-003 (PR #199, `a7b598d`) are DONE (2026-11-04, lane A), and FIX-EVT-003B (PR #208, `ce69f84`) is DONE (2026-11-04); all other rows are READY and NOT STARTED; nothing else is eligible until the Wave 2 entry gates hold (the Wave 1 exit gate and the owner's approval of the sequence). Exception: lane A (FIX-DIAG-001 and FIX-DIAG-003) is approved to start alongside Wave 1 (2026-11-03).
 
 Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE and every ADR Accepted), `blocked by <IDs>`. The early-start column is the analysis of the sequence, not an approval.
 
@@ -22,7 +22,7 @@ Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE a
 | 14 | FIX-DIAG-008 | Diagnosis & AI: raw-media retention and deletion (Part D) | Cannot | OD-W2-11, OD-0011-2, OD-DIAG-001-02 |
 | 15 | FIX-HOME-007 | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | Cannot until OD-0011-2 and OD-RISK-002-04 are decided | OD-0011-2, OD-RISK-002-04 |
 | 16 | FIX-ID-006 | Customer & Identity: homeowner privacy controls and data export | Cannot (as a whole) | OD-0011-2, OD-W2-08, OD-W2-11 |
-| 17 | FIX-EVT-003B | Events: redispatch of a job lost from Redis after publication | Could (FIX-ID-004 is DONE); before the first invited users | None (decided 2026-11-03) |
+| 17 | FIX-EVT-003B | Events: redispatch of a job lost from Redis after publication | done: merged 2026-11-04, PR #208 (`ce69f84`) | None (decided 2026-11-03) |
 | 18 | FIX-OPSW-001 | Authentication/role-gated shell (moved from Wave 8) | Cannot; requirement file not yet written | Before the invited beta (OD-W2-05) |
 | 19 | FIX-OPSW-005 | AI review queue/workbench (moved from Wave 8) | Cannot; requirement file not yet written | Before the invited beta (OD-W2-05) |
 | 20 | FIX-VS-002 | Video-first Diagnose end-to-end | Cannot | OD-W2-01, OD-W2-09 (real provider part); beta checklist |

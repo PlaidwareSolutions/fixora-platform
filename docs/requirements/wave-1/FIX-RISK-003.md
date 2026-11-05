@@ -232,6 +232,7 @@ Illegal transitions, separation of duties, back-dating, scope conflict and stale
 | ADR-0010 | Policy engine semantics. Accepted by the founder on 2026-11-02 | Founder (acceptance) | Nothing |
 | OD-0010-1 | Whether a recorded single-person exception to separation of duties exists while only one administrator exists. Decided by the founder on 2026-11-02: yes, in Development only, with a recorded reason, marked in the audit row; Staging and Production keep two-person approval | Founder | Nothing; AC-04 implements it |
 | FD-14 F-6 (criteria) | When a legal or claim hold applies, and whether release needs a second person | Founder with counsel | Nothing: the mechanics are built; no criterion is encoded |
+| OD-RISK-003-02 | The PE-7(b) `POLICY_SCOPE_CONFLICT` integration test of the ADR-0010 Verification list waits for trade scopes; unit-tested meanwhile | Owner | Nothing |
 
 ## Definition of Done
 

@@ -313,6 +313,7 @@ Founder, legal and vendor items this requirement meets. None blocks the requirem
 | FD-14 F-6 | When a legal or claim hold applies | Founder with counsel; mechanics in FIX-RISK-001 to 005 | Classes whose data can be held (raw media, Wave 2); none registered here |
 | OD-DATA-006-05 | How long backup copies may live and what must happen after a restore | Founder with counsel (new FD-14 follow-up), before beta or production | Nothing here: time-based expiry re-applies itself after a restore |
 | OD-DATA-007-01 (IDS section 48; observability package convention) | Missed-run and overdue alert thresholds and routing | Owner (operational decision) | Alerts only; metrics are emitted without thresholds |
+| OD-DATA-007-03 | A dated F-2 status line on the FD-14 record | Founder | Nothing |
 
 The system-actor registry is FIX-ID-001's shared contract (ADR-0012: "created by FIX-ID-001"). This requirement appends the `retention-expiry` entry and changes nothing else in it.
 

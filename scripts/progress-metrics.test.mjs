@@ -131,6 +131,16 @@ describe('progress metrics parsers', () => {
     assert.equal(sequencePath(1), 'docs/execution/wave-1/execution-sequence.md');
   });
 
+  test('parseSequence and dependencyMet accept a requirement ID with a letter suffix', () => {
+    const rows = parseSequence('| 17 | `FIX-EVT-003B` | Lost-job redispatch | FIX-EVT-003 |');
+    assert.deepEqual(
+      rows.map((row) => row.id),
+      ['FIX-EVT-003B'],
+    );
+    assert.equal(dependencyMet('FIX-EVT-003B', new Set(['FIX-EVT-003B']), new Set()), true);
+    assert.equal(dependencyMet('FIX-EVT-003B', new Set(['FIX-EVT-003']), new Set()), false);
+  });
+
   test('parseAdrStatus reads the leading status word, case-insensitively', () => {
     assert.equal(parseAdrStatus('# ADR-0010\n\n**Status:** Accepted\n'), 'accepted');
     assert.equal(parseAdrStatus('**Status:** Proposed (founder review, PR #147)'), 'proposed');
