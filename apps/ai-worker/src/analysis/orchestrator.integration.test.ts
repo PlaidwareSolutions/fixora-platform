@@ -8,6 +8,7 @@ import {
   createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
+  stepOperationId,
 } from '@fixora/domain-diagnosis-ai/application';
 import { SecretValue } from '@fixora/platform-config';
 import {
@@ -723,6 +724,99 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
     expect(r.provider.calls()).toBe(1);
     expect(await analyses(ok.caseId)).toBe(1);
     const types = await typesOf(ok.caseId);
+    expect(types.filter((t) => t === 'ai_analysis_started')).toHaveLength(1);
+    expect(types.filter((t) => t === 'ai_analysis_completed')).toHaveLength(1);
+  });
+
+  test('every command of a delivery carries an operation id derived from the event id and the step; another delivery of the same case gets other ids', async () => {
+    const seen: [string, string][] = [];
+    const spy: DiagnosisApplication = {
+      ...diagnosis,
+      commands: {
+        ...diagnosis.commands,
+        startMediaProcessing: (tx, input) => {
+          seen.push(['start-media', input.operationId]);
+          return diagnosis.commands.startMediaProcessing(tx, input);
+        },
+        startAnalysis: (tx, input) => {
+          seen.push(['start-analysis', input.operationId]);
+          return diagnosis.commands.startAnalysis(tx, input);
+        },
+        recordAIAnalysis: (tx, input) => {
+          seen.push(['record-analysis', input.operationId]);
+          return diagnosis.commands.recordAIAnalysis(tx, input);
+        },
+        routeHeldCaseToReview: (tx, input) => {
+          seen.push(['route', input.operationId]);
+          return diagnosis.commands.routeHeldCaseToReview(tx, input);
+        },
+      },
+    };
+    const provider = createFakeProvider({ kind: 'throw' });
+    const orchestrator = createOrchestrator({
+      database: db(),
+      diagnosis: spy,
+      store,
+      provider,
+      settings: SETTINGS,
+      logger,
+      telemetry,
+      sleep: () => Promise.resolve(),
+    });
+    const c = await submitted(ALLOW, { assets: 1 });
+    const eventId = randomUUID();
+    await inTx(() => orchestrator.run({ eventId, caseId: c.caseId }));
+    expect(seen.map(([step]) => step)).toEqual([
+      'start-media',
+      'start-analysis',
+      'record-analysis',
+    ]);
+    for (const [step, operationId] of seen) {
+      expect(operationId, step).toBe(stepOperationId(eventId, step));
+    }
+    // the same step of another delivery is another operation
+    expect(new Set(seen.map(([, id]) => id)).size).toBe(seen.length);
+    expect(stepOperationId(randomUUID(), 'start-media')).not.toBe(seen[0]?.[1]);
+    // and the ids are a function of the delivery: a held case routes under its own derived id
+    seen.length = 0;
+    const held = await submitted(DENY);
+    const heldEvent = randomUUID();
+    await inTx(() => orchestrator.run({ eventId: heldEvent, caseId: held.caseId }));
+    expect(seen).toEqual([
+      ['start-media', stepOperationId(heldEvent, 'start-media')],
+      ['route', stepOperationId(heldEvent, 'route')],
+    ]);
+  });
+
+  test('concurrent deliveries of one event: a loser is refused by the domain, never corrupts, and its retry finds the work done', async () => {
+    const c = await submitted(ALLOW, { assets: 1 });
+    const r = rig();
+    r.provider.setFallback({
+      kind: 'answer',
+      answer: answerWith('RESULT_READY', must(c.assetIds[0])),
+    });
+    const job = await jobFor(c);
+    const settled = await Promise.allSettled([
+      r.processor.process(job),
+      r.processor.process(job),
+      r.processor.process(job),
+    ]);
+    // at least one run completes; any other fails with a stable refusal, never anything else
+    expect(settled.some((x) => x.status === 'fulfilled')).toBe(true);
+    for (const x of settled) {
+      if (x.status === 'rejected') {
+        expect([
+          'DIAGNOSIS_IDEMPOTENCY_MISMATCH',
+          'VERSION_CONFLICT',
+          'DIAGNOSIS_INVALID_STATE_TRANSITION',
+        ]).toContain((x.reason as { code?: string }).code);
+      }
+    }
+    // the queue retries a failed run: it reads the finished case and has nothing to drive
+    await r.processor.process({ ...job, attempt: 2 });
+    expect((await caseState(c.caseId)).status).toBe('PRELIMINARY_RESULT_READY');
+    expect(await analyses(c.caseId)).toBe(1);
+    const types = await typesOf(c.caseId);
     expect(types.filter((t) => t === 'ai_analysis_started')).toHaveLength(1);
     expect(types.filter((t) => t === 'ai_analysis_completed')).toHaveLength(1);
   });

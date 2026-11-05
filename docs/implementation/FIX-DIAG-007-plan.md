@@ -117,4 +117,50 @@ Each is recorded with the test name and the failure message in section 8 after i
 
 ## 8. As built, tests added, break-by-hand record, completion
 
-(Written at the end of the lane.)
+### 8.1 As built (deltas from the plan above)
+
+- Built as planned: amendment A-19 to A-22 (first), the hold classification (`safetyHoldOf`), the A-21 scoping of `mediaFailed`, `concludeHeldCaseWithResult` (pure operation, one table row, command, route), `ListHeldCases` (query, route), `GetOrchestrationPlan` (internal read), the orchestrator and its job entry in `apps/ai-worker/src/analysis`, the queue router, the OpenAPI additions and generated client, the runbook and READMEs. **No migration, no system actor (registry stays at 9), no event contract, no Railway variable, no queue route, no new Diagnosis manifest port** (the manifest gained one command, one query and one consumed event name, in amendment order).
+- Deltas found while building:
+  1. The envelope reader of the media processor was extracted to `apps/ai-worker/src/event-job.ts` and is shared by both job processors (behaviour and log text unchanged; the FIX-DIAG-006 suites still pass).
+  2. `createStaticSafetyPolicy` gained `scriptNoActivePolicy()` (additive), because the ai-worker has no dependency on the policy package.
+  3. `stepOperationId(base, step)` (a name-based uuid) is new in the domain, and `derived-media.ts` now shares its `uuidFromName`.
+  4. A job bound that does not cover every provider call and back-off of one analysis is refused at construction (`assertJobTimeoutCoversAnalysis`), the lesson of FIX-DIAG-006 m2.
+  5. **Concurrent deliveries are not prevented, only made safe.** Three simultaneous runs of one event each read the case and may each call the provider; the domain lets one record win and refuses the others (`DIAGNOSIS_IDEMPOTENCY_MISMATCH`, rolled back); their retry reads the finished case and has nothing to drive. One analysis row, one set of events (test). The queue (job id = event id) makes such a race rare; the cost of a race is extra provider calls.
+  6. The household's result read serves `CUSTOMER_DECISION`, so the reviewer command also presents the result (second table row `presentResult`, same transaction); the AI path stops at `PRELIMINARY_RESULT_READY` (H-Result).
+  7. The `ListHeldCases` route takes no `limit` parameter (the pipeline has no query-parameter support); the read defaults to 100 and its scan is 200 cases.
+- Not built, stated: the real adapter and every other port (Part 2); per-call cost in money; publishing an AI result; a state for media that never becomes final; a cancel command; anything switched on in an environment.
+
+### 8.2 Tests added (names are the claims)
+
+| File | What it proves |
+| --- | --- |
+| `domains/diagnosis-ai/src/domain/state-machines/safety-operations.test.ts` (added) | `safetyHoldOf`; A-21 scoping (bad then good, good then bad, other kind, unfinished, equal time, each failure needs its own replacement); every refusal of the conclusion on pure inputs |
+| `domains/diagnosis-ai/src/application/commands/reviewer-result.integration.test.ts` | R-01 to R-11 on PostgreSQL: the result, the household read, one audit row of identifiers, no content in events; `StartAnalysis` still refuses a no-policy case; deny, named non-allow, allow case, escalation, impostors, figures, replay; the held list with versions; the replaced upload; the orchestration plan |
+| `apps/ai-worker/src/analysis/orchestrator.integration.test.ts` | a refused, a no-policy and a failed-media case each reach a reviewer through the real commands with the provider counter at zero and the check unchanged; the positive control; twelve bad provider answers never become a result and no case ever reaches `PRELIMINARY_RESULT_READY`; retry; waiting for media; replaced upload; duplicate delivery, crash after each step, derived operation ids, concurrent deliveries; exhaustion; refused envelopes; settings without defaults |
+| `apps/ai-worker/src/analysis/analysis.test.ts`, `no-vendor.test.ts` | the versioned envelope; the job bound; no vendor name in source (with a planted-name control) |
+| `apps/ai-worker/src/media/media-worker.integration.test.ts` (added) | through a real BullMQ queue and `startAiWorker`: with the orchestrator composed a submitted event reaches a reviewer; without it the job is refused as before |
+| `apps/api/src/diagnosis-held.integration.test.ts` | over HTTP: only a reviewer lists; find, route at the listed version, start, conclude; owner, other administrator, figures, bad body, missing key, stale version refused with nothing written; the ordinary completion still refused; the household reads a preliminary, human-written result; a deny ends only in a safety close |
+| `apps/api/src/diagnosis-matrix.integration.test.ts`, `api.contract.test.ts` (changed) | 19 routes x 6 actors; the plan read refuses every other actor; the new refusals are published |
+| `domains/diagnosis-ai/src/contracts/runbook.test.ts` (added) | the runbook states the list, that the orchestrator is not switched on, the figure-free result and the retained refusals |
+
+### 8.3 Break-by-hand record
+
+Each rule was broken once in the source after the commit, the named tests were run and watched to fail, and the source was restored with `git checkout`.
+
+| Break | Result |
+| --- | --- |
+| B1 hold ignored (no routing before `StartAnalysis`) | 3 orchestrator integration tests failed (`a case the safety check refused...`, the unfinished-upload test, the duplicate-delivery test), all on the domain's `DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED`: the provider counter is not reached because the domain guard answers first |
+| B2 `NO_ACTIVE_POLICY` treated as not held | 2 failed (the reach-a-reviewer test, the duplicate-delivery test), same refusal |
+| B3 a provider failure not recorded | 2 failed: `timeout: expected 'ANALYZING' to be 'REVIEW_REQUIRED'` and the failure-reason test |
+| B4 any schema version accepted | 1 failed: `unknown schema version: expected 'PRELIMINARY_RESULT_READY' to be 'REVIEW_REQUIRED'` |
+| B5 refused-case guard removed from the conclusion | unit `a real deny, a named non-allow and an absent check are refused as held` and R-03 failed (`expected a refusal`) |
+| B6 named-reviewer check removed | unit `only the named reviewer...` and R-06 failed |
+| B7 figure guard removed from the command | R-07 failed (`expected a refusal`) |
+| B8 A-21 scoping removed | unit `bad then good...` and `every failed asset needs its own replacement`, and R-10 failed |
+| B9 `ListHeldCases` hold filter removed | R-09 and R-10 failed |
+| B10 operation ids random | the derived-ids test failed (`start-media: expected <random> to be <derived>`). A first attempt showed the crash and duplicate tests did **not** catch it: the orchestrator also decides from stored state, so the derived ids matter only for the race; the derived-ids test was added for that reason |
+| B11 ordinary review may complete a no-policy case with a result | unit `a refused case: RESULT_READY...`, `the ordinary review still cannot complete a no-policy case...` and R-04 failed |
+
+### 8.4 Completion
+
+(The battery result and the CI statement are in the lane report. CI is not run: GitHub Actions is blocked by billing on the account.)
