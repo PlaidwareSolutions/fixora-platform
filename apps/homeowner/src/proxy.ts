@@ -28,5 +28,5 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: [{ source: '/((?!health|_next/static|_next/image|favicon.ico).*)' }],
+  matcher: [{ source: '/((?!health$|health/|_next/static|_next/image|favicon\\.ico).*)' }],
 };
