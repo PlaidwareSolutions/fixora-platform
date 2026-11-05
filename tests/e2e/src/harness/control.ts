@@ -111,3 +111,15 @@ export async function rowsByCorrelation(correlationId: string): Promise<Correlat
   if (!response.ok) throw new Error(`control rows answered ${String(response.status)}`);
   return (await response.json()) as CorrelationRows;
 }
+
+/**
+ * FIX-HO-004: scripts the answer of the Diagnosis safety port for the next submits. `unresolved` is
+ * the default (no active policy: the server stores a `review`); `allow`, `review` and `deny` are
+ * the policy's outcomes; `unavailable` makes the port fail, so a submit answers the retryable
+ * policy-unavailable error and writes nothing.
+ */
+export async function scriptSafety(
+  outcome: 'unresolved' | 'allow' | 'review' | 'deny' | 'unavailable',
+): Promise<void> {
+  await post('/diagnosis/safety', { outcome });
+}

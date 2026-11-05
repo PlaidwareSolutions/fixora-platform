@@ -1,3 +1,7 @@
+import {
+  type IntakeQuestionSet,
+  placeholderIntakeQuestionSet,
+} from '../value-objects/intake-questions.js';
 import { type SafetyGuidanceRef, isSafetyGuidanceRef } from '../value-objects/vocabulary.js';
 
 export type { SafetyGuidanceRef };
@@ -115,6 +119,11 @@ export interface MediaLimits {
 export interface DiagnosisGovernance {
   readonly settings: DiagnosisSettings;
   readonly mediaLimits: MediaLimits | null;
+  /**
+   * The governed intake questions and the wording per safety outcome (FIX-HO-004, A-17). Absent
+   * means the placeholder set, which is NOT FOR RELEASE (OD-W2-03, OD-W2-04).
+   */
+  readonly intakeQuestions?: IntakeQuestionSet;
 }
 
 /**
@@ -128,7 +137,13 @@ export function placeholderGovernance(): DiagnosisGovernance {
       approvedSafetyGuidance: Object.freeze([placeholderSafetyGuidance()]),
     }),
     mediaLimits: null,
+    intakeQuestions: placeholderIntakeQuestionSet(),
   });
+}
+
+/** The question set a composition serves: the governed one, or the placeholder when none was given. */
+export function intakeQuestionsOf(governance: DiagnosisGovernance): IntakeQuestionSet {
+  return governance.intakeQuestions ?? placeholderIntakeQuestionSet();
 }
 
 const CONTENT_TYPE_VALUE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;

@@ -99,6 +99,7 @@ import {
   getAnalysisStatus,
   getDiagnosticCase,
   getDiagnosticEvidence,
+  getIntakeQuestions,
   getPreliminaryResult,
   getTechnicianDiagnosticBrief,
   listHumanReviewQueue,
@@ -123,8 +124,13 @@ import {
   assertMediaLimits,
   assertReleaseMediaLimits,
   assertReleaseSettings,
+  intakeQuestionsOf,
   placeholderGovernance,
 } from '../domain/state-machines/settings.js';
+import {
+  assertIntakeQuestionSet,
+  assertReleaseIntakeQuestions,
+} from '../domain/value-objects/intake-questions.js';
 import { diagnosticCaseRepository } from '../infrastructure/repositories/case-repository.js';
 import { analysisRepository } from '../infrastructure/repositories/analysis-repository.js';
 import { applicationRepository } from '../infrastructure/repositories/application-repository.js';
@@ -173,6 +179,14 @@ export {
   type ReviewedVersions,
   registerReviewedVersions,
 } from '../application/commands/versions.js';
+export type {
+  IntakeAnswerType,
+  IntakeOutcome,
+  IntakeOutcomeNotice,
+  IntakeQuestion,
+  IntakeQuestionSet,
+  IntakeSection,
+} from '../domain/value-objects/intake-questions.js';
 export type {
   MediaLimits,
   DiagnosisGovernance,
@@ -300,6 +314,7 @@ export interface DiagnosisApplication {
     readonly resolveCaseProperty: (caseId: string) => Promise<string | undefined>;
     readonly resolveReviewCase: (reviewId: string) => Promise<string | undefined>;
     readonly getDiagnosticCase: (caseId: string) => ReturnType<typeof getDiagnosticCase>;
+    readonly getIntakeQuestions: (caseId: string) => ReturnType<typeof getIntakeQuestions>;
     readonly getAnalysisStatus: (caseId: string) => ReturnType<typeof getAnalysisStatus>;
     readonly getPreliminaryResult: (caseId: string) => ReturnType<typeof getPreliminaryResult>;
     readonly getDiagnosticEvidence: (
@@ -338,10 +353,13 @@ export function createDiagnosisApplication(
   }
   const governance = options.governance ?? placeholderGovernance();
   assertMediaLimits(governance.mediaLimits, owner);
+  const intakeQuestions = intakeQuestionsOf(governance);
+  assertIntakeQuestionSet(intakeQuestions, owner);
   // FIX-DIAG-003 D-24 and FIX-DIAG-002 D-11, D-12: the placeholders are not for release
   if (options.release === true) {
     assertReleaseSettings(governance.settings);
     assertReleaseMediaLimits(governance.mediaLimits);
+    assertReleaseIntakeQuestions(governance.intakeQuestions);
   }
   const transitions = createTransitionService({
     cases: diagnosticCaseRepository,
@@ -376,7 +394,7 @@ export function createDiagnosisApplication(
     clock: options.clock ?? (() => new Date()),
     newId: () => crypto.randomUUID(),
   });
-  const deps = Object.freeze({ runtime, database });
+  const deps = Object.freeze({ runtime, database, intakeQuestions });
   type Tx = Transaction;
   const bind =
     <I, R>(fn: (r: DiagnosisRuntime, tx: Tx, input: I) => Promise<R>) =>
@@ -415,6 +433,7 @@ export function createDiagnosisApplication(
       resolveCaseProperty: (caseId: string) => resolveCaseProperty(deps, caseId),
       resolveReviewCase: (reviewId: string) => resolveReviewCase(deps, reviewId),
       getDiagnosticCase: (caseId: string) => getDiagnosticCase(deps, caseId),
+      getIntakeQuestions: (caseId: string) => getIntakeQuestions(deps, caseId),
       getAnalysisStatus: (caseId: string) => getAnalysisStatus(deps, caseId),
       getPreliminaryResult: (caseId: string) => getPreliminaryResult(deps, caseId),
       getDiagnosticEvidence: (input: Parameters<typeof getDiagnosticEvidence>[2]) =>

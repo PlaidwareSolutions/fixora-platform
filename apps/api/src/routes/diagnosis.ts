@@ -307,6 +307,15 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       handle: async (request) => ok(await queries.getDiagnosticCase(caseId(request))),
     }),
     route({
+      method: 'GET',
+      path: '/diagnostics/:diagnosticId/intake-questions',
+      operationId: 'getIntakeQuestions',
+      permission: DIAGNOSTIC_READ,
+      resource: visibleCase,
+      errors: READ_ERRORS,
+      handle: async (request) => ok(await queries.getIntakeQuestions(caseId(request))),
+    }),
+    route({
       method: 'POST',
       path: '/diagnostics/:diagnosticId/submit',
       operationId: 'submitDiagnosticCase',

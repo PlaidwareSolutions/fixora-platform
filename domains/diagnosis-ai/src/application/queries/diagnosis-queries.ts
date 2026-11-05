@@ -8,6 +8,7 @@ import {
   DIAGNOSIS_RESULT_NOT_READY,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
+import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
 import type { ReviewStatus } from '../../domain/value-objects/vocabulary.js';
 import {
   type AITraceResponse,
@@ -40,6 +41,8 @@ import {
 export interface QueryDeps {
   readonly runtime: DiagnosisRuntime;
   readonly database: Database;
+  /** The governed intake questions (FIX-HO-004, A-17); the placeholder when none was composed. */
+  readonly intakeQuestions: IntakeQuestionSet;
 }
 
 async function withCase<T>(
@@ -69,6 +72,14 @@ export const getDiagnosticCase = (
   caseId: string,
 ): Promise<DiagnosticCaseResponse> =>
   withCase(deps, caseId, (_tx, aggregate) => Promise.resolve(toCaseResponse(aggregate)));
+
+/**
+ * `GetIntakeQuestions` (A-17): the governed question set for a case. The case must exist (the route
+ * has already authorised the caller on its property); the set is the same for every case until
+ * OD-W2-03 defines how it depends on trade and problem, and holds no personal data.
+ */
+export const getIntakeQuestions = (deps: QueryDeps, caseId: string): Promise<IntakeQuestionSet> =>
+  withCase(deps, caseId, () => Promise.resolve(deps.intakeQuestions));
 
 export const getAnalysisStatus = (
   deps: QueryDeps,

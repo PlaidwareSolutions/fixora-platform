@@ -69,6 +69,8 @@ operations:
     - GetTechnicianDiagnosticBrief
     - GetAITrace
     - ListHumanReviewQueue
+    # Amendment A-17 (2026-11-05): the governed intake question set of FIX-HO-004
+    - GetIntakeQuestions
   # Section 16
   jobs:
     - ValidateMedia
