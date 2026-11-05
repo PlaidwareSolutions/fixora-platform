@@ -31,7 +31,7 @@ describe('FIX-HO-005 source scans', () => {
   });
 
   it('only the uploader opens a connection to storage, and no module uses fetch, beacons or sockets', () => {
-    const openers = files.filter((file) => /XMLHttpRequest/.test(code(file)));
+    const openers = files.filter((file) => code(file).includes('XMLHttpRequest'));
     expect(openers.map((file) => file.slice(SRC.length))).toEqual(['/lib/capture/uploader.ts']);
     for (const file of files) {
       expect(/\bfetch\(|axios|sendBeacon|WebSocket|EventSource/.test(code(file)), file).toBe(false);
