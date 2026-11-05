@@ -68,6 +68,7 @@ export function stubApiDomains(): ApiDomains {
     diagnosis: Object.freeze({
       application: createDiagnosisApplication({
         database: NO_DATABASE,
+        outbox: NO_OUTBOX,
         logger,
         telemetry: NOOP_TELEMETRY,
       }),

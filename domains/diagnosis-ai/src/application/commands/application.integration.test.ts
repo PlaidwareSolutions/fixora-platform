@@ -26,6 +26,7 @@ import {
   type TestHandle,
   closeTestDatabase,
   newId,
+  testOutbox,
   openTestDatabase,
   registerVersions,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
@@ -75,6 +76,7 @@ describe('FIX-DIAG-002: the application layer', () => {
   ): DiagnosisApplication =>
     createDiagnosisApplication({
       database: db(),
+      outbox: testOutbox(),
       logger,
       telemetry,
       governance: {
@@ -190,6 +192,7 @@ describe('FIX-DIAG-002: the application layer', () => {
     const video = { content_type: 'video/mp4', size_bytes: 1000, purpose: 'diagnostic_original' };
     const placeholder = createDiagnosisApplication({
       database: db(),
+      outbox: testOutbox(),
       logger,
       telemetry,
       consent,

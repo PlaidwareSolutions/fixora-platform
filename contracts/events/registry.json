@@ -367,7 +367,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/diagnostic_case_created.v1.schema.json",
+      "examples": "diagnosis-ai/diagnostic_case_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "DIAGNOSTIC_CASE_SUBMITTED",
@@ -375,7 +379,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/diagnostic_case_submitted.v1.schema.json",
+      "examples": "diagnosis-ai/diagnostic_case_submitted.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MEDIA_UPLOAD_AUTHORIZED",
@@ -383,7 +391,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/media_upload_authorized.v1.schema.json",
+      "examples": "diagnosis-ai/media_upload_authorized.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MEDIA_UPLOADED",
@@ -391,7 +403,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/media_uploaded.v1.schema.json",
+      "examples": "diagnosis-ai/media_uploaded.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MEDIA_PROCESSING_COMPLETED",
@@ -399,7 +415,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/media_processing_completed.v1.schema.json",
+      "examples": "diagnosis-ai/media_processing_completed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "AI_ANALYSIS_STARTED",
@@ -407,7 +427,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/ai_analysis_started.v1.schema.json",
+      "examples": "diagnosis-ai/ai_analysis_started.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "AI_ANALYSIS_COMPLETED",
@@ -415,7 +439,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/ai_analysis_completed.v1.schema.json",
+      "examples": "diagnosis-ai/ai_analysis_completed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MORE_EVIDENCE_REQUESTED",
@@ -423,7 +451,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/more_evidence_requested.v1.schema.json",
+      "examples": "diagnosis-ai/more_evidence_requested.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "SAFETY_ESCALATED",
@@ -431,7 +463,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/safety_escalated.v1.schema.json",
+      "examples": "diagnosis-ai/safety_escalated.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "HUMAN_REVIEW_REQUESTED",
@@ -439,7 +475,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/human_review_requested.v1.schema.json",
+      "examples": "diagnosis-ai/human_review_requested.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "HUMAN_REVIEW_COMPLETED",
@@ -447,7 +487,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/human_review_completed.v1.schema.json",
+      "examples": "diagnosis-ai/human_review_completed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "DIAGNOSTIC_RESULT_READY",
@@ -455,7 +499,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/diagnostic_result_ready.v1.schema.json",
+      "examples": "diagnosis-ai/diagnostic_result_ready.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PRELIMINARY_SCOPE_CREATED",
@@ -463,7 +511,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/preliminary_scope_created.v1.schema.json",
+      "examples": "diagnosis-ai/preliminary_scope_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "ESTIMATE_CREATED",
@@ -471,7 +523,11 @@
       "owner": "diagnosis-ai",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/estimate_created.v1.schema.json",
+      "examples": "diagnosis-ai/estimate_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CONTRACTOR_CREATED",

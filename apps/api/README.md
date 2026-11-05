@@ -32,7 +32,9 @@ outbox, `createOutbox` over the event contracts loaded and validated from the re
 (`loadEventContracts`, the root found from the module's own path as the worker does) right after the
 configuration, before anything opens, so a checkout without valid contracts refuses to start), the
 Trust & Risk composition (`src/composition/trust-risk.ts`, FIX-RISK-005 D1, D4, D8: the domain's
-application through its `./application` entry with the declared policies and the same outbox; its
+application through its `./application` entry with the declared policies and the same outbox; the
+Diagnosis & AI composition passes the same outbox too (FIX-DIAG-004 D-8), so its commands append
+their events in the request transaction; its
 create route reads a scope's geography path from Home Intelligence's facade `getGeographyPath` on the
 decision pool, and its approve route reads the sole-holder fact from the Customer & Identity facade
 query `isSoleActivePlatformHolder` on the decision pool, advisory and failing closed), the

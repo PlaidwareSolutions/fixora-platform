@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:diagnosis_ai:ai_analysis_completed:v1",
+  "title": "fixora.diagnosis_ai.ai_analysis_completed payload, version 1",
+  "description": "A validated structured analysis was recorded (RecordAIAnalysis, EscalateSafety, RequestHumanReview). Version references are record ids; no provider key, model label, finding code or hypothesis code. Registered by FIX-DIAG-004 Part A (plan decisions D-1 to D-4). Identifiers, closed statuses and counts only: never an intake answer, transcript, review note, object key, signed link, media, code of a finding, hypothesis or recommendation, estimate or scope content (Canonical Event Catalog sections 10 and 14). case_version is the saved case version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "diagnostic_case_id",
+    "case_version",
+    "analysis_id",
+    "outcome",
+    "case_status",
+    "model_version_id",
+    "prompt_version_id",
+    "rule_version_id",
+    "property_context_version",
+    "hypothesis_count",
+    "safety_finding_ids"
+  ],
+  "properties": {
+    "diagnostic_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "analysis_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "RESULT_READY",
+        "MORE_EVIDENCE_REQUIRED",
+        "HUMAN_REVIEW_REQUIRED",
+        "SAFETY_ESCALATION",
+        "UNSUPPORTED"
+      ]
+    },
+    "case_status": {
+      "type": "string",
+      "enum": ["PRELIMINARY_RESULT_READY", "DRAFT", "REVIEW_REQUIRED"]
+    },
+    "model_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "prompt_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "rule_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_context_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "hypothesis_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "safety_finding_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    }
+  }
+}

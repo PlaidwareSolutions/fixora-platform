@@ -55,6 +55,19 @@ events (`fixora.home_intelligence.property_created` first) and the two metadata 
 
 Eighteen v1 events under `customer-identity/` (producer `customer-identity`), identifiers only, `additionalProperties: false`: `USER_REGISTERED`, `USER_VERIFIED`, `USER_SUSPENDED`, `USER_CLOSED`, `USER_REINSTATED`, `HOUSEHOLD_CREATED`, `HOUSEHOLD_MEMBER_INVITED`, `HOUSEHOLD_MEMBER_JOINED`, `HOUSEHOLD_OWNER_PROMOTED`, `PROPERTY_ACCESS_GRANTED`, `PROPERTY_ACCESS_REVOKED`, `CONSENT_GRANTED` (type restricted to the five FIX-ID-001 consent types), `CONSENT_WITHDRAWN`, `TERMS_ACCEPTED`, `COMMUNICATION_PREFERENCE_CHANGED`, `ROLE_ASSIGNED`, `ROLE_REVOKED` and the account-deletion trigger `USER_DELETION_DUE`.
 
+## Diagnosis & AI events (FIX-DIAG-004 Part A)
+
+Fourteen v1 events under `diagnosis-ai/` (producer `diagnosis-ai`, aggregate `DiagnosticCase`),
+identifiers, closed statuses and counts only, `additionalProperties: false`: `DIAGNOSTIC_CASE_CREATED`,
+`DIAGNOSTIC_CASE_SUBMITTED`, `MEDIA_UPLOAD_AUTHORIZED`, `MEDIA_UPLOADED`, `MEDIA_PROCESSING_COMPLETED`,
+`AI_ANALYSIS_STARTED`, `AI_ANALYSIS_COMPLETED`, `MORE_EVIDENCE_REQUESTED`, `SAFETY_ESCALATED`,
+`HUMAN_REVIEW_REQUESTED`, `HUMAN_REVIEW_COMPLETED`, `DIAGNOSTIC_RESULT_READY`,
+`PRELIMINARY_SCOPE_CREATED` and `ESTIMATE_CREATED`. Payload types are in `@fixora/event-types`
+(`diagnosis-ai.ts`) and re-exported by the domain's `./events` entry. All fourteen are `INTERNAL`
+with `retention_class` `delivered-outbox-event`. `MEDIA_PROCESSING_COMPLETED` has no appender until
+FIX-DIAG-006; the other thirteen are appended by the commands of FIX-DIAG-002. Events of one
+transition share a `case_version` and are not ordered among themselves.
+
 ## Registry metadata: `pii_classification` and `retention_class`
 
 Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the

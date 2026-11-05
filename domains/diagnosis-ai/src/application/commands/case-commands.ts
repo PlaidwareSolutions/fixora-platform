@@ -20,14 +20,17 @@ import {
   toCaseResponse,
   toSafetyCheckResponse,
 } from '../queries/dto.js';
+import { diagnosticCaseCreatedEvent, diagnosticCaseSubmittedEvent } from './diagnosis-events.js';
 import {
   type DiagnosisRuntime,
   DIAGNOSTIC_CREATE,
   DIAGNOSTIC_SUBMIT,
   assertUserActor,
   auditActor,
+  eventContext,
   isCommitted,
   observed,
+  publish,
   readBody,
   readId,
   requestInvalid,
@@ -103,6 +106,9 @@ export async function createDiagnosticCase(
       resource: { type: 'diagnostic_case', id: created.case.id },
       after: { status: created.case.status, version: created.case.version },
     });
+    await publish(runtime, tx, [
+      diagnosticCaseCreatedEvent(eventContext(actor, created.case.createdAt), created.case),
+    ]);
     return {
       outcome: 'created',
       aggregateId: created.case.id,
@@ -275,6 +281,17 @@ export async function submitDiagnosticCase(
           safety_outcome: check.outcome,
         },
       });
+      await publish(runtime, tx, [
+        diagnosticCaseSubmittedEvent(
+          eventContext(actor, outcome.aggregate.case.updatedAt),
+          outcome.aggregate.case,
+          {
+            verifiedMediaCount: aggregate.mediaAssets.filter((a) => a.verifiedAt !== null).length,
+            check,
+            propertyContextVersion: opening,
+          },
+        ),
+      ]);
     }
     if (check === undefined) throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE);
     return {

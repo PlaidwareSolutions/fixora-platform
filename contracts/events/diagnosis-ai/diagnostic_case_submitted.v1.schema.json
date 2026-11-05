@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:diagnosis_ai:diagnostic_case_submitted:v1",
+  "title": "fixora.diagnosis_ai.diagnostic_case_submitted payload, version 1",
+  "description": "A case was submitted and the submit-time safety check stored (SubmitDiagnosticCase). The outcome is the stored check, not a diagnosis. Registered by FIX-DIAG-004 Part A (plan decisions D-1 to D-4). Identifiers, closed statuses and counts only: never an intake answer, transcript, review note, object key, signed link, media, code of a finding, hypothesis or recommendation, estimate or scope content (Canonical Event Catalog sections 10 and 14). case_version is the saved case version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "diagnostic_case_id",
+    "case_version",
+    "property_id",
+    "status",
+    "verified_media_count",
+    "safety_check_id",
+    "safety_check_outcome",
+    "safety_policy_decision_id",
+    "property_context_version"
+  ],
+  "properties": {
+    "diagnostic_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["SUBMITTED"]
+    },
+    "verified_media_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "safety_check_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "safety_check_outcome": {
+      "type": "string",
+      "enum": ["allow", "deny", "review"]
+    },
+    "safety_policy_decision_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "property_context_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

@@ -26,6 +26,7 @@ import {
   type TestHandle,
   closeTestDatabase,
   newId,
+  testOutbox,
   openTestDatabase,
   registerVersions,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
@@ -94,6 +95,7 @@ describe('FIX-DIAG-002 review fixes', () => {
     store,
     app: createDiagnosisApplication({
       database: db(),
+      outbox: testOutbox(),
       logger,
       telemetry,
       governance: {
@@ -756,6 +758,7 @@ describe('FIX-DIAG-002 review fixes', () => {
   test('F11: no storage is a non-retryable refusal; a provider error on confirm leaves the asset unverified', async () => {
     const noneApp = createDiagnosisApplication({
       database: db(),
+      outbox: testOutbox(),
       logger,
       telemetry,
       governance: {

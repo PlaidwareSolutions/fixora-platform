@@ -21,11 +21,14 @@ import {
   type UploadRequestResponse,
   toMediaResponse,
 } from '../queries/dto.js';
+import { mediaUploadAuthorizedEvent, mediaUploadedEvent } from './diagnosis-events.js';
 import {
   type DiagnosisRuntime,
   UPLOAD_LINK_SECONDS,
   assertUserActor,
+  eventContext,
   observed,
+  publish,
   readBody,
   readId,
   requestInvalid,
@@ -128,7 +131,7 @@ export async function requestMediaUpload(
         }),
       UPLOAD_LINK_SECONDS,
     );
-    await runtime.cases.saveCase(tx, {
+    const saved = await runtime.cases.saveCase(tx, {
       case: {
         id: aggregate.case.id,
         status: aggregate.case.status,
@@ -150,6 +153,16 @@ export async function requestMediaUpload(
         },
       ],
     });
+    const created = saved.mediaAssets.find((a) => a.id === assetId);
+    if (created === undefined) throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);
+    await publish(runtime, tx, [
+      mediaUploadAuthorizedEvent(
+        eventContext(actor, saved.case.updatedAt),
+        saved.case,
+        created,
+        signed.expiresAt,
+      ),
+    ]);
     return {
       outcome: 'created',
       aggregateId: aggregate.case.id,
@@ -178,7 +191,7 @@ export async function confirmMediaUpload(
   tx: Transaction,
   input: ConfirmMediaUploadInput,
 ): Promise<CommandResult<MediaAssetResponse>> {
-  assertUserActor(input.actor, 'ConfirmMediaUpload');
+  const actor = assertUserActor(input.actor, 'ConfirmMediaUpload');
   return observed(runtime, 'ConfirmMediaUpload', input.caseId, async () => {
     const assetId = readId(input.assetId, 'asset_id');
     const store = runtime.store;
@@ -251,6 +264,9 @@ export async function confirmMediaUpload(
     });
     const updated = saved.mediaAssets.find((a) => a.id === assetId);
     if (updated === undefined) throw new AppError(DIAGNOSIS_MEDIA_NOT_FOUND);
+    await publish(runtime, tx, [
+      mediaUploadedEvent(eventContext(actor, saved.case.updatedAt), saved.case, updated),
+    ]);
     return { outcome: 'changed', aggregateId: aggregate.case.id, data: toMediaResponse(updated) };
   });
 }

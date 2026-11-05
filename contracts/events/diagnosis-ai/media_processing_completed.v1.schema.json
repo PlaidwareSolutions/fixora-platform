@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:diagnosis_ai:media_processing_completed:v1",
+  "title": "fixora.diagnosis_ai.media_processing_completed payload, version 1",
+  "description": "Media processing of one asset reached a final status. Registered by FIX-DIAG-004 (Part A); its append call site is the media job of FIX-DIAG-006 (Part B), which may adjust this schema before the first row is written. Registered by FIX-DIAG-004 Part A (plan decisions D-1 to D-4). Identifiers, closed statuses and counts only: never an intake answer, transcript, review note, object key, signed link, media, code of a finding, hypothesis or recommendation, estimate or scope content (Canonical Event Catalog sections 10 and 14). case_version is the saved case version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "diagnostic_case_id",
+    "case_version",
+    "media_asset_id",
+    "object_class",
+    "processing_status",
+    "failure_code"
+  ],
+  "properties": {
+    "diagnostic_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "media_asset_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "object_class": {
+      "type": "string",
+      "enum": ["original", "audio", "frames", "processed"]
+    },
+    "processing_status": {
+      "type": "string",
+      "enum": ["PROCESSED", "FAILED", "REJECTED"]
+    },
+    "failure_code": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]*$"
+    }
+  }
+}

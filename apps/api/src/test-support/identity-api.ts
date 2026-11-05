@@ -580,6 +580,7 @@ export async function startIdentityApi(
     database: faults,
     logger,
     telemetry: NOOP_TELEMETRY,
+    outbox,
     propertyContext: async (propertyId) => {
       const property = await home.queries.getProperty(propertyId);
       return {

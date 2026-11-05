@@ -718,6 +718,9 @@ importers:
 
   domains/diagnosis-ai:
     dependencies:
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-adapters':
         specifier: workspace:*
         version: link:../../platform/adapters
@@ -739,6 +742,9 @@ importers:
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
       '@fixora/platform-policy':
         specifier: workspace:*
         version: link:../../platform/policy

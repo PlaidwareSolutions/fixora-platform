@@ -225,6 +225,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       safety: createSafetyPolicyAdapter(trustRiskFacade),
       retentionHold: createRetentionHoldAdapter(trustRiskFacade),
       environment: config.runtime.APP_ENV,
+      outbox,
     });
     const router = createRouter(
       apiRoutes(

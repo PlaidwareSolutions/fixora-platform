@@ -2,7 +2,11 @@ import type { Transaction } from '@fixora/platform-database';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import type { AIAnalysisAggregate, HumanReview } from '../../domain/aggregates/model.js';
+import type {
+  AIAnalysisAggregate,
+  HumanReview,
+  PreliminaryScope,
+} from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_CASE_NOT_EDITABLE,
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
@@ -25,10 +29,22 @@ import type {
   EstimateVersionResponse,
 } from '../queries/dto.js';
 import {
+  aiAnalysisCompletedEvent,
+  aiAnalysisStartedEvent,
+  diagnosticResultReadyEvent,
+  estimateCreatedEvent,
+  humanReviewRequestedEvent,
+  moreEvidenceRequestedEvent,
+  preliminaryScopeCreatedEvent,
+  safetyEscalatedEvent,
+} from './diagnosis-events.js';
+import {
   type DiagnosisRuntime,
   assertAiWorker,
   auditActor,
+  eventContext,
   observed,
+  publish,
   requestInvalid,
 } from './runtime.js';
 import { checkVersion, loadCaseOrNotFound } from './case-commands.js';
@@ -46,7 +62,7 @@ async function plainTransition(
   operation: 'startMediaProcessing' | 'startAnalysis',
   input: PlainTransitionInput,
 ): Promise<CommandResult<CaseTransitionResponse>> {
-  assertAiWorker(runtime, name, input.actor);
+  const worker = assertAiWorker(runtime, name, input.actor);
   return observed(runtime, name, input.caseId, async () => {
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
     await checkVersion(runtime, tx, aggregate, input.expectedVersion, input.operationId);
@@ -65,6 +81,14 @@ async function plainTransition(
       expectedVersion: input.expectedVersion,
       command: { operation },
     });
+    if (operation === 'startAnalysis' && !done.replayed) {
+      await publish(runtime, tx, [
+        aiAnalysisStartedEvent(
+          eventContext(worker, done.aggregate.case.updatedAt),
+          done.aggregate.case,
+        ),
+      ]);
+    }
     return {
       outcome: 'changed',
       aggregateId: aggregate.case.id,
@@ -139,6 +163,17 @@ async function recordAndApply(
         expectedVersion: input.expectedVersion,
         command: { operation: 'applyAnalysisFailure', reason },
       });
+      if (!done.replayed && done.review !== undefined && done.transition !== undefined) {
+        await publish(runtime, tx, [
+          humanReviewRequestedEvent(
+            eventContext(worker, done.aggregate.case.updatedAt),
+            done.aggregate.case,
+            done.review,
+            done.transition,
+            null,
+          ),
+        ]);
+      }
       return respond(
         done.aggregate.case.status,
         done.aggregate.case.version,
@@ -240,6 +275,9 @@ async function recordAndApply(
         safetyPolicy,
       },
     });
+    // two runs of one operation can both pass the pre-check: the loser rolls back, so its analysis
+    // row and its events are never written, and a retry replays the winner
+    if (done.replayed) throw new AppError(DIAGNOSIS_IDEMPOTENCY_MISMATCH);
     // F7: the escalation is audited by what was recorded, whichever command recorded it
     if (submission.outcome === 'SAFETY_ESCALATION') {
       await runtime.audit(tx, {
@@ -249,6 +287,29 @@ async function recordAndApply(
         after: { status: done.aggregate.case.status, version: done.aggregate.case.version },
       });
     }
+    // FIX-DIAG-004 D-1: one analysis, then (when the transition did them) the escalation, the return
+    // to capture and the review request, in this order, each from the saved records
+    const context = eventContext(worker, done.aggregate.case.updatedAt);
+    const saved = done.aggregate.case;
+    const events = [aiAnalysisCompletedEvent(context, saved, recorded)];
+    if (submission.outcome === 'SAFETY_ESCALATION') {
+      events.push(safetyEscalatedEvent(context, saved, recorded, check));
+    }
+    if (saved.status === 'DRAFT') {
+      events.push(
+        moreEvidenceRequestedEvent(context, saved, {
+          requestedBy: 'AI_ANALYSIS',
+          analysisId: recorded.analysis.id,
+          reviewId: null,
+        }),
+      );
+    }
+    if (done.review !== undefined && done.transition !== undefined) {
+      events.push(
+        humanReviewRequestedEvent(context, saved, done.review, done.transition, submission.outcome),
+      );
+    }
+    await publish(runtime, tx, events);
     return respond(
       done.aggregate.case.status,
       done.aggregate.case.version,
@@ -362,6 +423,7 @@ export async function publishPreliminaryResult(
         (latestAnalysis === undefined ||
           (humanResult.completedAt?.getTime() ?? 0) >=
             latestAnalysis.analysis.recordedAt.getTime());
+      let scopeCreated: PreliminaryScope | undefined;
       const recommendation = await runtime.results.addRecommendation(tx, {
         diagnosticCaseId: aggregate.case.id,
         recommendationCode: input.recommendationCode,
@@ -373,12 +435,13 @@ export async function publishPreliminaryResult(
       });
       if (hasScope) {
         const scopes = await runtime.results.listPreliminaryScopes(tx, aggregate.case.id);
-        await runtime.results.addPreliminaryScope(tx, {
+        const scope = await runtime.results.addPreliminaryScope(tx, {
           diagnosticCaseId: aggregate.case.id,
           scopeVersion: scopes.reduce((max, s) => Math.max(max, s.scopeVersion), 0) + 1,
           recommendationId: recommendation.id,
           content: input.scopeContent,
         });
+        scopeCreated = scope;
       }
       await runtime.audit(tx, {
         actor: auditActor(worker),
@@ -386,6 +449,13 @@ export async function publishPreliminaryResult(
         resource: { type: 'diagnostic_case', id: aggregate.case.id },
         after: { status: done.aggregate.case.status, version: done.aggregate.case.version },
       });
+      const context = eventContext(worker, done.aggregate.case.updatedAt);
+      await publish(runtime, tx, [
+        diagnosticResultReadyEvent(context, done.aggregate.case, recommendation),
+        ...(scopeCreated === undefined
+          ? []
+          : [preliminaryScopeCreatedEvent(context, done.aggregate.case, scopeCreated)]),
+      ]);
     }
     return {
       outcome: 'changed',
@@ -418,7 +488,7 @@ export async function createEstimateVersion(
   tx: Transaction,
   input: EstimateInput,
 ): Promise<CommandResult<EstimateVersionResponse>> {
-  assertAiWorker(runtime, 'CreateEstimateVersion', input.actor);
+  const worker = assertAiWorker(runtime, 'CreateEstimateVersion', input.actor);
   return observed(runtime, 'CreateEstimateVersion', input.caseId, async () => {
     guardEstimateVersionInput(input.finality === undefined ? {} : { finality: input.finality });
     if (!holdsNoFigures(input.content)) throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
@@ -474,6 +544,9 @@ export async function createEstimateVersion(
       preliminaryScopeId: scopes.at(-1)?.id ?? null,
       content: input.content,
     });
+    await publish(runtime, tx, [
+      estimateCreatedEvent(eventContext(worker, appended.createdAt), aggregate.case, appended),
+    ]);
     return {
       outcome: 'created',
       aggregateId: aggregate.case.id,

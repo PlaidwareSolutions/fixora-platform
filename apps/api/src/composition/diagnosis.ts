@@ -11,6 +11,7 @@ import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
 import type { AppEnvironment } from '@fixora/platform-config';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
 
@@ -80,6 +81,8 @@ export interface DiagnosisCompositionDependencies {
   readonly safety: SafetyPolicyPort;
   readonly retentionHold: RetentionHoldPort;
   readonly environment: AppEnvironment;
+  /** The process outbox of the bootstrap (FIX-DIAG-004 D-8; one per process, FIX-HOME-004 H-2). */
+  readonly outbox: Outbox;
   /** Composed only by a deployment that wires the `storage` section (D-17). */
   readonly objectStore?: ObjectStore;
 }
@@ -96,6 +99,7 @@ export function diagnosisApplicationOptions(
     database: deps.database,
     logger: deps.logger,
     telemetry: deps.telemetry,
+    outbox: deps.outbox,
     consent: deps.consent,
     safety: deps.safety,
     retentionHold: deps.retentionHold,
