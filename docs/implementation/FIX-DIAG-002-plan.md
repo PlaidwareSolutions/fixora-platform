@@ -177,4 +177,10 @@ Amendments landed in the Diagnosis specification on 2026-11-04 because they tran
 
 ### 8.3 Review record
 
-Independent HIGH review and `/security-review` are not run by this lane; the lead schedules them. No box claims them.
+Independent reviews ran at `162bba9` (2026-11-04); all 18 items were closed, section 9. A separate `/security-review` pass was not run on this requirement, and no box claims it. The edge-surface status in section 8.1 is accepted under the owner's auto-adopt rule: `apps/api/src/edge-coverage.test.ts` requires `active` once a route reaches the surface, its thresholds stay `unresolved` (`OD-SEC-002-xx`), nothing is applied at the edge, and uploads are refused by the placeholder media limits.
+
+### 8.4 Completion
+
+Battery on `main` `be0e50c` merged in: 14 of 16 steps passed at first, integration on PostgreSQL 16 and 18 (1,283 tests each) and E2E (43 of 43) among them. Two failed and were fixed, then re-run and passed. `test`: the manifest's three added commands were in the specification's amendment but not in the form the workspace test reads, so the heading and three bullets now follow that form; no meaning changed. `test:contract`: the policy-context test still said the directory held only its README, and this requirement commits the first schema.
+
+**After merge:** migrations 0023 and 0024 apply on deploy; no new Railway variables. Smoke on Development and Staging once main CI has finished and the deploy is done.

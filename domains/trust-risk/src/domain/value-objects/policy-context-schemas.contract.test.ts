@@ -7,9 +7,8 @@
  * `ARCH_POLICY_DEFINITION_SNAPSHOT` ties each file to the `contextSchema` its definition module
  * exports.
  *
- * In Wave 1 no policy is declared, so the repository check is vacuous: the directory holds only
- * its README and the snapshot no entry, and the test says so. The fixtures below prove the check
- * fails. Runs under `pnpm test` and `pnpm test:contract`.
+ * The directory holds its README and each schema committed so far; the test names them. The
+ * fixtures below prove the check fails. Runs under `pnpm test` and `pnpm test:contract`.
  */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -108,9 +107,12 @@ const FREE_TEXT =
 const PERSONAL = 'a property name may not hold a personal-data token (ADR-0010 PE-25)';
 
 describe('the PE-25 policy-context schema contract', () => {
-  test('the repository passes; vacuous in Wave 1 (no policy declared, no schema committed)', () => {
+  test('the repository passes with the schemas committed so far', () => {
     expect(policyContextDirectoryFaults(repoRoot)).toEqual([]);
-    expect(readdirSync(join(repoRoot, CONTEXT_DIRECTORY))).toEqual(['README.md']);
+    expect(readdirSync(join(repoRoot, CONTEXT_DIRECTORY)).sort()).toEqual([
+      'README.md',
+      'diagnosis.safety-check.schema.json',
+    ]);
   });
 
   test('a schema of identifiers, enumerations, numbers, booleans and dates passes', () => {
