@@ -6,6 +6,7 @@ import {
   DIAGNOSIS_PRODUCER,
   DIAGNOSTIC_CASE_AGGREGATE,
   DIAGNOSTIC_CASE_CREATED,
+  DIAGNOSTIC_CASE_SAFETY_CLOSED,
   DIAGNOSTIC_CASE_SUBMITTED,
   DIAGNOSTIC_RESULT_READY,
   type DiagnosisEventIdentity,
@@ -330,5 +331,34 @@ export function estimateCreatedEvent(
     version_number: version.versionNumber,
     preliminary_scope_id: version.preliminaryScopeId,
     finality: 'NON_FINAL',
+  });
+}
+
+/**
+ * The named reviewer's safety close (FIX-DIAG-005, amendment A-12): the case is `CLOSED` and no
+ * result follows. The guidance is a reference (id and version), never text; no note is carried.
+ */
+export function diagnosticCaseSafetyClosedEvent(
+  context: EventContext,
+  saved: DiagnosticCase,
+  review: HumanReview,
+  transition: CaseTransitionRecord,
+): OutboxEventInput {
+  requireStatus(saved, DIAGNOSTIC_CASE_SAFETY_CLOSED, 'CLOSED');
+  if (
+    review.status !== 'COMPLETED' ||
+    review.reviewerUserId === null ||
+    transition.closureBasis === null ||
+    transition.guidance === null
+  ) {
+    throw new TypeError('DIAGNOSTIC_CASE_SAFETY_CLOSED: the review is not a safety close');
+  }
+  return envelope(context, DIAGNOSTIC_CASE_SAFETY_CLOSED, saved, {
+    review_id: review.id,
+    reviewer_user_id: review.reviewerUserId,
+    guidance_id: transition.guidance.id,
+    guidance_version: transition.guidance.version,
+    closure_basis: transition.closureBasis,
+    case_status: 'CLOSED',
   });
 }

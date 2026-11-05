@@ -63,6 +63,12 @@ import {
   recordMediaDerivatives,
   recordTranscript,
 } from '../application/commands/media-processing-commands.js';
+import {
+  type CloseWithGuidanceCommandInput,
+  type RouteHeldInput,
+  closeWithSafetyGuidance,
+  routeHeldCaseToReview,
+} from '../application/commands/safety-commands.js';
 import { createMediaUploadedConsumer } from '../application/commands/media-consumer.js';
 import { createTransitionService } from '../application/commands/transition-service.js';
 import {
@@ -129,6 +135,7 @@ import { versionRecordRepository } from '../infrastructure/repositories/version-
 export {
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
+  DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
 } from '../domain/errors/diagnosis-errors.js';
 export {
@@ -170,6 +177,7 @@ export type {
   MediaLimits,
   DiagnosisGovernance,
   DiagnosisSettings,
+  SafetyGuidanceRef,
 } from '../domain/state-machines/settings.js';
 export {
   contextSchema as safetyCheckContextSchema,
@@ -221,6 +229,8 @@ export type {
   PlainTransitionInput,
   PublishInput,
   RecordAnalysisInput,
+  RouteHeldInput,
+  CloseWithGuidanceCommandInput,
 };
 
 export interface DiagnosisApplicationOptions {
@@ -271,6 +281,9 @@ export interface DiagnosisCommands {
   readonly publishPreliminaryResult: Command<PublishInput, CaseTransitionResponse>;
   readonly createEstimateVersion: Command<EstimateInput, EstimateVersionResponse>;
   readonly closeDiagnosticCase: Command<CloseInput, CaseTransitionResponse>;
+  /** FIX-DIAG-005: a held case reaches a reviewer (A-13); the named reviewer's safety close (A-12). */
+  readonly routeHeldCaseToReview: Command<RouteHeldInput, CaseTransitionResponse>;
+  readonly closeWithSafetyGuidance: Command<CloseWithGuidanceCommandInput, CaseTransitionResponse>;
   /** FIX-DIAG-006: the media processing commands (the consumer's, then the AI worker's). */
   readonly beginMediaProcessing: Command<MediaCommandBase, MediaAdmissionResponse>;
   readonly recordMediaDerivatives: Command<RecordMediaDerivativesInput, MediaDerivativesResponse>;
@@ -335,6 +348,7 @@ export function createDiagnosisApplication(
     analyses: analysisRepository,
     reviews: humanReviewRepository,
     settings: governance.settings,
+    safetyChecks: applicationRepository,
     telemetry,
   });
   const runtime: DiagnosisRuntime = Object.freeze({
@@ -386,6 +400,8 @@ export function createDiagnosisApplication(
     publishPreliminaryResult: bind(publishPreliminaryResult),
     createEstimateVersion: bind(createEstimateVersion),
     closeDiagnosticCase: bind(closeDiagnosticCase),
+    routeHeldCaseToReview: bind(routeHeldCaseToReview),
+    closeWithSafetyGuidance: bind(closeWithSafetyGuidance),
     beginMediaProcessing: bind(beginMediaProcessing),
     recordMediaDerivatives: bind(recordMediaDerivatives),
     recordTranscript: bind(recordTranscript),

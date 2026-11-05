@@ -9,6 +9,7 @@ import {
   type DiagnosisSettings,
   GOVERNED_SETTINGS_PLACEHOLDER,
 } from '../../domain/state-machines/settings.js';
+import { applicationRepository } from '../../infrastructure/repositories/application-repository.js';
 import { analysisRepository } from '../../infrastructure/repositories/analysis-repository.js';
 import { diagnosticCaseRepository } from '../../infrastructure/repositories/case-repository.js';
 import {
@@ -45,6 +46,7 @@ describe('FIX-DIAG-003: the transition service', () => {
       analyses: analysisRepository,
       reviews: humanReviewRepository,
       settings,
+      safetyChecks: applicationRepository,
       telemetry,
     });
   const service = make();
@@ -73,6 +75,21 @@ describe('FIX-DIAG-003: the transition service', () => {
     const created = await inTx((tx) => createCase(tx));
     let version = created.case.version;
     const id = created.case.id;
+    if (upTo !== 'DRAFT') {
+      // what a real submit stores (FIX-DIAG-002): FIX-DIAG-005 reads the latest check to decide
+      // whether a case is held, and an absent check is held, so a case that reaches review needs one
+      await inTx((tx) =>
+        applicationRepository.recordSafetyCheck(tx, {
+          diagnosticCaseId: id,
+          operationId: newId(),
+          policyName: 'diagnosis.safety-check',
+          policyVersion: 1,
+          decisionId: newId(),
+          outcome: 'allow',
+          reasonCodes: ['NO_REVIEW_REQUIRED_BY_VERSION'],
+        }),
+      );
+    }
     const steps: CaseCommand['operation'][] =
       upTo === 'DRAFT'
         ? []
@@ -246,6 +263,90 @@ describe('FIX-DIAG-003: the transition service', () => {
     expect(await statusOf(r.id)).toMatchObject({ status: 'REVIEWING' });
     const stored = await inTx((tx) => humanReviewRepository.loadReview(tx, review.id));
     expect(stored?.status).toBe('IN_PROGRESS');
+  });
+
+  test('FIX-DIAG-005 A-15: an escalated case cannot be cancelled or returned to capture; the table alone would allow both', async () => {
+    const r = await toReview('SAFETY_ESCALATION');
+    const review = r.out.review;
+    if (review === undefined) throw new Error('entering REVIEW_REQUIRED creates the review');
+    const before = await statusOf(r.id);
+    // cancel is legal in REVIEW_REQUIRED by the table, but the case is safety-sticky
+    expect((await appRejection(run(r.id, r.version, { operation: 'cancelCase' }))).code).toBe(
+      'DIAGNOSIS_SAFETY_ESCALATION_ACTIVE',
+    );
+    const started = await run(r.id, r.version, {
+      operation: 'startHumanReview',
+      reviewId: review.id,
+      reviewerUserId: newId(),
+    });
+    const version = started.aggregate.case.version;
+    expect((await appRejection(run(r.id, version, { operation: 'cancelCase' }))).code).toBe(
+      'DIAGNOSIS_SAFETY_ESCALATION_ACTIVE',
+    );
+    const more = await appRejection(
+      run(r.id, version, {
+        operation: 'completeHumanReview',
+        reviewId: review.id,
+        outcome: 'MORE_EVIDENCE_REQUIRED',
+        notes: null,
+        completedAt: new Date(Date.now() - 500),
+      }),
+    );
+    expect(more.code).toBe('DIAGNOSIS_SAFETY_ESCALATION_ACTIVE');
+    expect(await statusOf(r.id)).toMatchObject({ status: 'REVIEWING', version });
+    expect(before).toBeDefined();
+  });
+
+  test('FIX-DIAG-005 A-13: with no stored safety check a case is held: it can be routed, its review cannot clear it, it cannot be cancelled', async () => {
+    // the fixtures of this file store an allow check; here none is stored, as for a case that never
+    // passed through the submit command
+    const created = await inTx((tx) => createCase(tx));
+    let version = created.case.version;
+    for (const operation of ['submitCase', 'startMediaProcessing'] as const) {
+      version = (await run(created.case.id, version, { operation })).aggregate.case.version;
+    }
+    const id = created.case.id;
+    expect((await appRejection(run(id, version, { operation: 'cancelCase' }))).code).toBe(
+      'DIAGNOSIS_CASE_HELD',
+    );
+    const routed = await run(id, version, { operation: 'routeHeldCaseToReview' });
+    expect(routed.aggregate.case.status).toBe('REVIEW_REQUIRED');
+    expect(routed.transition).toMatchObject({
+      routeBases: ['SAFETY_CHECK_NOT_ALLOWED'],
+      fallbackReasons: ['NO_ACTIVE_SAFETY_POLICY'],
+    });
+    expect(routed.review?.status).toBe('REQUESTED');
+    expect(routed.review?.aiAnalysisId).toBeNull();
+    const reviewer = newId();
+    const started = await run(id, routed.aggregate.case.version, {
+      operation: 'startHumanReview',
+      reviewId: routed.review?.id ?? '',
+      reviewerUserId: reviewer,
+    });
+    const complete = (outcome: AnalysisOutcome) =>
+      run(id, started.aggregate.case.version, {
+        operation: 'completeHumanReview',
+        reviewId: routed.review?.id ?? '',
+        outcome,
+        notes: null,
+        completedAt: new Date(Date.now() - 500),
+      });
+    expect((await appRejection(complete('RESULT_READY'))).code).toBe('DIAGNOSIS_CASE_HELD');
+    expect((await appRejection(complete('MORE_EVIDENCE_REQUIRED'))).code).toBe(
+      'DIAGNOSIS_CASE_HELD',
+    );
+    expect(await statusOf(id)).toMatchObject({ status: 'REVIEWING' });
+    // the close is the way out, and it is the named reviewer's
+    const wrong = await appRejection(
+      run(id, started.aggregate.case.version, {
+        operation: 'closeWithSafetyGuidance',
+        reviewId: routed.review?.id ?? '',
+        actorUserId: newId(),
+        guidance: { id: 'TEST_GUIDANCE', version: 1 },
+        completedAt: new Date(Date.now() - 500),
+      }),
+    );
+    expect(wrong.code).toBe('DIAGNOSIS_ACTOR_NOT_PERMITTED');
   });
 
   test('with the placeholder settings a MORE_EVIDENCE_REQUIRED outcome goes to review', async () => {

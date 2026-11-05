@@ -104,6 +104,7 @@ export type {
   DiagnosisFallbackReasonV1,
   DiagnosisOutcomeV1,
   DiagnosticCaseCreatedPayloadV1,
+  DiagnosticCaseSafetyClosedPayloadV1,
   DiagnosticCaseSubmittedPayloadV1,
   DiagnosticResultReadyPayloadV1,
   EstimateCreatedPayloadV1,

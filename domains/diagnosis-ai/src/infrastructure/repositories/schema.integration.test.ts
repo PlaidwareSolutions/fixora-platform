@@ -10,8 +10,10 @@ import {
   MEDIA_RETENTION_POLICIES,
   REVIEW_STATUSES,
 } from '../../domain/value-objects/vocabulary.js';
+import { humanReviewRepository } from './review-repository.js';
 import {
   constraintOf,
+  createCase,
   newId,
   rejection,
   type TestHandle,
@@ -213,5 +215,74 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
       ),
     );
     expect(constraintOf(error)).toBe('diagnostic_cases_status_check');
+  });
+
+  test('FIX-DIAG-005 decision 3: DIY_RESOLVED is refused by the database too (no do-it-yourself outcome in Wave 2)', async () => {
+    for (const value of ['DIY_RESOLVED', 'ESCALATED']) {
+      const error = await rejection(
+        db().transaction((tx) =>
+          tx.query(
+            'INSERT INTO diagnosis.diagnostic_cases (id, user_id, property_id, status) VALUES ($1, $2, $3, $4)',
+            [newId(), newId(), newId(), value],
+          ),
+        ),
+      );
+      expect(constraintOf(error), value).toBe('diagnostic_cases_status_check');
+    }
+    expect(CASE_STATUSES as readonly string[]).not.toContain('DIY_RESOLVED');
+  });
+
+  test('FIX-DIAG-005 migration 0028: a guidance reference is both-or-none and only on a completed safety review', async () => {
+    const make = async (): Promise<string> =>
+      db().transaction(async (tx) => {
+        const c = await createCase(tx);
+        const review = await humanReviewRepository.createReview(tx, {
+          diagnosticCaseId: c.case.id,
+          requestedAt: new Date(),
+        });
+        return review.id;
+      });
+    const update = (id: string, set: string, params: unknown[] = []) =>
+      db().transaction((tx) =>
+        tx.query(`UPDATE diagnosis.human_reviews SET ${set} WHERE id = $1`, [
+          id,
+          ...params,
+        ] as never[]),
+      );
+    const complete =
+      "status = 'COMPLETED', outcome = 'SAFETY_ESCALATION', completed_at = now(), reviewer_user_id = gen_random_uuid()";
+    // one half alone, a malformed id, a negative version, a review that is not completed, and a
+    // completed review with another outcome are each refused by name
+    const cases: readonly [string, string, unknown[]][] = [
+      ['id only', `${complete}, safety_guidance_id = 'TEST_GUIDANCE'`, []],
+      ['version only', `${complete}, safety_guidance_version = 1`, []],
+      ['bad id', `${complete}, safety_guidance_id = 'lower', safety_guidance_version = 1`, []],
+      [
+        'negative version',
+        `${complete}, safety_guidance_id = 'TEST_GUIDANCE', safety_guidance_version = -1`,
+        [],
+      ],
+      ['not completed', "safety_guidance_id = 'TEST_GUIDANCE', safety_guidance_version = 1", []],
+      [
+        'another outcome',
+        "status = 'COMPLETED', outcome = 'RESULT_READY', completed_at = now(), reviewer_user_id = gen_random_uuid(), safety_guidance_id = 'TEST_GUIDANCE', safety_guidance_version = 1",
+        [],
+      ],
+    ];
+    for (const [label, set, params] of cases) {
+      const id = await make();
+      const error = await rejection(update(id, set, params));
+      expect(constraintOf(error), label).toMatch(/human_reviews_(safety_guidance|completed)_check/);
+    }
+    const ok = await make();
+    await update(
+      ok,
+      `${complete}, safety_guidance_id = 'TEST_GUIDANCE', safety_guidance_version = 0`,
+    );
+    const [row] = await rows<{ safety_guidance_id: string; safety_guidance_version: number }>(
+      'SELECT safety_guidance_id, safety_guidance_version FROM diagnosis.human_reviews WHERE id = $1',
+      [ok],
+    );
+    expect(row).toEqual({ safety_guidance_id: 'TEST_GUIDANCE', safety_guidance_version: 0 });
   });
 });

@@ -6,12 +6,14 @@ import {
 } from '@fixora/platform-auth';
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
+import { NOOP_TELEMETRY, type Telemetry, defineCounter } from '@fixora/platform-observability';
 import type { JsonValue } from '@fixora/shared-types';
 
 import {
   type CommandResult,
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
+  DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
   DIAGNOSTIC_CREATE,
   DIAGNOSTIC_EVIDENCE_READ,
@@ -47,7 +49,24 @@ import {
  * Intelligence (S4); this module reaches no other domain's application entry
  * (`ARCH_ROUTE_SINGLE_APPLICATION`). Only the routes the requirement lists are exposed.
  */
+/**
+ * Refusals of the Diagnosis routes by operation and stable code (FIX-DIAG-005 M5, the pattern of
+ * `trust_risk.route.refused`): an error thrown by a resource function or a handler, which includes
+ * the refusal of a user who is not the named reviewer. Labels are closed values, never an identifier.
+ * A denial by the authoriser itself (401, 403) is refused before either runs: the pipeline counts it
+ * on `http.server.denied` and logs it (`operation_id`, `status` and `error_code`).
+ */
+export const DIAGNOSIS_ROUTE_REFUSED = defineCounter({
+  name: 'diagnosis.route.refused',
+  unit: '1',
+  description:
+    'Diagnosis requests refused by a handler or resource function, by operation id and stable error code',
+  labels: ['operation', 'error_code'],
+});
+
 export interface DiagnosisRoutesOptions {
+  /** Counts the refusals above; no counting when absent. */
+  readonly telemetry?: Telemetry;
   readonly application: DiagnosisApplication;
   /** Built by the bootstrap over Home Intelligence (D-3); `undefined` for an unknown property. */
   readonly propertyContext: (propertyId: string) => Promise<PropertyContext | undefined>;
@@ -55,9 +74,12 @@ export interface DiagnosisRoutesOptions {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const byCode = new Map(
-  [...DIAGNOSIS_ERRORS, ...DIAGNOSIS_TRANSITION_ERRORS, ...DIAGNOSIS_APPLICATION_ERRORS].map(
-    (definition) => [definition.code, definition],
-  ),
+  [
+    ...DIAGNOSIS_ERRORS,
+    ...DIAGNOSIS_TRANSITION_ERRORS,
+    ...DIAGNOSIS_SAFETY_ERRORS,
+    ...DIAGNOSIS_APPLICATION_ERRORS,
+  ].map((definition) => [definition.code, definition]),
 );
 function error(code: string): ErrorDefinition {
   const definition = byCode.get(code);
@@ -132,6 +154,27 @@ function access(declared: DiagnosisPermission, resource?: RouteAccess['resource'
 export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinition[] {
   const { application, propertyContext } = options;
   const { commands, queries } = application;
+  const refused = (options.telemetry ?? NOOP_TELEMETRY).counter(DIAGNOSIS_ROUTE_REFUSED);
+
+  function counted<A extends unknown[], R>(
+    operationId: string,
+    work: (...args: A) => Promise<R> | R,
+  ): (...args: A) => Promise<R> {
+    return async (...args: A) => {
+      try {
+        return await work(...args);
+      } catch (error) {
+        if (isAppError(error)) {
+          try {
+            refused.add(1, { operation: operationId, error_code: error.code });
+          } catch {
+            // telemetry never changes an outcome
+          }
+        }
+        throw error;
+      }
+    };
+  }
 
   /** `property:<id>` of the case after `diagnostic.read` on it; a deny is the not-found answer. */
   async function visibleCase(request: ApiRequest): Promise<AuthorizationResource> {
@@ -185,6 +228,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     readonly errors: readonly ErrorDefinition[];
     readonly handle: RouteHandler;
   }): RouteDefinition {
+    const resource = input.resource;
     return defineRoute({
       method: input.method,
       path: `${API_PREFIX}${input.path}`,
@@ -194,9 +238,14 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         ? { body: 'json' as const, idempotency: 'required' as const }
         : {}),
       ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
-      access: access(input.permission, input.resource),
+      access: access(
+        input.permission,
+        resource === undefined
+          ? undefined
+          : counted(input.operationId, (request: ApiRequest) => resource(request)),
+      ),
       errors: input.errors,
-      handle: input.handle,
+      handle: counted(input.operationId, input.handle),
     });
   }
 
@@ -383,10 +432,48 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       permission: DIAGNOSTIC_REVIEW_COMPLETE,
       resource: onReviewCase,
       versioned: true,
-      errors: [...COMMAND_ERRORS, REVIEW_NOT_FOUND],
+      // CASE_HELD: a reviewer cannot clear the refusal of a refused case (amendment A-13)
+      errors: [...COMMAND_ERRORS, REVIEW_NOT_FOUND, error('DIAGNOSIS_CASE_HELD')],
       handle: async (request) =>
         respond(
           await commands.completeHumanReview(transactionOf(request), reviewCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/diagnostic-reviews/:reviewId/close-with-safety-guidance',
+      operationId: 'closeWithSafetyGuidance',
+      permission: DIAGNOSTIC_REVIEW_COMPLETE,
+      resource: onReviewCase,
+      versioned: true,
+      // the named reviewer's close of a safety case (amendment A-12): the acting user must be the
+      // reviewer the review names; the case becomes CLOSED and is never a result
+      errors: [
+        ...COMMAND_ERRORS,
+        REVIEW_NOT_FOUND,
+        error('DIAGNOSIS_ACTOR_NOT_PERMITTED'),
+        error('DIAGNOSIS_NOT_SAFETY_CASE'),
+        error('DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED'),
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.closeWithSafetyGuidance(transactionOf(request), reviewCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/diagnostics/:diagnosticId/route-to-review',
+      operationId: 'routeHeldCaseToReview',
+      permission: DIAGNOSTIC_REVIEW_COMPLETE,
+      resource: onCase,
+      versioned: true,
+      // a case the safety check refused, or whose media failed, reaches a reviewer (amendment A-13)
+      errors: [...COMMAND_ERRORS, error('DIAGNOSIS_CASE_NOT_HELD')],
+      handle: async (request) =>
+        respond(
+          await commands.routeHeldCaseToReview(transactionOf(request), caseCommand(request)),
           200,
         ),
     }),

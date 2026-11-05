@@ -9,6 +9,7 @@ implementation record and the steps that need the owner's approval.
 | [Restore drill](restore-drill.md)                              | recovery (FIX-DATA-006) | `scripts/recovery/restore-drill.mjs`: the standing approval, how to run it, its codes, the evidence record and the drill log   |
 | [R2 accidental deletion and recovery](r2-deletion-and-recovery.md) | recovery (FIX-DATA-006) | Prevent, detect, recover for the private buckets; Production's options                                                       |
 | [R2 upload failure](r2-upload-failure.md)                      | recovery (FIX-DATA-006) | `verifyUpload` outcomes, provider errors, 412, 403, CORS errors                                                               |
+| [Diagnosis review](diagnosis-review.md)                        | diagnosis-ai (FIX-DIAG-005) | The interim reviewer fallback (OD-W2-05): the queue, routing a held case, the safety close, and the gap to specification section 25 item 11 |
 
 The remaining runbooks of IDS section 57 ("Redis unavailable" included) belong to FIX-PROD-006, and
 the Production backup restore drill to FIX-PROD-001.

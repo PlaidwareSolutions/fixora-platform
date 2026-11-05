@@ -91,6 +91,7 @@ export const DIAGNOSIS_WRITE_REJECTED = defineError({
 });
 
 const TRANSITION_OWNER = 'FIX-DIAG-003';
+const SAFETY_OWNER = 'FIX-DIAG-005';
 
 /**
  * The stable refusals of the FIX-DIAG-003 operations (decision D-15). Messages are fixed text; the
@@ -179,6 +180,50 @@ export const DIAGNOSIS_IDEMPOTENCY_MISMATCH = defineError({
   owner: TRANSITION_OWNER,
 });
 
+/**
+ * FIX-DIAG-005 (amendments A-12, A-13, A-15). A reviewer of a case the safety check refused cannot
+ * clear the refusal (founder decision of 2026-11-05): the review of such a case completes only with
+ * the safety close.
+ */
+export const DIAGNOSIS_CASE_HELD = defineError({
+  code: 'DIAGNOSIS_CASE_HELD',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The safety check refused this case and a review cannot clear the refusal.',
+  owner: SAFETY_OWNER,
+});
+
+/** Routing to review needs a refused safety check or a failed media asset (amendment A-13). */
+export const DIAGNOSIS_CASE_NOT_HELD = defineError({
+  code: 'DIAGNOSIS_CASE_NOT_HELD',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The case is not held for review.',
+  owner: SAFETY_OWNER,
+});
+
+/** The safety close applies only to a case with a recorded escalation or a refused safety check. */
+export const DIAGNOSIS_NOT_SAFETY_CASE = defineError({
+  code: 'DIAGNOSIS_NOT_SAFETY_CASE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The case has no recorded safety escalation or refused safety check.',
+  owner: SAFETY_OWNER,
+});
+
+/** The guidance reference is not in the governed list of approved safety guidance (D-8). */
+export const DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED = defineError({
+  code: 'DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The safety guidance reference is not approved.',
+  owner: SAFETY_OWNER,
+});
+
 export const DIAGNOSIS_TRANSITION_ERRORS = Object.freeze([
   DIAGNOSIS_INVALID_STATE_TRANSITION,
   DIAGNOSIS_RECORD_MISMATCH,
@@ -188,6 +233,14 @@ export const DIAGNOSIS_TRANSITION_ERRORS = Object.freeze([
   DIAGNOSIS_ESTIMATE_FINALITY_REFUSED,
   DIAGNOSIS_ANALYSIS_STALE,
   DIAGNOSIS_IDEMPOTENCY_MISMATCH,
+]);
+
+/** The refusals of the safety operations (FIX-DIAG-005), listed by the routes that can answer them. */
+export const DIAGNOSIS_SAFETY_ERRORS = Object.freeze([
+  DIAGNOSIS_CASE_HELD,
+  DIAGNOSIS_CASE_NOT_HELD,
+  DIAGNOSIS_NOT_SAFETY_CASE,
+  DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED,
 ]);
 
 export const DIAGNOSIS_ERRORS = Object.freeze([

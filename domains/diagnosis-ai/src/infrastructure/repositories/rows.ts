@@ -207,6 +207,8 @@ export interface ReviewRow extends QueryRow {
   readonly reviewer_user_id: string | null;
   readonly outcome: AnalysisOutcome | null;
   readonly reviewer_notes: string | null;
+  readonly safety_guidance_id: string | null;
+  readonly safety_guidance_version: number | null;
   readonly requested_at: Date;
   readonly completed_at: Date | null;
   readonly version: number;
@@ -214,7 +216,7 @@ export interface ReviewRow extends QueryRow {
   readonly updated_at: Date;
 }
 export const REVIEW_COLUMNS =
-  'id, diagnostic_case_id, ai_analysis_id, status, reviewer_user_id, outcome, reviewer_notes, requested_at, completed_at, version, created_at, updated_at';
+  'id, diagnostic_case_id, ai_analysis_id, status, reviewer_user_id, outcome, reviewer_notes, safety_guidance_id, safety_guidance_version, requested_at, completed_at, version, created_at, updated_at';
 export const toReview = (row: ReviewRow): HumanReview =>
   Object.freeze({
     id: row.id,
@@ -224,6 +226,10 @@ export const toReview = (row: ReviewRow): HumanReview =>
     reviewerUserId: row.reviewer_user_id,
     outcome: row.outcome,
     reviewerNotes: row.reviewer_notes,
+    safetyGuidance:
+      row.safety_guidance_id === null || row.safety_guidance_version === null
+        ? null
+        : Object.freeze({ id: row.safety_guidance_id, version: row.safety_guidance_version }),
     sourceType: 'HUMAN_REVIEWED',
     requestedAt: row.requested_at,
     completedAt: row.completed_at,

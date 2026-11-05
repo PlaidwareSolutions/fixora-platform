@@ -76,6 +76,7 @@ describe('completeHumanReview', () => {
     completedAt: DONE_AT,
     history: { analyses: [], reviews: [] },
     settings: SETTINGS_RETURNS_2,
+    checkRefused: false,
     ...extra,
   });
 

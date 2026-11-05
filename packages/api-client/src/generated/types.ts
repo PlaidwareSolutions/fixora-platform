@@ -819,6 +819,13 @@ export type ReviewVersionRequest = {
   readonly expected_version: number;
 };
 
+/** The named reviewer closes a safety case, at the case version the reviewer read, citing approved safety guidance by reference. The guidance text is not part of the request. */
+export type CloseWithSafetyGuidanceRequest = {
+  readonly expected_version: number;
+  readonly guidance_id: string;
+  readonly guidance_version: number;
+};
+
 /** The outcome of a human review, at the case version the reviewer read. */
 export type CompleteHumanReviewRequest = {
   readonly expected_version: number;
@@ -911,6 +918,14 @@ export type PreliminaryResultResponse = {
     readonly confidence: number | null;
   }>;
   readonly scope: Readonly<Record<string, unknown>> | null;
+};
+
+/** A case after a transition made by a reviewer or the AI worker: its status, version and the review it concerns. */
+export type CaseTransitionResponse = {
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  readonly review_id: string | null;
 };
 
 /** A human review. */
@@ -1053,6 +1068,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: HumanReviewQueueResponse;
   };
+  readonly closeWithSafetyGuidance: {
+    readonly params: { readonly reviewId: string; };
+    readonly query: undefined;
+    readonly body: CloseWithSafetyGuidanceRequest;
+    readonly data: CaseTransitionResponse;
+  };
   readonly completeHumanReview: {
     readonly params: { readonly reviewId: string; };
     readonly query: undefined;
@@ -1070,6 +1091,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: DiagnosticEvidenceResponse;
+  };
+  readonly routeHeldCaseToReview: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: ReviewVersionRequest;
+    readonly data: CaseTransitionResponse;
   };
   readonly getAITrace: {
     readonly params: { readonly diagnosticId: string; };

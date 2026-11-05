@@ -86,6 +86,7 @@ describe('FIX-DIAG-001 DTO mapping (D-20)', () => {
       reviewerUserId: id(7),
       outcome: 'RESULT_READY',
       reviewerNotes: 'private',
+      safetyGuidance: null,
       sourceType: 'HUMAN_REVIEWED',
       requestedAt: at,
       completedAt: at,

@@ -61,9 +61,10 @@ describe('the transition tables (plan section 2)', () => {
   });
 
   test('the review table runs REQUESTED, IN_PROGRESS, COMPLETED and COMPLETED is terminal', () => {
-    expect(REVIEW_TRANSITIONS.map((t) => `${t.from}>${t.to}`)).toEqual([
-      'REQUESTED>IN_PROGRESS',
-      'IN_PROGRESS>COMPLETED',
+    expect(REVIEW_TRANSITIONS.map((t) => `${t.operation}:${t.from}>${t.to}`)).toEqual([
+      'startHumanReview:REQUESTED>IN_PROGRESS',
+      'completeHumanReview:IN_PROGRESS>COMPLETED',
+      'closeWithSafetyGuidance:IN_PROGRESS>COMPLETED',
     ]);
     for (const t of REVIEW_TRANSITIONS) {
       expect(REVIEW_STATUSES).toContain(t.from);

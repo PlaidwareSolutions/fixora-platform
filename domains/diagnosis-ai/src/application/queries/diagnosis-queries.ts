@@ -96,6 +96,9 @@ export const getPreliminaryResult = (
   withCase(deps, caseId, async (tx, aggregate) => {
     if (!PUBLISHED.has(aggregate.case.status)) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
     const recommendations = await deps.runtime.results.listRecommendations(tx, aggregate.case.id);
+    // FIX-DIAG-005 A-12: a case closed by the safety close is CLOSED but was never presented a
+    // result. With no recommendation there is no result, whatever the status, so it is not served.
+    if (recommendations.length === 0) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
     const scopes = await deps.runtime.results.listPreliminaryScopes(tx, aggregate.case.id);
     const scope = scopes.at(-1);
     return Object.freeze({
@@ -209,6 +212,8 @@ export const getTechnicianDiagnosticBrief = (
   withCase(deps, caseId, async (tx, aggregate) => {
     if (!PUBLISHED.has(aggregate.case.status)) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
     const recommendations = await deps.runtime.results.listRecommendations(tx, aggregate.case.id);
+    // FIX-DIAG-005 A-12: a safety-closed case has no result to brief a technician on
+    if (recommendations.length === 0) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
     return Object.freeze({
       label: 'PRELIMINARY' as const,
       technician_confirmed: false as const,

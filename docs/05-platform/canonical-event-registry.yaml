@@ -230,6 +230,11 @@ events:
   owner: diagnosis-ai
   version: 1
   classification: business_fact
+- constant: DIAGNOSTIC_CASE_SAFETY_CLOSED
+  event_type: fixora.diagnosis_ai.diagnostic_case_safety_closed
+  owner: diagnosis-ai
+  version: 1
+  classification: business_fact
 - constant: CONTRACTOR_CREATED
   event_type: fixora.marketplace_supply.contractor_created
   owner: marketplace-supply

@@ -207,6 +207,7 @@ Use IDs/object references.
 | `DIAGNOSTIC_RESULT_READY` | `diagnosis-ai` | v1 | Business fact |
 | `PRELIMINARY_SCOPE_CREATED` | `diagnosis-ai` | v1 | Business fact |
 | `ESTIMATE_CREATED` | `diagnosis-ai` | v1 | Business fact |
+| `DIAGNOSTIC_CASE_SAFETY_CLOSED` | `diagnosis-ai` | v1 | Business fact |
 | `CONTRACTOR_CREATED` | `marketplace-supply` | v1 | Business fact |
 | `TECHNICIAN_INVITED` | `marketplace-supply` | v1 | Business fact |
 | `TECHNICIAN_CREATED` | `marketplace-supply` | v1 | Business fact |

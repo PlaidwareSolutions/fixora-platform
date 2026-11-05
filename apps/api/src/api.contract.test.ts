@@ -5,6 +5,7 @@ import { IDENTITY_ERRORS } from '@fixora/domain-customer-identity/application';
 import {
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
+  DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
 } from '@fixora/domain-diagnosis-ai/application';
 import { HOME_ERRORS } from '@fixora/domain-home-intelligence/application';
@@ -67,6 +68,7 @@ const CATALOG = createErrorCatalog([
   ...(RISK_ERRORS as readonly ErrorDefinition[]),
   ...DIAGNOSIS_ERRORS,
   ...DIAGNOSIS_TRANSITION_ERRORS,
+  ...DIAGNOSIS_SAFETY_ERRORS,
   ...DIAGNOSIS_APPLICATION_ERRORS,
 ]);
 
@@ -145,7 +147,7 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(75);
+    expect(published).toBe(77);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
@@ -226,5 +228,57 @@ describe('the Home Intelligence negative responses in the contract', () => {
       ['422', 'HOME_WAITLIST_CONSENT_REQUIRED'],
       ['503', 'HOME_WAITLIST_CONSENT_UNAVAILABLE'],
     ]);
+  });
+});
+
+/**
+ * FIX-DIAG-005 AC-01 (contract half): every negative response of the Diagnosis authorization matrix
+ * is published. Each of the 15 Diagnosis operations declares 401 `AUTH_REQUIRED`, 403
+ * `AUTH_FORBIDDEN` and 503 `AUTH_AUTHORIZER_UNAVAILABLE`; each case route (a path with a case id) the
+ * 404 `DIAGNOSIS_CASE_NOT_FOUND`; each review route the 404 `DIAGNOSIS_REVIEW_NOT_FOUND`; each
+ * versioned command the 409 `VERSION_CONFLICT`; and each mutation the 400 of a malformed request.
+ */
+describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () => {
+  const DIAGNOSIS = ROUTES.filter((route) => route.access?.permission.owner === 'diagnosis-ai');
+  const contract = loadApiContract({ repositoryRoot, baseline: false });
+  const byId = new Map(contract.operations.map((operation) => [operation.operationId, operation]));
+
+  test('every Diagnosis operation publishes the authorization failures, the hidden 404s, the version conflict and the bad request', () => {
+    expect(DIAGNOSIS).toHaveLength(15);
+    for (const route of DIAGNOSIS) {
+      const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+      const operation = byId.get(route.operationId);
+      expect(operation, route.operationId).toBeDefined();
+      const statuses = declaredStatuses(contract.document, route.method, path);
+      const expectPair = (status: string, code: string): void => {
+        expect(operation?.errorCodes, `${route.operationId} ${code}`).toContain(code);
+        expect(statuses, `${route.operationId} ${status}`).toContain(status);
+      };
+      expectPair('401', 'AUTH_REQUIRED');
+      expectPair('403', 'AUTH_FORBIDDEN');
+      expectPair('503', 'AUTH_AUTHORIZER_UNAVAILABLE');
+      if (path.includes('{diagnosticId}')) expectPair('404', 'DIAGNOSIS_CASE_NOT_FOUND');
+      if (path.includes('{reviewId}')) expectPair('404', 'DIAGNOSIS_REVIEW_NOT_FOUND');
+      if (route.concurrency === 'expected-version') expectPair('409', 'VERSION_CONFLICT');
+      if (route.method === 'POST') expectPair('400', 'DIAGNOSIS_REQUEST_INVALID');
+    }
+  });
+
+  test('the safety operations publish their own refusals', () => {
+    const pairs: readonly (readonly [string, string, string])[] = [
+      ['completeHumanReview', '422', 'DIAGNOSIS_CASE_HELD'],
+      ['completeHumanReview', '422', 'DIAGNOSIS_SAFETY_ESCALATION_ACTIVE'],
+      ['closeWithSafetyGuidance', '403', 'DIAGNOSIS_ACTOR_NOT_PERMITTED'],
+      ['closeWithSafetyGuidance', '422', 'DIAGNOSIS_NOT_SAFETY_CASE'],
+      ['closeWithSafetyGuidance', '422', 'DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED'],
+      ['routeHeldCaseToReview', '409', 'DIAGNOSIS_CASE_NOT_HELD'],
+    ];
+    for (const [operationId, status, code] of pairs) {
+      const route = DIAGNOSIS.find((r) => r.operationId === operationId);
+      expect(route, operationId).toBeDefined();
+      const path = (route?.path ?? '').replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+      expect(byId.get(operationId)?.errorCodes, `${operationId} ${code}`).toContain(code);
+      expect(declaredStatuses(contract.document, route?.method ?? '', path)).toContain(status);
+    }
   });
 });

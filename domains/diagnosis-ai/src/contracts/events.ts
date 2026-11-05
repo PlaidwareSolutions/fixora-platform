@@ -21,6 +21,7 @@ export type {
   DiagnosisFallbackReasonV1,
   DiagnosisOutcomeV1,
   DiagnosticCaseCreatedPayloadV1,
+  DiagnosticCaseSafetyClosedPayloadV1,
   DiagnosticCaseSubmittedPayloadV1,
   DiagnosticResultReadyPayloadV1,
   EstimateCreatedPayloadV1,
@@ -62,8 +63,10 @@ export const HUMAN_REVIEW_COMPLETED = identity('HUMAN_REVIEW_COMPLETED');
 export const DIAGNOSTIC_RESULT_READY = identity('DIAGNOSTIC_RESULT_READY');
 export const PRELIMINARY_SCOPE_CREATED = identity('PRELIMINARY_SCOPE_CREATED');
 export const ESTIMATE_CREATED = identity('ESTIMATE_CREATED');
+/** FIX-DIAG-005 (amendment A-12): the named reviewer's safety close. */
+export const DIAGNOSTIC_CASE_SAFETY_CLOSED = identity('DIAGNOSTIC_CASE_SAFETY_CLOSED');
 
-/** The fourteen events of specification section 9, in its order. */
+/** The events of specification section 9 in its order, and the one of amendment A-12 last. */
 export const DIAGNOSIS_EVENTS: readonly DiagnosisEventIdentity[] = Object.freeze([
   DIAGNOSTIC_CASE_CREATED,
   DIAGNOSTIC_CASE_SUBMITTED,
@@ -79,6 +82,7 @@ export const DIAGNOSIS_EVENTS: readonly DiagnosisEventIdentity[] = Object.freeze
   DIAGNOSTIC_RESULT_READY,
   PRELIMINARY_SCOPE_CREATED,
   ESTIMATE_CREATED,
+  DIAGNOSTIC_CASE_SAFETY_CLOSED,
 ]);
 
 /** The `producer` and registry owner of every Diagnosis event. */

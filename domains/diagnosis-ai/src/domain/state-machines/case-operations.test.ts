@@ -17,11 +17,14 @@ import {
 import {
   POLICY,
   REVIEWER,
+  SAFETY_GUIDANCE,
   SETTINGS_RETURNS_2,
+  SETTINGS_WITH_GUIDANCE,
   analysisFor,
   caseAt,
   reviewFor,
 } from './fixtures.test-support.js';
+import { routeHeldCaseToReview, closeWithSafetyGuidance } from './safety-operations.js';
 import { GOVERNED_SETTINGS_PLACEHOLDER } from './settings.js';
 import {
   CASE_OPERATIONS,
@@ -81,7 +84,23 @@ function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult
         completedAt: new Date('2026-11-04T11:00:00Z'),
         history: HISTORY,
         settings: SETTINGS_RETURNS_2,
+        checkRefused: false,
       });
+    case 'routeHeldCaseToReview':
+      return routeHeldCaseToReview(c, { check: undefined, assets: [] });
+    case 'closeWithSafetyGuidance':
+      return closeWithSafetyGuidance(
+        c,
+        { ...reviewFor(c, 'IN_PROGRESS'), reviewerUserId: REVIEWER },
+        {
+          actorUserId: REVIEWER,
+          guidance: SAFETY_GUIDANCE,
+          completedAt: new Date('2026-11-04T11:00:00Z'),
+          analyses: [],
+          checkRefused: true,
+          settings: SETTINGS_WITH_GUIDANCE,
+        },
+      );
   }
 }
 

@@ -258,6 +258,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           // Intelligence and its geography facade; an unknown property is `undefined`
           diagnosis: {
             application: diagnosis,
+            telemetry,
             propertyContext: async (propertyId) => {
               let property;
               try {

@@ -7744,6 +7744,7 @@
           "DATABASE_STATEMENT_FAILED",
           "DATABASE_UNAVAILABLE",
           "DIAGNOSIS_ANALYSIS_STALE",
+          "DIAGNOSIS_CASE_HELD",
           "DIAGNOSIS_CASE_NOT_FOUND",
           "DIAGNOSIS_ESTIMATE_FINALITY_REFUSED",
           "DIAGNOSIS_IDEMPOTENCY_MISMATCH",
@@ -7752,6 +7753,267 @@
           "DIAGNOSIS_REQUEST_INVALID",
           "DIAGNOSIS_REVIEW_COMPLETED",
           "DIAGNOSIS_REVIEW_NOT_FOUND",
+          "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
+          "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/diagnostic-reviews/{reviewId}/close-with-safety-guidance": {
+      "post": {
+        "operationId": "closeWithSafetyGuidance",
+        "summary": "Close a safety case with approved guidance",
+        "description": "CloseWithSafetyGuidance (amendment A-12): the named reviewer, the user the review names, closes a case with a recorded safety escalation or a refused safety check, citing approved safety guidance by reference. The case becomes CLOSED; it is never a result. Permission diagnostic.review.complete.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reviewId",
+            "in": "path",
+            "required": true,
+            "description": "The human review id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseWithSafetyGuidanceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The closed case.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CaseTransitionResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_ACTOR_NOT_PERMITTED",
+          "DIAGNOSIS_ANALYSIS_STALE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_ESTIMATE_FINALITY_REFUSED",
+          "DIAGNOSIS_IDEMPOTENCY_MISMATCH",
+          "DIAGNOSIS_INVALID_STATE_TRANSITION",
+          "DIAGNOSIS_NOT_SAFETY_CASE",
+          "DIAGNOSIS_RECORD_MISMATCH",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_REVIEW_COMPLETED",
+          "DIAGNOSIS_REVIEW_NOT_FOUND",
+          "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
+          "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
+          "DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/diagnostics/{diagnosticId}/route-to-review": {
+      "post": {
+        "operationId": "routeHeldCaseToReview",
+        "summary": "Route a held case to a reviewer",
+        "description": "RouteHeldCaseToReview (amendment A-13): a case in media processing whose safety check refused it, or whose media failed, goes to review with a requested review. It does not clear the refusal and does not start analysis. Permission diagnostic.review.complete.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The case in review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CaseTransitionResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_ANALYSIS_STALE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_CASE_NOT_HELD",
+          "DIAGNOSIS_ESTIMATE_FINALITY_REFUSED",
+          "DIAGNOSIS_IDEMPOTENCY_MISMATCH",
+          "DIAGNOSIS_INVALID_STATE_TRANSITION",
+          "DIAGNOSIS_RECORD_MISMATCH",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_REVIEW_COMPLETED",
           "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
           "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
           "DIAGNOSIS_WRITE_REJECTED",
@@ -11236,6 +11498,30 @@
           }
         }
       },
+      "CloseWithSafetyGuidanceRequest": {
+        "description": "The named reviewer closes a safety case, at the case version the reviewer read, citing approved safety guidance by reference. The guidance text is not part of the request.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "guidance_id",
+          "guidance_version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "guidance_id": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "guidance_version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "CompleteHumanReviewRequest": {
         "description": "The outcome of a human review, at the case version the reviewer read.",
         "type": "object",
@@ -11604,6 +11890,37 @@
               "null"
             ],
             "additionalProperties": true
+          }
+        }
+      },
+      "CaseTransitionResponse": {
+        "description": "A case after a transition made by a reviewer or the AI worker: its status, version and the review it concerns.",
+        "type": "object",
+        "required": [
+          "diagnostic_case_id",
+          "status",
+          "version",
+          "review_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "review_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },

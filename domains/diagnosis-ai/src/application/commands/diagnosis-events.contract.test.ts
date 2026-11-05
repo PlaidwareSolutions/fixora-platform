@@ -24,6 +24,7 @@ import {
   aiAnalysisCompletedEvent,
   aiAnalysisStartedEvent,
   diagnosticCaseCreatedEvent,
+  diagnosticCaseSafetyClosedEvent,
   diagnosticCaseSubmittedEvent,
   diagnosticResultReadyEvent,
   estimateCreatedEvent,
@@ -163,6 +164,7 @@ function review(caseId: string, outcome: HumanReview['outcome']): HumanReview {
     reviewerUserId: outcome === null ? null : id(),
     outcome,
     reviewerNotes: 'NOTES_SENTINEL',
+    safetyGuidance: null,
     sourceType: 'HUMAN_REVIEWED',
     requestedAt: NOW,
     completedAt: outcome === null ? null : NOW,
@@ -173,6 +175,9 @@ function review(caseId: string, outcome: HumanReview['outcome']): HumanReview {
 }
 
 const transition = (overrides: Partial<CaseTransitionRecord> = {}): CaseTransitionRecord => ({
+  routeBases: [],
+  closureBasis: null,
+  guidance: null,
   operation: 'applyAnalysisResult',
   caseId: id(),
   versionRead: 2,
@@ -271,11 +276,24 @@ function producerEvents(): readonly OutboxEventInput[] {
     diagnosticResultReadyEvent(context, decided, recommendation),
     preliminaryScopeCreatedEvent(context, decided, scope),
     estimateCreatedEvent(context, decided, version),
+    diagnosticCaseSafetyClosedEvent(
+      { actor: user, occurredAt: NOW },
+      savedCase('CLOSED'),
+      review(id(), 'SAFETY_ESCALATION'),
+      transition({
+        operation: 'closeWithSafetyGuidance',
+        from: 'REVIEWING',
+        to: 'CLOSED',
+        reviewRequested: false,
+        closureBasis: 'SAFETY_ESCALATION_RECORDED',
+        guidance: { id: 'TEST_GUIDANCE', version: 1 },
+      }),
+    ),
   ];
 }
 
 describe('FIX-DIAG-004 Part A: the registered Diagnosis & AI event contracts', () => {
-  test('AC-01, AC-10: exactly the fourteen events of section 9 are registered, each with both fields', () => {
+  test('AC-01, AC-10: exactly the fourteen events of section 9 and the safety close of A-12 are registered, each with both fields', () => {
     expect(entries.map((entry) => entry.constant)).toEqual(
       DIAGNOSIS_EVENTS.map((event) => event.constant),
     );
@@ -285,7 +303,8 @@ describe('FIX-DIAG-004 Part A: the registered Diagnosis & AI event contracts', (
       expect(entry.retention_class).toBe('delivered-outbox-event');
       expect(entry.payload_schema).toMatch(/^diagnosis-ai\/[a-z_]+\.v1\.schema\.json$/);
     }
-    expect(DIAGNOSIS_EVENTS).toHaveLength(14);
+    // the fourteen of section 9 and the safety close of amendment A-12 (FIX-DIAG-005)
+    expect(DIAGNOSIS_EVENTS).toHaveLength(15);
   });
 
   test('every example validates, and a required field removed or an extra field is refused', () => {

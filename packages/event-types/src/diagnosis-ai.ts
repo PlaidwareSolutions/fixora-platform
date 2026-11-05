@@ -138,6 +138,15 @@ export interface HumanReviewCompletedPayloadV1 extends CaseEventPayloadV1 {
   readonly case_status: 'PRELIMINARY_RESULT_READY' | 'DRAFT';
 }
 
+export interface DiagnosticCaseSafetyClosedPayloadV1 extends CaseEventPayloadV1 {
+  readonly review_id: string;
+  readonly reviewer_user_id: string;
+  readonly guidance_id: string;
+  readonly guidance_version: number;
+  readonly closure_basis: 'SAFETY_ESCALATION_RECORDED' | 'SAFETY_CHECK_NOT_ALLOWED';
+  readonly case_status: 'CLOSED';
+}
+
 export interface DiagnosticResultReadyPayloadV1 extends CaseEventPayloadV1 {
   readonly status: 'CUSTOMER_DECISION';
   readonly recommendation_id: string;

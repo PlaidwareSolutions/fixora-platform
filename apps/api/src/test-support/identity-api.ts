@@ -603,7 +603,7 @@ export async function startIdentityApi(
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
-        diagnosis,
+        diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,
         homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
         trustRisk: {
@@ -620,6 +620,7 @@ export async function startIdentityApi(
     provider,
     authorizer,
     actorResolver: resolver,
+    telemetry: riskTelemetry,
     settings: { bodyLimitBytes: 16_384, requestTimeoutMs: options.requestTimeoutMs ?? 10_000 },
   });
   const base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;

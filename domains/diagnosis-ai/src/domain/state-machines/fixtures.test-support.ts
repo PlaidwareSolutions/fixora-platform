@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { AIAnalysisAggregate, DiagnosticCase, HumanReview } from '../aggregates/model.js';
 import type { AnalysisOutcome, CaseStatus, ReviewStatus } from '../value-objects/vocabulary.js';
 import type { SafetyPolicyRef } from './operation-support.js';
+import type { SafetyGuidanceRef } from '../value-objects/vocabulary.js';
 import type { DiagnosisSettings } from './settings.js';
 
 /** Fixtures of the FIX-DIAG-003 unit suites. Test-only; excluded from the build. */
@@ -18,6 +19,16 @@ export const SETTINGS_RETURNS_2: DiagnosisSettings = Object.freeze({
   maxWaitSeconds: null,
 });
 export const REVIEWER = randomUUID();
+/** A test reference only: it stands for guidance counsel has approved, and carries no wording. */
+export const SAFETY_GUIDANCE: SafetyGuidanceRef = Object.freeze({
+  id: 'TEST_GUIDANCE',
+  version: 1,
+});
+export const SETTINGS_WITH_GUIDANCE: DiagnosisSettings = Object.freeze({
+  maxEvidenceReturns: 2,
+  maxWaitSeconds: null,
+  approvedSafetyGuidance: Object.freeze([SAFETY_GUIDANCE]),
+});
 
 export function caseAt(status: CaseStatus, version = 3, id: string = randomUUID()): DiagnosticCase {
   return Object.freeze({
@@ -84,6 +95,7 @@ export function reviewFor(
     reviewerUserId: status === 'REQUESTED' ? null : REVIEWER,
     outcome: options.outcome ?? null,
     reviewerNotes: null,
+    safetyGuidance: null,
     sourceType: 'HUMAN_REVIEWED' as const,
     requestedAt: T0,
     completedAt: status === 'COMPLETED' ? T0 : null,
