@@ -21,7 +21,7 @@ CREATE TABLE risk.risk_findings (
   subject_type text NOT NULL CONSTRAINT risk_findings_subject_type_check
     CHECK (length(subject_type) <= 64 AND subject_type ~ '^[a-z][a-z0-9_-]*$'),
   subject_id text NOT NULL CONSTRAINT risk_findings_subject_id_check
-    CHECK (length(subject_id) <= 256 AND subject_id ~ '\S' AND subject_id !~ '[\x01-\x1f\x7f-\x9f]'),
+    CHECK (length(subject_id) <= 256 AND subject_id ~ '^\S(.*\S)?$' AND subject_id !~ '[\x01-\x1f\x7f-\x9f]'),
   kind text NOT NULL CONSTRAINT risk_findings_kind_check CHECK (kind IN ('SAFETY_ESCALATION')),
   severity text NOT NULL DEFAULT 'unclassified' CONSTRAINT risk_findings_severity_check
     CHECK (severity ~ '^[a-z][a-z0-9_]{0,63}$'),
