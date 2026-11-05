@@ -120,7 +120,7 @@ export function assertIntakeQuestionSet(
   operation: string,
 ): asserts set is IntakeQuestionSet {
   if (!isRecord(set)) throw new TypeError(`${operation}: the question set must be an object`);
-  const s = set as Record<string, unknown>;
+  const s: Record<string, unknown> = set;
   if (!isText(s.question_set_id, 100)) throw new TypeError(`${operation}: question_set_id`);
   if (typeof s.version !== 'number' || !Number.isSafeInteger(s.version) || s.version < 0) {
     throw new TypeError(`${operation}: version`);

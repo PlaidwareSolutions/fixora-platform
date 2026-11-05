@@ -108,6 +108,13 @@ const ROUTES: readonly MatrixRoute[] = [
     cells: caseCells([200, undefined]),
   },
   {
+    // FIX-HO-004 (A-17): readable by whoever may read the case, the same 404 for everyone else
+    operationId: 'getIntakeQuestions',
+    method: 'GET',
+    path: (c) => `${D}/${c.caseId}/intake-questions`,
+    cells: caseCells([200, undefined]),
+  },
+  {
     operationId: 'submitDiagnosticCase',
     method: 'POST',
     path: (c) => `${D}/${c.caseId}/submit`,
@@ -299,7 +306,7 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
       .map((route) => route.operationId)
       .sort();
     expect(ROUTES.map((r) => r.operationId).sort()).toEqual(running);
-    expect(running).toHaveLength(15);
+    expect(running).toHaveLength(16);
     // every cell is defined for every actor
     for (const route of ROUTES)
       expect(Object.keys(route.cells).sort()).toEqual([...ACTOR_KINDS].sort());
