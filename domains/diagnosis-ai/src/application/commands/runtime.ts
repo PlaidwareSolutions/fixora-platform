@@ -9,6 +9,7 @@ import {
   systemActorId,
 } from '@fixora/platform-events';
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
+import type { Outbox, OutboxEventInput } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
 
@@ -100,6 +101,8 @@ export interface DiagnosisRuntime {
     readonly media: Counter;
   };
   readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+  /** The process outbox: required, so a composition cannot drop events (FIX-DIAG-004 D-8). */
+  readonly outbox: Outbox;
   readonly clock: () => Date;
   readonly newId: () => string;
 }
@@ -161,6 +164,35 @@ export const actorNotPermitted = (): AppError => new AppError(DIAGNOSIS_ACTOR_NO
 
 export async function audit(tx: Transaction, input: AuditEventInput): Promise<void> {
   await recordAuditEvent(tx, input);
+}
+
+/**
+ * Appends the events of a committed state change, in order, in the caller's transaction (FIX-DIAG-004
+ * D-1, D-8). A failed append throws, which rolls the whole request transaction back with the state
+ * change. The log line names the event types, never a payload (D-10).
+ */
+export async function publish(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  events: readonly OutboxEventInput[],
+): Promise<void> {
+  for (const event of events) await runtime.outbox.append(tx, event);
+  if (events.length > 0) {
+    try {
+      runtime.logger.info('diagnosis events', {
+        event_types: events.map((event) => event.event_type),
+      });
+    } catch {
+      // never fails the work it observes
+    }
+  }
+}
+
+export function eventContext(
+  actor: UserActor | SystemActor,
+  occurredAt: Date,
+): { readonly actor: { type: 'user' | 'system'; id: string }; readonly occurredAt: Date } {
+  return { actor: auditActor(actor), occurredAt };
 }
 
 export function auditActor(actor: UserActor | SystemActor): {

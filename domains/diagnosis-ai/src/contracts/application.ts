@@ -10,13 +10,14 @@
  * happens before, at the route's `access` declaration (ADR-0011 S5); the worker-driven commands
  * name the registered `diagnosis.ai-worker` system actor. Nothing here exports a repository.
  *
- * Handoffs to FIX-DIAG-004 (no event is published here): the append call sites are the commands'
- * `audit` points; the orchestrator should read the latest safety check and skip the provider call
- * when it is not `allow` (plan D-7).
+ * Events (FIX-DIAG-004 Part A): the commands append their canonical events through the required
+ * outbox in the same transaction (plan D-1, D-8). The orchestrator should read the latest safety
+ * check and skip the provider call when it is not `allow` (FIX-DIAG-002 D-7).
  */
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
 
@@ -179,6 +180,12 @@ export interface DiagnosisApplicationOptions {
   readonly database: Database;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
+  /**
+   * The transactional outbox the commands append their canonical events through
+   * (`createOutbox({ contracts: loadEventContracts(...) })`). Required: an optional outbox would let
+   * a composition drop events silently (FIX-DIAG-004 D-8).
+   */
+  readonly outbox: Outbox;
   /** Governed settings and media limits; the placeholders when omitted (not for release). */
   readonly governance?: DiagnosisGovernance;
   /**
@@ -249,6 +256,9 @@ export function createDiagnosisApplication(
   if (!isRecord(database) || typeof database.transaction !== 'function') {
     throw new TypeError(`${owner}: database must be a Database`);
   }
+  if (!isRecord(options.outbox) || typeof options.outbox.append !== 'function') {
+    throw new TypeError(`${owner}: outbox must be an Outbox`);
+  }
   if (options.consent !== undefined && !isMediaConsentPort(options.consent)) {
     throw new TypeError(`${owner}: consent must be a MediaConsentPort`);
   }
@@ -290,6 +300,7 @@ export function createDiagnosisApplication(
       media: telemetry.counter(DIAGNOSIS_MEDIA_VERIFICATIONS_COUNTER),
     }),
     audit: options.audit ?? recordAuditEvent,
+    outbox: options.outbox,
     clock: options.clock ?? (() => new Date()),
     newId: () => crypto.randomUUID(),
   });

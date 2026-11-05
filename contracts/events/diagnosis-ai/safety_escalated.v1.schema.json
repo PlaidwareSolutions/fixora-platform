@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:diagnosis_ai:safety_escalated:v1",
+  "title": "fixora.diagnosis_ai.safety_escalated payload, version 1",
+  "description": "An analysis recorded the outcome SAFETY_ESCALATION; the case waits for review. The consumer is FIX-RISK-006; clearing an escalation is not defined here (OD-W2-04). Registered by FIX-DIAG-004 Part A (plan decisions D-1 to D-4). Identifiers, closed statuses and counts only: never an intake answer, transcript, review note, object key, signed link, media, code of a finding, hypothesis or recommendation, estimate or scope content (Canonical Event Catalog sections 10 and 14). case_version is the saved case version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "diagnostic_case_id",
+    "case_version",
+    "analysis_id",
+    "case_status",
+    "model_version_id",
+    "prompt_version_id",
+    "rule_version_id",
+    "safety_finding_ids",
+    "safety_check_id"
+  ],
+  "properties": {
+    "diagnostic_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "analysis_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_status": {
+      "type": "string",
+      "enum": ["REVIEW_REQUIRED"]
+    },
+    "model_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "prompt_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "rule_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "safety_finding_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "safety_check_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    }
+  }
+}

@@ -344,7 +344,12 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         {
           customerIdentity: application,
           homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
-          diagnosis: diagnosisRoutesForTests({ database, logger, telemetry: NOOP_TELEMETRY }),
+          diagnosis: diagnosisRoutesForTests({
+            database,
+            logger,
+            telemetry: NOOP_TELEMETRY,
+            outbox,
+          }),
           trustRisk: {
             application: composeTrustRisk({
               database,

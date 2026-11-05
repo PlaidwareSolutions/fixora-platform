@@ -8,11 +8,14 @@ import {
 import { isText } from '../../domain/value-objects/checks.js';
 import { type AnalysisOutcome, isAnalysisOutcome } from '../../domain/value-objects/vocabulary.js';
 import { type HumanReviewResponse, toReviewResponse } from '../queries/dto.js';
+import { humanReviewCompletedEvent, moreEvidenceRequestedEvent } from './diagnosis-events.js';
 import {
   type DiagnosisRuntime,
   assertUserActor,
   auditActor,
+  eventContext,
   observed,
+  publish,
   readBody,
   readId,
   requestInvalid,
@@ -108,6 +111,19 @@ async function complete(
         resource: { type: 'human_review', id: review.id },
         after: { outcome, case_status: done.aggregate.case.status },
       });
+      const context = eventContext(actor, done.aggregate.case.updatedAt);
+      await publish(runtime, tx, [
+        humanReviewCompletedEvent(context, done.aggregate.case, after),
+        ...(done.aggregate.case.status === 'DRAFT'
+          ? [
+              moreEvidenceRequestedEvent(context, done.aggregate.case, {
+                requestedBy: 'HUMAN_REVIEW' as const,
+                analysisId: after.aiAnalysisId,
+                reviewId: after.id,
+              }),
+            ]
+          : []),
+      ]);
     }
     return {
       outcome: 'changed',

@@ -13,6 +13,7 @@ import {
 } from '@fixora/domain-diagnosis-ai/application';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
 import type { DiagnosisRoutesOptions } from '../routes/diagnosis.js';
@@ -28,6 +29,8 @@ export function diagnosisRoutesForTests(input: {
   readonly database: Database;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
+  /** The suite's real outbox over the repository contracts (FIX-DIAG-004 D-8). */
+  readonly outbox: Outbox;
   readonly propertyContext?: (propertyId: string) => Promise<PropertyContext | undefined>;
 }): DiagnosisRoutesOptions & {
   readonly consent: ReturnType<typeof createStaticMediaConsent>;
@@ -42,6 +45,7 @@ export function diagnosisRoutesForTests(input: {
     database: input.database,
     logger: input.logger,
     telemetry: input.telemetry,
+    outbox: input.outbox,
     governance: {
       settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
       mediaLimits: TEST_MEDIA_LIMITS,

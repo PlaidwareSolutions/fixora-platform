@@ -40,6 +40,7 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fixora/event-types": "workspace:*",
     "@fixora/platform-adapters": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
@@ -47,6 +48,7 @@
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-events": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-policy": "workspace:*",
     "@fixora/platform-storage": "workspace:*",
     "@fixora/shared-types": "workspace:*"

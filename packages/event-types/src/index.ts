@@ -94,3 +94,25 @@ export type {
   PropertySystemAddedPayloadV1,
   PropertyUpdatedPayloadV1,
 } from './home-intelligence.js';
+
+// FIX-DIAG-004 D-7: the fourteen registered Diagnosis & AI payloads
+export type {
+  AiAnalysisCompletedPayloadV1,
+  AiAnalysisStartedPayloadV1,
+  DiagnosisCaseStatusV1,
+  DiagnosisFailureReasonV1,
+  DiagnosisFallbackReasonV1,
+  DiagnosisOutcomeV1,
+  DiagnosticCaseCreatedPayloadV1,
+  DiagnosticCaseSubmittedPayloadV1,
+  DiagnosticResultReadyPayloadV1,
+  EstimateCreatedPayloadV1,
+  HumanReviewCompletedPayloadV1,
+  HumanReviewRequestedPayloadV1,
+  MediaProcessingCompletedPayloadV1,
+  MediaUploadAuthorizedPayloadV1,
+  MediaUploadedPayloadV1,
+  MoreEvidenceRequestedPayloadV1,
+  PreliminaryScopeCreatedPayloadV1,
+  SafetyEscalatedPayloadV1,
+} from './diagnosis-ai.js';

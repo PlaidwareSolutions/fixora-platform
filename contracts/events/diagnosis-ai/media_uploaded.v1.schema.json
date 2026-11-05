@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:diagnosis_ai:media_uploaded:v1",
+  "title": "fixora.diagnosis_ai.media_uploaded payload, version 1",
+  "description": "The server verified an uploaded object against its metadata (ConfirmMediaUpload). Registered by FIX-DIAG-004 Part A (plan decisions D-1 to D-4). Identifiers, closed statuses and counts only: never an intake answer, transcript, review note, object key, signed link, media, code of a finding, hypothesis or recommendation, estimate or scope content (Canonical Event Catalog sections 10 and 14). case_version is the saved case version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "diagnostic_case_id",
+    "case_version",
+    "media_asset_id",
+    "object_class",
+    "content_type",
+    "size_bytes",
+    "processing_status",
+    "verified_at"
+  ],
+  "properties": {
+    "diagnostic_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "media_asset_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "object_class": {
+      "type": "string",
+      "enum": ["original", "audio"]
+    },
+    "content_type": {
+      "type": "string",
+      "maxLength": 255,
+      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
+    },
+    "size_bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "processing_status": {
+      "type": "string",
+      "enum": ["UPLOADED"]
+    },
+    "verified_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

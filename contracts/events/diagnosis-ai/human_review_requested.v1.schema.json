@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:diagnosis_ai:human_review_requested:v1",
+  "title": "fixora.diagnosis_ai.human_review_requested payload, version 1",
+  "description": "The case entered REVIEW_REQUIRED and a REQUESTED review exists. Registered by FIX-DIAG-004 Part A (plan decisions D-1 to D-4). Identifiers, closed statuses and counts only: never an intake answer, transcript, review note, object key, signed link, media, code of a finding, hypothesis or recommendation, estimate or scope content (Canonical Event Catalog sections 10 and 14). case_version is the saved case version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "diagnostic_case_id",
+    "case_version",
+    "review_id",
+    "analysis_id",
+    "status",
+    "analysis_outcome",
+    "failure_reason",
+    "fallback_reasons"
+  ],
+  "properties": {
+    "diagnostic_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "review_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "analysis_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["REVIEW_REQUIRED"]
+    },
+    "analysis_outcome": {
+      "type": ["string", "null"],
+      "enum": [
+        "RESULT_READY",
+        "MORE_EVIDENCE_REQUIRED",
+        "HUMAN_REVIEW_REQUIRED",
+        "SAFETY_ESCALATION",
+        "UNSUPPORTED",
+        null
+      ]
+    },
+    "failure_reason": {
+      "type": ["string", "null"],
+      "enum": ["TIMEOUT", "PROVIDER_ERROR", "MALFORMED_OUTPUT", null]
+    },
+    "fallback_reasons": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 5,
+      "items": {
+        "type": "string",
+        "enum": [
+          "SAFETY_ESCALATION_RECORDED",
+          "SAFETY_FINDING_PRESENT",
+          "NO_ACTIVE_SAFETY_POLICY",
+          "SAFETY_POLICY_BLOCKS_RESULT",
+          "EVIDENCE_RETURN_NOT_ALLOWED"
+        ]
+      }
+    }
+  }
+}

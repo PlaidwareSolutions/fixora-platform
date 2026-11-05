@@ -8,7 +8,9 @@ import {
   databaseSection,
 } from '@fixora/platform-database';
 import { type AppError, isAppError } from '@fixora/platform-errors';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-observability';
+import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 
 import type { NewAIAnalysis } from '../../domain/aggregates/model.js';
 import { analysisRepository } from './analysis-repository.js';
@@ -44,6 +46,13 @@ export function connectTestDatabase(sink: LogSink = createMemorySink()): Databas
 }
 
 export const newId = (): string => randomUUID();
+
+/** The real outbox over the repository's event contracts, as the bootstrap composes it (FIX-DIAG-004 D-8). */
+export function testOutbox(): Outbox {
+  const root = findRepositoryRoot(process.cwd());
+  if (root === undefined) throw new Error('the repository root was not found');
+  return createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
+}
 
 export async function rejection(promise: Promise<unknown>): Promise<unknown> {
   try {
