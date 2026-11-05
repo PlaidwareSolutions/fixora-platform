@@ -71,6 +71,7 @@ export function mediaFailed(assets: readonly MediaAsset[]): boolean {
 
 /** Statuses in which a case has been submitted, so an absent or refusing check means it is held. */
 const SUBMITTED_STATUSES: readonly DiagnosticCase['status'][] = [
+  'SUBMITTED',
   'MEDIA_PROCESSING',
   'REVIEW_REQUIRED',
   'REVIEWING',

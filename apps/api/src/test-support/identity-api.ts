@@ -603,7 +603,7 @@ export async function startIdentityApi(
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
-        diagnosis,
+        diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,
         homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
         trustRisk: {

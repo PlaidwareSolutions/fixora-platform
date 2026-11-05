@@ -357,7 +357,12 @@ describe('cancel does not end a safety-sticky case (A-15)', () => {
     const esc = [analysisFor(caseAt('REVIEW_REQUIRED'), 'SAFETY_ESCALATION')];
     expect(stickySafety(caseAt('REVIEW_REQUIRED'), esc, ALLOW)).toBe('ESCALATION');
     expect(stickySafety(caseAt('DRAFT'), esc, ALLOW)).toBe('ESCALATION');
-    for (const status of ['MEDIA_PROCESSING', 'REVIEW_REQUIRED', 'REVIEWING'] as const) {
+    for (const status of [
+      'SUBMITTED',
+      'MEDIA_PROCESSING',
+      'REVIEW_REQUIRED',
+      'REVIEWING',
+    ] as const) {
       expect(stickySafety(caseAt(status), [], DENY), status).toBe('REFUSED');
       expect(stickySafety(caseAt(status), [], undefined), status).toBe('REFUSED');
       expect(stickySafety(caseAt(status), [], ALLOW), status).toBeNull();

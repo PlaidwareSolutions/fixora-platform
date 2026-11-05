@@ -309,6 +309,8 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
       };
     });
   }
+  const count = async (sql: string, params: unknown[]): Promise<number> =>
+    (await inTx((tx) => tx.query<{ n: number }>(sql, params as never[]))).rows[0]?.n ?? -1;
   const eventTypes = async (caseId: string): Promise<string[]> =>
     (await readOutboxEvents(db(), { aggregateId: caseId })).map((r: OutboxEventRow) =>
       r.event_type.replace('fixora.diagnosis_ai.', ''),
@@ -568,7 +570,9 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     const reviewer = newId();
     const routed = await route(c, user(reviewer));
     expect(await snapshotCase(c.caseId)).toMatchObject({ status: 'REVIEW_REQUIRED' });
-    expect(await auditActions(c.caseId)).toContain('diagnostic-case.route-to-review');
+    expect(
+      (await auditActions(c.caseId)).filter((x) => x === 'diagnostic-case.route-to-review'),
+    ).toHaveLength(1);
     const requested = (await readOutboxEvents(db(), { aggregateId: c.caseId })).find((r) =>
       r.event_type.endsWith('human_review_requested'),
     );
@@ -766,7 +770,9 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
       r.event_type.endsWith('human_review_requested'),
     );
     expect(requested?.payload_json).toMatchObject({ fallback_reasons: [], analysis_id: null });
-    expect(await auditActions(healthy.caseId)).toContain('diagnostic-case.route-to-review');
+    expect(
+      (await auditActions(healthy.caseId)).filter((x) => x === 'diagnostic-case.route-to-review'),
+    ).toHaveLength(1);
     const routeAudit = (await auditRowsOf([healthy.caseId])).filter(
       (r) => r.action === 'diagnostic-case.route-to-review',
     );
@@ -830,6 +836,64 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
     expect((await eventTypes(c.caseId)).filter((t) => t.endsWith('safety_closed'))).toHaveLength(1);
     expect(await closeAudits(c.reviewId)).toHaveLength(1);
+  });
+
+  test('concurrency: a route against StartAnalysis, a route against a route, and a close against a completion each have one winner and no result', async () => {
+    // route against StartAnalysis: a media-failed case with an allowed check can take either, once
+    const failed = await failedMediaCase();
+    await markAsset(failed.assetId, 'FAILED', 'MEDIA_VALIDATION_FAILED');
+    const startAnalysis = () =>
+      inTx((tx) =>
+        app.commands.startAnalysis(tx, {
+          actor: worker,
+          operationId: newId(),
+          caseId: failed.caseId,
+          expectedVersion: failed.version,
+        }),
+      );
+    const raced = await Promise.allSettled([route(failed), startAnalysis()]);
+    expect(raced.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const after = await snapshotCase(failed.caseId);
+    expect(['REVIEW_REQUIRED', 'ANALYZING']).toContain(after?.status);
+    const racedTypes = await eventTypes(failed.caseId);
+    expect(
+      racedTypes.filter((t) => t === 'human_review_requested' || t === 'ai_analysis_started'),
+    ).toHaveLength(1);
+
+    // route against route on a refused case: one review, one event, one audit row
+    const refused = await mediaProcessing(DENY);
+    const twice = await Promise.allSettled([route(refused), route(refused)]);
+    expect(twice.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      await count(
+        'SELECT count(*)::int AS n FROM diagnosis.human_reviews WHERE diagnostic_case_id = $1',
+        [refused.caseId],
+      ),
+    ).toBe(1);
+    expect(
+      (await eventTypes(refused.caseId)).filter((t) => t === 'human_review_requested'),
+    ).toHaveLength(1);
+    expect(
+      (await auditActions(refused.caseId)).filter((x) => x === 'diagnostic-case.route-to-review'),
+    ).toHaveLength(1);
+
+    // a close against a completion on an escalated case: the close wins, the completion is refused
+    const esc = await escalated();
+    const reviewer = newId();
+    const version = await startReview(esc, reviewer);
+    const duel = await Promise.allSettled([
+      close(esc.reviewId, version, user(reviewer)),
+      complete(esc.reviewId, version, 'RESULT_READY'),
+    ]);
+    expect(duel[0].status).toBe('fulfilled');
+    expect(duel[1].status).toBe('rejected');
+    expect(await snapshotCase(esc.caseId)).toMatchObject({ status: 'CLOSED' });
+    const types = await eventTypes(esc.caseId);
+    expect(types.filter((t) => t === 'diagnostic_case_safety_closed')).toHaveLength(1);
+    expect(types).not.toContain('diagnostic_result_ready');
+    expect((await snapshot(esc.caseId, esc.reviewId)).review).toMatchObject({
+      outcome: 'SAFETY_ESCALATION',
+    });
   });
 
   test('the routing and the close write no note, answer, key or link anywhere', async () => {

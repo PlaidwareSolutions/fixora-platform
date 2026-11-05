@@ -197,3 +197,12 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
 - [ ] Independent review recorded at tier HIGH (operating model section 3); `/security-review` run
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Scope correction (2026-11-05, after the HIGH review)
+
+Two items of this row cannot be proved here, because the command that would exercise them does not exist until `FIX-DIAG-008` (raw-media retention and deletion, Part D of the split of `FIX-DIAG-004`). They move to `FIX-DIAG-008`, with the carriers in `docs/requirements/wave-2/FIX-DIAG-004.md`:
+
+- **The media-deletion audit** (Primary Flow step 3, AC-03): `FIX-DIAG-004.md` "Audit Requirements" (line 122: deletions, deletion consumer runs).
+- **The hold-failure proof** (Primary Flow step 4, AC-05, the third port): `FIX-DIAG-004.md` AC-08 (D) (line 157) and "Failure Tests" (line 185: hold query failure, R2 delete failure).
+
+With them moved, AC-03, AC-05 and AC-08 of this row read met when every other item is proved, and nothing is left open here. What this row proves instead: no command of the domain references the hold port (a static scan) and its adapter rejects when its facade fails. The detail is in `docs/implementation/FIX-DIAG-005-plan.md` sections 7.2 and 10.3.

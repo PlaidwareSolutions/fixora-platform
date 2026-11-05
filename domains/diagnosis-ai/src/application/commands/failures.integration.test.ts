@@ -4,7 +4,8 @@ import { recordAuditEvent } from '@fixora/platform-audit';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
-import { type AppError, isAppError } from '@fixora/platform-errors';
+import { PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import { AppError, isAppError } from '@fixora/platform-errors';
 import { systemActorId } from '@fixora/platform-events';
 import {
   createLogger,
@@ -41,10 +42,10 @@ import {
  * real PostgreSQL: an AI timeout, a provider outage and malformed output route the case to a
  * reviewer and never produce a result; a storage mismatch and a storage outage never verify media;
  * the consent and safety ports fail closed with a stable retryable code and write nothing; the
- * retention-hold port is not consulted by any Wave 2 command; the outbox is atomic with the change;
- * a policy version change changes the recorded reference. Duplicate delivery of the consumer is
- * proved by `media-processing.integration.test.ts` (AC-04) and `diagnosis-events` (property
- * consumers are FIX-DIAG-004's, not built); this file does not repeat it.
+ * retention-hold port is never called by the commands exercised here (the static scan proves it for all); the outbox is atomic with the change;
+ * a policy version change changes the recorded reference. Duplicate delivery of the one consumer this domain has (MEDIA_UPLOADED) is proved by
+ * `media-processing.integration.test.ts` (AC-04, line 626); the property consumers of section 10 are
+ * not built, so there is nothing else to deliver twice; this file does not repeat it.
  */
 const LIMITS: MediaLimits = {
   allowedContentTypes: ['video/mp4', 'audio/mp4'],
@@ -294,27 +295,31 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
     );
     expect(mismatch.data).toMatchObject({ verified: false, processing_status: 'REJECTED' });
 
-    // an outage of the store while confirming: the error propagates, the asset stays unverified
+    // an outage of the store while confirming: the stable provider code propagates, the asset stays unverified
     const second = await ask();
     const broken = make({
       objectStore: {
         bucket: store.bucket,
         signUpload: (input) => store.signUpload(input),
         signRead: (input) => store.signRead(input),
-        inspect: () => Promise.reject(new Error('storage down')),
+        inspect: () => Promise.reject(new AppError(PROVIDER_UNAVAILABLE)),
       },
     });
-    const outage = await refusal(
-      inTx((tx) =>
-        broken.commands.confirmMediaUpload(tx, {
-          actor: user(c.userId),
-          operationId: newId(),
-          caseId: c.caseId,
-          assetId: second.data.asset_id,
-        }),
-      ),
-    ).catch((error: unknown) => error);
-    expect(outage).toBeDefined();
+    const outage = await inTx((tx) =>
+      broken.commands.confirmMediaUpload(tx, {
+        actor: user(c.userId),
+        operationId: newId(),
+        caseId: c.caseId,
+        assetId: second.data.asset_id,
+      }),
+    ).then(
+      () => new Error('accepted'),
+      (error: unknown) => error,
+    );
+    expect(isAppError(outage) ? [outage.code, outage.retryable] : String(outage)).toEqual([
+      'PROVIDER_UNAVAILABLE',
+      true,
+    ]);
     const asset = await inTx((tx) =>
       tx.query<{ verified_at: Date | null; processing_status: string }>(
         'SELECT verified_at, processing_status FROM diagnosis.media_assets WHERE id = $1',
@@ -394,7 +399,7 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
     expect(await rowsOf(c.caseId)).toEqual(before);
   });
 
-  test('AC-05, the hold port: no Wave 2 Diagnosis command consults it, so there is no failure to close (FIX-DIAG-008 is its first caller)', async () => {
+  test('AC-05, the hold port: the commands run here (create to escalation) never call it; that no command references it at all is the static scan of retention-hold-scan.test.ts', async () => {
     const app = make();
     holdCalls.length = 0;
     const versions = await inTx((tx) => registerVersions(tx));
@@ -577,7 +582,10 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
     expect(everything).not.toMatch(
       /diagnostics\/[0-9a-f-]{36}\/(original|frames|audio|processed)\//,
     );
-    // the positive control: the scan finds a planted key, so a scan that always passes cannot pass
-    expect(JSON.stringify([...sink.records, { message: key }])).toContain(key);
+    // the positive control: the same values sent through the real logger onto this sink are found
+    logger.info('positive control', { detail: key, link, answer: needles[0] });
+    const probed = JSON.stringify(sink.records);
+    expect(probed).toContain(key);
+    expect(probed).toContain(needles[0]);
   });
 });

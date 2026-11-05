@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
+import { systemActorId } from '@fixora/platform-events';
+import { createLogger } from '@fixora/platform-observability';
+
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -19,6 +22,7 @@ import {
   activeUser,
   type IdentityApi,
   type Principal,
+  requestLines,
   startIdentityApi,
 } from './test-support/identity-api.js';
 
@@ -324,7 +328,9 @@ describe('FIX-DIAG-005: the safety close and the held case over HTTP', () => {
         ...GUIDANCE,
       });
       expect([closed.status, closed.data.status]).toEqual([200, 'CLOSED']);
-      expect(await auditActions(held.caseId)).toContain('diagnostic-case.route-to-review');
+      expect(
+        (await auditActions(held.caseId)).filter((x) => x === 'diagnostic-case.route-to-review'),
+      ).toHaveLength(1);
     }
   });
 
@@ -529,16 +535,343 @@ describe('FIX-DIAG-005: the safety close and the held case over HTTP', () => {
     ).toHaveLength(1);
   });
 
-  test('AC-06: after every flow above, no object key, signed link, intake answer, note or guidance reference is in any log line', () => {
+  test('no signed link can be obtained for a verified asset of another household, and none is issued', async () => {
+    const d = a().diagnosis;
+    const owner = who('owner');
+    const stranger = who('stranger');
+    d.consent.grant(f().actors.owner.userId ?? '');
+    d.safety.script(ALLOW_CHECK);
+    const made = await a().call({
+      operationId: 'createDiagnosticCase',
+      method: 'POST',
+      path: '/api/v1/diagnostics',
+      principal: owner,
+      body: { property_id: f().propertyId },
+    });
+    const caseId = String(made.data.diagnostic_case_id);
+    const asked = await a().call({
+      operationId: 'requestMediaUpload',
+      method: 'POST',
+      path: `/api/v1/diagnostics/${caseId}/media/upload-requests`,
+      principal: owner,
+      body: { content_type: 'video/mp4', size_bytes: 500, purpose: 'diagnostic_original' },
+    });
+    const assetId = String(asked.data.asset_id);
+    d.store.put(`diagnostics/${caseId}/original/${assetId}`, {
+      contentType: 'video/mp4',
+      sizeBytes: 500,
+    });
+    const confirmed = await a().call({
+      operationId: 'confirmMediaUpload',
+      method: 'POST',
+      path: `/api/v1/diagnostics/${caseId}/media/${assetId}/confirm`,
+      principal: owner,
+      body: {},
+    });
+    expect(confirmed.data.verified).toBe(true);
+    const issued = d.store.issued().length;
+    const attempts = [
+      await a().call({
+        operationId: 'requestMediaUpload',
+        method: 'POST',
+        path: `/api/v1/diagnostics/${caseId}/media/upload-requests`,
+        principal: stranger,
+        body: { content_type: 'video/mp4', size_bytes: 500, purpose: 'diagnostic_original' },
+      }),
+      await a().call({
+        operationId: 'confirmMediaUpload',
+        method: 'POST',
+        path: `/api/v1/diagnostics/${caseId}/media/${assetId}/confirm`,
+        principal: stranger,
+        body: {},
+      }),
+      await a().call({
+        operationId: 'getDiagnosticEvidence',
+        method: 'GET',
+        path: `${M}/diagnostics/${caseId}/evidence`,
+        principal: stranger,
+      }),
+      // even the owner has no evidence route: only a reviewer reads evidence, and only under review
+      await a().call({
+        operationId: 'getDiagnosticEvidence',
+        method: 'GET',
+        path: `${M}/diagnostics/${caseId}/evidence`,
+        principal: owner,
+      }),
+      await a().call({
+        operationId: 'getDiagnosticEvidence',
+        method: 'GET',
+        path: `${M}/diagnostics/${caseId}/evidence`,
+        principal: who('reviewer'),
+      }),
+    ];
+    expect(attempts.map((r) => r.status)).toEqual([404, 404, 403, 403, 409]);
+    expect(d.store.issued().length).toBe(issued);
+    for (const r of attempts)
+      expect(JSON.stringify(r.body)).not.toMatch(/memory:\/\/|diagnostics\//);
+  });
+
+  test('M5: handler and resource refusals are counted by operation and stable code, with no identifier in a label; a pipeline denial is logged with its code', async () => {
+    const held = await escalatedCase(a(), f());
+    const reviewer = who('reviewer');
+    const started = await review('start', held.reviewId, reviewer, {
+      expected_version: held.version,
+    });
+    const version = Number(started.data.case_version);
+    a().sink.clear();
+    const mark = a().metrics.length;
+    // the refusal of a user who is not the named reviewer (thrown before the command's own counter)
+    const second = await activeUser(a());
+    await assignReviewer(a(), second.userId);
+    const impostor = await review('close-with-safety-guidance', held.reviewId, second.principal, {
+      expected_version: version,
+      ...GUIDANCE,
+    });
+    expect(impostor.code).toBe('DIAGNOSIS_ACTOR_NOT_PERMITTED');
+    // a case the caller cannot see: refused by the resource function
+    const hidden = await a().call({
+      operationId: 'getDiagnosticCase',
+      method: 'GET',
+      path: `/api/v1/diagnostics/${held.caseId}`,
+      principal: who('stranger'),
+    });
+    expect(hidden.code).toBe('DIAGNOSIS_CASE_NOT_FOUND');
+    // a denial by the authoriser itself: logged by the pipeline with its code and the operation
+    const denied = await review('start', held.reviewId, who('owner'), {
+      expected_version: version,
+    });
+    expect([denied.status, denied.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    const refusals = a()
+      .metrics.slice(mark)
+      .filter((r) => r.kind === 'metric' && r.name === 'diagnosis.route.refused');
+    const pairs = refusals.map((r) =>
+      r.kind === 'metric' ? `${String(r.labels.operation)}:${String(r.labels.error_code)}` : '',
+    );
+    expect(pairs).toContain('closeWithSafetyGuidance:DIAGNOSIS_ACTOR_NOT_PERMITTED');
+    expect(pairs).toContain('getDiagnosticCase:DIAGNOSIS_CASE_NOT_FOUND');
+    for (const r of refusals) {
+      if (r.kind !== 'metric') continue;
+      expect(Object.keys(r.labels).sort()).toEqual(['error_code', 'operation']);
+      expect(JSON.stringify(r.labels)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    }
+    const line = requestLines(a().sink).find(
+      (l) => l.operation_id === 'startHumanReview' && l.status === 403,
+    );
+    expect(line).toMatchObject({ error_code: 'AUTH_FORBIDDEN' });
+  });
+
+  test('AC-06: a flow with a verified asset, a stored transcript, a real evidence read and reviewer notes leaves no key, link, transcript, answer, note or guidance reference in a log line or an error body', async () => {
+    const NOTES = 'needle-reviewer-notes-private';
+    const TRANSCRIPT = 'needle-transcript-my-furnace-is-making-a-noise';
+    const ANSWER = 'needle-intake-answer-leaking-pipe';
+    const d = a().diagnosis;
+    const owner = who('owner');
+    const reviewer = who('reviewer');
+    const ownerId = f().actors.owner.userId ?? '';
+    d.consent.grant(ownerId, { audioNarration: true });
+    d.safety.script(ALLOW_CHECK);
+    const bodies: string[] = [];
+    const made = await a().call({
+      operationId: 'createDiagnosticCase',
+      method: 'POST',
+      path: '/api/v1/diagnostics',
+      principal: owner,
+      body: { property_id: f().propertyId },
+    });
+    const caseId = String(made.data.diagnostic_case_id);
+    await a().call({
+      operationId: 'recordIntakeAnswer',
+      method: 'POST',
+      path: `/api/v1/diagnostics/${caseId}/intake-answers`,
+      principal: owner,
+      body: { expected_version: made.data.version, question_key: 'noise', answer: ANSWER },
+    });
+    const asked = await a().call({
+      operationId: 'requestMediaUpload',
+      method: 'POST',
+      path: `/api/v1/diagnostics/${caseId}/media/upload-requests`,
+      principal: owner,
+      body: { content_type: 'audio/mp4', size_bytes: 500, purpose: 'diagnostic_audio' },
+    });
+    expect(asked.status).toBe(201);
+    const assetId = String(asked.data.asset_id);
+    const key = `diagnostics/${caseId}/audio/${assetId}`;
+    const uploadLink = String(asked.data.upload_url);
+    d.store.put(key, { contentType: 'audio/mp4', sizeBytes: 500 });
+    const confirmed = await a().call({
+      operationId: 'confirmMediaUpload',
+      method: 'POST',
+      path: `/api/v1/diagnostics/${caseId}/media/${assetId}/confirm`,
+      principal: owner,
+      body: {},
+    });
+    expect(confirmed.data.verified).toBe(true);
+    // a stored transcript: the consumer admits the asset, the worker stores the text
+    const versions = await registerVersions(a());
+    const consumer = { type: 'system', id: systemActorId('diagnosis.media-uploaded') } as const;
+    await asWorker(a(), (tx) =>
+      d.application.commands.beginMediaProcessing(tx, {
+        actor: consumer,
+        operationId: randomUUID(),
+        caseId,
+        assetId,
+      }),
+    );
+    await asWorker(a(), (tx) =>
+      d.application.commands.recordTranscript(tx, {
+        actor: WORKER_ACTOR,
+        operationId: randomUUID(),
+        caseId,
+        assetId,
+        audioAssetId: assetId,
+        modelVersionId: String(versions.modelVersionId),
+        text: TRANSCRIPT,
+        confidence: null,
+      }),
+    );
+    const stored = await a().admin.rows<{ n: string }>(
+      'SELECT count(*)::text AS n FROM diagnosis.transcripts WHERE media_asset_id = $1',
+      [assetId],
+    );
+    expect(stored[0]?.n).toBe('1');
+    const fresh = await a().call({
+      operationId: 'getDiagnosticCase',
+      method: 'GET',
+      path: `/api/v1/diagnostics/${caseId}`,
+      principal: owner,
+    });
+    const submitted = await a().call({
+      operationId: 'submitDiagnosticCase',
+      method: 'POST',
+      path: `/api/v1/diagnostics/${caseId}/submit`,
+      principal: owner,
+      body: { expected_version: fresh.data.version },
+    });
+    expect(submitted.status).toBe(202);
+    const media = await asWorker(a(), (tx) =>
+      d.application.commands.startMediaProcessing(tx, {
+        actor: WORKER_ACTOR,
+        operationId: randomUUID(),
+        caseId,
+        expectedVersion: Number(submitted.data.version),
+      }),
+    );
+    const analyzing = await asWorker(a(), (tx) =>
+      d.application.commands.startAnalysis(tx, {
+        actor: WORKER_ACTOR,
+        operationId: randomUUID(),
+        caseId,
+        expectedVersion: media.data.version,
+      }),
+    );
+    const escalated = await asWorker(a(), (tx) =>
+      d.application.commands.escalateSafety(tx, {
+        actor: WORKER_ACTOR,
+        operationId: randomUUID(),
+        caseId,
+        expectedVersion: analyzing.data.version,
+        analysis: {
+          kind: 'output',
+          output: {
+            outcome: 'SAFETY_ESCALATION',
+            providerKey: versions.providerKey,
+            modelVersionId: versions.modelVersionId,
+            promptVersionId: versions.promptVersionId,
+            ruleVersionId: versions.ruleVersionId,
+            inputReferences: [{ kind: 'media_asset', id: assetId }],
+            propertyContextVersion: 99,
+          },
+        },
+      }),
+    );
+    // a real evidence read: a signed link comes back to the reviewer, and nowhere else
+    const evidence = await a().call({
+      operationId: 'getDiagnosticEvidence',
+      method: 'GET',
+      path: `${M}/diagnostics/${caseId}/evidence`,
+      principal: reviewer,
+    });
+    expect(evidence.status).toBe(200);
+    const assets = evidence.data.assets as { read_url: string }[];
+    expect(assets).toHaveLength(1);
+    const readLink = String(assets[0]?.read_url);
+    expect(readLink.length).toBeGreaterThan(0);
+    // refusals of every kind, with the notes and the answer in the request
+    const reviewId = String(escalated.data.review_id);
+    const startedReview = await review('start', reviewId, reviewer, {
+      expected_version: escalated.data.version,
+    });
+    const v = Number(startedReview.data.case_version);
+    const refusals = [
+      await review('complete', reviewId, reviewer, {
+        expected_version: v,
+        outcome: 'RESULT_READY',
+        notes: NOTES,
+      }),
+      await review('complete', reviewId, reviewer, {
+        expected_version: 999,
+        outcome: 'RESULT_READY',
+        notes: NOTES,
+      }),
+      await review('close-with-safety-guidance', reviewId, reviewer, {
+        expected_version: v,
+        guidance_id: 'NOT_APPROVED',
+        guidance_version: 1,
+      }),
+      await review('close-with-safety-guidance', reviewId, who('owner'), {
+        expected_version: v,
+        ...GUIDANCE,
+      }),
+      await a().call({
+        operationId: 'getPreliminaryResult',
+        method: 'GET',
+        path: `/api/v1/diagnostics/${caseId}/result`,
+        principal: owner,
+      }),
+      await a().call({
+        operationId: 'getDiagnosticCase',
+        method: 'GET',
+        path: `/api/v1/diagnostics/${caseId}`,
+        principal: who('stranger'),
+      }),
+      await a().call({
+        operationId: 'confirmMediaUpload',
+        method: 'POST',
+        path: `/api/v1/diagnostics/${caseId}/media/${randomUUID()}/confirm`,
+        principal: owner,
+        body: {},
+      }),
+    ];
+    for (const r of refusals) {
+      expect(r.status).toBeGreaterThanOrEqual(400);
+      bodies.push(JSON.stringify(r.body));
+    }
+    const closed = await review('close-with-safety-guidance', reviewId, reviewer, {
+      expected_version: v,
+      ...GUIDANCE,
+    });
+    expect(closed.status).toBe(200);
+
+    const forbidden = [key, uploadLink, readLink, NOTES, TRANSCRIPT, ANSWER, 'TEST_GUIDANCE'];
     const logged = JSON.stringify(a().sink.records);
     expect(logged.length).toBeGreaterThan(0);
+    for (const value of forbidden) {
+      expect(logged, `log contains ${value.slice(0, 24)}`).not.toContain(value);
+      // every error body of the flow (a success reply may carry the household's own answer or a link on purpose)
+      for (const body of bodies) expect(body).not.toContain(value);
+    }
     expect(logged).not.toMatch(/diagnostics\/[0-9a-f-]{36}\/(original|frames|audio|processed)\//);
     expect(logged).not.toMatch(/memory:\/\//);
-    expect(logged).not.toContain('needle-reviewer-notes-private');
-    expect(logged).not.toContain('TEST_GUIDANCE');
-    // the positive control: a planted key is found
-    expect(
-      JSON.stringify([...a().sink.records, { m: 'diagnostics/' + randomUUID() + '/original/x' }]),
-    ).toMatch(/diagnostics\/[0-9a-f-]{36}\/original\//);
+
+    // positive controls: each forbidden value, sent through the real logger onto this very sink,
+    // is found by the same scan, so a scan that cannot see a leak cannot pass
+    const probe = createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: a().sink,
+      level: 'debug',
+    });
+    for (const value of forbidden) probe.info('positive control', { detail: value });
+    const afterProbe = JSON.stringify(a().sink.records);
+    for (const value of forbidden) expect(afterProbe).toContain(value);
   });
 });

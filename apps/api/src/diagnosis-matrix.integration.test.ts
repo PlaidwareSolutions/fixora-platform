@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { systemActorId } from '@fixora/platform-events';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -9,6 +10,7 @@ import {
   type DiagnosisActors,
   asWorker,
   assignReviewer,
+  mediaProcessingCase,
   setUpDiagnosisActors,
   WORKER_ACTOR,
 } from './test-support/diagnosis-actors.js';
@@ -204,6 +206,25 @@ const ACTOR_KINDS: readonly DiagnosisActorKind[] = [
   'staff',
 ];
 
+/** Every row a refused request must leave as it was: all `diagnosis` tables, audit and outbox. */
+async function diagnosisCounts(api: IdentityApi): Promise<Record<string, number>> {
+  const tables = await api.admin.rows<{ name: string }>(
+    "SELECT format('%I.%I', schemaname, relname) AS name FROM pg_stat_user_tables WHERE schemaname = 'diagnosis' ORDER BY relname COLLATE \"C\"",
+  );
+  const out: Record<string, number> = {};
+  for (const table of tables) {
+    const [row] = await api.admin.rows<{ n: string }>(
+      `SELECT count(*)::text AS n FROM ${table.name}`,
+    );
+    out[table.name] = Number(row?.n ?? '0');
+  }
+  for (const name of ['platform.audit_events', 'platform.outbox_events']) {
+    const [row] = await api.admin.rows<{ n: string }>(`SELECT count(*)::text AS n FROM ${name}`);
+    out[name] = Number(row?.n ?? '0');
+  }
+  return out;
+}
+
 describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorizer', () => {
   let api: IdentityApi | undefined;
   let fixtures: DiagnosisActors | undefined;
@@ -221,24 +242,7 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
     return context;
   };
 
-  /** Every row a refused request must leave as it was. */
-  async function counts(): Promise<Record<string, number>> {
-    const tables = await a().admin.rows<{ name: string }>(
-      "SELECT format('%I.%I', schemaname, relname) AS name FROM pg_stat_user_tables WHERE schemaname = 'diagnosis' ORDER BY relname COLLATE \"C\"",
-    );
-    const out: Record<string, number> = {};
-    for (const table of tables) {
-      const [row] = await a().admin.rows<{ n: string }>(
-        `SELECT count(*)::text AS n FROM ${table.name}`,
-      );
-      out[table.name] = Number(row?.n ?? '0');
-    }
-    for (const name of ['platform.audit_events', 'platform.outbox_events']) {
-      const [row] = await a().admin.rows<{ n: string }>(`SELECT count(*)::text AS n FROM ${name}`);
-      out[name] = Number(row?.n ?? '0');
-    }
-    return out;
-  }
+  const counts = (): Promise<Record<string, number>> => diagnosisCounts(a());
   const idempotencyCount = async (): Promise<number> =>
     Number(
       (
@@ -441,77 +445,158 @@ describe('FIX-DIAG-005: the worker-driven commands accept only the registered AI
     await api?.close();
   });
 
-  test('every worker command refuses a user, a reviewer, an unregistered system actor and no actor, and writes nothing', async () => {
+  type Run = (actor: unknown, held: { caseId: string; version: number }) => Promise<unknown>;
+
+  test('every worker command and the plan read refuse every other actor with a TypeError, on a real case, and write nothing; the worker gets past the actor check', async () => {
     const owner = fixtures?.actors.owner.userId;
     const reviewer = fixtures?.actors.reviewer.userId;
-    if (owner === undefined || reviewer === undefined) throw new Error('actors missing');
-    const caseId = randomUUID();
-    const base = { operationId: randomUUID(), caseId, expectedVersion: 1 };
-    const commands = a().diagnosis.application.commands;
-    const worker = {
-      startMediaProcessing: commands.startMediaProcessing,
-      startAnalysis: commands.startAnalysis,
-      recordAIAnalysis: commands.recordAIAnalysis,
-      escalateSafety: commands.escalateSafety,
-      requestHumanReview: commands.requestHumanReview,
-      publishPreliminaryResult: commands.publishPreliminaryResult,
-      createEstimateVersion: commands.createEstimateVersion,
-      recordMediaDerivatives: commands.recordMediaDerivatives,
-      recordTranscript: commands.recordTranscript,
-      completeMediaProcessing: commands.completeMediaProcessing,
-    } as const;
+    if (fixtures === undefined || owner === undefined || reviewer === undefined) {
+      throw new Error('actors missing');
+    }
+    const held = await mediaProcessingCase(a(), fixtures);
+    const c = a().diagnosis.application.commands;
+    const q = a().diagnosis.application.queries;
+    const asset = randomUUID();
+    const base = (actor: unknown, h: { caseId: string; version: number }) => ({
+      actor: actor as never,
+      operationId: randomUUID(),
+      caseId: h.caseId,
+      expectedVersion: h.version + 100, // stale on purpose: the worker is refused later, by version
+    });
+    const media = (actor: unknown, h: { caseId: string }) => ({
+      actor: actor as never,
+      operationId: randomUUID(),
+      caseId: h.caseId,
+      assetId: asset,
+    });
+    const inTx = (work: (tx: Transaction) => Promise<unknown>) => asWorker(a(), work);
+    const commands: Record<string, Run> = {
+      startMediaProcessing: (actor, h) => inTx((tx) => c.startMediaProcessing(tx, base(actor, h))),
+      startAnalysis: (actor, h) => inTx((tx) => c.startAnalysis(tx, base(actor, h))),
+      recordAIAnalysis: (actor, h) =>
+        inTx((tx) =>
+          c.recordAIAnalysis(tx, {
+            ...base(actor, h),
+            analysis: { kind: 'failure', reason: 'TIMEOUT' },
+          }),
+        ),
+      escalateSafety: (actor, h) =>
+        inTx((tx) =>
+          c.escalateSafety(tx, {
+            ...base(actor, h),
+            analysis: { kind: 'failure', reason: 'TIMEOUT' },
+          }),
+        ),
+      requestHumanReview: (actor, h) =>
+        inTx((tx) =>
+          c.requestHumanReview(tx, {
+            ...base(actor, h),
+            analysis: { kind: 'failure', reason: 'TIMEOUT' },
+          }),
+        ),
+      publishPreliminaryResult: (actor, h) =>
+        inTx((tx) =>
+          c.publishPreliminaryResult(tx, { ...base(actor, h), recommendationCode: 'X' }),
+        ),
+      createEstimateVersion: (actor, h) =>
+        inTx((tx) => c.createEstimateVersion(tx, { ...base(actor, h), scopeContent: {} } as never)),
+      recordMediaDerivatives: (actor, h) =>
+        inTx((tx) =>
+          c.recordMediaDerivatives(tx, { ...media(actor, h), step: 'frames', outputs: [] }),
+        ),
+      recordTranscript: (actor, h) =>
+        inTx((tx) =>
+          c.recordTranscript(tx, {
+            ...media(actor, h),
+            audioAssetId: asset,
+            modelVersionId: randomUUID(),
+            text: 'x',
+            confidence: null,
+          }),
+        ),
+      completeMediaProcessing: (actor, h) =>
+        inTx((tx) =>
+          c.completeMediaProcessing(tx, {
+            ...media(actor, h),
+            result: { status: 'processed' } as never,
+          }),
+        ),
+      getMediaProcessingPlan: (actor, h) => q.getMediaProcessingPlan(media(actor, h)),
+    };
+    const consumer = { type: 'system', id: systemActorId('diagnosis.media-uploaded') };
     const impostors: readonly [string, unknown][] = [
       ['an owner', { type: 'user', userId: owner }],
       ['a reviewer', { type: 'user', userId: reviewer }],
       ['an unregistered system actor', { type: 'system', id: randomUUID() }],
-      [
-        'the media consumer, a registered system actor that is not the worker',
-        { type: 'system', id: systemActorId('diagnosis.media-uploaded') },
-      ],
+      ['the media consumer, registered but not the worker', consumer],
+      ['an anonymous actor', { type: 'anonymous' }],
       ['no actor', undefined],
     ];
-    const before = await a().admin.rows<{ n: string }>(
-      'SELECT (SELECT count(*) FROM diagnosis.diagnostic_cases)::text AS n',
-    );
-    for (const [name, command] of Object.entries(worker)) {
+    const before = await diagnosisCounts(a());
+    for (const [name, run] of Object.entries(commands)) {
       for (const [label, actor] of impostors) {
-        const attempt = asWorker(a(), (tx) =>
-          (command as unknown as (tx: unknown, input: unknown) => Promise<unknown>)(tx, {
-            ...base,
-            actor,
-            analysis: { kind: 'failure', reason: 'TIMEOUT' },
-            recommendationCode: 'X',
-          }),
+        const failure = await run(actor, held).then(
+          () => new Error('accepted'),
+          (error: unknown) => error,
         );
-        await expect(attempt, `${name} as ${label}`).rejects.toThrow();
+        // the actor rule, not a missing case or a stale version: a TypeError, never an AppError
+        expect(failure, `${name} as ${label}`).toBeInstanceOf(TypeError);
+        expect(failure, `${name} as ${label}`).not.toBeInstanceOf(AppError);
       }
+      // the registered worker passes the actor check and meets the domain's own refusal
+      const accepted = await run(WORKER_ACTOR, held).then(
+        () => new Error('unexpectedly succeeded'),
+        (error: unknown) => error,
+      );
+      expect(accepted, `${name} as the worker`).toBeInstanceOf(AppError);
     }
-    expect(
-      await a().admin.rows<{ n: string }>(
-        'SELECT (SELECT count(*) FROM diagnosis.diagnostic_cases)::text AS n',
-      ),
-    ).toEqual(before);
-    // and the one actor each of them accepts is the registered worker: it gets as far as the case
-    const notFound = await asWorker(a(), (tx) =>
-      commands.startAnalysis(tx, { ...base, actor: WORKER_ACTOR }),
-    ).catch((error: unknown) => error);
-    expect(notFound).toBeInstanceOf(AppError);
-    expect((notFound as AppError).code).toBe('DIAGNOSIS_CASE_NOT_FOUND');
+    expect(await diagnosisCounts(a())).toEqual(before);
+
+    // BeginMediaProcessing is the consumer's alone: the worker is the impostor there
+    const begin = (actor: unknown) => inTx((tx) => c.beginMediaProcessing(tx, media(actor, held)));
+    for (const [label, actor] of [...impostors, ['the AI worker', WORKER_ACTOR] as const]) {
+      if (label === 'the media consumer, registered but not the worker') continue;
+      const failure = await begin(actor).then(
+        () => new Error('accepted'),
+        (error: unknown) => error,
+      );
+      expect(failure, `beginMediaProcessing as ${label}`).toBeInstanceOf(TypeError);
+    }
+    expect(await begin(consumer).catch((e: unknown) => e)).toBeInstanceOf(AppError);
+    expect(await diagnosisCounts(a())).toEqual(before);
   });
 
   test('the routing command accepts a user (a reviewer) or the worker, and nothing else', async () => {
-    const commands = a().diagnosis.application.commands;
-    const base = { operationId: randomUUID(), caseId: randomUUID(), body: { expected_version: 1 } };
-    for (const actor of [undefined, { type: 'system', id: randomUUID() }, { type: 'anonymous' }]) {
-      await expect(
-        asWorker(a(), (tx) =>
-          commands.routeHeldCaseToReview(tx, { ...base, actor: actor as never }),
-        ),
-      ).rejects.toThrow();
+    if (fixtures === undefined) throw new Error('fixtures missing');
+    const held = await mediaProcessingCase(a(), fixtures);
+    const c = a().diagnosis.application.commands;
+    const before = await diagnosisCounts(a());
+    const route = (actor: unknown) =>
+      asWorker(a(), (tx) =>
+        c.routeHeldCaseToReview(tx, {
+          actor: actor as never,
+          operationId: randomUUID(),
+          caseId: held.caseId,
+          body: { expected_version: held.version + 100 },
+        }),
+      ).then(
+        () => new Error('accepted'),
+        (error: unknown) => error,
+      );
+    for (const actor of [
+      undefined,
+      { type: 'system', id: randomUUID() },
+      { type: 'system', id: systemActorId('diagnosis.media-uploaded') },
+      { type: 'anonymous' },
+    ]) {
+      expect(await route(actor)).toBeInstanceOf(TypeError);
     }
-    const missing = await asWorker(a(), (tx) =>
-      commands.routeHeldCaseToReview(tx, { ...base, actor: WORKER_ACTOR }),
-    ).catch((error: unknown) => error);
-    expect((missing as AppError).code).toBe('DIAGNOSIS_CASE_NOT_FOUND');
+    // the worker and a user get as far as the version check
+    for (const actor of [WORKER_ACTOR, { type: 'user', userId: randomUUID() }]) {
+      const error = await route(actor);
+      expect(error).toBeInstanceOf(AppError);
+      expect((error as AppError).code).toBe('VERSION_CONFLICT');
+    }
+    expect(await diagnosisCounts(a())).toEqual(before);
   });
 });

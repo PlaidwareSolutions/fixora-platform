@@ -121,18 +121,19 @@ export async function closeWithSafetyGuidance(
   input: CloseWithGuidanceCommandInput,
 ): Promise<CommandResult<CaseTransitionResponse>> {
   const name = 'CloseWithSafetyGuidance';
-  // a system actor, or a user id that is a registered system actor id, is not a named reviewer
-  const candidate: unknown = input.actor;
-  if (
-    !isRecord(candidate) ||
-    candidate.type !== 'user' ||
-    actorViolation('user', candidate.userId, runtime.systemActors?.registry ?? SYSTEM_ACTORS) !==
-      undefined
-  ) {
-    throw new AppError(DIAGNOSIS_ACTOR_NOT_PERMITTED);
-  }
-  const actor = assertUserActor(candidate, name);
+  // the actor refusal is inside `observed`, so `diagnosis.commands` counts it with its code
   return observed(runtime, name, input.reviewId, async () => {
+    // a system actor, or a user id that is a registered system actor id, is not a named reviewer
+    const candidate: unknown = input.actor;
+    if (
+      !isRecord(candidate) ||
+      candidate.type !== 'user' ||
+      actorViolation('user', candidate.userId, runtime.systemActors?.registry ?? SYSTEM_ACTORS) !==
+        undefined
+    ) {
+      throw new AppError(DIAGNOSIS_ACTOR_NOT_PERMITTED);
+    }
+    const actor = assertUserActor(candidate, name);
     const body = readBody(input.body, ['expected_version', 'guidance_id', 'guidance_version']);
     const guidance = { id: body.guidance_id, version: body.guidance_version };
     if (!isSafetyGuidanceRef(guidance)) throw requestInvalid(['guidance_id', 'guidance_version']);

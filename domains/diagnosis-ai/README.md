@@ -80,7 +80,7 @@ are built as two commands, two table rows and one event; the record is
 - **`CloseWithSafetyGuidance`** (the named reviewer, a user; `REVIEWING` to `CLOSED`): the only way a
   safety-sticky case (a recorded escalation, or a refused check) ends. The acting user must be the
   reviewer the review names; the guidance is a reference (id and version) in the governed list
-  `approvedSafetyGuidance`, empty for a release composition until counsel approves a text; the
+  `approvedSafetyGuidance`, which a release composition must fill with counsel-approved references (production passes none today and refuses to start); the
   placeholder reference is not for release. The close is audited, publishes
   `DIAGNOSTIC_CASE_SAFETY_CLOSED` and is never a result: no recommendation, scope or
   `DIAGNOSTIC_RESULT_READY`, and the result and technician-brief reads refuse a case with no
