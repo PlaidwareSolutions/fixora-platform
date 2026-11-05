@@ -81,4 +81,14 @@ Shared files with lanes running now: `contracts/events/registry.json`, `packages
 
 ## 7. As built
 
-(Completed after implementation.)
+### 7.1 Deltas from the plan
+
+- Built as planned: 14 contracts and examples, 14 registry entries (`INTERNAL`, `delivered-outbox-event`), payload types in `@fixora/event-types`, builders, required `outbox`, 13 appended events, no migration, no registry bump, no consumer.
+- `public.contract.test.ts` asserted that the `./events` entry exports nothing "until FIX-DIAG-004"; that premise is now out of date, so the test names the new exports and still refuses repository or persistence references (not weakened).
+- Ordering: events of one transition share a `case_version` and are not ordered by the platform (critique 6); tests compare such groups as sets.
+- Existing Diagnosis and API test setups now pass a real outbox (`testOutbox()`; `diagnosisRoutesForTests` takes `outbox`).
+- Not run: a separate `/security-review` pass and the independent HIGH-tier review (the lead runs them); no box claims them. No Railway, Staging or Development action. Progress report untouched.
+
+### 7.2 Battery (final commit, Redis db 7)
+
+secrets:scan, lint, format:check, typecheck, test:architecture (27), test (3,465 vitest and 1,315 node tests), build, bundles:check, contracts:validate, test:contract (69), events:validate (41 registered contracts), db:validate, test:integration on PostgreSQL 16 (1,291) and 18 (1,291), test:integration:recovery, check-planning-docs, test:e2e (43): all exit 0.
