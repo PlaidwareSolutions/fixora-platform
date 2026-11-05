@@ -131,4 +131,49 @@ Positive controls go through the real reporter and the real session controller, 
 
 ## 4. Phase 2 record
 
-(Filled in as the work proceeds.)
+### 4.1 Built
+
+`apps/operations`: the access gate in the root layout (`src/components/access-gate.tsx`, `src/lib/gate.ts`), the access decision and failure mapping (`src/lib/access.ts`), the one server read (`src/lib/load-access.ts`) and its hook (`src/lib/use-access.ts`), settings, headers, proxy, reporter, sign-in composition and form, the shell frame, `/ops`, `/` redirect, README and `.env.example`. Outside the app: `tests/architecture/src/lib/rules/vendor-sdk.ts` (three allowed module paths, additive) and `pnpm-lock.yaml` (workspace links and `vitest`). Nothing in `apps/homeowner`, `apps/api`, `packages`, `contracts`, `deploy` or `tests/e2e`.
+
+### 4.2 Findings made while building (beyond section 1)
+
+| # | Finding | What was done |
+| --- | --- | --- |
+| F1 | The shared `AUTH_MULTI_FACTOR_REQUIRED` mapping is `session_expired`, and `withRenewal` would therefore renew and resend the call and then mark the session expired, replacing the right screen with "session ended". | `isExpiredAnswer` in `load-access.ts` excludes that code; `access.ts` maps it to its own state; `load-access.test.ts` proves one request, no renewal, session still signed in (break B9b). |
+| F2 | The gate is a client component, so the document sent to a visitor who is not admitted still carries a page's own server output in its script payload (seen by running the built app: the `/ops` text was present with the screen "sign-in is not available"). | The home page text says nothing about a person; the rule is written in the page and the README: a page holds no data, protected data comes only through the API, which authorises it. FIX-OPSW-005 and later must follow it; the security review should confirm it. |
+| F3 | `PUBLIC_*` keys cannot be required without a manifest change (M3). | Optional keys, commented in `.env.example`. |
+| F4 | A staff session beyond 8 hours is also ended by the adapter's own cap counted from the session start (`beyondCap`), so 8 hours is enforced in the browser even though the provider maximum is a hand-off. | Noted under H-7; it is client-side, so it is not a server guarantee. |
+
+### 4.3 Gaps stated plainly
+
+- `useAccess` (effects: restore, visibility, online, epoch) is not run by a test: the component tests render static markup, as the homeowner app's do (its plan D15). Its decisions are the pure functions `gate`, `decideContext`, `accessFromResult` and `loadAccess`, which are tested with the real session controller and the real API client.
+- No Playwright journey and no axe run (D14); accessibility is checked on the markup only (landmarks, labels, roles).
+- Nothing was run against a deployed environment, the real API or the real identity provider (hand-offs H-1 to H-4).
+- The staff-session-as-homeowner rule is proved by the permission seed (a test reads the migrations) and by each application admitting on the server's list; there is no test that drives the real authorizer against a staff and a homeowner principal from this app. The server-side matrix tests (`authorization-matrix.integration.test.ts`, `diagnosis-matrix.integration.test.ts`) cover the reviewer routes; they were not re-run for this requirement beyond the battery.
+
+### 4.4 Break by hand (after the commit `3d72466`)
+
+Each break was one edit, the named test file run, then `git checkout -- <file>`. Every break failed the test it names; the working tree was clean afterwards.
+
+| # | Break | Test that failed |
+| --- | --- | --- |
+| B1 | permission check replaced by `false` in `decideContext` | `access.test.ts` (3 failed) |
+| B2 | `ACTIVE` check removed | `access.test.ts` (4 failed) |
+| B3 | `gate()` returns the shell for `signed_out` | `gate.test.ts` (2 failed) |
+| B4 | `gate()` returns the shell for `session_expired` | `gate.test.ts` (2 failed) |
+| B5 | MFA rule removed from `accessFromResult` | `access.test.ts` (1 failed) |
+| B6 | `unavailable` mapped to `unexpected` | `access.test.ts` (2 failed) |
+| B7 | fixture-outside-development check removed | `settings.test.ts` (1 failed) |
+| B8 | entry permission changed to a key the seed does not hold | `seed.contract.test.ts` (2 failed) |
+| B9 | reporter allow-list test dropped | `reporting.test.ts` (1 failed) |
+| B9b | MFA exclusion dropped from `isExpiredAnswer` | `load-access.test.ts` (1 failed) |
+| B10 | a `localStorage` use added to a source file | `source-scan.test.ts` (1 failed) |
+| B11 | `frame-ancestors 'none'` changed to `'self'` | `security-headers.test.ts` (1 failed) |
+| B12 | the not-configured early return removed from `gate()` | `gate.test.ts` (1 failed) |
+| B13 | `GateView` renders `children` on a denial screen | `access-gate.test.tsx` (16 failed) |
+
+B9 as first planned (drop the `FORBIDDEN` name check) would not have failed, because the allow-list already drops every such field; the reporter keeps both on purpose (defence in depth), so the break targets the allow-list.
+
+### 4.5 Battery and CI
+
+The lead's battery and the CI run are recorded in the pull request and the completion report, not here (this file must not change the head they ran on).

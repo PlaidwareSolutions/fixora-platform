@@ -58,6 +58,12 @@ sign-in port has no TOTP call, and TOTP is off in the provider project. The shel
 answer but cannot create it, and shows no case data. FIX-OPSW-005 must not go live before the review routes
 declare the requirement (hand-off H-5a).
 
+## Pages hold no data
+
+The gate is a client component, so the server still sends a page's own output in the document's script
+payload to a visitor who is not admitted. A page therefore holds no data and no text about a person:
+protected data is read through the API, which authorises it, and never rendered on the server.
+
 ## Session and tokens
 
 The provider keeps the session (ADR-0013 option A); Fixora code writes nothing to `localStorage`,
