@@ -67,6 +67,41 @@ caller's transaction with an operation id and a compare-and-set save. The operat
 saved over; the reviewer queue leaves out cancelled cases. `SERVICE_REQUESTED`, `DIY_RESOLVED` and `ESCALATED` are not reachable. No migration. The
 record is [docs/implementation/FIX-DIAG-003-plan.md](../../docs/implementation/FIX-DIAG-003-plan.md).
 
+## Safety close and held cases (FIX-DIAG-005)
+
+The founder decisions of 2026-11-05 (OD-W2-04), recorded in specification amendments A-12 to A-15,
+are built as two commands, two table rows and one event; the record is
+[docs/implementation/FIX-DIAG-005-plan.md](../../docs/implementation/FIX-DIAG-005-plan.md).
+
+- **`RouteHeldCaseToReview`** (AI worker or a reviewer; `MEDIA_PROCESSING` to `REVIEW_REQUIRED`): a
+  case whose latest stored safety check is not `allow` (or is absent), or whose uploaded media
+  failed, reaches a reviewer with a `REQUESTED` review. It stores and changes no check: the refusal
+  stands, `StartAnalysis` keeps refusing the case and the case never reaches analysis.
+- **`CloseWithSafetyGuidance`** (the named reviewer, a user; `REVIEWING` to `CLOSED`): the only way a
+  safety-sticky case (a recorded escalation, or a refused check) ends. The acting user must be the
+  reviewer the review names; the guidance is a reference (id and version) in the governed list
+  `approvedSafetyGuidance`, empty for a release composition until counsel approves a text; the
+  placeholder reference is not for release. The close is audited, publishes
+  `DIAGNOSTIC_CASE_SAFETY_CLOSED` and is never a result: no recommendation, scope or
+  `DIAGNOSTIC_RESULT_READY`, and the result and technician-brief reads refuse a case with no
+  recommendation.
+- **A reviewer cannot clear a refusal**: completing the review of a refused case with a result or
+  with more evidence is `DIAGNOSIS_CASE_HELD`; an escalated case is `DIAGNOSIS_SAFETY_ESCALATION_ACTIVE`,
+  and a cancel of a safety-sticky case is refused too.
+- **No do-it-yourself outcome**: `DIY_RESOLVED` is not a status, outcome or table row (A-14).
+- Migration `0028` adds `safety_guidance_id` and `safety_guidance_version` to `human_reviews`.
+- Open: the hazards and review thresholds (OD-W2-04), the guidance wording (counsel), a reason code
+  for a media-failed review request, and the automatic caller of the routing (`FIX-DIAG-007`).
+
+## Authorization, audit and failure tests (FIX-DIAG-005)
+
+`apps/api/src/diagnosis-matrix.integration.test.ts` is the authorization matrix: the 15 Diagnosis
+routes against six actors on the real `Authorizer`. A new Diagnosis route must be added to its table
+(a test holds the table equal to the running routes). Each sensitive action writes one audit row
+with identifiers only; the failure suites are `failures.integration.test.ts` here and
+`diagnosis-safety.integration.test.ts` in the API. The reviewer fallback is
+[docs/runbooks/diagnosis-review.md](../../docs/runbooks/diagnosis-review.md).
+
 ## Open decisions this package leaves open
 
 OD-W2-01 (AI vendor: `provider_key` is an opaque token), OD-W2-02 (media limits: none checked),

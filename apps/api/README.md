@@ -471,6 +471,13 @@ matrix table in `home-matrix.integration.test.ts`;** its first test fails until 
 `routes/home.test.ts` refuses a route without a permission (AC-10). The matrix runs once per actor
 provider: the test authoriser, then the composed Customer & Identity `Authorizer`
 (`test-support/home-actors.ts`).
+FIX-DIAG-005 adds the Diagnosis matrix `diagnosis-matrix` (the 15 Diagnosis routes against six actors
+on the real `Authorizer`, every non-2xx cell writing nothing, and the worker-driven commands refusing
+every actor but the registered AI worker), `diagnosis-safety` (the founder's safety decisions over HTTP:
+the named reviewer's close, the held case, no do-it-yourself outcome, one audit row per sensitive
+action) and the Diagnosis response coverage in `api.contract.test.ts`. **A new Diagnosis route is added
+to the table in `diagnosis-matrix.integration.test.ts`;** its first test fails until it is
+(`test-support/diagnosis-actors.ts`).
 Every response they read is checked against its schema with `assertResponseMatchesSchema`
 (`@fixora/platform-api-contract/testing`) and every error code against the operation's catalog.
 `DATABASE_URL=... pnpm --filter @fixora/api test:integration` is the smoke test: the real bootstrap
