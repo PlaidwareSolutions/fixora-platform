@@ -265,25 +265,46 @@ importers:
 
   apps/ai-worker:
     dependencies:
+      '@fixora/domain-diagnosis-ai':
+        specifier: workspace:*
+        version: link:../../domains/diagnosis-ai
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../../platform/errors
+      '@fixora/platform-events':
+        specifier: workspace:*
+        version: link:../../platform/events
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
       '@fixora/platform-queues':
         specifier: workspace:*
         version: link:../../platform/queues
+      '@fixora/platform-storage':
+        specifier: workspace:*
+        version: link:../../platform/storage
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
     devDependencies:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
-      '@fixora/platform-errors':
-        specifier: workspace:*
-        version: link:../../platform/errors
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

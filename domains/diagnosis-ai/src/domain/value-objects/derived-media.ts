@@ -39,3 +39,15 @@ export function transcriptId(audioAssetId: string): string {
   }
   return uuidOf(`fixora.diagnosis.transcript:${audioAssetId}:1`);
 }
+
+/**
+ * The operation id of one job step on one asset (plan D-7): stable across attempts, so the commands
+ * of a retry carry the id of the first run. The commands are idempotent by recorded state, and the
+ * id lets a log line, an audit row and a job failure be tied to one step.
+ */
+export function mediaJobOperationId(assetId: string, step: string): string {
+  if (!isUuid(assetId))
+    throw new TypeError('mediaJobOperationId: assetId must be a lowercase uuid');
+  if (!/^[A-Za-z]{1,32}$/.test(step)) throw new TypeError('mediaJobOperationId: unknown step');
+  return uuidOf(`fixora.diagnosis.media-job:${assetId}:${step}`);
+}

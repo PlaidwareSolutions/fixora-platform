@@ -196,8 +196,10 @@ export { DIAGNOSIS_MEDIA_JOB_ERRORS } from '../domain/errors/diagnosis-errors.js
 export {
   type DerivedStep,
   derivedAssetId,
+  mediaJobOperationId,
   transcriptId,
 } from '../domain/value-objects/derived-media.js';
+export { mediaObjectKey } from '../domain/value-objects/media-key.js';
 export {
   MEDIA_FAILURE_CODES,
   MEDIA_JOB_STEPS,
