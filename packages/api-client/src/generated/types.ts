@@ -863,6 +863,32 @@ export type RecordIntakeAnswerRequest = {
   readonly answer: unknown;
 };
 
+/** What a client needs for capture (amendment A-19). A set with release_status NOT_FOR_RELEASE is a placeholder; media_limits is null while the limits are not set. */
+export type CaptureRequirementsResponse = {
+  readonly wording_set_id: string;
+  readonly version: number;
+  readonly release_status: "NOT_FOR_RELEASE" | "GOVERNED";
+  readonly media_limits: {
+    readonly allowed_content_types: readonly string[];
+    readonly max_size_bytes: number;
+    readonly max_assets_per_case: number;
+    readonly max_duration_seconds: number | null;
+  } | null;
+  readonly consents: ReadonlyArray<{
+    readonly consent_type: "media_capture" | "audio_narration";
+    readonly purpose_text: string;
+  }>;
+  readonly people_in_frame: {
+    readonly confirmation_key: string;
+    readonly text: string;
+  };
+  readonly declined_notice: string;
+  readonly guidance: ReadonlyArray<{
+    readonly key: string;
+    readonly text: string;
+  }>;
+};
+
 /** The governed intake question set of a case (amendment A-17). A set with release_status NOT_FOR_RELEASE is a placeholder. */
 export type IntakeQuestionSetResponse = {
   readonly question_set_id: string;
@@ -1016,6 +1042,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: DiagnosticCaseResponse;
+  };
+  readonly getCaptureRequirements: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CaptureRequirementsResponse;
   };
   readonly recordIntakeAnswer: {
     readonly params: { readonly diagnosticId: string; };

@@ -73,6 +73,8 @@ operations:
     - ListHumanReviewQueue
     # Amendment A-17 (2026-11-05): the governed intake question set of FIX-HO-004
     - GetIntakeQuestions
+    # Amendment A-19 (2026-11-05): the capture limits and governed wording of FIX-HO-005
+    - GetCaptureRequirements
   # Section 16
   jobs:
     - ValidateMedia

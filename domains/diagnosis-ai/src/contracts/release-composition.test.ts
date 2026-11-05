@@ -1,6 +1,7 @@
 import { NOOP_TELEMETRY, createLogger, createStdoutSink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
+import { placeholderCaptureWording } from '../domain/value-objects/capture-requirements.js';
 import { placeholderIntakeQuestionSet } from '../domain/value-objects/intake-questions.js';
 import { createDiagnosisApplication } from './application.js';
 
@@ -21,7 +22,23 @@ const limits = {
   maxDurationSeconds: null,
 } as const;
 
-function build(intakeQuestions: ReturnType<typeof placeholderIntakeQuestionSet> | undefined) {
+const governedQuestions = {
+  ...placeholderIntakeQuestionSet(),
+  question_set_id: 'counsel-approved-test',
+  version: 1,
+  release_status: 'GOVERNED' as const,
+};
+const governedWording = {
+  ...placeholderCaptureWording(),
+  wording_set_id: 'counsel-approved-test',
+  version: 1,
+  release_status: 'GOVERNED' as const,
+};
+
+function build(
+  intakeQuestions: ReturnType<typeof placeholderIntakeQuestionSet> | undefined,
+  captureWording: ReturnType<typeof placeholderCaptureWording> | 'none' = governedWording,
+) {
   return createDiagnosisApplication({
     database: { transaction: () => Promise.reject(new Error('unused')) } as never,
     logger: createLogger({
@@ -36,6 +53,7 @@ function build(intakeQuestions: ReturnType<typeof placeholderIntakeQuestionSet> 
       settings: governedSettings,
       mediaLimits: limits,
       ...(intakeQuestions === undefined ? {} : { intakeQuestions }),
+      ...(captureWording === 'none' ? {} : { captureWording }),
     },
   });
 }
@@ -50,12 +68,20 @@ describe('a release composition and the intake question set', () => {
   });
 
   test('accepts a governed set', () => {
-    const governed = {
-      ...placeholderIntakeQuestionSet(),
-      question_set_id: 'counsel-approved-test',
-      version: 1,
-      release_status: 'GOVERNED' as const,
-    };
-    expect(() => build(governed)).not.toThrow();
+    expect(() => build(governedQuestions)).not.toThrow();
+  });
+});
+
+describe('a release composition and the capture wording (FIX-HO-005, A-19)', () => {
+  test('refuses the placeholder wording', () => {
+    expect(() => build(governedQuestions, placeholderCaptureWording())).toThrow(/capture wording/);
+  });
+
+  test('refuses a composition that supplies no wording', () => {
+    expect(() => build(governedQuestions, 'none')).toThrow(/capture wording/);
+  });
+
+  test('accepts governed wording', () => {
+    expect(() => build(governedQuestions, governedWording)).not.toThrow();
   });
 });

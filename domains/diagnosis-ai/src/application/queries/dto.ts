@@ -220,3 +220,26 @@ export const toTraceEntry = (a: AIAnalysisAggregate): AITraceResponse['analyses'
     property_context_version: a.analysis.propertyContextVersion,
     recorded_at: a.analysis.recordedAt.toISOString(),
   });
+
+/** The media limits as the server states them (OD-W2-02); `null` while they are not set. */
+export interface MediaLimitsResponse {
+  readonly allowed_content_types: readonly string[];
+  readonly max_size_bytes: number;
+  readonly max_assets_per_case: number;
+  readonly max_duration_seconds: number | null;
+}
+
+/** What a client needs for capture (amendment A-19); every text is the server's. */
+export interface CaptureRequirementsResponse {
+  readonly wording_set_id: string;
+  readonly version: number;
+  readonly release_status: 'NOT_FOR_RELEASE' | 'GOVERNED';
+  readonly media_limits: MediaLimitsResponse | null;
+  readonly consents: readonly {
+    readonly consent_type: 'media_capture' | 'audio_narration';
+    readonly purpose_text: string;
+  }[];
+  readonly people_in_frame: { readonly confirmation_key: string; readonly text: string };
+  readonly declined_notice: string;
+  readonly guidance: readonly { readonly key: string; readonly text: string }[];
+}
