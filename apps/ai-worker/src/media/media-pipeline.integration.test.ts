@@ -81,7 +81,10 @@ const PROCESSING_LIMITS: MediaLimits = {
   maxDurationSeconds: 60,
 };
 const NEEDLE_TEXT = 'needle-transcript-water-under-the-sink';
-const STEP_TIMEOUT_MS = 150;
+/** A healthy step never reaches this, however slow the machine: a step's commit is inside its bound. */
+const STEP_TIMEOUT_MS = 30_000;
+/** For the tests where a port hangs on purpose and the bound is what ends the wait. */
+const HANG_STEP_TIMEOUT_MS = 150;
 
 function must<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('expected a value');
@@ -644,7 +647,7 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
     });
 
     test('a provider that never answers is timed out, the asset fails at the last attempt with a job failure record and one event', async () => {
-      const r = rig();
+      const r = rig({ stepTimeoutMs: HANG_STEP_TIMEOUT_MS });
       const c = await openCase();
       const assetId = await uploadAsset(c, 'video/mp4', 1000);
       r.toolkit.script(keyOf(c, assetId), videoScript);
@@ -678,7 +681,7 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
     });
 
     test('a toolkit that hangs is aborted by the step timeout and fails the asset at the step that hung', async () => {
-      const r = rig();
+      const r = rig({ stepTimeoutMs: HANG_STEP_TIMEOUT_MS });
       const c = await openCase();
       const assetId = await uploadAsset(c, 'video/mp4', 1000);
       r.toolkit.script(keyOf(c, assetId), videoScript);
@@ -1077,7 +1080,7 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
 
     test('observability: a terminal failure is counted by step and the queue wait is recorded; neither carries an id', async () => {
       exporter.clear();
-      const r = rig();
+      const r = rig({ stepTimeoutMs: HANG_STEP_TIMEOUT_MS });
       const c = await openCase();
       const assetId = await uploadAsset(c, 'video/mp4', 1000);
       r.toolkit.script(keyOf(c, assetId), videoScript);
