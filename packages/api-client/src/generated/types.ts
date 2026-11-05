@@ -844,6 +844,15 @@ export type RequestMediaUploadRequest = {
 /** An empty confirmation body. */
 export type ConfirmMediaUploadRequest = Readonly<Record<string, never>>;
 
+/** An empty body: the check reads the case, never an answer. */
+export type CheckCaseSafetyRequest = Readonly<Record<string, never>>;
+
+/** The outcome of the pre-capture safety check (amendment A-18); nothing is stored. */
+export type CheckedSafetyResponse = {
+  readonly diagnostic_case_id: string;
+  readonly safety_check: SafetyCheckResponse;
+};
+
 /** An empty abandon body. */
 export type AbandonMediaUploadRequest = Readonly<Record<string, never>>;
 
@@ -852,6 +861,24 @@ export type RecordIntakeAnswerRequest = {
   readonly expected_version: number;
   readonly question_key: string;
   readonly answer: unknown;
+};
+
+/** The governed intake question set of a case (amendment A-17). A set with release_status NOT_FOR_RELEASE is a placeholder. */
+export type IntakeQuestionSetResponse = {
+  readonly question_set_id: string;
+  readonly version: number;
+  readonly release_status: "NOT_FOR_RELEASE" | "GOVERNED";
+  readonly questions: ReadonlyArray<{
+    readonly question_key: string;
+    readonly section: "intake" | "safety";
+    readonly prompt: string;
+    readonly answer_type: "text" | "yes_no";
+    readonly required: boolean;
+  }>;
+  readonly outcome_notices: ReadonlyArray<{
+    readonly outcome: "allow" | "review" | "deny";
+    readonly text: string;
+  }>;
 };
 
 /** A media asset of a case; the object key and bucket are never returned. */
@@ -996,6 +1023,12 @@ export interface OperationTypes {
     readonly body: RecordIntakeAnswerRequest;
     readonly data: DiagnosticCaseResponse;
   };
+  readonly getIntakeQuestions: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: IntakeQuestionSetResponse;
+  };
   readonly requestMediaUpload: {
     readonly params: { readonly diagnosticId: string; };
     readonly query: undefined;
@@ -1019,6 +1052,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PreliminaryResultResponse;
+  };
+  readonly checkCaseSafety: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: CheckCaseSafetyRequest;
+    readonly data: CheckedSafetyResponse;
   };
   readonly submitDiagnosticCase: {
     readonly params: { readonly diagnosticId: string; };

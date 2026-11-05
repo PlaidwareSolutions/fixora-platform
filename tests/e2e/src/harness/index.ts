@@ -9,6 +9,7 @@ export {
   failProvider,
   mintPrincipal,
   renewPrincipal,
+  scriptSafety,
   restoreProvider,
   rowsByCorrelation,
 } from './control.js';

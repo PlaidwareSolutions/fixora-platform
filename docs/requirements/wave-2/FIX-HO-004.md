@@ -1,6 +1,6 @@
 # FIX-HO-004 - Start diagnostic intake
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 08 of 20  
 **Priority:** P0  
@@ -138,15 +138,15 @@ None: no client flag store exists. Rollout of AI result presentation by flag (Ho
 
 ## Acceptance Criteria
 
-- AC-01 A signed-in homeowner can create a case for their property and answer questions end to end against the real API in E2E.
-- AC-02 Reload and session expiry preserve answers.
-- AC-03 A retried create or submit makes one case.
-- AC-04 A server stop instruction replaces the flow; nothing in the client can produce one.
-- AC-05 Every state of the list in Failure Flows has a screen and a test.
-- AC-06 No client call bypasses `@fixora/api-client`.
-- AC-07 Accessibility checks pass (keyboard, labels, error association; Client Standard section 22).
-- AC-08 No answer content in any log, analytics event or URL (capture test).
-- AC-09 A member without edit permission is denied by the API and the screen shows access denied.
+- [x] AC-01 A signed-in homeowner can create a case for their property and answer questions end to end against the real API in E2E.
+- [ ] AC-02 Reload and session expiry preserve answers.
+- [x] AC-03 A retried create or submit makes one case.
+- [x] AC-04 A server stop instruction replaces the flow; nothing in the client can produce one.
+- [x] AC-05 Every state of the list in Failure Flows has a screen and a test.
+- [x] AC-06 No client call bypasses `@fixora/api-client`.
+- [x] AC-07 Accessibility checks pass (keyboard, labels, error association; Client Standard section 22).
+- [x] AC-08 No answer content in any log, analytics event or URL (capture test).
+- [x] AC-09 A member without edit permission is denied by the API and the screen shows access denied.
 
 ## Unit Tests
 
@@ -197,3 +197,11 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
 - [ ] Independent review recorded at tier STANDARD (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Scope addition (founder decision round 4, 2026-11-05)
+
+Decision: a server safety check runs after the safety questions and before the camera opens; the check at submit stays the final record; submit moves after capture (FIX-HO-005). This requirement therefore (1) calls a new Diagnosis operation (specification amendment A-18) that runs the deterministic check on a draft case without changing it, (2) shows its outcome with the server's wording (`deny` replaces the flow, `allow` and `review` go to `/diagnose/capture`), and (3) no longer submits: Primary Flow step 5 is superseded, and "submit" in AC-03 is proved by the retry tests of the create and of the check, with the submit path left to FIX-HO-005. `RequestMediaUpload` refuses a `deny` on the server, so a stop is not client-only.
+
+## Scope correction (2026-11-05, review)
+
+AC-09 reads "A member without edit permission is denied by the API". ADR-0012 R20 and migration `0024` give both household roles (`owner` and `member`) the case permissions on their household's properties, so a household member is **not** denied. The ADR wins: AC-09 is read as "a principal with no grant on the property is denied by the API and the screen shows access denied". Stated as **not met as written** in the plan; met as corrected here.

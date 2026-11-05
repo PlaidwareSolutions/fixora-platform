@@ -15,6 +15,7 @@ import type { NewSafetyCheck } from '../../infrastructure/repositories/applicati
 import { SAFETY_CHECK_POLICY_NAME } from '../../policies/safety-check.js';
 import {
   type CaseTransitionResponse,
+  type CheckedSafetyResponse,
   type DiagnosticCaseResponse,
   type SubmittedResponse,
   toCaseResponse,
@@ -23,6 +24,7 @@ import {
 import { diagnosticCaseCreatedEvent, diagnosticCaseSubmittedEvent } from './diagnosis-events.js';
 import {
   type DiagnosisRuntime,
+  type UserActor,
   DIAGNOSTIC_CREATE,
   DIAGNOSTIC_SUBMIT,
   assertUserActor,
@@ -175,11 +177,11 @@ export interface SubmitInput extends UserCommandBase {
  * with no policy. Any other failure is the retryable `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE` and the
  * caller writes nothing (ADR-0011 S6).
  */
-async function evaluateSafety(
+export async function evaluateSafety(
   runtime: DiagnosisRuntime,
   aggregate: DiagnosticCaseAggregate,
   openingVersion: number,
-  input: SubmitInput,
+  input: { readonly actor: UserActor; readonly propertyContext: PropertyContext },
 ): Promise<Omit<NewSafetyCheck, 'diagnosticCaseId' | 'operationId'>> {
   if (runtime.safety === undefined) throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE);
   const noPolicy = {
@@ -223,6 +225,62 @@ async function evaluateSafety(
     if (isAppError(error) && error.code === 'POLICY_UNRESOLVED') return noPolicy;
     throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, { cause: error });
   }
+}
+
+export interface CheckSafetyInput extends UserCommandBase {
+  readonly caseId: string;
+  readonly body: unknown;
+  readonly propertyContext: PropertyContext;
+}
+
+/**
+ * `CheckCaseSafety` (amendment A-18, founder decision round 4): the same deterministic check that
+ * `SubmitDiagnosticCase` runs, on a draft case, before the camera opens. It is a command, not a
+ * query, because the policy port records a decision in Trust & Risk and a `deny` writes an audit row
+ * (the specification's queries read and write nothing). It changes no case state, stores no safety
+ * check row (so the latest stored check stays the submit-time record), and publishes no event. The
+ * input is exactly what the submit sends: counts and the property scope, never an answer.
+ */
+export async function checkCaseSafety(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: CheckSafetyInput,
+): Promise<CommandResult<CheckedSafetyResponse>> {
+  const actor = assertUserActor(input.actor, 'CheckCaseSafety');
+  return observed(runtime, 'CheckCaseSafety', input.caseId, async () => {
+    readBody(input.body, []);
+    const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
+    if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
+    if (input.propertyContext.archived) throw new AppError(DIAGNOSIS_PROPERTY_ARCHIVED);
+    const opening = (await runtime.app.findOpeningVersion(tx, aggregate.case.id)) ?? 1;
+    const result = await evaluateSafety(runtime, aggregate, opening, input);
+    try {
+      runtime.counters.policy.add(1, { outcome: result.outcome });
+    } catch {
+      // never fails the work
+    }
+    if (result.outcome === 'deny') {
+      // identifiers and the outcome only: no answer, no reason text
+      await runtime.audit(tx, {
+        actor: auditActor(actor),
+        action: 'diagnostic-case.safety-check-denied',
+        resource: { type: 'diagnostic_case', id: aggregate.case.id },
+        after: { safety_outcome: 'deny' },
+      });
+    }
+    return {
+      outcome: 'unchanged',
+      aggregateId: aggregate.case.id,
+      data: Object.freeze({
+        diagnostic_case_id: aggregate.case.id,
+        safety_check: Object.freeze({
+          outcome: result.outcome,
+          allows_result: result.outcome === 'allow',
+          reason_codes: result.reasonCodes,
+        }),
+      }),
+    };
+  });
 }
 
 /** `SubmitDiagnosticCase`: the safety check first (fresh operation id, S3), then the transition. */

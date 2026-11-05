@@ -4909,11 +4909,95 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/diagnostics/{diagnosticId}/safety-check:
+    post:
+      operationId: checkCaseSafety
+      summary: 'Check the safety of a draft case'
+      description: 'CheckCaseSafety (specification amendment A-18): runs the same deterministic safety check as the submit on a draft case, before the camera opens. It changes no case state and stores no safety check; a deny writes one audit row (identifiers and outcome only). No active policy yields review, never allow. Permission diagnostic.submit.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: diagnosticId
+          in: path
+          required: true
+          description: The diagnostic case id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckCaseSafetyRequest'
+      responses:
+        '200':
+          description: The outcome of the check.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CheckedSafetyResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - DIAGNOSIS_CASE_NOT_EDITABLE
+        - DIAGNOSIS_CASE_NOT_FOUND
+        - DIAGNOSIS_PROPERTY_ARCHIVED
+        - DIAGNOSIS_REQUEST_INVALID
+        - DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE
+        - DIAGNOSIS_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
   /api/v1/diagnostics/{diagnosticId}/media/upload-requests:
     post:
       operationId: requestMediaUpload
       summary: 'Request a media upload link'
-      description: 'RequestMediaUpload: needs the media capture consent (and the audio narration consent for audio); inserts an unverified asset and signs a short-lived upload link for the exact type and size. Permission diagnostic.media.upload.'
+      description: 'RequestMediaUpload: first runs the same deterministic safety check as the submit (amendment A-18) and refuses a deny with DIAGNOSIS_SAFETY_CHECK_DENIED, nothing written; review and no active policy do not refuse, and a port failure fails closed (DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, retryable). Needs the media capture consent (and the audio narration consent for audio); inserts an unverified asset and signs a short-lived upload link for the exact type and size. Permission diagnostic.media.upload.'
       security:
         - bearerAuth: []
       parameters:
@@ -4994,6 +5078,8 @@ paths:
         - DIAGNOSIS_MEDIA_NOT_FOUND
         - DIAGNOSIS_MEDIA_NOT_UPLOADED
         - DIAGNOSIS_REQUEST_INVALID
+        - DIAGNOSIS_SAFETY_CHECK_DENIED
+        - DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE
         - DIAGNOSIS_STORAGE_UNAVAILABLE
         - DIAGNOSIS_WRITE_REJECTED
         - IDEMPOTENCY_KEY_INVALID
@@ -5197,6 +5283,65 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/diagnostics/{diagnosticId}/intake-questions:
+    get:
+      operationId: getIntakeQuestions
+      summary: 'The intake questions of a case'
+      description: 'GetIntakeQuestions (specification amendment A-17). The governed question set of the case, with the wording the server states for each outcome of the submit-time safety check. The same set serves every case; a set marked NOT_FOR_RELEASE is a placeholder (OD-W2-03, OD-W2-04). A case on a property the caller may not see answers 404, the same as an unknown id. Permission diagnostic.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: diagnosticId
+          in: path
+          required: true
+          description: The diagnostic case id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The question set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IntakeQuestionSetResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - DIAGNOSIS_CASE_NOT_FOUND
+        - DIAGNOSIS_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/diagnostics/{diagnosticId}/media/{assetId}/abandon:
     post:
       operationId: abandonMediaUpload
@@ -8396,6 +8541,24 @@ components:
       type: object
       additionalProperties: false
       properties: {}
+    CheckCaseSafetyRequest:
+      description: 'An empty body: the check reads the case, never an answer.'
+      type: object
+      additionalProperties: false
+      properties: {}
+    CheckedSafetyResponse:
+      description: 'The outcome of the pre-capture safety check (amendment A-18); nothing is stored.'
+      type: object
+      required:
+        - diagnostic_case_id
+        - safety_check
+      additionalProperties: false
+      properties:
+        diagnostic_case_id:
+          type: string
+          format: uuid
+        safety_check:
+          $ref: '#/components/schemas/SafetyCheckResponse'
     AbandonMediaUploadRequest:
       description: 'An empty abandon body.'
       type: object
@@ -8418,6 +8581,73 @@ components:
           pattern: '^[a-z][a-z0-9._-]{0,63}$'
         answer:
           description: Any JSON value except null, at most 8 KiB.
+    IntakeQuestionSetResponse:
+      description: 'The governed intake question set of a case (amendment A-17). A set with release_status NOT_FOR_RELEASE is a placeholder.'
+      type: object
+      required:
+        - question_set_id
+        - version
+        - release_status
+        - questions
+        - outcome_notices
+      additionalProperties: false
+      properties:
+        question_set_id:
+          type: string
+        version:
+          type: integer
+          minimum: 0
+        release_status:
+          type: string
+          enum:
+            - NOT_FOR_RELEASE
+            - GOVERNED
+        questions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - question_key
+              - section
+              - prompt
+              - answer_type
+              - required
+            properties:
+              question_key:
+                type: string
+              section:
+                type: string
+                enum:
+                  - intake
+                  - safety
+              prompt:
+                type: string
+              answer_type:
+                type: string
+                enum:
+                  - text
+                  - yes_no
+              required:
+                type: boolean
+        outcome_notices:
+          description: The wording the server states for each outcome of the safety check; the client shows the one the submit returns, verbatim.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - outcome
+              - text
+            properties:
+              outcome:
+                type: string
+                enum:
+                  - allow
+                  - review
+                  - deny
+              text:
+                type: string
     MediaAssetResponse:
       description: 'A media asset of a case; the object key and bucket are never returned.'
       type: object

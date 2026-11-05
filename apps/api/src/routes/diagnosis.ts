@@ -307,6 +307,42 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       handle: async (request) => ok(await queries.getDiagnosticCase(caseId(request))),
     }),
     route({
+      method: 'GET',
+      path: '/diagnostics/:diagnosticId/intake-questions',
+      operationId: 'getIntakeQuestions',
+      permission: DIAGNOSTIC_READ,
+      resource: visibleCase,
+      errors: READ_ERRORS,
+      handle: async (request) => ok(await queries.getIntakeQuestions(caseId(request))),
+    }),
+    route({
+      // A-18: the server safety check on a draft case, before the camera opens; changes nothing
+      method: 'POST',
+      path: '/diagnostics/:diagnosticId/safety-check',
+      operationId: 'checkCaseSafety',
+      permission: DIAGNOSTIC_SUBMIT,
+      resource: visibleCase,
+      errors: [
+        REQUEST_INVALID,
+        CASE_NOT_FOUND,
+        error('DIAGNOSIS_CASE_NOT_EDITABLE'),
+        error('DIAGNOSIS_PROPERTY_ARCHIVED'),
+        error('DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE'),
+        error('DIAGNOSIS_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        const propertyId = await queries.resolveCaseProperty(caseId(request));
+        if (propertyId === undefined) throw new AppError(CASE_NOT_FOUND);
+        return respond(
+          await commands.checkCaseSafety(transactionOf(request), {
+            ...caseCommand(request),
+            propertyContext: await contextOf(propertyId),
+          }),
+          200,
+        );
+      },
+    }),
+    route({
       method: 'POST',
       path: '/diagnostics/:diagnosticId/submit',
       operationId: 'submitDiagnosticCase',
@@ -337,12 +373,23 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       operationId: 'requestMediaUpload',
       permission: DIAGNOSTIC_MEDIA_UPLOAD,
       resource: visibleCase,
-      errors: MEDIA_ERRORS,
-      handle: async (request) =>
-        respond(
-          await commands.requestMediaUpload(transactionOf(request), caseCommand(request)),
+      // A-18: the server safety check runs before a link is issued
+      errors: [
+        ...MEDIA_ERRORS,
+        error('DIAGNOSIS_SAFETY_CHECK_DENIED'),
+        error('DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE'),
+      ],
+      handle: async (request) => {
+        const propertyId = await queries.resolveCaseProperty(caseId(request));
+        if (propertyId === undefined) throw new AppError(CASE_NOT_FOUND);
+        return respond(
+          await commands.requestMediaUpload(transactionOf(request), {
+            ...caseCommand(request),
+            propertyContext: await contextOf(propertyId),
+          }),
           201,
-        ),
+        );
+      },
     }),
     route({
       method: 'POST',

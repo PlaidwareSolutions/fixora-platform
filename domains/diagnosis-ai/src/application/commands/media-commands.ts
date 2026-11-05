@@ -11,6 +11,7 @@ import {
   DIAGNOSIS_MEDIA_NOT_FOUND,
   DIAGNOSIS_MEDIA_NOT_UPLOADED,
   DIAGNOSIS_MEDIA_VERIFIED,
+  DIAGNOSIS_SAFETY_CHECK_DENIED,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isChecksum, isSizeBytes } from '../../domain/value-objects/checks.js';
@@ -34,8 +35,8 @@ import {
   requestInvalid,
   withLifetime,
 } from './runtime.js';
-import { loadCaseOrNotFound } from './case-commands.js';
-import type { CommandResult, UserCommandBase } from './command-types.js';
+import { evaluateSafety, loadCaseOrNotFound } from './case-commands.js';
+import type { CommandResult, PropertyContext, UserCommandBase } from './command-types.js';
 
 /** Purposes of the media contract (API section 19) and the private prefix each lands in (D-18). */
 export const MEDIA_PURPOSES: Readonly<Record<string, MediaObjectClass>> = Object.freeze({
@@ -46,6 +47,8 @@ export const MEDIA_PURPOSES: Readonly<Record<string, MediaObjectClass>> = Object
 export interface RequestMediaUploadInput extends UserCommandBase {
   readonly caseId: string;
   readonly body: unknown;
+  /** For the server safety check that runs before a link is issued (amendment A-18). */
+  readonly propertyContext: PropertyContext;
 }
 
 /**
@@ -87,6 +90,13 @@ export async function requestMediaUpload(
     }
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
     if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
+    // A-18: a stop is the server's. The same deterministic check as the submit runs before any link
+    // is issued; a `deny` refuses with a stable code and no Diagnosis row is written (the transaction rolls
+    // back), `review` and "no active policy" do not refuse, and a port failure fails closed
+    // (DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, retryable). No safety row is stored here.
+    const opening = (await runtime.app.findOpeningVersion(tx, aggregate.case.id)) ?? 1;
+    const safety = await evaluateSafety(runtime, aggregate, opening, input);
+    if (safety.outcome === 'deny') throw new AppError(DIAGNOSIS_SAFETY_CHECK_DENIED);
     if (
       aggregate.mediaAssets.filter(
         (a) => a.sourceAssetId === null && a.processingStatus !== 'REJECTED',

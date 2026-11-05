@@ -707,6 +707,7 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     const caseId = created.data.diagnostic_case_id;
     const asked = await inTx((tx) =>
       app.commands.requestMediaUpload(tx, {
+        propertyContext: property(),
         actor: user(userId),
         operationId: newId(),
         caseId,

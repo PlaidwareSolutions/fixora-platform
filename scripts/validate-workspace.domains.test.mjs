@@ -148,7 +148,11 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
         [...specTable(spec, 7), ...amendedNames(spec, 7)],
         `${domain.dir} commands`,
       );
-      assert.deepEqual(manifest.operations.queries, specTable(spec, 8), `${domain.dir} queries`);
+      assert.deepEqual(
+        manifest.operations.queries,
+        [...specTable(spec, 8), ...amendedNames(spec, 8)],
+        `${domain.dir} queries`,
+      );
       assert.deepEqual(
         manifest.publishes,
         [...specTable(spec, 9), ...amendedNames(spec, 9)],

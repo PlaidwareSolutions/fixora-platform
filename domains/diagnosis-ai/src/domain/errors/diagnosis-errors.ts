@@ -424,6 +424,18 @@ export const DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED = refusal(
   'The safety check does not allow analysis of this case.',
 );
 
+/**
+ * The server safety check answered `deny` before the camera opens (amendment A-18): no upload link
+ * is issued. A `review` or "no active policy" does not raise this. Not retryable.
+ */
+export const DIAGNOSIS_SAFETY_CHECK_DENIED = refusal(
+  'DIAGNOSIS_SAFETY_CHECK_DENIED',
+  'POLICY',
+  422,
+  false,
+  'The safety check does not allow this case to continue.',
+);
+
 export const DIAGNOSIS_PROPERTY_ARCHIVED = refusal(
   'DIAGNOSIS_PROPERTY_ARCHIVED',
   'CONFLICT',
@@ -459,6 +471,7 @@ export const DIAGNOSIS_APPLICATION_ERRORS = Object.freeze([
   DIAGNOSIS_MEDIA_UNVERIFIED,
   DIAGNOSIS_MEDIA_VERIFIED,
   DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED,
+  DIAGNOSIS_SAFETY_CHECK_DENIED,
   DIAGNOSIS_PROPERTY_ARCHIVED,
   DIAGNOSIS_CASE_NOT_UNDER_REVIEW,
 ]);

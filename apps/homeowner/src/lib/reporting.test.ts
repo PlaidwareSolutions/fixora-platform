@@ -65,9 +65,10 @@ describe('the market field and the property funnel (K1)', () => {
     expect(seen).toEqual([]);
   });
 
-  it('lists the ten new funnel events once each', async () => {
+  it('lists the funnel events once each', async () => {
     const { FUNNEL_EVENTS } = await import('./reporting');
     expect(new Set(FUNNEL_EVENTS).size).toBe(FUNNEL_EVENTS.length);
-    expect(FUNNEL_EVENTS).toHaveLength(14);
+    // 14 until FIX-HO-004, which adds three diagnostic intake events (the submit event is FIX-HO-005's)
+    expect(FUNNEL_EVENTS).toHaveLength(17);
   });
 });

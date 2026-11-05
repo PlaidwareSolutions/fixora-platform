@@ -147,7 +147,7 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(77);
+    expect(published).toBe(79);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
@@ -244,7 +244,7 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
   const byId = new Map(contract.operations.map((operation) => [operation.operationId, operation]));
 
   test('every Diagnosis operation publishes the authorization failures, the hidden 404s, the version conflict and the bad request', () => {
-    expect(DIAGNOSIS).toHaveLength(15);
+    expect(DIAGNOSIS).toHaveLength(17);
     for (const route of DIAGNOSIS) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const operation = byId.get(route.operationId);

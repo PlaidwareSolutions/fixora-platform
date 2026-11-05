@@ -46,7 +46,9 @@ import {
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { NOOP_TELEMETRY, createLogger, createStdoutSink } from '@fixora/platform-observability';
+import { AppError, isAppError } from '@fixora/platform-errors';
 import { consumeOnce } from '@fixora/platform-idempotency';
+import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
@@ -260,6 +262,58 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   });
   const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
 
+  // FIX-HO-004: the Diagnosis routes over the property facts of Home Intelligence (the bootstrap's
+  // `propertyContext`), and a scripted safety port. With no script the port answers "no active
+  // policy" as the real Trust & Risk does (a `review`, OD-W2-04); a test drives the other answers
+  // through the control server, never the browser.
+  const diagnosis = diagnosisRoutesForTests({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    propertyContext: async (propertyId) => {
+      let property;
+      try {
+        property = await home.queries.getProperty(propertyId);
+      } catch (error) {
+        if (isAppError(error) && error.code === 'HOME_PROPERTY_NOT_FOUND') return undefined;
+        throw error;
+      }
+      const node = property.geography.service_region_id ?? property.geography.market_id;
+      const path = node === null ? undefined : await homeGeography.getGeographyPath(node);
+      return {
+        propertyId,
+        householdId: property.household_id,
+        version: property.version,
+        scope: { geography: path?.found === true ? path.path : {} },
+        archived: property.status === 'ARCHIVED',
+        hasEquipment: async (equipmentId: string) => {
+          try {
+            await home.queries.getEquipment(propertyId, equipmentId);
+            return true;
+          } catch (error) {
+            if (isAppError(error) && error.code === 'HOME_SUBJECT_NOT_FOUND') return false;
+            throw error;
+          }
+        },
+      };
+    },
+  });
+  const scriptSafety = (outcome: string): boolean => {
+    if (outcome === 'unresolved') diagnosis.safety.script(new AppError(POLICY_UNRESOLVED));
+    else if (outcome === 'unavailable') diagnosis.safety.script(new Error('policy unavailable'));
+    else if (outcome === 'allow' || outcome === 'deny' || outcome === 'review') {
+      diagnosis.safety.script({
+        policyName: 'diagnosis.safety-check',
+        policyVersion: 'v1',
+        outcome,
+        reasonCodes: ['E2E_SCRIPTED'],
+      });
+    } else return false;
+    return true;
+  };
+  scriptSafety('unresolved');
+
   // What grants property access after a property is created: Home Intelligence's PROPERTY_CREATED
   // event goes through the outbox, and Customer & Identity's real consumer
   // (`customer-identity.property-created`, run by `fixora-worker` in a deployment) calls
@@ -344,12 +398,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         {
           customerIdentity: application,
           homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
-          diagnosis: diagnosisRoutesForTests({
-            database,
-            logger,
-            telemetry: NOOP_TELEMETRY,
-            outbox,
-          }),
+          diagnosis,
           trustRisk: {
             application: composeTrustRisk({
               database,
@@ -429,6 +478,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               ? 0
               : await addHouseholdMember(database, member[1] ?? '', subject);
           send(response, done === 0 ? 404 : 204, {});
+          return;
+        }
+        // FIX-HO-004: scripts the answer of the safety port (`unresolved` is the default: no active
+        // policy, as the real system answers until OD-W2-04 is decided).
+        if (request.method === 'POST' && url.pathname === '/diagnosis/safety') {
+          const body = (await readJson(request)) as { outcome?: unknown };
+          const done = typeof body.outcome === 'string' && scriptSafety(body.outcome);
+          send(response, done ? 204 : 400, {});
           return;
         }
         if (request.method === 'POST' && url.pathname === '/provider/unavailable') {

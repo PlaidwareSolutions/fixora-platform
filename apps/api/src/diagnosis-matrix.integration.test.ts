@@ -108,6 +108,21 @@ const ROUTES: readonly MatrixRoute[] = [
     cells: caseCells([200, undefined]),
   },
   {
+    // FIX-HO-004 (A-17): readable by whoever may read the case, the same 404 for everyone else
+    operationId: 'getIntakeQuestions',
+    method: 'GET',
+    path: (c) => `${D}/${c.caseId}/intake-questions`,
+    cells: caseCells([200, undefined]),
+  },
+  {
+    // A-18: the pre-capture safety check; the matrix safety port answers "no active policy" (review)
+    operationId: 'checkCaseSafety',
+    method: 'POST',
+    path: (c) => `${D}/${c.caseId}/safety-check`,
+    body: () => ({}),
+    cells: caseCells([200, undefined]),
+  },
+  {
     operationId: 'submitDiagnosticCase',
     method: 'POST',
     path: (c) => `${D}/${c.caseId}/submit`,
@@ -299,7 +314,7 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
       .map((route) => route.operationId)
       .sort();
     expect(ROUTES.map((r) => r.operationId).sort()).toEqual(running);
-    expect(running).toHaveLength(15);
+    expect(running).toHaveLength(17);
     // every cell is defined for every actor
     for (const route of ROUTES)
       expect(Object.keys(route.cells).sort()).toEqual([...ACTOR_KINDS].sort());
@@ -334,7 +349,18 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
     if (stranger === undefined || reviewer === undefined || owner === undefined) {
       throw new Error('actors missing');
     }
-    const shape = (r: CallResult) => [r.status, r.code, Object.keys(r.body).sort()];
+    // the whole envelope minus the identifiers that differ per request (review MINOR 3)
+    const strip = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(strip)
+        : typeof value === 'object' && value !== null
+          ? Object.fromEntries(
+              Object.entries(value)
+                .filter(([key]) => !['correlation_id', 'request_id'].includes(key))
+                .map(([key, inner]) => [key, strip(inner)]),
+            )
+          : value;
+    const shape = (r: CallResult) => [r.status, r.code, strip(r.body)];
     for (const path of [(id: string) => `${D}/${id}`, (id: string) => `${D}/${id}/result`]) {
       const real = await a().call({
         operationId: path('x').endsWith('result') ? 'getPreliminaryResult' : 'getDiagnosticCase',
