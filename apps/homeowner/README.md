@@ -160,9 +160,9 @@ shared query cache, no storage, no URL).
 
 `ACCESS_GRANT_WAIT` in `src/lib/property/grant-wait.ts`: the first read 500 ms after the property is created, doubling to a 4 s ceiling, 30 s in all (reads at about 0.5, 1.5, 3.5, 7.5, 11.5 s and then every 4 s), then the pending state with a manual re-check. A 404 for an id this tab did not create stays final.
 
-| Measurement                                                                                                                                                     | Figure                                                                                     |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| CI, creation response to the grant visible in `getPropertyAccess` (FIX-VS-001 part 1, 9 samples, CI run 41914863056; the worker polls on a short test interval) | min 71 ms, median 107 ms, max 245 ms                                                       |
-| Staging (`OUTBOX_DISPATCH_POLL_INTERVAL_MS=1000`, so about 1 to 2 s is expected), creation response to the grant row, 2026-11-05 UTC, one sample | about 485 ms |
+| Measurement                                                                                                                                                     | Figure                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| CI, creation response to the grant visible in `getPropertyAccess` (FIX-VS-001 part 1, 9 samples, CI run 41914863056; the worker polls on a short test interval) | min 71 ms, median 107 ms, max 245 ms |
+| Staging (`OUTBOX_DISPATCH_POLL_INTERVAL_MS=1000`, so about 1 to 2 s is expected), creation response to the grant row, 2026-11-05 UTC, one sample                | about 485 ms                         |
 
 The bound is confirmed as measured: the worst CI sample is half the first delay, the expected Staging grant arrives by the second or third read, and 30 s leaves a large margin. It is an engineering value, not a founder, legal or commercial threshold. If the Staging figure exceeds 8 s the bound is revisited in a follow-up requirement.
