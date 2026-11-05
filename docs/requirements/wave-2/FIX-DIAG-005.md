@@ -162,9 +162,19 @@ None.
 
 As above.
 
+## Scope addition (founder decision, 2026-11-05)
+
+This row also builds the founder's OD-W2-04 decisions, with a dated amendment to the Diagnosis specification first:
+
+- A named human reviewer closes a safety-escalated case with approved safety guidance, and the close is audited.
+- A reviewer may take a case the safety check refused and close it with safety guidance, but may not clear the refusal or send it to AI analysis.
+- No do-it-yourself outcome exists in Wave 2.
+
+The guidance text is counsel's: this row uses a placeholder and invents no wording, hazard or threshold. Acceptance criteria for this addition are written in the plan before any code.
+
 ## Out of Scope
 
-- New operations.
+- New operations, other than the scope addition above.
 - Client screens.
 - Operations cases.
 
