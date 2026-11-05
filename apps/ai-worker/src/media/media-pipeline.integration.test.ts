@@ -9,6 +9,8 @@ import {
   createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
+  DIAGNOSIS_ERRORS,
+  DIAGNOSIS_MEDIA_JOB_ERRORS,
   derivedAssetId,
 } from '@fixora/domain-diagnosis-ai/application';
 import { SecretValue } from '@fixora/platform-config';
@@ -24,6 +26,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { AppError } from '@fixora/platform-errors';
 import { findRepositoryRoot, loadEventContracts, systemActorId } from '@fixora/platform-events';
 import {
   createLogger,
@@ -34,7 +37,7 @@ import {
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { createOutbox } from '@fixora/platform-outbox';
 import { type OutboxEventRow, readOutboxEvents } from '@fixora/platform-outbox/testing';
-import type { EventJob } from '@fixora/platform-queues';
+import { EVENT_CONSUMER_TIMEOUT, type EventJob } from '@fixora/platform-queues';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -98,7 +101,8 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
     environment: 'development',
   } as const;
   const logger = createLogger({ identity, sink, level: 'debug' });
-  const telemetry = createTelemetry({ identity, exporter: createMemoryExporter() });
+  const exporter = createMemoryExporter();
+  const telemetry = createTelemetry({ identity, exporter });
   const contracts = loadEventContracts({
     repositoryRoot: must(findRepositoryRoot(process.cwd())),
   });
@@ -120,14 +124,20 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
     readonly writtenKeys: () => readonly string[];
   }
   function rig(
-    options: { withProvider?: boolean; app?: DiagnosisApplication; stepTimeoutMs?: number } = {},
+    options: {
+      withProvider?: boolean;
+      app?: DiagnosisApplication;
+      stepTimeoutMs?: number;
+      /** What the pipeline commits through (a test can make the process die after a commit). */
+      database?: { transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> };
+    } = {},
   ): Rig {
     const toolkit = createFakeToolkit();
     const provider = createFakeTranscription(modelVersionId);
     const writer = createFakeWriter(store);
     const app = options.app ?? diagnosis;
     const pipeline = createMediaPipeline({
-      database: db(),
+      database: options.database ?? db(),
       diagnosis: app,
       store,
       toolkit,
@@ -143,6 +153,7 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
       diagnosis: app,
       pipeline,
       logger,
+      telemetry,
       statementTimeoutMs: 5_000,
     });
     return { toolkit, provider, pipeline, processor, writtenKeys: writer.written };
@@ -727,6 +738,359 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
           [id],
         ),
       ).toBe(1);
+    });
+  });
+
+  describe('review of FIX-DIAG-006 (HIGH): M1, M2, M3, m1, m2 and the observability', () => {
+    const cancel = (caseId: string) =>
+      db().transaction((tx) =>
+        tx.query("UPDATE diagnosis.diagnostic_cases SET status = 'CANCELLED' WHERE id = $1", [
+          caseId,
+        ]),
+      );
+    /** The command runs, then its transaction fails: the process dies before the record is kept. */
+    const crashAfter = (
+      method: 'recordMediaDerivatives',
+      match: (input: never) => boolean = () => true,
+    ): { app: DiagnosisApplication; crashed: () => boolean } => {
+      let crashed = false;
+      const real = diagnosis.commands[method] as (
+        tx: Transaction,
+        input: never,
+      ) => Promise<unknown>;
+      return {
+        crashed: () => crashed,
+        app: {
+          ...diagnosis,
+          commands: {
+            ...diagnosis.commands,
+            [method]: async (tx: Transaction, input: never) => {
+              const done = await real(tx, input);
+              if (!crashed && match(input)) {
+                crashed = true;
+                throw new Error('crash before the record is kept');
+              }
+              return done;
+            },
+          },
+        } as DiagnosisApplication,
+      };
+    };
+
+    /** The command runs and its transaction COMMITS, then the process "dies" before it can go on. */
+    const dieAfterCommit = (
+      method: 'recordMediaDerivatives' | 'recordTranscript' | 'completeMediaProcessing',
+      match: (input: never) => boolean = () => true,
+    ) => {
+      let pending = false;
+      let died = false;
+      const real = diagnosis.commands[method] as (
+        tx: Transaction,
+        input: never,
+      ) => Promise<unknown>;
+      return {
+        died: () => died,
+        app: {
+          ...diagnosis,
+          commands: {
+            ...diagnosis.commands,
+            [method]: async (tx: Transaction, input: never) => {
+              const done = await real(tx, input);
+              if (!died && match(input)) pending = true;
+              return done;
+            },
+          },
+        } as DiagnosisApplication,
+        database: {
+          transaction: async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+            const out = await db().transaction(work);
+            if (pending) {
+              pending = false;
+              died = true;
+              throw new Error('the process died after the commit');
+            }
+            return out;
+          },
+        },
+      };
+    };
+
+    test('M1: a case cancelled before the job runs runs nothing, fails nothing and opens no Ops failure', async () => {
+      const r = rig();
+      const c = await openCase();
+      const assetId = await uploadAsset(c, 'video/mp4', 1000);
+      r.toolkit.script(keyOf(c, assetId), videoScript);
+      const job = await jobFor(c, assetId);
+      await cancel(c.caseId);
+      // the whole delivery as the worker drives it: it ends in success, never in exhaustion
+      expect(await drive(r.processor, job, 3)).toBe('ok');
+      expect(r.toolkit.calls).toEqual({ probe: 0, extractFrames: 0, extractAudio: 0 });
+      expect(r.provider.calls()).toBe(0);
+      expect((await assetRow(assetId)).processing_status).toBe('UPLOADED');
+      expect(await openFailures(assetId)).toEqual([]);
+      expect(await completedEvents(c.caseId)).toHaveLength(0);
+    });
+
+    test('M1: a case cancelled mid-run stops before the transcription provider, and an exhaustion afterwards opens no Ops failure', async () => {
+      const r = rig();
+      const c = await openCase();
+      const assetId = await uploadAsset(c, 'video/mp4', 1000);
+      r.toolkit.script(keyOf(c, assetId), videoScript);
+      // the case is cancelled while the audio is being extracted
+      r.toolkit.afterNext('extractAudio', async () => {
+        await cancel(c.caseId);
+      });
+      const job = await jobFor(c, assetId);
+      await r.processor.process(job);
+      expect(r.toolkit.calls.extractAudio).toBe(1);
+      expect(r.provider.calls()).toBe(0);
+      expect(await transcriptCount(c.caseId)).toBe(0);
+      expect((await assetRow(assetId)).processing_status).toBe('PROCESSING');
+      expect(await completedEvents(c.caseId)).toHaveLength(0);
+      // and if the delivery were ever exhausted for a case nobody wants, no failure is opened
+      await r.processor.onExhausted({ ...job, final: true }, new Error('late'));
+      expect(await openFailures(assetId)).toEqual([]);
+      expect((await assetRow(assetId)).processing_status).toBe('PROCESSING');
+    });
+
+    test('M2: with a duration limit, a video or audio whose length cannot be told is rejected; an image may have none', async () => {
+      const r = rig();
+      const c = await openCase();
+      const video = await uploadAsset(c, 'video/mp4', 1000);
+      r.toolkit.script(keyOf(c, video), {
+        ...videoScript,
+        probe: { ok: true, kind: 'video', durationSeconds: null },
+      });
+      await r.processor.process(await jobFor(c, video));
+      expect(await assetRow(video)).toMatchObject({
+        processing_status: 'REJECTED',
+        processing_failure_code: 'MEDIA_UNSUPPORTED',
+      });
+      const audio = await uploadAsset(c, 'audio/mp4', 100, 'diagnostic_audio');
+      r.toolkit.script(keyOf(c, audio, 'audio'), {
+        probe: { ok: true, kind: 'audio', durationSeconds: null },
+        frames: 0,
+        audio: false,
+      });
+      await r.processor.process(await jobFor(c, audio));
+      expect((await assetRow(audio)).processing_status).toBe('REJECTED');
+      // nothing was extracted or sent for either, and the image (no duration by nature) passes
+      expect(r.toolkit.calls.extractFrames + r.toolkit.calls.extractAudio).toBe(0);
+      expect(r.provider.calls()).toBe(0);
+      const photo = await uploadAsset(c, 'image/jpeg', 100);
+      r.toolkit.script(keyOf(c, photo), {
+        probe: { ok: true, kind: 'image', durationSeconds: null },
+        frames: 0,
+        audio: false,
+      });
+      await r.processor.process(await jobFor(c, photo));
+      expect((await assetRow(photo)).processing_status).toBe('PROCESSED');
+    });
+
+    const storedSize = async (assetId: string, step: 'frames' | 'audio', index: number) =>
+      (
+        await db().transaction((tx) =>
+          tx.query<{ size_bytes: string }>(
+            'SELECT size_bytes FROM diagnosis.media_assets WHERE id = $1',
+            [derivedAssetId(assetId, step, index)],
+          ),
+        )
+      ).rows[0]?.size_bytes;
+
+    test("M3: an encoder that is not deterministic does not strand the asset; the size recorded is the stored object's", async () => {
+      const c = await openCase();
+      const assetId = await uploadAsset(c, 'video/mp4', 1000);
+      const crash = crashAfter(
+        'recordMediaDerivatives',
+        (i: { step: string }) => i.step === 'frames',
+      );
+      const r = rig({ app: crash.app });
+      r.toolkit.varyBytes();
+      r.toolkit.script(keyOf(c, assetId), videoScript);
+      expect(await drive(r.processor, await jobFor(c, assetId), 3)).toBe('ok');
+      expect(crash.crashed()).toBe(true);
+      expect((await assetRow(assetId)).processing_status).toBe('PROCESSED');
+      expect(await derivedCount(assetId)).toBe(3);
+      // the first run wrote 10 + 100 and 11 + 100 bytes; the second run's bytes (10 + 200) were
+      // never stored, and the row says what is in the store
+      expect(await storedSize(assetId, 'frames', 0)).toBe('110');
+      expect(await storedSize(assetId, 'frames', 1)).toBe('111');
+      expect(await openFailures(assetId)).toEqual([]);
+    });
+
+    test('M3: a re-run that finds fewer or more frames than the crashed run records its own count; the extra stored ones stay unrecorded', async () => {
+      const c = await openCase();
+      const fewer = await uploadAsset(c, 'video/mp4', 1000);
+      const more = await uploadAsset(c, 'video/mp4', 1000);
+      const crash = crashAfter(
+        'recordMediaDerivatives',
+        (i: { step: string }) => i.step === 'frames',
+      );
+      const r = rig({ app: crash.app });
+      r.toolkit.script(keyOf(c, fewer), { ...videoScript, frames: 3 });
+      const jobFewer = await jobFor(c, fewer);
+      await expect(r.processor.process(jobFewer)).rejects.toThrow();
+      // the toolkit now finds two frames: it records two, the third object stays stored, unrecorded
+      r.toolkit.script(keyOf(c, fewer), { ...videoScript, frames: 2 });
+      await r.processor.process({ ...jobFewer, attempt: 2 });
+      expect((await assetRow(fewer)).processing_status).toBe('PROCESSED');
+      expect(await derivedCount(fewer)).toBe(3); // 2 frames + the audio
+      expect(r.writtenKeys()).toContain(keyOf(c, derivedAssetId(fewer, 'frames', 2), 'frames'));
+      // the other way: a second crash, then more frames
+      const crash2 = crashAfter(
+        'recordMediaDerivatives',
+        (i: { step: string }) => i.step === 'frames',
+      );
+      const r2 = rig({ app: crash2.app });
+      r2.toolkit.script(keyOf(c, more), { ...videoScript, frames: 1 });
+      const jobMore = await jobFor(c, more);
+      await expect(r2.processor.process(jobMore)).rejects.toThrow();
+      r2.toolkit.script(keyOf(c, more), { ...videoScript, frames: 3 });
+      await r2.processor.process({ ...jobMore, attempt: 2 });
+      expect(await derivedCount(more)).toBe(4);
+      expect((await assetRow(more)).processing_status).toBe('PROCESSED');
+    });
+
+    test.each([
+      [
+        'after the audio was recorded, before the transcription',
+        'recordMediaDerivatives',
+        (i: { step: string }) => i.step === 'audio',
+      ],
+      ['after the transcript was recorded, before the completion', 'recordTranscript', () => true],
+      [
+        'after the completion committed, before the job ended',
+        'completeMediaProcessing',
+        () => true,
+      ],
+    ] as const)(
+      'M3 and AC-04: a crash %s resumes to the one result',
+      async (_name, method, match) => {
+        const c = await openCase();
+        const assetId = await uploadAsset(c, 'video/mp4', 1000);
+        const crash = dieAfterCommit(method, match as never);
+        const r = rig({ app: crash.app, database: crash.database });
+        r.toolkit.varyBytes();
+        r.toolkit.script(keyOf(c, assetId), videoScript);
+        expect(await drive(r.processor, await jobFor(c, assetId), 3)).toBe('ok');
+        expect(crash.died()).toBe(true);
+        expect((await assetRow(assetId)).processing_status).toBe('PROCESSED');
+        expect(await derivedCount(assetId)).toBe(3);
+        expect(await transcriptCount(c.caseId)).toBe(1);
+        expect(await completedEvents(c.caseId)).toHaveLength(1);
+        expect(await openFailures(assetId)).toEqual([]);
+        // the transcription ran once, whichever side of the crash it fell on
+        expect(r.provider.calls()).toBe(1);
+      },
+    );
+
+    test('m1: when the case or asset is gone, or the command refuses for good, the failure row is still written and exhaustion does not throw', async () => {
+      const c = await openCase();
+      const assetId = await uploadAsset(c, 'video/mp4', 1000);
+      const caseGone = DIAGNOSIS_ERRORS.find((e) => e.code === 'DIAGNOSIS_CASE_NOT_FOUND');
+      const refuses = DIAGNOSIS_MEDIA_JOB_ERRORS.find(
+        (e) => e.code === 'DIAGNOSIS_MEDIA_NOT_PROCESSING',
+      );
+      if (caseGone === undefined || refuses === undefined)
+        throw new Error('error definitions moved');
+      // the command refuses permanently
+      const refusing = {
+        ...diagnosis,
+        commands: {
+          ...diagnosis.commands,
+          completeMediaProcessing: () => Promise.reject(new AppError(refuses)),
+        },
+      } as DiagnosisApplication;
+      const r = rig({ app: refusing });
+      r.toolkit.script(keyOf(c, assetId), videoScript);
+      r.toolkit.failNext('probe', 5);
+      expect(await drive(r.processor, await jobFor(c, assetId), 2)).toBe('exhausted');
+      expect(await openFailures(assetId)).toEqual([
+        expect.objectContaining({ job_type: 'ai-media:ValidateMedia' }),
+      ]);
+      // the case is gone: the plan read and the command both say not found
+      const d = await openCase();
+      const gone = await uploadAsset(d, 'video/mp4', 1000);
+      const missing = {
+        ...diagnosis,
+        queries: {
+          ...diagnosis.queries,
+          getMediaProcessingPlan: () => Promise.reject(new AppError(caseGone)),
+        },
+        commands: {
+          ...diagnosis.commands,
+          completeMediaProcessing: () => Promise.reject(new AppError(caseGone)),
+        },
+      } as DiagnosisApplication;
+      const r2 = rig({ app: missing });
+      await expect(
+        r2.processor.onExhausted({ ...(await jobFor(d, gone)), final: true }, new Error('x')),
+      ).resolves.toBeUndefined();
+      expect(await openFailures(gone)).toHaveLength(1);
+    });
+
+    test('m1: no failure row is written for an asset that is already final', async () => {
+      const r = rig();
+      const c = await openCase();
+      const assetId = await uploadAsset(c, 'video/mp4', 1000);
+      r.toolkit.script(keyOf(c, assetId), videoScript);
+      const job = await jobFor(c, assetId);
+      await r.processor.process(job);
+      await r.processor.onExhausted({ ...job, final: true }, new Error('a late exhaustion'));
+      expect(await openFailures(assetId)).toEqual([]);
+      expect((await assetRow(assetId)).processing_status).toBe('PROCESSED');
+      expect(await completedEvents(c.caseId)).toHaveLength(1);
+    });
+
+    test('m2: a job-level timeout names the step the run was in, and a run that ends late cannot close the failure row', async () => {
+      // the step bound is long here: it is the job bound (simulated) that gives up first
+      const r = rig({ stepTimeoutMs: 30_000 });
+      const c = await openCase();
+      const assetId = await uploadAsset(c, 'video/mp4', 1000);
+      // a video with no audio track: once released, the abandoned run can end in a success
+      r.toolkit.script(keyOf(c, assetId), { ...videoScript, audio: false });
+      const hang = r.toolkit.hangNext('extractAudio');
+      const job = await jobFor(c, assetId);
+      const running = r.processor.process(job);
+      await hang.entered;
+      // the event-job worker's timeout: no step, no cause of ours
+      await r.processor.onExhausted({ ...job, final: true }, new AppError(EVENT_CONSUMER_TIMEOUT));
+      expect(await assetRow(assetId)).toMatchObject({
+        processing_status: 'FAILED',
+        processing_failure_code: 'AUDIO_EXTRACTION_FAILED',
+      });
+      expect(await openFailures(assetId)).toEqual([
+        expect.objectContaining({
+          job_type: 'ai-media:ExtractAudio',
+          code: 'EVENT_CONSUMER_TIMEOUT',
+        }),
+      ]);
+      // the abandoned run now ends in success: it must not close the row it did not open
+      hang.release('continue');
+      await running;
+      expect(await openFailures(assetId)).toEqual([
+        expect.objectContaining({ job_type: 'ai-media:ExtractAudio' }),
+      ]);
+      expect((await assetRow(assetId)).processing_status).toBe('FAILED');
+      expect(await completedEvents(c.caseId)).toHaveLength(1);
+    });
+
+    test('observability: a terminal failure is counted by step and the queue wait is recorded; neither carries an id', async () => {
+      exporter.clear();
+      const r = rig();
+      const c = await openCase();
+      const assetId = await uploadAsset(c, 'video/mp4', 1000);
+      r.toolkit.script(keyOf(c, assetId), videoScript);
+      r.provider.hangAlways();
+      await drive(r.processor, await jobFor(c, assetId), 2);
+      const metrics = exporter.records.filter((x) => x.kind === 'metric');
+      expect(
+        metrics.filter((m) => m.name === 'diagnosis.media_jobs_exhausted').map((m) => m.labels),
+      ).toEqual([{ step: 'TranscribeMedia' }]);
+      const waits = metrics.filter((m) => m.name === 'diagnosis.media_job_wait');
+      expect(waits).toHaveLength(1);
+      expect(waits[0]?.labels).toEqual({});
+      expect(JSON.stringify(metrics)).not.toContain(assetId);
     });
   });
 

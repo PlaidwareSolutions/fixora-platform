@@ -463,6 +463,48 @@ describe('FIX-DIAG-006 media processing commands', () => {
     expect(all).not.toContain(NEEDLE_TEXT);
   });
 
+  test('m5: no invented cap on the transcript length, and the plan names the case status for the jobs', async () => {
+    const c = await openCase();
+    const audioId = await uploadAsset(c, 'audio/mp4', 500, 'diagnostic_audio');
+    await begin(process, c, audioId);
+    const versions = await inTx((tx) => registerVersions(tx));
+    const long = 'x'.repeat(250_000);
+    const done = await inTx((tx) =>
+      process.commands.recordTranscript(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: c.caseId,
+        assetId: audioId,
+        audioAssetId: audioId,
+        modelVersionId: versions.modelVersionId,
+        text: long,
+        confidence: null,
+      }),
+    );
+    expect(done.outcome).toBe('created');
+    const empty = await appRejection(
+      inTx((tx) =>
+        process.commands.recordTranscript(tx, {
+          actor: worker,
+          operationId: newId(),
+          caseId: c.caseId,
+          assetId: audioId,
+          audioAssetId: audioId,
+          modelVersionId: versions.modelVersionId,
+          text: '',
+          confidence: null,
+        }),
+      ),
+    );
+    expect(empty.code).toBe('DIAGNOSIS_REQUEST_INVALID');
+    const plan = await process.queries.getMediaProcessingPlan({
+      actor: worker,
+      caseId: c.caseId,
+      assetId: audioId,
+    });
+    expect(plan.case_status).toBe('DRAFT');
+  });
+
   test('a transcript needs a registered model version and an audio asset of the processed upload', async () => {
     const c = await openCase();
     const audioId = await uploadAsset(c, 'audio/mp4', 500, 'diagnostic_audio');

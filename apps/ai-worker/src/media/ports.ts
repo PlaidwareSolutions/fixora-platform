@@ -44,7 +44,12 @@ export interface MediaToolkit {
   extractAudio(source: MediaSource, call: PortCall): Promise<ExtractedObject | null>;
 }
 
-/** Writes a derived object under its private key; an object already there with the same size is the same result. */
+/**
+ * Writes a derived object under its private key, create-only (`if-none-match`). **An object already
+ * at the key is the result**, whatever its bytes (a re-run after a crash may encode differently, and
+ * keys are fixed): the writer does not overwrite and does not fail, and `sizeBytes` is the size of
+ * the object that is stored there, which is what the caller records.
+ */
 export interface DerivedObjectWriter {
   write(input: {
     readonly key: string;

@@ -144,6 +144,8 @@ None.
 - AC-03 A set of invalid media (wrong type, oversize, corrupt, other owner) is rejected before any provider call.
 - AC-04 Each job is idempotent: a repeated run produces one result.
 
+Recorded note (AC-03): "other owner" is read as **cross-case**: an asset that is not in the case the `MEDIA_UPLOADED` event names is refused and nothing changes. The uploader is not compared with the case user, because a household member may upload to the household's case (FIX-DIAG-002 D-5).
+
 AC-01 and AC-02 of the parent file concern Part A. Part B makes the 14th event (`MEDIA_PROCESSING_COMPLETED`) appended; it carries the duplicate-delivery proof of its own consumer.
 
 ## Unit Tests

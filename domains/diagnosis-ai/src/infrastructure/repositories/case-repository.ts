@@ -227,7 +227,13 @@ function checkTranscript(transcript: Transcript, operation: string): void {
     'transcripts.revision',
     'a positive integer',
   );
-  assertThat(isText(transcript.text, 200_000), operation, 'transcripts.text', 'non-empty text');
+  // no length cap: a maximum would be a threshold nobody has decided (the column is unbounded text)
+  assertThat(
+    isText(transcript.text, Number.MAX_SAFE_INTEGER),
+    operation,
+    'transcripts.text',
+    'non-empty text',
+  );
   assertThat(
     isTranscriptSource(transcript.sourceType),
     operation,

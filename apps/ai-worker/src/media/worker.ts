@@ -13,7 +13,11 @@ import {
 import type { ObjectStore } from '@fixora/platform-storage';
 
 import type { DerivedObjectWriter, MediaToolkit, TranscriptionProvider } from './ports.js';
-import { type MediaPipelineSettings, createMediaPipeline } from './pipeline.js';
+import {
+  type MediaPipelineSettings,
+  assertJobTimeoutCoversSteps,
+  createMediaPipeline,
+} from './pipeline.js';
 import { createMediaJobProcessor } from './processor.js';
 
 /** The queue the media jobs run on (Initial Deployment Specification section 22). */
@@ -55,6 +59,8 @@ export interface MediaWorkerOptions {
  * the terminal failure record.
  */
 export function createMediaWorker(options: MediaWorkerOptions): EventJobWorker {
+  // a job bound inside the step bounds would abandon healthy runs (review m2); no default exists
+  assertJobTimeoutCoversSteps(options.pipeline.stepTimeoutMs, options.worker.jobTimeoutMs);
   const pipeline = createMediaPipeline({
     database: options.database,
     diagnosis: options.diagnosis,
@@ -72,6 +78,7 @@ export function createMediaWorker(options: MediaWorkerOptions): EventJobWorker {
     diagnosis: options.diagnosis,
     pipeline,
     logger: options.logger,
+    telemetry: options.telemetry,
     statementTimeoutMs: options.worker.jobTimeoutMs,
   });
   return createEventJobWorker({

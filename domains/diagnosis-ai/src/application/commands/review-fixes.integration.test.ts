@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   AI_WORKER_KEY,
   type DiagnosisApplication,
+  MEDIA_UPLOADED_CONSUMER,
   type MediaLimits,
   type PropertyContext,
   createDiagnosisApplication,
@@ -516,6 +517,64 @@ describe('FIX-DIAG-002 review fixes', () => {
     );
     expect(evidence.assets).toHaveLength(1);
     expect(Date.parse(evidence.assets[0]?.expires_at ?? '') - now.getTime()).toBe(300_000);
+  });
+
+  test('FIX-DIAG-006 m4: reviewer evidence leaves out a REJECTED asset, so a wrong-type or corrupt object gets no signed link', async () => {
+    const { app, store } = make();
+    const versions = await inTx((tx) => registerVersions(tx));
+    const c = await open(app);
+    const good = await addMedia(app, store, c, { upload: true });
+    const bad = await addMedia(app, store, c, { upload: true });
+    await confirm(app, c, good.assetId);
+    await confirm(app, c, bad.assetId);
+    const consumerActor = { type: 'system', id: systemActorId(MEDIA_UPLOADED_CONSUMER) } as const;
+    for (const assetId of [good.assetId, bad.assetId]) {
+      await inTx((tx) =>
+        app.commands.beginMediaProcessing(tx, {
+          actor: consumerActor,
+          operationId: newId(),
+          caseId: c.caseId,
+          assetId,
+        }),
+      );
+    }
+    await inTx((tx) =>
+      app.commands.completeMediaProcessing(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: c.caseId,
+        assetId: bad.assetId,
+        result: { kind: 'rejected', code: 'MEDIA_CORRUPT' },
+      }),
+    );
+    const sub = await submit(app, c, await currentVersion(c));
+    const media = await inTx((tx) =>
+      app.commands.startMediaProcessing(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: c.caseId,
+        expectedVersion: sub.data.version,
+      }),
+    );
+    const an = await inTx((tx) =>
+      app.commands.startAnalysis(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: c.caseId,
+        expectedVersion: media.data.version,
+      }),
+    );
+    await record(
+      app,
+      c,
+      an.data.version,
+      output(versions, 'HUMAN_REVIEW_REQUIRED', [{ kind: 'media_asset', id: good.assetId }]),
+    );
+    const reviewer = { type: 'user', userId: newId() } as const;
+    const evidence = await unit(() =>
+      app.queries.getDiagnosticEvidence({ caseId: c.caseId, actor: reviewer }),
+    );
+    expect(evidence.assets.map((a) => a.asset_id)).toEqual([good.assetId]);
   });
 
   test('F5: the audio family belongs to the audio purpose, so the audio consent cannot be bypassed', async () => {

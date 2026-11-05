@@ -8,17 +8,42 @@ import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { type EventContracts, systemActorId, validateEvent } from '@fixora/platform-events';
 import { consumeOnce, consumerOperation } from '@fixora/platform-idempotency';
-import { type Logger, continueCorrelation, runWithContext } from '@fixora/platform-observability';
+import {
+  type Logger,
+  type Telemetry,
+  continueCorrelation,
+  defineCounter,
+  defineHistogram,
+  runWithContext,
+} from '@fixora/platform-observability';
 import { recordJobFailure, resolveJobFailure } from '@fixora/platform-outbox';
 import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
 import { isRecord } from '@fixora/shared-types';
 
 import type { MediaJobStep } from '@fixora/domain-diagnosis-ai/application';
 import { MEDIA_JOB_STEPS } from '@fixora/domain-diagnosis-ai/application';
-import { type MediaPipeline, isMediaStepError } from './pipeline.js';
+import { type MediaPipeline, type PipelineOutcome, isMediaStepError } from './pipeline.js';
 
 /** The consumed event (FIX-DIAG-004): its machine type. */
 export const MEDIA_UPLOADED_EVENT_TYPE = 'fixora.diagnosis_ai.media_uploaded';
+
+/**
+ * Terminal failures and queue wait (FIX-DIAG-006 review, Observability). The alert on the terminal
+ * counter is the operator's to set: no threshold lives here (it is an open decision, plan section 6).
+ */
+export const MEDIA_JOBS_EXHAUSTED_COUNTER = defineCounter({
+  name: 'diagnosis.media_jobs_exhausted',
+  unit: '1',
+  description: 'Media jobs that ran out of attempts or time (a terminal failure)',
+  labels: ['step'],
+});
+export const MEDIA_JOB_WAIT = defineHistogram({
+  name: 'diagnosis.media_job_wait',
+  unit: 'ms',
+  description:
+    'Time from the event being recorded to the first attempt of its media job starting (queue wait)',
+  labels: [],
+});
 
 /** The `job_type` of a job failure of one step: `ai-media:ValidateMedia` and so on. */
 export const mediaJobType = (step: MediaJobStep): string => `ai-media:${step}`;
@@ -36,6 +61,7 @@ export interface MediaJobProcessorOptions {
   readonly diagnosis: DiagnosisApplication;
   readonly pipeline: MediaPipeline;
   readonly logger: Logger;
+  readonly telemetry: Telemetry;
   /** The consumer transaction's statement and lock timeout, in milliseconds (the job bound). */
   readonly statementTimeoutMs: number;
   readonly clock?: () => Date;
@@ -75,8 +101,32 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
     throw new TypeError('createMediaJobProcessor: the diagnosis application has no media consumer');
   }
   const actor = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
-  // the failure of the last attempt of a job, for the exhaustion record
-  const lastFailure = new Map<string, { readonly step: MediaJobStep; readonly code: string }>();
+  const exhausted = options.telemetry.counter(MEDIA_JOBS_EXHAUSTED_COUNTER);
+  const waited = options.telemetry.histogram(MEDIA_JOB_WAIT);
+  /**
+   * Where the latest attempt of each job is, for the exhaustion record. An attempt writes only to
+   * its own object, so an attempt the worker abandoned (job timeout) and that ends later cannot
+   * re-add an entry `onExhausted` removed; the entry is also removed when the attempt succeeds.
+   */
+  interface Attempt {
+    step?: MediaJobStep;
+    code?: string;
+  }
+  const inflight = new Map<string, Attempt>();
+
+  /** The stored state the processor looks at; `undefined` when the case or the asset is gone. */
+  async function peek(caseId: string, assetId: string) {
+    try {
+      return await diagnosis.queries.getMediaProcessingPlan({ actor, caseId, assetId });
+    } catch (error) {
+      if (isAppError(error) && !error.retryable) return undefined;
+      throw error;
+    }
+  }
+  const isFinal = (status: string): boolean =>
+    status === 'PROCESSED' || status === 'REJECTED' || status === 'FAILED';
+  const isWithdrawn = (caseStatus: string): boolean =>
+    caseStatus === 'CANCELLED' || caseStatus === 'CLOSED';
 
   async function envelopeOf(job: EventJob): Promise<EventEnvelope | undefined> {
     const validated =
@@ -151,6 +201,16 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
       const event = await envelopeOf(job);
       if (event === undefined) return;
       const { caseId, assetId } = ids(event);
+      const attempt: Attempt = {};
+      inflight.set(job.id, attempt);
+      if (job.attempt === 1) {
+        try {
+          waited.record(Math.max(0, clock().getTime() - Date.parse(event.recorded_at)));
+        } catch {
+          // telemetry never fails the work it observes
+        }
+      }
+      let result: PipelineOutcome | undefined;
       try {
         await within(event, async () => {
           const admitted = await database.transaction(async (tx) => {
@@ -163,7 +223,13 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
               consumer.handle(handlerTx, event),
             );
           });
-          const result = await pipeline.run({ caseId, assetId });
+          result = await pipeline.run({
+            caseId,
+            assetId,
+            onStep: (step) => {
+              attempt.step = step;
+            },
+          });
           logger.info('media job processed', {
             consumer: consumer.name,
             event_id: event.event_id,
@@ -172,9 +238,10 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
           });
         });
       } catch (error) {
-        const step = isMediaStepError(error) ? error.step : 'ValidateMedia';
+        const step = isMediaStepError(error) ? error.step : (attempt.step ?? 'ValidateMedia');
         const code = isMediaStepError(error) ? error.code : codeOf(error);
-        lastFailure.set(job.id, { step, code });
+        attempt.step = step;
+        attempt.code = code;
         logger.warn('media job failed', {
           event_id: event.event_id,
           step,
@@ -184,7 +251,13 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
         });
         throw error;
       }
-      lastFailure.delete(job.id);
+      if (inflight.get(job.id) === attempt) inflight.delete(job.id);
+      // a cancelled or closed case ran nothing: there is no success to record
+      if (result === 'skipped') return;
+      // a run that outlived its job timeout can end after `onExhausted` failed the asset: that
+      // failure row must stay open, so rows are resolved only when the asset did not fail
+      const stored = await peek(caseId, assetId);
+      if (stored === undefined || stored.status === 'FAILED') return;
       // a replayed parked job resolves its rows on the first success
       await database.transaction(async (tx) => {
         for (const step of MEDIA_JOB_STEPS) {
@@ -195,17 +268,31 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
     },
 
     async onExhausted(job: EventJob, error: unknown): Promise<void> {
-      const known = lastFailure.get(job.id);
-      lastFailure.delete(job.id);
+      const known = inflight.get(job.id);
+      inflight.delete(job.id);
       const event = await envelopeOf(job);
       if (event === undefined) return;
       const { caseId, assetId } = ids(event);
+      // a job timeout carries no step of its own: the step the run was in is the one that failed
       const step: MediaJobStep =
         known?.step ?? (isMediaStepError(error) ? error.step : 'ValidateMedia');
       const code = known?.code ?? (isMediaStepError(error) ? error.code : codeOf(error));
-      await within(event, () =>
-        database.transaction(async (tx) => {
-          await recordJobFailure(tx, {
+      await within(event, async () => {
+        const stored = await peek(caseId, assetId);
+        // an asset already final has its outcome; a case nobody wants gets no Ops failure
+        if (stored !== undefined && (isFinal(stored.status) || isWithdrawn(stored.case_status))) {
+          logger.info('media job exhausted, nothing to fail', {
+            event_id: event.event_id,
+            step,
+            outcome: 'skipped',
+          });
+          return;
+        }
+        exhausted.add(1, { step });
+        // the failure row is written alone first: a case or asset that is gone, or a command that
+        // refuses for good, must not roll the row back and leave the job re-delaying with no record
+        await database.transaction((tx) =>
+          recordJobFailure(tx, {
             jobType: mediaJobType(step),
             jobId: event.event_id,
             entityType: 'MediaAsset',
@@ -214,16 +301,30 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
             attemptCount: job.attempt,
             failedAt: clock(),
             correlationId: event.correlation_id,
-          });
-          await diagnosis.commands.completeMediaProcessing(tx, {
-            actor,
-            operationId: event.event_id,
-            caseId,
-            assetId,
-            result: { kind: 'failed', step },
-          });
-        }),
-      );
+          }),
+        );
+        if (stored !== undefined) {
+          try {
+            await database.transaction((tx) =>
+              diagnosis.commands.completeMediaProcessing(tx, {
+                actor,
+                operationId: event.event_id,
+                caseId,
+                assetId,
+                result: { kind: 'failed', step },
+              }),
+            );
+          } catch (completeError) {
+            if (!isAppError(completeError) || completeError.retryable) throw completeError;
+            logger.warn('media job exhausted, the asset could not be failed', {
+              event_id: event.event_id,
+              step,
+              outcome: 'failed',
+              error_code: completeError.code,
+            });
+          }
+        }
+      });
       logger.warn('media job exhausted', {
         event_id: event.event_id,
         step,

@@ -62,14 +62,50 @@ export interface MediaPipelineOptions {
   readonly telemetry: Telemetry;
 }
 
-export type PipelineOutcome = 'processed' | 'rejected' | 'final';
+/**
+ * `skipped`: the case is cancelled or closed, so nothing was run (or nothing more is run) and no
+ * media went to a provider. The asset keeps the status it had.
+ */
+export type PipelineOutcome = 'processed' | 'rejected' | 'final' | 'skipped';
+
+/**
+ * The most steps one run holds one after another, each bounded by `stepTimeoutMs`: the probe, the
+ * frames, the audio, the transcription and the closing commit (the rejection commit replaces the
+ * later ones, never adds to them). The job bound must cover them (`assertJobTimeoutCoversSteps`).
+ */
+export const MEDIA_PIPELINE_MAX_STEPS = 5;
+
+/**
+ * Refuses a job bound shorter than the steps it must hold: a job timeout inside the step timeouts
+ * would abandon healthy runs. There is no default for either value (plan D-10); a misconfiguration
+ * is a `TypeError` at construction.
+ */
+export function assertJobTimeoutCoversSteps(stepTimeoutMs: unknown, jobTimeoutMs: unknown): void {
+  const whole = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
+  if (!whole(stepTimeoutMs) || !whole(jobTimeoutMs)) {
+    throw new TypeError(
+      'media jobs: stepTimeoutMs and jobTimeoutMs must be positive integers; there is no default',
+    );
+  }
+  if (jobTimeoutMs < stepTimeoutMs * MEDIA_PIPELINE_MAX_STEPS) {
+    throw new TypeError(
+      `media jobs: jobTimeoutMs must cover ${String(MEDIA_PIPELINE_MAX_STEPS)} steps of stepTimeoutMs`,
+    );
+  }
+}
 
 export interface MediaPipeline {
   /**
    * Runs the jobs of one admitted asset to its end, or resumes them: every step first looks at what
    * is already recorded, so a repeat, a retry and a redelivery after a crash produce the one result.
    */
-  run(input: { readonly caseId: string; readonly assetId: string }): Promise<PipelineOutcome>;
+  run(input: {
+    readonly caseId: string;
+    readonly assetId: string;
+    /** Called as each job begins, so a caller that abandons the run knows which step it was in. */
+    readonly onStep?: (step: MediaJobStep) => void;
+  }): Promise<PipelineOutcome>;
 }
 
 /**
@@ -89,6 +125,9 @@ export class MediaStepError extends Error {
 
 export const isMediaStepError = (value: unknown): value is MediaStepError =>
   value instanceof MediaStepError;
+
+const isWithdrawn = (caseStatus: string): boolean =>
+  caseStatus === 'CANCELLED' || caseStatus === 'CLOSED';
 
 const FAMILIES = ['video', 'audio', 'image'] as const;
 const familyOf = (contentType: string): string => contentType.split('/')[0] ?? '';
@@ -127,18 +166,21 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
   };
 
   /** One job: bounded by the step timeout (a port that ignores the signal is still abandoned). */
-  async function step<T>(name: MediaJobStep, work: (call: PortCall) => Promise<T>): Promise<T> {
-    const started = Date.now();
-    const signal = AbortSignal.timeout(settings.stepTimeoutMs);
-    try {
-      const result = await Promise.race([work({ signal }), aborted(signal)]);
-      return result;
-    } catch (error) {
-      const code = isAppError(error) ? error.code : AI_MEDIA_STEP_FAILED.code;
-      outcome(name, 'failed', Date.now() - started);
-      throw new MediaStepError(name, code, error);
-    }
-  }
+  const stepper =
+    (onStep: ((step: MediaJobStep) => void) | undefined) =>
+    async <T>(name: MediaJobStep, work: (call: PortCall) => Promise<T>): Promise<T> => {
+      onStep?.(name);
+      const started = Date.now();
+      const signal = AbortSignal.timeout(settings.stepTimeoutMs);
+      try {
+        const result = await Promise.race([work({ signal }), aborted(signal)]);
+        return result;
+      } catch (error) {
+        const code = isAppError(error) ? error.code : AI_MEDIA_STEP_FAILED.code;
+        outcome(name, 'failed', Date.now() - started);
+        throw new MediaStepError(name, code, error);
+      }
+    };
   const commit = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
     database.transaction(work);
   const sourceOf = (key: string): MediaSource => ({
@@ -152,30 +194,47 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
     assetId,
   });
 
-  /** Writes each object under its derived key (the key is a function of the source, step and index). */
+  /**
+   * Writes each object under its derived key (a function of the source, step and index) and returns
+   * the size the writer reports for the object that is at the key. An object already there is the
+   * result (a crash between the write and the record, then a re-run whose encoder produced other
+   * bytes, must not fail): the size recorded is that of the stored object, never of the re-run's
+   * bytes. If a re-run yields fewer objects than the first, the extra stored ones stay unrecorded
+   * and private under the case prefix (see the plan, review record M3).
+   */
   async function store_(
     caseId: string,
     assetId: string,
     kind: 'frames' | 'audio',
     objects: readonly ExtractedObject[],
     call: PortCall,
-  ): Promise<void> {
+  ): Promise<readonly number[]> {
+    const sizes: number[] = [];
     for (const [index, object] of objects.entries()) {
       const key = mediaObjectKey(caseId, kind, derivedAssetId(assetId, kind, index));
-      await writer.write({
+      const stored = await writer.write({
         key,
         contentType: object.contentType,
         bytes: object.bytes,
         signal: call.signal,
       });
+      sizes.push(stored.sizeBytes);
     }
+    return sizes;
   }
 
   const pipeline: MediaPipeline = {
-    async run({ caseId, assetId }): Promise<PipelineOutcome> {
-      const plan = await diagnosis.queries.getMediaProcessingPlan({ actor, caseId, assetId });
+    async run({ caseId, assetId, onStep }): Promise<PipelineOutcome> {
+      const step = stepper(onStep);
+      const readPlan = () => diagnosis.queries.getMediaProcessingPlan({ actor, caseId, assetId });
+      const plan = await readPlan();
       if (plan.status === 'PROCESSED' || plan.status === 'REJECTED' || plan.status === 'FAILED') {
         return 'final';
+      }
+      // nobody wants the media of a cancelled or closed case: nothing is read, written or sent
+      if (isWithdrawn(plan.case_status)) {
+        outcome('ValidateMedia', 'skipped');
+        return 'skipped';
       }
       // the admission ran in the consumer; an asset not yet admitted is retried, never guessed
       if (plan.status !== 'PROCESSING') throw new AppError(AI_MEDIA_NOT_ADMITTED);
@@ -191,12 +250,14 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
         if (!verdict.ok) code = verdict.reason;
         else if (verdict.kind !== family || !(FAMILIES as readonly string[]).includes(family)) {
           code = 'MEDIA_UNSUPPORTED';
-        } else if (
-          plan.max_duration_seconds !== null &&
-          verdict.durationSeconds !== null &&
-          verdict.durationSeconds > plan.max_duration_seconds
-        ) {
-          code = 'MEDIA_TOO_LONG';
+        } else if (plan.max_duration_seconds !== null) {
+          // with a limit set, a video or audio whose length cannot be told is not admitted: only an
+          // image has no duration (a limit that fails open on an unreadable length is no limit)
+          if (verdict.durationSeconds === null) {
+            if (verdict.kind !== 'image') code = 'MEDIA_UNSUPPORTED';
+          } else if (verdict.durationSeconds > plan.max_duration_seconds) {
+            code = 'MEDIA_TOO_LONG';
+          }
         }
         if (code !== undefined) {
           const reason = code;
@@ -227,7 +288,7 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
           await step('ExtractFrames', async (call) => {
             const frames = await toolkit.extractFrames(sourceOf(plan.object_key), call);
             if (frames.length === 0) throw new AppError(AI_MEDIA_STEP_FAILED);
-            await store_(caseId, assetId, 'frames', frames, call);
+            const sizes = await store_(caseId, assetId, 'frames', frames, call);
             await commit((tx) =>
               diagnosis.commands.recordMediaDerivatives(tx, {
                 ...base(caseId, assetId, 'ExtractFrames'),
@@ -235,7 +296,7 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
                 outputs: frames.map((f, index) => ({
                   index,
                   contentType: f.contentType,
-                  sizeBytes: f.bytes.byteLength,
+                  sizeBytes: sizes[index] ?? f.bytes.byteLength,
                 })),
               }),
             );
@@ -253,13 +314,17 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
           const made = await step('ExtractAudio', async (call) => {
             const track = await toolkit.extractAudio(sourceOf(plan.object_key), call);
             if (track === null) return undefined;
-            await store_(caseId, assetId, 'audio', [track], call);
+            const [size] = await store_(caseId, assetId, 'audio', [track], call);
             await commit((tx) =>
               diagnosis.commands.recordMediaDerivatives(tx, {
                 ...base(caseId, assetId, 'ExtractAudio'),
                 step: 'audio',
                 outputs: [
-                  { index: 0, contentType: track.contentType, sizeBytes: track.bytes.byteLength },
+                  {
+                    index: 0,
+                    contentType: track.contentType,
+                    sizeBytes: size ?? track.bytes.byteLength,
+                  },
                 ],
               }),
             );
@@ -275,7 +340,15 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
         outcome('ExtractAudio', 'skipped');
       }
 
-      // TranscribeMedia
+      // TranscribeMedia. The case may have been cancelled while the earlier jobs ran: look again
+      // before anything is sent to a provider.
+      if (audio !== undefined && transcription !== undefined) {
+        const latest = await readPlan();
+        if (isWithdrawn(latest.case_status)) {
+          outcome('TranscribeMedia', 'skipped');
+          return 'skipped';
+        }
+      }
       if (audio === undefined || transcription === undefined) {
         outcome('TranscribeMedia', 'skipped');
       } else if (plan.transcribed_asset_ids.includes(audio.id)) {

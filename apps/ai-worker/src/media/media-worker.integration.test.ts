@@ -253,7 +253,7 @@ describe('FIX-DIAG-006 the AI worker takes a media job off the queue', () => {
           settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
           mediaLimits: LIMITS,
         },
-        pipeline: { stepTimeoutMs: 2_000, readLinkSeconds: 60 },
+        pipeline: { stepTimeoutMs: 1_000, readLinkSeconds: 60 },
         worker: {
           concurrency: 1,
           maxAttempts: 3,

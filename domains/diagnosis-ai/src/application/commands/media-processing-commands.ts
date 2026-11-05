@@ -60,6 +60,17 @@ import type { CommandResult, WorkerCommandBase } from './command-types.js';
  * a link, a byte or a transcript; every response and error carries ids and closed codes only.
  */
 
+/**
+ * A transcript is non-empty, well-formed text without a NUL. There is no length cap: a maximum would
+ * be a threshold nobody has decided (the column is unbounded `text`), and a provider's own limit is
+ * its adapter's business, not this command's.
+ */
+const isTranscriptText = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length >= 1 &&
+  value.isWellFormed() &&
+  !value.includes('\u0000');
+
 const FINAL: readonly MediaProcessingStatus[] = ['PROCESSED', 'REJECTED', 'FAILED'];
 const isFinal = (status: MediaProcessingStatus): boolean => FINAL.includes(status);
 
@@ -354,9 +365,6 @@ export interface TranscriptRecordedResponse {
   readonly transcript_id: string;
 }
 
-/** The longest transcript text stored: a structural bound for a column of unbounded text. */
-const MAX_TRANSCRIPT_CHARACTERS = 200_000;
-
 /**
  * `RecordTranscript` (job `TranscribeMedia`): stores revision 1 of the transcript of an audio asset
  * as `AI_INFERRED`, with the registered model version the provider ran as (invariant 2). The asset
@@ -374,7 +382,7 @@ export async function recordTranscript(
     if (
       !isUuid(input.modelVersionId) ||
       !isUuid(input.audioAssetId) ||
-      !isText(input.text, MAX_TRANSCRIPT_CHARACTERS) ||
+      !isTranscriptText(input.text) ||
       (input.confidence !== null && !isConfidence(input.confidence))
     ) {
       throw requestInvalid(['transcript']);
@@ -499,6 +507,8 @@ export interface MediaProcessingPlan {
   readonly diagnostic_case_id: string;
   readonly asset_id: string;
   readonly status: MediaProcessingStatus;
+  /** The case's status, so a job can stop for a case nobody wants (cancelled or closed). */
+  readonly case_status: DiagnosticCaseAggregate['case']['status'];
   readonly content_type: string;
   readonly size_bytes: number;
   /** The governed duration limit, or null when none is set (OD-W2-02 placeholder). */
@@ -553,6 +563,7 @@ export async function getMediaProcessingPlan(
       diagnostic_case_id: aggregate.case.id,
       asset_id: asset.id,
       status: asset.processingStatus,
+      case_status: aggregate.case.status,
       content_type: asset.contentType,
       size_bytes: asset.sizeBytes,
       max_duration_seconds: runtime.mediaLimits?.maxDurationSeconds ?? null,
