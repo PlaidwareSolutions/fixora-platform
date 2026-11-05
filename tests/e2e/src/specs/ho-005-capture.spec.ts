@@ -107,7 +107,7 @@ async function constraintsSeen(page: Page): Promise<void> {
       w.__constraints.push(constraints);
       // this machine has no audio input and headless Chromium waits for one forever, so a request
       // for audio alone is answered with a silent synthetic stream; the app code is unchanged
-      if (constraints.audio === true && constraints.video === false) {
+      if (constraints?.audio === true && constraints.video === false) {
         const context = new AudioContext();
         return Promise.resolve(context.createMediaStreamDestination().stream);
       }

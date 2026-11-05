@@ -205,7 +205,8 @@ case id is the only thing in the URL.
   link is a credential: never logged, reported, stored or put in a URL or an error message.
 - **Configuration:** optional public key `PUBLIC_STORAGE_ORIGIN` (the storage origin the signed
   links point at) is added to `connect-src` and to nothing else; unset, uploads are blocked by the
-  CSP. `Permissions-Policy` is now `camera=(self), microphone=(self), geolocation=()`.
+  CSP. It is deliberately not in `.env.example`: the Railway rules read every key of that file as a
+  required variable (`scripts/railway/rules.mjs`), and this one is optional until the owner sets it. `Permissions-Policy` is now `camera=(self), microphone=(self), geolocation=()`.
 - **Funnel events** (names and closed reasons only): `capture_consent_granted`,
   `capture_permission_denied`, `upload_started`, `upload_retried`, `upload_confirmed`,
   `upload_failed`, `capture_submitted`.
