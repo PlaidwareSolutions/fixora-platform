@@ -72,3 +72,20 @@ Each is broken once after the commit, the test watched failing, restored with `g
 6. *Clock skew.* The link's expiry is the server's timestamp compared with the local clock; a skewed clock could reuse an expired link once; the second failure forces a new link. Bounded.
 7. *Dead ends.* Every failed state has a visible message and the support path; no automatic loop exists.
 8. *Hidden coupling to the other lanes.* This lane touches `domains/diagnosis-ai` (queries, settings, application entry, manifest, one value object), `contracts/**`, `packages/api-client/src/generated/**`; the DIAG-007 lane's migration `0029` and orchestrator do not overlap with these lines but share `application.ts` and the OpenAPI file: merge conflicts are text-only.
+
+## 6. Files
+
+New: `domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts` (+ test), `apps/api/src/test-support/e2e-storage.ts`, `apps/api/src/ho-005-capture.integration.test.ts`, `apps/homeowner/src/lib/capture/*` (limits, media-state, uploader, flow, camera, steps and their tests, source scan), `apps/homeowner/src/components/capture/*`, `apps/homeowner/src/app/diagnose/status/page.tsx`, `tests/e2e/src/specs/ho-005-capture.spec.ts`. Changed: Diagnosis settings, queries, application entry, manifest and dto; the capture route; OpenAPI and its generated copies; the spec amendment A-23; the E2E composition (real consent adapter, loopback storage, limits) and harness (storage controls, ports, Chromium fake-device flags); the homeowner config, headers, proxy, routes, reporting; `Permissions-Policy` assertion of `ho-001-journeys.spec.ts`; the capture placeholder removed from the HO-004 views and its E2E line updated.
+
+## 7. Changes of this lane that touch other work
+
+- Amendment **A-23** (renumbered from A-19 at the coordinator's request; FIX-DIAG-007 holds A-19 to A-22). One query `GetCaptureRequirements`, one governed value `captureWording`; no migration, no event, no command.
+- `Permissions-Policy` changes for every page of the app (camera and microphone to `self`); a prompt appears only when `getUserMedia` is called from a press.
+
+## 8. Hand-offs and what is not done
+
+- **AC-08 and Primary Flow step 8 (Staging signed-upload smoke): not built.** The smoke is anonymous and read-only by design, no deployed API has a test actor (test actors exist only under `apps/api/src/test-support`, excluded from the build), there is no delete operation for a stored object, and the proof needs the sealed R2 variables. To close it the owner would have to decide and do: (1) how a smoke actor exists on Staging (a dedicated registered account with a credential held by the engineering lead, or a route; either is a credential or a new deployed surface); (2) set the sealed `R2_*` variables on Staging (OD-DEP-005-05) and the CORS rule via `r2.mjs apply`; (3) set `PUBLIC_STORAGE_ORIGIN` on `homeowner-web` (the R2 S3 endpoint origin) and the Diagnosis media limits (OD-W2-02), without which no deployed environment offers upload; (4) agree how the proof object is deleted (a lifecycle rule under the fixed proof prefix, or a delete the smoke performs with the key). Then the smoke gains the check. No Railway, Staging or Development action was taken.
+- **AC-04 Staging half** (private storage on Staging) waits on the same items.
+- **Server enforcement of the people-in-frame order** is not built (A-23 states it): counsel question.
+- **Minimum evidence before send** is not enforced (OD-DIAG-002-02 open): a case may be sent with no asset.
+- The safety answers are not policy input; no screen says they were assessed.

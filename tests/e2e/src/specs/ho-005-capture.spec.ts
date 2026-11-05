@@ -1,0 +1,479 @@
+import type { Page } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  STORAGE_ORIGIN,
+  api,
+  createHouseholdFor,
+  createPropertyFor,
+  ensureFixtureZone,
+  expect,
+  expireStorageLinks,
+  refuseStorage,
+  scriptSafety,
+  storedObjects,
+  test,
+} from '../harness/index.js';
+import type { TestPrincipal } from '../harness/index.js';
+
+/**
+ * FIX-HO-005 against the real API composition: the real Authorizer, PostgreSQL, the real consent
+ * ledger behind the upload gate, a loopback object store a browser can reach (it refuses and
+ * expires links like R2), and a fake camera and microphone stream. Every consent, people-in-frame
+ * and guidance text on the screens is the server's placeholder; the media limits are E2E test data.
+ */
+const FILE_NAME = 'zq-private-name.webm';
+const PEOPLE_KEY = 'people_in_frame_confirmed';
+
+interface CaseData {
+  readonly diagnostic_case_id: string;
+  readonly version: number;
+  readonly intake_answers: readonly { question_key: string; answer: unknown }[];
+  readonly media: readonly { asset_id: string; verified: boolean; processing_status: string }[];
+}
+
+test.beforeAll(async () => {
+  await ensureFixtureZone();
+});
+test.afterEach(async () => {
+  await scriptSafety('unresolved');
+  await refuseStorage(0);
+});
+
+async function newCase(principal: TestPrincipal): Promise<string> {
+  const householdId = await createHouseholdFor(principal);
+  const propertyId = await createPropertyFor(principal, householdId);
+  const made = await api<CaseData>(principal, 'POST', '/diagnostics', { property_id: propertyId });
+  if (made.status !== 201) throw new Error(`create case answered ${String(made.status)}`);
+  return made.body.data?.diagnostic_case_id ?? '';
+}
+
+const readCase = async (principal: TestPrincipal, caseId: string): Promise<CaseData> => {
+  const answer = await api<CaseData>(principal, 'GET', `/diagnostics/${caseId}`);
+  if (answer.body.data === undefined) throw new Error('case not readable');
+  return answer.body.data;
+};
+
+async function grantConsent(principal: TestPrincipal, narration = false): Promise<void> {
+  await api(principal, 'POST', '/me/consents/media_capture/grant', {});
+  if (narration) await api(principal, 'POST', '/me/consents/audio_narration/grant', {});
+}
+
+async function confirmPeople(principal: TestPrincipal, caseId: string): Promise<void> {
+  const current = await readCase(principal, caseId);
+  const done = await api(principal, 'POST', `/diagnostics/${caseId}/intake-answers`, {
+    expected_version: current.version,
+    question_key: PEOPLE_KEY,
+    answer: true,
+  });
+  if (done.status !== 200) throw new Error(`confirm answered ${String(done.status)}`);
+}
+
+/** A ready-to-capture case: consent granted and people confirmed through the API. */
+async function ready(
+  signInAs: (profile: 'homeowner') => Promise<TestPrincipal>,
+  options: { narration?: boolean } = {},
+) {
+  const principal = await signInAs('homeowner');
+  const caseId = await newCase(principal);
+  await grantConsent(principal, options.narration === true);
+  await confirmPeople(principal, caseId);
+  return { principal, caseId };
+}
+
+const file = (name = FILE_NAME, type = 'video/webm', size = 2048) => ({
+  name,
+  mimeType: type,
+  buffer: Buffer.alloc(size, 7),
+});
+
+/** Records every request, console line and navigation of a page. */
+function watch(page: Page) {
+  const requests: { url: string; body: string }[] = [];
+  const consoleLines: string[] = [];
+  page.on('request', (request) => {
+    requests.push({ url: request.url(), body: request.postData() ?? '' });
+  });
+  page.on('console', (message) => consoleLines.push(message.text()));
+  return { requests, consoleLines };
+}
+
+async function constraintsSeen(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __constraints: unknown[] };
+    w.__constraints = [];
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (constraints) => {
+      w.__constraints.push(constraints);
+      // this machine has no audio input and headless Chromium waits for one forever, so a request
+      // for audio alone is answered with a silent synthetic stream; the app code is unchanged
+      if (constraints.audio === true && constraints.video === false) {
+        const context = new AudioContext();
+        return Promise.resolve(context.createMediaStreamDestination().stream);
+      }
+      return original(constraints);
+    };
+  });
+}
+
+const received = (page: Page) => page.getByTestId('asset-state').filter({ hasText: 'Received' });
+
+test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, upload, send last', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const principal = await signInAs('homeowner');
+  const caseId = await newCase(principal);
+  const seen = watch(page);
+  await constraintsSeen(page);
+
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  // the server check ran before anything opened; no active policy is a review: its wording, no all-clear
+  const notice = page.getByTestId('safety-notice');
+  await expect(notice).toHaveAttribute('data-outcome', 'review');
+  await expect(notice.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
+  await expect(page.getByTestId('not-for-release')).toBeVisible();
+  // consent comes first, with the server's purpose text, and the camera is not offered yet
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  await expect(page.getByTestId('consent-media-purpose')).toContainText('PLACEHOLDER');
+  await expect(page.getByRole('button', { name: 'Open the camera' })).toHaveCount(0);
+  await checkAccessibility();
+  await page.getByLabel(/Allow Fixora to take in photos and video/).check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  // people in frame: the server's text; nothing is recorded until the person confirms
+  await expect(page.getByRole('heading', { name: 'People in the picture' })).toBeVisible();
+  expect((await readCase(principal, caseId)).intake_answers).toEqual([]);
+  await checkAccessibility();
+  await page.getByLabel('I confirm').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  // AC-03: recorded with the case before the first asset
+  const before = await readCase(principal, caseId);
+  expect(before.intake_answers).toContainEqual({ question_key: PEOPLE_KEY, answer: true });
+  expect(before.media).toEqual([]);
+  await expect(page.getByTestId('guidance').locator('li').first()).toContainText('PLACEHOLDER');
+  await expect(page.getByRole('button', { name: 'Record spoken narration' })).toHaveCount(0);
+  await checkAccessibility();
+
+  // record a short clip on the fake camera
+  await page.getByRole('button', { name: 'Open the camera' }).click();
+  await expect(page.getByTestId('viewfinder')).toBeVisible();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await expect(received(page)).toHaveCount(1);
+  expect((await storedObjects()).count).toBe(1);
+  const after = await readCase(principal, caseId);
+  expect(after.media.filter((m) => m.verified)).toHaveLength(1);
+  await checkAccessibility();
+
+  // AC-02: the microphone was never asked for, because narration was never consented
+  const constraints = await page.evaluate(
+    () => (window as unknown as { __constraints: { audio?: unknown }[] }).__constraints,
+  );
+  expect(constraints.length).toBeGreaterThan(0);
+  expect(constraints.every((c) => c.audio === false)).toBe(true);
+
+  // submit is the last step and happens once, even on a double press
+  const send = page.getByRole('button', { name: 'Send my case' });
+  await send.dblclick();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+  expect(seen.requests.filter((r) => r.url.endsWith('/submit'))).toHaveLength(1);
+  // the server's wording for the returned outcome (review): not a stop, not an all-clear
+  await expect(page.getByTestId('capture-sent')).toHaveAttribute('data-outcome', 'review');
+  await expect(page.getByTestId('capture-sent')).not.toHaveAttribute('role', 'alert');
+  await checkAccessibility();
+  await page.getByRole('link', { name: 'See progress' }).click();
+  await expect(page.getByTestId('status-placeholder')).toBeVisible();
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+
+  // AC-07: no link, key or name in any URL, console line or API request
+  const storageCalls = seen.requests.filter((r) => r.url.startsWith(STORAGE_ORIGIN));
+  expect(storageCalls.length).toBeGreaterThan(0);
+  const outside = seen.requests.filter((r) => !r.url.startsWith(STORAGE_ORIGIN));
+  for (const request of outside) {
+    expect(request.url).not.toContain(STORAGE_ORIGIN);
+    expect(request.body).not.toContain(STORAGE_ORIGIN);
+    expect(request.body).not.toContain('upload');
+  }
+  for (const line of seen.consoleLines) {
+    expect(line).not.toContain(STORAGE_ORIGIN);
+    expect(line).not.toContain('/upload/');
+  }
+  expect(page.url()).not.toContain('upload');
+  expect(page.url()).not.toContain(STORAGE_ORIGIN);
+});
+
+test('AC-02: with the audio narration consent the microphone is asked for, and the narration uploads as audio', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs, { narration: true });
+  await constraintsSeen(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByRole('button', { name: 'Record spoken narration' }).click();
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'Stop narration' }).click();
+  await expect(received(page)).toHaveCount(1);
+  const constraints = await page.evaluate(
+    () => (window as unknown as { __constraints: { audio?: unknown }[] }).__constraints,
+  );
+  expect(constraints.some((c) => c.audio === true)).toBe(true);
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+});
+
+test('AC-01: declining stops with the server sentence and grants nothing; withdrawing blocks the next request', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  const caseId = await newCase(principal);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByRole('button', { name: 'No thanks' }).click();
+  await expect(page.getByTestId('declined-notice')).toContainText('PLACEHOLDER');
+  const consents = await api<{ consents: { consent_type: string; status: string }[] }>(
+    principal,
+    'GET',
+    '/me/consents',
+  );
+  expect(
+    consents.body.data?.consents.find((c) => c.consent_type === 'media_capture')?.status,
+  ).not.toBe('GRANTED');
+  // without consent the server refuses a link
+  const refused = await api(principal, 'POST', `/diagnostics/${caseId}/media/upload-requests`, {
+    content_type: 'video/webm',
+    size_bytes: 100,
+    purpose: 'diagnostic_original',
+  });
+  expect(refused.body.error?.code).toBe('DIAGNOSIS_MEDIA_CONSENT_REQUIRED');
+
+  // grant, confirm, then withdraw on the page: back at the consent step, and the server refuses again
+  await grantConsent(principal);
+  await confirmPeople(principal, caseId);
+  await page.reload();
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  const again = await api(principal, 'POST', `/diagnostics/${caseId}/media/upload-requests`, {
+    content_type: 'video/webm',
+    size_bytes: 100,
+    purpose: 'diagnostic_original',
+  });
+  expect(again.body.error?.code).toBe('DIAGNOSIS_MEDIA_CONSENT_REQUIRED');
+});
+
+test('a reload keeps the place: consent and the people confirmation come from the server', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+});
+
+test('AC-09: a refused camera explains and offers file selection, and the upload still works', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () =>
+      Promise.reject(Object.assign(new Error('refused'), { name: 'NotAllowedError' }));
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByRole('button', { name: 'Open the camera' }).click();
+  await expect(page.getByTestId('camera-denied')).toBeVisible();
+  await checkAccessibility();
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(received(page)).toHaveCount(1);
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+});
+
+test('local validation uses the limits the server returned: a type or size over them is refused with nothing sent', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  const seen = watch(page);
+  const stored = (await storedObjects()).count;
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await page.getByLabel('Choose photos or video').setInputFiles(file('a.mp4', 'video/mp4'));
+  await page
+    .getByLabel('Choose photos or video')
+    .setInputFiles(file('b.webm', 'video/webm', 5_000_001));
+  await expect(page.getByTestId('refusals').locator('li')).toHaveCount(2);
+  expect(seen.requests.filter((r) => r.url.includes('/media/upload-requests'))).toHaveLength(0);
+  expect((await storedObjects()).count).toBe(stored);
+});
+
+test('AC-05: a refused store is retried and replaced; the case ends with one verified asset and none unfinished', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  const stored = (await storedObjects()).count;
+  // two refusals fail the first link twice, so a new asset and link are used (the old one is abandoned)
+  await refuseStorage(2);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(received(page)).toHaveCount(1);
+  expect((await storedObjects()).count).toBe(stored + 1);
+  const data = await readCase(principal, caseId);
+  expect(data.media.filter((m) => m.verified)).toHaveLength(1);
+  expect(data.media.filter((m) => !m.verified && m.processing_status !== 'REJECTED')).toHaveLength(
+    0,
+  );
+  expect(seen.requests.filter((r) => r.url.includes('/media/upload-requests')).length).toBe(2);
+  expect(seen.requests.filter((r) => r.url.includes('/abandon')).length).toBe(1);
+  // the failed sends were three attempts on two links, and the file name never left the page
+  for (const request of seen.requests) {
+    expect(request.url).not.toContain(FILE_NAME);
+    expect(request.body).not.toContain(FILE_NAME);
+  }
+});
+
+test('AC-05: a link that expired on its way is never sent again; a new link and asset take its place', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  const putUrls: string[] = [];
+  let expired = false;
+  await page.route(`${STORAGE_ORIGIN}/**`, async (route) => {
+    if (route.request().method() === 'PUT') {
+      putUrls.push(route.request().url());
+      if (!expired) {
+        expired = true;
+        await expireStorageLinks();
+      }
+    }
+    await route.continue();
+  });
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(received(page)).toHaveCount(1);
+  expect(new Set(putUrls).size).toBe(2);
+  const last = putUrls.at(-1);
+  expect(putUrls.filter((url) => url === last)).toHaveLength(1);
+  const data = await readCase(principal, caseId);
+  expect(data.media.filter((m) => m.verified)).toHaveLength(1);
+  expect(data.media.filter((m) => !m.verified && m.processing_status !== 'REJECTED')).toHaveLength(
+    0,
+  );
+});
+
+test('AC-06: an upload the store never received is not shown as received, and is sent again', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  const before = (await storedObjects()).count;
+  let swallowed = false;
+  await page.route(`${STORAGE_ORIGIN}/**`, async (route) => {
+    if (route.request().method() === 'PUT' && !swallowed) {
+      swallowed = true;
+      // a success answer with CORS headers, but the object is not stored
+      await route.fulfill({
+        status: 200,
+        headers: { 'access-control-allow-origin': '*' },
+        body: '',
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(received(page)).toHaveCount(1);
+  expect((await storedObjects()).count).toBe(before + 1);
+});
+
+test('offline mid-upload: a visible failed state with Resume; back online it finishes without a second asset', async ({
+  page,
+  context,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByTestId('offline-note')).toBeVisible();
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(page.getByTestId('asset-reason')).toContainText('offline', { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Send my case' })).toBeDisabled();
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(received(page)).toHaveCount(1);
+  const data = await readCase(principal, caseId);
+  expect(data.media.filter((m) => m.verified)).toHaveLength(1);
+  expect(data.media.filter((m) => !m.verified && m.processing_status !== 'REJECTED')).toHaveLength(
+    0,
+  );
+});
+
+test('a failed asset never loops: help is offered, and an unfinished asset left by a reload is removed on the page', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await refuseStorage(10);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(page.getByTestId('asset-reason')).toContainText('several tries', {
+    timeout: 20_000,
+  });
+  await expect(page.getByRole('link', { name: 'Ask for help' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send my case' })).toBeDisabled();
+  // the page is reloaded: the file is gone, the server still holds an unfinished asset
+  await page.reload();
+  await expect(page.getByTestId('unfinished')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Send my case' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Remove it' }).click();
+  await expect(page.getByTestId('unfinished')).toHaveCount(0);
+  const data = await readCase(principal, caseId);
+  expect(data.media.filter((m) => !m.verified && m.processing_status !== 'REJECTED')).toHaveLength(
+    0,
+  );
+});
+
+test('a server deny is the stop: the camera never opens and the upload link is refused', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await scriptSafety('deny');
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const stop = page.getByTestId('outcome-stop');
+  await expect(stop).toBeVisible();
+  await expect(stop).toHaveAttribute('role', 'alert');
+  await expect(page.getByRole('button', { name: 'Open the camera' })).toHaveCount(0);
+  await expect(page.getByLabel('Choose photos or video')).toHaveCount(0);
+  const refused = await api(principal, 'POST', `/diagnostics/${caseId}/media/upload-requests`, {
+    content_type: 'video/webm',
+    size_bytes: 100,
+    purpose: 'diagnostic_original',
+  });
+  expect(refused.body.error?.code).toBe('DIAGNOSIS_SAFETY_CHECK_DENIED');
+});
+
+test('the page allows the storage origin and no other in connect-src, and the camera to itself only', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  const response = await page.goto(`/diagnose/capture?case=${caseId}`);
+  const csp = response?.headers()['content-security-policy'] ?? '';
+  const connect = csp.split('; ').find((d) => d.startsWith('connect-src')) ?? '';
+  expect(connect.split(' ')).toEqual(['connect-src', "'self'", API_ORIGIN, STORAGE_ORIGIN]);
+  expect(response?.headers()['permissions-policy']).toContain('camera=(self)');
+});

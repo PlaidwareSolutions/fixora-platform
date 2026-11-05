@@ -1,7 +1,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { API_ORIGIN, CONTROL_ORIGIN, E2E_PORTS, WEB_ORIGIN } from './ports.js';
+import { API_ORIGIN, CONTROL_ORIGIN, E2E_PORTS, STORAGE_ORIGIN, WEB_ORIGIN } from './ports.js';
 
 /**
  * The two servers of the harness (FIX-HO-001 D14), as Playwright `webServer` entries: Playwright
@@ -44,6 +44,7 @@ export const HOMEOWNER_ENV: Readonly<Record<string, string>> = Object.freeze({
   PUBLIC_APP_ENV: 'development',
   PUBLIC_API_BASE_URL: API_ORIGIN,
   PUBLIC_AUTH_PROVIDER: 'fixture',
+  PUBLIC_STORAGE_ORIGIN: STORAGE_ORIGIN,
   NEXT_TELEMETRY_DISABLED: '1',
 });
 
@@ -60,6 +61,7 @@ export function webServers(): WebServerEntry[] {
         E2E_API_PORT: String(E2E_PORTS.api),
         E2E_CONTROL_PORT: String(E2E_PORTS.control),
         E2E_WEB_ORIGIN: WEB_ORIGIN,
+        E2E_STORAGE_PORT: String(E2E_PORTS.storage),
       },
       reuseExistingServer: false,
       timeout: 120_000,

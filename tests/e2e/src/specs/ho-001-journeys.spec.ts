@@ -219,7 +219,7 @@ test('AC-14: every page carries the nonce CSP and the security headers', async (
     expect(headers['content-security-policy']).toContain(API_ORIGIN);
     expect(headers['x-content-type-options']).toBe('nosniff');
     expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
-    expect(headers['permissions-policy']).toBe('camera=(), microphone=(), geolocation=()');
+    expect(headers['permissions-policy']).toBe('camera=(self), microphone=(self), geolocation=()');
     expect(headers['cache-control']).toContain('no-store');
     const nonce = /'nonce-([^']+)'/.exec(headers['content-security-policy'] ?? '')?.[1] ?? '';
     expect(await response.text()).toContain(`nonce="${nonce}"`);

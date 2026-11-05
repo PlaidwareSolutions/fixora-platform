@@ -171,7 +171,8 @@ test('AC-04: all-yes safety answers with an allow from the server offer capture,
   await expect(page.getByTestId('outcome-proceed')).toBeVisible();
   await page.getByRole('link', { name: 'Continue to add photos or video' }).click();
   await expect(page).toHaveURL(/\/diagnose\/capture\?case=[0-9a-f-]{36}$/);
-  await expect(page.getByTestId('capture-placeholder')).toBeVisible();
+  // FIX-HO-005 replaced the placeholder: the capture screen starts with the consent step
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
   await expect(page.getByTestId('outcome-stop')).toHaveCount(0);
 });
 
