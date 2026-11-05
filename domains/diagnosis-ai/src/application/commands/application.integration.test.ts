@@ -183,6 +183,7 @@ describe('FIX-DIAG-002: the application layer', () => {
     const request = (app: DiagnosisApplication, body: unknown) =>
       inTx((tx) =>
         app.commands.requestMediaUpload(tx, {
+          propertyContext: property(),
           actor: { type: 'user', userId: c.userId },
           operationId: newId(),
           caseId: c.caseId,
@@ -233,6 +234,7 @@ describe('FIX-DIAG-002: the application layer', () => {
     consent.grant(c.userId);
     const asked = await inTx((tx) =>
       app.commands.requestMediaUpload(tx, {
+        propertyContext: property(),
         actor: { type: 'user', userId: c.userId },
         operationId: newId(),
         caseId: c.caseId,
@@ -263,6 +265,7 @@ describe('FIX-DIAG-002: the application layer', () => {
     });
     const second = await inTx((tx) =>
       app.commands.requestMediaUpload(tx, {
+        propertyContext: property(),
         actor: { type: 'user', userId: c.userId },
         operationId: newId(),
         caseId: c.caseId,

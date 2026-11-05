@@ -197,3 +197,11 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
 - [ ] Independent review recorded at tier STANDARD (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Scope addition (founder decision round 4, 2026-11-05)
+
+Decision: a server safety check runs after the safety questions and before the camera opens; the check at submit stays the final record; submit moves after capture (FIX-HO-005). This requirement therefore (1) calls a new Diagnosis operation (specification amendment A-18) that runs the deterministic check on a draft case without changing it, (2) shows its outcome with the server's wording (`deny` replaces the flow, `allow` and `review` go to `/diagnose/capture`), and (3) no longer submits: Primary Flow step 5 is superseded, and "submit" in AC-03 is proved by the retry tests of the create and of the check, with the submit path left to FIX-HO-005. `RequestMediaUpload` refuses a `deny` on the server, so a stop is not client-only.
+
+## Scope correction (2026-11-05, review)
+
+AC-09 reads "A member without edit permission is denied by the API". ADR-0012 R20 and migration `0024` give both household roles (`owner` and `member`) the case permissions on their household's properties, so a household member is **not** denied. The ADR wins: AC-09 is read as "a principal with no grant on the property is denied by the API and the screen shows access denied". Stated as **not met as written** in the plan; met as corrected here.

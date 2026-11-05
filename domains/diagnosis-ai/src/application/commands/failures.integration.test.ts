@@ -274,6 +274,7 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
     const ask = () =>
       inTx((tx) =>
         app.commands.requestMediaUpload(tx, {
+          propertyContext: context(),
           actor: user(c.userId),
           operationId: newId(),
           caseId: c.caseId,
@@ -338,6 +339,7 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
     const consentFailure = await refusal(
       inTx((tx) =>
         app.commands.requestMediaUpload(tx, {
+          propertyContext: context(),
           actor: user(c.userId),
           operationId: newId(),
           caseId: c.caseId,
@@ -528,6 +530,7 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
     consent.grant(c.userId);
     const ask = await inTx((tx) =>
       app.commands.requestMediaUpload(tx, {
+        propertyContext: context(),
         actor: user(c.userId),
         operationId: newId(),
         caseId: c.caseId,

@@ -25,10 +25,12 @@ import { isRecord } from '@fixora/shared-types';
 import {
   type CreateCaseInput,
   type CloseInput,
+  type CheckSafetyInput,
   type RecordIntakeInput,
   type SubmitInput,
   closeDiagnosticCase,
   createDiagnosticCase,
+  checkCaseSafety,
   recordIntakeAnswer,
   submitDiagnosticCase,
 } from '../application/commands/case-commands.js';
@@ -92,6 +94,7 @@ import type {
   HumanReviewResponse,
   MediaAssetResponse,
   SubmittedResponse,
+  CheckedSafetyResponse,
   UploadRequestResponse,
 } from '../application/queries/dto.js';
 import {
@@ -231,6 +234,7 @@ export {
 } from '../domain/value-objects/vocabulary.js';
 export { AI_WORKER_KEY } from '../application/commands/runtime.js';
 export type {
+  CheckSafetyInput,
   CloseInput,
   CreateCaseInput,
   RecordIntakeInput,
@@ -281,6 +285,8 @@ export interface DiagnosisCommands {
   readonly createDiagnosticCase: Command<CreateCaseInput, DiagnosticCaseResponse>;
   readonly recordIntakeAnswer: Command<RecordIntakeInput, DiagnosticCaseResponse>;
   readonly submitDiagnosticCase: Command<SubmitInput, SubmittedResponse>;
+  /** A-18: the pre-capture safety check on a draft case; changes and stores nothing. */
+  readonly checkCaseSafety: Command<CheckSafetyInput, CheckedSafetyResponse>;
   readonly requestMediaUpload: Command<RequestMediaUploadInput, UploadRequestResponse>;
   readonly confirmMediaUpload: Command<ConfirmMediaUploadInput, MediaAssetResponse>;
   readonly abandonMediaUpload: Command<AbandonMediaUploadInput, MediaAssetResponse>;
@@ -404,6 +410,7 @@ export function createDiagnosisApplication(
     createDiagnosticCase: bind(createDiagnosticCase),
     recordIntakeAnswer: bind(recordIntakeAnswer),
     submitDiagnosticCase: bind(submitDiagnosticCase),
+    checkCaseSafety: bind(checkCaseSafety),
     requestMediaUpload: bind(requestMediaUpload),
     confirmMediaUpload: bind(confirmMediaUpload),
     abandonMediaUpload: bind(abandonMediaUpload),

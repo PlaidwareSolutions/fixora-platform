@@ -158,6 +158,7 @@ describe('FIX-DIAG-002 review fixes', () => {
     const type = options.type ?? 'video/mp4';
     const asked = await inTx((tx) =>
       app.commands.requestMediaUpload(tx, {
+        propertyContext: context(),
         actor: user(c),
         operationId: newId(),
         caseId: c.caseId,
@@ -584,6 +585,7 @@ describe('FIX-DIAG-002 review fixes', () => {
     const ask = (body: unknown) =>
       inTx((tx) =>
         app.commands.requestMediaUpload(tx, {
+          propertyContext: context(),
           actor: user(c),
           operationId: newId(),
           caseId: c.caseId,
@@ -832,6 +834,7 @@ describe('FIX-DIAG-002 review fixes', () => {
     const error = await refusal(
       inTx((tx) =>
         none.app.commands.requestMediaUpload(tx, {
+          propertyContext: context(),
           actor: user(c),
           operationId: newId(),
           caseId: c.caseId,

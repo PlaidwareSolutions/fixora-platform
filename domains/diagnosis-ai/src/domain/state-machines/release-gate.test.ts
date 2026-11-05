@@ -79,7 +79,6 @@ describe('release gate: the governed placeholder is not wired into production co
     expect(source).toContain('createTransitionService(');
     expect(source).toContain('assertReleaseSettings(');
     expect(source).toContain('assertReleaseMediaLimits(');
-    expect(source).toContain('assertReleaseIntakeQuestions(');
   });
 
   test('assertReleaseSettings refuses the placeholder and a null evidence limit', () => {

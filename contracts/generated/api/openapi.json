@@ -6825,11 +6825,128 @@
         ]
       }
     },
+    "/api/v1/diagnostics/{diagnosticId}/safety-check": {
+      "post": {
+        "operationId": "checkCaseSafety",
+        "summary": "Check the safety of a draft case",
+        "description": "CheckCaseSafety (specification amendment A-18): runs the same deterministic safety check as the submit on a draft case, before the camera opens. It changes no case state and stores no safety check; a deny writes one audit row (identifiers and outcome only). No active policy yields review, never allow. Permission diagnostic.submit.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCaseSafetyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The outcome of the check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CheckedSafetyResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_EDITABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_PROPERTY_ARCHIVED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/diagnostics/{diagnosticId}/media/upload-requests": {
       "post": {
         "operationId": "requestMediaUpload",
         "summary": "Request a media upload link",
-        "description": "RequestMediaUpload: needs the media capture consent (and the audio narration consent for audio); inserts an unverified asset and signs a short-lived upload link for the exact type and size. Permission diagnostic.media.upload.",
+        "description": "RequestMediaUpload: first runs the same deterministic safety check as the submit (amendment A-18) and refuses a deny with DIAGNOSIS_SAFETY_CHECK_DENIED, nothing written; review and no active policy do not refuse, and a port failure fails closed (DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, retryable). Needs the media capture consent (and the audio narration consent for audio); inserts an unverified asset and signs a short-lived upload link for the exact type and size. Permission diagnostic.media.upload.",
         "security": [
           {
             "bearerAuth": []
@@ -6941,6 +7058,8 @@
           "DIAGNOSIS_MEDIA_NOT_FOUND",
           "DIAGNOSIS_MEDIA_NOT_UPLOADED",
           "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_SAFETY_CHECK_DENIED",
+          "DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE",
           "DIAGNOSIS_STORAGE_UNAVAILABLE",
           "DIAGNOSIS_WRITE_REJECTED",
           "IDEMPOTENCY_KEY_INVALID",
@@ -11671,6 +11790,30 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      },
+      "CheckCaseSafetyRequest": {
+        "description": "An empty body: the check reads the case, never an answer.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "CheckedSafetyResponse": {
+        "description": "The outcome of the pre-capture safety check (amendment A-18); nothing is stored.",
+        "type": "object",
+        "required": [
+          "diagnostic_case_id",
+          "safety_check"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "safety_check": {
+            "$ref": "#/components/schemas/SafetyCheckResponse"
+          }
+        }
       },
       "AbandonMediaUploadRequest": {
         "description": "An empty abandon body.",

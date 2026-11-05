@@ -844,6 +844,15 @@ export type RequestMediaUploadRequest = {
 /** An empty confirmation body. */
 export type ConfirmMediaUploadRequest = Readonly<Record<string, never>>;
 
+/** An empty body: the check reads the case, never an answer. */
+export type CheckCaseSafetyRequest = Readonly<Record<string, never>>;
+
+/** The outcome of the pre-capture safety check (amendment A-18); nothing is stored. */
+export type CheckedSafetyResponse = {
+  readonly diagnostic_case_id: string;
+  readonly safety_check: SafetyCheckResponse;
+};
+
 /** An empty abandon body. */
 export type AbandonMediaUploadRequest = Readonly<Record<string, never>>;
 
@@ -1043,6 +1052,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PreliminaryResultResponse;
+  };
+  readonly checkCaseSafety: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: CheckCaseSafetyRequest;
+    readonly data: CheckedSafetyResponse;
   };
   readonly submitDiagnosticCase: {
     readonly params: { readonly diagnosticId: string; };

@@ -1,3 +1,6 @@
+import { AppError } from '@fixora/platform-errors';
+import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+
 import { isUuid } from '../../domain/value-objects/checks.js';
 
 /**
@@ -50,7 +53,8 @@ export interface StaticSafetyPolicy extends SafetyPolicyPort {
 }
 
 export function createStaticSafetyPolicy(): StaticSafetyPolicy {
-  let next: Omit<SafetyPolicyDecision, 'decisionId'> | Error = new Error('no script');
+  // unscripted, the fake answers as the real system does until a policy is active: no active version
+  let next: Omit<SafetyPolicyDecision, 'decisionId'> | Error = new AppError(POLICY_UNRESOLVED);
   const requests: SafetyPolicyRequest[] = [];
   return {
     get requests() {

@@ -201,3 +201,7 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
 - [ ] Independent review recorded at tier STANDARD (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Scope correction (founder decision round 4, 2026-11-05)
+
+Preconditions are corrected: the case is a **draft case past the safety check** (FIX-HO-004 runs the server safety check, A-18, before this screen opens), and the Trigger is the homeowner reaching `/diagnose/capture` after that check, not after submitting. The order of the Primary Flow changes: **submit is the last step** of capture (`SubmitDiagnosticCase`, which stays the final record of the check) and replaces step 7's move to status only once the submit is accepted; media can be added only while a case is a draft, which is why submit cannot come first. `RequestMediaUpload` also refuses a safety `deny` (A-18), shown as the server's stop. The submit flow and its idempotency are to be built here (FIX-HO-004 no longer carries them).

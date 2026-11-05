@@ -45,6 +45,12 @@ export interface DiagnosticCaseResponse {
   readonly media: readonly MediaAssetResponse[];
 }
 
+/** The answer of `CheckCaseSafety` (A-18): the outcome of the deterministic check, nothing stored. */
+export interface CheckedSafetyResponse {
+  readonly diagnostic_case_id: string;
+  readonly safety_check: SafetyCheckResponse;
+}
+
 export interface SubmittedResponse {
   readonly diagnostic_case_id: string;
   readonly status: string;

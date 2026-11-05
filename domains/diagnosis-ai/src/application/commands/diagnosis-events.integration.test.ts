@@ -217,6 +217,7 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
     consent.grant(c.userId);
     const asked = await inTx((tx) =>
       app.commands.requestMediaUpload(tx, {
+        propertyContext: property(),
         actor: { type: 'user', userId: c.userId },
         operationId: newId(),
         caseId: c.caseId,
@@ -552,6 +553,7 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
     consent.grant(c.userId);
     const asked = await inTx((tx) =>
       app.commands.requestMediaUpload(tx, {
+        propertyContext: property(),
         actor: { type: 'user', userId: c.userId },
         operationId: newId(),
         caseId: c.caseId,

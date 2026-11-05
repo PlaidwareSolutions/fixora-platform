@@ -179,6 +179,14 @@ describe('FIX-DIAG-006 the AI worker takes a media job off the queue', () => {
     const actor = { type: 'user', userId } as const;
     const asked = await inTx((tx) =>
       diagnosis.commands.requestMediaUpload(tx, {
+        propertyContext: {
+          propertyId: '00000000-0000-4000-8000-0000000000aa',
+          householdId: null,
+          version: 1,
+          scope: { geography: {} },
+          archived: false,
+          hasEquipment: () => Promise.resolve(true),
+        },
         actor,
         operationId: randomUUID(),
         caseId,
