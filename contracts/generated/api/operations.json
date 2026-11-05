@@ -739,6 +739,58 @@
       ]
     },
     {
+      "operationId": "concludeHeldCaseWithResult",
+      "method": "POST",
+      "path": "/api/v1/manage/diagnostic-reviews/{reviewId}/conclude-with-result",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": true,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "DIAGNOSIS_ACTOR_NOT_PERMITTED",
+        "DIAGNOSIS_ANALYSIS_STALE",
+        "DIAGNOSIS_CASE_HELD",
+        "DIAGNOSIS_CASE_NOT_FOUND",
+        "DIAGNOSIS_ESTIMATE_FIGURE_REFUSED",
+        "DIAGNOSIS_ESTIMATE_FINALITY_REFUSED",
+        "DIAGNOSIS_IDEMPOTENCY_MISMATCH",
+        "DIAGNOSIS_INVALID_STATE_TRANSITION",
+        "DIAGNOSIS_NOT_HELD_FOR_PERSON",
+        "DIAGNOSIS_RECORD_MISMATCH",
+        "DIAGNOSIS_REQUEST_INVALID",
+        "DIAGNOSIS_REVIEW_COMPLETED",
+        "DIAGNOSIS_REVIEW_NOT_FOUND",
+        "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
+        "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
+        "DIAGNOSIS_WRITE_REJECTED",
+        "EXPECTED_VERSION_INVALID",
+        "EXPECTED_VERSION_REQUIRED",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
+        "VERSION_CONFLICT"
+      ]
+    },
+    {
       "operationId": "startHumanReview",
       "method": "POST",
       "path": "/api/v1/manage/diagnostic-reviews/{reviewId}/start",
@@ -784,6 +836,32 @@
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
         "VERSION_CONFLICT"
+      ]
+    },
+    {
+      "operationId": "listHeldCases",
+      "method": "GET",
+      "path": "/api/v1/manage/diagnostics/held",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED"
       ]
     },
     {

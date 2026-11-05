@@ -511,6 +511,38 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     }),
     route({
       method: 'POST',
+      path: '/manage/diagnostic-reviews/:reviewId/conclude-with-result',
+      operationId: 'concludeHeldCaseWithResult',
+      permission: DIAGNOSTIC_REVIEW_COMPLETE,
+      resource: onReviewCase,
+      versioned: true,
+      // the named reviewer's own preliminary result for a case held for a person, i.e. one with no
+      // active safety policy (amendment A-20); a refused case is still CASE_HELD
+      errors: [
+        ...COMMAND_ERRORS,
+        REVIEW_NOT_FOUND,
+        error('DIAGNOSIS_ACTOR_NOT_PERMITTED'),
+        error('DIAGNOSIS_CASE_HELD'),
+        error('DIAGNOSIS_NOT_HELD_FOR_PERSON'),
+        error('DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'),
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.concludeHeldCaseWithResult(transactionOf(request), reviewCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/diagnostics/held',
+      operationId: 'listHeldCases',
+      permission: DIAGNOSTIC_REVIEW_READ,
+      // the cases a reviewer can route, with the version to send (amendment A-22)
+      errors: [],
+      handle: async () => ok(await queries.listHeldCases()),
+    }),
+    route({
+      method: 'POST',
       path: '/manage/diagnostics/:diagnosticId/route-to-review',
       operationId: 'routeHeldCaseToReview',
       permission: DIAGNOSTIC_REVIEW_COMPLETE,

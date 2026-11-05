@@ -91,11 +91,38 @@ are built as two commands, two table rows and one event; the record is
 - **No do-it-yourself outcome**: `DIY_RESOLVED` is not a status, outcome or table row (A-14).
 - Migration `0028` adds `safety_guidance_id` and `safety_guidance_version` to `human_reviews`.
 - Open: the hazards and review thresholds (OD-W2-04), the guidance wording (counsel), a reason code
-  for a media-failed review request, and the automatic caller of the routing (`FIX-DIAG-007`).
+  for a media-failed review request. The automatic caller of the routing is the orchestrator of
+  `FIX-DIAG-007` (below).
+
+## Orchestrator support, held cases and the reviewer's result (FIX-DIAG-007, Part 1)
+
+Amendments A-19 to A-22 of the specification. Part 2 (the real AI provider adapter) is not built.
+
+- **`GetOrchestrationPlan`** (internal read, AI worker only, not routed): one snapshot of a case for
+  the orchestrator in `apps/ai-worker` - status, version, `safety_hold`, `media_failed`, the number of
+  uploaded assets still unfinished, and the evidence an analysis may use (`PROCESSED`, active,
+  verified objects only). The keys and texts in it are private and never logged.
+- **One definition of held.** `safetyHoldOf(check)`: `NONE` (the check allowed), `NO_ACTIVE_POLICY`
+  (a stored check that names no policy and did not allow: held for a person) or `REFUSED` (a `deny`,
+  a check that names a policy and did not allow, an absent check). `mediaFailed` counts a failed or
+  rejected-with-code upload only if no later upload of the same kind (object class and media
+  family) is `PROCESSED` and verified later (A-21).
+- **`ConcludeHeldCaseWithResult`** (`POST /api/v1/manage/diagnostic-reviews/{reviewId}/conclude-with-result`):
+  the named reviewer of a `NO_ACTIVE_POLICY` case writes a recommendation code (checked for shape and
+  for figures; no vocabulary is defined) and an optional figure-free scope; the review completes
+  `RESULT_READY`, the case goes `REVIEWING -> PRELIMINARY_RESULT_READY -> CUSTOMER_DECISION`, source
+  `HUMAN_REVIEWED`. One audit row (identifiers only). It stores and changes no check and does not
+  send the case to AI analysis. A `REFUSED` case is `DIAGNOSIS_CASE_HELD`, an `allow` case is
+  `DIAGNOSIS_NOT_HELD_FOR_PERSON`, an escalated case is `DIAGNOSIS_SAFETY_ESCALATION_ACTIVE`.
+  `CompleteHumanReview` is unchanged and still cannot give a refused or no-policy case a result.
+- **`ListHeldCases`** (`GET /api/v1/manage/diagnostics/held`, `diagnostic.review.read`): the held
+  cases in `MEDIA_PROCESSING`, oldest first, with the case version to route at and closed reasons.
+- No migration, no system actor, no event contract was added. `stepOperationId(base, step)` derives
+  the operation ids of the orchestrator and of the second transition of the conclusion.
 
 ## Authorization, audit and failure tests (FIX-DIAG-005)
 
-`apps/api/src/diagnosis-matrix.integration.test.ts` is the authorization matrix: the 15 Diagnosis
+`apps/api/src/diagnosis-matrix.integration.test.ts` is the authorization matrix: the 19 Diagnosis
 routes against six actors on the real `Authorizer`. A new Diagnosis route must be added to its table
 (a test holds the table equal to the running routes). Each sensitive action writes one audit row
 with identifiers only; the failure suites are `failures.integration.test.ts` here and
