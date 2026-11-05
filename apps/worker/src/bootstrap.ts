@@ -57,9 +57,12 @@ import {
   accountDeletionSection,
   accountDeletionSettingsFrom,
   assertRedeliveryHorizon,
+  MARKER_WINDOW_MS,
   eventConsumerSection,
   eventConsumerSettingsFrom,
+  redeliveryHorizonMs,
 } from './event-consumer-config.js';
+import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
 import {
   policyEffectiveDateSection,
   policyEffectiveDateSettingsFrom,
@@ -318,11 +321,22 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             ? {}
             : { prefix: options.consumerQueuePrefix }),
         });
+        // FIX-EVT-003B: redispatches a published event whose job Redis lost; rows older than the
+        // marker window less the redelivery horizon are recorded for an operator, never resent
+        const redispatchJob = createRedispatchJob({
+          database,
+          publisher,
+          consumers: customerIdentity.consumers,
+          logger,
+          telemetry,
+          settings: EVENT_REDISPATCH_SETTINGS,
+          maxAgeMs: MARKER_WINDOW_MS - redeliveryHorizonMs(settings, consumerSettings),
+        });
         const scheduler = createScheduler({
           database,
           logger,
           telemetry,
-          jobs: [retentionJob, policyJob, customerIdentity.accountDeletionJob],
+          jobs: [retentionJob, policyJob, customerIdentity.accountDeletionJob, redispatchJob],
         });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
@@ -371,7 +385,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             options.onHealthListening?.(health.port);
           }
           logger.info('fixora-worker scheduler running', {
-            jobs: [retentionJob.name, policyJob.name, customerIdentity.accountDeletionJob.name],
+            jobs: [
+              retentionJob.name,
+              policyJob.name,
+              customerIdentity.accountDeletionJob.name,
+              redispatchJob.name,
+            ],
             interval_ms: retentionSettings.intervalMs,
             run_bound_ms: retentionSettings.runBoundMs,
             policy_interval_ms: policyJobSettings.intervalMs, // FIX-RISK-004 D9

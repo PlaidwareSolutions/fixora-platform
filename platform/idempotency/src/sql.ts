@@ -108,3 +108,7 @@ export const EXPIRE_HTTP_LEGACY_SQL =
 /** The oldest overdue stamped expiry (`$1` the reference time) and legacy creation time (`$2` the cutoff). */
 export const OLDEST_HTTP_OVERDUE_SQL =
   "SELECT (SELECT min(expires_at) FROM platform.idempotency_records WHERE expires_at IS NOT NULL AND expires_at <= $1 AND operation LIKE 'http:%') AS stamped, (SELECT min(created_at) FROM platform.idempotency_records WHERE expires_at IS NULL AND operation LIKE 'http:%' AND created_at <= $2) AS legacy";
+
+/** FIX-EVT-003B: the markers among the given consumer operations and event ids, one read, no lock. */
+export const SELECT_PROCESSED_EVENTS_SQL =
+  'SELECT operation, idempotency_key FROM platform.idempotency_records WHERE operation = ANY($1::text[]) AND idempotency_key = ANY($2::text[])';

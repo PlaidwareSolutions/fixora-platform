@@ -31,6 +31,7 @@ describe('the entry point', () => {
       'isEventProcessed',
       'isIdempotencyKey',
       'isWebhookSource',
+      'readProcessedEvents',
       'receiveOnce',
       'requestFingerprint',
       'requireIdempotencyKey',

@@ -121,8 +121,22 @@ Metrics: `events.consumer.lag`, `events.consumer.failures`, `events.consumer.dup
 `EVENT_CONSUMER_BACKOFF_MAX_MS`, `EVENT_CONSUMER_JOB_TIMEOUT_MS`, `EVENT_CONSUMER_JOB_RETENTION_MS`,
 `ACCOUNT_DELETION_INTERVAL_MS`, `ACCOUNT_DELETION_RUN_BOUND_MS`. Redis loss is reported by the
 existing `/health/ready` Redis check.
-Open limitation (FIX-EVT-003, recorded by FIX-ID-004): a job lost from Redis after the dispatcher marked its
-outbox row published is not redispatched.
+
+### Scheduled work: redispatch of a lost job (FIX-EVT-003B)
+
+Closes the limitation recorded by FIX-ID-004 (plan section 1.11, item N): a job lost from Redis after
+the dispatcher marked its outbox row published. The scheduler job `event-redispatch` (every 60 s, run
+bound 30 s, pages of 200; engineering constants, no variable) reads the published rows it still
+watches (`redispatch_settled_at` null, migration `0022`). A row is owed to a registered consumer that
+reads its version and has no `consumeOnce` marker and no open failure record. If a consumer is owed
+and Redis no longer holds the job, the stored envelope is published again with the event id as job
+id; consumers apply it under `consumeOnce`, so a redelivery of an applied event changes nothing. A row
+is settled once nothing is owed. A row older than 30 days less the redelivery horizon (the figure
+`assertRedeliveryHorizon` checks) is never resent: it is recorded under `job_failures`
+(`event-redispatch`, `EVENT_REDISPATCH_EXPIRED`) for an operator check. Redis down: the run reports
+`failed` and changes nothing. Log line `event redispatched` (event id, type, consumer, correlation
+id; never the payload); metrics `events.redispatch.redispatched`, `events.redispatch.expired`.
+A row is deleted by the retention job 30 days after publication whether or not it was settled.
 
 ## What is deliberately not here
 

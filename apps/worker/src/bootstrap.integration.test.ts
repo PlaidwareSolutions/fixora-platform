@@ -192,7 +192,13 @@ describe('fixora-worker bootstrap against real services', () => {
     const jobsRan = new Set<unknown>();
     const stopWhenBothRan = (): void => {
       // FIX-RISK-004 D8: the retention job and the policy effective-date job each ran once
-      if (ticks.length >= 2 && jobsRan.size >= 2) controller.abort();
+      if (
+        ticks.length >= 2 &&
+        jobsRan.has(RETENTION_EXPIRY_JOB_NAME) &&
+        jobsRan.has(POLICY_EFFECTIVE_DATE_JOB)
+      ) {
+        controller.abort(); // FIX-EVT-003B: named, not counted, now that a fourth job finishes quickly
+      }
     };
     const observed: LogSink = {
       write(record) {

@@ -10,6 +10,7 @@ describe('the entry points', () => {
       'EVENT_CONSUMER_TIMEOUT',
       'EVENT_DISPATCH_JOB',
       'EVENT_QUEUE_ROUTES',
+      'EVENT_REDISPATCH_EXPIRED',
       'KEY_SEGMENT',
       'MAX_SEGMENT_LENGTH',
       'QUEUE_JOB_STATES',
