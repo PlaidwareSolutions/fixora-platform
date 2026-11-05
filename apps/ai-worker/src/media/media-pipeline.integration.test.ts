@@ -968,7 +968,7 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
       async (_name, method, match) => {
         const c = await openCase();
         const assetId = await uploadAsset(c, 'video/mp4', 1000);
-        const crash = dieAfterCommit(method, match as never);
+        const crash = dieAfterCommit(method, match);
         const r = rig({ app: crash.app, database: crash.database });
         r.toolkit.varyBytes();
         r.toolkit.script(keyOf(c, assetId), videoScript);
