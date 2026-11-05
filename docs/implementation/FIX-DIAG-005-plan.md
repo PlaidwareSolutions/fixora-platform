@@ -215,3 +215,11 @@ Independent HIGH review ran at `e939834` (no blocker, 6 major, 12 minor) and re-
 ### 10.5 Open items and proposed amendments
 
 A-16 (a reason code for the review request of a media-failed case, and a human-triggered escalation: a `HUMAN_REVIEW_REQUESTED` v2 or a new event); RISK-006 H-1 (whether the close waits for the Trust & Risk finding); the automatic caller of `RouteHeldCaseToReview` (FIX-DIAG-007); the hold-port consumer (FIX-DIAG-008); a script for the named engineer (OD-W2-05); the hazards, review thresholds and guidance wording (OD-W2-04, counsel). Release: `assertReleaseSettings` refuses a release composition until counsel-approved guidance is listed, so no production API can start until then (stated in the README).
+
+### 10.6 Completion
+
+Battery at `50cc7f3`: all 16 steps exit 0, integration on PostgreSQL 16 and 18 and E2E among them; CI green on the same commit. The commit after it adds only this section. The last fix commit (`http.server.denied`, the waiting-case actor test, carriers and plan lines) was read by the lead, not by the independent reviewer.
+
+One unexplained observation stays open: an earlier battery run at `0aba03b` showed integration failures in `customer-identity` and `trust-risk` with very long durations. They did not recur, and they were not investigated.
+
+**After merge:** migration 0028 applies on deploy; no new Railway variable. Smoke on Development and Staging once main CI has finished and the deploy is done. Production stays refused by `assertReleaseSettings` until counsel-approved guidance is listed.
