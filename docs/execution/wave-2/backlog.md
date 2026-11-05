@@ -1,6 +1,6 @@
 # Wave 2 consolidated development backlog
 
-**Derived view, not authority.** The requirement files in `docs/requirements/wave-2/` and `execution-sequence.md` are authoritative. Rows FIX-DIAG-001 (PR #196, `d350481`) and FIX-DIAG-003 (PR #199, `a7b598d`) are DONE (2026-11-04, lane A), and FIX-EVT-003B (PR #208, `ce69f84`) is DONE (2026-11-04), and FIX-DIAG-002 (PR #207, `2559d83`), FIX-DIAG-004 Part A (PR #214, `8abcdc5`), FIX-DIAG-006 (PR #216, `2a75ade`), FIX-RISK-006 (PR #217, `83139ba`) and FIX-DIAG-005 (PR #219, `8c15c4f`) are DONE (2026-11-05); all other rows are READY and NOT STARTED; nothing else is eligible until the Wave 2 entry gates hold (the Wave 1 exit gate and the owner's approval of the sequence). Exception: lane A (FIX-DIAG-001 and FIX-DIAG-003) is approved to start alongside Wave 1 (2026-11-03).
+**Derived view, not authority.** The requirement files in `docs/requirements/wave-2/` and `execution-sequence.md` are authoritative. Rows FIX-DIAG-001 (PR #196, `d350481`) and FIX-DIAG-003 (PR #199, `a7b598d`) are DONE (2026-11-04, lane A), and FIX-EVT-003B (PR #208, `ce69f84`) is DONE (2026-11-04), and FIX-DIAG-002 (PR #207, `2559d83`), FIX-DIAG-004 Part A (PR #214, `8abcdc5`), FIX-DIAG-006 (PR #216, `2a75ade`), FIX-RISK-006 (PR #217, `83139ba`), FIX-DIAG-005 (PR #219, `8c15c4f`) and FIX-HO-004 (PR #221, `dcece01`) are DONE (2026-11-05); all other rows are READY and NOT STARTED; nothing else is eligible until the Wave 2 entry gates hold (the Wave 1 exit gate and the owner's approval of the sequence). Exception: lane A (FIX-DIAG-001 and FIX-DIAG-003) is approved to start alongside Wave 1 (2026-11-03).
 
 Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE and every ADR Accepted), `blocked by <IDs>`. The early-start column is the analysis of the sequence, not an approval.
 
@@ -13,7 +13,7 @@ Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE a
 | 05 | FIX-DIAG-006 | Diagnosis & AI: media processing jobs (Part B) | done: merged 2026-11-05, PR #216 (`2a75ade`), migration 0025 | OD-W2-02 limits (placeholders) |
 | 06 | FIX-RISK-006 | Trust & Risk: risk findings | done: merged 2026-11-05, PR #217 (`83139ba`), migrations 0026 and 0027 | OD-W2-04 for real severity |
 | 07 | FIX-DIAG-005 | Diagnosis & AI: authorization, policy, audit and failure tests | done: merged 2026-11-05, PR #219 (`8c15c4f`), migration 0028 | OD-W2-05 (operational half; turnaround open) |
-| 08 | FIX-HO-004 | Start diagnostic intake | Cannot | OD-W2-03, OD-W2-04 |
+| 08 | FIX-HO-004 | Start diagnostic intake | done: merged 2026-11-05, PR #221 (`dcece01`), no migration | OD-W2-03, OD-W2-04 |
 | 09 | FIX-HO-005 | Guided video capture and upload | Cannot | OD-W2-02, OD-W2-07, OD-DEP-005-05 |
 | 10 | FIX-HO-006 | Diagnostic processing status | Cannot | OD-W2-05 (turnaround target still open) |
 | 11 | FIX-HO-007 | Diagnostic result and safety guidance | Cannot | OD-W2-04, OD-W2-07 (OD-W2-06 decided: no figures) |
