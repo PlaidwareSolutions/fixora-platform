@@ -163,6 +163,16 @@ describe('FIX-RISK-005 authorization matrix (AC-01 to AC-05)', () => {
         ...(principal === undefined ? {} : { principal }),
       }),
     },
+    {
+      operationId: 'listRiskQueue',
+      hidden: false,
+      request: (principal) => ({
+        operationId: 'listRiskQueue',
+        method: 'GET',
+        path: '/api/v1/manage/risk-findings',
+        ...(principal === undefined ? {} : { principal }),
+      }),
+    },
   ];
 
   /** The matrix's authoriser: the two admins hold every key; one user only the hold read. */
@@ -248,6 +258,7 @@ describe('FIX-RISK-005 authorization matrix (AC-01 to AC-05)', () => {
       'placeRetentionHold',
       'releaseRetentionHold',
       'getRetentionHolds',
+      'listRiskQueue',
     ]);
   });
 

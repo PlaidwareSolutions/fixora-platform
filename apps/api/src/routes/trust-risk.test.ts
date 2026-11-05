@@ -56,12 +56,14 @@ function fakeApplication(
       retirePolicyVersion: command('retire', { operation: retired }),
       placeRetentionHold: command('place'),
       releaseRetentionHold: command('release'),
+      recordRiskFinding: command('record'),
     },
     queries: {
       listPolicies: () => Promise.resolve({ policies: [] }),
       getPolicyVersion: () => Promise.reject(new Error('unused')),
       getPolicyDecision: () => Promise.reject(new Error('unused')),
       getRetentionHolds: () => Promise.reject(new Error('unused')),
+      listRiskQueue: () => Promise.resolve({ findings: [], truncated: false }),
     },
     requests: TRUST_RISK_REQUESTS,
     observations: {
@@ -175,9 +177,10 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
       'retention-hold.release',
     ],
     ['GET', '/api/v1/manage/retention-holds', 'getRetentionHolds', 'retention-hold.read'],
+    ['GET', '/api/v1/manage/risk-findings', 'listRiskQueue', 'risk.finding.read'],
   ];
 
-  test('the eleven routes, each authenticated with access declaring its Trust & Risk permission', () => {
+  test('the twelve routes, each authenticated with access declaring its Trust & Risk permission', () => {
     const list = routes({ log: [], inputs: [] });
     expect(
       list.map((route) => [

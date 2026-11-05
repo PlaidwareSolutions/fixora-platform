@@ -33,9 +33,7 @@
     },
     "kind": {
       "type": "string",
-      "enum": [
-        "SAFETY_ESCALATION"
-      ]
+      "enum": ["SAFETY_ESCALATION"]
     },
     "severity": {
       "type": "string",
@@ -44,24 +42,14 @@
     },
     "status": {
       "type": "string",
-      "enum": [
-        "OPEN",
-        "ACKNOWLEDGED",
-        "CLOSED"
-      ]
+      "enum": ["OPEN", "ACKNOWLEDGED", "CLOSED"]
     },
     "policy_version_id": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "format": "uuid"
     },
     "source_event_id": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "format": "uuid"
     }
   }
