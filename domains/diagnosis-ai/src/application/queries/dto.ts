@@ -1,0 +1,213 @@
+import type {
+  AIAnalysisAggregate,
+  DiagnosticCaseAggregate,
+  HumanReview,
+} from '../../domain/aggregates/model.js';
+import type { SafetyCheck } from '../../infrastructure/repositories/application-repository.js';
+
+/**
+ * The purpose-built response DTOs (API & Contract Specification section 25; FIX-DIAG-002). Snake
+ * case on the wire, like every other domain. A DTO never carries an object key, a bucket, a
+ * checksum, a transcript, an intake answer, reviewer notes, a user id or a signed link, other than
+ * the one link a response hands the client on purpose.
+ */
+export interface MediaAssetResponse {
+  readonly asset_id: string;
+  readonly content_type: string;
+  readonly size_bytes: number;
+  readonly processing_status: string;
+  readonly verified: boolean;
+  /** Set only on the confirmation of an object that does not match: the asset was rejected. */
+  readonly rejection?: 'DIAGNOSIS_MEDIA_MISMATCH';
+  readonly mismatch_fields?: readonly string[];
+}
+
+export interface SafetyCheckResponse {
+  /** `allow`, `deny` or `review`; `review` with no policy when none was active (fail closed). */
+  readonly outcome: 'allow' | 'deny' | 'review';
+  readonly allows_result: boolean;
+  readonly reason_codes: readonly string[];
+}
+
+export interface DiagnosticCaseResponse {
+  readonly diagnostic_case_id: string;
+  readonly property_id: string;
+  readonly equipment_id: string | null;
+  readonly status: string;
+  readonly version: number;
+  readonly created_at: string;
+  readonly intake_answer_count: number;
+  /**
+   * The household's own answers (CONFIDENTIAL): returned to a caller authorised to read the case,
+   * never logged, never audited, never in an event (FIX-DIAG-002 F12).
+   */
+  readonly intake_answers: readonly { readonly question_key: string; readonly answer: unknown }[];
+  readonly media: readonly MediaAssetResponse[];
+}
+
+export interface SubmittedResponse {
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  readonly status_url: string;
+  readonly safety_check: SafetyCheckResponse;
+}
+
+export interface UploadRequestResponse {
+  readonly asset_id: string;
+  readonly upload_url: string;
+  readonly method: 'PUT';
+  readonly expires_at: string;
+  readonly required_headers: Readonly<Record<string, string>>;
+}
+
+export interface AnalysisStatusResponse {
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  readonly latest_analysis_outcome: string | null;
+  readonly review_status: string | null;
+}
+
+export interface PreliminaryResultResponse {
+  /** Always `PRELIMINARY`: the result is not technician-confirmed (invariant 5). */
+  readonly label: 'PRELIMINARY';
+  readonly technician_confirmed: false;
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly recommendations: readonly {
+    readonly recommendation_code: string;
+    readonly source_type: string;
+    readonly confidence: number | null;
+  }[];
+  readonly scope: { readonly scope_version: number; readonly content: unknown } | null;
+}
+
+export interface EvidenceResponse {
+  readonly diagnostic_case_id: string;
+  readonly assets: readonly {
+    readonly asset_id: string;
+    readonly content_type: string;
+    readonly read_url: string;
+    readonly expires_at: string;
+  }[];
+}
+
+export interface AITraceResponse {
+  readonly diagnostic_case_id: string;
+  readonly analyses: readonly {
+    readonly analysis_id: string;
+    readonly outcome: string;
+    readonly provider_key: string;
+    readonly model_version_id: string;
+    readonly prompt_version_id: string;
+    readonly rule_version_id: string;
+    readonly property_context_version: number;
+    readonly recorded_at: string;
+  }[];
+}
+
+export interface HumanReviewResponse {
+  readonly review_id: string;
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly outcome: string | null;
+  readonly version: number;
+  /** The case version a reviewer sends as `expected_version` on start and complete. */
+  readonly case_version: number;
+  readonly requested_at: string;
+}
+
+export interface HumanReviewQueueResponse {
+  readonly reviews: readonly HumanReviewResponse[];
+}
+
+export interface TechnicianDiagnosticBriefResponse {
+  readonly label: 'PRELIMINARY';
+  readonly technician_confirmed: false;
+  readonly diagnostic_case_id: string;
+  readonly property_id: string;
+  readonly equipment_id: string | null;
+  readonly recommendation_codes: readonly string[];
+}
+
+export interface AnalysisRecordedResponse {
+  /** False when the output was malformed and the case was routed to review instead (invariant 4). */
+  readonly accepted: boolean;
+  readonly code: 'DIAGNOSIS_ANALYSIS_REJECTED' | null;
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  readonly analysis_id: string | null;
+  readonly review_id: string | null;
+}
+
+export interface CaseTransitionResponse {
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  readonly review_id: string | null;
+}
+
+export interface EstimateVersionResponse {
+  readonly diagnostic_case_id: string;
+  readonly estimate_id: string;
+  readonly version_number: number;
+  readonly finality: 'NON_FINAL';
+}
+
+export const toMediaResponse = (
+  asset: DiagnosticCaseAggregate['mediaAssets'][number],
+): MediaAssetResponse =>
+  Object.freeze({
+    asset_id: asset.id,
+    content_type: asset.contentType,
+    size_bytes: asset.sizeBytes,
+    processing_status: asset.processingStatus,
+    verified: asset.verifiedAt !== null,
+  });
+
+export const toCaseResponse = (aggregate: DiagnosticCaseAggregate): DiagnosticCaseResponse =>
+  Object.freeze({
+    diagnostic_case_id: aggregate.case.id,
+    property_id: aggregate.case.propertyId,
+    equipment_id: aggregate.case.equipmentId,
+    status: aggregate.case.status,
+    version: aggregate.case.version,
+    created_at: aggregate.case.createdAt.toISOString(),
+    intake_answer_count: aggregate.intakeAnswers.length,
+    intake_answers: Object.freeze(
+      aggregate.intakeAnswers.map((a) => ({ question_key: a.questionKey, answer: a.answer })),
+    ),
+    media: Object.freeze(aggregate.mediaAssets.map(toMediaResponse)),
+  });
+
+export const toSafetyCheckResponse = (check: SafetyCheck): SafetyCheckResponse =>
+  Object.freeze({
+    outcome: check.outcome,
+    allows_result: check.allowsResult,
+    reason_codes: check.reasonCodes,
+  });
+
+export const toReviewResponse = (review: HumanReview, caseVersion: number): HumanReviewResponse =>
+  Object.freeze({
+    review_id: review.id,
+    diagnostic_case_id: review.diagnosticCaseId,
+    status: review.status,
+    outcome: review.outcome,
+    version: review.version,
+    case_version: caseVersion,
+    requested_at: review.requestedAt.toISOString(),
+  });
+
+export const toTraceEntry = (a: AIAnalysisAggregate): AITraceResponse['analyses'][number] =>
+  Object.freeze({
+    analysis_id: a.analysis.id,
+    outcome: a.analysis.outcome,
+    provider_key: a.analysis.providerKey,
+    model_version_id: a.analysis.modelVersionId,
+    prompt_version_id: a.analysis.promptVersionId,
+    rule_version_id: a.analysis.ruleVersionId,
+    property_context_version: a.analysis.propertyContextVersion,
+    recorded_at: a.analysis.recordedAt.toISOString(),
+  });

@@ -2,6 +2,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { IDENTITY_ERRORS } from '@fixora/domain-customer-identity/application';
+import {
+  DIAGNOSIS_APPLICATION_ERRORS,
+  DIAGNOSIS_ERRORS,
+  DIAGNOSIS_TRANSITION_ERRORS,
+} from '@fixora/domain-diagnosis-ai/application';
 import { HOME_ERRORS } from '@fixora/domain-home-intelligence/application';
 import { RISK_ERRORS } from '@fixora/domain-trust-risk/application';
 import { CONTRACT_GRAMMAR, PATH_PREFIXES, loadApiContract } from '@fixora/platform-api-contract';
@@ -60,6 +65,9 @@ const CATALOG = createErrorCatalog([
   ...(IDENTITY_ERRORS as readonly ErrorDefinition[]),
   ...(HOME_ERRORS as readonly ErrorDefinition[]),
   ...(RISK_ERRORS as readonly ErrorDefinition[]),
+  ...DIAGNOSIS_ERRORS,
+  ...DIAGNOSIS_TRANSITION_ERRORS,
+  ...DIAGNOSIS_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -137,7 +145,7 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(61);
+    expect(published).toBe(74);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {

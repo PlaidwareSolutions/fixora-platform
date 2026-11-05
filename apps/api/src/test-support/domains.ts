@@ -6,6 +6,7 @@
  * loudly instead of touching anything. Test-only: excluded from the build.
  */
 import { createCustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
+import { createDiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
 import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
@@ -63,6 +64,15 @@ export function stubApiDomains(): ApiDomains {
       geography: () => Promise.reject(new Error('the route-table stub reads no geography')),
       isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
       environment: 'development' as const,
+    }),
+    diagnosis: Object.freeze({
+      application: createDiagnosisApplication({
+        database: NO_DATABASE,
+        logger,
+        telemetry: NOOP_TELEMETRY,
+      }),
+      propertyContext: () =>
+        Promise.reject(new Error('the route-table stub reads no property context')),
     }),
   });
 }

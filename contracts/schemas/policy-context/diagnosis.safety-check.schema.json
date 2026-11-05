@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intakeAnswerCount", "mediaAssetCount", "audioPresent", "propertyContextVersion"],
+  "properties": {
+    "intakeAnswerCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "mediaAssetCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "audioPresent": {
+      "type": "boolean"
+    },
+    "propertyContextVersion": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

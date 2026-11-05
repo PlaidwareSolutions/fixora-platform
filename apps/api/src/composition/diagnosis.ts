@@ -1,0 +1,110 @@
+import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import {
+  type DiagnosisApplication,
+  type DiagnosisApplicationOptions,
+  type MediaConsentPort,
+  type RetentionHoldPort,
+  type SafetyPolicyPort,
+  createDiagnosisApplication,
+} from '@fixora/domain-diagnosis-ai/application';
+import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
+import type { AppEnvironment } from '@fixora/platform-config';
+import type { Database } from '@fixora/platform-database';
+import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { ObjectStore } from '@fixora/platform-storage';
+import { isRecord } from '@fixora/shared-types';
+
+/**
+ * The Diagnosis & AI composition of `fixora-api` (FIX-DIAG-002 decisions D-1, D-2, D-12, D-17): the
+ * application over the request transaction, with the three ports implemented over the Customer &
+ * Identity and Trust & Risk facades on the decision pool (ADR-0011 P1), and the object store when a
+ * deployment composes one. One module per domain, so no composition module other than the bootstrap
+ * reaches two domains' application entries (`ARCH_ROUTE_SINGLE_APPLICATION`).
+ */
+
+const MEDIA_CONSENT_TYPE = 'media_capture';
+const AUDIO_CONSENT_TYPE = 'audio_narration';
+
+function statusOf(
+  view: Awaited<ReturnType<CustomerIdentityFacade['getEffectiveConsent']>>,
+  type: string,
+): 'GRANTED' | 'NOT_GRANTED' {
+  const row = view.consents.find((consent) => consent.consentType === type);
+  if (row === undefined) throw new Error('the effective consents hold no row for the type');
+  if (row.status === 'GRANTED') return 'GRANTED';
+  if (row.status === 'WITHDRAWN' || row.status === 'NOT_GRANTED') return 'NOT_GRANTED';
+  throw new Error('the consent status is not one this adapter knows');
+}
+
+/** Over `getEffectiveConsent`; a missing row or an unknown status rejects, so the command fails closed. */
+export function createMediaConsentAdapter(
+  facade: Pick<CustomerIdentityFacade, 'getEffectiveConsent'>,
+): MediaConsentPort {
+  return Object.freeze({
+    async readMediaConsent(userId: string) {
+      const view = await facade.getEffectiveConsent(userId);
+      return {
+        mediaCapture: statusOf(view, MEDIA_CONSENT_TYPE),
+        audioNarration: statusOf(view, AUDIO_CONSENT_TYPE),
+      };
+    },
+  });
+}
+
+/** Over `evaluatePolicy` (a `kind: command` port on the S3 allowlist). */
+export function createSafetyPolicyAdapter(
+  facade: Pick<TrustRiskFacade, 'evaluatePolicy'>,
+): SafetyPolicyPort {
+  return Object.freeze({
+    evaluateSafetyCheck: (request: Parameters<SafetyPolicyPort['evaluateSafetyCheck']>[0]) =>
+      facade.evaluatePolicy({ ...request }),
+  });
+}
+
+/** Over `getRetentionHolds`; a rejection propagates, which the caller reads as "held" (S6). */
+export function createRetentionHoldAdapter(
+  facade: Pick<TrustRiskFacade, 'getRetentionHolds'>,
+): RetentionHoldPort {
+  return Object.freeze({
+    async isHeld(subject: Parameters<RetentionHoldPort['isHeld']>[0]) {
+      return (await facade.getRetentionHolds({ subject })).held;
+    },
+  });
+}
+
+export interface DiagnosisCompositionDependencies {
+  readonly database: Database;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  readonly consent: MediaConsentPort;
+  readonly safety: SafetyPolicyPort;
+  readonly retentionHold: RetentionHoldPort;
+  readonly environment: AppEnvironment;
+  /** Composed only by a deployment that wires the `storage` section (D-17). */
+  readonly objectStore?: ObjectStore;
+}
+
+/**
+ * The options the production composition passes: no test-only clock, audit writer or actor
+ * override, and the release gate on in production (D-12): the placeholder governance is refused
+ * there.
+ */
+export function diagnosisApplicationOptions(
+  deps: DiagnosisCompositionDependencies,
+): DiagnosisApplicationOptions {
+  return Object.freeze({
+    database: deps.database,
+    logger: deps.logger,
+    telemetry: deps.telemetry,
+    consent: deps.consent,
+    safety: deps.safety,
+    retentionHold: deps.retentionHold,
+    release: deps.environment === 'production',
+    ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
+  });
+}
+
+export function composeDiagnosis(deps: DiagnosisCompositionDependencies): DiagnosisApplication {
+  if (!isRecord(deps)) throw new TypeError('composeDiagnosis: deps must be an object');
+  return createDiagnosisApplication(diagnosisApplicationOptions(deps));
+}

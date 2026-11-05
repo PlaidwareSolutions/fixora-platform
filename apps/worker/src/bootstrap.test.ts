@@ -184,7 +184,10 @@ describe('startWorker', () => {
   });
 
   test('FIX-RISK-002 D7: the declared policies are empty in Wave 1, and an invalid entry is refused before anything opens', async () => {
-    expect(POLICY_DEFINITIONS).toEqual([]);
+    // FIX-DIAG-002 D-8: the one declared policy is the submit-time safety check
+    expect(POLICY_DEFINITIONS.map((entry) => (entry.definition as { name: string }).name)).toEqual([
+      'diagnosis.safety-check',
+    ]);
     expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);
     const database = countingCreate();
     const error = await startWorker({

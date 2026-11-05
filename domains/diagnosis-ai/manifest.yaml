@@ -47,6 +47,11 @@ operations:
     - PublishPreliminaryResult
     - CreateEstimateVersion
     - CloseDiagnosticCase
+    # Amendment A-6 (2026-11-04): the two transitions the specification names no command for
+    - StartMediaProcessing
+    - StartHumanReview
+    # Amendment A-8 (2026-11-04): the way out of an upload that will not be completed
+    - AbandonMediaUpload
   # Section 8
   queries:
     - GetDiagnosticCase
@@ -96,6 +101,22 @@ sync_dependencies:
   - Home Intelligence for property/equipment context.
   - Trust & Risk for safety/DIY policy.
   - AI provider adapters and R2 storage.
+# ADR-0011 S2 and Verification ("Declared ports"; FIX-DIAG-002 decision D-2): the synchronous
+# cross-domain calls this domain makes, each through a port under src/application/ports/ that a
+# composition-root adapter implements over the provider's facade. Section 11 names the same calls.
+ports:
+  - port: MediaConsent
+    provider: customer-identity
+    operation: GetEffectiveConsent
+    kind: query
+  - port: SafetyPolicy
+    provider: trust-risk
+    operation: EvaluatePolicy
+    kind: command
+  - port: RetentionHold
+    provider: trust-risk
+    operation: GetRetentionHolds
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

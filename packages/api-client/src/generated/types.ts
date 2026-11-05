@@ -784,6 +784,158 @@ export type RetentionHoldListResponse = {
   }>;
 };
 
+/** A new diagnostic case on a property. */
+export type CreateDiagnosticCaseRequest = {
+  readonly property_id: string;
+  readonly equipment_id?: string;
+};
+
+/** A submission at the version the client read (FIX-API-004). */
+export type SubmitDiagnosticCaseRequest = {
+  readonly expected_version: number;
+};
+
+/** A review command at the case version the reviewer read (FIX-API-004). */
+export type ReviewVersionRequest = {
+  readonly expected_version: number;
+};
+
+/** The outcome of a human review, at the case version the reviewer read. */
+export type CompleteHumanReviewRequest = {
+  readonly expected_version: number;
+  readonly outcome: "RESULT_READY" | "MORE_EVIDENCE_REQUIRED" | "HUMAN_REVIEW_REQUIRED" | "SAFETY_ESCALATION" | "UNSUPPORTED";
+  readonly notes?: string;
+};
+
+/** The type, exact size and purpose of one media file (API section 19). */
+export type RequestMediaUploadRequest = {
+  readonly content_type: string;
+  readonly size_bytes: number;
+  readonly purpose: "diagnostic_original" | "diagnostic_audio";
+  readonly checksum?: string;
+};
+
+/** An empty confirmation body. */
+export type ConfirmMediaUploadRequest = Readonly<Record<string, never>>;
+
+/** An empty abandon body. */
+export type AbandonMediaUploadRequest = Readonly<Record<string, never>>;
+
+/** One answer to one intake question, at the version the client read. The answer is private to the household. */
+export type RecordIntakeAnswerRequest = {
+  readonly expected_version: number;
+  readonly question_key: string;
+  readonly answer: unknown;
+};
+
+/** A media asset of a case; the object key and bucket are never returned. */
+export type MediaAssetResponse = {
+  readonly asset_id: string;
+  readonly content_type: string;
+  readonly size_bytes: number;
+  readonly processing_status: string;
+  readonly verified: boolean;
+  readonly rejection?: "DIAGNOSIS_MEDIA_MISMATCH";
+  readonly mismatch_fields?: readonly string[];
+};
+
+/** A diagnostic case. */
+export type DiagnosticCaseResponse = {
+  readonly diagnostic_case_id: string;
+  readonly property_id: string;
+  readonly equipment_id: string | null;
+  readonly status: string;
+  readonly version: number;
+  readonly created_at: string;
+  readonly intake_answer_count: number;
+  readonly intake_answers: ReadonlyArray<{
+    readonly question_key: string;
+    readonly answer: unknown;
+  }>;
+  readonly media: readonly MediaAssetResponse[];
+};
+
+/** The submit-time safety check: allow, deny or review; review with no policy when none was active. */
+export type SafetyCheckResponse = {
+  readonly outcome: "allow" | "deny" | "review";
+  readonly allows_result: boolean;
+  readonly reason_codes: readonly string[];
+};
+
+/** A submitted case with the status URL (API section 20). */
+export type SubmittedDiagnosticCaseResponse = {
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  readonly status_url: string;
+  readonly safety_check: SafetyCheckResponse;
+};
+
+/** A short-lived signed upload link; the client sends the headers unchanged. */
+export type UploadRequestResponse = {
+  readonly asset_id: string;
+  readonly upload_url: string;
+  readonly method: "PUT";
+  readonly expires_at: string;
+  readonly required_headers: Readonly<Record<string, unknown>>;
+};
+
+/** A preliminary result: not technician-confirmed, no figure (OD-W2-06). */
+export type PreliminaryResultResponse = {
+  readonly label: "PRELIMINARY";
+  readonly technician_confirmed: false;
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly recommendations: ReadonlyArray<{
+    readonly recommendation_code: string;
+    readonly source_type: string;
+    readonly confidence: number | null;
+  }>;
+  readonly scope: Readonly<Record<string, unknown>> | null;
+};
+
+/** A human review. */
+export type HumanReviewResponse = {
+  readonly review_id: string;
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly outcome: string | null;
+  readonly version: number;
+  readonly case_version: number;
+  readonly requested_at: string;
+};
+
+/** The open human reviews, oldest first. */
+export type HumanReviewQueueResponse = {
+  readonly reviews: readonly HumanReviewResponse[];
+};
+
+/** Short-lived signed read links for the verified media of a case. */
+export type DiagnosticEvidenceResponse = {
+  readonly diagnostic_case_id: string;
+  readonly assets: ReadonlyArray<{
+    readonly asset_id: string;
+    readonly content_type: string;
+    readonly read_url: string;
+    readonly expires_at: string;
+  }>;
+};
+
+/** The analyses of a case with their version references. */
+export type AITraceResponse = {
+  readonly diagnostic_case_id: string;
+  readonly analyses: ReadonlyArray<{
+    readonly analysis_id: string;
+    readonly outcome: string;
+    readonly provider_key: string;
+    readonly model_version_id: string;
+    readonly prompt_version_id: string;
+    readonly rule_version_id: string;
+    readonly property_context_version: number;
+    readonly recorded_at: string;
+  }>;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -791,6 +943,54 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ApiIdentityResponse;
+  };
+  readonly createDiagnosticCase: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateDiagnosticCaseRequest;
+    readonly data: DiagnosticCaseResponse;
+  };
+  readonly getDiagnosticCase: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DiagnosticCaseResponse;
+  };
+  readonly recordIntakeAnswer: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: RecordIntakeAnswerRequest;
+    readonly data: DiagnosticCaseResponse;
+  };
+  readonly requestMediaUpload: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: RequestMediaUploadRequest;
+    readonly data: UploadRequestResponse;
+  };
+  readonly abandonMediaUpload: {
+    readonly params: { readonly diagnosticId: string; readonly assetId: string; };
+    readonly query: undefined;
+    readonly body: AbandonMediaUploadRequest;
+    readonly data: MediaAssetResponse;
+  };
+  readonly confirmMediaUpload: {
+    readonly params: { readonly diagnosticId: string; readonly assetId: string; };
+    readonly query: undefined;
+    readonly body: ConfirmMediaUploadRequest;
+    readonly data: MediaAssetResponse;
+  };
+  readonly getPreliminaryResult: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PreliminaryResultResponse;
+  };
+  readonly submitDiagnosticCase: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: SubmitDiagnosticCaseRequest;
+    readonly data: SubmittedDiagnosticCaseResponse;
   };
   readonly acceptHouseholdInvitation: {
     readonly params: { readonly invitationId: string; };
@@ -827,6 +1027,36 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RenameGeographyRequest;
     readonly data: CommunityResponse;
+  };
+  readonly listHumanReviewQueue: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: HumanReviewQueueResponse;
+  };
+  readonly completeHumanReview: {
+    readonly params: { readonly reviewId: string; };
+    readonly query: undefined;
+    readonly body: CompleteHumanReviewRequest;
+    readonly data: HumanReviewResponse;
+  };
+  readonly startHumanReview: {
+    readonly params: { readonly reviewId: string; };
+    readonly query: undefined;
+    readonly body: ReviewVersionRequest;
+    readonly data: HumanReviewResponse;
+  };
+  readonly getDiagnosticEvidence: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DiagnosticEvidenceResponse;
+  };
+  readonly getAITrace: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AITraceResponse;
   };
   readonly listMarkets: {
     readonly params: undefined;

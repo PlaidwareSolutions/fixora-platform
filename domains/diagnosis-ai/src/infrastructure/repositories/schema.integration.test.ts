@@ -84,7 +84,15 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
       )
     ).map((r) => r.table_name);
     for (const table of Object.values(ENTITY_TABLES)) expect(tables, table).toContain(table);
-    expect([...tables].sort()).toEqual([...Object.values(ENTITY_TABLES), 'case_operations'].sort());
+    expect([...tables].sort()).toEqual(
+      [
+        ...Object.values(ENTITY_TABLES),
+        'case_operations',
+        // 0023 (FIX-DIAG-002)
+        'case_openings',
+        'safety_checks',
+      ].sort(),
+    );
   });
 
   test('AC-2: no foreign key crosses a schema, in or out of diagnosis', async () => {

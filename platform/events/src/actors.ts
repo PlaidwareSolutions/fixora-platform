@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 6,
+  version: 7,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -126,6 +126,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 6,
       description:
         "The email-verification step of fixora-api (FIX-HO-001, ADR-0014 decision 4; OD-ID-002-02): when the authentication provider reports the signed-in person's email address verified, runs VerifyUser for a PENDING_VERIFICATION account; the only system actor VerifyUser names.",
+    }),
+    Object.freeze({
+      key: 'diagnosis.ai-worker',
+      actor_id: 'f81570c5-595c-45ae-b76a-b534dc923980',
+      kind: 'job',
+      owner: 'FIX-DIAG-002',
+      since: 7,
+      description:
+        'The AI worker of fixora-ai-worker (FIX-DIAG-002, ADR-0012 R4): the actor of the worker-driven Diagnosis & AI commands StartMediaProcessing, StartAnalysis, RecordAIAnalysis, EscalateSafety, RequestHumanReview, PublishPreliminaryResult and CreateEstimateVersion, and the only system actor they accept.',
     }),
   ]),
 });

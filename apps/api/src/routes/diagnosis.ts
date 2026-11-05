@@ -1,0 +1,421 @@
+import {
+  AUTH_FORBIDDEN,
+  type AuthorizationResource,
+  type PermissionDefinition,
+  authorize,
+} from '@fixora/platform-auth';
+import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
+import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
+import type { JsonValue } from '@fixora/shared-types';
+
+import {
+  type CommandResult,
+  DIAGNOSIS_APPLICATION_ERRORS,
+  DIAGNOSIS_ERRORS,
+  DIAGNOSIS_TRANSITION_ERRORS,
+  DIAGNOSTIC_CREATE,
+  DIAGNOSTIC_EVIDENCE_READ,
+  DIAGNOSTIC_MEDIA_UPLOAD,
+  DIAGNOSTIC_READ,
+  DIAGNOSTIC_REVIEW_COMPLETE,
+  DIAGNOSTIC_REVIEW_READ,
+  DIAGNOSTIC_SUBMIT,
+  type DiagnosisApplication,
+  type DiagnosisPermission,
+  type PropertyContext,
+  type UserActor,
+} from '@fixora/domain-diagnosis-ai/application';
+
+import {
+  API_PREFIX,
+  type ApiRequest,
+  type ApiResponse,
+  type RouteAccess,
+  type RouteDefinition,
+  type RouteHandler,
+  defineRoute,
+} from '../http/router.js';
+
+/**
+ * The Diagnosis & AI routes (FIX-DIAG-002 decisions D-1, D-4, D-5, D-21; API & Contract
+ * Specification sections 13 and 18, 19, 20). Every route declares `access` (ADR-0011 S5), authorised
+ * before any transaction opens. A case route authorises on `property:<the case's property>`: the
+ * resource function first asks `diagnostic.read` there, and a deny or an unknown case answers
+ * `DIAGNOSIS_CASE_NOT_FOUND`, the same as an unknown id (AC-02). Every `POST` is idempotent
+ * (FIX-API-003); each handler run uses a fresh `operationId`, so a replay never reaches it. The
+ * property context is read through `propertyContext`, which the bootstrap builds over Home
+ * Intelligence (S4); this module reaches no other domain's application entry
+ * (`ARCH_ROUTE_SINGLE_APPLICATION`). Only the routes the requirement lists are exposed.
+ */
+export interface DiagnosisRoutesOptions {
+  readonly application: DiagnosisApplication;
+  /** Built by the bootstrap over Home Intelligence (D-3); `undefined` for an unknown property. */
+  readonly propertyContext: (propertyId: string) => Promise<PropertyContext | undefined>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const byCode = new Map(
+  [...DIAGNOSIS_ERRORS, ...DIAGNOSIS_TRANSITION_ERRORS, ...DIAGNOSIS_APPLICATION_ERRORS].map(
+    (definition) => [definition.code, definition],
+  ),
+);
+function error(code: string): ErrorDefinition {
+  const definition = byCode.get(code);
+  if (definition === undefined) throw new TypeError(`diagnosisRoutes: no error ${code}`);
+  return definition;
+}
+const CASE_NOT_FOUND = error('DIAGNOSIS_CASE_NOT_FOUND');
+const REVIEW_NOT_FOUND = error('DIAGNOSIS_REVIEW_NOT_FOUND');
+const REQUEST_INVALID = error('DIAGNOSIS_REQUEST_INVALID');
+
+const READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([REQUEST_INVALID, CASE_NOT_FOUND]);
+const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  REQUEST_INVALID,
+  CASE_NOT_FOUND,
+  VERSION_CONFLICT,
+  ...DIAGNOSIS_TRANSITION_ERRORS,
+  error('DIAGNOSIS_WRITE_REJECTED'),
+]);
+const MEDIA_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  REQUEST_INVALID,
+  CASE_NOT_FOUND,
+  VERSION_CONFLICT,
+  error('DIAGNOSIS_MEDIA_LIMITS_NOT_SET'),
+  error('DIAGNOSIS_MEDIA_CONSENT_REQUIRED'),
+  error('DIAGNOSIS_CONSENT_UNAVAILABLE'),
+  error('DIAGNOSIS_STORAGE_UNAVAILABLE'),
+  error('DIAGNOSIS_MEDIA_NOT_FOUND'),
+  error('DIAGNOSIS_MEDIA_NOT_UPLOADED'),
+  error('DIAGNOSIS_MEDIA_MISMATCH'),
+  error('DIAGNOSIS_MEDIA_LIMIT_EXCEEDED'),
+  error('DIAGNOSIS_CASE_NOT_EDITABLE'),
+  error('DIAGNOSIS_WRITE_REJECTED'),
+]);
+
+function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+}
+
+function pathId(request: ApiRequest, param: string, field: string): string {
+  const value = request.params[param];
+  if (value === undefined || !UUID.test(value)) throw requestInvalid([field]);
+  return value;
+}
+
+function actingUser(request: ApiRequest): UserActor {
+  const actor = request.actor;
+  if (actor?.kind !== 'user') {
+    // createRequestListener makes this unreachable on a route without allowUnregistered
+    throw new Error('a diagnosis route was reached without a registered actor');
+  }
+  return Object.freeze({ type: 'user', userId: actor.id });
+}
+
+function transactionOf(request: ApiRequest): Transaction {
+  if (request.transaction === undefined) {
+    throw new Error('a diagnosis command was reached without its request transaction');
+  }
+  return request.transaction;
+}
+
+function respond<D>(result: CommandResult<D>, status: 200 | 201 | 202): ApiResponse {
+  return { status, data: result.data as unknown as JsonValue };
+}
+
+const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonValue });
+
+function access(declared: DiagnosisPermission, resource?: RouteAccess['resource']): RouteAccess {
+  const permission: PermissionDefinition = declared.permission;
+  return Object.freeze({ permission, ...(resource === undefined ? {} : { resource }) });
+}
+
+export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinition[] {
+  const { application, propertyContext } = options;
+  const { commands, queries } = application;
+
+  /** `property:<id>` of the case after `diagnostic.read` on it; a deny is the not-found answer. */
+  async function visibleCase(request: ApiRequest): Promise<AuthorizationResource> {
+    const caseId = pathId(request, 'diagnosticId', 'diagnostic_case_id');
+    const propertyId = await queries.resolveCaseProperty(caseId);
+    if (propertyId === undefined) throw new AppError(CASE_NOT_FOUND);
+    const resource: AuthorizationResource = Object.freeze({ type: 'property', id: propertyId });
+    try {
+      await authorize(
+        { principal: request.principal, permission: DIAGNOSTIC_READ.permission, resource },
+        { authorizer: request.authorizer },
+      );
+    } catch (failure) {
+      if (isAppError(failure) && failure.code === AUTH_FORBIDDEN.code) {
+        throw new AppError(CASE_NOT_FOUND);
+      }
+      throw failure;
+    }
+    return resource;
+  }
+
+  const onCase = (request: ApiRequest): AuthorizationResource =>
+    Object.freeze({
+      type: 'diagnostic_case',
+      id: pathId(request, 'diagnosticId', 'diagnostic_case_id'),
+    });
+
+  async function onReviewCase(request: ApiRequest): Promise<AuthorizationResource> {
+    const reviewId = pathId(request, 'reviewId', 'review_id');
+    const caseId = await queries.resolveReviewCase(reviewId);
+    // L2: an unknown review is not answered 404 here, before authorisation, or a caller without the
+    // permission could tell known ids from unknown ones. It resolves to a resource that exists for
+    // nobody; the pipeline refuses a non-reviewer 403 either way, and a reviewer meets the command's
+    // own REVIEW_NOT_FOUND.
+    return Object.freeze({ type: 'diagnostic_case', id: caseId ?? reviewId });
+  }
+
+  async function contextOf(propertyId: string): Promise<PropertyContext> {
+    const context = await propertyContext(propertyId);
+    if (context === undefined) throw new AppError(CASE_NOT_FOUND);
+    return context;
+  }
+
+  function route(input: {
+    readonly method: 'GET' | 'POST';
+    readonly path: string;
+    readonly operationId: string;
+    readonly permission: DiagnosisPermission;
+    readonly resource?: RouteAccess['resource'];
+    readonly versioned?: boolean;
+    readonly errors: readonly ErrorDefinition[];
+    readonly handle: RouteHandler;
+  }): RouteDefinition {
+    return defineRoute({
+      method: input.method,
+      path: `${API_PREFIX}${input.path}`,
+      operationId: input.operationId,
+      auth: 'authenticated',
+      ...(input.method === 'POST'
+        ? { body: 'json' as const, idempotency: 'required' as const }
+        : {}),
+      ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+      access: access(input.permission, input.resource),
+      errors: input.errors,
+      handle: input.handle,
+    });
+  }
+
+  const caseCommand = (request: ApiRequest) => ({
+    actor: actingUser(request),
+    operationId: crypto.randomUUID(),
+    caseId: pathId(request, 'diagnosticId', 'diagnostic_case_id'),
+    body: request.body,
+  });
+  const reviewCommand = (request: ApiRequest) => ({
+    actor: actingUser(request),
+    operationId: crypto.randomUUID(),
+    reviewId: pathId(request, 'reviewId', 'review_id'),
+    body: request.body,
+  });
+  const caseId = (request: ApiRequest): string =>
+    pathId(request, 'diagnosticId', 'diagnostic_case_id');
+
+  return [
+    route({
+      method: 'POST',
+      path: '/diagnostics',
+      operationId: 'createDiagnosticCase',
+      permission: DIAGNOSTIC_CREATE,
+      resource: (request) => {
+        const body = request.body;
+        const id =
+          typeof body === 'object' && body !== null
+            ? (body as Record<string, unknown>).property_id
+            : undefined;
+        if (typeof id !== 'string' || !UUID.test(id)) throw requestInvalid(['property_id']);
+        return Object.freeze({ type: 'property', id });
+      },
+      errors: [
+        REQUEST_INVALID,
+        CASE_NOT_FOUND,
+        error('DIAGNOSIS_PROPERTY_ARCHIVED'),
+        error('DIAGNOSIS_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        const { property_id: propertyId, ...rest } = request.body as Record<string, unknown>;
+        return respond(
+          await commands.createDiagnosticCase(transactionOf(request), {
+            actor: actingUser(request),
+            body: rest,
+            propertyContext: await contextOf(propertyId as string),
+          }),
+          201,
+        );
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/diagnostics/:diagnosticId',
+      operationId: 'getDiagnosticCase',
+      permission: DIAGNOSTIC_READ,
+      resource: visibleCase,
+      errors: READ_ERRORS,
+      handle: async (request) => ok(await queries.getDiagnosticCase(caseId(request))),
+    }),
+    route({
+      method: 'POST',
+      path: '/diagnostics/:diagnosticId/submit',
+      operationId: 'submitDiagnosticCase',
+      permission: DIAGNOSTIC_SUBMIT,
+      resource: visibleCase,
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE'),
+        error('DIAGNOSIS_MEDIA_UNVERIFIED'),
+        error('DIAGNOSIS_PROPERTY_ARCHIVED'),
+      ],
+      handle: async (request) => {
+        const propertyId = await queries.resolveCaseProperty(caseId(request));
+        if (propertyId === undefined) throw new AppError(CASE_NOT_FOUND);
+        return respond(
+          await commands.submitDiagnosticCase(transactionOf(request), {
+            ...caseCommand(request),
+            propertyContext: await contextOf(propertyId),
+          }),
+          202,
+        );
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/diagnostics/:diagnosticId/media/upload-requests',
+      operationId: 'requestMediaUpload',
+      permission: DIAGNOSTIC_MEDIA_UPLOAD,
+      resource: visibleCase,
+      errors: MEDIA_ERRORS,
+      handle: async (request) =>
+        respond(
+          await commands.requestMediaUpload(transactionOf(request), caseCommand(request)),
+          201,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/diagnostics/:diagnosticId/media/:assetId/confirm',
+      operationId: 'confirmMediaUpload',
+      permission: DIAGNOSTIC_MEDIA_UPLOAD,
+      resource: visibleCase,
+      errors: MEDIA_ERRORS,
+      handle: async (request) =>
+        respond(
+          await commands.confirmMediaUpload(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            caseId: caseId(request),
+            assetId: pathId(request, 'assetId', 'asset_id'),
+          }),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/diagnostics/:diagnosticId/intake-answers',
+      operationId: 'recordIntakeAnswer',
+      permission: DIAGNOSTIC_CREATE,
+      resource: visibleCase,
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('DIAGNOSIS_CASE_NOT_EDITABLE')],
+      handle: async (request) =>
+        respond(
+          await commands.recordIntakeAnswer(transactionOf(request), caseCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/diagnostics/:diagnosticId/media/:assetId/abandon',
+      operationId: 'abandonMediaUpload',
+      permission: DIAGNOSTIC_MEDIA_UPLOAD,
+      resource: visibleCase,
+      errors: [...MEDIA_ERRORS, error('DIAGNOSIS_MEDIA_VERIFIED')],
+      handle: async (request) =>
+        respond(
+          await commands.abandonMediaUpload(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            caseId: caseId(request),
+            assetId: pathId(request, 'assetId', 'asset_id'),
+          }),
+          200,
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/diagnostics/:diagnosticId/result',
+      operationId: 'getPreliminaryResult',
+      permission: DIAGNOSTIC_READ,
+      resource: visibleCase,
+      errors: [...READ_ERRORS, error('DIAGNOSIS_RESULT_NOT_READY')],
+      handle: async (request) => ok(await queries.getPreliminaryResult(caseId(request))),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/diagnostic-reviews',
+      operationId: 'listHumanReviewQueue',
+      permission: DIAGNOSTIC_REVIEW_READ,
+      errors: [],
+      handle: async () => ok(await queries.listHumanReviewQueue()),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/diagnostic-reviews/:reviewId/start',
+      operationId: 'startHumanReview',
+      permission: DIAGNOSTIC_REVIEW_COMPLETE,
+      resource: onReviewCase,
+      versioned: true,
+      errors: [...COMMAND_ERRORS, REVIEW_NOT_FOUND],
+      handle: async (request) =>
+        respond(
+          await commands.startHumanReview(transactionOf(request), reviewCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/diagnostic-reviews/:reviewId/complete',
+      operationId: 'completeHumanReview',
+      permission: DIAGNOSTIC_REVIEW_COMPLETE,
+      resource: onReviewCase,
+      versioned: true,
+      errors: [...COMMAND_ERRORS, REVIEW_NOT_FOUND],
+      handle: async (request) =>
+        respond(
+          await commands.completeHumanReview(transactionOf(request), reviewCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/diagnostics/:diagnosticId/evidence',
+      operationId: 'getDiagnosticEvidence',
+      permission: DIAGNOSTIC_EVIDENCE_READ,
+      resource: onCase,
+      errors: [
+        ...READ_ERRORS,
+        error('DIAGNOSIS_STORAGE_UNAVAILABLE'),
+        error('DIAGNOSIS_CASE_NOT_UNDER_REVIEW'),
+      ],
+      handle: async (request) =>
+        ok(
+          await queries.getDiagnosticEvidence({
+            caseId: caseId(request),
+            actor: actingUser(request),
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/diagnostics/:diagnosticId/trace',
+      operationId: 'getAITrace',
+      permission: DIAGNOSTIC_REVIEW_READ,
+      errors: READ_ERRORS,
+      handle: async (request) => ok(await queries.getAITrace(caseId(request))),
+    }),
+  ];
+}

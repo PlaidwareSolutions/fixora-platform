@@ -2,8 +2,13 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { isAppError } from '@fixora/platform-errors';
 import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
-import { type DeclaredPolicyEntry, createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import {
+  type DeclaredPolicyEntry,
+  createDeclaredPolicies,
+  createTrustRiskFacade,
+} from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
@@ -27,6 +32,12 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
+import {
+  composeDiagnosis,
+  createMediaConsentAdapter,
+  createRetentionHoldAdapter,
+  createSafetyPolicyAdapter,
+} from './composition/diagnosis.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
@@ -195,6 +206,26 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox,
     });
     const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
+    // FIX-DIAG-002 D-1, D-2, D-12: the Diagnosis & AI application; its three ports run over the
+    // Customer & Identity and Trust & Risk facades on the decision pool (ADR-0011 S2, P1), and the
+    // placeholder governance is refused when APP_ENV is production. No object store is composed
+    // until a deployment wires the storage section (D-17).
+    const trustRiskFacade = createTrustRiskFacade({
+      database: decisionDatabase,
+      declared: declaredPolicies,
+      logger,
+      telemetry,
+      serviceVersion: identity.service_version,
+    });
+    const diagnosis = composeDiagnosis({
+      database,
+      logger,
+      telemetry,
+      consent: createMediaConsentAdapter(identityFacade),
+      safety: createSafetyPolicyAdapter(trustRiskFacade),
+      retentionHold: createRetentionHoldAdapter(trustRiskFacade),
+      environment: config.runtime.APP_ENV,
+    });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -221,6 +252,39 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
             environment: config.runtime.APP_ENV,
             telemetry,
+          },
+          // D-3 (ADR-0011 S4): the property facts a case route passes in, read from Home
+          // Intelligence and its geography facade; an unknown property is `undefined`
+          diagnosis: {
+            application: diagnosis,
+            propertyContext: async (propertyId) => {
+              let property;
+              try {
+                property = await homeIntelligence.queries.getProperty(propertyId);
+              } catch (error) {
+                if (isAppError(error) && error.code === 'HOME_PROPERTY_NOT_FOUND') return undefined;
+                throw error;
+              }
+              const node = property.geography.service_region_id ?? property.geography.market_id;
+              const path = node === null ? undefined : await homeGeography.getGeographyPath(node);
+              return {
+                propertyId,
+                householdId: property.household_id,
+                version: property.version,
+                scope: { geography: path?.found === true ? path.path : {} },
+                archived: property.status === 'ARCHIVED',
+                // L3: the equipment is the property's own; Home Intelligence answers not-found
+                hasEquipment: async (equipmentId: string) => {
+                  try {
+                    await homeIntelligence.queries.getEquipment(propertyId, equipmentId);
+                    return true;
+                  } catch (error) {
+                    if (isAppError(error) && error.code === 'HOME_SUBJECT_NOT_FOUND') return false;
+                    throw error;
+                  }
+                },
+              };
+            },
           },
         },
       ),

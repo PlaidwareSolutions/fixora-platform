@@ -6440,6 +6440,1440 @@
           "VERSION_CONFLICT"
         ]
       }
+    },
+    "/api/v1/diagnostics": {
+      "post": {
+        "operationId": "createDiagnosticCase",
+        "summary": "Open a diagnostic case",
+        "description": "CreateDiagnosticCase on a property the caller may edit: a DRAFT case that records the property-context version it was opened against. Permission diagnostic.create.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDiagnosticCaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DiagnosticCaseResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_PROPERTY_ARCHIVED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/diagnostics/{diagnosticId}": {
+      "get": {
+        "operationId": "getDiagnosticCase",
+        "summary": "A diagnostic case",
+        "description": "GetDiagnosticCase. A case on a property the caller may not see answers 404, the same as an unknown id. Permission diagnostic.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The case.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DiagnosticCaseResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/diagnostics/{diagnosticId}/submit": {
+      "post": {
+        "operationId": "submitDiagnosticCase",
+        "summary": "Submit a diagnostic case",
+        "description": "SubmitDiagnosticCase at the version the client read: runs the deterministic safety check (no active policy yields review, never allow) and returns 202 with the status URL. Permission diagnostic.submit.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitDiagnosticCaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; analysis is asynchronous.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SubmittedDiagnosticCaseResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_ANALYSIS_STALE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_ESTIMATE_FINALITY_REFUSED",
+          "DIAGNOSIS_IDEMPOTENCY_MISMATCH",
+          "DIAGNOSIS_INVALID_STATE_TRANSITION",
+          "DIAGNOSIS_MEDIA_UNVERIFIED",
+          "DIAGNOSIS_PROPERTY_ARCHIVED",
+          "DIAGNOSIS_RECORD_MISMATCH",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_REVIEW_COMPLETED",
+          "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
+          "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
+          "DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/diagnostics/{diagnosticId}/media/upload-requests": {
+      "post": {
+        "operationId": "requestMediaUpload",
+        "summary": "Request a media upload link",
+        "description": "RequestMediaUpload: needs the media capture consent (and the audio narration consent for audio); inserts an unverified asset and signs a short-lived upload link for the exact type and size. Permission diagnostic.media.upload.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestMediaUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The asset and its upload link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UploadRequestResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_EDITABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_CONSENT_UNAVAILABLE",
+          "DIAGNOSIS_MEDIA_CONSENT_REQUIRED",
+          "DIAGNOSIS_MEDIA_LIMITS_NOT_SET",
+          "DIAGNOSIS_MEDIA_LIMIT_EXCEEDED",
+          "DIAGNOSIS_MEDIA_MISMATCH",
+          "DIAGNOSIS_MEDIA_NOT_FOUND",
+          "DIAGNOSIS_MEDIA_NOT_UPLOADED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_STORAGE_UNAVAILABLE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/diagnostics/{diagnosticId}/media/{assetId}/confirm": {
+      "post": {
+        "operationId": "confirmMediaUpload",
+        "summary": "Confirm a media upload",
+        "description": "ConfirmMediaUpload: the server verifies the stored object against the request; only a match marks the asset verified. Permission diagnostic.media.upload.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "required": true,
+            "description": "The media asset id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmMediaUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The asset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MediaAssetResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_EDITABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_CONSENT_UNAVAILABLE",
+          "DIAGNOSIS_MEDIA_CONSENT_REQUIRED",
+          "DIAGNOSIS_MEDIA_LIMITS_NOT_SET",
+          "DIAGNOSIS_MEDIA_LIMIT_EXCEEDED",
+          "DIAGNOSIS_MEDIA_MISMATCH",
+          "DIAGNOSIS_MEDIA_NOT_FOUND",
+          "DIAGNOSIS_MEDIA_NOT_UPLOADED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_STORAGE_UNAVAILABLE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/diagnostics/{diagnosticId}/intake-answers": {
+      "post": {
+        "operationId": "recordIntakeAnswer",
+        "summary": "Record an intake answer",
+        "description": "RecordIntakeAnswer at the version the client read: one current answer per question while the case is a draft. The answer is private to the household and is never logged. Permission diagnostic.create.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordIntakeAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The case.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DiagnosticCaseResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_ANALYSIS_STALE",
+          "DIAGNOSIS_CASE_NOT_EDITABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_ESTIMATE_FINALITY_REFUSED",
+          "DIAGNOSIS_IDEMPOTENCY_MISMATCH",
+          "DIAGNOSIS_INVALID_STATE_TRANSITION",
+          "DIAGNOSIS_RECORD_MISMATCH",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_REVIEW_COMPLETED",
+          "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
+          "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/diagnostics/{diagnosticId}/media/{assetId}/abandon": {
+      "post": {
+        "operationId": "abandonMediaUpload",
+        "summary": "Abandon a media upload",
+        "description": "AbandonMediaUpload: rejects an upload that was requested and will not be completed, which frees its slot and unblocks the submit. A verified asset cannot be abandoned. Permission diagnostic.media.upload.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "required": true,
+            "description": "The media asset id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbandonMediaUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The asset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MediaAssetResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_EDITABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_CONSENT_UNAVAILABLE",
+          "DIAGNOSIS_MEDIA_CONSENT_REQUIRED",
+          "DIAGNOSIS_MEDIA_LIMITS_NOT_SET",
+          "DIAGNOSIS_MEDIA_LIMIT_EXCEEDED",
+          "DIAGNOSIS_MEDIA_MISMATCH",
+          "DIAGNOSIS_MEDIA_NOT_FOUND",
+          "DIAGNOSIS_MEDIA_NOT_UPLOADED",
+          "DIAGNOSIS_MEDIA_VERIFIED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_STORAGE_UNAVAILABLE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/diagnostics/{diagnosticId}/result": {
+      "get": {
+        "operationId": "getPreliminaryResult",
+        "summary": "The preliminary result",
+        "description": "GetPreliminaryResult: labelled preliminary and not technician-confirmed; carries no price or range. Permission diagnostic.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PreliminaryResultResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_RESULT_NOT_READY",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/diagnostic-reviews": {
+      "get": {
+        "operationId": "listHumanReviewQueue",
+        "summary": "The human review queue",
+        "description": "ListHumanReviewQueue: open reviews, oldest first. Permission diagnostic.review.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The queue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/HumanReviewQueueResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/diagnostic-reviews/{reviewId}/start": {
+      "post": {
+        "operationId": "startHumanReview",
+        "summary": "Start a human review",
+        "description": "StartHumanReview at the case version the reviewer read. Permission diagnostic.review.complete.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reviewId",
+            "in": "path",
+            "required": true,
+            "description": "The human review id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/HumanReviewResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_ANALYSIS_STALE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_ESTIMATE_FINALITY_REFUSED",
+          "DIAGNOSIS_IDEMPOTENCY_MISMATCH",
+          "DIAGNOSIS_INVALID_STATE_TRANSITION",
+          "DIAGNOSIS_RECORD_MISMATCH",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_REVIEW_COMPLETED",
+          "DIAGNOSIS_REVIEW_NOT_FOUND",
+          "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
+          "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/diagnostic-reviews/{reviewId}/complete": {
+      "post": {
+        "operationId": "completeHumanReview",
+        "summary": "Complete a human review",
+        "description": "CompleteHumanReview at the case version the reviewer read; an outcome the Wave 2 state machine cannot route is refused. Permission diagnostic.review.complete.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reviewId",
+            "in": "path",
+            "required": true,
+            "description": "The human review id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteHumanReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/HumanReviewResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_ANALYSIS_STALE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_ESTIMATE_FINALITY_REFUSED",
+          "DIAGNOSIS_IDEMPOTENCY_MISMATCH",
+          "DIAGNOSIS_INVALID_STATE_TRANSITION",
+          "DIAGNOSIS_RECORD_MISMATCH",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_REVIEW_COMPLETED",
+          "DIAGNOSIS_REVIEW_NOT_FOUND",
+          "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
+          "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/diagnostics/{diagnosticId}/evidence": {
+      "get": {
+        "operationId": "getDiagnosticEvidence",
+        "summary": "Evidence of a case",
+        "description": "GetDiagnosticEvidence: short-lived signed read links for the verified media, for a reviewer. The read is audited. Permission diagnostic.evidence.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The evidence links.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DiagnosticEvidenceResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_CASE_NOT_UNDER_REVIEW",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_STORAGE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/diagnostics/{diagnosticId}/trace": {
+      "get": {
+        "operationId": "getAITrace",
+        "summary": "The AI trace of a case",
+        "description": "GetAITrace: the analyses of the case with their provider, model, prompt, rule and property-context versions. Permission diagnostic.review.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The trace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AITraceResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
     }
   },
   "components": {
@@ -9589,6 +11023,589 @@
                 "version": {
                   "type": "integer",
                   "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "CreateDiagnosticCaseRequest": {
+        "description": "A new diagnostic case on a property.",
+        "type": "object",
+        "required": [
+          "property_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "property_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "equipment_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SubmitDiagnosticCaseRequest": {
+        "description": "A submission at the version the client read (FIX-API-004).",
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "ReviewVersionRequest": {
+        "description": "A review command at the case version the reviewer read (FIX-API-004).",
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "CompleteHumanReviewRequest": {
+        "description": "The outcome of a human review, at the case version the reviewer read.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "outcome"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "RESULT_READY",
+              "MORE_EVIDENCE_REQUIRED",
+              "HUMAN_REVIEW_REQUIRED",
+              "SAFETY_ESCALATION",
+              "UNSUPPORTED"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        }
+      },
+      "RequestMediaUploadRequest": {
+        "description": "The type, exact size and purpose of one media file (API section 19).",
+        "type": "object",
+        "required": [
+          "content_type",
+          "size_bytes",
+          "purpose"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "diagnostic_original",
+              "diagnostic_audio"
+            ]
+          },
+          "checksum": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "ConfirmMediaUploadRequest": {
+        "description": "An empty confirmation body.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "AbandonMediaUploadRequest": {
+        "description": "An empty abandon body.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "RecordIntakeAnswerRequest": {
+        "description": "One answer to one intake question, at the version the client read. The answer is private to the household.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "question_key",
+          "answer"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "question_key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+          },
+          "answer": {
+            "description": "Any JSON value except null, at most 8 KiB."
+          }
+        }
+      },
+      "MediaAssetResponse": {
+        "description": "A media asset of a case; the object key and bucket are never returned.",
+        "type": "object",
+        "required": [
+          "asset_id",
+          "content_type",
+          "size_bytes",
+          "processing_status",
+          "verified"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer"
+          },
+          "processing_status": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "rejection": {
+            "type": "string",
+            "enum": [
+              "DIAGNOSIS_MEDIA_MISMATCH"
+            ]
+          },
+          "mismatch_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DiagnosticCaseResponse": {
+        "description": "A diagnostic case.",
+        "type": "object",
+        "required": [
+          "diagnostic_case_id",
+          "property_id",
+          "equipment_id",
+          "status",
+          "version",
+          "created_at",
+          "intake_answer_count",
+          "intake_answers",
+          "media"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "property_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "equipment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "intake_answer_count": {
+            "type": "integer"
+          },
+          "intake_answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "question_key",
+                "answer"
+              ],
+              "properties": {
+                "question_key": {
+                  "type": "string"
+                },
+                "answer": {
+                  "description": "The household's answer; private, never logged."
+                }
+              }
+            }
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaAssetResponse"
+            }
+          }
+        }
+      },
+      "SafetyCheckResponse": {
+        "description": "The submit-time safety check: allow, deny or review; review with no policy when none was active.",
+        "type": "object",
+        "required": [
+          "outcome",
+          "allows_result",
+          "reason_codes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny",
+              "review"
+            ]
+          },
+          "allows_result": {
+            "type": "boolean"
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SubmittedDiagnosticCaseResponse": {
+        "description": "A submitted case with the status URL (API section 20).",
+        "type": "object",
+        "required": [
+          "diagnostic_case_id",
+          "status",
+          "version",
+          "status_url",
+          "safety_check"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "status_url": {
+            "type": "string"
+          },
+          "safety_check": {
+            "$ref": "#/components/schemas/SafetyCheckResponse"
+          }
+        }
+      },
+      "UploadRequestResponse": {
+        "description": "A short-lived signed upload link; the client sends the headers unchanged.",
+        "type": "object",
+        "required": [
+          "asset_id",
+          "upload_url",
+          "method",
+          "expires_at",
+          "required_headers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "upload_url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "required_headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PreliminaryResultResponse": {
+        "description": "A preliminary result: not technician-confirmed, no figure (OD-W2-06).",
+        "type": "object",
+        "required": [
+          "label",
+          "technician_confirmed",
+          "diagnostic_case_id",
+          "status",
+          "recommendations",
+          "scope"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string",
+            "enum": [
+              "PRELIMINARY"
+            ]
+          },
+          "technician_confirmed": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "recommendation_code",
+                "source_type",
+                "confidence"
+              ],
+              "properties": {
+                "recommendation_code": {
+                  "type": "string"
+                },
+                "source_type": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "scope": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "HumanReviewResponse": {
+        "description": "A human review.",
+        "type": "object",
+        "required": [
+          "review_id",
+          "diagnostic_case_id",
+          "status",
+          "outcome",
+          "version",
+          "case_version",
+          "requested_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "review_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "case_version": {
+            "type": "integer"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "HumanReviewQueueResponse": {
+        "description": "The open human reviews, oldest first.",
+        "type": "object",
+        "required": [
+          "reviews"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HumanReviewResponse"
+            }
+          }
+        }
+      },
+      "DiagnosticEvidenceResponse": {
+        "description": "Short-lived signed read links for the verified media of a case.",
+        "type": "object",
+        "required": [
+          "diagnostic_case_id",
+          "assets"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "asset_id",
+                "content_type",
+                "read_url",
+                "expires_at"
+              ],
+              "properties": {
+                "asset_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "content_type": {
+                  "type": "string"
+                },
+                "read_url": {
+                  "type": "string"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AITraceResponse": {
+        "description": "The analyses of a case with their version references.",
+        "type": "object",
+        "required": [
+          "diagnostic_case_id",
+          "analyses"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "analyses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "analysis_id",
+                "outcome",
+                "provider_key",
+                "model_version_id",
+                "prompt_version_id",
+                "rule_version_id",
+                "property_context_version",
+                "recorded_at"
+              ],
+              "properties": {
+                "analysis_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "outcome": {
+                  "type": "string"
+                },
+                "provider_key": {
+                  "type": "string"
+                },
+                "model_version_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "prompt_version_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "rule_version_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "property_context_version": {
+                  "type": "integer"
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }

@@ -591,7 +591,7 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     expect(await facade.isSoleActivePlatformHolder('not-a-uuid', key)).toBe(false);
   });
 
-  test('D6: migration 0019 adds household_role_permissions with its keys and seventeen links (AC-12)', async () => {
+  test('D6: migration 0019 adds household_role_permissions with its keys and its links (AC-12; seventeen of FIX-ID-005, eight more since FIX-DIAG-002)', async () => {
     expect(
       await sql(
         "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'household_role_permissions' ORDER BY ordinal_position",
@@ -616,6 +616,6 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     ).toHaveLength(2);
     expect(
       await sql('SELECT count(*)::int AS links FROM identity.household_role_permissions'),
-    ).toEqual([{ links: 17 }]);
+    ).toEqual([{ links: 25 }]); // 17 of FIX-ID-005 plus the four Diagnosis keys for both roles (FIX-DIAG-002 0023)
   });
 });

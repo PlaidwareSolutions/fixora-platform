@@ -54,6 +54,7 @@ import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { parseCorsOrigins } from '../http/cors.js';
+import { diagnosisRoutesForTests } from './diagnosis-api.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
@@ -343,6 +344,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         {
           customerIdentity: application,
           homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+          diagnosis: diagnosisRoutesForTests({ database, logger, telemetry: NOOP_TELEMETRY }),
           trustRisk: {
             application: composeTrustRisk({
               database,

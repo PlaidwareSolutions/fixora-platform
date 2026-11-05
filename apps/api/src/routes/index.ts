@@ -6,6 +6,7 @@ import type { RouteDefinition } from '../http/router.js';
 import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
 import { type PropertyAccessLookup, homeRoutes } from './home.js';
+import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
 import { identityRoutes } from './identity.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
 
@@ -26,6 +27,7 @@ export interface ApiDomains {
     readonly propertyAccess: PropertyAccessLookup;
   };
   readonly trustRisk: TrustRiskRoutesOptions;
+  readonly diagnosis: DiagnosisRoutesOptions;
 }
 
 /**
@@ -45,5 +47,6 @@ export function apiRoutes(
     ...identityRoutes(domains.customerIdentity),
     ...homeRoutes(domains.homeIntelligence),
     ...trustRiskRoutes(domains.trustRisk),
+    ...diagnosisRoutes(domains.diagnosis),
   ];
 }

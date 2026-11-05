@@ -1,6 +1,6 @@
 # FIX-DIAG-002 - Diagnosis & AI: command/query application layer
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 03 of 20  
 **Priority:** P0  
@@ -147,17 +147,17 @@ None: no flag store exists (Wave 1 decision of 2026-11-02).
 
 ## Acceptance Criteria
 
-- AC-01 Each of the 14 commands and 7 queries exists with DTOs and is covered by a test.
-- AC-02 Anonymous 401, no permission 403 with nothing written, someone else's case 404.
-- AC-03 `RequestMediaUpload` is refused without the media capture consent, and without the audio consent for audio; a consent port failure refuses.
-- AC-04 `ConfirmMediaUpload` marks an asset verified only when the object matches size and type.
-- AC-05 Submit with no active safety policy yields review, not allow.
-- AC-06 `RecordAIAnalysis` refuses malformed output and a result lacking version references.
-- AC-07 An exact retry returns the prior result; a retried request re-evaluates policy (S3).
-- AC-08 `GetPreliminaryResult` is labelled preliminary and carries no final price.
-- AC-09 `contracts/api/openapi.yaml` is current and the contract suite passes.
-- AC-10 Reviewer evidence reads write an audit row.
-- AC-11 The port graph is acyclic and the architecture suite passes.
+- [x] AC-01 Each of the 14 commands and 7 queries exists with DTOs and is covered by a test.
+- [x] AC-02 Anonymous 401, no permission 403 with nothing written, someone else's case 404.
+- [x] AC-03 `RequestMediaUpload` is refused without the media capture consent, and without the audio consent for audio; a consent port failure refuses.
+- [x] AC-04 `ConfirmMediaUpload` marks an asset verified only when the object matches size and type.
+- [x] AC-05 Submit with no active safety policy yields review, not allow.
+- [x] AC-06 `RecordAIAnalysis` refuses malformed output and a result lacking version references.
+- [x] AC-07 An exact retry returns the prior result; a retried request re-evaluates policy (S3).
+- [x] AC-08 `GetPreliminaryResult` is labelled preliminary and carries no final price.
+- [x] AC-09 `contracts/api/openapi.yaml` is current and the contract suite passes.
+- [x] AC-10 Reviewer evidence reads write an audit row.
+- [x] AC-11 The port graph is acyclic and the architecture suite passes.
 
 ## Unit Tests
 

@@ -53,6 +53,13 @@ describe('release gate: the governed placeholder is not wired into production co
     }
   });
 
+  test('the domain application composes the transition service beside both release gates', () => {
+    const source = readFileSync(join(OWN, 'src', 'contracts', 'application.ts'), 'utf8');
+    expect(source).toContain('createTransitionService(');
+    expect(source).toContain('assertReleaseSettings(');
+    expect(source).toContain('assertReleaseMediaLimits(');
+  });
+
   test('assertReleaseSettings refuses the placeholder and a null evidence limit', () => {
     expect(() => {
       assertReleaseSettings(GOVERNED_SETTINGS_PLACEHOLDER);

@@ -187,13 +187,13 @@ describe('fixora-api bootstrap against the real database', () => {
     expect(
       sink.records.find((record) => record.message === 'fixora-api started: listening'),
     ).toMatchObject({
-      routes: 64, // the root, two health probes, the Customer & Identity, Home Intelligence and, since FIX-RISK-005, the 11 Trust & Risk routes
+      routes: 77, // FIX-DIAG-002 adds thirteen; the root, two health probes, the Customer & Identity, Home Intelligence and, since FIX-RISK-005, the 11 Trust & Risk routes
       auth_provider: 'unselected',
       authorizer: 'customer-identity', // FIX-ID-005 AC-01: the domain authoriser, not deny-all
       log_level: 'info',
       port: bound?.port,
       cors_allowed_origins: 1,
-      declared_policies: 0, // FIX-RISK-002 D7: no code policy is declared in Wave 1
+      declared_policies: 1, // FIX-DIAG-002 D-8: the submit-time safety check
     });
     // the two successful probes are logged at debug, below this logger's info level (D5)
     expect(messages.filter((message) => message === 'api request')).toHaveLength(6);

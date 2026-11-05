@@ -247,7 +247,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(
       sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
-    ).toMatchObject({ declared_policies: 0 }); // FIX-RISK-002 D7: none declared in Wave 1
+    ).toMatchObject({ declared_policies: 1 }); // FIX-DIAG-002 D-8: the submit-time safety check
     expect(messages).toContain('fixora-worker scheduler running');
     // D11: start-up lists the active and the deferred classes, ids only
     expect(sink.records.find((r) => r.message === 'retention expiry job ready')).toMatchObject({

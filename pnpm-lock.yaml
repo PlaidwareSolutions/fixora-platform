@@ -308,6 +308,9 @@ importers:
       '@fixora/domain-customer-identity':
         specifier: workspace:*
         version: link:../../domains/customer-identity
+      '@fixora/domain-diagnosis-ai':
+        specifier: workspace:*
+        version: link:../../domains/diagnosis-ai
       '@fixora/domain-home-intelligence':
         specifier: workspace:*
         version: link:../../domains/home-intelligence
@@ -347,6 +350,9 @@ importers:
       '@fixora/platform-security':
         specifier: workspace:*
         version: link:../../platform/security
+      '@fixora/platform-storage':
+        specifier: workspace:*
+        version: link:../../platform/storage
       '@fixora/platform-webhooks':
         specifier: workspace:*
         version: link:../../platform/webhooks
@@ -566,6 +572,9 @@ importers:
       '@fixora/domain-customer-identity':
         specifier: workspace:*
         version: link:../../domains/customer-identity
+      '@fixora/domain-diagnosis-ai':
+        specifier: workspace:*
+        version: link:../../domains/diagnosis-ai
       '@fixora/domain-trust-risk':
         specifier: workspace:*
         version: link:../../domains/trust-risk
@@ -709,15 +718,33 @@ importers:
 
   domains/diagnosis-ai:
     dependencies:
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../../platform/adapters
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../../platform/auth
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-events':
+        specifier: workspace:*
+        version: link:../../platform/events
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
+      '@fixora/platform-storage':
+        specifier: workspace:*
+        version: link:../../platform/storage
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
