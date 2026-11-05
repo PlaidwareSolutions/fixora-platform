@@ -4,7 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-import { GOVERNED_SETTINGS_PLACEHOLDER, assertReleaseSettings } from './settings.js';
+import {
+  GOVERNED_SETTINGS_PLACEHOLDER,
+  assertReleaseSettings,
+  placeholderSafetyGuidance,
+} from './settings.js';
 
 /**
  * Release gate (review fix 8, OD-DIAG-003-01). The placeholder settings are NOT FOR RELEASE. This
@@ -44,6 +48,13 @@ describe('release gate: the governed placeholder is not wired into production co
     expect(users).toEqual(['domains/diagnosis-ai/src/domain/state-machines/settings.ts']);
   });
 
+  test('no non-test source other than settings.ts names the placeholder guidance reference (D-8)', () => {
+    const users = files
+      .filter((f) => readFileSync(f, 'utf8').includes('SAFETY_GUIDANCE_PLACEHOLDER'))
+      .map((f) => relative(ROOT, f));
+    expect(users).toEqual(['domains/diagnosis-ai/src/domain/state-machines/settings.ts']);
+  });
+
   test('every composition of the transition service calls assertReleaseSettings', () => {
     const composers = files.filter(
       (f) => !f.startsWith(OWN) && readFileSync(f, 'utf8').includes('createTransitionService('),
@@ -67,8 +78,23 @@ describe('release gate: the governed placeholder is not wired into production co
     expect(() => {
       assertReleaseSettings({ maxEvidenceReturns: null, maxWaitSeconds: 60 });
     }).toThrow(/not for release/);
+    // FIX-DIAG-005 D-8: a release also needs counsel-approved guidance; the placeholder is not that
     expect(() => {
       assertReleaseSettings({ maxEvidenceReturns: 2, maxWaitSeconds: null });
+    }).toThrow(/approvedSafetyGuidance/);
+    expect(() => {
+      assertReleaseSettings({
+        maxEvidenceReturns: 2,
+        maxWaitSeconds: null,
+        approvedSafetyGuidance: [placeholderSafetyGuidance()],
+      });
+    }).toThrow(/not for release/);
+    expect(() => {
+      assertReleaseSettings({
+        maxEvidenceReturns: 2,
+        maxWaitSeconds: null,
+        approvedSafetyGuidance: [{ id: 'COUNSEL_APPROVED_TEST', version: 1 }],
+      });
     }).not.toThrow();
     expect(() => {
       assertReleaseSettings({ maxEvidenceReturns: -1, maxWaitSeconds: null });

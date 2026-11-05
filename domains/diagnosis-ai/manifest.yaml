@@ -57,6 +57,9 @@ operations:
     - RecordMediaDerivatives
     - RecordTranscript
     - CompleteMediaProcessing
+    # Amendment A-12, A-13 (2026-11-05): the safety close and the routing of a held case
+    - RouteHeldCaseToReview
+    - CloseWithSafetyGuidance
   # Section 8
   queries:
     - GetDiagnosticCase
@@ -92,6 +95,8 @@ publishes:
   - DIAGNOSTIC_RESULT_READY
   - PRELIMINARY_SCOPE_CREATED
   - ESTIMATE_CREATED
+  # Amendment A-12 (2026-11-05): the safety close
+  - DIAGNOSTIC_CASE_SAFETY_CLOSED
 # Section 10
 consumes:
   - PROPERTY_CREATED

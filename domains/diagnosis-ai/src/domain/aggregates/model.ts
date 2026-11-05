@@ -10,6 +10,7 @@ import type {
   MediaRetentionPolicy,
   RecommendationSource,
   ReviewStatus,
+  SafetyGuidanceRef,
   TranscriptSource,
 } from '../value-objects/vocabulary.js';
 
@@ -317,6 +318,8 @@ export interface HumanReview {
   readonly outcome: AnalysisOutcome | null;
   /** CONFIDENTIAL. */
   readonly reviewerNotes: string | null;
+  /** The approved safety guidance the case was closed with (FIX-DIAG-005); a reference, never text. */
+  readonly safetyGuidance: SafetyGuidanceRef | null;
   readonly sourceType: 'HUMAN_REVIEWED';
   readonly requestedAt: Date;
   readonly completedAt: Date | null;
@@ -340,6 +343,8 @@ export interface HumanReviewState {
   readonly outcome: AnalysisOutcome | null;
   readonly reviewerNotes: string | null;
   readonly completedAt: Date | null;
+  /** Set only by the safety close; absent means unchanged-null. */
+  readonly safetyGuidance?: SafetyGuidanceRef | null;
 }
 
 export interface HumanReviewRepository {

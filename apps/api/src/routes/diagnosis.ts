@@ -12,6 +12,7 @@ import {
   type CommandResult,
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
+  DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
   DIAGNOSTIC_CREATE,
   DIAGNOSTIC_EVIDENCE_READ,
@@ -55,9 +56,12 @@ export interface DiagnosisRoutesOptions {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const byCode = new Map(
-  [...DIAGNOSIS_ERRORS, ...DIAGNOSIS_TRANSITION_ERRORS, ...DIAGNOSIS_APPLICATION_ERRORS].map(
-    (definition) => [definition.code, definition],
-  ),
+  [
+    ...DIAGNOSIS_ERRORS,
+    ...DIAGNOSIS_TRANSITION_ERRORS,
+    ...DIAGNOSIS_SAFETY_ERRORS,
+    ...DIAGNOSIS_APPLICATION_ERRORS,
+  ].map((definition) => [definition.code, definition]),
 );
 function error(code: string): ErrorDefinition {
   const definition = byCode.get(code);
@@ -383,10 +387,48 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       permission: DIAGNOSTIC_REVIEW_COMPLETE,
       resource: onReviewCase,
       versioned: true,
-      errors: [...COMMAND_ERRORS, REVIEW_NOT_FOUND],
+      // CASE_HELD: a reviewer cannot clear the refusal of a refused case (amendment A-13)
+      errors: [...COMMAND_ERRORS, REVIEW_NOT_FOUND, error('DIAGNOSIS_CASE_HELD')],
       handle: async (request) =>
         respond(
           await commands.completeHumanReview(transactionOf(request), reviewCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/diagnostic-reviews/:reviewId/close-with-safety-guidance',
+      operationId: 'closeWithSafetyGuidance',
+      permission: DIAGNOSTIC_REVIEW_COMPLETE,
+      resource: onReviewCase,
+      versioned: true,
+      // the named reviewer's close of a safety case (amendment A-12): the acting user must be the
+      // reviewer the review names; the case becomes CLOSED and is never a result
+      errors: [
+        ...COMMAND_ERRORS,
+        REVIEW_NOT_FOUND,
+        error('DIAGNOSIS_ACTOR_NOT_PERMITTED'),
+        error('DIAGNOSIS_NOT_SAFETY_CASE'),
+        error('DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED'),
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.closeWithSafetyGuidance(transactionOf(request), reviewCommand(request)),
+          200,
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/diagnostics/:diagnosticId/route-to-review',
+      operationId: 'routeHeldCaseToReview',
+      permission: DIAGNOSTIC_REVIEW_COMPLETE,
+      resource: onCase,
+      versioned: true,
+      // a case the safety check refused, or whose media failed, reaches a reviewer (amendment A-13)
+      errors: [...COMMAND_ERRORS, error('DIAGNOSIS_CASE_NOT_HELD')],
+      handle: async (request) =>
+        respond(
+          await commands.routeHeldCaseToReview(transactionOf(request), caseCommand(request)),
           200,
         ),
     }),

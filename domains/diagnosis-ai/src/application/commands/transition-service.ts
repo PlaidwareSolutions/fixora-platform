@@ -16,7 +16,8 @@ import {
   DIAGNOSIS_REVIEW_NOT_FOUND,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
-import type { AnalysisOutcome } from '../../domain/value-objects/vocabulary.js';
+import type { AnalysisOutcome, SafetyGuidanceRef } from '../../domain/value-objects/vocabulary.js';
+import type { ApplicationRepository } from '../../infrastructure/repositories/application-repository.js';
 import type { AnalysisFailureReason } from '../../domain/state-machines/analysis-input.js';
 import {
   type CaseOperationResult,
@@ -39,6 +40,12 @@ import {
   completeHumanReview,
   startHumanReview,
 } from '../../domain/state-machines/review-operations.js';
+import {
+  closeWithSafetyGuidance,
+  routeHeldCaseToReview,
+  safetyCheckRefused,
+  stickySafety,
+} from '../../domain/state-machines/safety-operations.js';
 import { type DiagnosisSettings, assertSettings } from '../../domain/state-machines/settings.js';
 import type { CaseOperation } from '../../domain/state-machines/transitions.js';
 
@@ -89,6 +96,18 @@ export type CaseCommand =
       readonly outcome: AnalysisOutcome;
       readonly notes: string | null;
       readonly completedAt: Date;
+    }
+  | {
+      /** FIX-DIAG-005 A-13: a held case reaches a reviewer. The service reads the facts. */
+      readonly operation: 'routeHeldCaseToReview';
+    }
+  | {
+      /** FIX-DIAG-005 A-12: the named reviewer's safety close. */
+      readonly operation: 'closeWithSafetyGuidance';
+      readonly reviewId: string;
+      readonly actorUserId: string;
+      readonly guidance: SafetyGuidanceRef;
+      readonly completedAt: Date;
     };
 
 export interface TransitionRequest {
@@ -113,6 +132,8 @@ export interface TransitionServiceDeps {
   readonly analyses: AnalysisRepository;
   readonly reviews: HumanReviewRepository;
   readonly settings: DiagnosisSettings;
+  /** Reads the latest stored safety check: a refused case is held (FIX-DIAG-005 A-13). */
+  readonly safetyChecks: Pick<ApplicationRepository, 'findLatestSafetyCheck'>;
   readonly telemetry?: Telemetry;
   /** The time a created review is requested; defaults to the system clock. */
   readonly clock?: () => Date;
@@ -145,6 +166,13 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
     return review;
   }
 
+  async function latestCheck(tx: Transaction, caseId: string) {
+    const check = await deps.safetyChecks.findLatestSafetyCheck(tx, caseId);
+    return check === undefined
+      ? undefined
+      : { allowsResult: check.allowsResult, policyName: check.policyName };
+  }
+
   async function apply(
     tx: Transaction,
     aggregate: DiagnosticCaseAggregate,
@@ -163,8 +191,31 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
         return presentResult(c);
       case 'closeCase':
         return closeCase(c);
-      case 'cancelCase':
-        return cancelCase(c, await deps.reviews.findOpenReview(tx, c.id));
+      case 'cancelCase': {
+        // A-15: a safety-sticky case is not cancelled; only the named reviewer's close ends it
+        const analyses = await deps.analyses.listAnalyses(tx, c.id);
+        return cancelCase(
+          c,
+          await deps.reviews.findOpenReview(tx, c.id),
+          stickySafety(c, analyses, await latestCheck(tx, c.id)),
+        );
+      }
+      case 'routeHeldCaseToReview':
+        return routeHeldCaseToReview(c, {
+          check: await latestCheck(tx, c.id),
+          assets: aggregate.mediaAssets,
+        });
+      case 'closeWithSafetyGuidance': {
+        const review = await loadReview(tx, command.reviewId);
+        return closeWithSafetyGuidance(c, review, {
+          actorUserId: command.actorUserId,
+          guidance: command.guidance,
+          completedAt: command.completedAt,
+          analyses: await deps.analyses.listAnalyses(tx, c.id),
+          checkRefused: safetyCheckRefused(await latestCheck(tx, c.id)),
+          settings,
+        });
+      }
       case 'applyAnalysisFailure':
         return applyAnalysisFailure(c, command.reason);
       case 'applyAnalysisResult': {
@@ -192,6 +243,7 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
           completedAt: command.completedAt,
           history: { analyses, reviews },
           settings,
+          checkRefused: safetyCheckRefused(await latestCheck(tx, c.id)),
         });
       }
     }

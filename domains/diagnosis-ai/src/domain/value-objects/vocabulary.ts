@@ -139,3 +139,19 @@ export const isMediaJobStep = (value: unknown): value is MediaJobStep =>
   member(MEDIA_JOB_STEPS, value);
 export const isMediaRejectionCode = (value: unknown): value is MediaRejectionCode =>
   member(MEDIA_REJECTION_CODES, value);
+
+/** A reference to approved safety guidance: opaque id and version. The wording is counsel's. */
+export interface SafetyGuidanceRef {
+  readonly id: string;
+  readonly version: number;
+}
+
+const GUIDANCE_ID = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+export const isSafetyGuidanceRef = (value: unknown): value is SafetyGuidanceRef =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as { id?: unknown }).id === 'string' &&
+  GUIDANCE_ID.test((value as { id: string }).id) &&
+  Number.isSafeInteger((value as { version?: unknown }).version) &&
+  (value as { version: number }).version >= 0;

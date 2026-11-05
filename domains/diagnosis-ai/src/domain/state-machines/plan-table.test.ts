@@ -6,10 +6,15 @@ import { CASE_TRANSITIONS } from './transitions.js';
 
 /** AC-7: the transition table in the plan matches the code (a test reads both). */
 const PLAN = new URL('../../../../../docs/implementation/FIX-DIAG-003-plan.md', import.meta.url);
+/** The two rows FIX-DIAG-005 adds (amendments A-12 and A-13) are listed in its own plan. */
+const PLAN_SAFETY = new URL(
+  '../../../../../docs/implementation/FIX-DIAG-005-plan.md',
+  import.meta.url,
+);
 
-function planRows(): string[] {
-  const text = readFileSync(PLAN, 'utf8');
-  const start = text.indexOf('## 2. Transition table');
+function planRows(plan: URL, heading: string): string[] {
+  const text = readFileSync(plan, 'utf8');
+  const start = text.indexOf(heading);
   const end = text.indexOf('\n## 3.', start);
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
@@ -30,9 +35,12 @@ function planRows(): string[] {
   return rows;
 }
 
-describe('the plan table and the code (AC-7)', () => {
+describe('the plan tables and the code (AC-7)', () => {
   test('the same (from, operation, to) rows, each once', () => {
-    const plan = planRows();
+    const plan = [
+      ...planRows(PLAN, '## 2. Transition table'),
+      ...planRows(PLAN_SAFETY, '## 2. State machine: rows added'),
+    ];
     const code = CASE_TRANSITIONS.map((t) => `${t.from}|${t.operation}|${t.to}`);
     expect(new Set(plan).size).toBe(plan.length);
     expect([...plan].sort()).toEqual([...code].sort());

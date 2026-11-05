@@ -1,6 +1,10 @@
 import { AppError } from '@fixora/platform-errors';
 
-import { DIAGNOSIS_ANALYSIS_STALE } from '../errors/diagnosis-errors.js';
+import {
+  DIAGNOSIS_ANALYSIS_STALE,
+  DIAGNOSIS_CASE_HELD,
+  DIAGNOSIS_SAFETY_ESCALATION_ACTIVE,
+} from '../errors/diagnosis-errors.js';
 import type {
   AIAnalysisAggregate,
   DiagnosticCase,
@@ -85,15 +89,20 @@ export const closeCase = (c: DiagnosticCase): CaseOperationResult =>
   simple(c, 'closeCase', 'CLOSED');
 
 /**
- * Cancels from any non-terminal state. `openReview` is the case's review that is not `COMPLETED`,
+ * Cancels from any non-terminal state unless the case is safety-sticky (A-15). `openReview` is the case's review that is not `COMPLETED`,
  * if any: it stays open and is named in the record for the command layer (decision D-8).
  */
 export function cancelCase(
   c: DiagnosticCase,
   openReview?: Pick<HumanReview, 'id' | 'status'>,
+  sticky: 'ESCALATION' | 'REFUSED' | null = null,
 ): CaseOperationResult {
   assertCase(c, 'cancelCase');
   requireLegalOperation(c, 'cancelCase');
+  // FIX-DIAG-005 A-15: a safety-sticky case is ended only by the named reviewer's close, so a
+  // cancel (which would hide it from its reviewer) is refused. The service computes `sticky`.
+  if (sticky === 'ESCALATION') throw new AppError(DIAGNOSIS_SAFETY_ESCALATION_ACTIVE);
+  if (sticky === 'REFUSED') throw new AppError(DIAGNOSIS_CASE_HELD);
   const open = openReview !== undefined && openReview.status !== 'COMPLETED' ? openReview.id : null;
   return result(c, transitionRecord(c, 'cancelCase', 'CANCELLED', { openReviewId: open }));
 }

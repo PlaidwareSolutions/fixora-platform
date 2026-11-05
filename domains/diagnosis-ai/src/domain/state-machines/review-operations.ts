@@ -2,6 +2,7 @@ import { AppError } from '@fixora/platform-errors';
 
 import type { DiagnosticCase, HumanReview, HumanReviewState } from '../aggregates/model.js';
 import {
+  DIAGNOSIS_CASE_HELD,
   DIAGNOSIS_INVALID_STATE_TRANSITION,
   DIAGNOSIS_REVIEW_COMPLETED,
   DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE,
@@ -98,6 +99,11 @@ export interface CompleteHumanReviewInput {
   readonly completedAt: Date;
   readonly history: CaseHistory;
   readonly settings: DiagnosisSettings;
+  /**
+   * True when the latest stored safety check refused the case or none exists (FIX-DIAG-005 A-13).
+   * A reviewer of such a case cannot clear the refusal: only the safety close completes its review.
+   */
+  readonly checkRefused: boolean;
 }
 
 /**
@@ -136,10 +142,21 @@ export function completeHumanReview(
     completedAt: input.completedAt,
   });
   const base = { reviewId: review.id };
+  // A-15: an escalated case leaves review only through the safety close, never for capture or a
+  // result; A-13: a refused case is not cleared by a review. Both refuse before any outcome rule.
+  if (
+    (input.outcome === 'RESULT_READY' || input.outcome === 'MORE_EVIDENCE_REQUIRED') &&
+    escalationRecorded(input.history.analyses)
+  ) {
+    throw new AppError(DIAGNOSIS_SAFETY_ESCALATION_ACTIVE);
+  }
+  if (
+    (input.outcome === 'RESULT_READY' || input.outcome === 'MORE_EVIDENCE_REQUIRED') &&
+    input.checkRefused
+  ) {
+    throw new AppError(DIAGNOSIS_CASE_HELD);
+  }
   if (input.outcome === 'RESULT_READY') {
-    if (escalationRecorded(input.history.analyses)) {
-      throw new AppError(DIAGNOSIS_SAFETY_ESCALATION_ACTIVE);
-    }
     return combine(c, transitionRecord(c, operation, 'PRELIMINARY_RESULT_READY', base), done);
   }
   if (

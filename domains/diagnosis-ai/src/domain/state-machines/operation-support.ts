@@ -6,7 +6,7 @@ import {
   DIAGNOSIS_RECORD_MISMATCH,
 } from '../errors/diagnosis-errors.js';
 import { isRecord } from '../value-objects/checks.js';
-import type { CaseStatus } from '../value-objects/vocabulary.js';
+import type { CaseStatus, SafetyGuidanceRef } from '../value-objects/vocabulary.js';
 import type { AnalysisFailureReason } from './analysis-input.js';
 import { type CaseOperation, isLegalCaseTransition, legalOperations } from './transitions.js';
 
@@ -25,6 +25,17 @@ export const FALLBACK_REASONS = Object.freeze([
   'EVIDENCE_RETURN_NOT_ALLOWED',
 ] as const);
 export type FallbackReason = (typeof FALLBACK_REASONS)[number];
+
+/** Why `routeHeldCaseToReview` moved the case (amendment A-13): closed values, never free text. */
+export const ROUTE_BASES = Object.freeze(['SAFETY_CHECK_NOT_ALLOWED', 'MEDIA_FAILED'] as const);
+export type RouteBasis = (typeof ROUTE_BASES)[number];
+
+/** What made the case safety-sticky when `closeWithSafetyGuidance` ended it (amendment A-12). */
+export const CLOSURE_BASES = Object.freeze([
+  'SAFETY_ESCALATION_RECORDED',
+  'SAFETY_CHECK_NOT_ALLOWED',
+] as const);
+export type ClosureBasis = (typeof CLOSURE_BASES)[number];
 
 /**
  * The safety policy decision FIX-DIAG-002 obtained (G-4, invariant 3). `allowsResult` is the
@@ -61,6 +72,12 @@ export interface CaseTransitionRecord {
   /** `cancelCase` only: the review left open, for the command layer to decide on. */
   readonly openReviewId: string | null;
   readonly safetyPolicy: SafetyPolicyRef | null;
+  /** `routeHeldCaseToReview` only: why the case was held (A-13). Empty otherwise. */
+  readonly routeBases: readonly RouteBasis[];
+  /** `closeWithSafetyGuidance` only: why the case was safety-sticky (A-12). */
+  readonly closureBasis: ClosureBasis | null;
+  /** `closeWithSafetyGuidance` only: the approved guidance reference (a reference, never text). */
+  readonly guidance: SafetyGuidanceRef | null;
 }
 
 export function assertCase(value: DiagnosticCase, operation: string): void {
@@ -92,6 +109,9 @@ export function transitionRecord(
       | 'reviewId'
       | 'openReviewId'
       | 'safetyPolicy'
+      | 'routeBases'
+      | 'closureBasis'
+      | 'guidance'
     >
   > = {},
 ): CaseTransitionRecord {
@@ -113,6 +133,9 @@ export function transitionRecord(
     reviewId: extra.reviewId ?? null,
     openReviewId: extra.openReviewId ?? null,
     safetyPolicy: extra.safetyPolicy ?? null,
+    routeBases: Object.freeze([...(extra.routeBases ?? [])]),
+    closureBasis: extra.closureBasis ?? null,
+    guidance: extra.guidance ?? null,
   });
 }
 

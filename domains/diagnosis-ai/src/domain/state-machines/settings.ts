@@ -1,3 +1,7 @@
+import { type SafetyGuidanceRef, isSafetyGuidanceRef } from '../value-objects/vocabulary.js';
+
+export type { SafetyGuidanceRef };
+
 /**
  * The governed settings of FIX-DIAG-003 (OD-DIAG-003-01, decision D-16). Both are founder-owned
  * operating values; none is invented here. `null` is the placeholder: NOT FOR RELEASE. The domain
@@ -11,6 +15,30 @@
 export interface DiagnosisSettings {
   readonly maxEvidenceReturns: number | null;
   readonly maxWaitSeconds: number | null;
+  /**
+   * The safety guidance references counsel has approved (FIX-DIAG-005 D-8). A reference is an id and
+   * a version, never text. Absent or empty approves nothing, so a close is refused. The placeholder
+   * reference is NOT FOR RELEASE: `assertReleaseSettings` refuses a list that is empty or holds it.
+   */
+  readonly approvedSafetyGuidance?: readonly SafetyGuidanceRef[];
+}
+
+/** NOT FOR RELEASE: a stand-in so the build and the tests have a reference; it carries no wording. */
+const PLACEHOLDER_GUIDANCE_ID = 'SAFETY_GUIDANCE_PLACEHOLDER_NOT_FOR_RELEASE';
+
+/** A function, so that no other source file names the placeholder (the release-gate test). */
+export function placeholderSafetyGuidance(): SafetyGuidanceRef {
+  return Object.freeze({ id: PLACEHOLDER_GUIDANCE_ID, version: 0 });
+}
+
+/** True when `ref` is in the settings' approved list; an absent list approves nothing. */
+export function isApprovedSafetyGuidance(settings: DiagnosisSettings, ref: unknown): boolean {
+  return (
+    isSafetyGuidanceRef(ref) &&
+    (settings.approvedSafetyGuidance ?? []).some(
+      (a) => a.id === ref.id && a.version === ref.version,
+    )
+  );
 }
 
 export const GOVERNED_SETTINGS_PLACEHOLDER: DiagnosisSettings = Object.freeze({
@@ -29,6 +57,15 @@ export function assertSettings(settings: DiagnosisSettings, operation: string): 
       throw new TypeError(`${operation}: ${key} must be null or a non-negative integer`);
     }
   }
+  const approved: unknown = settings.approvedSafetyGuidance;
+  if (
+    approved !== undefined &&
+    (!Array.isArray(approved) || !approved.every(isSafetyGuidanceRef))
+  ) {
+    throw new TypeError(
+      `${operation}: approvedSafetyGuidance must be a list of guidance references`,
+    );
+  }
 }
 
 /**
@@ -42,6 +79,14 @@ export function assertReleaseSettings(settings: DiagnosisSettings): void {
   if (settings.maxEvidenceReturns === null) {
     throw new Error(
       'assertReleaseSettings: maxEvidenceReturns is the OD-DIAG-003-01 placeholder and is not for release',
+    );
+  }
+  // FIX-DIAG-005 D-8: with no counsel-approved guidance a safety case could not be concluded, and
+  // the placeholder reference is not guidance
+  const approved = settings.approvedSafetyGuidance ?? [];
+  if (approved.length === 0 || approved.some((a) => a.id === PLACEHOLDER_GUIDANCE_ID)) {
+    throw new Error(
+      'assertReleaseSettings: approvedSafetyGuidance is empty or holds the placeholder reference and is not for release (OD-W2-04, counsel)',
     );
   }
 }
@@ -77,7 +122,13 @@ export interface DiagnosisGovernance {
  * that no other source file names `GOVERNED_SETTINGS_PLACEHOLDER` (the release-gate test).
  */
 export function placeholderGovernance(): DiagnosisGovernance {
-  return Object.freeze({ settings: GOVERNED_SETTINGS_PLACEHOLDER, mediaLimits: null });
+  return Object.freeze({
+    settings: Object.freeze({
+      ...GOVERNED_SETTINGS_PLACEHOLDER,
+      approvedSafetyGuidance: Object.freeze([placeholderSafetyGuidance()]),
+    }),
+    mediaLimits: null,
+  });
 }
 
 const CONTENT_TYPE_VALUE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;

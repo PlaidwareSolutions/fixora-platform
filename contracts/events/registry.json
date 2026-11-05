@@ -530,6 +530,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "DIAGNOSTIC_CASE_SAFETY_CLOSED",
+      "event_type": "fixora.diagnosis_ai.diagnostic_case_safety_closed",
+      "owner": "diagnosis-ai",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/diagnostic_case_safety_closed.v1.schema.json",
+      "examples": "diagnosis-ai/diagnostic_case_safety_closed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "CONTRACTOR_CREATED",
       "event_type": "fixora.marketplace_supply.contractor_created",
       "owner": "marketplace-supply",

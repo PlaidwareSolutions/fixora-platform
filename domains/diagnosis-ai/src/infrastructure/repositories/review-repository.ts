@@ -14,7 +14,11 @@ import type {
   HumanReviewState,
   NewHumanReview,
 } from '../../domain/aggregates/model.js';
-import { isAnalysisOutcome, isReviewStatus } from '../../domain/value-objects/vocabulary.js';
+import {
+  isAnalysisOutcome,
+  isReviewStatus,
+  isSafetyGuidanceRef,
+} from '../../domain/value-objects/vocabulary.js';
 import { type ReviewRow, REVIEW_COLUMNS, toReview } from './rows.js';
 import { assertLimit, assertTransaction, translateWriteFailure, write } from './sql.js';
 
@@ -29,7 +33,8 @@ const INSERT_REVIEW_SQL = `INSERT INTO diagnosis.human_reviews
   RETURNING ${REVIEW_COLUMNS}`;
 const SELECT_REVIEW_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_reviews WHERE id = $1`;
 export const UPDATE_REVIEW_SQL = `UPDATE diagnosis.human_reviews SET status = $2, reviewer_user_id = $3,
-  outcome = $4, reviewer_notes = $5, completed_at = $6, updated_at = now(), version = version + 1
+  outcome = $4, reviewer_notes = $5, completed_at = $6, safety_guidance_id = $8,
+  safety_guidance_version = $9, updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $7 AND status <> 'COMPLETED' RETURNING version`;
 export const SELECT_REVIEW_VERSION_SQL =
   'SELECT version FROM diagnosis.human_reviews WHERE id = $1';
@@ -117,6 +122,14 @@ export function createHumanReviewRepository(): HumanReviewRepository {
         'completedAt',
         'a Date or null',
       );
+      assertThat(
+        next.safetyGuidance === undefined ||
+          next.safetyGuidance === null ||
+          isSafetyGuidanceRef(next.safetyGuidance),
+        operation,
+        'safetyGuidance',
+        'a guidance reference or null',
+      );
       let outcome;
       try {
         outcome = await versionedUpdate(tx, {
@@ -130,6 +143,8 @@ export function createHumanReviewRepository(): HumanReviewRepository {
               next.reviewerNotes,
               next.completedAt,
               next.version,
+              next.safetyGuidance?.id ?? null,
+              next.safetyGuidance?.version ?? null,
             ],
           },
           current: { sql: SELECT_REVIEW_VERSION_SQL, params: [next.id] },
