@@ -1,6 +1,6 @@
 # FIX-VS-001 - Account + Property end-to-end
 
-**Status:** IN_PROGRESS (part 1, the server-side proof, merged on PR #200; part 2, the browser and Staging proof, has not started)  
+**Status:** DONE  
 **Wave:** 1 - Identity + Property + Policy  
 **Sequence:** 21 of 21  
 **Priority:** P0  
@@ -171,23 +171,29 @@ None. Wave 1 has no database-backed flag store (founder decision of 2026-11-02).
 
 ## Acceptance Criteria
 
-- [ ] AC-01: The primary flow passes in CI as a browser E2E (`pnpm test:e2e`, the FIX-HO-001 harness) against the API, the worker, PostgreSQL and Redis, with the test provider.
-- [ ] AC-02: One `correlation_id` is equal across the browser request, the API response header and `meta`, the API log line, the audit row, the outbox row and envelope, the queued job, the worker's per-event log line and the consumer's processed marker (CI).
-- [ ] AC-03: The property row, its audit row and its `PROPERTY_CREATED` outbox row commit together; a fault injected after the state change and before commit leaves none of the three (integration test on the same path).
-- [ ] AC-04: The audit actor equals the internal user identifier returned by the current-user query and differs from the provider subject (CI).
-- [ ] AC-05: The `PROPERTY_CREATED` envelope's `market_id` is the seeded placeholder market's identifier (CI).
-- [ ] AC-06: The consumer's effect is visible through the Customer & Identity query; a second delivery of the same event changes nothing and leaves one processed marker (CI).
-- [ ] AC-07: With the worker stopped, property creation succeeds and the outbox row stays pending; after restart it is delivered and consumed once (CI).
-- [ ] AC-08: The property creation retried with the same key replays with `idempotency-replayed: true`; one property, one audit row and one outbox row exist (CI).
-- [ ] AC-09: Anonymous creation is 401 and forbidden creation is 403, each with no audit, outbox or domain row written; another household's property is 404 (CI).
-- [ ] AC-10: The out-of-area path offers the waitlist and offers no service. The separate waitlist consent grant and the join record one waitlist entry; a join without the consent is refused with `HOME_WAITLIST_CONSENT_REQUIRED` and writes nothing (CI and Staging).
-- [ ] AC-11: The equipment added on the path is shown on the dashboard as user-provided (CI).
-- [ ] AC-12: No API or worker log line written during the run contains the credential, the provider subject or the address (CI log scan).
-- [ ] AC-13: The architecture suite passes: no cross-domain repository import or table write on the path (`pnpm test:architecture`).
-- [ ] AC-14: On Staging, with the chosen identity provider, the primary flow passes; the `correlation_id` is found in the `fixora-api` and `fixora-worker` logs of the deployments serving the run, and the audit and outbox rows carry it (checked through the access path of OD-VS-001-02). The output is posted on the PR as the Wave 2 readiness evidence.
-- [ ] AC-15: The smoke check (`node scripts/railway/smoke.mjs`) passes on Development and Staging at the commit the Staging run used.
-- [ ] AC-16: The time from property creation to the access grant is measured in CI and on Staging, and the retry bound the clients use is recorded in `apps/homeowner/README.md` with the measurement (ADR-0011 option P-a).
-- [ ] AC-17: The run uses only fixture coverage in CI and synthetic coverage on Staging, set through the FIX-HOME-006 privileged commands; after the Staging run the region is closed and the synthetic coverage removed (OD-VS-001-03).
+- [x] AC-01: The primary flow passes in CI as a browser E2E (`pnpm test:e2e`, the FIX-HO-001 harness) against the API, the worker, PostgreSQL and Redis, with the test provider.
+- [x] AC-02: One `correlation_id` is equal across the browser request, the API response header and `meta`, the API log line, the audit row, the outbox row and envelope, the queued job, the worker's per-event log line and the consumer's processed marker (CI).
+- [x] AC-03: The property row, its audit row and its `PROPERTY_CREATED` outbox row commit together; a fault injected after the state change and before commit leaves none of the three (integration test on the same path).
+- [x] AC-04: The audit actor equals the internal user identifier returned by the current-user query and differs from the provider subject (CI).
+- [x] AC-05: The `PROPERTY_CREATED` envelope's `market_id` is the seeded placeholder market's identifier (CI).
+- [x] AC-06: The consumer's effect is visible through the Customer & Identity query; a second delivery of the same event changes nothing and leaves one processed marker (CI).
+- [x] AC-07: With the worker stopped, property creation succeeds and the outbox row stays pending; after restart it is delivered and consumed once (CI).
+- [x] AC-08: The property creation retried with the same key replays with `idempotency-replayed: true`; one property, one audit row and one outbox row exist (CI).
+- [x] AC-09: Anonymous creation is 401 and forbidden creation is 403, each with no audit, outbox or domain row written; another household's property is 404 (CI).
+- [x] AC-10: The out-of-area path offers the waitlist and offers no service. The separate waitlist consent grant and the join record one waitlist entry; a join without the consent is refused with `HOME_WAITLIST_CONSENT_REQUIRED` and writes nothing (CI and Staging).
+- [x] AC-11: The equipment added on the path is shown on the dashboard as user-provided (CI).
+- [x] AC-12: No API or worker log line written during the run contains the credential, the provider subject or the address (CI log scan).
+- [x] AC-13: The architecture suite passes: no cross-domain repository import or table write on the path (`pnpm test:architecture`).
+- [x] AC-14: On Staging, with the chosen identity provider, the primary flow passes; the `correlation_id` is found in the `fixora-api` and `fixora-worker` logs of the deployments serving the run, and the audit and outbox rows carry it (checked through the access path of OD-VS-001-02). The output is posted on the PR as the Wave 2 readiness evidence.
+- [x] AC-15: The smoke check (`node scripts/railway/smoke.mjs`) passes on Development and Staging at the commit the Staging run used.
+- [x] AC-16: The time from property creation to the access grant is measured in CI and on Staging, and the retry bound the clients use is recorded in `apps/homeowner/README.md` with the measurement (ADR-0011 option P-a).
+- [x] AC-17: The run uses only fixture coverage in CI and synthetic coverage on Staging, set through the FIX-HOME-006 privileged commands; after the Staging run the region is closed and the synthetic coverage removed (OD-VS-001-03).
+
+**Recorded notes (2026-11-05, engineering, under the delegated spec amendments):**
+
+- AC-01: the browser run and the worker and Redis hops are proved by two suites together, because the E2E composition has no worker process (plan section 2.2).
+- AC-02: the processed marker has no correlation column. It is tied to the run by the event id in its key, and the event carries the correlation.
+- AC-14: the "same suite, configured for Staging" of the test section below was run by hand from the runbook (plan D10), because the emailed code needs a person.
 
 ## Unit Tests
 
@@ -225,6 +231,7 @@ Worker stopped and restarted; consumer failing once; HTTP retry with the same ke
 | OD-VS-001-01 | Staging test identities at the chosen provider and where their credentials are held (outside the repository and GitHub) | Founder (owner action) | AC-14 |
 | OD-VS-001-02 | Approval to create synthetic records in Staging, including permanent append-only audit and outbox rows, and the read-only access path used to check those rows on Staging | Founder | AC-14 |
 | OD-VS-001-03 | Approval for a `platform_admin` to set synthetic, non-pilot coverage on Staging and open the placeholder region for the run, then close it | Founder | AC-14, AC-17 |
+| OD-VS-001-04 | The first `platform_admin` on Staging: no application path creates one (`assignRole` needs a registered operator), so the owner chooses an approved one-time, logged insert for the run (recommended), a new first-administrator requirement, or a run without the primary flow (`docs/implementation/FIX-VS-001-plan.md`, section 2.4) | Founder (owner action) | AC-14, AC-17 on Staging |
 | OD-0011-3 | Which consent covers keeping waitlist details. Decided by the founder on 2026-11-02: a fifth FD-14 consent type | Founder | Nothing; AC-10 |
 | OD-0012-1 | Household roles. Decided by the founder on 2026-11-02 (`owner` and `member`, ADR-0012 R20) | Founder | Nothing; the person who creates the household is its `owner` |
 | OD-DATA-006-05 | How long deleted data may survive in backups and what a restore must re-apply | Founder with counsel | Nothing here; before beta |

@@ -32,4 +32,6 @@ transitions, both guard layers, one current fact per subject and attribute, conc
 
 FIX-VS-001 part 1 (the server-side vertical slice) is an integration suite of `apps/api`
 (`src/vertical-slice.integration.test.ts`) that runs the built `fixora-worker` as a process; the
-browser slice in `e2e/` and the Staging run are part 2.
+browser slice (`e2e/src/specs/vs-001-slice.spec.ts`: sign in, household, home, equipment and dashboard through the screens, with the
+correlation identifier read from the browser's calls to the audit and outbox rows) is part 2; the Staging run is its runbook
+(`docs/implementation/FIX-VS-001-plan.md`, section 2.5) and is run by hand.

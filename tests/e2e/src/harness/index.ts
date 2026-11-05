@@ -10,8 +10,9 @@ export {
   mintPrincipal,
   renewPrincipal,
   restoreProvider,
+  rowsByCorrelation,
 } from './control.js';
-export type { E2eProfile, TestPrincipal } from './control.js';
+export type { CorrelationRows, E2eProfile, TestPrincipal } from './control.js';
 export { FIXTURE_SESSION_KEY, expect, test } from './fixtures.js';
 export type { HomeownerFixtures } from './fixtures.js';
 export { FOUR_CATEGORIES, TWIN_IDS, twinBody, twinFact } from './twin-fixtures.js';

@@ -51,7 +51,7 @@ the message), with the correlation id as the support reference on an unexpected 
 The address lives only in component memory (never a storage area, cookie or URL). A property created in
 this tab is remembered by id in memory (`src/lib/property/recent-creation.ts`); only for such an id does
 `waitForPropertyAccess` wait for the access grant (404 only, bounded, then a pending state with a manual
-re-check). The wait bound is an engineering default that FIX-VS-001 replaces. The client holds no ZIP,
+re-check). The wait bound is recorded below ("Access-grant wait bound", FIX-VS-001 AC-16). The client holds no ZIP,
 zone, market, time-zone or compatibility table (`scripts/check-homeowner-geography.mjs`); the only
 geography literal is the country `US` in `src/lib/onboarding-property/address.ts`. The equipment step
 sends only the contract's fields: the contract has no write for brand or approximate age (HO2-F1), so the
@@ -147,7 +147,7 @@ shared query cache, no storage, no URL).
   sign-out; it is kept, labelled "This may be out of date", only through a retryable failure.
   Reads run through `session.withRenewal`; the epoch remount of `Protected` starts a new person afresh.
 - **Just-created property:** a 404 for an id in the in-memory recent-creation store waits on
-  `ACCESS_GRANT_WAIT` (engineering default, FIX-VS-001 measures it) then shows the pending state; a
+  `ACCESS_GRANT_WAIT` (bound below) then shows the pending state; a
   404 for any other id is final at once; a 403 never waits.
 - **Funnel events** (console sink in development only until OD-HO-001-05): `property_dashboard_viewed`,
   `equipment_list_viewed`, `fact_provenance_viewed`, each with `marketId` when the server names one.
@@ -155,3 +155,14 @@ shared query cache, no storage, no URL).
 - **Boundaries:** inferred, template-derived and confirmed facts cannot be created by a Wave 1
   operation, so they are proved by schema-validated fixtures, component tests and a mocked API
   origin in Playwright (residual HO3-F1).
+
+## Access-grant wait bound (FIX-VS-001 AC-16, ADR-0011 option P-a)
+
+`ACCESS_GRANT_WAIT` in `src/lib/property/grant-wait.ts`: the first read 500 ms after the property is created, doubling to a 4 s ceiling, 30 s in all (reads at about 0.5, 1.5, 3.5, 7.5, 11.5 s and then every 4 s), then the pending state with a manual re-check. A 404 for an id this tab did not create stays final.
+
+| Measurement                                                                                                                                                     | Figure                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| CI, creation response to the grant visible in `getPropertyAccess` (FIX-VS-001 part 1, 9 samples, CI run 41914863056; the worker polls on a short test interval) | min 71 ms, median 107 ms, max 245 ms |
+| Staging (`OUTBOX_DISPATCH_POLL_INTERVAL_MS=1000`, so about 1 to 2 s is expected), creation response to the grant row, 2026-11-05 UTC, one sample                | about 485 ms                         |
+
+The bound is confirmed as measured: the worst CI sample is half the first delay, the expected Staging grant arrives by the second or third read, and 30 s leaves a large margin. It is an engineering value, not a founder, legal or commercial threshold. If the Staging figure exceeds 8 s the bound is revisited in a follow-up requirement.
