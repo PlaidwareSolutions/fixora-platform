@@ -81,8 +81,42 @@ Changed: `docs/04-domains/03-diagnosis-ai.md` (amendment A-17); `domains/diagnos
 
 ## 8. As built
 
-(Filled in at the end of the lane.)
+Deltas from the plan, and what was built.
+
+- **Server:** `GetIntakeQuestions` and `GET /api/v1/diagnostics/{diagnosticId}/intake-questions` (`getIntakeQuestions`), amendment A-17 (heading `# Amendment 2026-11-05: FIX-HO-004`, bullet `Section 8, query added by A-17`), the manifest entry, the governed set and its release gate (`domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts`, `DiagnosisGovernance.intakeQuestions`, `assertReleaseIntakeQuestions` called when `release` is true), `contracts/api/openapi.yaml` with the regenerated `contracts/generated/**` and `packages/api-client/src/generated/**`. No migration, no event, no ADR, no new variable.
+- **Tooling and test premises changed because the change is real:** `scripts/validate-workspace.domains.test.mjs` now reads query names from amendments as it already did for commands and publishes (M12); `apps/api/src/api.contract.test.ts` counts 78 operations and 16 Diagnosis operations (were 77 and 15); `apps/homeowner/src/lib/reporting.test.ts` counts 18 funnel events (were 14). No assertion was weakened.
+- **E2E composition (minimum support, M11):** `apps/api/src/test-support/e2e-server.ts` passes the Diagnosis routes a property context over Home Intelligence (as `bootstrap.ts` does) and a scripted safety port that answers "no active policy" by default, with a control endpoint `POST /diagnosis/safety` (`scriptSafety` in the harness) to script `allow`, `review`, `deny`, `unavailable` or `unresolved`. Test-only; it is not part of any deployable.
+- **Client:** `src/lib/diagnose/{outcome,answers,flow}.ts`, `src/components/diagnose/{diagnose-views,diagnose-screens}.tsx`, `src/app/diagnose/**`; routes, four funnel events, one app-shell item, a link on the home screen and on the property dashboard, the README section.
+- **Defect found by the E2E and fixed:** "Try again" replayed the closure of the render that failed, which re-sent the safety answers at a stale case version and answered a version conflict. A failure now keeps no closure; the retry runs the action of the current render (`FailureView`, mode `again` or `dismiss`). The `policy port down at submit` spec is its regression test.
+- **Decision from the code (D4):** the E2E and the real API give `review` (no active safety policy). The screen shows the server's `review` sentence and outcome; it is not a stop and not an all-clear.
+
+### 8.1 Acceptance criteria, stated plainly
+
+- **AC-01 met:** the E2E `AC-01, AC-02, AC-07, AC-08` runs start, the server's questions, answers, safety questions and send against the real API; the integration test does the same chain through `@fixora/api-client`.
+- **AC-02 met for saved answers, partly for unsaved text:** a reload shows the saved answers from the server (E2E); a session expiry keeps the typed text and saves it after the in-place sign-in (E2E). Text typed and not saved is lost on a reload, by design (D6); stated on the screen.
+- **AC-03 met:** the E2E loses the answer to a create, and the retry carries the same key; the integration test shows one row for one key; unit tests show reuse and replacement.
+- **AC-04 met:** the only code that produces a stop is `outcome.ts` on the server outcome `deny`; unit, E2E and source-scan tests; broken by hand (9.1).
+- **AC-05 met:** states `loading`, `empty` (no property: redirect), error with retry, `conflict`, `forbidden`, `session_expired`, `offline`, server down and policy down each have a state view and a test (flow unit tests for the classification, view tests for the rendering, E2E for forbidden, conflict, expiry, policy down, no property, no session).
+- **AC-06 met:** a source scan allows only `api.call` of six named operations and no other network API in the new files.
+- **AC-07 met:** label, legend, `aria-describedby` and `aria-invalid` tests; axe (WCAG 2.2 AA) on the start, intake, error, outcome and denied screens in E2E; keyboard operation is by native controls only (no custom widget); no separate keyboard-only run was made.
+- **AC-08 met:** the capture test runs a whole flow with a distinctive answer through the real reporter; the E2E checks every request URL and console line; source scans forbid console and browser storage in the new files.
+- **AC-09 met:** the API refuses a principal without a grant (integration, 403) and the screen shows access denied (E2E); see M7 for the reading of "member without edit permission".
+
+### 8.2 Not done, and open
+
+- Out-of-area content (M6) and the real questions, trades and wording are OD-W2-03, OD-W2-04, OD-W2-07.
+- The order submit-then-capture (M4) is unresolved and goes to the lead before FIX-HO-005.
+- The server does not check a recorded `question_key` against the set (critique 6).
+- Review at tier STANDARD, merge and reconciliation belong to the lead. The progress report is not edited here.
 
 ## 9. Break-by-hand record
 
-(Filled in as each break is made.)
+Each break was made once on a committed tree, the tests were run and watched failing, and the tree was restored with `git checkout`.
+
+| # | Rule | Break | Result |
+| --- | --- | --- | --- |
+| 9.1 | AC-04, a stop only from the server | `outcome.ts`: the `review` outcome returned `kind: 'stop'` | 5 failed: `flow.test.ts` (submit outcome), and `outcome.test.ts` (verbatim server wording, "a stop is produced by deny and nothing else", "review is neither stop nor all-clear", the reported outcomes). Restored. |
+| 9.2 | AC-08, no content in a log or event | `flow.ts`: the question-answered event got `state: String(change.wire)` (the real reporter accepts the string, so the capture sees it) | 1 failed: the capture test. Restored. |
+| 9.3 | AC-08, no content in a URL | `flow.ts`: `intakeUrl` gained `&a=1` | 1 failed: the capture test (exact URL). Restored. |
+| 9.4 | AC-09, the denied screen (client) | `diagnose-screens.tsx`: `forbidden` was shown as `unexpected` | E2E AC-09 failed: `[data-state="forbidden"]` not visible. Restored. |
+| 9.5 | AC-09, the denial (server) | `diagnosis.ts`: the new route used `onCase` in place of `visibleCase` | 2 integration tests failed (a stranger got `forbidden`, not the same 404 as an unknown id; the chain test failed too). Restored (the file was restored from the index after the route was committed; an earlier restore before the commit lost the route and it was re-added). |
