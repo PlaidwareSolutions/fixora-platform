@@ -133,7 +133,10 @@ export function getDiagnosticEvidence(
     }
     const assets = aggregate.mediaAssets.filter(
       (a) =>
+        a.sourceAssetId === null &&
         a.verifiedAt !== null &&
+        // a rejected object (wrong type, corrupt) is never evidence, so it gets no signed link
+        a.processingStatus !== 'REJECTED' &&
         a.deletionStatus === 'ACTIVE' &&
         /\/(original|audio)\//.test(a.objectKey),
     );

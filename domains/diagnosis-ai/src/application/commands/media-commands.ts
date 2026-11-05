@@ -88,8 +88,9 @@ export async function requestMediaUpload(
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
     if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
     if (
-      aggregate.mediaAssets.filter((a) => a.processingStatus !== 'REJECTED').length >=
-      limits.maxAssetsPerCase
+      aggregate.mediaAssets.filter(
+        (a) => a.sourceAssetId === null && a.processingStatus !== 'REJECTED',
+      ).length >= limits.maxAssetsPerCase
     ) {
       throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
     }

@@ -40,6 +40,8 @@ import type { SafetyPolicyPort } from '../ports/safety-policy.js';
  */
 export const DOMAIN = 'diagnosis-ai';
 export const AI_WORKER_KEY = 'diagnosis.ai-worker';
+/** The consumer of `MEDIA_UPLOADED` (FIX-DIAG-006 D-12): its key is its consumer name (ADR-0012). */
+export const MEDIA_UPLOADED_CONSUMER = 'diagnosis.media-uploaded';
 
 export const DIAGNOSIS_COMMANDS_COUNTER = defineCounter({
   name: 'diagnosis.commands',
@@ -134,6 +136,32 @@ export function assertUserActor(value: unknown, operation: string): UserActor {
     return Object.freeze({ type: 'user', userId: value.userId });
   }
   throw new TypeError(`${operation}: actor must be { type: 'user', userId } with a uuid`);
+}
+
+/**
+ * The `diagnosis.media-uploaded` consumer, by registry (FIX-DIAG-006 D-12): the only actor
+ * `BeginMediaProcessing` accepts. Any other actor is a `TypeError` naming the rule, never the value.
+ */
+export function assertMediaConsumer(
+  runtime: DiagnosisRuntime,
+  operation: string,
+  value: unknown,
+): SystemActor {
+  const registry = runtime.systemActors?.registry ?? SYSTEM_ACTORS;
+  const candidate = isRecord(value) ? value : {};
+  const id = candidate.id;
+  if (
+    candidate.type !== 'system' ||
+    typeof id !== 'string' ||
+    actorViolation(candidate.type, id, registry) !== undefined ||
+    !registry.entries.some((entry) => entry.key === MEDIA_UPLOADED_CONSUMER) ||
+    systemActorId(MEDIA_UPLOADED_CONSUMER, registry).toLowerCase() !== id.toLowerCase()
+  ) {
+    throw new TypeError(
+      `${operation}: actor must be the registered diagnosis.media-uploaded system actor (FIX-DIAG-006 D-12)`,
+    );
+  }
+  return Object.freeze({ type: 'system', id: id.toLowerCase() });
 }
 
 /** The AI worker, by registry (D-13); any other actor is a `TypeError` naming the rule, never the value. */

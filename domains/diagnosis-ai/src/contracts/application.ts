@@ -17,6 +17,7 @@
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { EventConsumer } from '@fixora/platform-idempotency';
 import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
@@ -46,6 +47,23 @@ import {
   requestMoreEvidence,
   startHumanReview,
 } from '../application/commands/review-commands.js';
+import {
+  type CompleteMediaProcessingInput,
+  type MediaAdmissionResponse,
+  type MediaCommandBase,
+  type MediaDerivativesResponse,
+  type MediaProcessingPlan,
+  type MediaProcessingPlanInput,
+  type RecordMediaDerivativesInput,
+  type RecordTranscriptInput,
+  type TranscriptRecordedResponse,
+  beginMediaProcessing,
+  completeMediaProcessing,
+  getMediaProcessingPlan,
+  recordMediaDerivatives,
+  recordTranscript,
+} from '../application/commands/media-processing-commands.js';
+import { createMediaUploadedConsumer } from '../application/commands/media-consumer.js';
 import { createTransitionService } from '../application/commands/transition-service.js';
 import {
   type EstimateInput,
@@ -159,6 +177,36 @@ export {
 } from '../policies/safety-check.js';
 export { SAFETY_CHECK_POLICY_NAME } from '../policies/safety-check.js';
 export { MEDIA_PURPOSES } from '../application/commands/media-commands.js';
+export {
+  type CompleteMediaProcessingInput,
+  type DerivedOutput,
+  type MediaAdmission,
+  type MediaAdmissionResponse,
+  type MediaCommandBase,
+  type MediaCompletion,
+  type MediaDerivativesResponse,
+  type MediaProcessingPlan,
+  type MediaProcessingPlanInput,
+  type RecordMediaDerivativesInput,
+  type RecordTranscriptInput,
+  type TranscriptRecordedResponse,
+} from '../application/commands/media-processing-commands.js';
+export { MEDIA_UPLOADED_CONSUMER } from '../application/commands/runtime.js';
+export { DIAGNOSIS_MEDIA_JOB_ERRORS } from '../domain/errors/diagnosis-errors.js';
+export {
+  type DerivedStep,
+  derivedAssetId,
+  mediaJobOperationId,
+  transcriptId,
+} from '../domain/value-objects/derived-media.js';
+export { mediaObjectKey } from '../domain/value-objects/media-key.js';
+export {
+  MEDIA_FAILURE_CODES,
+  MEDIA_JOB_STEPS,
+  MEDIA_REJECTION_CODES,
+  type MediaJobStep,
+  type MediaRejectionCode,
+} from '../domain/value-objects/vocabulary.js';
 export { AI_WORKER_KEY } from '../application/commands/runtime.js';
 export type {
   CloseInput,
@@ -223,11 +271,19 @@ export interface DiagnosisCommands {
   readonly publishPreliminaryResult: Command<PublishInput, CaseTransitionResponse>;
   readonly createEstimateVersion: Command<EstimateInput, EstimateVersionResponse>;
   readonly closeDiagnosticCase: Command<CloseInput, CaseTransitionResponse>;
+  /** FIX-DIAG-006: the media processing commands (the consumer's, then the AI worker's). */
+  readonly beginMediaProcessing: Command<MediaCommandBase, MediaAdmissionResponse>;
+  readonly recordMediaDerivatives: Command<RecordMediaDerivativesInput, MediaDerivativesResponse>;
+  readonly recordTranscript: Command<RecordTranscriptInput, TranscriptRecordedResponse>;
+  readonly completeMediaProcessing: Command<CompleteMediaProcessingInput, MediaAdmissionResponse>;
 }
 
 export interface DiagnosisApplication {
   readonly commands: DiagnosisCommands;
   readonly queries: {
+    readonly getMediaProcessingPlan: (
+      input: MediaProcessingPlanInput,
+    ) => Promise<MediaProcessingPlan>;
     readonly resolveCaseProperty: (caseId: string) => Promise<string | undefined>;
     readonly resolveReviewCase: (reviewId: string) => Promise<string | undefined>;
     readonly getDiagnosticCase: (caseId: string) => ReturnType<typeof getDiagnosticCase>;
@@ -242,6 +298,8 @@ export interface DiagnosisApplication {
       caseId: string,
     ) => ReturnType<typeof getTechnicianDiagnosticBrief>;
   };
+  /** The event consumers of this domain, for the composition's consumer runner (FIX-DIAG-006). */
+  readonly consumers: readonly EventConsumer[];
   readonly permissions: typeof DIAGNOSIS_PERMISSIONS;
   /** Registered at start-up by the composition; whether a retention-hold port was composed. */
   readonly retentionHold: RetentionHoldPort | undefined;
@@ -328,10 +386,16 @@ export function createDiagnosisApplication(
     publishPreliminaryResult: bind(publishPreliminaryResult),
     createEstimateVersion: bind(createEstimateVersion),
     closeDiagnosticCase: bind(closeDiagnosticCase),
+    beginMediaProcessing: bind(beginMediaProcessing),
+    recordMediaDerivatives: bind(recordMediaDerivatives),
+    recordTranscript: bind(recordTranscript),
+    completeMediaProcessing: bind(completeMediaProcessing),
   };
   return Object.freeze({
     commands: Object.freeze(commands),
     queries: Object.freeze({
+      getMediaProcessingPlan: (input: MediaProcessingPlanInput) =>
+        getMediaProcessingPlan(runtime, database, input),
       resolveCaseProperty: (caseId: string) => resolveCaseProperty(deps, caseId),
       resolveReviewCase: (reviewId: string) => resolveReviewCase(deps, reviewId),
       getDiagnosticCase: (caseId: string) => getDiagnosticCase(deps, caseId),
@@ -343,6 +407,7 @@ export function createDiagnosisApplication(
       listHumanReviewQueue: (limit?: number) => listHumanReviewQueue(deps, limit),
       getTechnicianDiagnosticBrief: (caseId: string) => getTechnicianDiagnosticBrief(deps, caseId),
     }),
+    consumers: Object.freeze([createMediaUploadedConsumer(runtime)]),
     permissions: DIAGNOSIS_PERMISSIONS,
     retentionHold: options.retentionHold,
   });

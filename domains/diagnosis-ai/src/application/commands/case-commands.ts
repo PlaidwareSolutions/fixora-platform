@@ -196,9 +196,12 @@ async function evaluateSafety(
       scope: input.propertyContext.scope,
       context: {
         intakeAnswerCount: aggregate.intakeAnswers.length,
-        mediaAssetCount: aggregate.mediaAssets.filter((a) => a.verifiedAt !== null).length,
+        mediaAssetCount: aggregate.mediaAssets.filter(
+          (a) => a.sourceAssetId === null && a.verifiedAt !== null,
+        ).length,
         audioPresent: aggregate.mediaAssets.some(
-          (a) => a.verifiedAt !== null && a.objectKey.includes('/audio/'),
+          (a) =>
+            a.sourceAssetId === null && a.verifiedAt !== null && a.objectKey.includes('/audio/'),
         ),
         propertyContextVersion: openingVersion,
       },
@@ -239,7 +242,10 @@ export async function submitDiagnosticCase(
     // founder decision (OD-DIAG-002-02) and is not invented here.
     if (
       !committed &&
-      aggregate.mediaAssets.some((a) => a.processingStatus !== 'REJECTED' && a.verifiedAt === null)
+      aggregate.mediaAssets.some(
+        (a) =>
+          a.sourceAssetId === null && a.processingStatus !== 'REJECTED' && a.verifiedAt === null,
+      )
     ) {
       throw new AppError(DIAGNOSIS_MEDIA_UNVERIFIED);
     }
@@ -286,7 +292,9 @@ export async function submitDiagnosticCase(
           eventContext(actor, outcome.aggregate.case.updatedAt),
           outcome.aggregate.case,
           {
-            verifiedMediaCount: aggregate.mediaAssets.filter((a) => a.verifiedAt !== null).length,
+            verifiedMediaCount: aggregate.mediaAssets.filter(
+              (a) => a.sourceAssetId === null && a.verifiedAt !== null,
+            ).length,
             check,
             propertyContextVersion: opening,
           },

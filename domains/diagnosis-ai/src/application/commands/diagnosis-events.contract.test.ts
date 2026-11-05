@@ -106,6 +106,8 @@ function asset(caseId: string, status: MediaAsset['processingStatus']): MediaAss
     uploadedAt: NOW,
     verifiedAt: NOW,
     processingStatus: status,
+    sourceAssetId: null,
+    processingFailureCode: null,
   };
 }
 

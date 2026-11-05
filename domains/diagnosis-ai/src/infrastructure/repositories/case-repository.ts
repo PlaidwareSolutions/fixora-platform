@@ -90,6 +90,11 @@ const UPSERT_ANSWER_SQL = `INSERT INTO diagnosis.intake_answers
 const INSERT_MEDIA_SQL = `INSERT INTO diagnosis.media_assets
   (id, owner_entity_id, bucket, object_key, content_type, size_bytes, checksum, retention_policy, uploaded_by)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`;
+/** An object the media jobs made (FIX-DIAG-006): stored already uploaded, verified and processed. */
+const INSERT_DERIVED_MEDIA_SQL = `INSERT INTO diagnosis.media_assets
+  (id, owner_entity_id, bucket, object_key, content_type, size_bytes, checksum, retention_policy, uploaded_by,
+   source_asset_id, uploaded_at, verified_at, processing_status)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now(), 'PROCESSED')`;
 const INSERT_TRANSCRIPT_SQL = `INSERT INTO diagnosis.transcripts
   (id, diagnostic_case_id, media_asset_id, revision, transcript_text, source_type, model_version_id, confidence, recorded_at)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`;
@@ -111,6 +116,7 @@ const MEDIA_UPDATE_COLUMNS = Object.freeze({
   processingStatus: 'processing_status',
   uploadedAt: 'uploaded_at',
   verifiedAt: 'verified_at',
+  processingFailureCode: 'processing_failure_code',
 } as const);
 
 function checkNewMedia(media: NewMediaAsset, operation: string): void {
@@ -148,6 +154,12 @@ function checkNewMedia(media: NewMediaAsset, operation: string): void {
     'a known retention policy',
   );
   assertThat(isUuid(media.uploadedBy), operation, 'mediaAssets.uploadedBy', 'a lowercase uuid');
+  assertThat(
+    media.derivedFrom === undefined || isUuid(media.derivedFrom),
+    operation,
+    'mediaAssets.derivedFrom',
+    'a lowercase uuid',
+  );
 }
 
 function mediaUpdate(
@@ -167,7 +179,9 @@ function mediaUpdate(
       (field === 'retentionPolicy' && isMediaRetentionPolicy(value)) ||
       (field === 'deletionStatus' && isMediaDeletionStatus(value)) ||
       (field === 'processingStatus' && isMediaProcessingStatus(value)) ||
-      ((field === 'uploadedAt' || field === 'verifiedAt') && (value === null || isDate(value)));
+      ((field === 'uploadedAt' || field === 'verifiedAt') && (value === null || isDate(value))) ||
+      (field === 'processingFailureCode' &&
+        (value === null || (typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value))));
     assertThat(ok, operation, `mediaAssets.changes.${field}`, 'a valid value');
     params.push(value as QueryParam);
     sets.push(`${column} = $${String(params.length)}`);
@@ -213,7 +227,13 @@ function checkTranscript(transcript: Transcript, operation: string): void {
     'transcripts.revision',
     'a positive integer',
   );
-  assertThat(isText(transcript.text, 200_000), operation, 'transcripts.text', 'non-empty text');
+  // no length cap: a maximum would be a threshold nobody has decided (the column is unbounded text)
+  assertThat(
+    isText(transcript.text, Number.MAX_SAFE_INTEGER),
+    operation,
+    'transcripts.text',
+    'non-empty text',
+  );
   assertThat(
     isTranscriptSource(transcript.sourceType),
     operation,
@@ -346,7 +366,7 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
       for (const change of next.mediaAssets ?? []) {
         if (change.kind === 'new') {
           const media = change.asset;
-          await write(tx, INSERT_MEDIA_SQL, [
+          const columns = [
             media.id,
             id,
             media.bucket,
@@ -356,7 +376,9 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
             media.checksum ?? null,
             media.retentionPolicy,
             media.uploadedBy,
-          ]);
+          ];
+          if (media.derivedFrom === undefined) await write(tx, INSERT_MEDIA_SQL, columns);
+          else await write(tx, INSERT_DERIVED_MEDIA_SQL, [...columns, media.derivedFrom]);
         } else {
           const update = mediaUpdate(change, operation);
           const result = await write(tx, update.sql, [...update.params, id]);

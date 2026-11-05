@@ -370,3 +370,14 @@ These amendments transcribe what FIX-DIAG-002 built (pull request #207) under th
 - **Section 7, command added by A-6.** `StartHumanReview`
 - **Section 7, command added by A-8.** `AbandonMediaUpload`
 
+
+# Amendment 2026-11-05: FIX-DIAG-006
+
+These amendments transcribe what FIX-DIAG-006 built (media processing jobs, Part B of FIX-DIAG-004) under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with them. Any decision they leave open is named and not decided here.
+
+- **A-11. Media processing is per asset and starts at the upload.** `MEDIA_UPLOADED` is published while the case is a draft, so the jobs of section 16 act on one verified asset, not on a submitted case. An asset moves `UPLOADED` to `PROCESSING` and then to `PROCESSED`, `REJECTED` (validation: a type or size outside the governed limits, a corrupt or unsupported object, a duration over the limit) or `FAILED` (a step whose retries ran out). Each final status is announced once by `MEDIA_PROCESSING_COMPLETED`, with a closed reason code. Frames and the audio track extracted from a video are stored as assets of their own that name their source; a photo is kept with the home record. The AI worker reads what it needs to run or resume the jobs of an asset through an internal read of the application (`GetMediaProcessingPlan`), which is not one of the section 8 queries and is not routed. None of this moves the case: routing a case whose media was rejected or failed (to more evidence or to review) is open and proposed as A-10 (a `MEDIA_PROCESSING` to `REVIEW_REQUIRED` row beside A-7).
+- **Section 7, command added by A-11.** `BeginMediaProcessing` (system actor `diagnosis.media-uploaded`): validates the stored row against the governed limits and moves the asset to `PROCESSING`, or rejects it.
+- **Section 7, command added by A-11.** `RecordMediaDerivatives` (AI worker): records the frames or the audio track extracted from a video.
+- **Section 7, command added by A-11.** `RecordTranscript` (AI worker): stores revision 1 of the transcript of an audio asset, with the registered model version.
+- **Section 7, command added by A-11.** `CompleteMediaProcessing` (AI worker): the final status of an asset and `MEDIA_PROCESSING_COMPLETED`.
+- **Section 10, consumed event added by A-11.** `MEDIA_UPLOADED` (own), consumed by `diagnosis.media-uploaded` under `consumeOnce`.

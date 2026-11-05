@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 7,
+  version: 8,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -135,6 +135,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 7,
       description:
         'The AI worker of fixora-ai-worker (FIX-DIAG-002, ADR-0012 R4): the actor of the worker-driven Diagnosis & AI commands StartMediaProcessing, StartAnalysis, RecordAIAnalysis, EscalateSafety, RequestHumanReview, PublishPreliminaryResult and CreateEstimateVersion, and the only system actor they accept.',
+    }),
+    Object.freeze({
+      key: 'diagnosis.media-uploaded',
+      actor_id: '6d7d72ab-efc2-4731-8c5c-c8601170c575',
+      kind: 'consumer',
+      owner: 'FIX-DIAG-006',
+      since: 8,
+      description:
+        'The MEDIA_UPLOADED consumer of fixora-ai-worker (FIX-DIAG-006 D-12; ADR-0012 R4): admits a verified upload to media processing through BeginMediaProcessing (validates the stored row against the governed limits, moves the asset to PROCESSING or rejects it), the only system actor that command accepts.',
     }),
   ]),
 });

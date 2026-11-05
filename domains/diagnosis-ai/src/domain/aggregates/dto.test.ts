@@ -24,6 +24,8 @@ describe('FIX-DIAG-001 DTO mapping (D-20)', () => {
       uploadedAt: at,
       verifiedAt: at,
       processingStatus: 'UPLOADED',
+      sourceAssetId: null,
+      processingFailureCode: null,
     });
     expect(dto).toEqual({
       id: id(1),
