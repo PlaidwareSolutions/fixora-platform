@@ -26,6 +26,8 @@ export type GateOutcome =
       readonly state: ScreenState;
       /** Show the sign-in form on this screen. */
       readonly signIn: boolean;
+      /** Show a sign-out button: the person holds a session, so they must be able to end it. */
+      readonly signOut?: boolean;
       readonly retry?: RetryKind;
       readonly reference?: string;
     };
@@ -46,9 +48,12 @@ export function gate(input: {
   if (!input.configured) return { kind: 'screen', state: 'not_available', signIn: false };
   switch (input.session.status) {
     case 'restoring':
-    case 'signing_in':
     case 'signing_out':
       return { kind: 'screen', state: 'loading', signIn: false };
+    case 'signing_in':
+      // the form stays mounted while the provider answers, so what was typed, the code step and a
+      // failure are not lost (review B1)
+      return { kind: 'screen', state: 'sign_in_required', signIn: true };
     case 'unavailable':
       return { kind: 'screen', state: 'provider_unavailable', signIn: false, retry: 'restore' };
     case 'signed_out':
@@ -63,12 +68,15 @@ export function gate(input: {
       break;
   }
   const { access } = input;
-  if (access.phase === 'checking') return { kind: 'screen', state: 'loading', signIn: false };
+  if (access.phase === 'checking') {
+    return { kind: 'screen', state: 'loading', signIn: false, signOut: true };
+  }
   if (access.phase === 'granted') return { kind: 'shell', permissions: access.permissions };
   return {
     kind: 'screen',
     state: access.state,
     signIn: access.state === 'session_expired',
+    signOut: true,
     ...(RETRY_ACCESS.has(access.state) ? { retry: 'access' as const } : {}),
     ...(access.reference === undefined ? {} : { reference: access.reference }),
   };
