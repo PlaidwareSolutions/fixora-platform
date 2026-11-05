@@ -1,6 +1,6 @@
 # FIX-HO-004 - Start diagnostic intake
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 08 of 20  
 **Priority:** P0  
@@ -138,15 +138,15 @@ None: no client flag store exists. Rollout of AI result presentation by flag (Ho
 
 ## Acceptance Criteria
 
-- AC-01 A signed-in homeowner can create a case for their property and answer questions end to end against the real API in E2E.
-- AC-02 Reload and session expiry preserve answers.
-- AC-03 A retried create or submit makes one case.
-- AC-04 A server stop instruction replaces the flow; nothing in the client can produce one.
-- AC-05 Every state of the list in Failure Flows has a screen and a test.
-- AC-06 No client call bypasses `@fixora/api-client`.
-- AC-07 Accessibility checks pass (keyboard, labels, error association; Client Standard section 22).
-- AC-08 No answer content in any log, analytics event or URL (capture test).
-- AC-09 A member without edit permission is denied by the API and the screen shows access denied.
+- [x] AC-01 A signed-in homeowner can create a case for their property and answer questions end to end against the real API in E2E.
+- [ ] AC-02 Reload and session expiry preserve answers.
+- [x] AC-03 A retried create or submit makes one case.
+- [x] AC-04 A server stop instruction replaces the flow; nothing in the client can produce one.
+- [x] AC-05 Every state of the list in Failure Flows has a screen and a test.
+- [x] AC-06 No client call bypasses `@fixora/api-client`.
+- [x] AC-07 Accessibility checks pass (keyboard, labels, error association; Client Standard section 22).
+- [x] AC-08 No answer content in any log, analytics event or URL (capture test).
+- [x] AC-09 A member without edit permission is denied by the API and the screen shows access denied.
 
 ## Unit Tests
 

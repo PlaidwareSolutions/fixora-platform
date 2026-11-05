@@ -176,3 +176,10 @@ The sections above describe the first delivery (head `8f38923`). This section su
 - The safety answers are not yet policy input. Founder decision round 4, decision 3: they become closed values (question key and chosen answer, never free text) with the policy work; which answers mean stop stays OD-W2-04. Blocks invited users. Until then the screens stay neutral: the heading is "Please read this", the button "Save and continue", and no raw outcome is shown (re-review MAJOR 1).
 - The safety result of a submitted case is not readable (FIX-HO-007).
 
+### 10.7 Completion
+
+Independent STANDARD review at `8f38923` (no blocker, 2 major, 6 minor) and re-review at `dd36cd0` (no blocker, 1 major, 5 minor). The lead closed the re-review items in `bc7c462`, which no independent reviewer read. Battery at `bc7c462`: all 16 steps exit 0; CI green on the same commit. The commit after it adds only this record and the requirement status.
+
+AC-02 stays unticked in the requirement: saved answers survive a reload and typed text survives a session expiry, but typed text that was not saved is lost on a reload, by decision. AC-09 is met as corrected by the dated Scope correction. AC-03 is met for the create and the check; the submit moved to FIX-HO-005. Service availability on the start screen (M6) waits for OD-W2-03.
+
+**After merge:** no migration, no new Railway variable. Smoke on Development and Staging once main CI has finished and the deploy is done. Production stays refused by the release gates until governed questions and counsel-approved wording exist.
