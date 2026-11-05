@@ -94,7 +94,7 @@ describe('renderSequenceBoard', () => {
     assert.ok(html.includes('4 requirements in execution order'));
     assert.ok(html.includes('2 DONE, 2 NOT STARTED.'));
     assert.ok(html.includes('Next in sequence: FIX-REPO-002.'));
-    const order = [...html.matchAll(/<code class="req">(FIX-[A-Z]+-\d+)<\/code>/g)].map(
+    const order = [...html.matchAll(/<code class="req">(FIX-[A-Z]+-\d+[A-Z]?)<\/code>/g)].map(
       (m) => m[1],
     );
     assert.deepEqual(order, ['FIX-REPO-001', 'FIX-REPO-003', 'FIX-REPO-002', 'FIX-REPO-004']);

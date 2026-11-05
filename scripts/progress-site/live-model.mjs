@@ -15,7 +15,7 @@ import {
 } from './repository.mjs';
 import { NOW_TRACK, STEP_LABELS, WAITING_STEP, parseStamp, selectNowBlock } from './live-now.mjs';
 
-export const REQUIREMENT_ID = /\bFIX-[A-Z]+-\d+\b/;
+export const REQUIREMENT_ID = /\bFIX-[A-Z]+-\d+[A-Z]?\b/;
 export const FEED_CAP = 15;
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
 const RECONCILIATION_BRANCH = /^docs\/reconcile-after-/;
