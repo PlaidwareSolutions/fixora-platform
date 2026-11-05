@@ -231,12 +231,7 @@ export function OutcomeScreen({
       data-outcome={view.outcome}
       role={stop ? 'alert' : 'status'}
     >
-      <h1>Safety check result</h1>
-      {stop ? null : (
-        <p>
-          Outcome from the server: <code data-testid="outcome-code">{view.outcome}</code>
-        </p>
-      )}
+      <h1>Please read this</h1>
       <p data-testid="outcome-notice">{view.notice}</p>
       {!stop && captureHref !== undefined ? (
         <p>

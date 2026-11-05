@@ -280,6 +280,29 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
       expect(await count('SELECT count(*) AS n FROM platform.audit_events')).toBe(audits);
     });
 
+    test('a replay of an earlier request returns the link it already issued, and a new request is refused', async () => {
+      a().diagnosis.consent.grant(owner.userId);
+      scriptDecision('allow');
+      const { client, caseId } = await draft();
+      const send = (idempotencyKey: string) =>
+        client.call('requestMediaUpload', {
+          params: { diagnosticId: caseId },
+          body: media,
+          idempotencyKey,
+        });
+      const key = randomUUID();
+      const first = await send(key);
+      expect(first.ok).toBe(true);
+      scriptDecision('deny');
+      const replay = await send(key);
+      if (!first.ok || !replay.ok) throw new Error('both must succeed');
+      expect(replay.data).toEqual(first.data);
+      const fresh = await send(randomUUID());
+      expect(fresh.ok).toBe(false);
+      if (fresh.ok) return;
+      expect(fresh.failure).toMatchObject({ code: 'DIAGNOSIS_SAFETY_CHECK_DENIED' });
+    });
+
     test('review and no active policy do not refuse the upload link', async () => {
       a().diagnosis.consent.grant(owner.userId);
       for (const script of [

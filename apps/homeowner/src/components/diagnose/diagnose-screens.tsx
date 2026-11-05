@@ -354,7 +354,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
           void proceed();
         }}
         busy={busy}
-        actionLabel={last ? 'Save and check' : 'Save and continue'}
+        actionLabel="Save and continue"
         onBack={
           index === 0
             ? undefined

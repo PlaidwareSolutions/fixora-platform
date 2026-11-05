@@ -91,7 +91,7 @@ export async function requestMediaUpload(
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
     if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
     // A-18: a stop is the server's. The same deterministic check as the submit runs before any link
-    // is issued; a `deny` refuses with a stable code and nothing is written (the transaction rolls
+    // is issued; a `deny` refuses with a stable code and no Diagnosis row is written (the transaction rolls
     // back), `review` and "no active policy" do not refuse, and a port failure fails closed
     // (DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, retryable). No safety row is stored here.
     const opening = (await runtime.app.findOpeningVersion(tx, aggregate.case.id)) ?? 1;

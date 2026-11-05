@@ -94,16 +94,16 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
   await checkAccessibility();
   // a required safety question left empty is refused on the page, associated with its field
-  await page.getByRole('button', { name: 'Save and check' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByTestId('field-error').first()).toBeVisible();
   await checkAccessibility();
   await answerSafety(page);
-  await page.getByRole('button', { name: 'Save and check' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
 
   // no active safety policy: the server stored a `review`; shown as the server's outcome, not a stop
   const outcome = page.getByTestId('outcome-held');
   await expect(outcome).toBeVisible();
-  await expect(page.getByTestId('outcome-code')).toHaveText('review');
+  await expect(page.getByTestId('outcome-held')).toHaveAttribute('data-outcome', 'review');
   await expect(page.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
   await expect(outcome).not.toHaveAttribute('role', 'alert');
   await expect(page.getByTestId('outcome-stop')).toHaveCount(0);
@@ -118,7 +118,7 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   // reloading a draft re-runs the server check and shows the outcome again
   await page.reload();
   await expect(page.getByTestId('outcome-held')).toBeVisible();
-  await expect(page.getByTestId('outcome-code')).toHaveText('review');
+  await expect(page.getByTestId('outcome-held')).toHaveAttribute('data-outcome', 'review');
 });
 
 test('AC-04: a stop appears only when the server returns deny, and it replaces the flow', async ({
@@ -137,12 +137,12 @@ test('AC-04: a stop appears only when the server returns deny, and it replaces t
       .getByLabel('Yes')
       .check();
   }
-  await page.getByRole('button', { name: 'Save and check' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   const stop = page.getByTestId('outcome-stop');
   await expect(stop).toBeVisible();
   await expect(stop).toHaveAttribute('role', 'alert');
   await expect(stop).toHaveAttribute('data-outcome', 'deny');
-  await expect(page.getByTestId('outcome-code')).toHaveCount(0);
+  await expect(page.getByText('Safety check result')).toHaveCount(0);
   await expect(page.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
   await expect(page.getByRole('button', { name: /Save/ })).toHaveCount(0);
   await expect(page.locator('a[href^="/diagnose/capture"]')).toHaveCount(0);
@@ -167,7 +167,7 @@ test('AC-04: all-yes safety answers with an allow from the server offer capture,
       .getByLabel('Yes')
       .check();
   }
-  await page.getByRole('button', { name: 'Save and check' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByTestId('outcome-proceed')).toBeVisible();
   await page.getByRole('link', { name: 'Continue to add photos or video' }).click();
   await expect(page).toHaveURL(/\/diagnose\/capture\?case=[0-9a-f-]{36}$/);
@@ -269,7 +269,7 @@ test('Failure Flows: a policy port that is down at the check is retryable, with 
   await answerIntake(page);
   await answerSafety(page);
   await scriptSafety('unavailable');
-  await page.getByRole('button', { name: 'Save and check' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   const state = page.locator('[data-state="unavailable"]');
   await expect(state).toBeVisible({ timeout: 20_000 });
   await expect(state.getByRole('link', { name: 'Contact support' })).toBeVisible();
@@ -352,7 +352,7 @@ test('a deny for which the server stated no wording is a neutral contact-support
   await startCase(page);
   await answerIntake(page);
   await answerSafety(page);
-  await page.getByRole('button', { name: 'Save and check' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
   const neutral = page.getByTestId('outcome-neutral');
   await expect(neutral).toBeVisible();
   await expect(neutral.getByRole('link', { name: 'Contact support' })).toBeVisible();
@@ -360,7 +360,7 @@ test('a deny for which the server stated no wording is a neutral contact-support
   await expect(page.locator('a[href^="/diagnose/capture"]')).toHaveCount(0);
 });
 
-test('AC-07: the whole flow works from the keyboard alone (start, questions, safety, outcome)', async ({
+test('AC-07: every focused control of the flow is operated from the keyboard (start, questions, safety, outcome)', async ({
   page,
   signInAs,
 }) => {
@@ -394,7 +394,7 @@ test('AC-07: the whole flow works from the keyboard alone (start, questions, saf
   await groups.nth(1).getByRole('radio').first().focus();
   await key('ArrowDown');
   await key('Tab');
-  await expect(page.getByRole('button', { name: 'Save and check' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Save and continue' })).toBeFocused();
   await key('Enter');
 
   // outcome: the way on is a link a keyboard reaches and follows

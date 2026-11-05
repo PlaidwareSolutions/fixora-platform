@@ -135,7 +135,7 @@ The sections above describe the first delivery (head `8f38923`). This section su
 - **Command, not query** (`CheckCaseSafety`, `POST /api/v1/diagnostics/{id}/safety-check`, permission `diagnostic.submit`): section 8 queries read and write nothing; this operation causes a policy decision to be recorded in Trust & Risk and, on `deny`, writes an audit row.
 - **Same check, same input as the submit**: counts of answers and verified media, audio present, property-context version, geography scope. It reads no answer content. **Finding:** the safety questions' answers therefore do not influence the server check today; the policy's declared context has no field for them, and none was invented. Whether the policy should read them is an OD-W2-04 question for the founder and counsel.
 - **Nothing stored but one audit row on deny**: no `safety_checks` row (so the latest stored check still means the submit-time record), no event, no case change. I found no reason this is wrong.
-- **A stop is the server's**: `RequestMediaUpload` runs the same check first and refuses `deny` with `DIAGNOSIS_SAFETY_CHECK_DENIED` (422), nothing written; `review` and no policy do not refuse; a port failure is `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE` (503, retryable) for both operations. The code is in the published errors of both operations.
+- **A stop is the server's**: `RequestMediaUpload` runs the same check first and refuses `deny` with `DIAGNOSIS_SAFETY_CHECK_DENIED` (422), no Diagnosis row written (Trust & Risk keeps its decision record); `review` and no policy do not refuse; a port failure is `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE` (503, retryable) for both operations. The code is in the published errors of both operations.
 - **Test fake**: `createStaticSafetyPolicy` unscripted now answers "no active policy" (what the real system does) instead of rejecting; every existing test that issued an upload link now passes a property context (the command needs one).
 - **Client**: questions, then safety questions, then the check. `deny`: the server's sentence as an alert, no way on, no way back to the answers, no raw outcome code in view. `allow` and `review`: the server's sentence and outcome (review is neither stop nor all-clear), a link to `/diagnose/capture` and "Change my answers". Reloading a draft whose required answers are all saved re-runs the check, so a stop is shown again (MINOR 1). Policy down: the retryable state. The submit code (flow, `diagnostic_submitted` event, tests) was **dead code on this screen and was removed**; FIX-HO-005 builds the submit after capture (its Scope correction says so).
 - **AC-03 ("retried create or submit")** is now proved for the create (E2E lost-response retry with one key; integration: one row for one key; unit) and for the check (unit key reuse; integration: replay gives one audit row). The submit's own idempotency stays proved at the API (`diagnosis-access.integration.test.ts`, exact retry replays) and moves to FIX-HO-005 for the screen.
@@ -155,11 +155,11 @@ The sections above describe the first delivery (head `8f38923`). This section su
 
 - **AC-01 met**: E2E and integration run create, questions, answers, safety questions and the server check against the real API.
 - **AC-02 partly met**: saved answers survive a reload (the screen resumes at the first step lacking a required answer; Back shows the earlier answers); typed and unsaved text survives a session expiry but not a reload (by decision, nothing is stored in the browser).
-- **AC-03 met** for the create and the check as in 10.2; the submit part moves to FIX-HO-005.
+- **AC-03 met for the create and the check** as in 10.2; the submit part moved to FIX-HO-005 by the dated Scope addition.
 - **AC-04 met**: a stop comes from the server `deny` only, on the check and again as a refusal of the upload link; a client-only stop is not possible.
 - **AC-05 met**: states have screens and tests (loading, empty, error and retry, conflict, forbidden, session expired, offline, server down, policy down, neutral).
 - **AC-06 met**: only `api.call` of six named operations in the new files.
-- **AC-07 met**: labels, legends, error association and axe on every screen in E2E, plus a keyboard-only E2E pass (start radio and button, questions, safety radios with arrow keys, the check button, the onward link).
+- **AC-07 met**: labels, legends, error association and axe on every screen in E2E, plus a keyboard pass that operates each focused control (start radio and button, questions, safety radios with arrow keys, the check button, the onward link); some focus is set by the test, so tab order into those controls is not proved.
 - **AC-08 met**: capture test with the real reporter, E2E request and console checks, and the audit row on deny holds no answer (integration).
 - **AC-09 not met as written**: a household member is allowed by ADR-0012 R20 and migration `0024`. As corrected in the requirement (a principal with no grant is denied by the API and the screen shows access denied) it is met.
 
@@ -173,6 +173,6 @@ The sections above describe the first delivery (head `8f38923`). This section su
 ### 10.6 Not done
 
 - Decision 2 (held-for-a-person, reviewer-written preliminary result) is FIX-DIAG-007's.
-- Whether the safety answers should be policy input is open (OD-W2-04).
+- The safety answers are not yet policy input. Founder decision round 4, decision 3: they become closed values (question key and chosen answer, never free text) with the policy work; which answers mean stop stays OD-W2-04. Blocks invited users. Until then the screens stay neutral: the heading is "Please read this", the button "Save and continue", and no raw outcome is shown (re-review MAJOR 1).
 - The safety result of a submitted case is not readable (FIX-HO-007).
 

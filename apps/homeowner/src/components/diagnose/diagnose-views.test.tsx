@@ -126,7 +126,7 @@ describe('the outcome screen (AC-04)', () => {
     expect(markup).toContain('role="alert"');
     expect(markup).toContain('SERVER DENY');
     expect(markup).toContain('data-outcome="deny"');
-    expect(markup).not.toContain('outcome-code');
+    expect(markup).not.toContain('Safety check result');
     expect(markup).not.toContain('/diagnose/capture');
     expect(markup).not.toContain('Change my answers');
   });
@@ -139,7 +139,7 @@ describe('the outcome screen (AC-04)', () => {
       />,
     );
     expect(markup).toContain('SERVER REVIEW');
-    expect(markup).toContain('>review<');
+    expect(markup).toContain('data-outcome="review"');
     expect(markup).toContain('href="/diagnose/capture?case=x"');
     expect(markup).toContain('Change my answers');
     expect(markup).not.toContain('role="alert"');
