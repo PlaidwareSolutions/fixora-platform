@@ -89,3 +89,16 @@ New: `domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts` (+ 
 - **Server enforcement of the people-in-frame order** is not built (A-23 states it): counsel question.
 - **Minimum evidence before send** is not enforced (OD-DIAG-002-02 open): a case may be sent with no asset.
 - The safety answers are not policy input; no screen says they were assessed.
+
+## 9. Break-by-hand record
+
+Each rule was broken once by hand after the code was committed, the tests run, and the file restored with `git checkout`.
+
+| # | Rule | Break | Result |
+| --- | --- | --- | --- |
+| 9.1 | Submit last and once | `steps.ts`: `canSubmit` no longer refuses while submitting or after a send | 1 test failed (refused offline, while a send runs, and after one was accepted). Restored. |
+| 9.2 | Consent before capture | `steps.ts`: the consent step removed from `currentStep` | 3 tests failed. Restored. |
+| 9.3 | No link reuse after expiry | The expiry check removed from the flow **and** the uploader | 2 tests failed (flow: never reuses an expired link; uploader: never sends on an expired link). Restored. Broken in the flow alone, all 50 tests passed, because the uploader refuses an expired link on its own: the rule has two guards and the second one is what the uploader test proves. |
+| 9.4 | No media or link in a log | `flow.ts`: `console.info(link url)` added before the send | 2 tests failed (the flow writes to no console; the source scan for logging). Restored. |
+
+The reporter control: a report whose state is the link is dropped by the real `createReporter` (test in `flow.test.ts`), so a link put into a report would never leave, and a console write is what the break exercises.
