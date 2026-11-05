@@ -6,7 +6,7 @@ import {
 } from '@fixora/domain-diagnosis-ai/application';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
-import { type EventContracts, systemActorId, validateEvent } from '@fixora/platform-events';
+import { type EventContracts, systemActorId } from '@fixora/platform-events';
 import { consumeOnce, consumerOperation } from '@fixora/platform-idempotency';
 import {
   type Logger,
@@ -17,11 +17,11 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { recordJobFailure, resolveJobFailure } from '@fixora/platform-outbox';
-import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
-import { isRecord } from '@fixora/shared-types';
+import type { EventJob } from '@fixora/platform-queues';
 
 import type { MediaJobStep } from '@fixora/domain-diagnosis-ai/application';
 import { MEDIA_JOB_STEPS } from '@fixora/domain-diagnosis-ai/application';
+import { createEventJobReader } from '../event-job.js';
 import { type MediaPipeline, type PipelineOutcome, isMediaStepError } from './pipeline.js';
 
 /** The consumed event (FIX-DIAG-004): its machine type. */
@@ -49,11 +49,6 @@ export const MEDIA_JOB_WAIT = defineHistogram({
 export const mediaJobType = (step: MediaJobStep): string => `ai-media:${step}`;
 /** The `job_type` of a job that is not a valid `MEDIA_UPLOADED` dispatch. */
 export const MEDIA_ROUTER_JOB_TYPE = 'ai-media-router';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CONTRACT_VIOLATION = 'EVENT_CONTRACT_VIOLATION';
-const OUTBOX_MATCH_SQL =
-  'SELECT 1 FROM platform.outbox_events WHERE id = $1 AND event_type = $2 AND event_version = $3 AND aggregate_type = $4 AND aggregate_id = $5 AND payload_json = $6::jsonb';
 
 export interface MediaJobProcessorOptions {
   readonly database: { transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> };
@@ -128,56 +123,15 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
   const isWithdrawn = (caseStatus: string): boolean =>
     caseStatus === 'CANCELLED' || caseStatus === 'CLOSED';
 
-  async function envelopeOf(job: EventJob): Promise<EventEnvelope | undefined> {
-    const validated =
-      job.name === EVENT_DISPATCH_JOB ? validateEvent(contracts, job.data) : undefined;
-    let reason: string | undefined;
-    if (validated?.ok === true && validated.event.event_type === MEDIA_UPLOADED_EVENT_TYPE) {
-      const event = validated.event;
-      const found = await database.transaction((tx) =>
-        tx.query(OUTBOX_MATCH_SQL, [
-          event.event_id,
-          event.event_type,
-          event.event_version,
-          event.aggregate_type,
-          event.aggregate_id,
-          JSON.stringify(event.payload),
-        ]),
-      );
-      if (found.rows.length > 0) return event;
-      reason = 'no matching outbox row';
-    }
-    const data = isRecord(job.data) ? job.data : {};
-    const correlation =
-      typeof data.correlation_id === 'string' && UUID.test(data.correlation_id)
-        ? data.correlation_id
-        : crypto.randomUUID();
-    logger.warn('media job refused', {
-      job_id: job.id,
-      outcome: 'failed',
-      error_code: CONTRACT_VIOLATION,
-      issues:
-        reason ??
-        (validated === undefined
-          ? 'not an event.dispatch job'
-          : validated.ok
-            ? 'not a media_uploaded event'
-            : validated.issues.map((i) => i.code).join(',')),
-    });
-    await database.transaction((tx) =>
-      recordJobFailure(tx, {
-        jobType: MEDIA_ROUTER_JOB_TYPE,
-        jobId: job.id === '' ? crypto.randomUUID() : job.id,
-        entityType: null,
-        entityId: null,
-        code: CONTRACT_VIOLATION,
-        attemptCount: job.attempt,
-        failedAt: clock(),
-        correlationId: correlation,
-      }),
-    );
-    return undefined;
-  }
+  const envelopeOf = createEventJobReader({
+    database,
+    contracts,
+    logger,
+    clock,
+    eventType: MEDIA_UPLOADED_EVENT_TYPE,
+    routerJobType: MEDIA_ROUTER_JOB_TYPE,
+    refusedMessage: 'media job refused',
+  });
 
   const ids = (event: EventEnvelope): { readonly caseId: string; readonly assetId: string } => {
     const payload = event.payload as { diagnostic_case_id: string; media_asset_id: string };

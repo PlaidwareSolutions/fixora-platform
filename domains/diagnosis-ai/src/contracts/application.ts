@@ -248,6 +248,7 @@ export type {
   OrchestrationPlanInput,
 } from '../application/queries/orchestration-queries.js';
 export { stepOperationId } from '../domain/value-objects/operation-ids.js';
+export type { AnalysisFailureReason } from '../domain/state-machines/analysis-input.js';
 export type { SafetyHold } from '../domain/state-machines/safety-operations.js';
 export type {
   CheckSafetyInput,

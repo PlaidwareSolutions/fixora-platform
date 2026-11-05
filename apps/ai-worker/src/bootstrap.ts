@@ -28,7 +28,7 @@ import type { ObjectStore } from '@fixora/platform-storage';
 
 import type { DerivedObjectWriter, MediaToolkit, TranscriptionProvider } from './media/ports.js';
 import type { MediaPipelineSettings } from './media/pipeline.js';
-import { createMediaWorker } from './media/worker.js';
+import { type AnalysisJobsOptions, createMediaWorker } from './media/worker.js';
 
 /**
  * What turns the media jobs on (FIX-DIAG-006 plan D-14). Absent, the process is the unchanged
@@ -43,6 +43,8 @@ export interface MediaJobsOptions {
   /** The governed limits and settings of the Diagnosis application; the placeholder refuses every asset. */
   readonly governance?: DiagnosisGovernance;
   readonly pipeline: MediaPipelineSettings;
+  /** Turns the orchestrator on (FIX-DIAG-007); absent, only the media jobs run. No deployment passes it. */
+  readonly analysis?: AnalysisJobsOptions;
   readonly worker: EventJobWorkerSettings;
   readonly queue?: QueueName;
   /** Test-only: a queue prefix replacing `fixora:{environment}:queue`. */
@@ -201,6 +203,7 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
                   ? {}
                   : { transcription: media.transcription }),
                 pipeline: media.pipeline,
+                ...(media.analysis === undefined ? {} : { analysis: media.analysis }),
                 worker: media.worker,
                 ...(media.queue === undefined ? {} : { queue: media.queue }),
                 ...(media.queuePrefix === undefined ? {} : { prefix: media.queuePrefix }),

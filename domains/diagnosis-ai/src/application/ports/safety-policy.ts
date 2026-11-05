@@ -49,6 +49,8 @@ export function isSafetyPolicyPort(value: unknown): value is SafetyPolicyPort {
 export interface StaticSafetyPolicy extends SafetyPolicyPort {
   /** What the next evaluations answer: a decision, or an error to reject with. */
   script(next: Omit<SafetyPolicyDecision, 'decisionId'> | Error): void;
+  /** What the real system answers until a policy is active: the following checks store `review`, no policy. */
+  scriptNoActivePolicy(): void;
   readonly requests: readonly SafetyPolicyRequest[];
 }
 
@@ -62,6 +64,9 @@ export function createStaticSafetyPolicy(): StaticSafetyPolicy {
     },
     script(value) {
       next = value;
+    },
+    scriptNoActivePolicy() {
+      next = new AppError(POLICY_UNRESOLVED);
     },
     evaluateSafetyCheck(request) {
       requests.push(request);

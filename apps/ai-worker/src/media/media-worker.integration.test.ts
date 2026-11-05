@@ -42,6 +42,7 @@ import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { startAiWorker } from '../bootstrap.js';
+import { createFakeProvider } from '../test-support/analysis-fakes.js';
 import { createFakeToolkit, createFakeWriter } from '../test-support/media-fakes.js';
 
 /**
@@ -313,5 +314,181 @@ describe('FIX-DIAG-006 the AI worker takes a media job off the queue', () => {
       processing_status: 'PROCESSED',
     });
     expect((await must(harness).counts('core-jobs')).completed).toBe(1);
+  }, 60_000);
+
+  /** A case submitted with no active safety policy (the fake answers as the real system does) and its dispatched job. */
+  async function submittedNoPolicyCase() {
+    const db = must(database);
+    const diagnosis: DiagnosisApplication = createDiagnosisApplication({
+      database: db,
+      logger,
+      telemetry,
+      outbox: createOutbox({ contracts }),
+      governance: {
+        settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+        mediaLimits: LIMITS,
+      },
+      consent: createStaticMediaConsent(),
+      safety: createStaticSafetyPolicy(),
+      objectStore: createMemoryObjectStore({ ttlSeconds: 900 }),
+    });
+    const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+        db.transaction(work),
+      );
+    const actor = { type: 'user', userId: randomUUID() } as const;
+    const context = {
+      propertyId: randomUUID(),
+      householdId: randomUUID(),
+      version: 1,
+      scope: { geography: { country: 'US', state: 'TX', market: 'houston' } },
+      archived: false,
+      hasEquipment: () => Promise.resolve(true),
+    };
+    const created = await inTx((tx) =>
+      diagnosis.commands.createDiagnosticCase(tx, { actor, body: {}, propertyContext: context }),
+    );
+    const caseId = created.data.diagnostic_case_id;
+    await inTx((tx) =>
+      diagnosis.commands.submitDiagnosticCase(tx, {
+        actor,
+        operationId: randomUUID(),
+        caseId,
+        body: { expected_version: created.data.version },
+        propertyContext: context,
+      }),
+    );
+    const row = must(
+      (await readOutboxEvents(db, { aggregateId: caseId })).find((r) =>
+        r.event_type.endsWith('diagnostic_case_submitted'),
+      ),
+    );
+    const envelope = {
+      event_id: row.id,
+      event_type: row.event_type,
+      event_version: row.event_version,
+      aggregate_type: row.aggregate_type,
+      aggregate_id: row.aggregate_id,
+      occurred_at: row.occurred_at.toISOString(),
+      recorded_at: row.recorded_at.toISOString(),
+      actor_type: row.actor_type,
+      actor_id: row.actor_id,
+      market_id: row.market_id,
+      correlation_id: row.correlation_id,
+      causation_id: row.causation_id,
+      payload: row.payload_json,
+      metadata: row.metadata_json,
+    } as unknown as EventEnvelope;
+    return { caseId, envelope };
+  }
+
+  async function startWorker(withAnalysis: boolean) {
+    const store = createMemoryObjectStore({ ttlSeconds: 900 });
+    const controller = new AbortController();
+    let started = false;
+    const provider = createFakeProvider({ kind: 'throw' });
+    const running = startAiWorker({
+      source: {
+        APP_ENV: 'development',
+        NODE_ENV: 'test',
+        SERVICE_NAME: 'fixora-ai-worker',
+        SERVICE_VERSION: 'test',
+        DATABASE_URL: required('DATABASE_URL'),
+        REDIS_URL: required('REDIS_URL'),
+      },
+      signal: controller.signal,
+      sink: createMemorySink(),
+      onStarted: () => {
+        started = true;
+      },
+      media: {
+        store,
+        toolkit: createFakeToolkit(),
+        writer: createFakeWriter(store),
+        governance: {
+          settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+          mediaLimits: LIMITS,
+        },
+        pipeline: { stepTimeoutMs: 1_000, readLinkSeconds: 60 },
+        ...(withAnalysis
+          ? {
+              analysis: {
+                provider,
+                settings: {
+                  callTimeoutMs: 1_000,
+                  providerAttempts: 1,
+                  backoffMs: 0,
+                  readLinkSeconds: 60,
+                },
+              },
+            }
+          : {}),
+        worker: {
+          concurrency: 1,
+          maxAttempts: 2,
+          backoffBaseMs: 50,
+          backoffMaxMs: 100,
+          jobTimeoutMs: 5_000,
+          jobRetentionMs: 60_000,
+        },
+        queue: 'core-jobs',
+        queuePrefix: must(harness).prefix,
+      },
+    });
+    await until(() => started);
+    return {
+      provider,
+      stop: async () => {
+        controller.abort();
+        await running;
+      },
+    };
+  }
+
+  const publishEnvelope = async (envelope: EventEnvelope): Promise<void> => {
+    const publisher = createBullmqEventPublisher({
+      connection: must(connection),
+      environment: 'development',
+      logger,
+      createQueue: must(harness).createQueue,
+    });
+    await publisher.publish(envelope);
+  };
+
+  const statusOf = async (caseId: string): Promise<string | undefined> =>
+    (
+      await must(database).transaction((tx) =>
+        tx.query<{ status: string }>(
+          'SELECT status FROM diagnosis.diagnostic_cases WHERE id = $1',
+          [caseId],
+        ),
+      )
+    ).rows[0]?.status;
+
+  test('FIX-DIAG-007: with the orchestrator composed, a dispatched DIAGNOSTIC_CASE_SUBMITTED reaches a reviewer through the real queue; the provider is not called', async () => {
+    const c = await submittedNoPolicyCase();
+    const worker = await startWorker(true);
+    await publishEnvelope(c.envelope);
+    await until(async () => (await statusOf(c.caseId)) === 'REVIEW_REQUIRED');
+    expect(worker.provider.calls()).toBe(0);
+    await worker.stop();
+  }, 60_000);
+
+  test('FIX-DIAG-007: without the orchestrator the same job is refused by the media reader as before and the case is untouched', async () => {
+    const c = await submittedNoPolicyCase();
+    const worker = await startWorker(false);
+    await publishEnvelope(c.envelope);
+    const db = must(database);
+    await until(async () => {
+      const rows = await db.transaction((tx) =>
+        tx.query(
+          "SELECT 1 FROM platform.job_failures WHERE job_type = 'ai-media-router' AND job_id = $1",
+          [c.envelope.event_id],
+        ),
+      );
+      return rows.rows.length > 0;
+    });
+    expect(await statusOf(c.caseId)).toBe('SUBMITTED');
+    await worker.stop();
   }, 60_000);
 });
