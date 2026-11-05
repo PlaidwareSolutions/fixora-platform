@@ -97,9 +97,48 @@ refusal must roll back (FIX-DIAG-003 D-18).
   owned by Customer & Identity).
 - **A production API cannot start** until OD-W2-02 (media limits) and OD-DIAG-003-01 (evidence returns) are answered and the governed values are wired into the composition: with `release: true` (`APP_ENV` production) the placeholders are refused.
 - **Links**: upload links live 900 seconds and evidence links 300, or less when the store is configured shorter. A replay of an upload request through the HTTP idempotency record returns the same link; it mints none. A held case (stored safety check not `allow`) is not analysed. The upload surface of the edge baseline is `active`: that means a route reaches it, nothing is enforced at the edge until OD-SEC-002 is answered.
-- **Not here**: events (FIX-DIAG-004), the AI provider, media processing, the version list (empty
-  until OD-W2-01 and OD-W2-04), any estimate figure (OD-W2-06). Plan and decisions:
+- **Not here**: the AI provider, media processing, the version list (empty
+  until OD-W2-01 and OD-W2-04), any estimate figure (OD-W2-06). Events are below. Plan and decisions:
   `docs/implementation/FIX-DIAG-002-plan.md`.
+
+## Events (FIX-DIAG-004 Part A)
+
+The fourteen events of specification section 9 are registered (`contracts/events/diagnosis-ai/`,
+producer `diagnosis-ai`, aggregate `DiagnosticCase`, `pii_classification` `INTERNAL`,
+`retention_class` `delivered-outbox-event`). `createDiagnosisApplication` takes a **required**
+`outbox` and each command appends its events after the state change and the audit row, in the
+route's transaction, so a failed append rolls the change back and a replay appends nothing:
+
+| Command                                                    | Events                                                                                                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `CreateDiagnosticCase`                                     | `DIAGNOSTIC_CASE_CREATED`                                                                                                    |
+| `SubmitDiagnosticCase`                                     | `DIAGNOSTIC_CASE_SUBMITTED`                                                                                                  |
+| `RequestMediaUpload`                                       | `MEDIA_UPLOAD_AUTHORIZED`                                                                                                    |
+| `ConfirmMediaUpload` (verified)                            | `MEDIA_UPLOADED`                                                                                                             |
+| `StartAnalysis`                                            | `AI_ANALYSIS_STARTED`                                                                                                        |
+| `RecordAIAnalysis`, `EscalateSafety`, `RequestHumanReview` | `AI_ANALYSIS_COMPLETED`, then as the transition did: `SAFETY_ESCALATED`, `MORE_EVIDENCE_REQUESTED`, `HUMAN_REVIEW_REQUESTED` |
+| a failed or rejected analysis                              | `HUMAN_REVIEW_REQUESTED` (with the closed failure reason)                                                                    |
+| `CompleteHumanReview`, `RequestMoreEvidence`               | `HUMAN_REVIEW_COMPLETED`, and `MORE_EVIDENCE_REQUESTED` when the case returns to `DRAFT`                                     |
+| `PublishPreliminaryResult`                                 | `DIAGNOSTIC_RESULT_READY`, and `PRELIMINARY_SCOPE_CREATED` when a scope is stored                                            |
+| `CreateEstimateVersion`                                    | `ESTIMATE_CREATED`                                                                                                           |
+
+- Payloads are identifiers, closed statuses and counts. Version references are record ids; there is
+  no provider key, finding code, hypothesis code, recommendation code, note, answer, key, link,
+  scope or estimate content. `case_version` is the saved version; events of one transition share it
+  and are not ordered among themselves by the platform, so a consumer must not rely on their order.
+- `MEDIA_PROCESSING_COMPLETED` is registered and its builder exists, but nothing appends it yet:
+  the media job of FIX-DIAG-006 (Part B) adds the command that records the per-asset result and
+  may adjust the unused v1 schema before the first row is written.
+- `market_id` is `null` (the commands are not given one); a consumer that needs the market reads
+  Home Intelligence.
+- Diagnosis consumes no event in Part A: the route reads property and equipment context
+  synchronously, and `PROPERTY_FACT_CONFIRMED`, `WORK_COMPLETED` and `SERVICE_OUTCOME_RECORDED`
+  have no contract and no producer before Waves 5 to 7 (plan D-3). The consumers of Parts B and D
+  (`MEDIA_UPLOADED`, `USER_DELETION_DUE`, `CONSENT_WITHDRAWN`) run under `consumeOnce`.
+- No escalated-case operation exists: `SAFETY_ESCALATED` announces the escalation an analysis
+  records; clearing one waits for the specification amendment (OD-W2-04).
+
+Plan and decisions: `docs/implementation/FIX-DIAG-004-plan.md`.
 
 ## Tests
 

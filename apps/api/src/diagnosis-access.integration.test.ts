@@ -166,6 +166,19 @@ describe('FIX-DIAG-002: diagnosis routes with the real Authorizer', () => {
     const replay = await submit('submit-1');
     expect(replay.data).toEqual(first.data);
     expect(d.safety.requests.length).toBe(evaluations + 1);
+    // FIX-DIAG-004 AC-01: each route committed its event with its change, and the replay added none
+    const published = await a().admin.rows<{ event_type: string }>(
+      'SELECT event_type FROM platform.outbox_events WHERE aggregate_id = $1',
+      [caseId],
+    );
+    expect(
+      published.map((row) => row.event_type.replace('fixora.diagnosis_ai.', '')).sort(),
+    ).toEqual([
+      'diagnostic_case_created',
+      'diagnostic_case_submitted',
+      'media_upload_authorized',
+      'media_uploaded',
+    ]);
 
     const result = await a().call({
       operationId: 'getPreliminaryResult',
