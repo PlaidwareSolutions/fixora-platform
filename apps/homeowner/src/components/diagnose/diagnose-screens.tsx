@@ -7,7 +7,7 @@ import {
   isUuid,
 } from '@fixora/api-client';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import {
@@ -20,6 +20,7 @@ import {
   savedValues,
 } from '../../lib/diagnose/answers';
 import { createIntakeFlow, intakeUrl } from '../../lib/diagnose/flow';
+import { createGuard } from '../../lib/diagnose/guard';
 import { type OutcomeView, caseStatusLabel } from '../../lib/diagnose/outcome';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { pickerItems } from '../../lib/property-dashboard/views';
@@ -47,6 +48,8 @@ interface Failure {
   readonly state: ViewState;
   readonly failure: ApiFailure;
   readonly mode: 'again' | 'dismiss';
+  /** What "Try again" runs: saving the answers, the safety check, or (start screen) the create. */
+  readonly action: 'proceed' | 'check' | 'create';
   readonly retryAfterMs?: number | undefined;
 }
 
@@ -83,6 +86,7 @@ function StartScreen() {
   const router = useRouter();
   const alive = useAlive();
   const flow = useFlow();
+  const guard = useRef(createGuard());
   const preselected = useSearchParams().get('property');
   const linked = preselected !== null && isUuid(preselected) ? preselected : '';
   const [chosen, setChosen] = useState<string | undefined>(undefined);
@@ -114,20 +118,23 @@ function StartScreen() {
   const selected = chosen ?? (linked !== '' ? linked : (items[0]?.propertyId ?? ''));
 
   const start = async (): Promise<void> => {
-    setFailure(undefined);
-    setBusy(true);
-    const outcome = await flow.createCase(selected);
-    if (!alive()) return;
-    setBusy(false);
-    if (outcome.ok) {
-      router.push(intakeUrl(outcome.data.diagnostic_case_id));
-      return;
-    }
-    setFailure({
-      state: outcome.state,
-      failure: outcome.failure,
-      mode: 'again',
-      retryAfterMs: outcome.retryAfterMs,
+    await guard.current.run(async () => {
+      setFailure(undefined);
+      setBusy(true);
+      const outcome = await flow.createCase(selected);
+      if (!alive()) return;
+      setBusy(false);
+      if (outcome.ok) {
+        router.push(intakeUrl(outcome.data.diagnostic_case_id));
+        return;
+      }
+      setFailure({
+        state: outcome.state,
+        failure: outcome.failure,
+        mode: 'again',
+        action: 'create',
+        retryAfterMs: outcome.retryAfterMs,
+      });
     });
   };
 
@@ -157,9 +164,9 @@ function StartScreen() {
 
 function IntakeScreen({ caseId }: { readonly caseId: string }) {
   const { api } = useServices();
-  const router = useRouter();
   const alive = useAlive();
   const flow = useFlow();
+  const guard = useRef(createGuard());
   const loadedCase = useLoad(
     (correlationId) =>
       api.call('getDiagnosticCase', { params: { diagnosticId: caseId }, correlationId }),
@@ -171,12 +178,73 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
     `questions:${caseId}`,
   );
   const [draft, setDraft] = useState<Values>({});
-  const [step, setStep] = useState<Section>('intake');
+  const [step, setStep] = useState<Section | undefined>(undefined);
   const [missing, setMissing] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | undefined>(undefined);
   const [latest, setLatest] = useState<DiagnosticCaseResponse | undefined>(undefined);
   const [outcome, setOutcome] = useState<OutcomeView | undefined>(undefined);
+  const resumed = useRef(false);
+
+  const set = loadedQuestions.result.phase === 'success' ? loadedQuestions.result.data : undefined;
+  const serverCase = loadedCase.result.phase === 'success' ? loadedCase.result.data : undefined;
+  const current =
+    serverCase !== undefined && latest !== undefined && latest.version >= serverCase.version
+      ? latest
+      : serverCase;
+
+  const fail = (
+    state: ClientState,
+    cause: ApiFailure,
+    action: Failure['action'],
+    retryAfterMs?: number,
+  ): void => {
+    if (state === 'conflict') {
+      // the case changed in the meantime: reload it, keep what was typed, never overwrite (AC-10)
+      setLatest(undefined);
+      loadedCase.retry();
+      setFailure({ state, failure: cause, mode: 'dismiss', action });
+      return;
+    }
+    setFailure({ state, failure: cause, mode: 'again', action, retryAfterMs });
+  };
+
+  /** The server's safety check; the one place a stop can come from (A-18). */
+  const runCheck = async (notices: NonNullable<typeof set>['outcome_notices']): Promise<void> => {
+    await guard.current.run(async () => {
+      setFailure(undefined);
+      setBusy(true);
+      const checked = await flow.checkSafety(caseId, notices);
+      if (!alive()) return;
+      setBusy(false);
+      if (!checked.ok) {
+        fail(checked.outcome.state, checked.outcome.failure, 'check', checked.outcome.retryAfterMs);
+        return;
+      }
+      setOutcome(checked.view);
+    });
+  };
+
+  // Reloading a draft whose required answers are all saved re-runs the check, so a stop that was
+  // shown is shown again (the stop is the server's, every time). Once per page load.
+  const complete =
+    set !== undefined &&
+    current?.status === 'DRAFT' &&
+    SECTION_ORDER.every(
+      (section) =>
+        missingRequired(
+          set.questions,
+          section,
+          {},
+          savedValues(set.questions, current.intake_answers),
+        ).length === 0,
+    );
+  useEffect(() => {
+    if (resumed.current || set === undefined || !complete) return;
+    resumed.current = true;
+    void runCheck(set.outcome_notices);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per load, on the first complete read
+  }, [complete, set]);
 
   if (loadedCase.result.phase === 'loading' || loadedQuestions.result.phase === 'loading') {
     return <StateView state="loading" />;
@@ -195,21 +263,39 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
       );
     }
   }
-  if (loadedCase.result.phase !== 'success' || loadedQuestions.result.phase !== 'success') {
-    return <StateView state="loading" />;
-  }
-  const set = loadedQuestions.result.data;
-  const serverCase = loadedCase.result.data;
-  const current =
-    latest !== undefined && latest.version >= serverCase.version ? latest : serverCase;
+  if (set === undefined || current === undefined) return <StateView state="loading" />;
 
-  if (outcome !== undefined) return <OutcomeScreen view={outcome} />;
   if (current.status !== 'DRAFT') return <SentView statusLabel={caseStatusLabel(current.status)} />;
+  if (outcome !== undefined) {
+    return (
+      <>
+        <PlaceholderMarker status={set.release_status} />
+        <OutcomeScreen
+          view={outcome}
+          captureHref={outcome.kind === 'stop' ? undefined : ROUTES.diagnoseCapture(caseId)}
+          {...(outcome.kind === 'stop' || outcome.kind === 'neutral'
+            ? {}
+            : {
+                onEdit: () => {
+                  setOutcome(undefined);
+                  setStep('intake');
+                },
+              })}
+        />
+      </>
+    );
+  }
 
   const saved = savedValues(set.questions, current.intake_answers);
-  const index = SECTION_ORDER.indexOf(step);
+  // resume at the first section that still lacks a required answer
+  const resumeAt =
+    SECTION_ORDER.find(
+      (section) => missingRequired(set.questions, section, {}, saved).length > 0,
+    ) ?? 'intake';
+  const shown: Section = step ?? resumeAt;
+  const index = SECTION_ORDER.indexOf(shown);
   const last = index === SECTION_ORDER.length - 1;
-  const sectionQuestions = set.questions.filter((question) => question.section === step);
+  const sectionQuestions = set.questions.filter((question) => question.section === shown);
   const values: Values = Object.fromEntries(
     sectionQuestions.map((question) => [
       question.question_key,
@@ -217,64 +303,44 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
     ]),
   );
 
-  const fail = (state: ClientState, cause: ApiFailure, retryAfterMs?: number): void => {
-    if (state === 'conflict') {
-      // the case changed in the meantime: reload it, keep what was typed, never overwrite (AC-10)
-      setLatest(undefined);
-      loadedCase.retry();
-      setFailure({ state, failure: cause, mode: 'dismiss' });
-      return;
-    }
-    setFailure({ state, failure: cause, mode: 'again', retryAfterMs });
-  };
-
   const proceed = async (): Promise<void> => {
-    setFailure(undefined);
-    const lacking = missingRequired(set.questions, step, draft, saved);
-    setMissing(lacking);
-    if (lacking.length > 0) return;
-    setBusy(true);
-    const changes = changesOf(set.questions, step, draft, saved);
-    const result = await flow.saveAnswers(caseId, current.version, changes);
-    if (!alive()) return;
-    if (result.case !== undefined) setLatest(result.case);
-    if (!result.ok) {
-      setBusy(false);
-      fail(result.outcome.state, result.outcome.failure, result.outcome.retryAfterMs);
-      return;
-    }
-    // what is saved is now the server's; the draft of those keys is dropped
-    setDraft((previous) =>
-      Object.fromEntries(
-        Object.entries(previous).filter(
-          ([key]) => !changes.some((change) => change.question.question_key === key),
+    await guard.current.run(async () => {
+      setFailure(undefined);
+      const lacking = missingRequired(set.questions, shown, draft, saved);
+      setMissing(lacking);
+      if (lacking.length > 0) return;
+      setBusy(true);
+      const changes = changesOf(set.questions, shown, draft, saved);
+      const result = await flow.saveAnswers(caseId, current.version, changes);
+      if (!alive()) return;
+      if (result.case !== undefined) setLatest(result.case);
+      if (!result.ok) {
+        setBusy(false);
+        fail(result.outcome.state, result.outcome.failure, 'proceed', result.outcome.retryAfterMs);
+        return;
+      }
+      // what is saved is now the server's; the draft of those keys is dropped
+      setDraft((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).filter(
+            ([key]) => !changes.some((change) => change.question.question_key === key),
+          ),
         ),
-      ),
-    );
-    if (!last) {
+      );
       setBusy(false);
-      setStep(SECTION_ORDER[index + 1] ?? 'safety');
-      return;
-    }
-    const sent = await flow.submit(caseId, result.version, set.outcome_notices);
-    if (!alive()) return;
-    setBusy(false);
-    if (!sent.ok) {
-      fail(sent.outcome.state, sent.outcome.failure, sent.outcome.retryAfterMs);
-      return;
-    }
-    if (sent.view.kind === 'proceed') {
-      router.push(ROUTES.diagnoseCapture(caseId));
-      return;
-    }
-    setOutcome(sent.view);
+      if (!last) {
+        setStep(SECTION_ORDER[index + 1] ?? 'safety');
+        return;
+      }
+      await runCheck(set.outcome_notices);
+    });
   };
 
   return (
     <>
       <PlaceholderMarker status={set.release_status} />
       <QuestionsView
-        heading={step === 'intake' ? 'Tell us about the problem' : 'Safety questions'}
+        heading={shown === 'intake' ? 'Tell us about the problem' : 'Safety questions'}
         step={index + 1}
         steps={SECTION_ORDER.length}
         questions={sectionQuestions}
@@ -288,12 +354,20 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
           void proceed();
         }}
         busy={busy}
-        actionLabel={last ? 'Save and send' : 'Save and continue'}
+        actionLabel={last ? 'Save and check' : 'Save and continue'}
+        onBack={
+          index === 0
+            ? undefined
+            : () => {
+                setStep(SECTION_ORDER[index - 1] ?? 'intake');
+              }
+        }
       />
       <FailureView
         failure={failure}
         onAgain={() => {
-          void proceed();
+          if (failure?.action === 'check') void runCheck(set.outcome_notices);
+          else void proceed();
         }}
         onDismiss={() => {
           setFailure(undefined);

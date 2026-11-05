@@ -115,27 +115,45 @@ describe('the placeholder marker (OD-W2-03, OD-W2-04, OD-W2-07)', () => {
 });
 
 describe('the outcome screen (AC-04)', () => {
-  it('a stop is shown as an alert with the server wording, and no onward link to capture', () => {
+  it('a stop is an alert with the server wording only: no raw code in view, no way on, no way back to answers', () => {
     const markup = html(
-      <OutcomeScreen view={{ kind: 'stop', outcome: 'deny', notice: 'SERVER DENY' }} />,
+      <OutcomeScreen
+        view={{ kind: 'stop', outcome: 'deny', notice: 'SERVER DENY' }}
+        captureHref="/diagnose/capture?case=x"
+        onEdit={noop}
+      />,
     );
     expect(markup).toContain('role="alert"');
     expect(markup).toContain('SERVER DENY');
+    expect(markup).toContain('data-outcome="deny"');
+    expect(markup).not.toContain('outcome-code');
     expect(markup).not.toContain('/diagnose/capture');
+    expect(markup).not.toContain('Change my answers');
   });
-  it('a held case shows the server outcome and wording and is not an alert or a stop', () => {
+  it('a held case shows the server outcome and wording, offers capture and a way back, and is not an alert', () => {
     const markup = html(
-      <OutcomeScreen view={{ kind: 'held', outcome: 'review', notice: 'SERVER REVIEW' }} />,
+      <OutcomeScreen
+        view={{ kind: 'held', outcome: 'review', notice: 'SERVER REVIEW' }}
+        captureHref="/diagnose/capture?case=x"
+        onEdit={noop}
+      />,
     );
     expect(markup).toContain('SERVER REVIEW');
     expect(markup).toContain('>review<');
+    expect(markup).toContain('href="/diagnose/capture?case=x"');
+    expect(markup).toContain('Change my answers');
     expect(markup).not.toContain('role="alert"');
     expect(markup).not.toMatch(/stop/i);
   });
-  it('an unknown outcome makes no safety claim', () => {
-    const markup = html(<OutcomeScreen view={{ kind: 'unknown' }} />);
-    expect(markup).toContain('did not state a safety result');
+  it('the neutral state (deny without wording, or an unknown outcome) never reads as sent and makes no safety claim', () => {
+    const markup = html(
+      <OutcomeScreen view={{ kind: 'neutral' }} captureHref="/x" onEdit={noop} />,
+    );
+    expect(markup).toContain('Contact support');
+    expect(markup).not.toMatch(/sent/i);
     expect(markup).not.toContain('role="alert"');
+    expect(markup).not.toContain('/x');
+    expect(markup).not.toContain('Change my answers');
   });
 });
 

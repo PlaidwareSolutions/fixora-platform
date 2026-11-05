@@ -2,7 +2,7 @@ import type {
   ApiClient,
   CommandOutcome,
   DiagnosticCaseResponse,
-  SubmittedDiagnosticCaseResponse,
+  CheckedSafetyResponse,
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
@@ -16,8 +16,8 @@ import { ROUTES } from '../routes';
 /**
  * The orchestration of the intake screens (FIX-HO-004 D6 to D8), free of React so it is tested
  * without a DOM. Every call is `api.call(operationId, ...)` of `@fixora/api-client`. One intent
- * (one `Idempotency-Key`) per step and payload: create by property, each answer by question, submit
- * by case and version; an unchanged retry reuses the key, an edited payload gets a new one, a
+ * (one `Idempotency-Key`) per step and payload: create by property, each answer by question, the
+ * safety check by case (the submit follows capture and belongs to FIX-HO-005); an unchanged retry reuses the key, an edited payload gets a new one, a
  * success drops it. Nothing here reports, logs or navigates with an answer: funnel events carry a
  * name, the route and (for the safety event) one of three closed outcomes; URLs carry a case id.
  */
@@ -43,12 +43,8 @@ export type SaveResult =
       readonly case: DiagnosticCaseResponse | undefined;
     };
 
-export type SubmitResult =
-  | {
-      readonly ok: true;
-      readonly submitted: SubmittedDiagnosticCaseResponse;
-      readonly view: OutcomeView;
-    }
+export type CheckResult =
+  | { readonly ok: true; readonly view: OutcomeView }
   | { readonly ok: false; readonly outcome: Extract<CommandOutcome<unknown>, { ok: false }> };
 
 export function createIntakeFlow(deps: FlowDeps, route: () => string) {
@@ -121,26 +117,25 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
       return { ok: true, version, case: latest };
     },
 
-    /** Step 5: submits at the case version and turns the server's safety outcome into a view. */
-    async submit(
+    /**
+     * The server safety check (A-18) after the safety questions and before the camera: the same
+     * deterministic check as the submit, on a draft case. A retry after a failure reuses its key.
+     * The outcome selects the server's own sentence; nothing here reads an answer.
+     */
+    async checkSafety(
       caseId: string,
-      version: number,
       notices: Parameters<typeof outcomeView>[1],
-    ): Promise<SubmitResult> {
-      const outcome = await run<SubmittedDiagnosticCaseResponse>(
-        'submit',
-        `${caseId}|${String(version)}`,
-        (intent) =>
-          deps.api.call('submitDiagnosticCase', {
-            params: { diagnosticId: caseId },
-            body: { expected_version: version },
-            idempotencyKey: intent.idempotencyKey,
-            correlationId: intent.correlationId,
-          }),
+    ): Promise<CheckResult> {
+      const outcome = await run<CheckedSafetyResponse>('check', caseId, (intent) =>
+        deps.api.call('checkCaseSafety', {
+          params: { diagnosticId: caseId },
+          body: {},
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
       );
       if (!outcome.ok) return { ok: false, outcome };
       const view = outcomeView(outcome.data, notices);
-      deps.reporter.report({ kind: 'funnel', name: 'diagnostic_submitted', route: route() });
       const shown = reportableOutcome(view);
       deps.reporter.report({
         kind: 'funnel',
@@ -148,7 +143,7 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
         route: route(),
         ...(shown === undefined ? {} : { state: shown }),
       });
-      return { ok: true, submitted: outcome.data, view };
+      return { ok: true, view };
     },
   });
 }

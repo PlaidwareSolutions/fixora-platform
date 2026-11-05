@@ -60,7 +60,7 @@ async function answerSafety(page: Page): Promise<void> {
   }
 }
 
-test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, send; the outcome is the server own', async ({
+test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outcome is the server own', async ({
   page,
   signInAs,
   checkAccessibility,
@@ -83,19 +83,22 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, send; the outco
   await checkAccessibility();
   await answerIntake(page);
 
-  // reload mid-way: the saved answer comes back from the server (AC-02)
+  // reload mid-way: the screen resumes at the safety step and the saved answer comes back from the
+  // server (AC-02)
   await page.reload();
+  await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to the previous step' }).click();
   await expect(page.getByLabel(/placeholder question 1, describe the issue/i)).toHaveValue(ANSWER);
 
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
   await checkAccessibility();
   // a required safety question left empty is refused on the page, associated with its field
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save and check' }).click();
   await expect(page.getByTestId('field-error').first()).toBeVisible();
   await checkAccessibility();
   await answerSafety(page);
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save and check' }).click();
 
   // no active safety policy: the server stored a `review`; shown as the server's outcome, not a stop
   const outcome = page.getByTestId('outcome-held');
@@ -104,7 +107,7 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, send; the outco
   await expect(page.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
   await expect(outcome).not.toHaveAttribute('role', 'alert');
   await expect(page.getByTestId('outcome-stop')).toHaveCount(0);
-  await expect(page.locator('a[href^="/diagnose/capture"]')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Continue to add photos or video' })).toBeVisible();
   await checkAccessibility();
 
   // AC-08: the answer is in no URL and in no console line
@@ -112,11 +115,10 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, send; the outco
   expect(consoleLines.filter((line) => line.includes(ANSWER))).toEqual([]);
   expect(page.url()).not.toContain(ANSWER);
 
-  // reloading a sent case makes no safety claim
+  // reloading a draft re-runs the server check and shows the outcome again
   await page.reload();
-  await expect(page.getByTestId('case-sent')).toBeVisible();
-  await expect(page.getByTestId('case-status')).toHaveText('Sent');
-  await expect(page.getByTestId('outcome-code')).toHaveCount(0);
+  await expect(page.getByTestId('outcome-held')).toBeVisible();
+  await expect(page.getByTestId('outcome-code')).toHaveText('review');
 });
 
 test('AC-04: a stop appears only when the server returns deny, and it replaces the flow', async ({
@@ -135,18 +137,23 @@ test('AC-04: a stop appears only when the server returns deny, and it replaces t
       .getByLabel('Yes')
       .check();
   }
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save and check' }).click();
   const stop = page.getByTestId('outcome-stop');
   await expect(stop).toBeVisible();
   await expect(stop).toHaveAttribute('role', 'alert');
-  await expect(page.getByTestId('outcome-code')).toHaveText('deny');
+  await expect(stop).toHaveAttribute('data-outcome', 'deny');
+  await expect(page.getByTestId('outcome-code')).toHaveCount(0);
   await expect(page.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
   await expect(page.getByRole('button', { name: /Save/ })).toHaveCount(0);
   await expect(page.locator('a[href^="/diagnose/capture"]')).toHaveCount(0);
   await checkAccessibility();
+  // a reload shows the stop again: the check is the server's, every time (review MINOR 1)
+  await page.reload();
+  await expect(page.getByTestId('outcome-stop')).toBeVisible();
+  await expect(page.locator('a[href^="/diagnose/capture"]')).toHaveCount(0);
 });
 
-test('AC-04: all-yes safety answers with an allow from the server move on to capture, never to a stop', async ({
+test('AC-04: all-yes safety answers with an allow from the server offer capture, never a stop', async ({
   page,
   signInAs,
 }) => {
@@ -160,7 +167,9 @@ test('AC-04: all-yes safety answers with an allow from the server move on to cap
       .getByLabel('Yes')
       .check();
   }
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save and check' }).click();
+  await expect(page.getByTestId('outcome-proceed')).toBeVisible();
+  await page.getByRole('link', { name: 'Continue to add photos or video' }).click();
   await expect(page).toHaveURL(/\/diagnose\/capture\?case=[0-9a-f-]{36}$/);
   await expect(page.getByTestId('capture-placeholder')).toBeVisible();
   await expect(page.getByTestId('outcome-stop')).toHaveCount(0);
@@ -244,7 +253,7 @@ test('AC-02: session expiry keeps what was typed; signing in again in place save
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
 });
 
-test('Failure Flows: a policy port that is down at submit is retryable, with a support path, and one retry sends it', async ({
+test('Failure Flows: a policy port that is down at the check is retryable, with a support path, and one retry gets the outcome', async ({
   page,
   signInAs,
   checkAccessibility,
@@ -252,7 +261,7 @@ test('Failure Flows: a policy port that is down at submit is retryable, with a s
   await setup(signInAs);
   const submitKeys: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'POST' && request.url().endsWith('/submit')) {
+    if (request.method() === 'POST' && request.url().endsWith('/safety-check')) {
       submitKeys.push(request.headers()['idempotency-key'] ?? '');
     }
   });
@@ -260,7 +269,7 @@ test('Failure Flows: a policy port that is down at submit is retryable, with a s
   await answerIntake(page);
   await answerSafety(page);
   await scriptSafety('unavailable');
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save and check' }).click();
   const state = page.locator('[data-state="unavailable"]');
   await expect(state).toBeVisible({ timeout: 20_000 });
   await expect(state.getByRole('link', { name: 'Contact support' })).toBeVisible();
@@ -270,7 +279,7 @@ test('Failure Flows: a policy port that is down at submit is retryable, with a s
   await scriptSafety('unresolved');
   await state.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('outcome-held')).toBeVisible();
-  // every attempt of the one submission carried the same key
+  // every attempt of the one check carried the same key
   expect(new Set(submitKeys).size).toBe(1);
 });
 
@@ -324,4 +333,74 @@ test('with no session the diagnose screens make no diagnosis call', async ({ pag
   await page.goto('/diagnose');
   await expect(page).toHaveURL(/\/sign-in/);
   expect(calls).toEqual([]);
+});
+
+test('a deny for which the server stated no wording is a neutral contact-support state, never "sent"', async ({
+  page,
+  signInAs,
+}) => {
+  await setup(signInAs);
+  await scriptSafety('deny');
+  await page.route(`${API_ORIGIN}/api/v1/diagnostics/*/intake-questions`, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      data: { outcome_notices: { outcome: string }[] };
+    };
+    body.data.outcome_notices = body.data.outcome_notices.filter((n) => n.outcome !== 'deny');
+    await route.fulfill({ response, json: body });
+  });
+  await startCase(page);
+  await answerIntake(page);
+  await answerSafety(page);
+  await page.getByRole('button', { name: 'Save and check' }).click();
+  const neutral = page.getByTestId('outcome-neutral');
+  await expect(neutral).toBeVisible();
+  await expect(neutral.getByRole('link', { name: 'Contact support' })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(/sent/i);
+  await expect(page.locator('a[href^="/diagnose/capture"]')).toHaveCount(0);
+});
+
+test('AC-07: the whole flow works from the keyboard alone (start, questions, safety, outcome)', async ({
+  page,
+  signInAs,
+}) => {
+  await setup(signInAs);
+  const key = (name: string) => page.keyboard.press(name);
+  await page.goto('/diagnose');
+  // start: the radio group, then the button
+  await page.getByRole('radio').first().focus();
+  await key('Space');
+  await key('Tab');
+  await expect(page.getByRole('button', { name: 'Start' })).toBeFocused();
+  await key('Enter');
+  await expect(page).toHaveURL(/\/diagnose\/intake\?case=/);
+
+  // questions: type, tab through the optional controls to the button
+  const first = page.getByLabel(/placeholder question 1, describe the issue/i);
+  await first.focus();
+  await page.keyboard.type(ANSWER);
+  await key('Tab'); // the optional yes/no group
+  await key('Tab'); // the optional note
+  await key('Tab');
+  await expect(page.getByRole('button', { name: 'Save and continue' })).toBeFocused();
+  await key('Enter');
+  await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
+
+  // safety: arrow keys choose within a group, Tab moves between groups and to the button
+  const groups = page.getByRole('group');
+  await groups.nth(0).getByRole('radio').first().focus();
+  await key('ArrowDown');
+  await key('Tab');
+  await groups.nth(1).getByRole('radio').first().focus();
+  await key('ArrowDown');
+  await key('Tab');
+  await expect(page.getByRole('button', { name: 'Save and check' })).toBeFocused();
+  await key('Enter');
+
+  // outcome: the way on is a link a keyboard reaches and follows
+  const onward = page.getByRole('link', { name: 'Continue to add photos or video' });
+  await expect(onward).toBeVisible();
+  await onward.focus();
+  await key('Enter');
+  await expect(page).toHaveURL(/\/diagnose\/capture\?case=/);
 });

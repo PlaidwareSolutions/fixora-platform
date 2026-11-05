@@ -148,6 +148,7 @@ export function QuestionsView({
   onSave,
   busy,
   actionLabel,
+  onBack,
 }: {
   readonly heading: string;
   readonly step: number;
@@ -159,6 +160,7 @@ export function QuestionsView({
   readonly onSave: () => void;
   readonly busy: boolean;
   readonly actionLabel: string;
+  readonly onBack?: (() => void) | undefined;
 }) {
   return (
     <form
@@ -187,34 +189,67 @@ export function QuestionsView({
       <button type="submit" disabled={busy}>
         {busy ? 'Saving' : actionLabel}
       </button>
+      {onBack === undefined ? null : (
+        <button type="button" onClick={onBack} disabled={busy}>
+          Back to the previous step
+        </button>
+      )}
     </form>
   );
 }
 
-/** The result of the submit as the server stated it; the client adds no verdict (AC-04). */
-export function OutcomeScreen({ view }: { readonly view: OutcomeView }) {
-  if (view.kind === 'unknown') {
+/**
+ * The result of the server's safety check, as the server stated it; the client adds no verdict
+ * (AC-04). A stop shows the server's sentence only (no raw outcome code in view; it stays in
+ * `data-outcome` for tests). An outcome that is not a stop offers the way on to capture and a way
+ * back to the answers.
+ */
+export function OutcomeScreen({
+  view,
+  captureHref,
+  onEdit,
+}: {
+  readonly view: OutcomeView;
+  readonly captureHref?: string | undefined;
+  readonly onEdit?: () => void;
+}) {
+  if (view.kind === 'neutral') {
     return (
-      <section data-testid="outcome-unknown" role="status">
-        <h1>Sent</h1>
-        <p>Your case was sent. The server did not state a safety result this page can show.</p>
+      <section data-testid="outcome-neutral" role="status">
+        <h1>We could not show a result</h1>
+        <p>This step could not be completed on this page. Please contact support.</p>
         <p>
-          <Link href={ROUTES.home}>Back to home</Link>
+          <Link href={ROUTES.support}>Contact support</Link>
         </p>
       </section>
     );
   }
+  const stop = view.kind === 'stop';
   return (
     <section
       data-testid={`outcome-${view.kind}`}
       data-outcome={view.outcome}
-      role={view.kind === 'stop' ? 'alert' : 'status'}
+      role={stop ? 'alert' : 'status'}
     >
       <h1>Safety check result</h1>
-      <p>
-        Outcome from the server: <code data-testid="outcome-code">{view.outcome}</code>
-      </p>
+      {stop ? null : (
+        <p>
+          Outcome from the server: <code data-testid="outcome-code">{view.outcome}</code>
+        </p>
+      )}
       <p data-testid="outcome-notice">{view.notice}</p>
+      {!stop && captureHref !== undefined ? (
+        <p>
+          <Link href={captureHref}>Continue to add photos or video</Link>
+        </p>
+      ) : null}
+      {!stop && onEdit !== undefined ? (
+        <p>
+          <button type="button" onClick={onEdit}>
+            Change my answers
+          </button>
+        </p>
+      ) : null}
       <p>
         <Link href={ROUTES.home}>Back to home</Link>
       </p>

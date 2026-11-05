@@ -29,7 +29,6 @@ export const FUNNEL_EVENTS = Object.freeze([
   'diagnostic_started',
   'diagnostic_question_answered',
   'diagnostic_safety_shown',
-  'diagnostic_submitted',
 ] as const);
 
 export interface ClientReport {

@@ -109,7 +109,7 @@ describe('idempotency (AC-03, Idempotency)', () => {
     expect(calls[2]?.input.idempotencyKey).not.toBe(calls[1]?.input.idempotencyKey);
   });
 
-  it('a retried submit reuses the key; an edited answer replaces the key', async () => {
+  it('a retried safety check reuses the key; an edited answer replaces the key', async () => {
     let failing = true;
     const { flow, calls } = setup((c) => {
       if (c.operation === 'recordIntakeAnswer') {
@@ -117,15 +117,18 @@ describe('idempotency (AC-03, Idempotency)', () => {
       }
       return failing
         ? fail(apiFailure(500, 'INTERNAL_UNEXPECTED'))
-        : good({ safety_check: { outcome: 'review', allows_result: false, reason_codes: [] } });
+        : good({
+            diagnostic_case_id: CASE,
+            safety_check: { outcome: 'review', allows_result: false, reason_codes: [] },
+          });
     });
     await flow.saveAnswers(CASE, 1, [change('a', 'one')]);
     await flow.saveAnswers(CASE, 1, [change('a', 'one')]);
     await flow.saveAnswers(CASE, 1, [change('a', 'edited')]);
     expect(calls[1]?.input.idempotencyKey).toBe(calls[0]?.input.idempotencyKey);
     expect(calls[2]?.input.idempotencyKey).not.toBe(calls[0]?.input.idempotencyKey);
-    await flow.submit(CASE, 2, NOTICES);
-    await flow.submit(CASE, 2, NOTICES);
+    await flow.checkSafety(CASE, NOTICES);
+    await flow.checkSafety(CASE, NOTICES);
     expect(calls[4]?.input.idempotencyKey).toBe(calls[3]?.input.idempotencyKey);
     failing = false;
   });
@@ -162,7 +165,7 @@ describe('failure states (AC-05, Failure Flows)', () => {
   const cases: readonly [string, ApiFailure, string][] = [
     ['server down', apiFailure(503, 'DATABASE_UNAVAILABLE'), 'unavailable'],
     [
-      'policy down at submit: retryable, nothing submitted',
+      'policy down at the check: retryable, nothing stored',
       apiFailure(503, 'DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE'),
       'unavailable',
     ],
@@ -176,13 +179,12 @@ describe('failure states (AC-05, Failure Flows)', () => {
     ],
   ];
   for (const [name, failure, state] of cases) {
-    it(`${name} is the ${state} state, and a submit that failed produced no outcome view`, async () => {
+    it(`${name} is the ${state} state, and a check that failed produced no outcome view`, async () => {
       const { flow, reports } = setup(() => fail(failure));
-      const sent = await flow.submit(CASE, 1, NOTICES);
+      const sent = await flow.checkSafety(CASE, NOTICES);
       expect(sent.ok).toBe(false);
       if (sent.ok) return;
       expect(sent.outcome.state).toBe(state);
-      expect(reports.map((r) => r.name)).not.toContain('diagnostic_submitted');
       expect(reports.map((r) => r.name)).not.toContain('diagnostic_safety_shown');
     });
   }
@@ -202,20 +204,17 @@ describe('failure states (AC-05, Failure Flows)', () => {
   });
 });
 
-describe('submit outcome (AC-04)', () => {
+describe('safety check outcome (AC-04)', () => {
   it('turns the server outcome into the view and reports names and the closed outcome only', async () => {
     const { flow, reports } = setup(() =>
       good({
+        diagnostic_case_id: CASE,
         safety_check: { outcome: 'review', allows_result: false, reason_codes: ['X'] },
-        status: 'SUBMITTED',
       }),
     );
-    const sent = await flow.submit(CASE, 1, NOTICES);
+    const sent = await flow.checkSafety(CASE, NOTICES);
     expect(sent.ok && sent.view).toEqual({ kind: 'held', outcome: 'review', notice: 'R' });
-    expect(reports.map((r) => [r.name, r.state])).toEqual([
-      ['diagnostic_submitted', undefined],
-      ['diagnostic_safety_shown', 'review'],
-    ]);
+    expect(reports.map((r) => [r.name, r.state])).toEqual([['diagnostic_safety_shown', 'review']]);
   });
 });
 
@@ -236,10 +235,11 @@ describe('AC-08: no answer content in any log, event or URL (capture test)', () 
       change('placeholder_issue_description', ANSWER),
     ]);
     expect(saved.ok).toBe(true);
-    await flow.submit(CASE, version, NOTICES);
+    await flow.checkSafety(CASE, NOTICES);
 
     // the capture is real: the flow reported, and the answer travelled only in the request body
-    expect(reports.length).toBeGreaterThanOrEqual(4);
+    // started, answered, safety shown (the submit event moved to FIX-HO-005 with the submit)
+    expect(reports.length).toBeGreaterThanOrEqual(3);
     expect(calls.some((c) => JSON.stringify(c.input.body ?? {}).includes(ANSWER))).toBe(true);
     expect(JSON.stringify(reports)).not.toContain(ANSWER);
     for (const call of calls) {
@@ -256,7 +256,12 @@ describe('AC-08: no answer content in any log, event or URL (capture test)', () 
   it('positive control: the same string sent through the real reporter in an allowed field is captured', () => {
     const reports: ClientReport[] = [];
     const reporter = createReporter((r) => reports.push(r));
-    reporter.report({ kind: 'funnel', name: 'diagnostic_submitted', route: '/r', state: ANSWER });
+    reporter.report({
+      kind: 'funnel',
+      name: 'diagnostic_safety_shown',
+      route: '/r',
+      state: ANSWER,
+    });
     expect(JSON.stringify(reports)).toContain(ANSWER);
     // and the real reporter refuses a field it does not allow, so an answer cannot ride in one
     reporter.report({ kind: 'funnel', name: 'x', route: '/r', answer: ANSWER });

@@ -65,4 +65,13 @@ describe('answer values', () => {
       changesOf(questions, 'safety', { a: 'x', b: 'yes' }, {}).map((c) => c.question.question_key),
     ).toEqual(['b']);
   });
+
+  it('clearing a saved optional text answer sends an empty answer (the API empties, never deletes)', () => {
+    const questions = [text('a'), text('b'), yesNo('c')];
+    const saved = { a: 'old', b: '', c: 'yes' };
+    const changes = changesOf(questions, 'intake', { a: '   ', b: '  ' }, saved);
+    expect(changes.map((c) => [c.question.question_key, c.wire])).toEqual([['a', '']]);
+    // a yes/no answer cannot be cleared; an untouched blank sends nothing
+    expect(changesOf(questions, 'safety', { c: '' }, saved)).toEqual([]);
+  });
 });

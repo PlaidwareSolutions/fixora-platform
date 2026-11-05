@@ -69,7 +69,7 @@ describe('FIX-HO-004 source scans', () => {
       new Set([
         'createDiagnosticCase',
         'recordIntakeAnswer',
-        'submitDiagnosticCase',
+        'checkCaseSafety',
         'getDiagnosticCase',
         'getIntakeQuestions',
         'listProperties',

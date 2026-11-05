@@ -60,6 +60,8 @@ operations:
     # Amendment A-12, A-13 (2026-11-05): the safety close and the routing of a held case
     - RouteHeldCaseToReview
     - CloseWithSafetyGuidance
+    # Amendment A-18 (2026-11-05): the pre-capture safety check of FIX-HO-004
+    - CheckCaseSafety
   # Section 8
   queries:
     - GetDiagnosticCase

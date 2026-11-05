@@ -349,7 +349,18 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
     if (stranger === undefined || reviewer === undefined || owner === undefined) {
       throw new Error('actors missing');
     }
-    const shape = (r: CallResult) => [r.status, r.code, Object.keys(r.body).sort()];
+    // the whole envelope minus the identifiers that differ per request (review MINOR 3)
+    const strip = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(strip)
+        : typeof value === 'object' && value !== null
+          ? Object.fromEntries(
+              Object.entries(value)
+                .filter(([key]) => !['correlation_id', 'request_id'].includes(key))
+                .map(([key, inner]) => [key, strip(inner)]),
+            )
+          : value;
+    const shape = (r: CallResult) => [r.status, r.code, strip(r.body)];
     for (const path of [(id: string) => `${D}/${id}`, (id: string) => `${D}/${id}/result`]) {
       const real = await a().call({
         operationId: path('x').endsWith('result') ? 'getPreliminaryResult' : 'getDiagnosticCase',

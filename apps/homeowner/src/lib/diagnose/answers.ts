@@ -62,7 +62,13 @@ export function changesOf(
     const value = currentValue(question, draft, saved);
     if (value === (saved[question.question_key] ?? '')) continue;
     const wire = toWire(question, value);
-    if (wire !== undefined) out.push({ question, wire });
+    if (wire !== undefined) {
+      out.push({ question, wire });
+    } else if (question.answer_type === 'text' && (saved[question.question_key] ?? '') !== '') {
+      // clearing a saved text answer is sent as an empty answer: the API keeps one current answer
+      // per question and accepts the empty string (it cannot be deleted, only emptied)
+      out.push({ question, wire: '' });
+    }
   }
   return out;
 }

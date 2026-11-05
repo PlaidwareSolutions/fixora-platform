@@ -10,6 +10,7 @@ const NOTICES = [
 
 const submitted = (outcome: string) =>
   ({
+    diagnostic_case_id: 'c',
     safety_check: { outcome, allows_result: outcome === 'allow', reason_codes: [] },
   }) as unknown as Parameters<typeof outcomeView>[0];
 
@@ -46,18 +47,18 @@ describe('the submit outcome view (AC-04): only the server decides', () => {
     expect(view.kind).not.toBe('proceed');
   });
 
-  it('an outcome this client does not know is neutral and carries no wording', () => {
-    expect(outcomeView(submitted('quarantine'), NOTICES)).toEqual({ kind: 'unknown' });
+  it('an outcome this client does not know is the neutral state and carries no wording', () => {
+    expect(outcomeView(submitted('quarantine'), NOTICES)).toEqual({ kind: 'neutral' });
   });
 
-  it('a known outcome for which the server stated no wording invents none', () => {
+  it('a known outcome (deny too) for which the server stated no wording invents none: neutral, never a stop and never a way on', () => {
     expect(
       outcomeView(
         submitted('deny'),
         NOTICES.filter((n) => n.outcome !== 'deny'),
       ),
     ).toEqual({
-      kind: 'unknown',
+      kind: 'neutral',
     });
   });
 
