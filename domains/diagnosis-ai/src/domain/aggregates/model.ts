@@ -65,6 +65,10 @@ export interface MediaAsset {
   /** Null until the server verified the upload (Constitution section 23). */
   readonly verifiedAt: Date | null;
   readonly processingStatus: MediaProcessingStatus;
+  /** The asset an extracted frame or audio object was made from; null for an uploaded object (FIX-DIAG-006 D-6). */
+  readonly sourceAssetId: string | null;
+  /** The closed reason of a `REJECTED` or `FAILED` asset (FIX-DIAG-006 D-5); null otherwise. */
+  readonly processingFailureCode: string | null;
 }
 
 /** CONFIDENTIAL personal data (D-2). */
@@ -105,6 +109,11 @@ export interface NewMediaAsset {
   readonly checksum?: string | null;
   readonly retentionPolicy: MediaRetentionPolicy;
   readonly uploadedBy: string;
+  /**
+   * An object the media jobs made from another asset (FIX-DIAG-006): it is stored already uploaded,
+   * verified and `PROCESSED`, and names its source. Absent for an object a person uploads.
+   */
+  readonly derivedFrom?: string;
 }
 
 /**
@@ -135,6 +144,7 @@ export type MediaAssetChange =
           | 'processingStatus'
           | 'uploadedAt'
           | 'verifiedAt'
+          | 'processingFailureCode'
         >
       >;
     };

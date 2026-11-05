@@ -133,6 +133,7 @@ export function getDiagnosticEvidence(
     }
     const assets = aggregate.mediaAssets.filter(
       (a) =>
+        a.sourceAssetId === null &&
         a.verifiedAt !== null &&
         a.deletionStatus === 'ACTIVE' &&
         /\/(original|audio)\//.test(a.objectKey),

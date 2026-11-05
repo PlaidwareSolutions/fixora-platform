@@ -101,3 +101,41 @@ export const isMediaDeletionStatus = (value: unknown): value is MediaDeletionSta
   member(MEDIA_DELETION_STATUSES, value);
 export const isMediaProcessingStatus = (value: unknown): value is MediaProcessingStatus =>
   member(MEDIA_PROCESSING_STATUSES, value);
+
+/**
+ * The media jobs of specification section 16 that act on one uploaded asset (FIX-DIAG-006 plan
+ * D-2), in the order the pipeline runs them.
+ */
+export const MEDIA_JOB_STEPS = Object.freeze([
+  'ValidateMedia',
+  'ExtractFrames',
+  'ExtractAudio',
+  'TranscribeMedia',
+] as const);
+export type MediaJobStep = (typeof MEDIA_JOB_STEPS)[number];
+
+/**
+ * Why a media asset is `REJECTED` by validation (plan D-5): a closed list, never free text. The
+ * first three are known from the stored row; the last three need the object itself.
+ */
+export const MEDIA_REJECTION_CODES = Object.freeze([
+  'MEDIA_TYPE_NOT_ALLOWED',
+  'MEDIA_TOO_LARGE',
+  'MEDIA_CORRUPT',
+  'MEDIA_UNSUPPORTED',
+  'MEDIA_TOO_LONG',
+] as const);
+export type MediaRejectionCode = (typeof MEDIA_REJECTION_CODES)[number];
+
+/** Why a media asset is `FAILED`: the step whose retries ran out (plan D-5). */
+export const MEDIA_FAILURE_CODES: Readonly<Record<MediaJobStep, string>> = Object.freeze({
+  ValidateMedia: 'MEDIA_VALIDATION_FAILED',
+  ExtractFrames: 'FRAME_EXTRACTION_FAILED',
+  ExtractAudio: 'AUDIO_EXTRACTION_FAILED',
+  TranscribeMedia: 'TRANSCRIPTION_FAILED',
+});
+
+export const isMediaJobStep = (value: unknown): value is MediaJobStep =>
+  member(MEDIA_JOB_STEPS, value);
+export const isMediaRejectionCode = (value: unknown): value is MediaRejectionCode =>
+  member(MEDIA_REJECTION_CODES, value);

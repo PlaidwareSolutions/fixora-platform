@@ -80,9 +80,11 @@ export interface MediaRow extends QueryRow {
   readonly uploaded_at: Date | null;
   readonly verified_at: Date | null;
   readonly processing_status: MediaProcessingStatus;
+  readonly source_asset_id: string | null;
+  readonly processing_failure_code: string | null;
 }
 export const MEDIA_COLUMNS =
-  'id, owner_entity_id, bucket, object_key, content_type, size_bytes, checksum, retention_policy, deletion_status, uploaded_by, uploaded_at, verified_at, processing_status';
+  'id, owner_entity_id, bucket, object_key, content_type, size_bytes, checksum, retention_policy, deletion_status, uploaded_by, uploaded_at, verified_at, processing_status, source_asset_id, processing_failure_code';
 export const toMedia = (row: MediaRow): MediaAsset =>
   Object.freeze({
     id: row.id,
@@ -101,6 +103,8 @@ export const toMedia = (row: MediaRow): MediaAsset =>
     uploadedAt: row.uploaded_at,
     verifiedAt: row.verified_at,
     processingStatus: row.processing_status,
+    sourceAssetId: row.source_asset_id,
+    processingFailureCode: row.processing_failure_code,
   });
 
 export interface TranscriptRow extends QueryRow {

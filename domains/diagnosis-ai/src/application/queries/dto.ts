@@ -179,7 +179,10 @@ export const toCaseResponse = (aggregate: DiagnosticCaseAggregate): DiagnosticCa
     intake_answers: Object.freeze(
       aggregate.intakeAnswers.map((a) => ({ question_key: a.questionKey, answer: a.answer })),
     ),
-    media: Object.freeze(aggregate.mediaAssets.map(toMediaResponse)),
+    // the objects the media jobs derived (FIX-DIAG-006) are not the homeowner's uploads
+    media: Object.freeze(
+      aggregate.mediaAssets.filter((a) => a.sourceAssetId === null).map(toMediaResponse),
+    ),
   });
 
 export const toSafetyCheckResponse = (check: SafetyCheck): SafetyCheckResponse =>
