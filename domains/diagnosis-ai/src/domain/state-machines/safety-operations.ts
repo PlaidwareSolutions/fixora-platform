@@ -8,13 +8,16 @@ import type {
 } from '../aggregates/model.js';
 import {
   DIAGNOSIS_ACTOR_NOT_PERMITTED,
+  DIAGNOSIS_CASE_HELD,
   DIAGNOSIS_CASE_NOT_HELD,
   DIAGNOSIS_INVALID_STATE_TRANSITION,
+  DIAGNOSIS_NOT_HELD_FOR_PERSON,
   DIAGNOSIS_NOT_SAFETY_CASE,
   DIAGNOSIS_REVIEW_COMPLETED,
+  DIAGNOSIS_SAFETY_ESCALATION_ACTIVE,
   DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED,
 } from '../errors/diagnosis-errors.js';
-import { isDate, isUuid } from '../value-objects/checks.js';
+import { isDate, isText, isUuid } from '../value-objects/checks.js';
 import type { SafetyGuidanceRef } from '../value-objects/vocabulary.js';
 import { escalationRecorded } from './case-operations.js';
 import type { ReviewOperationResult } from './review-operations.js';
@@ -59,13 +62,50 @@ export interface SafetyCheckFacts {
 export const safetyCheckRefused = (check: SafetyCheckFacts | undefined): boolean =>
   check?.allowsResult !== true;
 
-/** A media asset that failed or was rejected by validation (A-13). An abandoned upload has no code. */
+/**
+ * The two kinds of safety hold (amendment A-20, founder decision of round 4, decision 2).
+ * `NO_ACTIVE_POLICY` is held for a person: the latest stored check exists, does not allow a result
+ * and names no policy (none was active). `REFUSED` is every other check that does not allow: a
+ * `deny`, a check that names a policy and did not allow, and an absent check (fail closed). A check
+ * that allows is `NONE`. Neither hold sends the case to AI analysis.
+ */
+export type SafetyHold = 'NONE' | 'NO_ACTIVE_POLICY' | 'REFUSED';
+
+export function safetyHoldOf(check: SafetyCheckFacts | undefined): SafetyHold {
+  if (check === undefined) return 'REFUSED';
+  if (check.allowsResult) return 'NONE';
+  return check.policyName === null ? 'NO_ACTIVE_POLICY' : 'REFUSED';
+}
+
+const isFailed = (a: MediaAsset): boolean =>
+  a.processingStatus === 'FAILED' ||
+  (a.processingStatus === 'REJECTED' && a.processingFailureCode !== null);
+
+/** The kind an upload replaces another of: its object class (from the key) and media family. */
+const mediaFamily = (a: MediaAsset): string =>
+  `${/\/(original|audio)\//.exec(a.objectKey)?.[1] ?? 'unknown'}:${a.contentType.split('/')[0] ?? ''}`;
+
+/**
+ * A media asset that failed or was rejected by validation and was **not replaced** (A-13, A-21). An
+ * abandoned upload carries no failure code and is no failure. A failed asset is replaced when an
+ * asset of the same kind (the same object class and media family) is `PROCESSED` and was verified
+ * strictly later; a missing timestamp fails closed (not replaced), and an in-flight replacement does
+ * not count, so a bad upload followed by a good one does not hold a case for good.
+ */
 export function mediaFailed(assets: readonly MediaAsset[]): boolean {
-  return assets.some(
-    (a) =>
-      a.sourceAssetId === null &&
-      (a.processingStatus === 'FAILED' ||
-        (a.processingStatus === 'REJECTED' && a.processingFailureCode !== null)),
+  const uploaded = assets.filter((a) => a.sourceAssetId === null);
+  return uploaded.some(
+    (failed) =>
+      isFailed(failed) &&
+      !uploaded.some(
+        (other) =>
+          other.id !== failed.id &&
+          mediaFamily(other) === mediaFamily(failed) &&
+          other.processingStatus === 'PROCESSED' &&
+          other.verifiedAt !== null &&
+          failed.verifiedAt !== null &&
+          other.verifiedAt.getTime() > failed.verifiedAt.getTime(),
+      ),
   );
 }
 
@@ -197,6 +237,71 @@ export function closeWithSafetyGuidance(
       reviewerNotes: review.reviewerNotes,
       completedAt: input.completedAt,
       safetyGuidance: guidance,
+    }),
+  });
+}
+
+export interface ConcludeHeldInput {
+  /** The acting user. A system actor never reaches here: the command accepts only a user. */
+  readonly actorUserId: string;
+  /** CONFIDENTIAL; kept on the review, never copied into the record. */
+  readonly notes: string | null;
+  readonly completedAt: Date;
+  readonly analyses: readonly AIAnalysisAggregate[];
+  /** The latest stored safety check, or `undefined` when none was stored. */
+  readonly check: SafetyCheckFacts | undefined;
+}
+
+/**
+ * A-20. The named reviewer concludes a case held for a person (no active policy) with a result they
+ * write. `REVIEWING` to `PRELIMINARY_RESULT_READY`; the review `IN_PROGRESS` to `COMPLETED` with
+ * outcome `RESULT_READY`. It stores and changes no check, and does not send the case to AI analysis.
+ * A recorded escalation is refused first (A-15); a refused check is `DIAGNOSIS_CASE_HELD`; a case
+ * whose check allowed is not held for a person and uses `completeHumanReview`.
+ */
+export function concludeHeldCaseWithResult(
+  c: DiagnosticCase,
+  review: HumanReview,
+  input: ConcludeHeldInput,
+): ReviewOperationResult {
+  const operation = 'concludeHeldCaseWithResult';
+  assertCase(c, operation);
+  assertReview(review, operation);
+  if (!isUuid(input.actorUserId) || review.reviewerUserId !== input.actorUserId) {
+    throw new AppError(DIAGNOSIS_ACTOR_NOT_PERMITTED);
+  }
+  requireLegalOperation(c, operation);
+  if (review.diagnosticCaseId !== c.id) throw recordMismatch();
+  if (!isDate(input.completedAt)) throw new TypeError(`${operation}: completedAt must be a Date`);
+  if (input.notes !== null && !isText(input.notes, 20_000)) {
+    throw new TypeError(`${operation}: notes must be text or null`);
+  }
+  if (review.status === 'COMPLETED') throw new AppError(DIAGNOSIS_REVIEW_COMPLETED);
+  if (review.status !== 'IN_PROGRESS') {
+    throw new AppError(DIAGNOSIS_INVALID_STATE_TRANSITION, {
+      details: { from: review.status, operation },
+    });
+  }
+  if (escalationRecorded(input.analyses)) throw new AppError(DIAGNOSIS_SAFETY_ESCALATION_ACTIVE);
+  const hold = safetyHoldOf(input.check);
+  if (hold === 'REFUSED') throw new AppError(DIAGNOSIS_CASE_HELD);
+  if (hold === 'NONE') throw new AppError(DIAGNOSIS_NOT_HELD_FOR_PERSON);
+  const transition = transitionRecord(c, operation, 'PRELIMINARY_RESULT_READY', {
+    reviewId: review.id,
+  });
+  return Object.freeze({
+    state: Object.freeze({
+      case: Object.freeze({ id: c.id, status: transition.to, version: c.version }),
+    }),
+    transition,
+    review: Object.freeze({
+      id: review.id,
+      version: review.version,
+      status: 'COMPLETED' as const,
+      reviewerUserId: review.reviewerUserId,
+      outcome: 'RESULT_READY' as const,
+      reviewerNotes: input.notes ?? review.reviewerNotes,
+      completedAt: input.completedAt,
     }),
   });
 }

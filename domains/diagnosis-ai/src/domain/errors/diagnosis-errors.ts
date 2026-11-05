@@ -224,6 +224,19 @@ export const DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED = defineError({
   owner: SAFETY_OWNER,
 });
 
+/**
+ * A reviewer-written result is for a case held for a person (no active safety policy, amendment
+ * A-20). A case whose check allowed a result uses `CompleteHumanReview`.
+ */
+export const DIAGNOSIS_NOT_HELD_FOR_PERSON = defineError({
+  code: 'DIAGNOSIS_NOT_HELD_FOR_PERSON',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The case is not held for a person to conclude with a result.',
+  owner: SAFETY_OWNER,
+});
+
 export const DIAGNOSIS_TRANSITION_ERRORS = Object.freeze([
   DIAGNOSIS_INVALID_STATE_TRANSITION,
   DIAGNOSIS_RECORD_MISMATCH,
@@ -241,6 +254,7 @@ export const DIAGNOSIS_SAFETY_ERRORS = Object.freeze([
   DIAGNOSIS_CASE_NOT_HELD,
   DIAGNOSIS_NOT_SAFETY_CASE,
   DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED,
+  DIAGNOSIS_NOT_HELD_FOR_PERSON,
 ]);
 
 export const DIAGNOSIS_ERRORS = Object.freeze([

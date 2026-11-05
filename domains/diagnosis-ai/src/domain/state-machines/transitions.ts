@@ -21,6 +21,7 @@ export const CASE_OPERATIONS = Object.freeze([
   'completeHumanReview',
   'routeHeldCaseToReview',
   'closeWithSafetyGuidance',
+  'concludeHeldCaseWithResult',
   'presentResult',
   'closeCase',
   'cancelCase',
@@ -65,6 +66,9 @@ export const CASE_TRANSITIONS: readonly CaseTransition[] = Object.freeze([
   // its named reviewer. Neither row reaches a result or `ANALYZING`.
   row('MEDIA_PROCESSING', 'routeHeldCaseToReview', 'REVIEW_REQUIRED'),
   row('REVIEWING', 'closeWithSafetyGuidance', 'CLOSED'),
+  // FIX-DIAG-007 (amendment A-20): the named reviewer's own preliminary result for a case held for a
+  // person (no active policy). The command presents it in the same transaction (`presentResult`).
+  row('REVIEWING', 'concludeHeldCaseWithResult', 'PRELIMINARY_RESULT_READY'),
   row('PRELIMINARY_RESULT_READY', 'presentResult', 'CUSTOMER_DECISION'),
   row('CUSTOMER_DECISION', 'closeCase', 'CLOSED'),
   ...CANCELLABLE.map((from) => row(from, 'cancelCase', 'CANCELLED')),
@@ -87,7 +91,11 @@ export function legalOperations(from: CaseStatus): readonly CaseOperation[] {
 
 export interface ReviewTransition {
   readonly from: ReviewStatus;
-  readonly operation: 'startHumanReview' | 'completeHumanReview' | 'closeWithSafetyGuidance';
+  readonly operation:
+    | 'startHumanReview'
+    | 'completeHumanReview'
+    | 'closeWithSafetyGuidance'
+    | 'concludeHeldCaseWithResult';
   readonly to: ReviewStatus;
 }
 
@@ -102,6 +110,11 @@ export const REVIEW_TRANSITIONS: readonly ReviewTransition[] = Object.freeze([
   Object.freeze({
     from: 'IN_PROGRESS',
     operation: 'closeWithSafetyGuidance',
+    to: 'COMPLETED',
+  } as const),
+  Object.freeze({
+    from: 'IN_PROGRESS',
+    operation: 'concludeHeldCaseWithResult',
     to: 'COMPLETED',
   } as const),
 ]);

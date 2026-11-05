@@ -1,0 +1,168 @@
+import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import type { DiagnosticCaseAggregate } from '../../domain/aggregates/model.js';
+import { DIAGNOSIS_CASE_NOT_FOUND } from '../../domain/errors/diagnosis-errors.js';
+import {
+  type SafetyCheckFacts,
+  type SafetyHold,
+  mediaFailed,
+  safetyHoldOf,
+} from '../../domain/state-machines/safety-operations.js';
+import type { HeldCasesResponse, HoldReason } from './dto.js';
+import { type DiagnosisRuntime, assertAiWorker, readId } from '../commands/runtime.js';
+
+/**
+ * Two reads of FIX-DIAG-007. `GetOrchestrationPlan` is the AI worker's internal read (amendment
+ * A-19; not one of the section 8 queries, not routed, like `GetMediaProcessingPlan`): one
+ * consistent snapshot of what the orchestrator decides from. `ListHeldCases` is the reviewer's read
+ * (A-22). Each reads on its own transaction; authorisation was the route's or the actor check.
+ */
+
+export interface OrchestrationPlanInput {
+  readonly actor: unknown;
+  readonly caseId: string;
+}
+
+export interface OrchestrationPlan {
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  /** The property-context version the case was opened against (1 for a case opened before 0023). */
+  readonly property_context_version: number;
+  readonly safety_hold: SafetyHold;
+  readonly media_failed: boolean;
+  /** Uploaded assets still `UPLOADED` or `PROCESSING`: the orchestrator waits while this is above 0. */
+  readonly pending_media_count: number;
+  /**
+   * What an analysis may use: only `PROCESSED`, active, verified objects. The keys are private and
+   * the texts are personal data; none is ever logged (FIX-DIAG-006 D-14, plan D-2).
+   */
+  readonly evidence: {
+    readonly media: readonly {
+      readonly asset_id: string;
+      readonly content_type: string;
+      readonly object_key: string;
+      readonly derived: boolean;
+    }[];
+    readonly transcripts: readonly { readonly asset_id: string; readonly text: string }[];
+    readonly intake_answers: readonly { readonly question_key: string; readonly answer: unknown }[];
+  };
+}
+
+const factsOf = (
+  check: Awaited<ReturnType<DiagnosisRuntime['app']['findLatestSafetyCheck']>>,
+): SafetyCheckFacts | undefined =>
+  check === undefined
+    ? undefined
+    : { allowsResult: check.allowsResult, policyName: check.policyName };
+
+function holdReasons(hold: SafetyHold, failed: boolean): HoldReason[] {
+  const reasons: HoldReason[] = [];
+  if (hold === 'REFUSED') reasons.push('SAFETY_CHECK_REFUSED');
+  if (hold === 'NO_ACTIVE_POLICY') reasons.push('NO_ACTIVE_SAFETY_POLICY');
+  if (failed) reasons.push('MEDIA_FAILED');
+  return reasons;
+}
+
+async function holdOf(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  aggregate: DiagnosticCaseAggregate,
+): Promise<{ hold: SafetyHold; failed: boolean }> {
+  const check = await runtime.app.findLatestSafetyCheck(tx, aggregate.case.id);
+  return {
+    hold: safetyHoldOf(factsOf(check)),
+    failed: mediaFailed(aggregate.mediaAssets),
+  };
+}
+
+export async function getOrchestrationPlan(
+  runtime: DiagnosisRuntime,
+  database: Database,
+  input: OrchestrationPlanInput,
+): Promise<OrchestrationPlan> {
+  assertAiWorker(runtime, 'GetOrchestrationPlan', input.actor);
+  const caseId = readId(input.caseId, 'diagnostic_case_id');
+  return database.transaction(async (tx) => {
+    const aggregate = await runtime.cases.loadCase(tx, caseId);
+    if (aggregate === undefined) throw new AppError(DIAGNOSIS_CASE_NOT_FOUND);
+    const { hold, failed } = await holdOf(runtime, tx, aggregate);
+    const opening = await runtime.app.findOpeningVersion(tx, aggregate.case.id);
+    const usable = aggregate.mediaAssets.filter(
+      (a) =>
+        a.processingStatus === 'PROCESSED' &&
+        a.deletionStatus === 'ACTIVE' &&
+        a.verifiedAt !== null,
+    );
+    const usableIds = new Set(usable.map((a) => a.id));
+    const latest = new Map<string, { revision: number; text: string }>();
+    for (const t of aggregate.transcripts) {
+      const seen = latest.get(t.mediaAssetId);
+      if (usableIds.has(t.mediaAssetId) && (seen === undefined || t.revision > seen.revision)) {
+        latest.set(t.mediaAssetId, { revision: t.revision, text: t.text });
+      }
+    }
+    return Object.freeze({
+      diagnostic_case_id: aggregate.case.id,
+      status: aggregate.case.status,
+      version: aggregate.case.version,
+      property_context_version: opening ?? 1,
+      safety_hold: hold,
+      media_failed: failed,
+      pending_media_count: aggregate.mediaAssets.filter(
+        (a) =>
+          a.sourceAssetId === null &&
+          (a.processingStatus === 'UPLOADED' || a.processingStatus === 'PROCESSING'),
+      ).length,
+      evidence: Object.freeze({
+        media: usable.map((a) => ({
+          asset_id: a.id,
+          content_type: a.contentType,
+          object_key: a.objectKey,
+          derived: a.sourceAssetId !== null,
+        })),
+        transcripts: [...latest.entries()].map(([asset_id, v]) => ({ asset_id, text: v.text })),
+        intake_answers: aggregate.intakeAnswers.map((a) => ({
+          question_key: a.questionKey,
+          answer: a.answer,
+        })),
+      }),
+    });
+  });
+}
+
+/** The most `MEDIA_PROCESSING` cases one read looks at: a transient state, so the page is small. */
+const HELD_SCAN = 200;
+
+export function listHeldCases(
+  runtime: DiagnosisRuntime,
+  database: Database,
+  limit = 100,
+): Promise<HeldCasesResponse> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > HELD_SCAN) {
+    throw new TypeError(`listHeldCases: limit must be an integer from 1 to ${String(HELD_SCAN)}`);
+  }
+  return database.transaction(async (tx) => {
+    const candidates = await runtime.cases.listCasesByStatus(tx, 'MEDIA_PROCESSING', HELD_SCAN);
+    const cases: HeldCasesResponse['cases'][number][] = [];
+    for (const candidate of candidates) {
+      const aggregate = await runtime.cases.loadCase(tx, candidate.id);
+      if (aggregate === undefined) continue;
+      const { hold, failed } = await holdOf(runtime, tx, aggregate);
+      const reasons = holdReasons(hold, failed);
+      if (reasons.length === 0) continue;
+      cases.push(
+        Object.freeze({
+          diagnostic_case_id: aggregate.case.id,
+          version: aggregate.case.version,
+          status: aggregate.case.status,
+          hold_reasons: Object.freeze(reasons),
+          updated_at: aggregate.case.updatedAt.toISOString(),
+        }),
+      );
+      if (cases.length === limit) break;
+    }
+    return Object.freeze({ cases: Object.freeze(cases) });
+  });
+}

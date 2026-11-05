@@ -220,3 +220,20 @@ export const toTraceEntry = (a: AIAnalysisAggregate): AITraceResponse['analyses'
     property_context_version: a.analysis.propertyContextVersion,
     recorded_at: a.analysis.recordedAt.toISOString(),
   });
+
+/** Why a case is held (amendments A-13, A-20, A-21): closed values, never free text. */
+export type HoldReason = 'SAFETY_CHECK_REFUSED' | 'NO_ACTIVE_SAFETY_POLICY' | 'MEDIA_FAILED';
+
+/** One held case a reviewer can route (amendment A-22): identifiers, the version to act on, closed reasons. */
+export interface HeldCaseResponse {
+  readonly diagnostic_case_id: string;
+  /** The case version a reviewer sends to `RouteHeldCaseToReview`. */
+  readonly version: number;
+  readonly status: string;
+  readonly hold_reasons: readonly HoldReason[];
+  readonly updated_at: string;
+}
+
+export interface HeldCasesResponse {
+  readonly cases: readonly HeldCaseResponse[];
+}

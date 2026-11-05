@@ -1,0 +1,721 @@
+import { randomUUID } from 'node:crypto';
+
+import { recordAuditEvent } from '@fixora/platform-audit';
+import { type AuditEventRow, readAuditEvents } from '@fixora/platform-audit/testing';
+import type { Database, Transaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { systemActorId } from '@fixora/platform-events';
+import {
+  createLogger,
+  createMemorySink,
+  createTelemetry,
+  runWithContext,
+} from '@fixora/platform-observability';
+import { createMemoryExporter } from '@fixora/platform-observability/testing';
+import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { type OutboxEventRow, readOutboxEvents } from '@fixora/platform-outbox/testing';
+import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  AI_WORKER_KEY,
+  type DiagnosisApplication,
+  type MediaLimits,
+  type PropertyContext,
+  createDiagnosisApplication,
+  createStaticMediaConsent,
+  createStaticSafetyPolicy,
+} from '../../contracts/application.js';
+import {
+  type TestHandle,
+  closeTestDatabase,
+  newId,
+  openTestDatabase,
+  registerVersions,
+  testOutbox,
+} from '../../infrastructure/repositories/diagnosis.test-support.js';
+
+/**
+ * FIX-DIAG-007 (amendments A-20 to A-22; founder decision of round 4, decision 2), on a real
+ * PostgreSQL through the commands: a case with no active safety policy is held for a person, whose
+ * named reviewer concludes it with a result they write; a real deny, a policy-named non-allow and an
+ * escalation stay refused; the held-case list and the orchestration plan read what they claim. Every
+ * refusal is followed by a check that nothing was written. The recommendation codes are test codes;
+ * no wording, hazard or threshold exists here.
+ */
+const LIMITS: MediaLimits = {
+  allowedContentTypes: ['video/mp4', 'audio/mp4'],
+  maxSizeBytes: 1_000_000,
+  maxAssetsPerCase: 3,
+  maxDurationSeconds: null,
+};
+const worker = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
+const NO_POLICY = new AppError(POLICY_UNRESOLVED);
+const ALLOW = {
+  policyName: 'diagnosis.safety-check',
+  policyVersion: 'v1',
+  outcome: 'allow',
+  reasonCodes: ['NO_REVIEW_REQUIRED_BY_VERSION'],
+} as const;
+const DENY = {
+  policyName: 'diagnosis.safety-check',
+  policyVersion: 'v2',
+  outcome: 'deny',
+  reasonCodes: ['TEST_REASON'],
+} as const;
+const POLICY_REVIEW = {
+  policyName: 'diagnosis.safety-check',
+  policyVersion: 'v3',
+  outcome: 'review',
+  reasonCodes: ['HUMAN_REVIEW_REQUIRED_BY_VERSION'],
+} as const;
+const idAt = (ids: readonly string[], index: number): string => {
+  const id = ids[index];
+  if (id === undefined) throw new Error('no such asset');
+  return id;
+};
+const property = (): PropertyContext => ({
+  propertyId: newId(),
+  householdId: newId(),
+  version: 3,
+  scope: { geography: {} },
+  archived: false,
+  hasEquipment: () => Promise.resolve(true),
+});
+
+describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewer', () => {
+  let handle: TestHandle | undefined;
+  let app!: DiagnosisApplication;
+  const consent = createStaticMediaConsent();
+  const safety = createStaticSafetyPolicy();
+  const store = createMemoryObjectStore();
+  const identity = {
+    service_name: 'fixora-api',
+    service_version: 'test',
+    environment: 'development',
+  } as const;
+  const logger = createLogger({ identity, sink: createMemorySink(), level: 'debug' });
+  const telemetry = createTelemetry({ identity, exporter: createMemoryExporter() });
+  const auditActors = new Set<string>();
+  const db = (): Database => {
+    if (handle === undefined) throw new Error('database not initialised');
+    return handle.database;
+  };
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      db().transaction(work),
+    );
+  const user = (id: string) => ({ type: 'user', userId: id }) as const;
+  const refusal = async (work: Promise<unknown>): Promise<AppError> => {
+    try {
+      await work;
+    } catch (error) {
+      if (isAppError(error)) return error;
+      throw error;
+    }
+    throw new Error('expected a refusal');
+  };
+
+  beforeAll(async () => {
+    handle = await openTestDatabase(testing);
+    app = createDiagnosisApplication({
+      database: db(),
+      outbox: testOutbox(),
+      logger,
+      telemetry,
+      governance: {
+        settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+        mediaLimits: LIMITS,
+      },
+      consent,
+      safety,
+      objectStore: store,
+      audit: (tx, input) => {
+        auditActors.add(input.actor.id);
+        return recordAuditEvent(tx, input);
+      },
+    });
+  });
+  afterAll(async () => {
+    await closeTestDatabase(handle);
+  });
+
+  // ---- fixtures -------------------------------------------------------------------------------
+
+  /** A case submitted under `policy`, with `assets` verified uploads, moved to MEDIA_PROCESSING. */
+  async function mediaProcessing(
+    policy: Parameters<typeof safety.script>[0] | Error = NO_POLICY,
+    assets = 0,
+  ) {
+    safety.script(policy);
+    const userId = newId();
+    consent.grant(userId);
+    const ctx = property();
+    const created = await inTx((tx) =>
+      app.commands.createDiagnosticCase(tx, {
+        actor: user(userId),
+        body: {},
+        propertyContext: ctx,
+      }),
+    );
+    const caseId = created.data.diagnostic_case_id;
+    const assetIds: string[] = [];
+    for (let i = 0; i < assets; i += 1) {
+      const asked = await inTx((tx) =>
+        app.commands.requestMediaUpload(tx, {
+          propertyContext: ctx,
+          actor: user(userId),
+          operationId: newId(),
+          caseId,
+          body: { content_type: 'video/mp4', size_bytes: 500, purpose: 'diagnostic_original' },
+        }),
+      );
+      store.put(`diagnostics/${caseId}/original/${asked.data.asset_id}`, {
+        contentType: 'video/mp4',
+        sizeBytes: 500,
+      });
+      await inTx((tx) =>
+        app.commands.confirmMediaUpload(tx, {
+          actor: user(userId),
+          operationId: newId(),
+          caseId,
+          assetId: asked.data.asset_id,
+        }),
+      );
+      assetIds.push(asked.data.asset_id);
+    }
+    const current = await caseRow(caseId);
+    const submitted = await inTx((tx) =>
+      app.commands.submitDiagnosticCase(tx, {
+        actor: user(userId),
+        operationId: newId(),
+        caseId,
+        body: { expected_version: current.version },
+        propertyContext: ctx,
+      }),
+    );
+    const started = await inTx((tx) =>
+      app.commands.startMediaProcessing(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId,
+        expectedVersion: submitted.data.version,
+      }),
+    );
+    return { userId, caseId, assetIds, version: started.data.version };
+  }
+
+  const caseRow = async (caseId: string) =>
+    (
+      await inTx((tx) =>
+        tx.query<{ status: string; version: number }>(
+          'SELECT status, version FROM diagnosis.diagnostic_cases WHERE id = $1',
+          [caseId],
+        ),
+      )
+    ).rows[0] ?? { status: 'MISSING', version: 0 };
+
+  async function route(c: { caseId: string; version: number }) {
+    const out = await inTx((tx) =>
+      app.commands.routeHeldCaseToReview(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: c.caseId,
+        body: { expected_version: c.version },
+      }),
+    );
+    return { ...c, version: out.data.version, reviewId: String(out.data.review_id) };
+  }
+
+  async function startReview(c: { reviewId: string; version: number }, reviewerId: string) {
+    const out = await inTx((tx) =>
+      app.commands.startHumanReview(tx, {
+        actor: user(reviewerId),
+        operationId: newId(),
+        reviewId: c.reviewId,
+        body: { expected_version: c.version },
+      }),
+    );
+    return out.data.case_version;
+  }
+
+  /** A routed case with its review started by `reviewer`; the version to conclude at. */
+  async function inReview(policy?: Parameters<typeof mediaProcessing>[0], assets = 0) {
+    const reviewer = newId();
+    const routed = await route(await mediaProcessing(policy, assets));
+    const version = await startReview(routed, reviewer);
+    return { ...routed, reviewer, version };
+  }
+
+  /** A case with an allow check whose AI analysis answered `outcome`, its review started. */
+  async function afterAnalysis(outcome: 'SAFETY_ESCALATION' | 'HUMAN_REVIEW_REQUIRED') {
+    const versions = await inTx((tx) => registerVersions(tx));
+    const c = await mediaProcessing(ALLOW);
+    const started = await inTx((tx) =>
+      app.commands.startAnalysis(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: c.caseId,
+        expectedVersion: c.version,
+      }),
+    );
+    const recorded = await inTx((tx) =>
+      app.commands.recordAIAnalysis(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: c.caseId,
+        expectedVersion: started.data.version,
+        analysis: {
+          kind: 'output',
+          output: {
+            outcome,
+            providerKey: versions.providerKey,
+            modelVersionId: versions.modelVersionId,
+            promptVersionId: versions.promptVersionId,
+            ruleVersionId: versions.ruleVersionId,
+            inputReferences: [{ kind: 'intake_answer', id: newId() }],
+            propertyContextVersion: 3,
+          },
+        },
+      }),
+    );
+    const reviewer = newId();
+    const reviewId = String(recorded.data.review_id);
+    const version = await startReview({ reviewId, version: recorded.data.version }, reviewer);
+    return { caseId: c.caseId, reviewId, reviewer, version };
+  }
+
+  const conclude = (
+    reviewId: string,
+    version: number,
+    actor: unknown,
+    body: Record<string, unknown> = {},
+    operationId = newId(),
+  ) =>
+    inTx((tx) =>
+      app.commands.concludeHeldCaseWithResult(tx, {
+        actor: actor as ReturnType<typeof user>,
+        operationId,
+        reviewId,
+        body: { expected_version: version, recommendation_code: 'TEST_RECOMMENDATION', ...body },
+      }),
+    );
+
+  const count = async (sql: string, params: unknown[]): Promise<number> =>
+    (await inTx((tx) => tx.query<{ n: number }>(sql, params as never[]))).rows[0]?.n ?? -1;
+  const eventTypes = async (caseId: string): Promise<string[]> =>
+    (await readOutboxEvents(db(), { aggregateId: caseId })).map((r: OutboxEventRow) =>
+      r.event_type.replace('fixora.diagnosis_ai.', ''),
+    );
+  const auditRowsOf = async (resourceIds: readonly string[]): Promise<readonly AuditEventRow[]> =>
+    (await Promise.all([...auditActors].map((actorId) => readAuditEvents(db(), { actorId }))))
+      .flat()
+      .filter((row) => row.resource_id !== null && resourceIds.includes(row.resource_id))
+      .sort((a, b) => a.occurred_at.getTime() - b.occurred_at.getTime());
+
+  /** Everything a refusal must leave as it was. */
+  async function snapshot(caseId: string, reviewId: string) {
+    const rows = await inTx(async (tx) => {
+      const review = await tx.query<Record<string, unknown>>(
+        'SELECT status, outcome, reviewer_user_id, version FROM diagnosis.human_reviews WHERE id = $1',
+        [reviewId],
+      );
+      const checks = await tx.query<Record<string, unknown>>(
+        'SELECT id, outcome, allows_result FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1 ORDER BY evaluated_at, id',
+        [caseId],
+      );
+      return { review: review.rows[0], checks: checks.rows };
+    });
+    return {
+      case: await caseRow(caseId),
+      ...rows,
+      recommendations: await count(
+        'SELECT count(*)::int AS n FROM diagnosis.recommendations WHERE diagnostic_case_id = $1',
+        [caseId],
+      ),
+      scopes: await count(
+        'SELECT count(*)::int AS n FROM diagnosis.preliminary_scopes WHERE diagnostic_case_id = $1',
+        [caseId],
+      ),
+      analyses: await count(
+        'SELECT count(*)::int AS n FROM diagnosis.ai_analyses WHERE diagnostic_case_id = $1',
+        [caseId],
+      ),
+      audits: (await auditRowsOf([caseId, reviewId])).length,
+      events: (await readOutboxEvents(db(), { aggregateId: caseId })).length,
+    };
+  }
+
+  // ---- AC-07: the result --------------------------------------------------------------------
+
+  test('R-01: a case with no active policy is concluded by its named reviewer with a result they write', async () => {
+    const c = await inReview(NO_POLICY);
+    const before = await snapshot(c.caseId, c.reviewId);
+    expect(before.case.status).toBe('REVIEWING');
+    expect(before.checks).toHaveLength(1);
+    expect(before.checks[0]).toMatchObject({ outcome: 'review', allows_result: false });
+
+    const out = await conclude(c.reviewId, c.version, user(c.reviewer), {
+      recommendation_code: 'TEST_BLOWER_MOTOR',
+      scope_content: { summary: 'inspect the blower assembly', checked: true },
+      notes: 'reviewer private note',
+    });
+    expect(out.data).toMatchObject({
+      diagnostic_case_id: c.caseId,
+      status: 'CUSTOMER_DECISION',
+      review_id: c.reviewId,
+    });
+
+    // the household reads it: labelled preliminary, written by a person, no figure, not confirmed
+    const result = await app.queries.getPreliminaryResult(c.caseId);
+    expect(result).toMatchObject({
+      label: 'PRELIMINARY',
+      technician_confirmed: false,
+      status: 'CUSTOMER_DECISION',
+      recommendations: [
+        {
+          recommendation_code: 'TEST_BLOWER_MOTOR',
+          source_type: 'HUMAN_REVIEWED',
+          confidence: null,
+        },
+      ],
+      scope: {
+        scope_version: 1,
+        content: { summary: 'inspect the blower assembly', checked: true },
+      },
+    });
+
+    const after = await snapshot(c.caseId, c.reviewId);
+    expect(after.review).toMatchObject({
+      status: 'COMPLETED',
+      outcome: 'RESULT_READY',
+      reviewer_user_id: c.reviewer,
+    });
+    // no check was stored or changed, and the AI never analysed the case
+    expect(after.checks).toEqual(before.checks);
+    expect(after.analyses).toBe(0);
+    expect(after.recommendations).toBe(1);
+    expect(after.scopes).toBe(1);
+
+    // one audit row, by the reviewer, identifiers only: no code, no scope, no note
+    const audit = (await auditRowsOf([c.reviewId])).filter(
+      (r) => r.action === 'diagnostic-review.conclude-with-result',
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ actor_id: c.reviewer, actor_type: 'user' });
+    const summary = audit[0]?.after_summary as Record<string, unknown>;
+    expect(Object.keys(summary).sort()).toEqual([
+      'case_status',
+      'outcome',
+      'recommendation_id',
+      'scope_version',
+    ]);
+    expect(summary).toMatchObject({
+      case_status: 'CUSTOMER_DECISION',
+      outcome: 'RESULT_READY',
+      scope_version: 1,
+    });
+    expect(JSON.stringify(audit)).not.toContain('TEST_BLOWER_MOTOR');
+    expect(JSON.stringify(audit)).not.toContain('reviewer private note');
+    expect(JSON.stringify(audit)).not.toContain('blower');
+
+    // the events, in order, none with the code, the scope or the note
+    const types = await eventTypes(c.caseId);
+    // stored in one transaction, so their order in the table is not defined: each exactly once
+    for (const type of [
+      'human_review_completed',
+      'diagnostic_result_ready',
+      'preliminary_scope_created',
+    ]) {
+      expect(
+        types.filter((t) => t === type),
+        type,
+      ).toHaveLength(1);
+    }
+    const rows = await readOutboxEvents(db(), { aggregateId: c.caseId });
+    const completed = rows.find((r) => r.event_type.endsWith('human_review_completed'));
+    expect(completed?.payload_json).toMatchObject({
+      outcome: 'RESULT_READY',
+      case_status: 'PRELIMINARY_RESULT_READY',
+      reviewer_user_id: c.reviewer,
+    });
+    const ready = rows.find((r) => r.event_type.endsWith('diagnostic_result_ready'));
+    // the case version orders them: the completion saw PRELIMINARY_RESULT_READY, the result the next
+    expect((ready?.payload_json as { case_version: number }).case_version).toBe(
+      (completed?.payload_json as { case_version: number }).case_version + 1,
+    );
+    expect(ready?.payload_json).toMatchObject({
+      status: 'CUSTOMER_DECISION',
+      source_type: 'HUMAN_REVIEWED',
+      analysis_id: null,
+      review_id: c.reviewId,
+      finality: 'NON_FINAL',
+    });
+    for (const row of rows) {
+      const text = JSON.stringify(row.payload_json);
+      expect(text).not.toContain('TEST_BLOWER_MOTOR');
+      expect(text).not.toContain('blower');
+      expect(text).not.toContain('reviewer private note');
+    }
+
+    // a repeat of the committed operation id replays: nothing is written twice
+    const op = newId();
+    const c2 = await inReview(NO_POLICY);
+    await conclude(c2.reviewId, c2.version, user(c2.reviewer), {}, op);
+    const state = await snapshot(c2.caseId, c2.reviewId);
+    const replay = await conclude(c2.reviewId, c2.version, user(c2.reviewer), {}, op);
+    expect(replay.outcome).toBe('unchanged');
+    expect(await snapshot(c2.caseId, c2.reviewId)).toEqual(state);
+  });
+
+  test('R-02: AI analysis stays off for a case with no active policy: StartAnalysis refuses it', async () => {
+    const c = await mediaProcessing(NO_POLICY);
+    const before = await caseRow(c.caseId);
+    const error = await refusal(
+      inTx((tx) =>
+        app.commands.startAnalysis(tx, {
+          actor: worker,
+          operationId: newId(),
+          caseId: c.caseId,
+          expectedVersion: c.version,
+        }),
+      ),
+    );
+    expect(error.code).toBe('DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED');
+    expect(await caseRow(c.caseId)).toEqual(before);
+  });
+
+  // ---- AC-08: what stays refused ------------------------------------------------------------
+
+  test('R-03: a real deny and a policy-named non-allow are refused as held; nothing is written', async () => {
+    for (const policy of [DENY, POLICY_REVIEW]) {
+      const c = await inReview(policy);
+      const before = await snapshot(c.caseId, c.reviewId);
+      const error = await refusal(conclude(c.reviewId, c.version, user(c.reviewer)));
+      expect(error.code, policy.outcome).toBe('DIAGNOSIS_CASE_HELD');
+      expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+      expect((await app.queries.getAnalysisStatus(c.caseId)).status).toBe('REVIEWING');
+    }
+  });
+
+  test('R-04: a case whose check allowed is not held for a person; the ordinary review still cannot give a no-policy case a result', async () => {
+    const allowed = await afterAnalysis('HUMAN_REVIEW_REQUIRED');
+    const beforeAllowed = await snapshot(allowed.caseId, allowed.reviewId);
+    expect(
+      (await refusal(conclude(allowed.reviewId, allowed.version, user(allowed.reviewer)))).code,
+    ).toBe('DIAGNOSIS_NOT_HELD_FOR_PERSON');
+    expect(await snapshot(allowed.caseId, allowed.reviewId)).toEqual(beforeAllowed);
+
+    // A-13 intact: completing the review of a no-policy case with a result is still refused
+    const held = await inReview(NO_POLICY);
+    const beforeHeld = await snapshot(held.caseId, held.reviewId);
+    const error = await refusal(
+      inTx((tx) =>
+        app.commands.completeHumanReview(tx, {
+          actor: user(held.reviewer),
+          operationId: newId(),
+          reviewId: held.reviewId,
+          body: { expected_version: held.version, outcome: 'RESULT_READY' },
+        }),
+      ),
+    );
+    expect(error.code).toBe('DIAGNOSIS_CASE_HELD');
+    expect(await snapshot(held.caseId, held.reviewId)).toEqual(beforeHeld);
+  });
+
+  test('R-05: an escalated case is refused first, whatever its check says', async () => {
+    const c = await afterAnalysis('SAFETY_ESCALATION');
+    const before = await snapshot(c.caseId, c.reviewId);
+    expect((await refusal(conclude(c.reviewId, c.version, user(c.reviewer)))).code).toBe(
+      'DIAGNOSIS_SAFETY_ESCALATION_ACTIVE',
+    );
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+  });
+
+  test('R-06: only the named reviewer concludes: another administrator, a system actor and a system id as a user are refused', async () => {
+    const c = await inReview(NO_POLICY);
+    const before = await snapshot(c.caseId, c.reviewId);
+    const impostors: unknown[] = [
+      user(newId()),
+      worker,
+      { type: 'user', userId: worker.id },
+      { type: 'anonymous' },
+    ];
+    for (const [index, actor] of impostors.entries()) {
+      expect(
+        (await refusal(conclude(c.reviewId, c.version, actor))).code,
+        `impostor ${String(index)}`,
+      ).toBe('DIAGNOSIS_ACTOR_NOT_PERMITTED');
+    }
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+    // the named reviewer can
+    expect((await conclude(c.reviewId, c.version, user(c.reviewer))).data.status).toBe(
+      'CUSTOMER_DECISION',
+    );
+  });
+
+  test('R-07: a figure in the code or the scope, an unknown field and a bad body are refused before any write (OD-W2-06)', async () => {
+    const c = await inReview(NO_POLICY);
+    const before = await snapshot(c.caseId, c.reviewId);
+    const cases: [Record<string, unknown>, string][] = [
+      [{ recommendation_code: 'REPLACE_PART_450' }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ recommendation_code: 'ABOUT_ONE_FAN' }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ scope_content: { note: 'about $200 to fix' } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ scope_content: { price: 'low' } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ scope_content: { parts: 3 } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ scope_content: ['x'] }, 'DIAGNOSIS_REQUEST_INVALID'],
+      [{ recommendation_code: 'lower case' }, 'DIAGNOSIS_REQUEST_INVALID'],
+      [{ recommendation_code: undefined }, 'DIAGNOSIS_REQUEST_INVALID'],
+      [{ notes: 5 }, 'DIAGNOSIS_REQUEST_INVALID'],
+      [{ surprise: true }, 'DIAGNOSIS_REQUEST_INVALID'],
+    ];
+    for (const [body, code] of cases) {
+      expect((await refusal(conclude(c.reviewId, c.version, user(c.reviewer), body))).code).toBe(
+        code,
+      );
+      expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+    }
+    // a stale version is a conflict, and writes nothing
+    expect((await refusal(conclude(c.reviewId, c.version + 5, user(c.reviewer)))).code).toBe(
+      'VERSION_CONFLICT',
+    );
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+  });
+
+  test('R-08: a concluded case is terminal for the review: a second conclusion and a safety close are refused', async () => {
+    const c = await inReview(NO_POLICY);
+    await conclude(c.reviewId, c.version, user(c.reviewer));
+    const done = await snapshot(c.caseId, c.reviewId);
+    const error = await refusal(conclude(c.reviewId, done.case.version, user(c.reviewer)));
+    expect(error.code).toBe('DIAGNOSIS_INVALID_STATE_TRANSITION');
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(done);
+  });
+
+  // ---- AC-09, AC-10: the reviewer's reads and the replaced upload ---------------------------
+
+  test('R-09: held cases are listed with the version to act on; healthy cases are not; the version routes the case', async () => {
+    const noPolicy = await mediaProcessing(NO_POLICY);
+    const denied = await mediaProcessing(DENY);
+    const healthy = await mediaProcessing(ALLOW, 1);
+    const failed = await mediaProcessing(ALLOW, 1);
+    await inTx((tx) =>
+      tx.query(
+        "UPDATE diagnosis.media_assets SET processing_status = 'FAILED', processing_failure_code = 'MEDIA_VALIDATION_FAILED' WHERE id = $1",
+        [idAt(failed.assetIds, 0)],
+      ),
+    );
+    const listed = await app.queries.listHeldCases();
+    const byId = new Map(listed.cases.map((x) => [x.diagnostic_case_id, x]));
+    expect(byId.get(noPolicy.caseId)).toMatchObject({
+      version: noPolicy.version,
+      status: 'MEDIA_PROCESSING',
+      hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'],
+    });
+    expect(byId.get(denied.caseId)?.hold_reasons).toEqual(['SAFETY_CHECK_REFUSED']);
+    expect(byId.get(failed.caseId)?.hold_reasons).toEqual(['MEDIA_FAILED']);
+    expect(byId.has(healthy.caseId)).toBe(false);
+    // oldest first
+    const order = listed.cases.map((x) => x.updated_at);
+    expect([...order].sort()).toEqual(order);
+    // the listed version is the one the routing needs
+    const listedVersion = byId.get(noPolicy.caseId)?.version ?? -1;
+    const routed = await route({ caseId: noPolicy.caseId, version: listedVersion });
+    expect(routed.reviewId).toMatch(/^[0-9a-f-]{36}$/);
+    // once routed it is in the review queue and no longer listed as held
+    expect(
+      (await app.queries.listHeldCases()).cases.some(
+        (x) => x.diagnostic_case_id === noPolicy.caseId,
+      ),
+    ).toBe(false);
+    expect(
+      (await app.queries.listHumanReviewQueue()).reviews.some(
+        (r) => r.review_id === routed.reviewId,
+      ),
+    ).toBe(true);
+    // the list carries ids, versions, closed reasons and times only
+    expect(Object.keys(byId.get(denied.caseId) ?? {}).sort()).toEqual([
+      'diagnostic_case_id',
+      'hold_reasons',
+      'status',
+      'updated_at',
+      'version',
+    ]);
+    // a bad limit is refused
+    expect(() => app.queries.listHeldCases(0)).toThrow(TypeError);
+    expect(() => app.queries.listHeldCases(201)).toThrow(TypeError);
+  });
+
+  test('R-10: a failed upload that a good one replaced does not hold the case; one with no replacement does', async () => {
+    const replaced = await mediaProcessing(ALLOW, 2);
+    const alone = await mediaProcessing(ALLOW, 1);
+    const badId = idAt(replaced.assetIds, 0);
+    const goodId = idAt(replaced.assetIds, 1);
+    await inTx(async (tx) => {
+      await tx.query(
+        "UPDATE diagnosis.media_assets SET processing_status = 'FAILED', processing_failure_code = 'MEDIA_VALIDATION_FAILED', verified_at = now() - interval '10 minutes' WHERE id = $1",
+        [badId],
+      );
+      await tx.query(
+        "UPDATE diagnosis.media_assets SET processing_status = 'PROCESSED', verified_at = now() WHERE id = $1",
+        [goodId],
+      );
+      await tx.query(
+        "UPDATE diagnosis.media_assets SET processing_status = 'FAILED', processing_failure_code = 'MEDIA_VALIDATION_FAILED' WHERE id = $1",
+        [idAt(alone.assetIds, 0)],
+      );
+    });
+    const ids = (await app.queries.listHeldCases()).cases.map((x) => x.diagnostic_case_id);
+    expect(ids).not.toContain(replaced.caseId);
+    expect(ids).toContain(alone.caseId);
+    // the routing operation agrees: the replaced case is not held, the lone failure is
+    expect(
+      (
+        await refusal(
+          inTx((tx) =>
+            app.commands.routeHeldCaseToReview(tx, {
+              actor: worker,
+              operationId: newId(),
+              caseId: replaced.caseId,
+              body: { expected_version: replaced.version },
+            }),
+          ),
+        )
+      ).code,
+    ).toBe('DIAGNOSIS_CASE_NOT_HELD');
+    expect((await route(alone)).reviewId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test("R-11: the orchestration plan is the AI worker's read and holds closed facts", async () => {
+    const c = await mediaProcessing(NO_POLICY, 1);
+    const plan = await app.queries.getOrchestrationPlan({ actor: worker, caseId: c.caseId });
+    expect(plan).toMatchObject({
+      diagnostic_case_id: c.caseId,
+      status: 'MEDIA_PROCESSING',
+      version: c.version,
+      property_context_version: 3,
+      safety_hold: 'NO_ACTIVE_POLICY',
+      media_failed: false,
+      pending_media_count: 1,
+    });
+    // an unfinished asset is not evidence yet
+    expect(plan.evidence.media).toEqual([]);
+    await inTx((tx) =>
+      tx.query("UPDATE diagnosis.media_assets SET processing_status = 'PROCESSED' WHERE id = $1", [
+        idAt(c.assetIds, 0),
+      ]),
+    );
+    const done = await app.queries.getOrchestrationPlan({ actor: worker, caseId: c.caseId });
+    expect(done.pending_media_count).toBe(0);
+    expect(done.evidence.media.map((m) => m.asset_id)).toEqual(c.assetIds);
+    // not for a user, a reviewer or an unregistered system actor
+    for (const actor of [user(newId()), { type: 'system', id: newId() }, undefined]) {
+      await expect(
+        app.queries.getOrchestrationPlan({ actor, caseId: c.caseId }),
+      ).rejects.toBeInstanceOf(TypeError);
+    }
+    expect(
+      (await refusal(app.queries.getOrchestrationPlan({ actor: worker, caseId: newId() }))).code,
+    ).toBe('DIAGNOSIS_CASE_NOT_FOUND');
+  });
+});

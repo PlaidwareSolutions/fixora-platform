@@ -42,6 +42,7 @@ import {
 } from '../../domain/state-machines/review-operations.js';
 import {
   closeWithSafetyGuidance,
+  concludeHeldCaseWithResult,
   routeHeldCaseToReview,
   safetyCheckRefused,
   stickySafety,
@@ -107,6 +108,14 @@ export type CaseCommand =
       readonly reviewId: string;
       readonly actorUserId: string;
       readonly guidance: SafetyGuidanceRef;
+      readonly completedAt: Date;
+    }
+  | {
+      /** FIX-DIAG-007 A-20: the named reviewer's own result for a case held for a person. */
+      readonly operation: 'concludeHeldCaseWithResult';
+      readonly reviewId: string;
+      readonly actorUserId: string;
+      readonly notes: string | null;
       readonly completedAt: Date;
     };
 
@@ -214,6 +223,16 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
           analyses: await deps.analyses.listAnalyses(tx, c.id),
           checkRefused: safetyCheckRefused(await latestCheck(tx, c.id)),
           settings,
+        });
+      }
+      case 'concludeHeldCaseWithResult': {
+        const review = await loadReview(tx, command.reviewId);
+        return concludeHeldCaseWithResult(c, review, {
+          actorUserId: command.actorUserId,
+          notes: command.notes,
+          completedAt: command.completedAt,
+          analyses: await deps.analyses.listAnalyses(tx, c.id),
+          check: await latestCheck(tx, c.id),
         });
       }
       case 'applyAnalysisFailure':

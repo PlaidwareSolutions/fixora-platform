@@ -1,0 +1,188 @@
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import { SYSTEM_ACTORS, actorViolation } from '@fixora/platform-events';
+import { isRecord } from '@fixora/shared-types';
+
+import type { PreliminaryScope } from '../../domain/aggregates/model.js';
+import {
+  DIAGNOSIS_ACTOR_NOT_PERMITTED,
+  DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
+  DIAGNOSIS_REVIEW_NOT_FOUND,
+} from '../../domain/errors/diagnosis-errors.js';
+import { isCode, isText } from '../../domain/value-objects/checks.js';
+import { findFigure, holdsNoFigures } from '../../domain/value-objects/figures-guard.js';
+import { stepOperationId } from '../../domain/value-objects/operation-ids.js';
+import type { CaseTransitionResponse } from '../queries/dto.js';
+import { checkVersion, loadCaseOrNotFound } from './case-commands.js';
+import type { CommandResult } from './command-types.js';
+import {
+  diagnosticResultReadyEvent,
+  humanReviewCompletedEvent,
+  preliminaryScopeCreatedEvent,
+} from './diagnosis-events.js';
+import {
+  type DiagnosisRuntime,
+  type UserActor,
+  assertUserActor,
+  auditActor,
+  eventContext,
+  observed,
+  publish,
+  readBody,
+  readId,
+  requestInvalid,
+} from './runtime.js';
+
+/**
+ * `ConcludeHeldCaseWithResult` (FIX-DIAG-007, amendment A-20; founder decision of round 4,
+ * decision 2): the named reviewer of a case held for a person (no active safety policy) writes a
+ * preliminary result and the case is presented. It is not a clearing of any check and not an AI
+ * analysis: it stores no check, and the case has no analysis. The route authorised the permission;
+ * every refusal propagates so the caller's unit of work rolls back with the audit row and events.
+ */
+export interface ConcludeHeldCommandInput {
+  /** The named reviewer: a user. A system actor is refused. */
+  readonly actor: UserActor;
+  readonly operationId: string;
+  readonly reviewId: string;
+  readonly body: unknown;
+}
+
+const MAX_NOTES = 4000;
+const PRESENT_STEP = 'present-result';
+
+export async function concludeHeldCaseWithResult(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  input: ConcludeHeldCommandInput,
+): Promise<CommandResult<CaseTransitionResponse>> {
+  const name = 'ConcludeHeldCaseWithResult';
+  return observed(runtime, name, input.reviewId, async () => {
+    // a system actor, or a user id that is a registered system actor id, is not a named reviewer
+    const candidate: unknown = input.actor;
+    if (
+      !isRecord(candidate) ||
+      candidate.type !== 'user' ||
+      actorViolation('user', candidate.userId, runtime.systemActors?.registry ?? SYSTEM_ACTORS) !==
+        undefined
+    ) {
+      throw new AppError(DIAGNOSIS_ACTOR_NOT_PERMITTED);
+    }
+    const actor = assertUserActor(candidate, name);
+    const body = readBody(input.body, [
+      'expected_version',
+      'recommendation_code',
+      'scope_content',
+      'notes',
+    ]);
+    const code = body.recommendation_code;
+    if (!isCode(code)) throw requestInvalid(['recommendation_code']);
+    // OD-W2-06: no price, range or estimate figure, in the code or in the scope
+    if (findFigure({ recommendation_code: code }) !== undefined) {
+      throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
+    }
+    const scope = body.scope_content;
+    if (scope !== undefined) {
+      if (!isRecord(scope) || Array.isArray(scope)) throw requestInvalid(['scope_content']);
+      if (!holdsNoFigures(scope)) throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
+    }
+    const notes = body.notes === undefined ? null : body.notes;
+    if (notes !== null && !isText(notes, MAX_NOTES)) throw requestInvalid(['notes']);
+    const review = await runtime.reviews.loadReview(tx, readId(input.reviewId, 'review_id'));
+    if (review === undefined) throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
+    const aggregate = await loadCaseOrNotFound(runtime, tx, review.diagnosticCaseId);
+    await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
+    const concluded = await runtime.transitions.run(tx, {
+      caseId: aggregate.case.id,
+      operationId: input.operationId,
+      expectedVersion: aggregate.case.version,
+      command: {
+        operation: 'concludeHeldCaseWithResult',
+        reviewId: review.id,
+        actorUserId: actor.userId,
+        notes,
+        completedAt: runtime.clock(),
+      },
+    });
+    if (concluded.replayed || concluded.review === undefined) {
+      // an operation id that already committed: the case as it now is, nothing applied again
+      return {
+        outcome: 'unchanged',
+        aggregateId: review.id,
+        data: {
+          diagnostic_case_id: aggregate.case.id,
+          status: concluded.aggregate.case.status,
+          version: concluded.aggregate.case.version,
+          review_id: review.id,
+        },
+      };
+    }
+    const recommendation = await runtime.results.addRecommendation(tx, {
+      diagnosticCaseId: aggregate.case.id,
+      recommendationCode: code,
+      sourceType: 'HUMAN_REVIEWED',
+      aiAnalysisId: null,
+      humanReviewId: review.id,
+      confidence: null,
+      recordedAt: runtime.clock(),
+    });
+    let scopeCreated: PreliminaryScope | undefined;
+    if (scope !== undefined && holdsNoFigures(scope)) {
+      scopeCreated = await runtime.results.addPreliminaryScope(tx, {
+        diagnosticCaseId: aggregate.case.id,
+        scopeVersion: 1,
+        recommendationId: recommendation.id,
+        content: scope,
+      });
+    }
+    // the second transition of the same transaction: the existing presentation of a result
+    const presented = await runtime.transitions.run(tx, {
+      caseId: aggregate.case.id,
+      operationId: stepOperationId(input.operationId, PRESENT_STEP),
+      expectedVersion: concluded.aggregate.case.version,
+      command: { operation: 'presentResult' },
+    });
+    await runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'diagnostic-review.conclude-with-result',
+      resource: { type: 'human_review', id: review.id },
+      after: {
+        case_status: presented.aggregate.case.status,
+        outcome: 'RESULT_READY',
+        recommendation_id: recommendation.id,
+        scope_version: scopeCreated?.scopeVersion ?? null,
+      },
+    });
+    await publish(runtime, tx, [
+      humanReviewCompletedEvent(
+        eventContext(actor, concluded.aggregate.case.updatedAt),
+        concluded.aggregate.case,
+        concluded.review,
+      ),
+      diagnosticResultReadyEvent(
+        eventContext(actor, presented.aggregate.case.updatedAt),
+        presented.aggregate.case,
+        recommendation,
+      ),
+      ...(scopeCreated === undefined
+        ? []
+        : [
+            preliminaryScopeCreatedEvent(
+              eventContext(actor, presented.aggregate.case.updatedAt),
+              presented.aggregate.case,
+              scopeCreated,
+            ),
+          ]),
+    ]);
+    return {
+      outcome: 'changed',
+      aggregateId: review.id,
+      data: {
+        diagnostic_case_id: aggregate.case.id,
+        status: presented.aggregate.case.status,
+        version: presented.aggregate.case.version,
+        review_id: review.id,
+      },
+    };
+  });
+}

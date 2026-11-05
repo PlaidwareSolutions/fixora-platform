@@ -19,9 +19,11 @@ import {
 import { completeHumanReview } from './review-operations.js';
 import {
   closeWithSafetyGuidance,
+  concludeHeldCaseWithResult,
   mediaFailed,
   routeHeldCaseToReview,
   safetyCheckRefused,
+  safetyHoldOf,
   stickySafety,
 } from './safety-operations.js';
 import { isApprovedSafetyGuidance, placeholderSafetyGuidance } from './settings.js';
@@ -420,11 +422,192 @@ describe('decision 3: no do-it-yourself outcome exists in Wave 2 (A-14)', () => 
       'closeWithSafetyGuidance>CLOSED',
       'completeHumanReview>DRAFT',
       'completeHumanReview>PRELIMINARY_RESULT_READY',
+      // FIX-DIAG-007 (A-20): the named reviewer's own result for a case held for a person
+      'concludeHeldCaseWithResult>PRELIMINARY_RESULT_READY',
     ]);
     expect(exits('MEDIA_PROCESSING')).toEqual([
       'cancelCase>CANCELLED',
       'routeHeldCaseToReview>REVIEW_REQUIRED',
       'startAnalysis>ANALYZING',
     ]);
+  });
+});
+
+describe('safetyHoldOf (A-20): held for a person is only "no active policy"', () => {
+  test('allow is none; no policy is held for a person; a deny, a named non-allow and an absent check are refused', () => {
+    expect(safetyHoldOf(ALLOW)).toBe('NONE');
+    expect(safetyHoldOf(NO_POLICY)).toBe('NO_ACTIVE_POLICY');
+    expect(safetyHoldOf(DENY)).toBe('REFUSED');
+    expect(safetyHoldOf({ allowsResult: false, policyName: 'safety.routing' })).toBe('REFUSED');
+    expect(safetyHoldOf(undefined)).toBe('REFUSED');
+  });
+});
+
+describe('mediaFailed: a bad upload that was replaced by a good one does not hold the case (A-21)', () => {
+  const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
+  const original = (over: Partial<MediaAsset>) =>
+    asset({ objectKey: 'diagnostics/c/original/x', ...over });
+  const bad = (over: Partial<MediaAsset> = {}) =>
+    original({
+      processingStatus: 'REJECTED',
+      processingFailureCode: 'MEDIA_CORRUPT',
+      verifiedAt: at(0),
+      ...over,
+    });
+  const good = (over: Partial<MediaAsset> = {}) =>
+    original({ processingStatus: 'PROCESSED', verifiedAt: at(5), ...over });
+
+  test('bad then good is not held; bad alone is', () => {
+    expect(mediaFailed([bad(), good()])).toBe(false);
+    expect(mediaFailed([good(), bad()])).toBe(false);
+    expect(mediaFailed([bad()])).toBe(true);
+  });
+
+  test('good then bad is held: the later evidence is the bad one', () => {
+    expect(mediaFailed([good({ verifiedAt: at(0) }), bad({ verifiedAt: at(5) })])).toBe(true);
+  });
+
+  test('a replacement of another kind, an unfinished one, an unverified one and an equal time do not replace', () => {
+    // another media family (an image does not replace a video), another object class
+    expect(mediaFailed([bad(), good({ contentType: 'image/jpeg' })])).toBe(true);
+    expect(mediaFailed([bad(), good({ objectKey: 'diagnostics/c/audio/y' })])).toBe(true);
+    // not yet processed, failed itself, rejected, or derived
+    for (const processingStatus of ['PROCESSING', 'UPLOADED', 'FAILED', 'REJECTED'] as const) {
+      expect(mediaFailed([bad(), good({ processingStatus })]), processingStatus).toBe(true);
+    }
+    expect(mediaFailed([bad(), good({ sourceAssetId: randomUUID() })])).toBe(true);
+    // no time to compare, or the same time: fail closed
+    expect(mediaFailed([bad(), good({ verifiedAt: null })])).toBe(true);
+    expect(mediaFailed([bad({ verifiedAt: null }), good()])).toBe(true);
+    expect(mediaFailed([bad(), good({ verifiedAt: at(0) })])).toBe(true);
+  });
+
+  test('every failed asset needs its own replacement', () => {
+    const second = bad({ objectKey: 'diagnostics/c/audio/z', contentType: 'audio/mp4' });
+    expect(mediaFailed([bad(), good(), second])).toBe(true);
+    expect(
+      mediaFailed([
+        bad(),
+        good(),
+        second,
+        good({ objectKey: 'diagnostics/c/audio/w', contentType: 'audio/mp4' }),
+      ]),
+    ).toBe(false);
+  });
+});
+
+describe('concludeHeldCaseWithResult (A-20)', () => {
+  const c = caseAt('REVIEWING');
+  const review = reviewFor(c, 'IN_PROGRESS');
+  const input = (extra = {}) => ({
+    actorUserId: REVIEWER,
+    notes: null,
+    completedAt: new Date('2026-11-05T10:00:00Z'),
+    analyses: [],
+    check: NO_POLICY,
+    ...extra,
+  });
+
+  test('concludes a case held for a person: the review RESULT_READY, the case PRELIMINARY_RESULT_READY, no check read as changed', () => {
+    const out = concludeHeldCaseWithResult(c, review, input({ notes: 'a note' }));
+    expect(out.state.case.status).toBe('PRELIMINARY_RESULT_READY');
+    expect(out.transition).toMatchObject({
+      operation: 'concludeHeldCaseWithResult',
+      from: 'REVIEWING',
+      to: 'PRELIMINARY_RESULT_READY',
+      reviewRequested: false,
+      analysisId: null,
+    });
+    expect(out.review).toMatchObject({
+      status: 'COMPLETED',
+      outcome: 'RESULT_READY',
+      reviewerUserId: REVIEWER,
+      reviewerNotes: 'a note',
+    });
+    expect(out.review.safetyGuidance ?? null).toBeNull();
+  });
+
+  test('a real deny, a named non-allow and an absent check are refused as held, never concluded', () => {
+    for (const check of [DENY, { allowsResult: false, policyName: 'safety.routing' }, undefined]) {
+      expect(refusal(() => concludeHeldCaseWithResult(c, review, input({ check }))).code).toBe(
+        'DIAGNOSIS_CASE_HELD',
+      );
+    }
+  });
+
+  test('a case whose check allowed is not held for a person (it uses CompleteHumanReview)', () => {
+    expect(refusal(() => concludeHeldCaseWithResult(c, review, input({ check: ALLOW }))).code).toBe(
+      'DIAGNOSIS_NOT_HELD_FOR_PERSON',
+    );
+  });
+
+  test('a recorded escalation is refused first, whatever the check says', () => {
+    for (const check of [NO_POLICY, ALLOW, DENY]) {
+      expect(
+        refusal(() =>
+          concludeHeldCaseWithResult(
+            c,
+            review,
+            input({ check, analyses: [analysisFor(c, 'SAFETY_ESCALATION')] }),
+          ),
+        ).code,
+      ).toBe('DIAGNOSIS_SAFETY_ESCALATION_ACTIVE');
+    }
+  });
+
+  test('only the named reviewer: another user, a malformed id, a system id and an unnamed review are refused', () => {
+    for (const actorUserId of [randomUUID(), 'not-a-uuid', '', 'system', undefined]) {
+      expect(
+        refusal(() => concludeHeldCaseWithResult(c, review, input({ actorUserId }))).code,
+      ).toBe('DIAGNOSIS_ACTOR_NOT_PERMITTED');
+    }
+    const unstarted = { ...review, reviewerUserId: null };
+    expect(refusal(() => concludeHeldCaseWithResult(c, unstarted, input())).code).toBe(
+      'DIAGNOSIS_ACTOR_NOT_PERMITTED',
+    );
+  });
+
+  test('legal only in REVIEWING, for an in-progress review of this case', () => {
+    for (const status of CASE_STATUSES) {
+      if (status === 'REVIEWING') continue;
+      const other = caseAt(status);
+      expect(
+        refusal(() => concludeHeldCaseWithResult(other, reviewFor(other, 'IN_PROGRESS'), input()))
+          .code,
+        status,
+      ).toBe('DIAGNOSIS_INVALID_STATE_TRANSITION');
+    }
+    expect(
+      refusal(() => concludeHeldCaseWithResult(c, reviewFor(c, 'COMPLETED'), input())).code,
+    ).toBe('DIAGNOSIS_REVIEW_COMPLETED');
+    expect(
+      refusal(() =>
+        concludeHeldCaseWithResult(
+          c,
+          { ...reviewFor(c, 'REQUESTED'), reviewerUserId: REVIEWER },
+          input(),
+        ),
+      ).code,
+    ).toBe('DIAGNOSIS_INVALID_STATE_TRANSITION');
+    expect(
+      refusal(() =>
+        concludeHeldCaseWithResult(c, reviewFor(caseAt('REVIEWING'), 'IN_PROGRESS'), input()),
+      ).code,
+    ).toBe('DIAGNOSIS_RECORD_MISMATCH');
+  });
+
+  test('the ordinary review still cannot complete a no-policy case with a result (one way to a result)', () => {
+    expect(
+      refusal(() =>
+        completeHumanReview(c, review, {
+          outcome: 'RESULT_READY',
+          notes: null,
+          completedAt: new Date('2026-11-05T10:00:00Z'),
+          history: { analyses: [], reviews: [] },
+          settings: SETTINGS_WITH_GUIDANCE,
+          checkRefused: safetyCheckRefused(NO_POLICY),
+        }),
+      ).code,
+    ).toBe('DIAGNOSIS_CASE_HELD');
   });
 });
