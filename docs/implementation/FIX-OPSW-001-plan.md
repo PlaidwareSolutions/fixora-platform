@@ -122,7 +122,8 @@ Each break is one edit, a run of the named test (it must fail), then `git checko
 | B6 | Server down has a screen | map `503` to allowed/empty | `access-view.test.ts` |
 | B7 | Fixture refused outside development | remove the check in `settings.ts` | `settings.test.ts` |
 | B8 | Seed tie | change the constant to a key the seed does not hold | `seed.contract.test.ts` |
-| B9 | Credential never reported | remove the `FORBIDDEN` field check in the reporter | `reporting.test.ts` |
+| B9 | Report field allow-list | drop the `!ALLOWED.has(name)` test in the reporter | `reporting.test.ts` |
+| B9b | MFA is not an expired session | drop the MFA exclusion in `isExpiredAnswer` | `load-access.test.ts` |
 | B10 | No browser storage | add a `localStorage` use to a source file | `source-scan.test.ts` |
 | B11 | Headers | drop `frame-ancestors` | `security-headers.test.ts` |
 

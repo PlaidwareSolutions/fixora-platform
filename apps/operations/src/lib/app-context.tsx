@@ -1,0 +1,111 @@
+'use client';
+
+import { type ApiClient, createApiClient } from '@fixora/api-client';
+import {
+  type SessionController,
+  type SessionState,
+  type SignInProvider,
+  createSessionController,
+} from '@fixora/auth-client';
+import {
+  type ReactNode,
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+
+import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
+import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
+import type { ClientSettings } from './settings';
+import { createSignInProvider } from './sign-in-provider';
+
+/**
+ * The client services of the operations app (FIX-OPSW-001): the sign-in provider, the session
+ * controller, the API client (its credential hook reads the session) and the reporter. Built once
+ * per page load from the settings the server passed; the session is restored in an effect, so the
+ * server render never shows the shell. Without configuration there is no API client at all.
+ */
+export interface AppServices {
+  readonly settings: ClientSettings;
+  readonly provider: SignInProvider;
+  readonly session: SessionController;
+  readonly api: ApiClient | undefined;
+  readonly reporter: ClientReporter;
+  readonly notices: NoticeStore;
+}
+
+export const AppContext = createContext<AppServices | null>(null);
+
+function tabStorage(): Storage | undefined {
+  try {
+    return typeof window === 'undefined' ? undefined : window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+function build(settings: ClientSettings): AppServices {
+  const notices = createNoticeStore();
+  // the tab's storage is handed to the provider only for the development fixture, which keeps its
+  // test token there; Fixora code itself never reads or writes it
+  const provider = createSignInProvider(settings, tabStorage(), {
+    onRevokeFailed: () => {
+      notices.raise('provider_session_may_be_live');
+    },
+  });
+  const session = createSessionController({ provider });
+  const api =
+    settings.configured && settings.apiBaseUrl !== undefined
+      ? createApiClient({
+          baseUrl: settings.apiBaseUrl,
+          client: settings.client,
+          credential: () => session.credential(),
+        })
+      : undefined;
+  const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
+  return { settings, provider, session, api, reporter, notices };
+}
+
+export function AppProviders({
+  settings,
+  children,
+}: {
+  readonly settings: ClientSettings;
+  readonly children: ReactNode;
+}) {
+  const [services] = useState(() => build(settings));
+  useEffect(() => {
+    void services.session.restore();
+  }, [services]);
+  return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
+}
+
+export function useServices(): AppServices {
+  const services = useContext(AppContext);
+  if (services === null) throw new Error('useServices outside AppProviders');
+  return services;
+}
+
+const RESTORING: SessionState = Object.freeze({ status: 'restoring' });
+
+/** The whole session state (status, how a sign-out came about, the person epoch). */
+export function useSessionState(): SessionState {
+  const { session } = useServices();
+  return useSyncExternalStore(
+    (listener) => session.subscribe(listener),
+    () => session.getState(),
+    () => RESTORING,
+  );
+}
+
+/** Whether a notice is raised (see `lib/notices.ts`); empty during the server render. */
+export function useNotice(name: NoticeName): boolean {
+  const { notices } = useServices();
+  return useSyncExternalStore(
+    (listener) => notices.subscribe(listener),
+    () => notices.has(name),
+    () => false,
+  );
+}

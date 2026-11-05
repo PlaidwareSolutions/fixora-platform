@@ -1,0 +1,114 @@
+import { type ApiResult, classifyFailure } from '@fixora/api-client';
+
+/**
+ * Who may enter the Operations shell (FIX-OPSW-001 D3 to D5). The server decides: the client reads
+ * `GET /api/v1/me` (current data, no cache) and shows or withholds the shell. This module holds no
+ * role name and grants nothing; every Operations call made by a later requirement is authorised
+ * again by the server (ADR-0012 R19: the permission list is for navigation, never authority).
+ */
+
+/**
+ * The permission whose presence in the server's list admits a person to the shell. Operations has
+ * no key of its own yet; the reviewer key of the permission seed (migration 0024, FIX-DIAG-002;
+ * ADR-0012 R12: a reviewer is a staff role in Wave 2) is the only Operations-facing key that exists
+ * and the one the first Operations screen will itself require. Widening this is one edit here when
+ * an owning requirement seeds a broader key. A contract test ties it to the seed.
+ */
+export const OPERATIONS_ENTRY_PERMISSION = 'diagnostic.review.read';
+
+/** Why access is not granted, each with its own screen. */
+export type DenialState =
+  | 'forbidden'
+  | 'not_registered'
+  | 'account_restricted'
+  | 'second_factor_required'
+  | 'session_expired'
+  | 'unavailable'
+  | 'offline'
+  | 'timeout'
+  | 'rate_limited'
+  | 'unexpected';
+
+export type AccessState =
+  | { readonly phase: 'checking' }
+  | { readonly phase: 'granted'; readonly permissions: readonly string[] }
+  | { readonly phase: 'denied'; readonly state: DenialState; readonly reference?: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The decision from the server's answer. Deny by default: only a registered, `ACTIVE` account that
+ * holds the entry permission is granted; a malformed answer is `unexpected`, never a grant.
+ */
+export function decideContext(data: unknown): AccessState {
+  if (!isRecord(data) || typeof data.registered !== 'boolean') {
+    return { phase: 'denied', state: 'unexpected' };
+  }
+  if (!data.registered) return { phase: 'denied', state: 'not_registered' };
+  if (data.account_status !== 'ACTIVE') {
+    return {
+      phase: 'denied',
+      state: typeof data.account_status === 'string' ? 'account_restricted' : 'unexpected',
+    };
+  }
+  const permissions = data.permissions;
+  if (!Array.isArray(permissions) || !permissions.every((p) => typeof p === 'string')) {
+    return { phase: 'denied', state: 'unexpected' };
+  }
+  if (!permissions.includes(OPERATIONS_ENTRY_PERMISSION)) {
+    return { phase: 'denied', state: 'forbidden' };
+  }
+  return { phase: 'granted', permissions: Object.freeze([...permissions]) };
+}
+
+const DENIAL_BY_CLIENT_STATE: Readonly<Record<string, DenialState>> = Object.freeze({
+  session_expired: 'session_expired',
+  forbidden: 'forbidden',
+  not_registered: 'not_registered',
+  account_restricted: 'account_restricted',
+  unavailable: 'unavailable',
+  provider_unavailable: 'unavailable',
+  offline: 'offline',
+  timeout: 'timeout',
+  rate_limited: 'rate_limited',
+});
+
+/** The server code for a missing second factor (ADR-0014 decision 3). */
+export const MULTI_FACTOR_CODE = 'AUTH_MULTI_FACTOR_REQUIRED';
+
+/**
+ * The access state of one API answer. The shared classification maps the missing-second-factor code
+ * to "session expired", which would send the person round a sign-in loop; here it is its own state
+ * (D5). A client state this app does not map is `unexpected`.
+ */
+export function accessFromResult(result: ApiResult<unknown>): AccessState {
+  if (result.ok) return decideContext(result.data);
+  const { failure } = result;
+  if (failure.kind === 'api' && failure.code === MULTI_FACTOR_CODE) {
+    return { phase: 'denied', state: 'second_factor_required', reference: failure.correlationId };
+  }
+  const state = DENIAL_BY_CLIENT_STATE[classifyFailure(failure)] ?? 'unexpected';
+  return { phase: 'denied', state, reference: failure.correlationId };
+}
+
+/** One navigation entry and the permission that shows it. Wave 2 has the home only. */
+export interface NavEntry {
+  readonly label: string;
+  readonly path: string;
+  readonly permission: string;
+}
+
+export const NAVIGATION: readonly NavEntry[] = Object.freeze([
+  Object.freeze({
+    label: 'Operations home',
+    path: '/ops',
+    permission: OPERATIONS_ENTRY_PERMISSION,
+  }),
+]);
+
+/** The entries the server's permission list shows. Presentation only. */
+export function navigationFor(permissions: readonly string[]): readonly NavEntry[] {
+  return NAVIGATION.filter((entry) => permissions.includes(entry.permission));
+}

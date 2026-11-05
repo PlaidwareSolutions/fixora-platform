@@ -8,23 +8,72 @@
 | Specification   | `docs/03-apps/operations-app-specification.md`              |
 | Local dev port  | 3003 (`pnpm --filter @fixora/operations-web dev`)           |
 
-Created by **FIX-REPO-002** as a buildable Next.js skeleton: one root layout and one static
-placeholder page, a Next.js configuration with `reactStrictMode` and `poweredByHeader: false`, the
-shared `@fixora/tsconfig/next.json` preset and the shared `@fixora/eslint-config/next` lint preset.
+Created by **FIX-REPO-002** as a buildable Next.js skeleton; **FIX-OPSW-001** gives it its front
+door: an access gate that admits only a signed-in staff account the server approves, and the shell
+every later Operations screen sits inside. Record: `docs/implementation/FIX-OPSW-001-plan.md`.
+
+## The access gate (FIX-OPSW-001)
+
+Every page, including a path that does not exist, is inside one gate in the root layout
+(`src/components/access-gate.tsx`). Nothing of the application renders until the server has said yes.
+The decision is `gate()` in `src/lib/gate.ts`, a pure function of whether sign-in is configured, the
+session state and the server's answer to `getCurrentUserContext` (`GET /api/v1/me`, through
+`@fixora/api-client`, the only call the app makes).
+
+| Screen (`data-state`)                                             | When                                                                                       |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `not_available`                                                   | sign-in is not configured for this deployment (no provider variables)                      |
+| `sign_in_required`                                                | no session; the form is shown in place, the address does not change                        |
+| `signed_out`                                                      | the person signed out                                                                      |
+| `session_expired`                                                 | the API refused the credential and one renewal failed; the shell is removed                |
+| `provider_unavailable`                                            | the sign-in service cannot answer                                                          |
+| `forbidden`                                                       | the server's permission list lacks the entry permission (a homeowner, for example), or 403 |
+| `not_registered`                                                  | the server knows no user for this sign-in                                                  |
+| `account_restricted`                                              | account status other than `ACTIVE`                                                         |
+| `second_factor_required`                                          | the server answers `AUTH_MULTI_FACTOR_REQUIRED` (its own screen, not "sign in again")      |
+| `unavailable`, `offline`, `timeout`, `rate_limited`, `unexpected` | the server or network failed; retry, and the correlation id as the support reference       |
+| the shell                                                         | signed in, registered, `ACTIVE`, and the entry permission is in the server's list          |
+
+The entry permission (`src/lib/access.ts`) is `diagnostic.review.read`, the reviewer key of the
+permission seed (migration 0024; a reviewer is a `platform_admin` in Wave 2, ADR-0012 R12). It is used
+for presentation only; the server authorises every later call. `src/lib/seed.contract.test.ts` ties it
+to the seed. The app holds no role name. The shell re-asks the server when the tab becomes visible, when
+the browser comes back online, for a different person and on retry.
+
+## Configuration
+
+Runtime keys as for every web client (`.env.example`). Three public keys are optional because no
+Railway service carries them yet (hand-off H-3): `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER` (`none`,
+`fixture` in development only, or the identity provider) and `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`. They
+are documented in comments of `.env.example` until the owner sets them and the manifest carries them.
+Without them the app shows `not_available` and calls nothing; `/health` still answers.
+
+## Not working live yet, and why
+
+The shell is proven in the repository, not on a deployed environment. Missing, by owner or lead hand-off
+(plan section 2): a public origin for `operations-web`, that origin in `API_CORS_ALLOWED_ORIGINS`, the three
+public variables on the service, the staff origin in the identity provider project. **Staff multi-factor
+is not enforced anywhere**: no API route declares `requiredFactors: 'multi'` (ADR-0014 decision 3), the
+sign-in port has no TOTP call, and TOTP is off in the provider project. The shell recognises the server's
+answer but cannot create it, and shows no case data. FIX-OPSW-005 must not go live before the review routes
+declare the requirement (hand-off H-5a).
+
+## Session and tokens
+
+The provider keeps the session (ADR-0013 option A); Fixora code writes nothing to `localStorage`,
+`sessionStorage` (the development fixture keeps its test token there), a cookie, a URL, a log or a
+report (`src/lib/source-scan.test.ts`, `src/lib/reporting.ts`). Staff sessions are requested at 8 hours
+(OD-HO-001-04 item 7); the provider project's own maximum is a hand-off (H-7). Only the email-code
+method is offered. The test provider is refused outside `PUBLIC_APP_ENV=development`.
 
 ## What is deliberately not here
 
 Everything below is owned by later requirements and must not be added ahead of them:
 
-- Routes, screens, navigation, forms and every product journey (the client requirements for this
-  application).
-- Authentication, session handling and authorization UI (FIX-PLAT-005, client requirements).
-  Browser authentication integration is not delivered by FIX-PLAT-004, which provides only the
-  server-side authentication abstraction (`@fixora/platform-auth`); it remains deferred and no
-  owner is assigned here.
-- API integration through `@fixora/api-client`. The contract it is generated from exists since
-  FIX-API-002 (`contracts/api/openapi.yaml`); the typed client generator is chosen by the first
-  web-app requirement that calls the API (owner decision of 2026-10-31).
+- Queues, cases, evidence, dispositions and every other product journey (FIX-OPSW-005 and later);
+  the shell has the home only.
+- Staff multi-factor screens (enrol and challenge) and step-up screens for power actions.
+- Staff provisioning, search, notifications, analytics beyond the reporter.
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
 - The startup call that loads this client's configuration and its delivery to the browser. Typed
   configuration exists (`@fixora/platform-config`, FIX-PLAT-001): `.env.example` names the server

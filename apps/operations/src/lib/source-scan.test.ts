@@ -1,0 +1,82 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Source scans of the application (AC-07, AC-10, AC-11). Lexical and deliberately blunt: they catch
+ * a new use of browser storage, a hand-rolled HTTP call, a role literal or a vendor name before a
+ * reviewer has to.
+ */
+const SRC = join(import.meta.dirname, '..');
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return files(path);
+    return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== 'test-services.tsx'
+      ? [path]
+      : [];
+  });
+}
+
+const SOURCES = files(SRC).map((path) => ({
+  path: path.slice(SRC.length + 1),
+  text: readFileSync(path, 'utf8'),
+}));
+
+/** Matches of `pattern` per file, comments stripped so prose does not trip a scan. */
+function hits(pattern: RegExp): string[] {
+  return SOURCES.filter(({ text }) =>
+    pattern.test(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')),
+  ).map(({ path }) => path);
+}
+
+describe('source scans', () => {
+  it('finds the sources it is meant to scan', () => {
+    expect(SOURCES.length).toBeGreaterThan(10);
+  });
+
+  it('uses no browser storage and writes no cookie, except handing the tab storage to the provider', () => {
+    expect(hits(/localStorage|indexedDB|document\.cookie|cookieStore/)).toEqual([]);
+    // the tab's sessionStorage is touched in one place: the composition root hands it to the provider
+    expect(hits(/sessionStorage/)).toEqual(['lib/app-context.tsx']);
+  });
+
+  it('makes no HTTP call of its own: the generated client is the only transport', () => {
+    expect(
+      hits(/\bfetch\s*\(|XMLHttpRequest|axios|navigator\.sendBeacon|new WebSocket|EventSource/),
+    ).toEqual([]);
+  });
+
+  it('calls exactly one operation, getCurrentUserContext', () => {
+    const calls = SOURCES.flatMap(({ text }) =>
+      [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => m[1]),
+    );
+    expect(calls).toEqual(['getCurrentUserContext']);
+  });
+
+  it('puts no credential, token or session value in a URL, a log or a template string', () => {
+    expect(hits(/console\.(log|debug|warn|error)/)).toEqual([]);
+    expect(hits(/\?(token|session|jwt|code)=/i)).toEqual([]);
+    expect(
+      hits(/router\.(push|replace)|window\.location\.(href|assign|replace)|location\.search/),
+    ).toEqual([]);
+  });
+
+  it('holds no role name: who is staff comes from the server, as a permission', () => {
+    expect(
+      hits(
+        /platform_admin|ops_agent|ai_reviewer|finance_operator|market_admin|risk_claims_operator|homeowner/i,
+      ),
+    ).toEqual([]);
+  });
+
+  it('names no vendor outside the one composition and configuration modules', () => {
+    expect(hits(/stytch/i).sort()).toEqual([
+      'lib/public-config.ts',
+      'lib/settings.ts',
+      'lib/sign-in-provider.ts',
+    ]);
+  });
+});
