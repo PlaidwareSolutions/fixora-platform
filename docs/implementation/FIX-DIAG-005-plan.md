@@ -175,7 +175,7 @@ Shared files with other lanes: `contracts/events/registry.json`, `pnpm-lock.yaml
 | `apps/api/src/diagnosis-matrix.integration.test.ts` | 15 routes x 6 actors on the real `Authorizer`; nothing written on a refusal; the worker-driven commands refuse every other actor; the harness can fail |
 | `apps/api/src/diagnosis-safety.integration.test.ts` | decisions 1 to 3 over HTTP; AC-03, AC-04, AC-06; a fault before commit |
 | `domains/diagnosis-ai/src/application/commands/media-processing.integration.test.ts:626` (FIX-DIAG-006, cited, not repeated) | duplicate delivery of `MEDIA_UPLOADED` to the one consumer: processed once |
-| `domains/diagnosis-ai/src/application/retention-hold-scan.test.ts`, `runbook.test.ts`, `apps/api/src/composition/diagnosis.test.ts` | no command references the hold port; the runbook states the gap; the release gate follows `APP_ENV` and the hold adapter rejects on a facade failure |
+| `domains/diagnosis-ai/src/contracts/retention-hold-scan.test.ts`, `runbook.test.ts`, `apps/api/src/composition/diagnosis.test.ts` | no command references the hold port; the runbook states the gap; the release gate follows `APP_ENV` and the hold adapter rejects on a facade failure |
 | `apps/api/src/api.contract.test.ts` (added) | the Diagnosis response codes are published for every route |
 
 ### 10.2 Break-by-hand record (decisions 1 to 3)
