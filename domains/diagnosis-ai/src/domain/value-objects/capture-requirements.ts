@@ -1,7 +1,7 @@
 import { isRecord, isText, isToken } from './checks.js';
 
 /**
- * The governed capture wording (FIX-HO-005; specification amendment A-19). The purpose text of the
+ * The governed capture wording (FIX-HO-005; specification amendment A-23). The purpose text of the
  * two media consents, the people-in-frame statement, the capture guidance prompts and the sentence
  * shown when a homeowner declines media capture are counsel's and the founder's content (FD-14
  * statements 1 and 4, OD-W2-07). None of it is invented here: the placeholder below is NOT FOR

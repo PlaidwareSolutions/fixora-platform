@@ -863,7 +863,7 @@ export type RecordIntakeAnswerRequest = {
   readonly answer: unknown;
 };
 
-/** What a client needs for capture (amendment A-19). A set with release_status NOT_FOR_RELEASE is a placeholder; media_limits is null while the limits are not set. */
+/** What a client needs for capture (amendment A-23). A set with release_status NOT_FOR_RELEASE is a placeholder; media_limits is null while the limits are not set. */
 export type CaptureRequirementsResponse = {
   readonly wording_set_id: string;
   readonly version: number;

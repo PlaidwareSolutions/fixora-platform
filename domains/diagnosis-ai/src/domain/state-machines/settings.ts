@@ -129,7 +129,7 @@ export interface DiagnosisGovernance {
    */
   readonly intakeQuestions?: IntakeQuestionSet;
   /**
-   * The governed capture wording (FIX-HO-005, A-19): consent purposes, people in frame, guidance
+   * The governed capture wording (FIX-HO-005, A-23): consent purposes, people in frame, guidance
    * prompts. Absent means the placeholder wording, which is NOT FOR RELEASE (OD-W2-07).
    */
   readonly captureWording?: CaptureWording;

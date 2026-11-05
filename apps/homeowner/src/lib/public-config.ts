@@ -21,4 +21,11 @@ export const homeownerPublicSection = definePublicSection('homeowner', {
       owner: 'FIX-HO-001',
     })
     .optional(),
+  PUBLIC_STORAGE_ORIGIN: field
+    .string({
+      description:
+        'The origin media uploads go to (https; http only on loopback in development); the only origin the page adds to its connect-src beyond the API and the provider. Unset: uploads are blocked by the CSP.',
+      owner: 'FIX-HO-005',
+    })
+    .optional(),
 });

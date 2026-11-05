@@ -23,7 +23,7 @@ describe('securityHeaders (AC-14)', () => {
     expect(headers).toMatchObject({
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
-      'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+      'permissions-policy': 'camera=(self), microphone=(self), geolocation=()',
       'cache-control': 'no-store',
     });
   });
@@ -44,5 +44,29 @@ describe('securityHeaders (AC-14)', () => {
         developmentRuntime: false,
       }),
     ).toThrow();
+  });
+
+  it('adds the storage origin to connect-src and to nothing else (FIX-HO-005 AC-07)', () => {
+    const storage = 'https://storage.example.test';
+    const csp =
+      securityHeaders({
+        nonce: NONCE,
+        apiOrigin: 'https://api.example.test',
+        storageOrigin: storage,
+        provider: { connect: [], frame: [], script: [] },
+        developmentRuntime: false,
+      })['content-security-policy'] ?? '';
+    const directives = csp.split('; ');
+    const naming = directives.filter((directive) => directive.includes(storage));
+    expect(naming).toEqual([`connect-src 'self' https://api.example.test ${storage}`]);
+    expect(csp).not.toMatch(/\*|\bhttps:(?=[ ;]|$)/);
+    const without =
+      securityHeaders({
+        nonce: NONCE,
+        apiOrigin: 'https://api.example.test',
+        provider: { connect: [], frame: [], script: [] },
+        developmentRuntime: false,
+      })['content-security-policy'] ?? '';
+    expect(without).not.toContain(storage);
   });
 });

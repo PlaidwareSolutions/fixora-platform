@@ -7341,7 +7341,7 @@
       "get": {
         "operationId": "getCaptureRequirements",
         "summary": "What a client needs to capture media for a case",
-        "description": "GetCaptureRequirements (specification amendment A-19). The media limits the server enforces (null while they are not set, OD-W2-02), the purpose text of the media capture and audio narration consents, the people-in-frame statement with the key under which its confirmation is recorded as an intake answer, and the capture guidance prompts. Every text is the server's; a set marked NOT_FOR_RELEASE is a placeholder (OD-W2-07). A case on a property the caller may not see answers 404, the same as an unknown id. Permission diagnostic.read.",
+        "description": "GetCaptureRequirements (specification amendment A-23). The media limits the server enforces (null while they are not set, OD-W2-02), the purpose text of the media capture and audio narration consents, the people-in-frame statement with the key under which its confirmation is recorded as an intake answer, and the capture guidance prompts. Every text is the server's; a set marked NOT_FOR_RELEASE is a placeholder (OD-W2-07). A case on a property the caller may not see answers 404, the same as an unknown id. Permission diagnostic.read.",
         "security": [
           {
             "bearerAuth": []
@@ -11929,7 +11929,7 @@
         }
       },
       "CaptureRequirementsResponse": {
-        "description": "What a client needs for capture (amendment A-19). A set with release_status NOT_FOR_RELEASE is a placeholder; media_limits is null while the limits are not set.",
+        "description": "What a client needs for capture (amendment A-23). A set with release_status NOT_FOR_RELEASE is a placeholder; media_limits is null while the limits are not set.",
         "type": "object",
         "required": [
           "wording_set_id",

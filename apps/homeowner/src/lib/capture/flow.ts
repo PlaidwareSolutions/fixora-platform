@@ -1,0 +1,450 @@
+import type {
+  ApiClient,
+  CommandOutcome,
+  ConsentStateResponse,
+  DiagnosticCaseResponse,
+  MediaAssetResponse,
+  SubmittedDiagnosticCaseResponse,
+} from '@fixora/api-client';
+import type { SessionController } from '@fixora/auth-client';
+
+import { isExpiredAnswer, submitCommand } from '../commands';
+import { createIntentBook } from '../onboarding-property/intent-book';
+import type { ClientReporter } from '../reporting';
+import { purposeOf } from './limits';
+import { type MediaEvent, type MediaState, nextState } from './media-state';
+import { type PutOutcome, type Transport, type UploadLink, putObject } from './uploader';
+
+/**
+ * The orchestration of capture and upload (FIX-HO-005 D2, D4 to D7, D11), free of React so it is
+ * tested without a DOM. Every server call is `api.call(operationId, ...)` of `@fixora/api-client`;
+ * the only other connection is the direct upload of `uploader.ts`.
+ *
+ * Idempotency: one key per request, per confirm, per abandon and per submit, **reused when the same
+ * call is retried** and replaced when the payload changes or a new link is needed (a replay of an
+ * upload request would hand back the link it already issued, which may have expired).
+ *
+ * What never leaves this module: a signed link (held in `link`, dropped with the attempt), an object
+ * key (the client never receives one), a file name, an answer. Reports carry a name, the route and
+ * a closed reason.
+ */
+export const MAX_PUT_ATTEMPTS = 4;
+/** A link that failed twice is not tried a third time: an opaque failure may be an expired link. */
+export const MAX_FAILURES_PER_LINK = 2;
+
+export type FailureReason =
+  | 'consent_required'
+  | 'safety_denied'
+  | 'limit'
+  | 'not_editable'
+  | 'offline'
+  | 'unavailable'
+  | 'session'
+  | 'storage'
+  | 'mismatch'
+  | 'attempts_exhausted'
+  | 'unexpected';
+
+export type UploadResult =
+  | { readonly ok: true; readonly asset: MediaAssetResponse }
+  | {
+      readonly ok: false;
+      readonly reason: FailureReason;
+      /** True when pressing "Try again" can help; false when the file must be removed or help asked. */
+      readonly retryable: boolean;
+    };
+
+export interface UploadHandle {
+  /** Starts the upload, or resumes it where it stopped (a stored object is confirmed, not sent again). */
+  run(): Promise<UploadResult>;
+  readonly state: MediaState;
+  /** The server asset this upload holds right now, if any; for the screen's own bookkeeping only. */
+  readonly assetId: string | undefined;
+  /** Best effort: frees the unfinished asset of a file the person removes. */
+  discard(): Promise<void>;
+}
+
+export interface UploadHooks {
+  onState?(state: MediaState): void;
+  onProgress?(sent: number, total: number): void;
+}
+
+export interface CaptureDeps {
+  readonly api: Pick<ApiClient, 'call'>;
+  readonly session: Pick<SessionController, 'withRenewal'>;
+  readonly reporter: ClientReporter;
+  readonly transport: Transport;
+  readonly now?: () => number;
+  /** Whether the device believes it is online (`navigator.onLine`). */
+  readonly online?: () => boolean;
+  /** Test seam: the wait between two attempts. */
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+const defaultSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+function codeOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): string | undefined {
+  return outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
+}
+
+/** A refused call, as the closed reason the screen words; the server's own code decides, never its message. */
+export function reasonOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): {
+  readonly reason: FailureReason;
+  readonly retryable: boolean;
+} {
+  switch (codeOf(outcome)) {
+    case 'DIAGNOSIS_MEDIA_CONSENT_REQUIRED':
+      return { reason: 'consent_required', retryable: false };
+    case 'DIAGNOSIS_SAFETY_CHECK_DENIED':
+      return { reason: 'safety_denied', retryable: false };
+    case 'DIAGNOSIS_MEDIA_LIMIT_EXCEEDED':
+    case 'DIAGNOSIS_MEDIA_LIMITS_NOT_SET':
+      return { reason: 'limit', retryable: false };
+    case 'DIAGNOSIS_CASE_NOT_EDITABLE':
+      return { reason: 'not_editable', retryable: false };
+    case 'DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE':
+    case 'DIAGNOSIS_STORAGE_UNAVAILABLE':
+    case 'DIAGNOSIS_CONSENT_UNAVAILABLE':
+      return { reason: 'unavailable', retryable: true };
+    default:
+      break;
+  }
+  if (outcome.state === 'session_expired') return { reason: 'session', retryable: true };
+  if (outcome.state === 'offline') return { reason: 'offline', retryable: true };
+  if (['unavailable', 'timeout', 'rate_limited', 'in_progress'].includes(outcome.state)) {
+    return { reason: 'unavailable', retryable: true };
+  }
+  return { reason: 'unexpected', retryable: false };
+}
+
+export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
+  const book = createIntentBook();
+  const now = deps.now ?? ((): number => Date.now());
+  const online = deps.online ?? ((): boolean => true);
+  const sleep = deps.sleep ?? defaultSleep;
+
+  async function run<T>(
+    step: string,
+    payload: string,
+    send: Parameters<typeof submitCommand<T>>[0]['send'],
+  ): Promise<CommandOutcome<T>> {
+    const known = book.intentFor(step, payload);
+    const outcome = await submitCommand<T>({
+      session: deps.session,
+      send,
+      ...(known === undefined ? {} : { intent: known }),
+      ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
+    });
+    book.record(step, payload, outcome);
+    return outcome;
+  }
+
+  const funnel = (name: string, state?: string): void => {
+    deps.reporter.report({
+      kind: 'funnel',
+      name,
+      route: route(),
+      ...(state === undefined ? {} : { state }),
+    });
+  };
+
+  return Object.freeze({
+    /** Grants one media consent through the existing consent operation (never offline: it is a command). */
+    async grantConsent(consentType: 'media_capture' | 'audio_narration') {
+      const outcome = await run<ConsentStateResponse>(`consent:${consentType}`, '', (intent) =>
+        deps.api.call('grantConsent', {
+          params: { consentType },
+          body: {},
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      );
+      if (outcome.ok) funnel('capture_consent_granted', consentType);
+      return outcome;
+    },
+
+    /** The case as the server holds it now: its version for the next write and its assets. */
+    readCase(caseId: string) {
+      return deps.session.withRenewal(
+        () => deps.api.call('getDiagnosticCase', { params: { diagnosticId: caseId } }),
+        isExpiredAnswer,
+      );
+    },
+
+    /** Withdraws one media consent; the server then refuses the next upload request (AC-01). */
+    async withdrawConsent(consentType: 'media_capture' | 'audio_narration') {
+      return run<ConsentStateResponse>(`withdraw:${consentType}`, '', (intent) =>
+        deps.api.call('withdrawConsent', {
+          params: { consentType },
+          body: {},
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      );
+    },
+
+    /** Records the people-in-frame confirmation with the case (A-23), at the version the screen holds. */
+    async confirmPeople(caseId: string, version: number, confirmationKey: string) {
+      return run<DiagnosticCaseResponse>(
+        'people',
+        `${caseId}|${String(version)}|${confirmationKey}`,
+        (intent) =>
+          deps.api.call('recordIntakeAnswer', {
+            params: { diagnosticId: caseId },
+            body: { expected_version: version, question_key: confirmationKey, answer: true },
+            idempotencyKey: intent.idempotencyKey,
+            correlationId: intent.correlationId,
+          }),
+      );
+    },
+
+    /** Frees an unfinished asset the screen found on load (an upload interrupted by a reload). */
+    async abandon(caseId: string, assetId: string) {
+      return run<MediaAssetResponse>(`abandon:${assetId}`, '', (intent) =>
+        deps.api.call('abandonMediaUpload', {
+          params: { diagnosticId: caseId, assetId },
+          body: {},
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      );
+    },
+
+    /** The last step of capture (the Scope correction): the check at submit stays the final record. */
+    async submit(caseId: string, version: number) {
+      const outcome = await run<SubmittedDiagnosticCaseResponse>(
+        'submit',
+        `${caseId}|${String(version)}`,
+        (intent) =>
+          deps.api.call('submitDiagnosticCase', {
+            params: { diagnosticId: caseId },
+            body: { expected_version: version },
+            idempotencyKey: intent.idempotencyKey,
+            correlationId: intent.correlationId,
+          }),
+      );
+      if (outcome.ok) funnel('capture_submitted');
+      return outcome;
+    },
+
+    /** One file to upload: request a link, send it straight to storage, confirm; resumable. */
+    createUpload(
+      caseId: string,
+      file: { readonly localId: string; readonly blob: Blob; readonly contentType: string },
+      hooks: UploadHooks = {},
+    ): UploadHandle {
+      let state: MediaState = 'SELECTED_OR_CAPTURED';
+      let link: UploadLink | undefined;
+      let assetId: string | undefined;
+      let stored = false;
+      let linkFailures = 0;
+      let putAttempts = 0;
+      let requestSeq = 0;
+      let reportedStart = false;
+      const pendingAbandons: string[] = [];
+
+      const go = (event: MediaEvent): void => {
+        const next = nextState(state, event);
+        if (next === undefined) throw new Error(`invalid media transition ${state} ${event}`);
+        state = next;
+        hooks.onState?.(state);
+      };
+
+      const fail = (reason: FailureReason, retryable: boolean): UploadResult => {
+        if (state !== 'FAILED') go('failed');
+        funnel('upload_failed', reason);
+        return { ok: false, reason, retryable };
+      };
+
+      /** Brings the state to UPLOADING from where a resume left it (a retry starts at VALIDATING). */
+      const toUploading = (): void => {
+        if (state === 'VALIDATING') go('authorized');
+        if (state === 'UPLOAD_AUTHORIZED') go('start');
+      };
+
+      const discardLink = (): void => {
+        if (assetId !== undefined) pendingAbandons.push(assetId);
+        assetId = undefined;
+        link = undefined;
+        stored = false;
+        linkFailures = 0;
+        if (state === 'UPLOADING') {
+          go('failed');
+          go('retry');
+        } else if (state === 'UPLOAD_AUTHORIZED') go('reauthorize');
+      };
+
+      const flushAbandons = async (): Promise<void> => {
+        for (const id of [...pendingAbandons]) {
+          const outcome = await run<MediaAssetResponse>(`abandon:${id}`, '', (intent) =>
+            deps.api.call('abandonMediaUpload', {
+              params: { diagnosticId: caseId, assetId: id },
+              body: {},
+              idempotencyKey: intent.idempotencyKey,
+              correlationId: intent.correlationId,
+            }),
+          );
+          // a refusal that says there is nothing to free (gone, verified, case closed) ends the entry;
+          // a transient failure keeps it for the next attempt
+          if (outcome.ok || outcome.state === 'not_found' || outcome.state === 'validation') {
+            pendingAbandons.splice(pendingAbandons.indexOf(id), 1);
+          } else if (codeOf(outcome) !== undefined && !reasonOf(outcome).retryable) {
+            pendingAbandons.splice(pendingAbandons.indexOf(id), 1);
+          }
+        }
+      };
+
+      const requestLink = async (): Promise<UploadResult | undefined> => {
+        const body = {
+          content_type: file.contentType,
+          size_bytes: file.blob.size,
+          purpose: purposeOf(file.contentType),
+        };
+        const outcome = await run(
+          `request:${file.localId}:${String(requestSeq)}`,
+          JSON.stringify(body),
+          (intent) =>
+            deps.api.call('requestMediaUpload', {
+              params: { diagnosticId: caseId },
+              body,
+              idempotencyKey: intent.idempotencyKey,
+              correlationId: intent.correlationId,
+            }),
+        );
+        if (!outcome.ok) {
+          const { reason, retryable } = reasonOf(outcome);
+          return fail(reason, retryable);
+        }
+        requestSeq += 1;
+        assetId = outcome.data.asset_id;
+        link = {
+          url: outcome.data.upload_url,
+          method: outcome.data.method,
+          headers: outcome.data.required_headers,
+          expiresAt: new Date(outcome.data.expires_at),
+        };
+        linkFailures = 0;
+        go('authorized');
+        return undefined;
+      };
+
+      const confirm = async (): Promise<UploadResult | undefined> => {
+        const id = assetId;
+        if (id === undefined) return fail('unexpected', false);
+        const outcome = await run<MediaAssetResponse>(`confirm:${id}`, '', (intent) =>
+          deps.api.call('confirmMediaUpload', {
+            params: { diagnosticId: caseId, assetId: id },
+            body: {},
+            idempotencyKey: intent.idempotencyKey,
+            correlationId: intent.correlationId,
+          }),
+        );
+        if (!outcome.ok) {
+          if (codeOf(outcome) === 'DIAGNOSIS_MEDIA_NOT_UPLOADED') {
+            // the object is not there (the store refused, or the answer was lost): send it again
+            stored = false;
+            linkFailures += 1;
+            return undefined;
+          }
+          const { reason, retryable } = reasonOf(outcome);
+          return fail(reason, retryable);
+        }
+        const asset = outcome.data;
+        if (asset.rejection !== undefined || asset.processing_status === 'REJECTED') {
+          // a mismatch is never "received": the server rejected the asset and freed its slot
+          assetId = undefined;
+          link = undefined;
+          stored = false;
+          linkFailures = 0;
+          go('failed');
+          go('retry');
+          if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('mismatch', false);
+          return undefined;
+        }
+        if (!asset.verified) return fail('unexpected', false);
+        go('confirmed');
+        funnel('upload_confirmed');
+        return { ok: true, asset };
+      };
+
+      const handle: UploadHandle = {
+        get state() {
+          return state;
+        },
+        get assetId() {
+          return assetId;
+        },
+        async discard() {
+          if (assetId !== undefined) pendingAbandons.push(assetId);
+          assetId = undefined;
+          link = undefined;
+          await flushAbandons();
+        },
+        async run() {
+          if (state === 'UPLOADED') return fail('unexpected', false);
+          if (state === 'SELECTED_OR_CAPTURED') go('validate');
+          else if (state === 'FAILED') go('retry');
+          for (;;) {
+            await flushAbandons();
+            if (!stored) {
+              if (
+                link !== undefined &&
+                (now() >= link.expiresAt.getTime() || linkFailures >= MAX_FAILURES_PER_LINK)
+              ) {
+                discardLink();
+                await flushAbandons();
+              }
+              if (link === undefined) {
+                if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
+                const refused = await requestLink();
+                if (refused !== undefined) return refused;
+              }
+              const current = link;
+              if (current === undefined) return fail('unexpected', false);
+              if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
+              putAttempts += 1;
+              toUploading();
+              if (!reportedStart) {
+                reportedStart = true;
+                funnel('upload_started');
+              } else funnel('upload_retried');
+              const put: PutOutcome = await putObject({
+                link: current,
+                body: file.blob,
+                transport: deps.transport,
+                now,
+                onProgress: (sent, total) => {
+                  hooks.onProgress?.(sent, total);
+                },
+              });
+              if (put.kind === 'stored' || put.kind === 'exists') {
+                stored = true;
+              } else if (put.kind === 'expired') {
+                putAttempts -= 1;
+                discardLink();
+                continue;
+              } else if (put.kind === 'mismatch') {
+                return fail('unexpected', false);
+              } else {
+                linkFailures += 1;
+                if (!online()) return fail('offline', true);
+                if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('storage', false);
+                await sleep(250 * putAttempts);
+                continue;
+              }
+            }
+            toUploading();
+            const done = await confirm();
+            if (done !== undefined) return done;
+          }
+        },
+      };
+      return handle;
+    },
+  });
+}
+
+export type CaptureFlow = ReturnType<typeof createCaptureFlow>;

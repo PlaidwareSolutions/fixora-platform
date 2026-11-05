@@ -7,7 +7,7 @@ import {
 } from './capture-requirements.js';
 
 /**
- * FIX-HO-005, amendment A-19: the governed capture wording. The placeholder invents no content:
+ * FIX-HO-005, amendment A-23: the governed capture wording. The placeholder invents no content:
  * every text says it is not for release, and a release composition refuses it.
  */
 describe('the placeholder capture wording', () => {

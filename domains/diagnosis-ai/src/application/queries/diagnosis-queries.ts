@@ -45,7 +45,7 @@ export interface QueryDeps {
   readonly database: Database;
   /** The governed intake questions (FIX-HO-004, A-17); the placeholder when none was composed. */
   readonly intakeQuestions: IntakeQuestionSet;
-  /** The governed capture wording (FIX-HO-005, A-19); the placeholder when none was composed. */
+  /** The governed capture wording (FIX-HO-005, A-23); the placeholder when none was composed. */
   readonly captureWording: CaptureWording;
 }
 
@@ -86,7 +86,7 @@ export const getIntakeQuestions = (deps: QueryDeps, caseId: string): Promise<Int
   withCase(deps, caseId, () => Promise.resolve(deps.intakeQuestions));
 
 /**
- * `GetCaptureRequirements` (A-19): what a client needs before and during capture, all of it server
+ * `GetCaptureRequirements` (A-23): what a client needs before and during capture, all of it server
  * data: the media limits (`null` while OD-W2-02 is open), the purpose text of the two media
  * consents, the people-in-frame statement and the guidance prompts. The case must exist; the set is
  * the same for every case and holds no personal data.

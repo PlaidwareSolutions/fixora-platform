@@ -19,6 +19,7 @@ export function loadClientSettings(
     PUBLIC_API_BASE_URL: config.homeowner.PUBLIC_API_BASE_URL,
     PUBLIC_AUTH_PROVIDER: config.homeowner.PUBLIC_AUTH_PROVIDER,
     PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: config.homeowner.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN,
+    PUBLIC_STORAGE_ORIGIN: config.homeowner.PUBLIC_STORAGE_ORIGIN,
     SERVICE_VERSION: server.runtime.SERVICE_VERSION,
   });
 }

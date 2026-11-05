@@ -72,7 +72,7 @@ describe('a release composition and the intake question set', () => {
   });
 });
 
-describe('a release composition and the capture wording (FIX-HO-005, A-19)', () => {
+describe('a release composition and the capture wording (FIX-HO-005, A-23)', () => {
   test('refuses the placeholder wording', () => {
     expect(() => build(governedQuestions, placeholderCaptureWording())).toThrow(/capture wording/);
   });

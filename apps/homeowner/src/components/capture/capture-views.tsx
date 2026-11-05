@@ -1,0 +1,482 @@
+import type { CaptureRequirementsResponse } from '@fixora/api-client';
+import Link from 'next/link';
+import type { RefObject } from 'react';
+
+import type { FailureReason } from '../../lib/capture/flow';
+import type { Refusal } from '../../lib/capture/limits';
+import type { MediaState } from '../../lib/capture/media-state';
+import { ROUTES } from '../../lib/routes';
+
+/**
+ * Presentational views of capture and upload (FIX-HO-005). They hold no state beyond what the glue
+ * passes and call nothing. Every consent purpose, the people-in-frame statement, the guidance
+ * prompts and the declined-capture sentence is the server's (`GetCaptureRequirements`); the words
+ * here are labels of controls and plain statements of what the screen is doing. A wording set the
+ * server marks `NOT_FOR_RELEASE` carries a visible marker (FD-14, OD-W2-07). Nothing on these
+ * screens says or implies that the safety answers were assessed.
+ */
+type Requirements = CaptureRequirementsResponse;
+
+export function WordingMarker({ status }: { readonly status: string }) {
+  if (status !== 'NOT_FOR_RELEASE') return null;
+  return (
+    <p data-testid="not-for-release" className="state" role="note">
+      The consent, people and guidance wording on this page is placeholder text and is not for
+      release. The real wording is decided by Fixora and its counsel.
+    </p>
+  );
+}
+
+export function UnavailableView() {
+  return (
+    <section data-testid="capture-unavailable" role="status">
+      <h1>Adding photos or video is not available yet</h1>
+      <p>This step cannot take files yet, and nothing has been sent. Please try again later.</p>
+      <p>
+        <Link href={ROUTES.support}>Contact support</Link>
+      </p>
+      <p>
+        <Link href={ROUTES.home}>Back to home</Link>
+      </p>
+    </section>
+  );
+}
+
+export function ConsentView({
+  requirements,
+  busy,
+  onGrant,
+  onDecline,
+}: {
+  readonly requirements: Requirements;
+  readonly busy: boolean;
+  readonly onGrant: (narration: boolean) => void;
+  readonly onDecline: () => void;
+}) {
+  const text = (type: 'media_capture' | 'audio_narration'): string =>
+    requirements.consents.find((consent) => consent.consent_type === type)?.purpose_text ?? '';
+  return (
+    <form
+      aria-labelledby="consent-heading"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        if (form.get('media') === 'on') onGrant(form.get('narration') === 'on');
+      }}
+    >
+      <h1 id="consent-heading">Before you add photos or video</h1>
+      <fieldset>
+        <legend>Your choices</legend>
+        <p>
+          <label>
+            <input type="checkbox" name="media" required /> Allow Fixora to take in photos and video
+            of this problem
+          </label>
+          <br />
+          <span data-testid="consent-media-purpose">{text('media_capture')}</span>
+        </p>
+        <p>
+          <label>
+            <input type="checkbox" name="narration" /> Also allow me to record spoken narration
+            (optional)
+          </label>
+          <br />
+          <span data-testid="consent-audio-purpose">{text('audio_narration')}</span>
+        </p>
+      </fieldset>
+      <button type="submit" disabled={busy}>
+        {busy ? 'Saving' : 'Continue'}
+      </button>{' '}
+      <button type="button" onClick={onDecline} disabled={busy}>
+        No thanks
+      </button>
+    </form>
+  );
+}
+
+export function DeclinedView({
+  notice,
+  onChange,
+}: {
+  readonly notice: string;
+  readonly onChange: () => void;
+}) {
+  return (
+    <section data-testid="capture-declined" role="status">
+      <h1>No photos or video</h1>
+      <p data-testid="declined-notice">{notice}</p>
+      <p>
+        <button type="button" onClick={onChange}>
+          I changed my mind
+        </button>
+      </p>
+      <p>
+        <Link href={ROUTES.home}>Back to home</Link>
+      </p>
+    </section>
+  );
+}
+
+export function PeopleView({
+  text,
+  busy,
+  onConfirm,
+}: {
+  readonly text: string;
+  readonly busy: boolean;
+  readonly onConfirm: () => void;
+}) {
+  return (
+    <form
+      aria-labelledby="people-heading"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onConfirm();
+      }}
+    >
+      <h1 id="people-heading">People in the picture</h1>
+      <p data-testid="people-text" id="people-text">
+        {text}
+      </p>
+      <p>
+        <label>
+          <input type="checkbox" name="people" required aria-describedby="people-text" /> I confirm
+        </label>
+      </p>
+      <button type="submit" disabled={busy}>
+        {busy ? 'Saving' : 'Continue'}
+      </button>
+    </form>
+  );
+}
+
+export type CaptureDevice = 'idle' | 'requesting' | 'live' | 'recording' | 'denied' | 'unavailable';
+
+export interface ItemView {
+  readonly id: string;
+  readonly label: string;
+  readonly sizeText: string;
+  readonly state: MediaState;
+  readonly progress: number | undefined;
+  readonly reason: FailureReason | undefined;
+  readonly retryable: boolean;
+}
+
+const STATE_TEXT: Readonly<Record<MediaState, string>> = {
+  SELECTED_OR_CAPTURED: 'Ready to send',
+  VALIDATING: 'Checking',
+  UPLOAD_AUTHORIZED: 'Starting',
+  UPLOADING: 'Sending',
+  UPLOADED: 'Received',
+  FAILED: 'Not sent',
+  REMOVED: 'Removed',
+};
+
+const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
+  consent_required: 'Your consent is needed before this can be sent.',
+  safety_denied: 'This case cannot take files.',
+  limit: 'This is over what the case can hold.',
+  not_editable: 'This case can no longer take files.',
+  offline: 'You are offline. Press Resume when you are back online; nothing was lost.',
+  unavailable: 'Fixora could not take this just now. Try again in a moment.',
+  session: 'Your session ended. Sign in again, then try again.',
+  storage: 'The file could not be sent after several tries.',
+  mismatch: 'The file that arrived was not the file that was sent. It was not kept.',
+  attempts_exhausted: 'This file could not be sent after several tries.',
+  unexpected: 'Something went wrong with this file.',
+};
+
+const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
+  empty: 'That file is empty.',
+  type: 'That kind of file is not accepted.',
+  size: 'That file is larger than this case accepts.',
+  count: 'This case cannot take more files.',
+};
+
+export function refusalText(refusal: Refusal): string {
+  return REFUSAL_TEXT[refusal];
+}
+
+function ItemRow({
+  item,
+  onRetry,
+  onRemove,
+}: {
+  readonly item: ItemView;
+  readonly onRetry: (id: string) => void;
+  readonly onRemove: (id: string) => void;
+}) {
+  const failed = item.state === 'FAILED';
+  return (
+    <li data-testid="asset" data-state={item.state}>
+      <span>
+        {item.label} ({item.sizeText})
+      </span>
+      {': '}
+      <span data-testid="asset-state">{STATE_TEXT[item.state]}</span>
+      {item.state === 'UPLOADING' && item.progress !== undefined ? (
+        <>
+          {' '}
+          <progress
+            max={100}
+            value={item.progress}
+            aria-label={`${item.label} progress`}
+            data-testid="asset-progress"
+          />
+        </>
+      ) : null}
+      {failed && item.reason !== undefined ? (
+        <p role="alert" data-testid="asset-reason">
+          {REASON_TEXT[item.reason]}{' '}
+          {item.retryable ? (
+            <button
+              type="button"
+              onClick={() => {
+                onRetry(item.id);
+              }}
+            >
+              {item.reason === 'offline' ? 'Resume' : 'Try again'}
+            </button>
+          ) : null}{' '}
+          <button
+            type="button"
+            onClick={() => {
+              onRemove(item.id);
+            }}
+          >
+            Remove
+          </button>{' '}
+          {!item.retryable ? <Link href={ROUTES.support}>Ask for help</Link> : null}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+export function CaptureView({
+  requirements,
+  items,
+  unfinished,
+  notes,
+  device,
+  videoRef,
+  videoOffered,
+  narrationOffered,
+  narrating,
+  online,
+  canSend,
+  sending,
+  accept,
+  onStartCamera,
+  onRecord,
+  onStopRecording,
+  onCloseCamera,
+  onNarrate,
+  onStopNarration,
+  onFiles,
+  onRetry,
+  onRemove,
+  onRemoveUnfinished,
+  onSend,
+  onWithdraw,
+}: {
+  readonly requirements: Requirements;
+  readonly items: readonly ItemView[];
+  readonly unfinished: readonly { readonly id: string }[];
+  readonly notes: readonly string[];
+  readonly device: CaptureDevice;
+  readonly videoRef: RefObject<HTMLVideoElement | null>;
+  readonly videoOffered: boolean;
+  readonly narrationOffered: boolean;
+  readonly narrating: boolean;
+  readonly online: boolean;
+  readonly canSend: boolean;
+  readonly sending: boolean;
+  readonly accept: string;
+  readonly onStartCamera: () => void;
+  readonly onRecord: () => void;
+  readonly onStopRecording: () => void;
+  readonly onCloseCamera: () => void;
+  readonly onNarrate: () => void;
+  readonly onStopNarration: () => void;
+  readonly onFiles: (files: FileList) => void;
+  readonly onRetry: (id: string) => void;
+  readonly onRemove: (id: string) => void;
+  readonly onRemoveUnfinished: (id: string) => void;
+  readonly onSend: () => void;
+  readonly onWithdraw: () => void;
+}) {
+  const live = device === 'live' || device === 'recording';
+  return (
+    <section aria-labelledby="capture-heading">
+      <h1 id="capture-heading">Add photos or video</h1>
+      {!online ? (
+        <p role="status" data-testid="offline-note">
+          You are offline. Files you chose stay on this page; sending and the final send wait until
+          you are back online.
+        </p>
+      ) : null}
+
+      <h2>How to film</h2>
+      <ol data-testid="guidance">
+        {requirements.guidance.map((prompt) => (
+          <li key={prompt.key}>{prompt.text}</li>
+        ))}
+      </ol>
+
+      <h2>Camera</h2>
+      {device === 'denied' ? (
+        <p role="status" data-testid="camera-denied">
+          The camera was not allowed on this device, so it stays off. You can choose photos or video
+          from your device below instead; nothing you did so far is lost.
+        </p>
+      ) : null}
+      {device === 'unavailable' ? (
+        <p role="status" data-testid="camera-unavailable">
+          No camera could be used here. You can choose photos or video from your device below.
+        </p>
+      ) : null}
+      {videoOffered && !live ? (
+        <button type="button" onClick={onStartCamera} disabled={device === 'requesting'}>
+          {device === 'requesting' ? 'Opening the camera' : 'Open the camera'}
+        </button>
+      ) : null}
+      {live ? (
+        <div data-testid="viewfinder">
+          <video ref={videoRef} autoPlay muted playsInline aria-label="Camera view" />
+          <p>
+            {device === 'recording' ? (
+              <button type="button" onClick={onStopRecording}>
+                Stop recording
+              </button>
+            ) : (
+              <button type="button" onClick={onRecord}>
+                Start recording
+              </button>
+            )}{' '}
+            <button type="button" onClick={onCloseCamera} disabled={device === 'recording'}>
+              Close the camera
+            </button>
+          </p>
+        </div>
+      ) : null}
+
+      {narrationOffered ? (
+        <p>
+          {narrating ? (
+            <button type="button" onClick={onStopNarration}>
+              Stop narration
+            </button>
+          ) : (
+            <button type="button" onClick={onNarrate}>
+              Record spoken narration
+            </button>
+          )}
+        </p>
+      ) : null}
+
+      <h2>From your device</h2>
+      <p>
+        <label htmlFor="capture-files">Choose photos or video</label>{' '}
+        <input
+          id="capture-files"
+          type="file"
+          accept={accept}
+          multiple
+          onChange={(event) => {
+            const files = event.currentTarget.files;
+            if (files !== null && files.length > 0) onFiles(files);
+            event.currentTarget.value = '';
+          }}
+        />
+      </p>
+      {notes.length > 0 ? (
+        <ul data-testid="refusals" role="status">
+          {notes.map((note, index) => (
+            <li key={`${note}-${String(index)}`}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      <h2>Your files</h2>
+      {items.length === 0 && unfinished.length === 0 ? <p>Nothing added yet.</p> : null}
+      <ul aria-label="Your files" data-testid="assets">
+        {items.map((item) => (
+          <ItemRow key={item.id} item={item} onRetry={onRetry} onRemove={onRemove} />
+        ))}
+        {unfinished.map((entry) => (
+          <li key={entry.id} data-testid="unfinished">
+            A file from before this page reloaded did not finish.{' '}
+            <button
+              type="button"
+              onClick={() => {
+                onRemoveUnfinished(entry.id);
+              }}
+            >
+              Remove it
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <h2>Send</h2>
+      <p>
+        Sending is the last step. After it, files can no longer be added.
+        {unfinished.length > 0 ? ' Remove the unfinished file first.' : ''}
+      </p>
+      <button type="button" onClick={onSend} disabled={!canSend}>
+        {sending ? 'Sending' : 'Send my case'}
+      </button>
+      <p>
+        <button type="button" onClick={onWithdraw}>
+          Withdraw my consent for photos and video
+        </button>
+      </p>
+    </section>
+  );
+}
+
+export function SentResult({
+  kind,
+  outcome,
+  notice,
+  statusHref,
+}: {
+  readonly kind: 'proceed' | 'held' | 'stop' | 'neutral';
+  readonly outcome: string | undefined;
+  readonly notice: string | undefined;
+  readonly statusHref: string;
+}) {
+  return (
+    <section
+      data-testid="capture-sent"
+      data-outcome={outcome}
+      role={kind === 'stop' ? 'alert' : 'status'}
+    >
+      <h1>Your case was sent</h1>
+      {notice === undefined ? (
+        <p>This step could not show a result. Please contact support.</p>
+      ) : (
+        <p data-testid="outcome-notice">{notice}</p>
+      )}
+      <p>
+        <Link href={statusHref}>See progress</Link>
+      </p>
+      <p>
+        <Link href={ROUTES.home}>Back to home</Link>
+      </p>
+    </section>
+  );
+}
+
+export function StatusPlaceholder() {
+  return (
+    <section data-testid="status-placeholder">
+      <h1>Progress</h1>
+      <p>This page shows what happens next once it is built. Nothing is shown here yet.</p>
+      <p>
+        <Link href={ROUTES.home}>Back to home</Link>
+      </p>
+    </section>
+  );
+}

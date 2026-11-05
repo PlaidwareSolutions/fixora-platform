@@ -229,7 +229,7 @@ export interface MediaLimitsResponse {
   readonly max_duration_seconds: number | null;
 }
 
-/** What a client needs for capture (amendment A-19); every text is the server's. */
+/** What a client needs for capture (amendment A-23); every text is the server's. */
 export interface CaptureRequirementsResponse {
   readonly wording_set_id: string;
   readonly version: number;
