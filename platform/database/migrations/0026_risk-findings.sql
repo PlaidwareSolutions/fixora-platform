@@ -1,4 +1,4 @@
--- 0025_risk-findings.sql (FIX-RISK-006)
+-- 0026_risk-findings.sql (FIX-RISK-006)
 -- owner: trust-risk
 --
 -- The RiskFinding table of the risk schema (Trust & Risk Domain Specification sections 3 and 6;

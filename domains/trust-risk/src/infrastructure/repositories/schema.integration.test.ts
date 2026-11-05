@@ -302,7 +302,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       "SELECT tn.nspname AS table_schema, fn.nspname AS function_schema FROM pg_trigger AS t JOIN pg_class AS c ON c.oid = t.tgrelid JOIN pg_namespace AS tn ON tn.oid = c.relnamespace JOIN pg_proc AS p ON p.oid = t.tgfoid JOIN pg_namespace AS fn ON fn.oid = p.pronamespace WHERE NOT t.tgisinternal AND (tn.nspname = 'risk' OR fn.nspname = 'risk')",
     );
     // 16 of 0010, the two lifecycle guards of 0013 (FIX-RISK-003 D13) and the three of risk_findings
-    // (0025, FIX-RISK-006: content guard, no delete, no truncate)
+    // (0026, FIX-RISK-006: content guard, no delete, no truncate)
     expect(triggers.length).toBe(21);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });

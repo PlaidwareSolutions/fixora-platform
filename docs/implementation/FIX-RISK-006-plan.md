@@ -83,7 +83,7 @@ Shared files with FIX-DIAG-006 (running now): `contracts/events/registry.json`, 
 
 ### 7.1 Deltas from the plan
 
-- Built as planned: the table with its guards (migration `0025_risk-findings.sql`, local numbering: this tree lacks FIX-DIAG-006's `0025`, and `db:validate` and the migration gate refuse a gap, so the next free numbers `0025` and `0026_identity-risk-finding-permissions.sql` are used and the lead renumbers to `0026` and `0027` at merge, updating the headers, `platform/database/src/testing.ts` and the README text that names them); `RecordRiskFinding`; the `trust-risk.safety-escalated` consumer; `RISK_FINDING_CREATED` v1; `ListRiskQueue` with `GET /api/v1/manage/risk-findings`; the system actor at registry version 9 (the history test accepts the gap in versions); the open findings gauge; the dated specification amendment.
+- Built as planned: the table with its guards (migration `0026_risk-findings.sql`); `RecordRiskFinding`; the `trust-risk.safety-escalated` consumer; `RISK_FINDING_CREATED` v1; `ListRiskQueue` with `GET /api/v1/manage/risk-findings`; the system actor at registry version 9 (the history test accepts the gap in versions); the open findings gauge; the dated specification amendment.
 - The amendment's bullets carry no code span, because `scripts/validate-workspace.domains.test.mjs` reads the first code span of a `**Section N, ...**` bullet as an added name and `RecordRiskFinding` and `ListRiskQueue` are already in the specification tables (a code span made them duplicates).
 - Premises that were counts and are updated, not weakened: the risk schema suite (six tables, ten functions, 21 triggers, four foreign keys, the new columns, indexes and class); the permission suite (twelve keys; a key may have three segments, because the requirement fixes `risk.finding.read`); the instrument list; the API route counts (75 operations, 78 routes, twelve Trust & Risk routes); the composition counts (eight commands, five queries, twelve permissions); the identity seed counts (57 permission keys, 37 `platform_admin` links); the worker gauge list; the permission-row suite, where `risk.finding.record` is the one declared key no route authorises (route-less command, D-5).
 - The policy health sampler test used a fake transaction; with the findings read added it needs an injected findings reader, and three tests prove the gauge per severity, zero included, and that a failing findings read never hides the policy gauge.
@@ -93,3 +93,20 @@ Shared files with FIX-DIAG-006 (running now): `contracts/events/registry.json`, 
 ### 7.2 Battery
 
 See the final report of the lane; the last full run is recorded there with its test counts.
+
+### 7.3 Review record and completion
+
+An independent STANDARD review found no blocker and no security finding at confidence 8 or above.
+
+- **Merge order and numbers.** FIX-DIAG-006 merged first, so this lane merged `main` and renumbered to `0026` and `0027`; the registry stays at version 9 after that lane's version 8.
+- **A second escalation of one analysis is skipped.** This is the requirement's alternative flow. The runner's `event consumer` line already carries the outcome and the event id, so no new log line was added.
+- **The subject id check was looser than the event schema.** The database check now refuses leading or trailing whitespace, as the schema does.
+- **The permission key test was looser than needed.** It now allows at most three segments and names the only two keys that have three.
+- **The guard does not constrain `status` or `version`.** Recorded for A-4: the transition command must add a transition and monotonic-version check.
+- **A flaky test, found in the FIX-DIAG-006 battery.** `lifecycle-guards.integration.test.ts` computed one date twice, and two calls across a second boundary differed. It computes it once.
+
+AC-06 is proved structurally: no foreign key leaves `risk`, no column holds case content and deletion is refused. FIX-DIAG-008 owns the live check when media deletion exists.
+
+Battery on this tree, with FIX-DIAG-006 merged in, all 16 steps exit 0: integration on PostgreSQL 16 and 18 (1,411 tests each), E2E (43 of 43).
+
+**After merge:** migrations 0026 and 0027 apply on deploy; no new Railway variables. Smoke on Development and Staging once main CI has finished.

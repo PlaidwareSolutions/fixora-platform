@@ -390,8 +390,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
 
 ### Risk findings (FIX-RISK-006)
 
-- **What a finding is.** `risk.risk_findings` (migration `0025_risk-findings.sql`; local numbering, the
-  lead renumbers at merge) holds one row per recorded finding: a plain subject reference (for a
+- **What a finding is.** `risk.risk_findings` (migration `0026_risk-findings.sql`) holds one row per recorded finding: a plain subject reference (for a
   Diagnosis safety escalation `diagnostic_case` and the case id), a closed `kind`
   (`SAFETY_ESCALATION`), a `severity` token, the policy version that classified it, the source event
   and cause, a closed `status` (`OPEN`, `ACKNOWLEDGED`, `CLOSED`), the recording actor and a `version`.
@@ -417,7 +416,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
 - **`ListRiskQueue`** and `GET /api/v1/manage/risk-findings` (`listRiskQueue`): the unfinished
   findings, oldest first, at most 100 (`truncated` says more exist); permission `risk.finding.read`;
   the read is audited with a count. The two permissions land in the Customer & Identity migration
-  `0026_identity-risk-finding-permissions.sql` (local numbering), held by `platform_admin` only.
+  `0027_identity-risk-finding-permissions.sql`, held by `platform_admin` only.
 - **Observability.** The worker's health sampler also sets `trust_risk.risk_findings.open{severity}`;
   consumer lag, failures and duplicates are the router's instruments. A failed consumer is recorded in
   `platform.job_failures` as `event-consumer:trust-risk.safety-escalated` (the ops fallback).

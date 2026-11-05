@@ -1,4 +1,4 @@
--- 0026_identity-risk-finding-permissions.sql (FIX-RISK-006)
+-- 0027_identity-risk-finding-permissions.sql (FIX-RISK-006)
 -- owner: customer-identity
 --
 -- The permissions Trust & Risk declares for risk findings (FIX-RISK-006 decision D-9; ADR-0012 R11,

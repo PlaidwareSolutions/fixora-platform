@@ -144,8 +144,8 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 8,
       description:
         'The MEDIA_UPLOADED consumer of fixora-ai-worker (FIX-DIAG-006 D-12; ADR-0012 R4): admits a verified upload to media processing through BeginMediaProcessing (validates the stored row against the governed limits, moves the asset to PROCESSING or rejects it), the only system actor that command accepts.',
-    },
-    {
+    }),
+    Object.freeze({
       key: 'trust-risk.safety-escalated',
       actor_id: '3c9d5e17-4a6b-4c8d-9e2f-9a1b7c3d5e48',
       kind: 'consumer',

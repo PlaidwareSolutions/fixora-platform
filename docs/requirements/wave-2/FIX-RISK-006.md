@@ -1,6 +1,6 @@
 # FIX-RISK-006 - Trust & Risk: risk findings
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 06 of 20  
 **Priority:** P1  
@@ -133,12 +133,14 @@ None.
 
 ## Acceptance Criteria
 
-- AC-01 A `SAFETY_ESCALATED` event creates exactly one finding and one `RISK_FINDING_CREATED` row (integration).
-- AC-02 A duplicate delivery creates nothing new.
-- AC-03 The consumer imports no Diagnosis package (architecture test).
-- AC-04 Anonymous 401, no permission 403 with nothing written.
-- AC-05 Event contract and registry validate (`pnpm events:validate`).
-- AC-06 A finding survives deletion of the case's media (retention left to OD-W2-04 and counsel; nothing is deleted).
+- [x] AC-01 A `SAFETY_ESCALATED` event creates exactly one finding and one `RISK_FINDING_CREATED` row (integration).
+- [x] AC-02 A duplicate delivery creates nothing new.
+- [x] AC-03 The consumer imports no Diagnosis package (architecture test).
+- [x] AC-04 Anonymous 401, no permission 403 with nothing written.
+- [x] AC-05 Event contract and registry validate (`pnpm events:validate`).
+- [x] AC-06 A finding survives deletion of the case's media (retention left to OD-W2-04 and counsel; nothing is deleted).
+
+**Recorded note (2026-11-05):** AC-06 is proved structurally, because no media deletion exists yet: no foreign key leaves `risk`, no column holds case content and deletion is refused. FIX-DIAG-008 owns the live check.
 
 ## Unit Tests
 
