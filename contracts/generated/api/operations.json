@@ -1233,6 +1233,32 @@
       ]
     },
     {
+      "operationId": "listRiskQueue",
+      "method": "GET",
+      "path": "/api/v1/manage/risk-findings",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "revokeRole",
       "method": "POST",
       "path": "/api/v1/manage/role-assignments/{assignmentId}/revoke",

@@ -107,6 +107,13 @@ export const RETIRE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([
  */
 export const EVALUATE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([]);
 
+/**
+ * The registry key of the `SAFETY_ESCALATED` consumer's system actor (FIX-RISK-006 D-8; ADR-0012
+ * R4), appended to `contracts/schemas/system-actors.json`. `RecordRiskFinding` accepts no other
+ * system actor.
+ */
+export const SAFETY_ESCALATED_ACTOR_KEY = 'trust-risk.safety-escalated';
+
 /** The dependencies every command and query takes. */
 export interface CommandDeps {
   readonly logger: Logger;
@@ -123,6 +130,11 @@ export interface CommandLogContext {
   policy_name?: string;
   policy_version_id?: string;
   hold_id?: string;
+  /** A finding's id, its closed kind and severity token, and whether the call replayed (FIX-RISK-006). */
+  finding_id?: string;
+  finding_kind?: string;
+  finding_severity?: string;
+  replayed?: boolean;
   outcome?: string;
 }
 

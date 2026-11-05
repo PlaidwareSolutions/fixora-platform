@@ -1,0 +1,58 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000006001",
+    "event_type": "fixora.trust_risk.risk_finding_created",
+    "event_version": 1,
+    "aggregate_type": "RiskFinding",
+    "aggregate_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000006201",
+    "occurred_at": "2026-11-06T16:00:01.000Z",
+    "recorded_at": "2026-11-06T16:00:01.040Z",
+    "actor_type": "system",
+    "actor_id": "3c9d5e17-4a6b-4c8d-9e2f-9a1b7c3d5e48",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006009",
+    "causation_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000006009",
+    "payload": {
+      "risk_finding_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000006201",
+      "subject_type": "diagnostic_case",
+      "subject_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000006009",
+      "kind": "SAFETY_ESCALATION",
+      "severity": "unclassified",
+      "status": "OPEN",
+      "policy_version_id": null,
+      "source_event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000006009"
+    },
+    "metadata": {
+      "producer": "trust-risk",
+      "schema": "fixora.trust_risk.risk_finding_created.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000006002",
+    "event_type": "fixora.trust_risk.risk_finding_created",
+    "event_version": 1,
+    "aggregate_type": "RiskFinding",
+    "aggregate_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000006202",
+    "occurred_at": "2026-11-06T16:00:01.000Z",
+    "recorded_at": "2026-11-06T16:00:01.040Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000006022",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006009",
+    "causation_id": null,
+    "payload": {
+      "risk_finding_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000006202",
+      "subject_type": "diagnostic_case",
+      "subject_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000006010",
+      "kind": "SAFETY_ESCALATION",
+      "severity": "unclassified",
+      "status": "OPEN",
+      "policy_version_id": null,
+      "source_event_id": null
+    },
+    "metadata": {
+      "producer": "trust-risk",
+      "schema": "fixora.trust_risk.risk_finding_created.v1"
+    }
+  }
+]

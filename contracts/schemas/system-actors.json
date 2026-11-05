@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 9,
   "entries": [
     {
       "key": "anonymous",
@@ -72,6 +72,14 @@
       "owner": "FIX-DIAG-002",
       "since": 7,
       "description": "The AI worker of fixora-ai-worker (FIX-DIAG-002, ADR-0012 R4): the actor of the worker-driven Diagnosis & AI commands StartMediaProcessing, StartAnalysis, RecordAIAnalysis, EscalateSafety, RequestHumanReview, PublishPreliminaryResult and CreateEstimateVersion, and the only system actor they accept."
+    },
+    {
+      "key": "trust-risk.safety-escalated",
+      "actor_id": "3c9d5e17-4a6b-4c8d-9e2f-9a1b7c3d5e48",
+      "kind": "consumer",
+      "owner": "FIX-RISK-006",
+      "since": 9,
+      "description": "The SAFETY_ESCALATED consumer of fixora-worker (FIX-RISK-006 D-7, D-8; Trust & Risk specification section 10, ADR-0012 R4): records one risk finding per escalation through RecordRiskFinding, the only system actor that operation accepts."
     }
   ]
 }

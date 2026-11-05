@@ -79,6 +79,15 @@ export const RETENTION_HOLD_READ = declare(
   'Read whether a subject is held and its ACTIVE holds (GetRetentionHolds).',
 );
 
+export const RISK_FINDING_READ = declare(
+  'risk.finding.read',
+  'Read the risk queue: the findings waiting for a person, without any case content (ListRiskQueue).',
+);
+export const RISK_FINDING_RECORD = declare(
+  'risk.finding.record',
+  'Record a risk finding by hand, as an authorised reviewer (RecordRiskFinding); the Diagnosis safety escalation consumer records its own as a registered system actor.',
+);
+
 /** One row of the Authorization table (requirement step 2; ADR-0012 R11). */
 export interface PermissionTableRow {
   readonly permission: PermissionDefinition;
@@ -104,7 +113,7 @@ function row(
   });
 }
 
-/** The nine Trust & Risk permissions, their resource types, holder and operations. */
+/** The twelve Trust & Risk permissions, their resource types, holder and operations. */
 export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(POLICY_VERSION_CREATE, null, ['CreatePolicyVersion']),
   row(POLICY_VERSION_VALIDATE, 'policy_version', ['ValidatePolicyVersion']),
@@ -116,6 +125,8 @@ export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(RETENTION_HOLD_PLACE, null, ['PlaceRetentionHold']),
   row(RETENTION_HOLD_RELEASE, 'retention_hold', ['ReleaseRetentionHold']),
   row(RETENTION_HOLD_READ, null, ['GetRetentionHolds']),
+  row(RISK_FINDING_READ, null, ['ListRiskQueue']),
+  row(RISK_FINDING_RECORD, null, ['RecordRiskFinding']),
 ]);
 
 /** Every Trust & Risk permission, for a composition root's permission catalogue. */

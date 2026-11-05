@@ -24,6 +24,7 @@ import { createApprovePolicyVersion } from './approve-policy-version.js';
 import { type AuditWriter, COMMAND_LOG_MESSAGE, type TestSystemActors } from './command-support.js';
 import { createCreatePolicyVersion } from './create-policy-version.js';
 import { createPlaceRetentionHold } from './place-retention-hold.js';
+import { createRecordRiskFinding } from './record-risk-finding.js';
 import { createReleaseRetentionHold } from './release-retention-hold.js';
 import { createRetirePolicyVersion } from './retire-policy-version.js';
 import { createValidatePolicyVersion } from './validate-policy-version.js';
@@ -34,6 +35,7 @@ import { createGetPolicyDecision } from '../queries/get-policy-decision.js';
 import { createGetRetentionHolds } from '../queries/get-retention-holds.js';
 import { createListPolicies } from '../queries/list-policies.js';
 import { createListPolicyVersions } from '../queries/list-policy-versions.js';
+import { createListRiskQueue } from '../queries/list-risk-queue.js';
 
 /**
  * Support of the FIX-RISK-002 command and query tests (unit and integration): every administrator
@@ -168,6 +170,12 @@ export function operations(observability: Observed, options: OperationOptions) {
     listPolicies: createListPolicies({ ...base, declared: options.declared }),
     listVersions: createListPolicyVersions(base),
     getHolds: createGetRetentionHolds(base),
+    // FIX-RISK-006: the finding command (over the repository's real outbox) and the risk queue
+    recordFinding: createRecordRiskFinding({
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    listRiskQueue: createListRiskQueue(base),
   };
 }
 

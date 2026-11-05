@@ -6,6 +6,7 @@ import type { RetiredPolicyVersionDto } from '../commands/retire-policy-version.
 import type { PolicyVersionDetailDto } from './get-policy-version.js';
 import type { PolicyDecisionDto } from './get-policy-decision.js';
 import type { RetentionHoldsResult } from './get-retention-holds.js';
+import type { RiskQueueResult } from './list-risk-queue.js';
 import type { ListPoliciesResult } from './list-policies.js';
 
 /**
@@ -93,6 +94,44 @@ export interface RetentionHoldListResponse {
     readonly placed_at: string;
     readonly version: number;
   }[];
+}
+
+export interface RiskFindingResponse {
+  readonly finding_id: string;
+  readonly subject: { readonly type: string; readonly id: string };
+  readonly kind: string;
+  readonly severity: string;
+  readonly policy_version_id: string | null;
+  readonly status: string;
+  readonly source_event_id: string | null;
+  readonly version: number;
+  readonly created_at: string;
+}
+
+export interface RiskQueueResponse {
+  readonly findings: readonly RiskFindingResponse[];
+  readonly truncated: boolean;
+}
+
+export function riskQueueResponse(result: RiskQueueResult): RiskQueueResponse {
+  return Object.freeze({
+    findings: Object.freeze(
+      result.findings.map((finding) =>
+        Object.freeze({
+          finding_id: finding.id,
+          subject: Object.freeze({ type: finding.subject.type, id: finding.subject.id }),
+          kind: finding.kind,
+          severity: finding.severity,
+          policy_version_id: finding.policyVersionId,
+          status: finding.status,
+          source_event_id: finding.sourceEventId,
+          version: finding.version,
+          created_at: finding.createdAt,
+        }),
+      ),
+    ),
+    truncated: result.truncated,
+  });
 }
 
 export function policyVersionResponse(dto: PolicyVersionDto): PolicyVersionResponse {

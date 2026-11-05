@@ -7,6 +7,7 @@ import {
   createPolicyEffectiveDateJob,
   samplePolicyHealth,
 } from '@fixora/domain-trust-risk';
+import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
   type FixtureDeletionRule,
   type RetentionHoldPort,
@@ -302,10 +303,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             ? {}
             : { fixtureDeletionRule: options.customerIdentity.fixtureDeletionRule }),
         });
+        // FIX-RISK-006 D-7: the Trust & Risk consumer of SAFETY_ESCALATED
+        const trustRisk = createTrustRiskWorker({ logger, telemetry, outbox });
+        const eventConsumers = [...customerIdentity.consumers, ...trustRisk.consumers];
         const router = createConsumerRouter({
           database,
           contracts,
-          consumers: customerIdentity.consumers,
+          consumers: eventConsumers,
           logger,
           telemetry,
           statementTimeoutMs: consumerSettings.jobTimeoutMs,
@@ -326,7 +330,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         const redispatchJob = createRedispatchJob({
           database,
           publisher,
-          consumers: customerIdentity.consumers,
+          consumers: eventConsumers,
           logger,
           telemetry,
           settings: EVENT_REDISPATCH_SETTINGS,

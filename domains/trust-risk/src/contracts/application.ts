@@ -25,6 +25,7 @@ import type { PermissionDefinition } from '@fixora/platform-auth';
 import type { AppEnvironment } from '@fixora/platform-config';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { EventConsumer } from '@fixora/platform-idempotency';
 import type { Outbox } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
 
@@ -48,9 +49,16 @@ import {
   RETENTION_HOLD_PLACE,
   RETENTION_HOLD_READ,
   RETENTION_HOLD_RELEASE,
+  RISK_FINDING_READ,
+  RISK_FINDING_RECORD,
   TRUST_RISK_PERMISSIONS,
 } from '../application/commands/permissions.js';
 import { createPlaceRetentionHold } from '../application/commands/place-retention-hold.js';
+import {
+  type RecordRiskFindingInput,
+  type RecordRiskFindingResult,
+  createRecordRiskFinding,
+} from '../application/commands/record-risk-finding.js';
 import { createReleaseRetentionHold } from '../application/commands/release-retention-hold.js';
 import {
   readCreateVersion,
@@ -61,11 +69,13 @@ import {
   requestInvalid,
 } from '../application/commands/request-bodies.js';
 import { createRetirePolicyVersion } from '../application/commands/retire-policy-version.js';
+import { createSafetyEscalatedConsumer } from '../application/commands/safety-escalated-consumer.js';
 import { createValidatePolicyVersion } from '../application/commands/validate-policy-version.js';
 import { createGetPolicyDecision } from '../application/queries/get-policy-decision.js';
 import { createGetPolicyVersion } from '../application/queries/get-policy-version.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
 import { createListPolicies } from '../application/queries/list-policies.js';
+import { createListRiskQueue } from '../application/queries/list-risk-queue.js';
 import {
   type PolicyDecisionResponse,
   type PolicyListResponse,
@@ -74,6 +84,7 @@ import {
   type RetentionHoldListResponse,
   type RetentionHoldResponse,
   type RetiredPolicyVersionResponse,
+  type RiskQueueResponse,
   policyDecisionResponse,
   policyListResponse,
   policyVersionDetailResponse,
@@ -81,6 +92,7 @@ import {
   retentionHoldListResponse,
   retentionHoldResponse,
   retiredPolicyVersionResponse,
+  riskQueueResponse,
 } from '../application/queries/responses.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
 
@@ -116,6 +128,8 @@ export {
   RETENTION_HOLD_PLACE,
   RETENTION_HOLD_READ,
   RETENTION_HOLD_RELEASE,
+  RISK_FINDING_READ,
+  RISK_FINDING_RECORD,
   TRUST_RISK_PERMISSIONS,
 };
 export type {
@@ -201,6 +215,12 @@ export interface TrustRiskCommands {
   readonly retirePolicyVersion: Command<ReasonedTransitionCommand, RetiredPolicyVersionResponse>;
   readonly placeRetentionHold: Command<PlaceRetentionHoldCommand, RetentionHoldResponse>;
   readonly releaseRetentionHold: Command<ReleaseRetentionHoldCommand, RetentionHoldResponse>;
+  /**
+   * `RecordRiskFinding` (FIX-RISK-006 D-5): route-less. The `SAFETY_ESCALATED` consumer of
+   * `createTrustRiskWorker` is its caller in production; a reviewer record route is proposed
+   * amendment A-5.
+   */
+  readonly recordRiskFinding: Command<RecordRiskFindingInput, RecordRiskFindingResult>;
 }
 
 export interface TrustRiskQueries {
@@ -208,6 +228,13 @@ export interface TrustRiskQueries {
   readonly getPolicyVersion: (versionId: string) => Promise<PolicyVersionDetailResponse>;
   readonly getPolicyDecision: (decisionId: string) => Promise<PolicyDecisionResponse>;
   readonly getRetentionHolds: (query: RetentionHoldsQuery) => Promise<RetentionHoldListResponse>;
+  /** `ListRiskQueue` (FIX-RISK-006 D-10); the read is audited in its own transaction. */
+  readonly listRiskQueue: (query: RiskQueueQuery) => Promise<RiskQueueResponse>;
+}
+
+export interface RiskQueueQuery {
+  /** The reviewer whose read is audited. */
+  readonly actor: TrustRiskUserActor;
 }
 
 /** The closed request readers (decision D7); each throws `RISK_REQUEST_INVALID`. */
@@ -288,6 +315,8 @@ export function createTrustRiskApplication(
   const approve = createApprovePolicyVersion(policy);
   const activate = createActivatePolicyVersion(events);
   const retire = createRetirePolicyVersion(events);
+  const record = createRecordRiskFinding({ ...shared, outbox });
+  const listRiskQueue = createListRiskQueue(shared);
   const place = createPlaceRetentionHold(shared);
   const release = createReleaseRetentionHold(shared);
   const listPolicies = createListPolicies(policy);
@@ -308,6 +337,7 @@ export function createTrustRiskApplication(
     placeRetentionHold: async (tx, input) => retentionHoldResponse(await place.handle(tx, input)),
     releaseRetentionHold: async (tx, input) =>
       retentionHoldResponse(await release.handle(tx, input)),
+    recordRiskFinding: (tx, input) => record.handle(tx, input),
   };
   const queries: TrustRiskQueries = {
     listPolicies: () =>
@@ -332,6 +362,19 @@ export function createTrustRiskApplication(
           after: { held: result.held, count: result.holds.length },
         });
         return retentionHoldListResponse(result);
+      }),
+    // D-10: the reviewer's read of the queue is audited in the read's own transaction, with the
+    // size of the answer only, never a subject or a finding
+    listRiskQueue: (query) =>
+      database.transaction(async (tx) => {
+        const result = await listRiskQueue.handle(tx, {});
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: RISK_FINDING_READ.key,
+          resource: { type: 'risk_queue', id: 'risk-findings' },
+          after: { count: result.findings.length, truncated: result.truncated },
+        });
+        return riskQueueResponse(result);
       }),
   };
   const observations: TrustRiskObservations = {
@@ -361,4 +404,50 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   placeRetentionHold: RETENTION_HOLD_PLACE,
   releaseRetentionHold: RETENTION_HOLD_RELEASE,
   getRetentionHolds: RETENTION_HOLD_READ,
+  listRiskQueue: RISK_FINDING_READ,
+  recordRiskFinding: RISK_FINDING_RECORD,
 } as const);
+
+export interface TrustRiskWorkerOptions {
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  /** The worker's one outbox: the consumer's `RISK_FINDING_CREATED`. Required. */
+  readonly outbox: Outbox;
+  /** Test-only: a fixed command clock. */
+  readonly clock?: () => Date;
+  /** Test-only: a system-actor registry replacing `SYSTEM_ACTORS`. */
+  readonly systemActors?: TestSystemActors;
+  /** Test-only: an audit writer wrapping `recordAuditEvent`. */
+  readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+}
+
+/** What `fixora-worker` runs for Trust & Risk (FIX-RISK-006 D-7). */
+export interface TrustRiskWorker {
+  /** `trust-risk.safety-escalated`. */
+  readonly consumers: readonly EventConsumer[];
+}
+
+/**
+ * The Trust & Risk side of `fixora-worker` (FIX-RISK-006 D-7): its event consumer over one
+ * `RecordRiskFinding`. Imported only by the worker's bootstrap (`ARCH_DOMAIN_APPLICATION_IMPORT`).
+ * A missing dependency is a `TypeError` at construction, so the worker fails at start-up rather
+ * than at the first event.
+ */
+export function createTrustRiskWorker(options: TrustRiskWorkerOptions): TrustRiskWorker {
+  const owner = 'createTrustRiskWorker';
+  if (!isRecord(options)) throw new TypeError(`${owner}: options must be an object`);
+  const outbox = outboxOf(options, owner);
+  const record = createRecordRiskFinding({
+    logger: options.logger,
+    telemetry: options.telemetry,
+    outbox,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
+    ...(options.audit === undefined ? {} : { audit: options.audit }),
+  });
+  return Object.freeze({
+    consumers: Object.freeze([
+      createSafetyEscalatedConsumer(record, options.systemActors?.registry),
+    ]),
+  });
+}

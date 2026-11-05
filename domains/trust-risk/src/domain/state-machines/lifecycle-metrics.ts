@@ -79,6 +79,18 @@ export const POLICY_PLACEHOLDER_ACTIVE = defineGauge({
   labels: [],
 });
 
+/**
+ * Business health (FIX-RISK-006 D-11): findings waiting for a person (`OPEN` or `ACKNOWLEDGED`) by
+ * severity token. One value per severity of the scale is set at every sample, zero included, so a
+ * cleared queue reads zero.
+ */
+export const RISK_FINDINGS_OPEN = defineGauge({
+  name: 'trust_risk.risk_findings.open',
+  unit: '1',
+  description: 'Risk findings waiting for a person, by severity',
+  labels: ['severity'],
+});
+
 /** Every instrument the Trust & Risk domain declares. */
 export const TRUST_RISK_INSTRUMENTS = Object.freeze([
   POLICY_TRANSITION_REFUSED,
@@ -87,6 +99,7 @@ export const TRUST_RISK_INSTRUMENTS = Object.freeze([
   POLICY_DECISION_RECORDED,
   POLICY_EVALUATION_FAILED,
   POLICY_PLACEHOLDER_ACTIVE,
+  RISK_FINDINGS_OPEN,
 ]);
 
 /** The log message of a refusal; fixed, so a search finds every one. */

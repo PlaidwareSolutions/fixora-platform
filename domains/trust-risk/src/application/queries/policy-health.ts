@@ -3,9 +3,15 @@ import type { Logger, Telemetry } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
 
 import type { PolicyVersionReadRepository } from '../../domain/aggregates/policy-version-read-repository.js';
-import { POLICY_PLACEHOLDER_ACTIVE } from '../../domain/state-machines/lifecycle-metrics.js';
+import { RISK_SEVERITY_VALUES } from '../../domain/aggregates/risk-finding.js';
+import type { RiskFindingRepository } from '../../domain/aggregates/risk-finding-repository.js';
+import {
+  POLICY_PLACEHOLDER_ACTIVE,
+  RISK_FINDINGS_OPEN,
+} from '../../domain/state-machines/lifecycle-metrics.js';
 import { validDate } from '../../domain/value-objects/identifiers.js';
 import { policyVersionReadRepository } from '../../infrastructure/repositories/policy-version-read-repository.js';
+import { riskFindingRepository } from '../../infrastructure/repositories/risk-finding-repository.js';
 import { errorCodeOf } from '../commands/command-support.js';
 
 /**
@@ -38,6 +44,8 @@ export interface PolicyHealthSamplerDeps {
   readonly clock?: () => Date;
   /** Test-only: a wrapper over the read repository. */
   readonly read?: Pick<PolicyVersionReadRepository, 'listActiveWithPlaceholders'>;
+  /** Test-only: a wrapper over the finding repository. */
+  readonly findings?: Pick<RiskFindingRepository, 'countQueueBySeverity'>;
 }
 
 /** Samples the gauge once per call over `database`; resolves whether or not the read succeeded. */
@@ -55,7 +63,21 @@ export function createPolicyHealthSampler(deps: PolicyHealthSamplerDeps): Policy
   }
   const clock = deps.clock ?? (() => new Date());
   const read = deps.read ?? policyVersionReadRepository;
+  const findings = deps.findings ?? riskFindingRepository;
   const gauge = telemetry.gauge(POLICY_PLACEHOLDER_ACTIVE);
+  const findingsGauge = telemetry.gauge(RISK_FINDINGS_OPEN);
+
+  /** Logs a failed sample under the fixed message; a log failure never escapes. */
+  function failed(error: unknown): void {
+    try {
+      logger.error(POLICY_HEALTH_FAILURE_MESSAGE, {
+        domain: 'trust-risk',
+        error_code: errorCodeOf(error),
+      });
+    } catch {
+      // a log failure never escapes the sampler
+    }
+  }
 
   return async (database) => {
     try {
@@ -65,14 +87,18 @@ export function createPolicyHealthSampler(deps: PolicyHealthSamplerDeps): Policy
       );
       gauge.set(count);
     } catch (error) {
-      try {
-        logger.error(POLICY_HEALTH_FAILURE_MESSAGE, {
-          domain: 'trust-risk',
-          error_code: errorCodeOf(error),
-        });
-      } catch {
-        // a log failure never escapes the sampler
+      failed(error);
+    }
+    // FIX-RISK-006 D-11: its own read, so a failure of one gauge never hides the other
+    try {
+      const counts = await database.transaction((tx) => findings.countQueueBySeverity(tx));
+      const bySeverity = new Map(counts.map((entry) => [entry.severity, entry.count]));
+      // every severity of the scale, zero included, and any other token the table holds
+      for (const severity of new Set([...RISK_SEVERITY_VALUES, ...bySeverity.keys()])) {
+        findingsGauge.set(bySeverity.get(severity) ?? 0, { severity });
       }
+    } catch (error) {
+      failed(error);
     }
   };
 }

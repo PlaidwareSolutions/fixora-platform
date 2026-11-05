@@ -15,6 +15,7 @@ import {
   POLICY_DECISION_RECORDED,
   POLICY_EVALUATION_FAILED,
   POLICY_PLACEHOLDER_ACTIVE,
+  RISK_FINDINGS_OPEN,
   POLICY_SOURCE_LOOKUP,
   POLICY_TRANSITION_REFUSED,
   REFUSAL_MESSAGE,
@@ -83,6 +84,7 @@ describe('the Trust & Risk instrument list (FIX-RISK-003 D15, FIX-RISK-002 D19)'
       POLICY_DECISION_RECORDED,
       POLICY_EVALUATION_FAILED,
       POLICY_PLACEHOLDER_ACTIVE,
+      RISK_FINDINGS_OPEN,
     ]);
     expect(
       TRUST_RISK_INSTRUMENTS.map((instrument) => [
@@ -97,6 +99,7 @@ describe('the Trust & Risk instrument list (FIX-RISK-003 D15, FIX-RISK-002 D19)'
       ['trust_risk.policy_decision.recorded', 'counter', ['outcome']],
       ['trust_risk.policy_evaluation.failed', 'counter', ['error_code']],
       ['trust_risk.policy.placeholder_active', 'gauge', []],
+      ['trust_risk.risk_findings.open', 'gauge', ['severity']],
     ]);
     for (const instrument of TRUST_RISK_INSTRUMENTS) {
       expect(instrument.labels).not.toContain('policy_name');

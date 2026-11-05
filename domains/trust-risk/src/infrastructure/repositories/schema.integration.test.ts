@@ -13,7 +13,7 @@ import { write } from './sql.js';
 
 /**
  * AC-01, AC-02 and the schema half of AC-11 against a real PostgreSQL (FIX-RISK-001 decisions D1
- * to D10, D15 and D16): the `risk` schema holds exactly the five tables, their trigger functions
+ * to D10, D15 and D16): the `risk` schema holds exactly the six tables, their trigger functions
  * and indexes, with no foreign key leaving `risk` and no object of `0010` elsewhere; each closed
  * column refuses a value outside its set with its own named constraint, through the repositories'
  * `write`, so it surfaces as `RISK_WRITE_REJECTED`; a control insert with a valid value succeeds.
@@ -27,6 +27,7 @@ const RISK_TABLES = [
   'policy_definitions',
   'policy_versions',
   'retention_holds',
+  'risk_findings',
 ];
 
 /** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
@@ -38,6 +39,7 @@ const RISK_FUNCTIONS = [
   'guard_policy_version_update',
   'guard_retention_hold_transition',
   'guard_retention_hold_update',
+  'guard_risk_finding_update',
   'reject_append_only_change',
   'reject_delete',
 ];
@@ -117,6 +119,24 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
     'updated_at',
     'version',
   ],
+  risk_findings: [
+    'cause_id',
+    'created_at',
+    'created_by_actor_id',
+    'created_by_actor_type',
+    'id',
+    'kind',
+    'operation_id',
+    'policy_version_id',
+    'severity',
+    'source_event_id',
+    'source_event_type',
+    'status',
+    'subject_id',
+    'subject_type',
+    'updated_at',
+    'version',
+  ],
 };
 
 /** D16 and the constraint indexes D5 and D8 need: name to the key part of its definition. */
@@ -136,6 +156,12 @@ const INDEXES: Readonly<Record<string, string>> = {
   policy_decisions_operation_id_key: 'ON risk.policy_decisions USING btree (operation_id)',
   retention_holds_active_subject_idx:
     "ON risk.retention_holds USING btree (subject_type, subject_id) WHERE (state = 'ACTIVE'::text)",
+  risk_findings_cause_key:
+    'ON risk.risk_findings USING btree (kind, subject_type, subject_id, cause_id) WHERE (cause_id IS NOT NULL)',
+  risk_findings_queue_idx:
+    "ON risk.risk_findings USING btree (created_at, id) WHERE (status = ANY (ARRAY['OPEN'::text, 'ACKNOWLEDGED'::text]))",
+  risk_findings_subject_idx: 'ON risk.risk_findings USING btree (subject_type, subject_id)',
+  risk_findings_operation_id_key: 'ON risk.risk_findings USING btree (operation_id)',
 };
 
 const CLASSIFICATION: Readonly<Record<string, string>> = {
@@ -144,6 +170,7 @@ const CLASSIFICATION: Readonly<Record<string, string>> = {
   policy_conditions: 'CONFIDENTIAL.',
   policy_decisions: 'CONFIDENTIAL.',
   retention_holds: 'RESTRICTED.',
+  risk_findings: 'RESTRICTED.',
 };
 
 interface Statement {
@@ -221,7 +248,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     }
   });
 
-  test('AC-01: the risk schema holds exactly the five tables and the nine trigger functions', async () => {
+  test('AC-01: the risk schema holds exactly the six tables and the nine trigger functions', async () => {
     const tables = await adm().rows<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'risk' AND table_type = 'BASE TABLE'",
     );
@@ -268,19 +295,21 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       'guard_policy_version_update',
       'guard_retention_hold_transition',
       'guard_retention_hold_update',
+      'guard_risk_finding_update',
     ]);
     // every trigger on a risk table runs a risk function, and no trigger elsewhere does
     const triggers = await adm().rows<{ table_schema: string; function_schema: string }>(
       "SELECT tn.nspname AS table_schema, fn.nspname AS function_schema FROM pg_trigger AS t JOIN pg_class AS c ON c.oid = t.tgrelid JOIN pg_namespace AS tn ON tn.oid = c.relnamespace JOIN pg_proc AS p ON p.oid = t.tgfoid JOIN pg_namespace AS fn ON fn.oid = p.pronamespace WHERE NOT t.tgisinternal AND (tn.nspname = 'risk' OR fn.nspname = 'risk')",
     );
-    // 16 of 0010 and the two lifecycle guards of 0013 (FIX-RISK-003 D13)
-    expect(triggers.length).toBe(18);
+    // 16 of 0010, the two lifecycle guards of 0013 (FIX-RISK-003 D13) and the three of risk_findings
+    // (0025, FIX-RISK-006: content guard, no delete, no truncate)
+    expect(triggers.length).toBe(21);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
   });
 
-  test('AC-01, AC-11: no foreign key leaves risk; the three inside it are the D4 and D8 keys', async () => {
+  test('AC-01, AC-11: no foreign key leaves risk; the four inside it are the D4 and D8 keys and the policy version of a finding', async () => {
     const keys = await adm().rows<{ name: string; from_schema: string; to_schema: string }>(
       "SELECT k.conname AS name, sn.nspname AS from_schema, tn.nspname AS to_schema FROM pg_constraint AS k JOIN pg_class AS s ON s.oid = k.conrelid JOIN pg_namespace AS sn ON sn.oid = s.relnamespace JOIN pg_class AS t ON t.oid = k.confrelid JOIN pg_namespace AS tn ON tn.oid = t.relnamespace WHERE k.contype = 'f' AND (sn.nspname = 'risk' OR tn.nspname = 'risk')",
     );
@@ -289,6 +318,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       'policy_conditions_policy_version_id_fkey',
       'policy_decisions_policy_version_fkey',
       'policy_versions_policy_definition_id_fkey',
+      'risk_findings_policy_version_id_fkey',
     ]);
   });
 
@@ -324,7 +354,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
         .filter((row) => row.column_name === 'version')
         .map((row) => row.table_name)
         .sort(),
-    ).toEqual(['policy_versions', 'retention_holds']);
+    ).toEqual(['policy_versions', 'retention_holds', 'risk_findings']);
     // no expiry, duration or default period on a hold (invariant 9)
     expect(
       rows.filter(

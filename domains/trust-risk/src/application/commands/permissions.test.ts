@@ -31,7 +31,7 @@ const REQUEST = {
 } as never;
 
 describe('the Trust & Risk permissions (D3)', () => {
-  test('are ten declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
+  test('are twelve declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
     expect(PERMISSION_TABLE.map((row) => row.key)).toEqual([
       'policy-version.create',
       'policy-version.validate',
@@ -43,17 +43,20 @@ describe('the Trust & Risk permissions (D3)', () => {
       'retention-hold.place',
       'retention-hold.release',
       'retention-hold.read',
+      'risk.finding.read',
+      'risk.finding.record',
     ]);
     for (const row of PERMISSION_TABLE) {
       expect(isPermissionDefinition(row.permission)).toBe(true);
-      expect(row.key).toMatch(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/);
-      expect(row.key.split('.')).toHaveLength(2);
+      expect(row.key).toMatch(/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/);
+      // two segments for the Wave 1 keys, three for risk.finding.* (named by FIX-RISK-006)
+      expect(row.key.split('.').length).toBeGreaterThanOrEqual(2);
       expect(row.permission.owner).toBe(TRUST_RISK_PERMISSION_OWNER);
       expect(row.holder).toBe(INTENDED_HOLDER);
       expect(row.holder).toBe('platform_admin');
     }
     expect(TRUST_RISK_PERMISSIONS).toEqual(PERMISSION_TABLE.map((row) => row.permission));
-    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(10);
+    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(12);
   });
 
   test('name resource types in the identity.permissions grammar, or none (R17)', () => {
@@ -69,6 +72,8 @@ describe('the Trust & Risk permissions (D3)', () => {
       'policy-version.read',
       'retention-hold.place',
       'retention-hold.read',
+      'risk.finding.read',
+      'risk.finding.record',
     ]);
   });
 

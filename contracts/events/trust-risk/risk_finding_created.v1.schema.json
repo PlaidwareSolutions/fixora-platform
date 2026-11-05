@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:risk_finding_created:v1",
+  "title": "fixora.trust_risk.risk_finding_created payload, version 1",
+  "description": "A risk finding was recorded (Trust & Risk specification sections 3 and 9; Canonical Event Catalog section 19). Registered by FIX-RISK-006 (decision D-6). One event per new finding, appended in the transaction that stores it; a replay appends none. subject_type and subject_id are the plain reference of the subject (for a Diagnosis safety escalation a diagnostic_case and its id), never its content. severity is unclassified until the founder decides the scale (OD-W2-04) and policy_version_id names the policy version that classified a classified finding. source_event_id is the event that made the finding, or null for a finding recorded by a person. Identifiers and closed values only: never an intake answer, transcript, review note, object key, media, reason text or payload.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "risk_finding_id",
+    "subject_type",
+    "subject_id",
+    "kind",
+    "severity",
+    "status",
+    "policy_version_id",
+    "source_event_id"
+  ],
+  "properties": {
+    "risk_finding_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subject_type": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    },
+    "subject_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SAFETY_ESCALATION"
+      ]
+    },
+    "severity": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "ACKNOWLEDGED",
+        "CLOSED"
+      ]
+    },
+    "policy_version_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "source_event_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    }
+  }
+}

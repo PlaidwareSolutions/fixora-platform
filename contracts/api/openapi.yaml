@@ -4546,6 +4546,51 @@ paths:
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
         - RISK_REQUEST_INVALID
+  /api/v1/manage/risk-findings:
+    get:
+      operationId: listRiskQueue
+      summary: 'The risk queue'
+      description: 'ListRiskQueue (FIX-RISK-006, Trust & Risk specification section 8): the risk findings still waiting for a person (OPEN and ACKNOWLEDGED), oldest first, at most 100; truncated says that more exist. Subject references, closed kinds, severity tokens (unclassified until the founder decides the scale, OD-W2-04) and times only, never case content. The read is audited with a count. Platform reviewers only. Permission risk.finding.read.'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The queue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RiskQueueResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/retention-holds/{holdId}/release:
     post:
       operationId: releaseRetentionHold
@@ -7984,6 +8029,78 @@ components:
               version:
                 type: integer
                 minimum: 1
+    RiskQueueResponse:
+      description: 'The risk findings waiting for a person, oldest first (FIX-RISK-006). No case content: a subject reference, closed values and times.'
+      type: object
+      required:
+        - findings
+        - truncated
+      additionalProperties: false
+      properties:
+        findings:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required:
+              - finding_id
+              - subject
+              - kind
+              - severity
+              - policy_version_id
+              - status
+              - source_event_id
+              - version
+              - created_at
+            additionalProperties: false
+            properties:
+              finding_id:
+                type: string
+                format: uuid
+              subject:
+                type: object
+                required:
+                  - type
+                  - id
+                additionalProperties: false
+                properties:
+                  type:
+                    type: string
+                    description: 'For a Diagnosis safety escalation, diagnostic_case.'
+                  id:
+                    type: string
+                    description: 'The subject id, for a diagnostic case the case id.'
+              kind:
+                type: string
+                enum:
+                  - SAFETY_ESCALATION
+              severity:
+                type: string
+                description: 'unclassified until the founder decides the scale (OD-W2-04).'
+              policy_version_id:
+                type:
+                  - string
+                  - 'null'
+                format: uuid
+              status:
+                type: string
+                enum:
+                  - OPEN
+                  - ACKNOWLEDGED
+                  - CLOSED
+              source_event_id:
+                type:
+                  - string
+                  - 'null'
+                format: uuid
+              version:
+                type: integer
+                minimum: 1
+              created_at:
+                type: string
+                format: date-time
+        truncated:
+          type: boolean
     CreateDiagnosticCaseRequest:
       description: 'A new diagnostic case on a property.'
       type: object

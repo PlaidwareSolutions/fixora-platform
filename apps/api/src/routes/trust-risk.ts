@@ -22,6 +22,7 @@ import {
   RETENTION_HOLD_RELEASE,
   RETENTION_HOLD_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
+  RISK_FINDING_READ,
   RISK_INPUT_SOURCE_UNAVAILABLE,
   RISK_REQUEST_INVALID,
   RISK_TRANSITION_REASON_REQUIRED,
@@ -574,6 +575,15 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
             actor: actingUser(request),
           }),
         ),
+    }),
+    route({
+      method: 'GET',
+      path: '/risk-findings',
+      operationId: 'listRiskQueue',
+      permission: RISK_FINDING_READ,
+      errors: [],
+      // FIX-RISK-006 D-10: the findings waiting for a person; the read is audited, with a count
+      handle: async (request) => ok(await queries.listRiskQueue({ actor: actingUser(request) })),
     }),
   ];
 }
