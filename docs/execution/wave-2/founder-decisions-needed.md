@@ -41,6 +41,10 @@ Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn,
 | Password and passkey sign-up (round 2, item 2) | Password sign-up with email verification, password reset and passkey registration become one new Wave 2 item, `FIX-HO-021`, delivered before the first invited users. It covers: a password created in the SDK has an unverified email so an account can stick at `/account/pending`; `Manage user data` is off in Stytch and may need turning on (OD-HO-021-02); the `HOMEOWNER_OFFERED` configuration brings the hidden buttons back; Google and Apple need provider credentials and Apple needs a paid developer account, which stays a spend decision (OD-HO-021-01) | Founder decision round 2, 2026-11-04, item 2 |
 | Catalog corrections (round 2, item 3) | Approved and applied: FIX-DIAG-004 split into four rows (FIX-DIAG-004, -006, -007, -008); FIX-HOME-007 for FIX-HOME-005 part B; FIX-EVT-003B; FIX-HO-021; the real dependencies in place of `-` for the Wave 2 rows; FIX-OPSW-001 and FIX-OPSW-005 moved to Wave 2 (round 1, C-3). Catalog now 225 rows, 20 in Wave 2. Whether FIX-OPS-001 to 005 must also move: no, per the analysis in the sequence; they are not moved. Wave 3 corrections are not approved and stay proposed | Founder decision round 2, 2026-11-04, item 3 |
 | Diagnosis photos (round 2, item 4) | Treated like key frames: kept with the home record, deleted with personal media on account deletion (FIX-DIAG-001 OD-DIAG-001-02; FIX-DIAG-004 and FIX-DIAG-008). The extracted audio track stays open: FD-14 statement 5 names raw audio deleted one year after close and lists key frames, transcript and findings as kept, but does not name the extracted track (default reading: deleted with the raw media). Counsel may still review | Founder decision round 2, 2026-11-04, item 4; FD-14 statements 2 and 5 |
+| DIY guidance (OD-W2-04, in part) | No do-it-yourself outcome in Wave 2: every non-trivial case is reviewed by a person. The hazards that always stop automation and the review thresholds stay open | Founder decision round 3, 2026-11-05 |
+| Concluding an escalated case (OD-W2-04, the release blocker) | A named human reviewer closes a safety-escalated case with approved safety guidance, and the close is audited. Counsel approves the wording before any invited user reaches it. The operations are not built: they need a Diagnosis specification amendment and a place in the sequence | Founder decision round 3, 2026-11-05 |
+| A case the safety check refused (OD-W2-04, FIX-DIAG-002 addition 1) | A reviewer may take the case and close it with safety guidance, but may not clear the refusal or send it to AI analysis | Founder decision round 3, 2026-11-05 |
+| AI vendor criteria (OD-W2-01, in part) | Criteria adopted: a contract that meets FD-14 statement 7 in writing, US processing, a data-processing agreement, no training on inputs, a documented deletion route, a price Fixora can model. Option A: one multimodal provider. A short bake-off on non-customer test media comes before the founder chooses. No vendor is chosen; the spend ceiling (OD-W2-12) is asked with prices in hand | Founder decision round 3, 2026-11-05 |
 
 ## 2. How the decisions are grouped
 
@@ -51,6 +55,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 ## 3. Wave 2 decisions
 
 ### OD-W2-01 AI vendor and model (vendor choice)
+
+**Partly decided 2026-11-05 (section 1): criteria and option A. The vendor stays open.**
 
 - **Question.** Which company's AI service reads the homeowner's video, audio and photos, and which model?
 - **Why it matters.** It is the largest recurring cost and the largest privacy exposure: home interiors, voices and people may be sent to it (`docs/04-domains/03-diagnosis-ai.md` section 18). FD-14 statement 7 already limits it: at most 30 days' safety retention, under contract, never training. The Constitution (section 11, rule 6) requires every provider SDK to sit behind an adapter, so the choice stays replaceable.
@@ -85,6 +91,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - **Recommendation.** A narrow list, chosen together with the supply conversation of Wave 3, since a diagnosis for a trade with no technician cannot be served. The list is the founder's.
 
 ### OD-W2-04 Safety rules, review thresholds and do-it-yourself guidance (FD-03, FD-04, founder; counsel for wording)
+
+**Partly decided 2026-11-05 (section 1): no DIY in Wave 2, how an escalated case ends, and refused cases. The hazard list, the review thresholds and the wording stay open.**
 
 - **Question.** Which conditions always stop automation (gas smell, smoke, arcing, active flooding, possible structural problems are given only as examples in the business plan section 4.5), when must a person review, and is any "you may fix this yourself" guidance allowed at all?
 - **Why it matters.** Safety decisions must not rest on model confidence alone (Constitution section 11, rule 4) and thresholds may not be invented (section 33, "DIY eligibility thresholds", "AI auto-approval thresholds"). Wrong reassurance is the first owner-stated risk (business plan section 4.2).
