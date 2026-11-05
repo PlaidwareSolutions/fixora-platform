@@ -118,3 +118,8 @@ Each finding was checked against the code. Tests named are in `apps/ai-worker/sr
 - **`ai-media` queue construction is unproven** until the route exists: the Redis test (`media-worker.integration.test.ts`) uses `core-jobs`.
 - **Case-level routing (D-15)** that moves the case to review or `MORE_EVIDENCE_REQUIRED` is not built; it goes with the founder's OD-W2-04 decisions in FIX-DIAG-005 (proposed A-10). **FIX-DIAG-007 must read the asset statuses before `StartAnalysis`.**
 
+## Completion
+
+Battery after the review fixes, at `e7226d3`: all 16 steps exit 0 except `lint`, one unnecessary assertion in a new test, fixed in `e86a139` and re-checked with lint, typecheck, format and the 30 pipeline integration tests; CI runs the full suite on the final commit. The independent HIGH review and the security review ran on `b28478b`, before the fixes. The fixes were each proven by breaking them by hand, and the lead read the cancellation checks; they had no second independent review.
+
+**After merge:** migration 0025 applies on deploy; no new Railway variables. No deployed behaviour changes, because `MEDIA_UPLOADED` has no queue route and `startAiWorker` runs without the `media` option. Smoke on Development and Staging once main CI has finished.

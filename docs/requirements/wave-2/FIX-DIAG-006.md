@@ -1,6 +1,6 @@
 # FIX-DIAG-006 - Diagnosis & AI: media processing jobs (Part B)
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 05 of 20  
 **Priority:** P0  
@@ -141,10 +141,12 @@ None.
 
 ## Acceptance Criteria
 
-- AC-03 A set of invalid media (wrong type, oversize, corrupt, other owner) is rejected before any provider call.
-- AC-04 Each job is idempotent: a repeated run produces one result.
+- [x] AC-03 A set of invalid media (wrong type, oversize, corrupt, other owner) is rejected before any provider call.
+- [x] AC-04 Each job is idempotent: a repeated run produces one result.
 
 Recorded note (AC-03): "other owner" is read as **cross-case**: an asset that is not in the case the `MEDIA_UPLOADED` event names is refused and nothing changes. The uploader is not compared with the case user, because a household member may upload to the household's case (FIX-DIAG-002 D-5).
+
+Recorded notes (2026-11-05): the pipeline is built on fakes and is not switched on in any environment (plan section 8). Not built: the alternative flows that move the case to review or to more evidence, which go with the founder's OD-W2-04 decisions in FIX-DIAG-005 (proposed A-10); the oldest-job age gauge, which needs a change to shared queue packages; and alerts, whose thresholds nobody has set.
 
 AC-01 and AC-02 of the parent file concern Part A. Part B makes the 14th event (`MEDIA_PROCESSING_COMPLETED`) appended; it carries the duplicate-delivery proof of its own consumer.
 
