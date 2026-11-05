@@ -981,6 +981,9 @@ importers:
 
   domains/trust-risk:
     dependencies:
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
@@ -999,6 +1002,9 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability

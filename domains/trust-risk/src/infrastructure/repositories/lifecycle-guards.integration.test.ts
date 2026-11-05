@@ -264,8 +264,9 @@ describe('FIX-RISK-003 D13 and D9: the risk lifecycle guards against a real Post
       });
       expect(scheduled).toMatchObject({ state: 'DRAFT', version: draft.version + 1 });
       const active = await versionIn('ACTIVE');
-      const shortened = await save(db(), active, { effectiveTo: daysFromNow(3) });
-      expect(shortened).toMatchObject({ state: 'ACTIVE', effectiveTo: daysFromNow(3) });
+      const end = daysFromNow(3);
+      const shortened = await save(db(), active, { effectiveTo: end });
+      expect(shortened).toMatchObject({ state: 'ACTIVE', effectiveTo: end });
     });
   });
 

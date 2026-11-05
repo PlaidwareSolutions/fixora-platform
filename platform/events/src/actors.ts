@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 8,
+  version: 9,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -144,6 +144,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 8,
       description:
         'The MEDIA_UPLOADED consumer of fixora-ai-worker (FIX-DIAG-006 D-12; ADR-0012 R4): admits a verified upload to media processing through BeginMediaProcessing (validates the stored row against the governed limits, moves the asset to PROCESSING or rejects it), the only system actor that command accepts.',
+    }),
+    Object.freeze({
+      key: 'trust-risk.safety-escalated',
+      actor_id: '3c9d5e17-4a6b-4c8d-9e2f-9a1b7c3d5e48',
+      kind: 'consumer',
+      owner: 'FIX-RISK-006',
+      since: 9,
+      description:
+        'The SAFETY_ESCALATED consumer of fixora-worker (FIX-RISK-006 D-7, D-8; Trust & Risk specification section 10, ADR-0012 R4): records one risk finding per escalation through RecordRiskFinding, the only system actor that operation accepts.',
     }),
   ]),
 });

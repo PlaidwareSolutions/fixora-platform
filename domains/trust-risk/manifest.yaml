@@ -84,10 +84,12 @@ publishes:
   - ELIGIBILITY_BLOCK_CLEARED
   - ENTITY_SUSPENDED
   - MANUAL_OVERRIDE_RECORDED
-# Section 10. None of these is consumed in Wave 1 (FIX-RISK-004 decision D13): each is published by a
-# later wave, whose requirement adds the consumer, and USER_REGISTERED is not consumed because
-# registration is not risk-screened in Wave 1 (ADR-0011 OD-0011-1, founder decision 2026-11-02). The
-# list stays equal to the specification section, as the workspace validator requires.
+# Section 10. One is consumed from FIX-RISK-006 on: SAFETY_ESCALATED, by the consumer
+# trust-risk.safety-escalated, which records a risk finding. The others are each published by a
+# later wave, whose requirement adds the consumer (FIX-RISK-004 decision D13), and USER_REGISTERED is
+# not consumed because registration is not risk-screened in Wave 1 (ADR-0011 OD-0011-1, founder
+# decision 2026-11-02). The list stays equal to the specification section, as the workspace
+# validator requires.
 consumes:
   - SAFETY_ESCALATED
   - WORK_COMPLETED

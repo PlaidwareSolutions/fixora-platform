@@ -6,7 +6,9 @@
  * are `contracts/events/trust-risk/*.v1.schema.json`, registered in `contracts/events/registry.json`;
  * `@fixora/platform-events` validates a value against them, and these types never make a value
  * trustworthy by themselves. Every other event of `manifest.yaml` `publishes` stays `pending` until
- * the requirement that adds its entity registers it. Trust & Risk consumes no event in Wave 1.
+ * the requirement that adds its entity registers it (FIX-RISK-006 registered RISK_FINDING_CREATED).
+ * Trust & Risk consumes one event, SAFETY_ESCALATED, from FIX-RISK-006 on; the consumer reads its
+ * payload type from `@fixora/event-types`, never from the publisher's package.
  *
  * Types and constants only: no runtime dependency, no `Transaction`.
  */
@@ -29,6 +31,16 @@ export const POLICY_VERSION_ACTIVATED = Object.freeze({
 export const POLICY_VERSION_RETIRED = Object.freeze({
   constant: 'POLICY_VERSION_RETIRED',
   eventType: 'fixora.trust_risk.policy_version_retired',
+  version: 1,
+} as const);
+
+/**
+ * A finding was recorded (FIX-RISK-006 decision D-6; Trust & Risk specification section 9). One
+ * event per new finding, appended in the transaction that stores it; a replay appends none.
+ */
+export const RISK_FINDING_CREATED = Object.freeze({
+  constant: 'RISK_FINDING_CREATED',
+  eventType: 'fixora.trust_risk.risk_finding_created',
   version: 1,
 } as const);
 
@@ -81,4 +93,23 @@ export interface PolicyVersionRetiredPayloadV1 {
   readonly effective_from: string;
   readonly effective_to: string | null;
   readonly retired_by: PolicyVersionRetiredBy;
+}
+
+/** The `aggregate_type` of `RISK_FINDING_CREATED`. */
+export const RISK_FINDING_AGGREGATE = 'RiskFinding';
+
+/** The payload of `fixora.trust_risk.risk_finding_created` version 1 (FIX-RISK-006 D-6). */
+export interface RiskFindingCreatedPayloadV1 {
+  readonly risk_finding_id: string;
+  /** The reference of the subject (for a safety escalation `diagnostic_case`), never its content. */
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly kind: 'SAFETY_ESCALATION';
+  /** `unclassified` until the founder decides the scale (OD-W2-04). */
+  readonly severity: string;
+  readonly status: 'OPEN' | 'ACKNOWLEDGED' | 'CLOSED';
+  /** The policy version that classified the finding; `null` when `unclassified`. */
+  readonly policy_version_id: string | null;
+  /** The event that made the finding, or `null` for a finding recorded by a person. */
+  readonly source_event_id: string | null;
 }

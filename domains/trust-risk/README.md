@@ -388,6 +388,39 @@ activated fails closed with `POLICY_UNRESOLVED`.
 - **Rows.** The ten permissions land in the Customer & Identity migration `0020_identity-risk-permissions.sql`,
   held by `platform_admin` only; who may place or release a hold beyond that is open (FD-14 F-6).
 
+### Risk findings (FIX-RISK-006)
+
+- **What a finding is.** `risk.risk_findings` (migration `0026_risk-findings.sql`) holds one row per recorded finding: a plain subject reference (for a
+  Diagnosis safety escalation `diagnostic_case` and the case id), a closed `kind`
+  (`SAFETY_ESCALATION`), a `severity` token, the policy version that classified it, the source event
+  and cause, a closed `status` (`OPEN`, `ACKNOWLEDGED`, `CLOSED`), the recording actor and a `version`.
+  It holds no case content: no answer, transcript, media reference, reason text or payload. Findings
+  reference, never copy. A row is never deleted and its content never changes (database guards); only
+  `status`, `version` and `updated_at` do. Retention is open (OD-RISK-006-01); nothing expires.
+- **Severity is a governed placeholder.** The hazard categories and the scale are the founder's
+  (OD-W2-04), so the only accepted severity is `unclassified` (`RISK_SEVERITY_VALUES`), and a
+  finding names a policy version exactly when it is classified (`risk_findings_classification_check`).
+  Every finding is queued for review. Nothing here acts on a finding: it never triggers adverse
+  action by itself (invariant 6).
+- **`RecordRiskFinding`** (`record-risk-finding.ts`): audit `risk.finding.record` and
+  `RISK_FINDING_CREATED` in the caller's transaction; idempotent by operation id and by kind, subject
+  and cause (a replay writes no audit row and no event); the actor is a user or the registered system
+  actor `trust-risk.safety-escalated`, no other. It has no create route; a reviewer record route is
+  proposed amendment A-5, and the finding status transitions are A-4 (`docs/implementation/FIX-RISK-006-plan.md`).
+- **The consumer** `trust-risk.safety-escalated` (`safety-escalated-consumer.ts`; specification
+  section 10): one finding per `SAFETY_ESCALATED` event under `consumeOnce`, with the event id as the
+  operation id and the Diagnosis analysis id as the cause. It reads the payload through the registered
+  schema and `@fixora/event-types`, imports no Diagnosis package (architecture test), reads nothing
+  from Diagnosis and declares no port (ADR-0011 S4). `createTrustRiskWorker` (the `./application`
+  entry) builds it for the worker's consumer router.
+- **`ListRiskQueue`** and `GET /api/v1/manage/risk-findings` (`listRiskQueue`): the unfinished
+  findings, oldest first, at most 100 (`truncated` says more exist); permission `risk.finding.read`;
+  the read is audited with a count. The two permissions land in the Customer & Identity migration
+  `0027_identity-risk-finding-permissions.sql`, held by `platform_admin` only.
+- **Observability.** The worker's health sampler also sets `trust_risk.risk_findings.open{severity}`;
+  consumer lag, failures and duplicates are the router's instruments. A failed consumer is recorded in
+  `platform.job_failures` as `event-consumer:trust-risk.safety-escalated` (the ops fallback).
+
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-trust-risk` resolves to

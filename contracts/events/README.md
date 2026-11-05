@@ -50,6 +50,10 @@ registered `fixora.trust_risk.policy_version_activated` and `fixora.trust_risk.p
 v1, with their payload types in the owning domain's `src/contracts/events.ts` (the requirement's
 step 3), not in `@fixora/event-types`. FIX-HOME-004 registered the seven Wave 1 Home Intelligence
 events (`fixora.home_intelligence.property_created` first) and the two metadata fields below.
+FIX-RISK-006 registered `fixora.trust_risk.risk_finding_created` v1 (payload type in the Trust & Risk
+`./events` entry), the event of the `RISK_FINDING_CREATED` finding; its consumer counterpart is the
+Diagnosis `fixora.diagnosis_ai.safety_escalated` event (FIX-DIAG-004), read by
+`trust-risk.safety-escalated`.
 
 ## Customer & Identity events (FIX-ID-004)
 

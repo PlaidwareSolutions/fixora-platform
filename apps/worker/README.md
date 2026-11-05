@@ -112,7 +112,9 @@ transaction under `consumeOnce`, with the event's correlation and the event as c
 failure writes `platform.job_failures`; a job that is not a valid dispatched envelope, or is well formed but has no matching row in `platform.outbox_events` (same id, type, version, aggregate and payload), is recorded at once under `event-router` and never applied (Redis is not authoritative). If the failure record itself cannot be written the job is delayed and delivered again, never completed. A type no consumer handles completes with no effect.
 Registered consumers: `customer-identity.property-created` (grants the household named in
 `PROPERTY_CREATED` access, through the registered schema) and `customer-identity.account-deleted`
-(asks the Trust & Risk hold query, then erases through the identity erase operation).
+(asks the Trust & Risk hold query, then erases through the identity erase operation) and
+`trust-risk.safety-escalated` (FIX-RISK-006: one risk finding per `SAFETY_ESCALATED` event, with its audit
+row and `RISK_FINDING_CREATED`, in one Trust & Risk transaction).
 `AccountDeletionWorkflow` runs on the in-process scheduler; while founder decision OD-0011-2 is
 unresolved it publishes nothing and nothing is erased in any environment.
 Metrics: `events.consumer.lag`, `events.consumer.failures`, `events.consumer.duplicates`,

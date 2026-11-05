@@ -784,6 +784,25 @@ export type RetentionHoldListResponse = {
   }>;
 };
 
+/** The risk findings waiting for a person, oldest first (FIX-RISK-006). No case content: a subject reference, closed values and times. */
+export type RiskQueueResponse = {
+  readonly findings: ReadonlyArray<{
+    readonly finding_id: string;
+    readonly subject: {
+      readonly type: string;
+      readonly id: string;
+    };
+    readonly kind: "SAFETY_ESCALATION";
+    readonly severity: string;
+    readonly policy_version_id: string | null;
+    readonly status: "OPEN" | "ACKNOWLEDGED" | "CLOSED";
+    readonly source_event_id: string | null;
+    readonly version: number;
+    readonly created_at: string;
+  }>;
+  readonly truncated: boolean;
+};
+
 /** A new diagnostic case on a property. */
 export type CreateDiagnosticCaseRequest = {
   readonly property_id: string;
@@ -1141,6 +1160,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: PolicyVersionReasonRequest;
     readonly data: RetentionHoldResponse;
+  };
+  readonly listRiskQueue: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: RiskQueueResponse;
   };
   readonly revokeRole: {
     readonly params: { readonly assignmentId: string; };

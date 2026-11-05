@@ -15,7 +15,10 @@ import {
   day,
   versionIn,
 } from '../../domain/state-machines/lifecycle-fixtures.test-support.js';
-import { POLICY_PLACEHOLDER_ACTIVE } from '../../domain/state-machines/lifecycle-metrics.js';
+import {
+  POLICY_PLACEHOLDER_ACTIVE,
+  RISK_FINDINGS_OPEN,
+} from '../../domain/state-machines/lifecycle-metrics.js';
 import { RESOLUTION_FAULT_MESSAGE } from '../../domain/state-machines/policy-resolution.js';
 import { createDeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
 import { DEFINITION_ID, MARKET_ID } from '../../domain/value-objects/fixtures.test-support.js';
@@ -306,10 +309,12 @@ describe('the policy health measure (D19)', () => {
   test('the sampler sets the gauge, and logs a failure instead of throwing', async () => {
     const seen = observed();
     const database = { transaction: <T>(fn: (tx: Transaction) => Promise<T>) => fn(TX) };
+    const noFindings = { countQueueBySeverity: () => Promise.resolve([]) };
     const ok = createPolicyHealthSampler({
       ...seen,
       clock: () => AT,
       read: { listActiveWithPlaceholders: () => Promise.resolve([versionIn('ACTIVE')]) },
+      findings: noFindings,
     });
     await ok(database);
     const gauges = seen.records.filter(
@@ -324,8 +329,57 @@ describe('the policy health measure (D19)', () => {
       read: {
         listActiveWithPlaceholders: () => Promise.reject(new AppError(DATABASE_UNAVAILABLE)),
       },
+      findings: noFindings,
     });
     await expect(failing(database)).resolves.toBeUndefined();
+    expect(
+      seen.sink.records.find((record) => record.message === POLICY_HEALTH_FAILURE_MESSAGE),
+    ).toMatchObject({ level: 'error', error_code: DATABASE_UNAVAILABLE.code });
+  });
+
+  test('the sampler sets the open findings gauge per severity, zero included (FIX-RISK-006 D-11)', async () => {
+    const seen = observed();
+    const database = { transaction: <T>(fn: (tx: Transaction) => Promise<T>) => fn(TX) };
+    const sampler = (counts: readonly { severity: string; count: number }[]) =>
+      createPolicyHealthSampler({
+        ...seen,
+        clock: () => AT,
+        read: { listActiveWithPlaceholders: () => Promise.resolve([]) },
+        findings: { countQueueBySeverity: () => Promise.resolve(counts) },
+      })(database);
+    const values = () =>
+      seen.records.flatMap((record) =>
+        record.kind === 'metric' && record.name === RISK_FINDINGS_OPEN.name
+          ? [`${record.labels.severity ?? '?'}=${String(record.value)}`]
+          : [],
+      );
+    await sampler([{ severity: 'unclassified', count: 3 }]);
+    expect(values()).toEqual(['unclassified=3']);
+    // a cleared queue reads zero, not the last value
+    seen.records.length = 0;
+    await sampler([]);
+    expect(values()).toEqual(['unclassified=0']);
+  });
+
+  test('a failing findings read is logged and never hides the policy gauge', async () => {
+    const seen = observed();
+    const database = { transaction: <T>(fn: (tx: Transaction) => Promise<T>) => fn(TX) };
+    await createPolicyHealthSampler({
+      ...seen,
+      clock: () => AT,
+      read: { listActiveWithPlaceholders: () => Promise.resolve([versionIn('ACTIVE')]) },
+      findings: { countQueueBySeverity: () => Promise.reject(new AppError(DATABASE_UNAVAILABLE)) },
+    })(database);
+    expect(
+      seen.records.filter(
+        (record) => record.kind === 'metric' && record.name === POLICY_PLACEHOLDER_ACTIVE.name,
+      ),
+    ).toHaveLength(1);
+    expect(
+      seen.records.some(
+        (record) => record.kind === 'metric' && record.name === RISK_FINDINGS_OPEN.name,
+      ),
+    ).toBe(false);
     expect(
       seen.sink.records.find((record) => record.message === POLICY_HEALTH_FAILURE_MESSAGE),
     ).toMatchObject({ level: 'error', error_code: DATABASE_UNAVAILABLE.code });

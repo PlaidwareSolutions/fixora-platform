@@ -177,6 +177,11 @@ describe('FIX-RISK-005 authorization matrix with the real Authorizer (AC-01 to A
         principal,
       ),
     },
+    {
+      id: 'listRiskQueue',
+      hidden: false,
+      input: call('listRiskQueue', 'GET', '/api/v1/manage/risk-findings', principal),
+    },
   ];
 
   async function refusedWithNothingWritten(
@@ -271,7 +276,7 @@ describe('FIX-RISK-005 authorization matrix with the real Authorizer (AC-01 to A
     expect(decision.status).toBe(404);
   });
 
-  test('AC-03: a platform_admin assignment holds every route (the real Authorizer resolves all ten keys, AC-15)', async () => {
+  test('AC-03: a platform_admin assignment holds every route (the real Authorizer resolves all twelve keys, AC-15)', async () => {
     for (const route of routes(admin)) {
       if (route.id === 'approvePolicyVersion') continue; // the creator may not approve (AC-04)
       const result = await a().call(route.input);

@@ -41,6 +41,8 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0026_risk-findings.sql (FIX-RISK-006)
+  'risk.risk_findings',
   // 0023_diagnosis-application.sql (FIX-DIAG-002)
   'diagnosis.safety_checks',
   'diagnosis.case_openings',
@@ -117,6 +119,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  'risk.guard_risk_finding_update()',
   'diagnosis.media_assets_guard()',
   'diagnosis.reject_delete()',
   'diagnosis.reject_update()',
