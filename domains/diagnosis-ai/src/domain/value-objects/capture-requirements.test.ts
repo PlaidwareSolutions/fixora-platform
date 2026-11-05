@@ -57,7 +57,13 @@ describe('assertCaptureWording', () => {
     refuses((s) => (s.release_status = 'MAYBE'));
     refuses((s) => (s.declined_notice = ''));
     refuses((s) => (s.people_in_frame = { confirmation_key: 'Bad Key', text: 'x' }));
-    refuses((s) => (s.guidance = [{ key: 'a', text: 'x' }, { key: 'a', text: 'y' }]));
+    refuses(
+      (s) =>
+        (s.guidance = [
+          { key: 'a', text: 'x' },
+          { key: 'a', text: 'y' },
+        ]),
+    );
     refuses((s) => (s.version = -1));
     expect(() => {
       assertCaptureWording(null, 't');

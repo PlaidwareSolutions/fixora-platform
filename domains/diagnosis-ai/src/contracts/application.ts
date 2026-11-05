@@ -332,9 +332,7 @@ export interface DiagnosisApplication {
     readonly resolveReviewCase: (reviewId: string) => Promise<string | undefined>;
     readonly getDiagnosticCase: (caseId: string) => ReturnType<typeof getDiagnosticCase>;
     readonly getIntakeQuestions: (caseId: string) => ReturnType<typeof getIntakeQuestions>;
-    readonly getCaptureRequirements: (
-      caseId: string,
-    ) => ReturnType<typeof getCaptureRequirements>;
+    readonly getCaptureRequirements: (caseId: string) => ReturnType<typeof getCaptureRequirements>;
     readonly getAnalysisStatus: (caseId: string) => ReturnType<typeof getAnalysisStatus>;
     readonly getPreliminaryResult: (caseId: string) => ReturnType<typeof getPreliminaryResult>;
     readonly getDiagnosticEvidence: (
