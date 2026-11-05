@@ -120,3 +120,59 @@ Each break was made once on a committed tree, the tests were run and watched fai
 | 9.3 | AC-08, no content in a URL | `flow.ts`: `intakeUrl` gained `&a=1` | 1 failed: the capture test (exact URL). Restored. |
 | 9.4 | AC-09, the denied screen (client) | `diagnose-screens.tsx`: `forbidden` was shown as `unexpected` | E2E AC-09 failed: `[data-state="forbidden"]` not visible. Restored. |
 | 9.5 | AC-09, the denial (server) | `diagnosis.ts`: the new route used `onCase` in place of `visibleCase` | 2 integration tests failed (a stranger got `forbidden`, not the same 404 as an unknown id; the chain test failed too). Restored (the file was restored from the index after the route was committed; an earlier restore before the commit lost the route and it was re-added). |
+
+## 10. Founder round 4 and review fixes (2026-11-05, after the first delivery)
+
+The sections above describe the first delivery (head `8f38923`). This section supersedes them where it says so.
+
+### 10.1 Decisions of the founder, round 4 (recorded in `docs/execution/wave-2/founder-decisions-needed.md` section 1)
+
+1. **Safety order.** A server safety check runs after the safety questions and before the camera opens; the submit check stays the final record; submit moves after capture. Built here as amendment **A-18**. This supersedes M4 (the order) and D4's "every submit ends on review": the intake screen no longer submits.
+2. **No active policy** means held for a person, not refused; a reviewer may conclude such a case with a preliminary result they write; AI analysis stays off until a policy is active; a real `deny` still ends only in a safety close. **Not built here**: it goes with the routing in FIX-DIAG-007 (A-13 carries a note).
+
+### 10.2 What A-18 built
+
+- **Command, not query** (`CheckCaseSafety`, `POST /api/v1/diagnostics/{id}/safety-check`, permission `diagnostic.submit`): section 8 queries read and write nothing; this operation causes a policy decision to be recorded in Trust & Risk and, on `deny`, writes an audit row.
+- **Same check, same input as the submit**: counts of answers and verified media, audio present, property-context version, geography scope. It reads no answer content. **Finding:** the safety questions' answers therefore do not influence the server check today; the policy's declared context has no field for them, and none was invented. Whether the policy should read them is an OD-W2-04 question for the founder and counsel.
+- **Nothing stored but one audit row on deny**: no `safety_checks` row (so the latest stored check still means the submit-time record), no event, no case change. I found no reason this is wrong.
+- **A stop is the server's**: `RequestMediaUpload` runs the same check first and refuses `deny` with `DIAGNOSIS_SAFETY_CHECK_DENIED` (422), nothing written; `review` and no policy do not refuse; a port failure is `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE` (503, retryable) for both operations. The code is in the published errors of both operations.
+- **Test fake**: `createStaticSafetyPolicy` unscripted now answers "no active policy" (what the real system does) instead of rejecting; every existing test that issued an upload link now passes a property context (the command needs one).
+- **Client**: questions, then safety questions, then the check. `deny`: the server's sentence as an alert, no way on, no way back to the answers, no raw outcome code in view. `allow` and `review`: the server's sentence and outcome (review is neither stop nor all-clear), a link to `/diagnose/capture` and "Change my answers". Reloading a draft whose required answers are all saved re-runs the check, so a stop is shown again (MINOR 1). Policy down: the retryable state. The submit code (flow, `diagnostic_submitted` event, tests) was **dead code on this screen and was removed**; FIX-HO-005 builds the submit after capture (its Scope correction says so).
+- **AC-03 ("retried create or submit")** is now proved for the create (E2E lost-response retry with one key; integration: one row for one key; unit) and for the check (unit key reuse; integration: replay gives one audit row). The submit's own idempotency stays proved at the API (`diagnosis-access.integration.test.ts`, exact retry replays) and moves to FIX-HO-005 for the screen.
+
+### 10.3 Review fixes
+
+- **MAJOR 1** done: `release-composition.test.ts` builds `createDiagnosisApplication` with `release: true`, governed settings and media limits: the placeholder set and a missing set throw /intake question set/, a governed set does not. The textual scan assertion was removed.
+- **MAJOR 2** done: AC-07 below; AC-09 below; the requirement carries a dated Scope correction (the ADR wins).
+- **MINOR 1** done and tested (E2E: deny, reload, the stop again). For a **submitted** case the safety result is not readable (no read returns the stored check): the reload shows the status only, "Other status" or "Sent" with no safety claim. Residual for FIX-HO-007.
+- **MINOR 2** done: a known or unknown outcome without server wording (including `deny`) is the fixed neutral "We could not show a result / contact support" state; unit, view and E2E tests; it never reads as sent.
+- **MINOR 3** done: the oracle test compares the whole envelope minus `correlation_id` and `request_id`.
+- **MINOR 4** done: clearing a saved text answer sends an empty answer (the API accepts it; it empties, never deletes); unit test.
+- **MINOR 5** done: `createGuard` (one run at a time) on the create, the save and the check, with a unit test.
+- **MINOR 6** done: the stop screen shows no raw outcome code; `data-outcome` stays for tests.
+
+### 10.4 Acceptance criteria after round 4, in plain words
+
+- **AC-01 met**: E2E and integration run create, questions, answers, safety questions and the server check against the real API.
+- **AC-02 partly met**: saved answers survive a reload (the screen resumes at the first step lacking a required answer; Back shows the earlier answers); typed and unsaved text survives a session expiry but not a reload (by decision, nothing is stored in the browser).
+- **AC-03 met** for the create and the check as in 10.2; the submit part moves to FIX-HO-005.
+- **AC-04 met**: a stop comes from the server `deny` only, on the check and again as a refusal of the upload link; a client-only stop is not possible.
+- **AC-05 met**: states have screens and tests (loading, empty, error and retry, conflict, forbidden, session expired, offline, server down, policy down, neutral).
+- **AC-06 met**: only `api.call` of six named operations in the new files.
+- **AC-07 met**: labels, legends, error association and axe on every screen in E2E, plus a keyboard-only E2E pass (start radio and button, questions, safety radios with arrow keys, the check button, the onward link).
+- **AC-08 met**: capture test with the real reporter, E2E request and console checks, and the audit row on deny holds no answer (integration).
+- **AC-09 not met as written**: a household member is allowed by ADR-0012 R20 and migration `0024`. As corrected in the requirement (a principal with no grant is denied by the API and the screen shows access denied) it is met.
+
+### 10.5 Break-by-hand record, round 4
+
+| # | Rule | Break | Result |
+| --- | --- | --- | --- |
+| 10.5.1 | A stop is not client-only | `media-commands.ts`: the `deny` refusal in `RequestMediaUpload` removed | 1 integration test failed (the refusal test). Restored. |
+| 10.5.2 | The check reports the policy outcome | `case-commands.ts`: `CheckCaseSafety` always answers `allow` | 2 integration tests failed (review outcome; deny audit row). Restored. |
+
+### 10.6 Not done
+
+- Decision 2 (held-for-a-person, reviewer-written preliminary result) is FIX-DIAG-007's.
+- Whether the safety answers should be policy input is open (OD-W2-04).
+- The safety result of a submitted case is not readable (FIX-HO-007).
+
