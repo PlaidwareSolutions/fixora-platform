@@ -23,7 +23,7 @@ Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE a
 | 15 | FIX-HOME-007 | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | Cannot until OD-0011-2 and OD-RISK-002-04 are decided | OD-0011-2, OD-RISK-002-04 |
 | 16 | FIX-ID-006 | Customer & Identity: homeowner privacy controls and data export | Cannot (as a whole) | OD-0011-2, OD-W2-08, OD-W2-11 |
 | 17 | FIX-EVT-003B | Events: redispatch of a job lost from Redis after publication | done: merged 2026-11-04, PR #208 (`ce69f84`) | None (decided 2026-11-03) |
-| 18 | FIX-OPSW-001 | Authentication/role-gated shell (moved from Wave 8) | Cannot; requirement file not yet written | Before the invited beta (OD-W2-05) |
+| 18 | FIX-OPSW-001 | Authentication/role-gated shell (moved from Wave 8) | Built in the repository (PR #224, not DONE); requirement file `docs/requirements/wave-2/FIX-OPSW-001.md`. **Not live before the review routes declare staff multi-factor (plan H-5a); not usable by staff until OD-OPSW-001-04 and OD-OPSW-001-05 are decided** | Before the invited beta (OD-W2-05); OD-OPSW-001-01 to -06 |
 | 19 | FIX-OPSW-005 | AI review queue/workbench (moved from Wave 8) | Cannot; requirement file not yet written | Before the invited beta (OD-W2-05) |
 | 20 | FIX-VS-002 | Video-first Diagnose end-to-end | Cannot | OD-W2-01, OD-W2-09 (real provider part); beta checklist |
 

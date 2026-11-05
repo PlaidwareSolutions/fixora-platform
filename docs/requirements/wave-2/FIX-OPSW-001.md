@@ -34,7 +34,7 @@ A person opens any page of `operations-web`.
 
 ## Primary Flow
 
-1. The server renders the page frame only. Every page, including a path that does not exist, is inside one access gate in the root layout; the gate shows nothing of the application until the server has said yes (deny by default).
+1. Every page, including a path that does not exist, is inside one access gate in the root layout, and the gate is a client component. It renders nothing of the application until the server has said yes (deny by default). Because it is client side, a page's own server output would still travel in the document to a visitor who is not admitted, so every page is a client component that holds no data and no text about a person (a scan enforces it); protected data is read through the API, which authorises it.
 2. Signed out: the gate shows "sign in required" with the sign-in form (email one-time code, the method that works live). No API call other than the provider's own is made.
 3. Signed in: the gate calls `getCurrentUserContext` through `@fixora/api-client`. Access is granted only when the server answers a registered, `ACTIVE` account holding the Operations entry permission. Anything else is a denial.
 4. Granted: the shell shows the frame (skip link, header, navigation built from the server's permission list, sign-out) and the page. Wave 2 has one page, the Operations home (`/ops`), whose content is a placeholder marked not for release.
@@ -73,7 +73,7 @@ None server-side. Client session states are the `@fixora/auth-client` states; th
 ## Business Rules / Invariants
 
 - The server decides who is staff. The client holds no role name and no authority: the entry permission key is read from the server's list and is used for presentation only (ADR-0012 R19); every Operations call made by later requirements is authorised again by the server.
-- A staff session is not usable as a homeowner session and the reverse. The staff gate admits only an account that holds the Operations entry permission; the household permissions are held through household membership, which a staff role does not confer (ADR-0012 R17); the two applications are separate origins, so neither sees the other's provider session; the staff application refuses the test sign-in provider outside development.
+- Staff and homeowner sessions are kept apart by admission, not by the credential. What is true: the two applications are separate origins, so each has its own provider cookies (one per host); the staff application admits an account only when the server's permission list holds the entry permission, and the household permissions come from household membership, which a staff role does not confer (ADR-0012 R17); the staff application refuses the test sign-in provider outside development. What is **not** true: there is one identity-provider project and one bearer credential type for both applications, so the API cannot tell a "staff session" from a "homeowner session" by the credential. A staff account can hold a 30-day session created in the homeowner application (30 days is the homeowner length, OD-HO-001-04 item 7) and send it to the API; it is admitted for what the server's permission list says, and that session does not end after 8 hours. This breaks the staff 8-hour rule of OD-HO-001-04 item 7. The client-side 8-hour request and cap do not repair it (see OD-OPSW-001-04).
 - Deny by default: a new route or a new state that is not mapped is a denial.
 - No session material in `localStorage`, `sessionStorage`, a cookie written by Fixora code, a URL, a log line, a report or a bundle.
 - Every API call goes through `@fixora/api-client`.
@@ -129,11 +129,11 @@ None in the shell (no action). Sign-in and permission denials are the identity p
 
 ## Observability
 
-A vendor-neutral reporter that drops any field named like a credential, key, email address or subject. Events: `access_denied` and `load_failed` with a closed state and the correlation id; no account, permission or route data.
+A vendor-neutral reporter that drops any field named like a credential, key, email address or subject. Events: `access_denied` (a refusal of the person), `access_check_failed` (the server or network failed) and `sign_in_failed` (a stable reason), each with a closed state and, where there is one, the correlation id; no account, permission or route data. The sink is the browser console in development and silent when deployed (no vendor is chosen, OD-HO-001-05), so nothing is observed in Staging or Production until a requirement connects one.
 
 ## Security / Privacy
 
-Per-request nonce CSP with `strict-dynamic`, `frame-ancestors 'none'`, `connect-src` the API origin and the provider's origins only; `Cache-Control: no-store`; `X-Robots-Tag` and page metadata `noindex`; no third-party script. Session transport is ADR-0013 option A. Staff sessions are requested at 8 hours (OD-HO-001-04 item 7); a client-requested length is not a server cap, so the provider project's own maximum is an owner hand-off.
+Per-request nonce CSP with `strict-dynamic`, `frame-ancestors 'none'`, `connect-src` the API origin and the provider's origins only; `Cache-Control: no-store`; `X-Robots-Tag` and page metadata `noindex`; no third-party script. Session transport is ADR-0013 option A. Staff sessions are requested at 8 hours (OD-HO-001-04 item 7); a client-requested length is not a server cap, and a homeowner-created session is not limited at all (see Business Rules and OD-OPSW-001-04). Session transport is ADR-0013 option A, whose decisions 1 and 3 are not settled for staff (OD-OPSW-001-05).
 
 ## Offline Behavior
 
@@ -145,7 +145,7 @@ None. HTTP re-ask on the triggers above.
 
 ## Ops Fallback
 
-The "contact" paths of the denial screens point to a support placeholder marked not for release.
+The "who to contact" text of the denial screens is a placeholder marked not for release on the screen itself.
 
 ## Feature Flags
 
@@ -157,12 +157,13 @@ None: no client flag store exists.
 - AC-02 A signed-in account whose permission list from the server lacks the entry permission sees the forbidden screen and none of the shell.
 - AC-03 An unregistered account and an account that is not `ACTIVE` each get their own screen.
 - AC-04 When the API refuses the credential (on entry or at a later re-ask) the shell is removed and the session-ended screen with the form is shown; signing in again re-asks the server.
+- AC-04b While the provider answers a sign-in the form stays on screen, so the code step and a failure are shown; every screen reached while signed in (forbidden, not registered, restricted, second factor, server down) offers sign-out.
 - AC-05 Each server-down state (unavailable, offline, timeout, rate limit, unexpected) has a screen with a retry and, for unexpected, the correlation id; the shell is not shown.
 - AC-06 `AUTH_MULTI_FACTOR_REQUIRED` has its own screen and is not mapped to "sign in again".
 - AC-07 A granted staff account sees the shell with navigation built from the server's permission list; the client holds no role literal.
 - AC-08 The entry permission is in the permission seed for the Wave 2 reviewer role and in no household role's cells (a test reads the migrations).
 - AC-09 The staff app refuses the test sign-in provider outside development, requests an 8-hour session, and offers only the email-code method; a deployment without the public variables shows "sign-in is not available" and still answers `/health`.
-- AC-10 No credential, token or session value reaches a URL, a log, a report, browser storage or the built bundle (source scans, the reporter test and `pnpm bundles:check`).
+- AC-10 No credential, token or session value reaches a URL, a log, a report, browser storage or the built bundle by Fixora code (the provider's own cookies are the provider's; source scans, the reporter test and `pnpm bundles:check`).
 - AC-11 Every API call is `api.call('getCurrentUserContext', ...)`; no other HTTP use exists in the app (source scan).
 - AC-12 Security headers are set on every page response and not on `/health`.
 - AC-13 Accessibility: skip link, landmarks, labelled fields, `role="alert"` on denials, visible focus (static checks; an axe browser run is not part of this requirement, see Out of Scope).
@@ -182,7 +183,7 @@ The one operation exists in the generated table and the entry permission is in t
 
 ## E2E Tests
 
-None in this requirement: the E2E harness composes one web origin and the homeowner app (plan D14).
+Playwright over `next start` of the built app (`apps/operations/e2e`), with the provider and the API stubbed in the browser by `route()` (plan D14): signed out makes zero API requests; email, code, the server read and the shell; a `/me` without the permission shows forbidden and sign-out works; regaining focus after a 403 removes the shell; server down and retry; the CSP on `/healthzzz`. Run by `pnpm test:e2e`. The stubs prove this app, not the provider or the API.
 
 ## Failure Tests
 
@@ -194,7 +195,7 @@ All failure flows above, each as its own test.
 - Staff multi-factor enrolment and challenge screens, the adapter calls they need and the server enforcement on a route (hand-off H-5; the shell only recognises the server's answer).
 - Step-up (recent sign-in) screens for power actions (they arrive with the first power action).
 - Staff provisioning (registering a staff account and assigning the role), search, notifications, analytics beyond the reporter.
-- A Playwright journey and axe browser checks (plan D14).
+- Axe browser checks and cross-browser runs: waived under Client & Experience Standard section 34 for this shell, required before the first data screen (plan section 4.6).
 - A shared package for the code copied from the homeowner app (follow-up).
 
 ## Open Decisions
@@ -204,7 +205,9 @@ All failure flows above, each as its own test.
 | OD-OPSW-001-01 | Public origin of `operations-web` per environment (and the Cloudflare host binding) | Founder (owner action) | Running the shell on Development or Staging |
 | OD-OPSW-001-02 | The origin added to `API_CORS_ALLOWED_ORIGINS` and to the identity provider project's allowed domains | Founder (owner action) | Sign-in and the API call from the browser |
 | OD-OPSW-001-03 | Staff multi-factor: server enforcement on the staff routes, the TOTP setting in the provider project, and the enrolment and challenge screens | Founder (setting) and engineering (screens) | The invited beta; not the shell |
-| OD-OPSW-001-04 | The provider project's maximum session length for staff (8 hours) | Founder (owner action) | Treating 8 hours as enforced |
+| OD-OPSW-001-04 | How the staff 8-hour session rule (OD-HO-001-04 item 7) is enforced. A project-wide provider limit would also cut homeowners, so the options are (a) a server-side staff session-age check beside `requiredFactors` in the API pipeline, or (b) a separate provider project for staff. Not chosen here | Founder | Treating 8 hours as enforced; staff use |
+| OD-OPSW-001-05 | Session transport for staff: ADR-0013 decisions 1 and 3 (option A now, revisit before the beta; engineering's view is a backend-for-frontend for the staff consoles at the latest when they ship). The founder chooses A, B or C | Founder | Staff use; blocks it |
+| OD-OPSW-001-06 | Operations origin lock and access mechanism at the edge: `platform/security/edge/baseline.json` lists operations-web as `access: restricted` with `accessMechanism` unresolved (OD-SEC-002-06) and `originLock` unresolved (OD-SEC-002-07); tied to the hostname hand-off (OD-OPSW-001-01) | Founder | Running live |
 | OD-W2-07 | Wording of anything beyond functional UI text | Counsel | Release |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented.
@@ -218,5 +221,6 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Observability added; no sensitive content in logs, events or analytics
 - [ ] Failure and Ops behaviour implemented as stated
 - [ ] Docs updated: `apps/operations/README.md`, `.env.example`
+- [ ] Status wording when done: "Built and proved in the repository. Not deployed, not usable by staff. Staff MFA unenforced, session transport undecided. Does not meet the invited-beta gate on its own."
 - [ ] Independent review recorded at tier HIGH (operating model section 3) and `/security-review` run
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge

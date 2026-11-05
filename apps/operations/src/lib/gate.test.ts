@@ -57,11 +57,49 @@ describe('gate (AC-01 to AC-06, AC-09)', () => {
     });
   });
 
-  it('shows loading while restoring, signing in, signing out or waiting for the server', () => {
-    for (const status of ['restoring', 'signing_in', 'signing_out'] as const) {
+  it('shows loading while restoring, signing out or waiting for the server', () => {
+    for (const status of ['restoring', 'signing_out'] as const) {
       expect(run(status, GRANTED)).toMatchObject({ state: 'loading' });
     }
     expect(run('signed_in', CHECKING)).toMatchObject({ state: 'loading', signIn: false });
+  });
+
+  it('keeps the sign-in form on screen while the provider answers, so the code step and a failure survive (B1)', () => {
+    for (const access of [GRANTED, CHECKING]) {
+      expect(run('signing_in', access)).toEqual({
+        kind: 'screen',
+        state: 'sign_in_required',
+        signIn: true,
+      });
+    }
+  });
+
+  it('offers sign-out on every screen reached while signed in, and on none reached while signed out (M1)', () => {
+    const denials = [
+      'forbidden',
+      'not_registered',
+      'account_restricted',
+      'second_factor_required',
+      'unavailable',
+      'offline',
+      'timeout',
+      'rate_limited',
+      'unexpected',
+      'session_expired',
+    ] as const;
+    for (const state of denials) {
+      expect(run('signed_in', { phase: 'denied', state })).toMatchObject({ signOut: true });
+    }
+    expect(run('signed_in', CHECKING)).toMatchObject({ signOut: true });
+    for (const status of [
+      'restoring',
+      'signed_out',
+      'signing_in',
+      'session_expired',
+      'unavailable',
+    ] as const) {
+      expect('signOut' in run(status, GRANTED)).toBe(false);
+    }
   });
 
   it('a provider outage is its own screen with a restore retry', () => {

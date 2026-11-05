@@ -50,7 +50,15 @@ describe('the entry permission and the seed (AC-08)', () => {
   });
 
   it('is in no customer-kind role grant', () => {
-    expect(allSql).not.toMatch(/customer[^;]*diagnostic\.review\.read/i);
+    // every role-permission statement that names the key selects `platform_admin` only
+    const roles = statements(allSql, 'identity.role_permissions').filter((s) =>
+      s.includes(permission),
+    );
+    for (const grant of roles) {
+      expect(
+        [...grant.matchAll(/r\.key\s*(?:=|IN)\s*\(?\s*'([a-z_]+)'/g)].map((m) => m[1]),
+      ).toEqual(['platform_admin']);
+    }
   });
 });
 

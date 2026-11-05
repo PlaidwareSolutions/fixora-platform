@@ -37,7 +37,16 @@ None was done by this lane (no Railway, Cloudflare, provider or manifest action)
 | H-5b | Enable TOTP in the provider project | Owner (dashboard) | MFA screens |
 | H-5c | Build the TOTP enrol and challenge screens and the adapter calls (port extension) | A requirement the lead names (this one is shell only) | Beta |
 | H-6 | A staff account and the `platform_admin` assignment on Development and Staging | Owner / engineer with an audited procedure | Anyone being admitted live |
-| H-7 | Set the provider project's maximum session length for staff, or accept that 8 hours is requested by the client only | Owner (dashboard) | Treating 8 hours as enforced |
+| H-7 | How the staff 8-hour session rule is enforced. A project-wide provider limit would cut homeowners (30 days) too. Options: (a) a server-side staff session-age check beside `requiredFactors` in the API pipeline, or (b) a separate provider project for staff. **Not chosen here; the founder decides** (OD-OPSW-001-04). Until then a staff account can hold a 30-day session made in the homeowner application, and it is admitted for what the permission list says | Founder | Staff use |
+| H-8 | ADR-0013 decisions 1 and 3: option A (bearer from the provider's script-readable cookies) was accepted for Development, Staging and the alpha, with a revisit before the beta; engineering's view is a backend-for-frontend for the staff consoles at the latest when they ship. The founder chooses A, B or C for staff. **Blocks staff use** (OD-OPSW-001-05) | Founder | Staff use |
+| H-9 | `platform/security/edge/baseline.json` lists `operations-web` as `access: restricted` with `accessMechanism` unresolved (OD-SEC-002-06) and `originLock` unresolved (OD-SEC-002-07). Resolve with H-1: no hostname without an access mechanism | Founder, FIX-DEP-004 | Running live |
+| H-10 | How the gate learns `AUTH_MULTI_FACTOR_REQUIRED`: `GET /me` cannot answer it (it declares no `requiredFactors`, and the shell must not add one: it would stop a homeowner learning they are one, and `/me` is open to every status). The gate learns it from the first staff-only route that declares `requiredFactors: 'multi'` (H-5a); until a route the shell calls declares it, the gate cannot show that screen live. Decision for H-5a: either FIX-OPSW-005 makes its first call part of the admission check, or a dedicated read-only staff session probe route is added to the contract | Lead, FIX-OPSW-005 | MFA screen being live |
+| M-1 | `loginOrCreate` lets any visitor who can reach the sign-in form create a provider user (the adapter's email-code call creates the account if none exists). Fixora then registers nothing and admits nothing, but the provider user exists. Decide for FIX-OPSW-005 or H-5c whether staff sign-in should use login-only | FIX-OPSW-005 or H-5c | |
+| M-2 | Draft loss on transient failures (D8) | FIX-OPSW-005 | |
+| M-3 | The shared `classifyFailure` mapping reads `AUTH_MULTI_FACTOR_REQUIRED` as `session_expired`; the app overrides it locally. Correct it in `@fixora/api-client` when a shared change is allowed | Lead | |
+| M-4 | Shared-code copies (D15): backlog row for a shared client-foundation package (reporter, headers, settings, state view, notices, app context) | Lead (backlog) | |
+| M-5 | No `error.tsx` or `global-error.tsx`: a render error shows Next's default error page inside no gate. Add with FIX-OPSW-005 | FIX-OPSW-005 | |
+| R-1 | **Rule: the shell is not live before H-5a.** FIX-OPSW-005 must not be reachable by any staff account on a deployed environment until the review routes declare `requiredFactors: 'multi'`, H-7 and H-8 are decided. Recorded in `docs/execution/wave-2/backlog.md` and the execution sequence | Lead | Beta |
 
 ## 3. Phase 1 plan
 
@@ -56,13 +65,13 @@ One new client behaviour, one gate. Everything that is a decision about a person
 | D5 | Failure mapping reuses `classifyFailure` and adds one local rule: `AUTH_MULTI_FACTOR_REQUIRED` is `second_factor_required` (the shared mapping calls it `session_expired`, which would invite "sign in again", a loop). `AUTH_RECENT_SIGN_IN_REQUIRED` stays session-ended (ADR-0014 decision 5). Any state not mapped is `unexpected` with the correlation id. | Honest cure on the screen. |
 | D6 | `gate()` is a pure function of (configured, session state, access state) returning one screen or the shell. The React gate only feeds it. | Every state is testable without a DOM (the homeowner pattern renders static markup; effects cannot run in it). |
 | D7 | Re-ask on `visibilitychange` to visible, `online`, a session change (including a different person: new epoch) and retry. While re-asking, the last grant stays; any non-success answer replaces it with the denial. No timer. | A revoked permission is seen on return; the server enforces on every later call. A polling interval would be an invented figure; FIX-OPSW-005 adds one if freshness needs it (specification section 12). |
-| D8 | The session-ended screen removes the shell (the homeowner app keeps the screen mounted to save typed input). | Operations has nothing to save in the shell, and privileged content must not stay on screen after the session ended. |
-| D9 | Settings: `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER`, `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` are optional in the `operations` public section; absent or incomplete means provider `none` and "sign-in is not available". Fixture only in development; the identity provider needs its token; the API origin must be https (loopback http in development). Staff session request: 480 minutes. | M3, OD-HO-001-04 item 7. |
+| D8 | The session-ended screen removes the shell (the homeowner app keeps the screen mounted to save typed input). | Operations has nothing to save in the shell, and privileged content must not stay on screen after the session ended. | Conflict stated: a transient failure at a re-ask (server down, offline) also removes the shell and the page's unsent local state; Operations App Specification section 10 says session expiry preserves safe drafts. The shell has no draft; FIX-OPSW-005 must keep drafts outside the gated subtree or revisit this (hand-off M-2).
+| D9 | Settings: `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER`, `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` are optional in the `operations` public section. Provider absent or `none` means not configured and "sign-in is not available". A provider that is set but incomplete (no API origin, or the identity provider without its token, or the test provider outside development, or a non-https API origin) is a misconfiguration: the app refuses to serve pages and `/health` answers 503 `misconfigured` (without naming the key), so a deployment cannot look healthy while every page fails. Staff session request: 480 minutes. |
 | D10 | Vendor named only in the three modules the architecture rule allows; they are added to the rule's list (`tests/architecture`, additive). | `ARCH_VENDOR_SDK_SINGLE_MODULE`. |
 | D11 | Headers and proxy as the homeowner app, plus `X-Robots-Tag: noindex, nofollow` and page metadata `robots`. | Restricted-access application. |
-| D12 | The reporter is copied with its redaction; events are `access_denied` and `load_failed` with a state and correlation id. No funnel events (the specification's analytics list has none for the shell). | Spec sections 15 and 20. |
+| D12 | The reporter is copied with its redaction. Events: `access_denied` (a refusal of the person), `access_check_failed` (server or network failure), `sign_in_failed` (a stable reason). No funnel events. The sink is the browser console in development and silent when deployed. |
 | D13 | The navigation is a table of (label, path, permission). Wave 2 has one entry: the home. Nothing is added for screens that do not exist. | "Role-gated" without inventing screens. |
-| D14 | No Playwright journey: extending the harness means a second web origin in the API's E2E composition (`apps/api/src/test-support`) and `tests/e2e`, both shared with other lanes. Proof is unit, integration (real session controller and API client over a recording `fetch`) and source/contract tests. Recorded as a gap. | Scope and lane ownership. |
+| D14 | Browser test inside the app, not the shared harness: `apps/operations/e2e` (Playwright, `next start` of the built app on port 3121 or `E2E_OPS_PORT`, provider and API answered by `route()`). Added `test:e2e` to the app and `@fixora/operations-web#build` to the `test:e2e` task of `turbo.json`. The stubs prove the app, not the provider or the API. |
 | D15 | Code copied from the homeowner app (reporter, security headers, settings, state view, notices, app context) is a follow-up for a shared package, not done here. | The HO-005 lane owns `apps/homeowner`. |
 
 ### 3.3 Operations called
@@ -75,20 +84,21 @@ One new client behaviour, one gate. Everything that is a decision about a person
 
 | AC | Proof |
 | --- | --- |
-| AC-01 | `gate.test.ts` (signed_out for all inputs), `access-gate.test.tsx` (sign-in form, no shell, no call), `api-flow.test.ts` (no request while signed out) |
+| AC-01 | `gate.test.ts` (signed_out for all inputs), `access-gate.test.tsx` (sign-in form, no shell, no call), `load-access.test.ts` (no request while signed out) |
 | AC-02 | `access.test.ts` (homeowner permission list denied), `gate.test.ts`, rendering test |
 | AC-03 | `access.test.ts`, `gate.test.ts`, rendering tests |
-| AC-04 | `api-flow.test.ts` (401 renews once, then the session is expired), `gate.test.ts`, rendering |
-| AC-05 | `access-view.test.ts` (503, network, timeout, 429, malformed), rendering with retry and reference |
-| AC-06 | `access-view.test.ts`, rendering |
+| AC-04 | `load-access.test.ts` (401 renews once, then the session is expired), `gate.test.ts`, rendering |
+| AC-05 | `access.test.ts`, `load-access.test.ts` (503, network, timeout, 429, malformed), rendering with retry and reference |
+| AC-06 | `access.test.ts`, `load-access.test.ts`, rendering |
 | AC-07 | `access.test.ts` (navigation from permissions), source scan for role literals |
 | AC-08 | `seed.contract.test.ts` |
-| AC-09 | `settings.test.ts`, `sign-in-provider.test.ts`, `unconfigured` rendering test |
+| AC-09 | `settings.test.ts`, `sign-in-provider.test.ts`, `access-gate.test.tsx` (not configured), `app/health/route.test.ts` |
 | AC-10 | `source-scan.test.ts` (no storage, cookie, console of data), `reporting.test.ts`, `pnpm bundles:check` in the battery |
-| AC-11 | `source-scan.test.ts`, `contract.test.ts` |
-| AC-12 | `security-headers.test.ts` |
-| AC-13 | rendering tests (landmarks, labels, roles) |
+| AC-11 | `source-scan.test.ts`, `seed.contract.test.ts` |
+| AC-12 | `security-headers.test.ts`, `proxy.test.ts` (the matcher), browser test (CSP on `/healthzzz`, none on `/health`) |
+| AC-13 | rendering tests (landmarks, labels, roles); axe waiver, section 4.6 |
 | AC-14 | this section, the README |
+| Browser | `apps/operations/e2e/specs/shell.spec.ts` (Playwright over `next start`, provider and API stubbed with `route()`): signed out makes zero API requests; email, code, `/me`, shell; a `/me` without the permission is forbidden and sign-out works; focus return with a 403 removes the shell; server down and retry; CSP on `/healthzzz`. Run by `pnpm test:e2e` (turbo) |
 
 ### 3.5 Critique round (self, two lenses)
 
@@ -118,8 +128,8 @@ Each break is one edit, a run of the named test (it must fail), then `git checko
 | B2 | Non-active denied | drop the `ACTIVE` check | `access.test.ts` |
 | B3 | Signed out shows nothing | `gate()` returns the shell for `signed_out` | `gate.test.ts` |
 | B4 | Session ended removes the shell | `gate()` returns the shell for `session_expired` | `gate.test.ts` |
-| B5 | MFA is its own state | remove the local rule so the shared mapping returns `session_expired` | `access-view.test.ts` |
-| B6 | Server down has a screen | map `503` to allowed/empty | `access-view.test.ts` |
+| B5 | MFA is its own state | remove the local rule so the shared mapping returns `session_expired` | `access.test.ts`, `load-access.test.ts` |
+| B6 | Server down has a screen | map `503` to allowed/empty | `access.test.ts`, `load-access.test.ts` |
 | B7 | Fixture refused outside development | remove the check in `settings.ts` | `settings.test.ts` |
 | B8 | Seed tie | change the constant to a key the seed does not hold | `seed.contract.test.ts` |
 | B9 | Report field allow-list | drop the `!ALLOWED.has(name)` test in the reporter | `reporting.test.ts` |
@@ -150,6 +160,10 @@ Positive controls go through the real reporter and the real session controller, 
 - No Playwright journey and no axe run (D14); accessibility is checked on the markup only (landmarks, labels, roles).
 - Nothing was run against a deployed environment, the real API or the real identity provider (hand-offs H-1 to H-4).
 - The staff-session-as-homeowner rule is proved by the permission seed (a test reads the migrations) and by each application admitting on the server's list; there is no test that drives the real authorizer against a staff and a homeowner principal from this app. The server-side matrix tests (`authorization-matrix.integration.test.ts`, `diagnosis-matrix.integration.test.ts`) cover the reviewer routes; they were not re-run for this requirement beyond the battery.
+
+### 4.6 Waivers
+
+**Accessibility (axe) browser checks, Client & Experience Standard section 34 ("Accessibility checks", "Cross-browser checks appropriate to audience"):** waived for this requirement. Reason: the shell has no data screens; the markup checks (landmarks, labels, roles, state announcements) run in the component tests and the browser test asserts roles and names by accessible name. Not waived: they are required before FIX-OPSW-005 ships its first data screen and before the invited beta. Cross-browser: Chromium only (the audience is staff on a managed desktop browser; not decided by the founder). The waiver needs the lead's or the owner's acceptance; it is recorded here so it is not silent.
 
 ### 4.4 Break by hand (after the commit `3d72466`)
 

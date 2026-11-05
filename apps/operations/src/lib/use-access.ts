@@ -6,6 +6,14 @@ import type { AccessState } from './access';
 import { useServices, useSessionState } from './app-context';
 import { loadAccess } from './load-access';
 
+const REFUSALS: ReadonlySet<string> = new Set([
+  'forbidden',
+  'not_registered',
+  'account_restricted',
+  'second_factor_required',
+  'session_expired',
+]);
+
 /**
  * The server's access answer for the signed-in person (FIX-OPSW-001 D7). Asked when the session
  * becomes signed in, when the tab becomes visible again, when the browser comes back online, for a
@@ -41,9 +49,11 @@ export function useAccess(): { readonly access: AccessState; readonly retry: () 
       if (!live) return;
       setStored({ epoch, access });
       if (access.phase === 'denied') {
+        // a refusal of the person and a failure of the server or network are different events
+        const refused = REFUSALS.has(access.state);
         reporter.report({
           kind: 'error',
-          name: 'access_denied',
+          name: refused ? 'access_denied' : 'access_check_failed',
           route: `/${window.location.pathname.split('/')[1] ?? ''}`,
           state: access.state,
           ...(access.reference === undefined ? {} : { correlationId: access.reference }),

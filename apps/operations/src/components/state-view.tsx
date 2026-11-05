@@ -67,6 +67,15 @@ const COPY: Readonly<Record<ScreenState, { readonly title: string; readonly body
   },
 };
 
+/** States whose copy points the person to an administrator: the path is a placeholder, not for release. */
+const CONTACT_STATES: ReadonlySet<ScreenState> = new Set([
+  'forbidden',
+  'not_registered',
+  'account_restricted',
+  'second_factor_required',
+  'unexpected',
+]);
+
 export function StateView({
   state,
   reference,
@@ -92,6 +101,9 @@ export function StateView({
           Try again
         </button>
       )}
+      {CONTACT_STATES.has(state) ? (
+        <p className="notice">Who to contact: a placeholder, not for release.</p>
+      ) : null}
       {reference === undefined || loading ? null : (
         <p>
           Support reference: <code data-testid="support-reference">{reference}</code>

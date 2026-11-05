@@ -8,6 +8,7 @@ import { useAccess } from '../lib/use-access';
 import { SessionNotice } from './session-notice';
 import { ShellFrame } from './shell-frame';
 import { SignInForm } from './sign-in-form';
+import { SignOutButton } from './sign-out-button';
 import { StateView } from './state-view';
 
 /**
@@ -69,6 +70,7 @@ export function GateView({
             <SignInForm />
           </>
         ) : null}
+        {outcome.signOut === true ? <SignOutButton /> : null}
       </main>
     </>
   );

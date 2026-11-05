@@ -20,6 +20,11 @@ function files(dir: string): string[] {
   });
 }
 
+/** The pages (not the layout, not tests): every one must be a client component with no data. */
+const PAGES = files(join(SRC, 'app'))
+  .filter((path) => /[\\/]page\.tsx$/.test(path))
+  .map((path) => ({ path: path.slice(SRC.length + 1), text: readFileSync(path, 'utf8') }));
+
 const SOURCES = files(SRC).map((path) => ({
   path: path.slice(SRC.length + 1),
   text: readFileSync(path, 'utf8'),
@@ -35,6 +40,15 @@ function hits(pattern: RegExp): string[] {
 describe('source scans', () => {
   it('finds the sources it is meant to scan', () => {
     expect(SOURCES.length).toBeGreaterThan(10);
+  });
+
+  it('every page is a client component, not async, with no data import (review M6)', () => {
+    expect(PAGES.length).toBeGreaterThan(0);
+    for (const { path, text } of PAGES) {
+      expect(text.startsWith("'use client'"), path).toBe(true);
+      expect(text.includes('export default async function'), path).toBe(false);
+      expect(/from '\.\.?\/.*(lib\/|api)|@fixora\/api-client|fetch\(/.test(text), path).toBe(false);
+    }
   });
 
   it('uses no browser storage and writes no cookie, except handing the tab storage to the provider', () => {

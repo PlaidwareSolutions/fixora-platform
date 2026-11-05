@@ -107,10 +107,12 @@ describe('loadAccess', () => {
 
   it('shows the missing second factor as its own state and leaves the session signed in', async () => {
     const { session } = await signedIn();
-    const { client } = api([problem(401, 'AUTH_MULTI_FACTOR_REQUIRED')]);
+    const { client, seen } = api([problem(401, 'AUTH_MULTI_FACTOR_REQUIRED')]);
     // the shared status mapping reads a 401 as an expired credential; the app's own rule wins
     const access = await loadAccess(client, session);
     expect(access).toMatchObject({ phase: 'denied', state: 'second_factor_required' });
+    expect(seen).toHaveLength(1); // no renewal, no resend
+    expect(session.getState().status).toBe('signed_in');
   });
 
   it.each([
@@ -118,15 +120,39 @@ describe('loadAccess', () => {
     ['the network failing', () => new Error('offline'), 'offline'],
     ['a malformed answer', () => new Response('<html>', { status: 200 }), 'unexpected'],
     ['an unknown server error', () => problem(500, 'INTERNAL_UNEXPECTED'), 'unexpected'],
+    ['a rate limit', () => problem(429, 'RATE_LIMITED'), 'rate_limited'],
+    ['the API deadline', () => problem(504, 'API_REQUEST_TIMEOUT'), 'timeout'],
+    ['a refusal by the server', () => problem(403, 'AUTH_FORBIDDEN'), 'forbidden'],
   ] as const)('denies on %s', async (_label, make, state) => {
     const { session } = await signedIn();
     const { client } = api([make()]);
     expect(await loadAccess(client, session)).toMatchObject({ phase: 'denied', state });
   });
 
-  it('makes no request while signed out: the credential hook yields nothing and no call is made by the gate', async () => {
+  it('a client-side timeout is the timeout state', async () => {
+    const { session } = await signedIn();
+    const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
+    const client = createApiClient({
+      baseUrl: 'https://api.example.test',
+      client: { app: 'operations-web', version: 't', buildId: 't' },
+      credential: () => CREDENTIAL,
+      timeoutMs: 1,
+      fetch: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(abort);
+          });
+        }),
+    });
+    expect(await loadAccess(client, session)).toMatchObject({ phase: 'denied', state: 'timeout' });
+  });
+
+  it('signed out, the session yields no credential, so the client sends none', async () => {
     const { session } = await signedIn('signed_out');
     expect(session.getState().status).toBe('signed_out');
+    const { client, seen } = api([ok(STAFF)], () => undefined);
+    await client.call('getCurrentUserContext', {});
+    expect(seen[0]?.headers.authorization).toBeUndefined();
     expect(await session.credential()).toBeUndefined();
   });
 });

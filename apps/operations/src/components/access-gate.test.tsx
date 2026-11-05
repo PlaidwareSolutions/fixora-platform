@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { OPERATIONS_ENTRY_PERMISSION } from '../lib/access';
+import { OPERATIONS_ENTRY_PERMISSION, accessFromResult } from '../lib/access';
 import { type GateOutcome, type ScreenState, gate } from '../lib/gate';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../lib/test-services';
 import { GateView } from './access-gate';
@@ -61,9 +61,26 @@ describe('GateView: the shell is shown for the shell outcome only', () => {
     const markup = view(screen(state));
     expect(markup).not.toContain(SECRET);
     expect(markup).not.toContain('aria-label="Main"');
+    // a screen without a session offers no sign-out (the gate sets `signOut` only when signed in)
     expect(markup).not.toContain('Sign out');
     expect(markup).toContain(`data-state="${state}"`);
   });
+
+  it.each([
+    'forbidden',
+    'not_registered',
+    'account_restricted',
+    'second_factor_required',
+    'unexpected',
+  ] as const)(
+    'the %s screen, reached while signed in, offers sign-out and none of the shell (M1)',
+    (state) => {
+      const markup = view(screen(state, { signOut: true }));
+      expect(markup).toContain('Sign out');
+      expect(markup).not.toContain(SECRET);
+      expect(markup).not.toContain('aria-label="Main"');
+    },
+  );
 
   it('every screen is announced: alert for a denial, status while loading (AC-13)', () => {
     expect(view(screen('loading'))).toContain('role="status"');
@@ -123,8 +140,22 @@ describe('GateView: denials (AC-02, AC-03, AC-05, AC-06)', () => {
   );
 
   it('an unexpected failure shows the correlation id as the support reference, and only then', () => {
+    // the reference comes through the real chain: a failed API answer, its correlation id, the gate
     const reference = '33333333-3333-4333-8333-333333333333';
-    const markup = view(screen('unexpected', { retry: 'access', reference }));
+    const access = accessFromResult({
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: 500,
+        code: 'INTERNAL_UNEXPECTED',
+        message: '',
+        retryable: false,
+        details: {},
+        correlationId: reference,
+      },
+    });
+    const outcome = gate({ configured: true, session: { status: 'signed_in' }, access });
+    const markup = view(outcome);
     expect(markup).toContain(`data-testid="support-reference">${reference}<`);
     expect(view(screen('forbidden'))).not.toContain('support-reference');
   });

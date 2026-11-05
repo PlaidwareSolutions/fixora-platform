@@ -556,6 +556,9 @@ importers:
       '@fixora/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.64.1
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.0

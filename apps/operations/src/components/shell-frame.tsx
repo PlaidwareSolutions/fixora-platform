@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { navigationFor } from '../lib/access';
-import { useServices } from '../lib/app-context';
+import { SignOutButton } from './sign-out-button';
 
 /**
  * The shell for a granted person (FIX-OPSW-001 D13): skip link, header with the navigation the
@@ -17,7 +17,6 @@ export function ShellFrame({
   readonly permissions: readonly string[];
   readonly children: ReactNode;
 }) {
-  const { session } = useServices();
   return (
     <>
       <a className="skip" href="#main">
@@ -33,14 +32,7 @@ export function ShellFrame({
               </li>
             ))}
             <li>
-              <button
-                type="button"
-                onClick={() => {
-                  void session.signOut();
-                }}
-              >
-                Sign out
-              </button>
+              <SignOutButton />
             </li>
           </ul>
         </nav>

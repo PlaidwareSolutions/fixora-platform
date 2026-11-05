@@ -27,5 +27,6 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: [{ source: '/((?!health|_next/static|_next/image|favicon.ico).*)' }],
+  // `/health` itself and its sub-paths only: `/healthzzz` and `/health-check` carry the headers
+  matcher: [{ source: '/((?!health$|health/|_next/static|_next/image|favicon\\.ico).*)' }],
 };

@@ -55,8 +55,17 @@ The shell is proven in the repository, not on a deployed environment. Missing, b
 public variables on the service, the staff origin in the identity provider project. **Staff multi-factor
 is not enforced anywhere**: no API route declares `requiredFactors: 'multi'` (ADR-0014 decision 3), the
 sign-in port has no TOTP call, and TOTP is off in the provider project. The shell recognises the server's
-answer but cannot create it, and shows no case data. FIX-OPSW-005 must not go live before the review routes
+answer but cannot create it (`GET /me` cannot answer it; the gate will learn it from the first staff-only
+route that declares the requirement), and shows no case data. FIX-OPSW-005 must not go live before the review routes
 declare the requirement (hand-off H-5a).
+
+## Staff use is blocked until the founder decides (FIX-OPSW-001 hand-offs)
+
+Session transport for staff (ADR-0013 decisions 1 and 3: option A now with a revisit; engineering's view is
+a backend-for-frontend for the staff consoles) and how the 8-hour staff session rule is enforced (a staff
+account can hold a 30-day session made in the homeowner application) are founder decisions
+(OD-OPSW-001-05 and -04). The edge access mechanism for `operations-web` is unresolved (OD-SEC-002-06).
+Until they are made the shell is built and proved in the repository, not deployed and not usable by staff.
 
 ## Pages hold no data
 
@@ -68,7 +77,7 @@ protected data is read through the API, which authorises it, and never rendered 
 
 The provider keeps the session (ADR-0013 option A); Fixora code writes nothing to `localStorage`,
 `sessionStorage` (the development fixture keeps its test token there), a cookie, a URL, a log or a
-report (`src/lib/source-scan.test.ts`, `src/lib/reporting.ts`). Staff sessions are requested at 8 hours
+report (`src/lib/source-scan.test.ts`, `src/lib/reporting.ts`; the provider's own cookies are the provider's). Staff sessions are requested at 8 hours
 (OD-HO-001-04 item 7); the provider project's own maximum is a hand-off (H-7). Only the email-code
 method is offered. The test provider is refused outside `PUBLIC_APP_ENV=development`.
 
@@ -103,3 +112,11 @@ Everything below is owned by later requirements and must not be added ahead of t
 - Only public, non-secret configuration may reach the browser bundle.
 - Dependencies are declared only when the skeleton actually imports them; shared packages are
   added by the requirements that use them.
+
+## Tests
+
+`pnpm --filter @fixora/operations-web test` runs the unit, component, integration and contract tests.
+`pnpm --filter @fixora/operations-web test:e2e` runs `e2e/` (Playwright over `next start` of the built app,
+provider and API stubbed with `route()`; build first with `pnpm --filter @fixora/operations-web build`).
+Root `pnpm test:e2e` builds and runs it with the shared harness's suites. The stubs prove this app, not the
+provider or the API. Observability: reports go to the browser console in development and nowhere when deployed.
