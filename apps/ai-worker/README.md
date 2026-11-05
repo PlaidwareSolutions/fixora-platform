@@ -33,27 +33,55 @@ defaulted). Real values live in Railway service configuration per environment an
 `.env` locally. Secret and environment conventions are FIX-SEC-001's (root `README.md`, "Secrets and
 environment"); `pnpm secrets:scan` guards the tracked tree.
 
+## Media jobs (FIX-DIAG-006, Part B), built and not switched on
+
+`src/media/` holds the media half of the Diagnosis pipeline, composed only when `startAiWorker` is
+given a `media` option; without it the process is the unchanged placeholder above. It runs on ports
+with fakes (`src/test-support/media-fakes.ts`): no FFmpeg, no transcription vendor (OD-W2-01) and no
+R2 writer are built.
+
+- `ports.ts`: `MediaToolkit` (`probe`, `extractFrames`, `extractAudio`), `DerivedObjectWriter`,
+  `TranscriptionProvider`. A read link and an object key are private and never logged.
+- `pipeline.ts`: `ValidateMedia` (stage 2, the object itself), `ExtractFrames`, `ExtractAudio`,
+  `TranscribeMedia`, then `CompleteMediaProcessing`. Each step first looks at what is recorded, so a
+  retry, a repeat and a redelivery after a crash produce the one result; each is bounded by the step
+  timeout; each state change is one short transaction through the Diagnosis application entry. The
+  shipped media limits are the OD-W2-02 placeholder: with none set the admission refuses.
+- `processor.ts`: the handlers of an event-job worker. It validates the `MEDIA_UPLOADED` envelope
+  against the contract and the outbox row, runs the admission consumer `diagnosis.media-uploaded`
+  under `consumeOnce`, then the pipeline. The last attempt's failure (`onExhausted`) records the
+  failing step in `platform.job_failures` (`ai-media:<Step>`) and fails the asset in the same
+  transaction, which appends `MEDIA_PROCESSING_COMPLETED`.
+- `worker.ts`: `createMediaWorker` wraps both in the platform event-job worker on the `ai-media`
+  queue (BullMQ attempts, back-off and per-job timeout). Every operating value is supplied by the
+  composition; none has a default and no environment variable was added.
+
+To switch it on (owner items, plan D-14): route `MEDIA_UPLOADED` to `ai-media`
+(`EVENT_QUEUE_ROUTES`), give `fixora-ai-worker` the `storage` variables, add FFmpeg to the worker
+image, supply the real toolkit and writer adapters and a transcription provider, and the founder's
+media limits.
+
 ## What is deliberately not here
 
-- Media and AI processing (the Diagnosis requirements, Wave 2) behind the provider adapters of
-  FIX-PLAT-008, with its R2, AI-provider and media-limit configuration; AI cost and media guardrails
-  (Initial Deployment Specification sections 65 and 66). System dependencies such as FFmpeg arrive
-  with that processing. None of this has an owner yet (recorded gap below).
-- A queue consumer: no BullMQ worker, no job loop and no `runWithContext` around jobs. When work
-  arrives, each job runs inside `runWithContext` (`@fixora/platform-observability`, FIX-PLAT-002) with
-  the `correlation_id` and `causation_id` the carrier stored, and a job that changes authoritative
-  state runs as one `database.transaction(...)` through the owning domain's application operation
-  (FIX-DATA-003).
+- The real FFmpeg toolkit, the real object writer, a transcription or vision provider and the AI
+  orchestration (FIX-DIAG-007); AI cost and media guardrails (Initial Deployment Specification
+  sections 65 and 66). System dependencies such as FFmpeg arrive with the real toolkit.
+- A queue consumer in the running placeholder: the BullMQ worker above is composed only through the
+  `media` option. When work arrives, each job runs inside `runWithContext`
+  (`@fixora/platform-observability`, FIX-PLAT-002) with the `correlation_id` and `causation_id` of
+  its event, and a job that changes authoritative state runs as one `database.transaction(...)`
+  through the owning domain's application operation (FIX-DATA-003).
 - A health endpoint or readiness signal: the placeholder has no HTTP listener and no public ingress
   (Deployment Manifest section 11); Railway runs no HTTP check on it (FIX-DEP-001, decision D9).
 - Telemetry: nothing here records a metric yet (FIX-OBS-002 conventions apply when work arrives).
 
 ## Recorded gap
 
-No Wave 0 requirement gives this deployable work. FIX-REPO-002 recorded that no requirement owns the
-AI-worker process bootstrap; FIX-DEP-001 narrows the gap to the placeholder start-up above, so what
-remains unowned is AI and media processing itself and its R2 and AI configuration. No owner is
-invented here.
+No Wave 0 requirement gave this deployable work. FIX-REPO-002 recorded that no requirement owns the
+AI-worker process bootstrap; FIX-DEP-001 narrowed the gap to the placeholder start-up. The media
+jobs are now FIX-DIAG-006 (built, not switched on) and the AI provider FIX-DIAG-007; what stays
+unowned is the deployment side of switching them on: the `storage` and AI configuration of the
+service and FFmpeg in its image (owner items). No owner is invented here.
 
 ## Tests
 
