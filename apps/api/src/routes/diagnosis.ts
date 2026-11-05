@@ -53,8 +53,8 @@ import {
  * Refusals of the Diagnosis routes by operation and stable code (FIX-DIAG-005 M5, the pattern of
  * `trust_risk.route.refused`): an error thrown by a resource function or a handler, which includes
  * the refusal of a user who is not the named reviewer. Labels are closed values, never an identifier.
- * A denial by the authoriser itself (401, 403) is refused before either runs and is counted and
- * logged by the pipeline (the request line carries `operation_id`, `status` and `error_code`).
+ * A denial by the authoriser itself (401, 403) is refused before either runs: the pipeline counts it
+ * on `http.server.denied` and logs it (`operation_id`, `status` and `error_code`).
  */
 export const DIAGNOSIS_ROUTE_REFUSED = defineCounter({
   name: 'diagnosis.route.refused',

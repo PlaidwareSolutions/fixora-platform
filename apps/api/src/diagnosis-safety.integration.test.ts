@@ -620,7 +620,7 @@ describe('FIX-DIAG-005: the safety close and the held case over HTTP', () => {
     const version = Number(started.data.case_version);
     a().sink.clear();
     const mark = a().metrics.length;
-    // the refusal of a user who is not the named reviewer (thrown before the command's own counter)
+    // the refusal of a user who is not the named reviewer (the command counts it too)
     const second = await activeUser(a());
     await assignReviewer(a(), second.userId);
     const impostor = await review('close-with-safety-guidance', held.reviewId, second.principal, {
@@ -658,6 +658,17 @@ describe('FIX-DIAG-005: the safety close and the held case over HTTP', () => {
       (l) => l.operation_id === 'startHumanReview' && l.status === 403,
     );
     expect(line).toMatchObject({ error_code: 'AUTH_FORBIDDEN' });
+    // and counted by its code: the status class alone cannot tell a 403 from a 409
+    const conflict = await review('start', held.reviewId, reviewer, {
+      expected_version: version + 100,
+    });
+    expect(conflict.status).toBeGreaterThanOrEqual(400);
+    expect(conflict.status).not.toBe(403);
+    const denials = a()
+      .metrics.slice(mark)
+      .flatMap((r) => (r.kind === 'metric' && r.name === 'http.server.denied' ? [r.labels] : []));
+    expect(denials).toContainEqual({ operation: 'startHumanReview', error_code: 'AUTH_FORBIDDEN' });
+    expect(denials.filter((l) => l.operation === 'startHumanReview')).toHaveLength(1);
   });
 
   test('AC-06: a flow with a verified asset, a stored transcript, a real evidence read and reviewer notes leaves no key, link, transcript, answer, note or guidance reference in a log line or an error body', async () => {

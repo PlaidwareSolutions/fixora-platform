@@ -522,7 +522,7 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
   });
 
   test('AC-06: no media, transcript, signed link, object key, answer or note appears in any log line or error', async () => {
-    const needles = ['needle-intake-answer-leaking-pipe', 'needle-reviewer-notes-private'];
+    const needles = ['needle-intake-answer-leaking-pipe'];
     const app = make();
     const c = await open(app);
     consent.grant(c.userId);

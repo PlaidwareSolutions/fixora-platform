@@ -12,6 +12,17 @@ export const HTTP_SERVER_REQUESTS = defineCounter({
   labels: ['operation', 'method', 'status_class'],
 });
 
+/**
+ * Requests refused as unauthenticated or forbidden, by operation and stable code (FIX-DIAG-005): the
+ * status class of `http.server.requests` cannot tell a 403 from a 409. Codes are defined errors.
+ */
+export const HTTP_SERVER_DENIED = defineCounter({
+  name: 'http.server.denied',
+  unit: '1',
+  description: 'Requests refused with a 401 or 403, by operation and error code',
+  labels: ['operation', 'error_code'],
+});
+
 export const HTTP_SERVER_DURATION = defineHistogram({
   name: 'http.server.duration',
   unit: 'ms',

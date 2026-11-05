@@ -10,6 +10,7 @@ import {
   type DiagnosisActors,
   asWorker,
   assignReviewer,
+  escalatedCase,
   mediaProcessingCase,
   setUpDiagnosisActors,
   WORKER_ACTOR,
@@ -564,6 +565,20 @@ describe('FIX-DIAG-005: the worker-driven commands accept only the registered AI
     }
     expect(await begin(consumer).catch((e: unknown) => e)).toBeInstanceOf(AppError);
     expect(await diagnosisCounts(a())).toEqual(before);
+
+    // RequestHumanReview answers a case already waiting from an early read: the actor rule is first
+    const already = await escalatedCase(a(), fixtures);
+    const ask = commands.requestHumanReview;
+    if (ask === undefined) throw new Error('requestHumanReview missing from the table');
+    const waiting = await diagnosisCounts(a());
+    for (const [label, actor] of impostors) {
+      const failure = await ask(actor, already).then(
+        () => new Error('accepted'),
+        (error: unknown) => error,
+      );
+      expect(failure, `requestHumanReview on a waiting case as ${label}`).toBeInstanceOf(TypeError);
+    }
+    expect(await diagnosisCounts(a())).toEqual(waiting);
   });
 
   test('the routing command accepts a user (a reviewer) or the worker, and nothing else', async () => {

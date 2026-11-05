@@ -877,7 +877,7 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
       (await auditActions(refused.caseId)).filter((x) => x === 'diagnostic-case.route-to-review'),
     ).toHaveLength(1);
 
-    // a close against a completion on an escalated case: the close wins, the completion is refused
+    // not a race: a completion can never succeed on an escalated case, in either order it is refused
     const esc = await escalated();
     const reviewer = newId();
     const version = await startReview(esc, reviewer);
@@ -887,6 +887,14 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     ]);
     expect(duel[0].status).toBe('fulfilled');
     expect(duel[1].status).toBe('rejected');
+    if (duel[1].status === 'rejected') {
+      expect([
+        'DIAGNOSIS_REVIEW_COMPLETED',
+        'DIAGNOSIS_SAFETY_ESCALATION_ACTIVE',
+        'DIAGNOSIS_WRITE_CONFLICT',
+        'VERSION_CONFLICT',
+      ]).toContain((duel[1].reason as { code?: string }).code);
+    }
     expect(await snapshotCase(esc.caseId)).toMatchObject({ status: 'CLOSED' });
     const types = await eventTypes(esc.caseId);
     expect(types.filter((t) => t === 'diagnostic_case_safety_closed')).toHaveLength(1);

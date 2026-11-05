@@ -71,7 +71,12 @@ import {
   type WebhookLogOutcome,
   logRequest,
 } from './request-log.js';
-import { HTTP_SERVER_DURATION, HTTP_SERVER_REQUESTS, requestLabels } from './telemetry.js';
+import {
+  HTTP_SERVER_DENIED,
+  HTTP_SERVER_DURATION,
+  HTTP_SERVER_REQUESTS,
+  requestLabels,
+} from './telemetry.js';
 import { writeFailure, writeSuccess } from './respond.js';
 import type { ApiRequest, ApiResponse, RouteDefinition, Router } from './router.js';
 import {
@@ -414,6 +419,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
   const streams = new StreamRegistry();
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
   const requests = telemetry.counter(HTTP_SERVER_REQUESTS);
+  const denials = telemetry.counter(HTTP_SERVER_DENIED);
   const durations = telemetry.histogram(HTTP_SERVER_DURATION);
   const now = deps.now ?? ((): number => performance.now());
 
@@ -613,6 +619,9 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     try {
       const labels = requestLabels(route?.operationId, method, status);
       requests.add(1, labels);
+      if ((status === 401 || status === 403) && failure !== undefined) {
+        denials.add(1, { operation: labels.operation, error_code: failure.code });
+      }
       // a stream's duration is its lifetime, not a latency: it is counted, not timed
       if (streamOutcome === undefined) {
         durations.record(Math.max(0, now() - startedAt), {

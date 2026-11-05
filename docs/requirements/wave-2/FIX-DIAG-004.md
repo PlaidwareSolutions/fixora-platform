@@ -121,6 +121,8 @@ Case version compare-and-set on every transition a job causes; at most one analy
 
 Audit: deletions (FIX-DATA-007 contract), deletion consumer runs, reviewer-relevant safety escalations. System actor named by id.
 
+FIX-DIAG-008 also takes over two proofs from FIX-DIAG-005 (its Scope correction, 2026-11-05): the audit row of a media deletion, and a hold query failure that fails closed with a stable retryable code.
+
 ## Observability
 
 Queue depth and oldest-job age for `ai-media`, job duration, AI latency and cost per use case, provider error rates, outbox lag (specification section 19; Initial Deployment Specification section 65). Alerts on terminal failures.

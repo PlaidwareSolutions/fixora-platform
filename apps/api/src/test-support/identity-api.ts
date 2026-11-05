@@ -620,6 +620,7 @@ export async function startIdentityApi(
     provider,
     authorizer,
     actorResolver: resolver,
+    telemetry: riskTelemetry,
     settings: { bodyLimitBytes: 16_384, requestTimeoutMs: options.requestTimeoutMs ?? 10_000 },
   });
   const base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
