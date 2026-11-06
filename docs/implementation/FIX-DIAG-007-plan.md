@@ -188,4 +188,11 @@ Each rule was broken once in the source after the commit, the named tests were r
 
 ### 9.1 Break-by-hand record (review fixes)
 
-(Written after the breaks, below.)
+Each rule was broken once in the source after the commit, the named tests were run and watched to fail, and the source was restored with `git checkout`.
+
+| Break | Result |
+| --- | --- |
+| B1 keys no longer checked as text in the figure guard | unit `FIX-DIAG-007 review B1: the bypasses are refused` failed (`expected undefined to be 'currency-text'`); R-07 failed (`expected a refusal`, the `$500` key) |
+| B2 do-it-yourself codes no longer refused | unit `a recommendation code: figures and do-it-yourself outcomes...` and `and no recommendation can be one...` failed (`DIY_RESOLVED: expected undefined to be 'diy'`); R-07 and the worker publish test (`review, publication and queries`) failed. A first attempt with a `sed` that did not match changed nothing and every test passed, which showed the break had not been applied; it was redone with a script |
+| M1 any `POLICY_UNRESOLVED` read as "no policy" | R-13 failed (`expected a refusal`: the bare and the other-basis errors were accepted and stored) |
+| M2 a no-policy case routes at once | `review M2: a case held for a person waits for unfinished media...` failed |
