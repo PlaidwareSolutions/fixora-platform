@@ -163,7 +163,7 @@ None: no client flag store exists.
 - AC-07 A granted staff account sees the shell with navigation built from the server's permission list; the client holds no role literal.
 - AC-08 The entry permission is in the permission seed for the Wave 2 reviewer role and in no household role's cells (a test reads the migrations).
 - AC-09 The staff app refuses the test sign-in provider outside development, requests an 8-hour session, and offers only the email-code method; a deployment without the public variables shows "sign-in is not available" and still answers `/health`.
-- AC-10 No credential, token or session value reaches a URL, a log, a report, browser storage or the built bundle by Fixora code (the provider's own cookies are the provider's; source scans, the reporter test and `pnpm bundles:check`).
+- AC-10 No credential, token or session value reaches a URL, a log, a report, browser storage or the built bundle by Fixora code (the provider's own cookies and its SDK's `stytch_sdk_state_<token>` entry in `localStorage` are the provider's, not Fixora code's; source scans, the reporter test and `pnpm bundles:check`).
 - AC-11 Every API call is `api.call('getCurrentUserContext', ...)`; no other HTTP use exists in the app (source scan).
 - AC-12 Security headers are set on every page response and not on `/health`.
 - AC-13 Accessibility: skip link, landmarks, labelled fields, `role="alert"` on denials, visible focus (static checks; an axe browser run is not part of this requirement, see Out of Scope).
@@ -204,9 +204,9 @@ All failure flows above, each as its own test.
 | --- | --- | --- | --- |
 | OD-OPSW-001-01 | Public origin of `operations-web` per environment (and the Cloudflare host binding) | Founder (owner action) | Running the shell on Development or Staging |
 | OD-OPSW-001-02 | The origin added to `API_CORS_ALLOWED_ORIGINS` and to the identity provider project's allowed domains | Founder (owner action) | Sign-in and the API call from the browser |
-| OD-OPSW-001-03 | Staff multi-factor: server enforcement on the staff routes, the TOTP setting in the provider project, and the enrolment and challenge screens | Founder (setting) and engineering (screens) | The invited beta; not the shell |
+| OD-OPSW-001-03 | Staff multi-factor: server enforcement on the staff routes, the TOTP setting in the provider project, and the enrolment and challenge screens | Founder (setting) and engineering (screens) | FIX-OPSW-005 going live and any staff use of real data (R-1); not the shell, which holds no data |
 | OD-OPSW-001-04 | How the staff 8-hour session rule (OD-HO-001-04 item 7) is enforced. A project-wide provider limit would also cut homeowners, so the options are (a) a server-side staff session-age check beside `requiredFactors` in the API pipeline, or (b) a separate provider project for staff. Not chosen here | Founder | Treating 8 hours as enforced; staff use |
-| OD-OPSW-001-05 | Session transport for staff: ADR-0013 decisions 1 and 3 (option A now, revisit before the beta; engineering's view is a backend-for-frontend for the staff consoles at the latest when they ship). The founder chooses A, B or C | Founder | Staff use; blocks it |
+| OD-OPSW-001-05 | Session transport for staff: ADR-0013 decisions 1 and 3 (option A now, revisit before the beta; engineering's view is a backend-for-frontend for the staff consoles at the latest when they ship). The founder chooses A, B or C | Founder | FIX-OPSW-005 going live and any staff use of real data (R-1); blocks it |
 | OD-OPSW-001-06 | Operations origin lock and access mechanism at the edge: `platform/security/edge/baseline.json` lists operations-web as `access: restricted` with `accessMechanism` unresolved (OD-SEC-002-06) and `originLock` unresolved (OD-SEC-002-07); tied to the hostname hand-off (OD-OPSW-001-01) | Founder | Running live |
 | OD-W2-07 | Wording of anything beyond functional UI text | Counsel | Release |
 
@@ -221,6 +221,6 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Observability added; no sensitive content in logs, events or analytics
 - [ ] Failure and Ops behaviour implemented as stated
 - [ ] Docs updated: `apps/operations/README.md`, `.env.example`
-- [ ] Status wording when done: "Built and proved in the repository. Not deployed, not usable by staff. Staff MFA unenforced, session transport undecided. Does not meet the invited-beta gate on its own."
+- [ ] Status wording when done: "Built and proved in the repository against a stubbed provider and API. Not deployed, not usable by staff. Staff MFA unenforced, session transport undecided. Does not meet the invited-beta gate on its own."
 - [ ] Independent review recorded at tier HIGH (operating model section 3) and `/security-review` run
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge

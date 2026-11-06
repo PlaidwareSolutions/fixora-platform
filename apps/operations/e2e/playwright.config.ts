@@ -10,7 +10,7 @@ import { defineConfig, devices } from '@playwright/test';
  * `route()` (see `fixtures.ts`): no shared E2E harness, no database, no network. The stubs prove the
  * app's behaviour against the contract's envelopes; they do not prove the provider or the API.
  */
-const PORT = Number(process.env.E2E_OPS_PORT ?? 3121);
+const PORT = 3121;
 export const WEB_ORIGIN = `http://127.0.0.1:${String(PORT)}`;
 /** Never served: every request to it is answered by `route()`. */
 export const API_ORIGIN = 'http://127.0.0.1:3922';

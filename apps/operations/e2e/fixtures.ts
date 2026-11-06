@@ -54,7 +54,7 @@ export const FORBIDDEN_ME: MeAnswer = {
 
 /**
  * `test` fails a test that logs a browser console error or throws a page error, unless the test
- * declares one is expected (`expectConsoleErrors()`): a provider or API shape the stubs get wrong
+ * declares it expected (`expectConsoleErrors(pattern)`): a provider or API shape the stubs get wrong
  * shows up as a console error, not as a silent pass.
  */
 export const test = base.extend<{ consoleErrors: string[] }>({
@@ -68,15 +68,20 @@ export const test = base.extend<{ consoleErrors: string[] }>({
         errors.push(error.message);
       });
       await use(errors);
-      const expected = test.info().annotations.some((a) => a.type === 'expect-console-errors');
-      if (!expected) expect(errors, 'browser console errors').toEqual([]);
+      const allowed = test
+        .info()
+        .annotations.filter((note) => note.type === 'expect-console-errors')
+        .map((note) => new RegExp(note.description ?? '$^'));
+      const unexpected = errors.filter((text) => !allowed.some((pattern) => pattern.test(text)));
+      expect(unexpected, 'unexpected browser console errors').toEqual([]);
     },
     { auto: true },
   ],
 });
 
-export function expectConsoleErrors(): void {
-  test.info().annotations.push({ type: 'expect-console-errors' });
+/** Declares the console errors a test expects (the browser's own report of a 4xx or 5xx it was sent). */
+export function expectConsoleErrors(pattern: RegExp): void {
+  test.info().annotations.push({ type: 'expect-console-errors', description: pattern.source });
 }
 
 export interface Stubs {

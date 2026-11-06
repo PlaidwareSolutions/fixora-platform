@@ -56,8 +56,9 @@ public variables on the service, the staff origin in the identity provider proje
 is not enforced anywhere**: no API route declares `requiredFactors: 'multi'` (ADR-0014 decision 3), the
 sign-in port has no TOTP call, and TOTP is off in the provider project. The shell recognises the server's
 answer but cannot create it (`GET /me` cannot answer it; the gate will learn it from the first staff-only
-route that declares the requirement), and shows no case data. FIX-OPSW-005 must not go live before the review routes
-declare the requirement (hand-off H-5a).
+route that declares the requirement), and shows no case data. Rule R-1: FIX-OPSW-005 must not go live, and no staff
+may use real data, before the review routes declare the requirement (hand-off H-5a) and the founder has chosen the
+session transport for staff (OD-OPSW-001-05). The shell alone, which shows no data, may deploy.
 
 ## Staff use is blocked until the founder decides (FIX-OPSW-001 hand-offs)
 
@@ -65,20 +66,22 @@ Session transport for staff (ADR-0013 decisions 1 and 3: option A now with a rev
 a backend-for-frontend for the staff consoles) and how the 8-hour staff session rule is enforced (a staff
 account can hold a 30-day session made in the homeowner application) are founder decisions
 (OD-OPSW-001-05 and -04). The edge access mechanism for `operations-web` is unresolved (OD-SEC-002-06).
-Until they are made the shell is built and proved in the repository, not deployed and not usable by staff.
+Until they are made the shell is built and proved in the repository against a stubbed provider and API, and real staff use of data waits (rule R-1).
 
 ## Pages hold no data
 
-The gate is a client component, so the server still sends a page's own output in the document's script
-payload to a visitor who is not admitted. A page therefore holds no data and no text about a person:
-protected data is read through the API, which authorises it, and never rendered on the server.
+The gate is a client component, so a server component's output would travel in the document to a visitor who
+is not admitted. Every component file under `src/app/` except the root layout is therefore a client component
+(`'use client'`), not async, with no data import: a scan enforces it (`src/lib/source-scan.test.ts`). A page holds
+no data and no text about a person; protected data is read through the API, which authorises it.
 
 ## Session and tokens
 
 The provider keeps the session (ADR-0013 option A); Fixora code writes nothing to `localStorage`,
 `sessionStorage` (the development fixture keeps its test token there), a cookie, a URL, a log or a
-report (`src/lib/source-scan.test.ts`, `src/lib/reporting.ts`; the provider's own cookies are the provider's). Staff sessions are requested at 8 hours
-(OD-HO-001-04 item 7); the provider project's own maximum is a hand-off (H-7). Only the email-code
+report (`src/lib/source-scan.test.ts`, `src/lib/reporting.ts`; the provider's own cookies and its SDK's `stytch_sdk_state_<token>` entry in `localStorage` are the
+provider's, not Fixora code's). Staff sessions are requested at 8 hours (OD-HO-001-04 item 7); how that
+rule is enforced is a founder decision (OD-OPSW-001-04, H-7). Only the email-code
 method is offered. The test provider is refused outside `PUBLIC_APP_ENV=development`.
 
 ## What is deliberately not here

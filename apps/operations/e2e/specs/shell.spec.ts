@@ -18,6 +18,7 @@ import {
 const HOME = { name: 'Operations', exact: true } as const;
 
 test('signed out: the sign-in screen, and no request reaches the API', async ({ page }) => {
+  expectConsoleErrors(/Failed to load resource: .* 404/); // the unknown path is a 404 document
   const stubs = await stub(page, STAFF_ME);
   await page.goto('/ops');
   await expect(page.getByRole('heading', { name: 'Sign in to continue' })).toBeVisible();
@@ -49,7 +50,7 @@ test('email, code, the server read, then the shell (B1)', async ({ page }) => {
 test('a wrong code shows an alert, keeps the code step, and never reaches the API', async ({
   page,
 }) => {
-  expectConsoleErrors(); // the provider's refusal is logged by its SDK
+  expectConsoleErrors(/Failed to load resource|\[Stytch\]/); // the provider's refusal
   const stubs = await stub(page, STAFF_ME);
   stubs.codeFails = true;
   await page.goto('/ops');
@@ -61,7 +62,7 @@ test('a wrong code shows an alert, keeps the code step, and never reaches the AP
 });
 
 test('a failed send shows an alert and keeps the email form', async ({ page }) => {
-  expectConsoleErrors();
+  expectConsoleErrors(/Failed to load resource|\[Stytch\]/);
   const stubs = await stub(page, STAFF_ME);
   stubs.sendFails = true;
   await page.goto('/ops');
@@ -110,6 +111,7 @@ test('a /me without the permission shows forbidden, never the shell, and sign-ou
 });
 
 test('regaining focus after the server answers 403 removes the shell', async ({ page }) => {
+  expectConsoleErrors(/Failed to load resource: .* 403/);
   const stubs = await stub(page, STAFF_ME);
   await page.goto('/ops');
   await signInWithEmailCode(page);
@@ -123,6 +125,7 @@ test('regaining focus after the server answers 403 removes the shell', async ({ 
 });
 
 test('the server being down is a screen with a retry, and retry recovers', async ({ page }) => {
+  expectConsoleErrors(/Failed to load resource: .* 503/);
   const stubs = await stub(page, {
     status: 503,
     body: {
