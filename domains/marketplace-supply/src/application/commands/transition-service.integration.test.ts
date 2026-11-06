@@ -331,7 +331,8 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     expect(refused).toMatchObject({
       code: 'SUPPLY_NOT_ELIGIBLE',
       details: {
-        reason_codes: expect.arrayContaining(['BLOCK_STATE_UNKNOWN', 'SERVICE_AREA_UNKNOWN']),
+        // the technician holds no credential here, so that reason is listed first
+        reason_codes: ['CREDENTIAL_NOT_CURRENT', 'BLOCK_STATE_UNKNOWN', 'SERVICE_AREA_UNKNOWN'],
       },
     });
   });
