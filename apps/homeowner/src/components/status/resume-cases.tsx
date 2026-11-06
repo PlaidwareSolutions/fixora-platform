@@ -21,6 +21,8 @@ export function ResumeCases({ propertyId }: { readonly propertyId: string }) {
   );
   if (result.phase === 'loading') return null;
   if (result.phase === 'error') {
+    // a home the person cannot read is the start screen's own message; the list adds none
+    if (result.state === 'forbidden' || result.state === 'not_found') return null;
     return (
       <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
     );
