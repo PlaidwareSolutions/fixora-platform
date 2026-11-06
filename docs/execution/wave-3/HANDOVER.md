@@ -1,12 +1,21 @@
 # Wave 3 early start: hand-over
 
-**Status:** in progress, batteries re-running. **Reports to:** the Wave 2 lead. Nothing here is merged, ready or DONE. The owner has been asked nothing.
+**Status:** at hand-over. **Reports to:** the Wave 2 lead. Nothing here is merged, ready or DONE. The owner has been asked nothing.
 
-| Item | Branch | PR | Head | State |
-| --- | --- | --- | --- | --- |
-| Planning drafts | `docs/wave-3-plan` | #230 | see PR | All 25 requirement files, sequence, decision list. All DRAFT. Catalog unchanged |
-| FIX-SUP-001 | `req/FIX-SUP-001-supply-foundation` | #231 | `e45a9f7` | Built, reviewed, re-run of battery and CI under way |
-| FIX-SUP-003 | `req/FIX-SUP-003-supply-state-machines` | #232 | `7d556f2` | Built, reviewed, stacked on #231; battery queued |
+| Item | Branch | PR | Head | CI on the head | Battery on the head |
+| --- | --- | --- | --- | --- | --- |
+| Planning drafts | `docs/wave-3-plan` | #230 | see PR | see PR | Not applicable. All 25 requirement files, sequence, decision list, all DRAFT. Catalog unchanged |
+| FIX-SUP-001 | `req/FIX-SUP-001-supply-foundation` | #231 | `e45a9f7` | Pass, after one re-run of the failed job | 16 of 16 on run 3. Run 1 failed PostgreSQL 18, run 2 failed local integration; see below |
+| FIX-SUP-003 | `req/FIX-SUP-003-supply-state-machines` | #232 | `7d556f2` | Pass | 16 of 16, stacked on #231 |
+
+Both code heads were branched from `main` at `af4963a`. Completion evidence is here, not in the plans, so the tested heads stay unchanged.
+
+## Failures along the way
+
+- FIX-SUP-001 battery run 1, PostgreSQL 18: Trust & Risk hit a 60-second hook timeout, then later packages refused to run. The Mac slept in that window, the likely cause, not proven. The Supply suite passed 45 of 45. Later runs used `caffeinate`.
+- FIX-SUP-001 battery run 2, local integration: `apps/api` `idempotency.integration.test.ts` got a 401 twice. **Unexplained.** The branch changes nothing under `apps/`, the test uses a fixed fake token, and it passed on PostgreSQL 18 in the same run, in run 1, in run 3 and on FIX-SUP-003.
+- FIX-SUP-001 CI, first attempt: `ho-004-intake.spec.ts` axe `document-title`; passed on re-run of the failed job. Not diagnosed.
+- FIX-SUP-003 CI at `d12c312`: Diagnosis `release-gate.test.ts` matched the factory name. Real; Turbo's cache hid it locally. Fixed by renaming ours, plan section 10.
 
 Merge order: #230 first. The progress metrics tool reads requirement files, and a merged implementation commit needs its file; set each requirement's status on its branch at merge, it is DRAFT now. Then #231, then retarget #232 to `main` before deleting the SUP-001 branch.
 
