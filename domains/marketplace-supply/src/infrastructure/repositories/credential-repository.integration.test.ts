@@ -143,12 +143,42 @@ describe('FIX-SUP-001 AC-3, AC-4, AC-7: credentials and evidence', () => {
     );
   });
 
+  test('the code, the submitted time and the dates of a credential are fixed once it exists', async () => {
+    const contractor = await inTx(createContractor);
+    const held = await create({ ...base, contractorId: contractor.id, kind: 'OTHER' });
+    const change = (assignment: string, params: Date[] = []) =>
+      rejection(
+        inTx((tx) =>
+          tx.query(`UPDATE supply.credentials SET ${assignment} WHERE id = $1`, [
+            held.credential.id,
+            ...params,
+          ]),
+        ),
+      );
+    for (const [assignment, params] of [
+      [`credential_code = 'OTHER_CODE'`, []],
+      ['expires_at = $2', [new Date('2099-01-01T00:00:00.000Z')]],
+      ['expires_at = NULL', []],
+      ['issued_at = $2', [new Date('2026-01-01T00:00:00.000Z')]],
+      ['submitted_at = $2', [new Date('2026-01-01T00:00:00.000Z')]],
+    ] as const) {
+      expect(constraintOf(await change(assignment, [...params])), assignment).toBe(
+        'credentials_code_dates_fixed',
+      );
+    }
+    const unchanged = await inTx((tx) => repository.loadCredential(tx, held.credential.id));
+    expect(unchanged?.credential).toMatchObject({
+      credentialCode: 'FIXTURE_CODE',
+      expiresAt,
+      issuedAt: null,
+      submittedAt,
+    });
+  });
+
   describe('compare-and-set and the decided columns', () => {
     const state = (id: string, fields: Partial<CredentialState> = {}): CredentialState => ({
       id,
       status: 'VERIFYING',
-      issuedAt: null,
-      expiresAt,
       decidedAt: null,
       decidedByUserId: null,
       decisionReasonCode: null,
@@ -179,12 +209,7 @@ describe('FIX-SUP-001 AC-3, AC-4, AC-7: credentials and evidence', () => {
         expiresAt: null,
       });
       const undecided = await rejection(
-        inTx((tx) =>
-          repository.saveCredential(
-            tx,
-            state(credential.id, { status: 'REJECTED', expiresAt: null }),
-          ),
-        ),
+        inTx((tx) => repository.saveCredential(tx, state(credential.id, { status: 'REJECTED' }))),
       );
       expect(constraintOf(undecided)).toBe('credentials_decided_status_check');
       const noExpiry = await rejection(
@@ -193,7 +218,6 @@ describe('FIX-SUP-001 AC-3, AC-4, AC-7: credentials and evidence', () => {
             tx,
             state(credential.id, {
               status: 'VERIFIED',
-              expiresAt: null,
               decidedAt: submittedAt,
               decidedByUserId: newId(),
             }),

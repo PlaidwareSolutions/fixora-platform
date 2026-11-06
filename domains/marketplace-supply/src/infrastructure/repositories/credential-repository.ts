@@ -151,11 +151,11 @@ const toEvidence = (row: EvidenceRow): EvidenceObject =>
   });
 
 const SELECT_SQL = `SELECT ${COLUMNS} FROM supply.credentials WHERE id = $1`;
-const UPDATE_SQL = `UPDATE supply.credentials SET status = $2, issued_at = $3, expires_at = $4,
-  decided_at = $5, decided_by_user_id = $6, decision_reason_code = $7,
+const UPDATE_SQL = `UPDATE supply.credentials SET status = $2,
+  decided_at = $3, decided_by_user_id = $4, decision_reason_code = $5,
   status_changed_at = CASE WHEN status = $2 THEN status_changed_at ELSE now() END,
   updated_at = now(), version = version + 1
-  WHERE id = $1 AND version = $8 RETURNING version`;
+  WHERE id = $1 AND version = $6 RETURNING version`;
 const SELECT_VERSION_SQL = 'SELECT version FROM supply.credentials WHERE id = $1';
 
 function assertLicense(value: LicenseDetail, operation: string): void {
@@ -342,8 +342,6 @@ export function createCredentialRepository(): CredentialRepository {
       assertThat(isUuid(next.id), operation, 'id', 'a lowercase uuid');
       assertThat(isVersionNumber(next.version), operation, 'version', 'a positive integer');
       assertThat(isCredentialStatus(next.status), operation, 'status', 'a known status');
-      assertThat(optionalDate(next.issuedAt), operation, 'issuedAt', 'a Date or null');
-      assertThat(optionalDate(next.expiresAt), operation, 'expiresAt', 'a Date or null');
       assertThat(optionalDate(next.decidedAt), operation, 'decidedAt', 'a Date or null');
       assertThat(
         next.decidedByUserId === null || isUuid(next.decidedByUserId),
@@ -365,8 +363,6 @@ export function createCredentialRepository(): CredentialRepository {
             params: [
               next.id,
               next.status,
-              next.issuedAt,
-              next.expiresAt,
               next.decidedAt,
               next.decidedByUserId,
               next.decisionReasonCode,
