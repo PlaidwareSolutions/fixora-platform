@@ -183,6 +183,7 @@ Positive controls go through the real session controller, the real API client an
 | F3 | React renders a `<link rel="preload">` for an `<img>` in a static render. | Test expectations read the element, not the whole markup; in the browser the client does not add one. |
 | F4 | `video` and `audio` elements take no `referrerpolicy` attribute. | Only the `img` carries it; the page's own `Referrer-Policy: strict-origin-when-cross-origin` applies to the others (an origin only, no path). |
 | F5 | `context.setOffline` does not stop `route()`-fulfilled requests. | The offline test aborts the API requests with a later route. |
+| F7 | The first battery run failed `test` (`validate-workspace.domains.test.mjs`): the domain amendment reader counts a "Section 8, query ..." bullet as a new query, and `ListHumanReviewQueue` already existed. | The bullet was removed from A-40; the test passes (27 of 27). The run was stopped and restarted from the start. |
 | F6 | The API integration test reads the domain's built output, so a break of the domain source did not fail it until the domain was rebuilt. | The breaks rebuild first; the battery builds before it tests. |
 
 ### 4.3 Gaps stated plainly
