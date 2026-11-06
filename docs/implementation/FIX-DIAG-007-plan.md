@@ -219,5 +219,15 @@ Recorded first in `docs/execution/wave-2/founder-decisions-needed.md` section 1 
 
 ### 10.2 Break-by-hand record (round 5)
 
-(Written after the breaks, below.)
+Each rule was broken once in the source after the commit, the named tests were run and watched to fail, and the source was restored with `git checkout`.
+
+| Break | Result |
+| --- | --- |
+| D1 the release gate on scope prose removed | R-16 failed (the prose was accepted in a release composition) |
+| D2 a policy's `review` read as refused | the `safetyHoldOf` unit test and the conclude-with-policy-review unit test failed; R-14 and R-15 failed |
+| D3 a held-for-person case may not go back | the unit test `a case held for a person ... may go back for more evidence` and R-15 failed |
+| D3b a refused case may go back (the refusal removed) | the refused-case unit test, `an escalated case and a refused case still cannot go back`, and R-15 failed |
+| D4 the evidence floor removed | the unit test `A-27: a result needs a usable asset ...` and R-12 failed |
+
+No break was made for "a stored check is cleared": no operation writes or deletes a check, so R-15 compares the rows instead (identical after the return, a second appended by the next submit).
 
