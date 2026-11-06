@@ -209,12 +209,7 @@ describe('FIX-SUP-001 AC-3, AC-4, AC-7: credentials and evidence', () => {
         expiresAt: null,
       });
       const undecided = await rejection(
-        inTx((tx) =>
-          repository.saveCredential(
-            tx,
-            state(credential.id, { status: 'REJECTED' }),
-          ),
-        ),
+        inTx((tx) => repository.saveCredential(tx, state(credential.id, { status: 'REJECTED' }))),
       );
       expect(constraintOf(undecided)).toBe('credentials_decided_status_check');
       const noExpiry = await rejection(
