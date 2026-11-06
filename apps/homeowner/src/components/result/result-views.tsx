@@ -88,9 +88,12 @@ export function ResultView({
         tabIndex={-1}
         data-testid="result-safety"
         aria-labelledby="result-safety-heading"
+        aria-describedby="result-safety-text"
       >
         <h2 id="result-safety-heading">Safety instruction</h2>
-        <p data-testid="result-safety-text">{p.safety_instruction}</p>
+        <p id="result-safety-text" data-testid="result-safety-text">
+          {p.safety_instruction}
+        </p>
       </section>
       <div role="status" aria-live="polite" data-testid="result-live">
         <p data-testid="result-label">{p.preliminary_label}</p>
@@ -137,9 +140,10 @@ export function ResultView({
 export function NotReadyView({
   caseId,
   data,
+  stale,
   onRetry,
   onNext,
-}: Common & { readonly data: Status; readonly onRetry: () => void }) {
+}: Common & { readonly data: Status; readonly stale: boolean; readonly onRetry: () => void }) {
   const view = viewOf(data.step);
   return (
     <section data-testid="result-not-ready" data-step={data.step} aria-labelledby="result-heading">
@@ -147,6 +151,7 @@ export function NotReadyView({
       <div role="status" aria-live="polite" data-testid="result-live">
         <h2 data-testid="result-not-ready-title">{data.notice.title}</h2>
         <p data-testid="result-not-ready-text">{data.notice.text}</p>
+        {stale ? <StaleNotice onRetry={onRetry} /> : null}
         {data.safety_notice === null ? null : (
           <p data-testid="safety-notice">{data.safety_notice}</p>
         )}
@@ -180,11 +185,18 @@ export function NotReadyView({
   );
 }
 
-export function NeutralResultView({ onRetry }: { readonly onRetry: () => void }) {
+export function NeutralResultView({
+  stale,
+  onRetry,
+}: {
+  readonly stale: boolean;
+  readonly onRetry: () => void;
+}) {
   return (
     <section data-testid="result-neutral">
       <h1>Your result</h1>
       <p>We could not show this page.</p>
+      {stale ? <StaleNotice onRetry={onRetry} /> : null}
       <p>
         <button type="button" onClick={onRetry}>
           Try again
@@ -210,7 +222,7 @@ export function ResultScreenView({
         readonly result: Result;
         readonly at: Date;
       }
-    | { readonly kind: 'status'; readonly status: Status; readonly at: Date };
+    | { readonly kind: 'status' | 'neutral'; readonly status: Status; readonly at: Date };
   readonly stale: boolean;
   readonly onRetry: () => void;
 }) {
@@ -228,6 +240,16 @@ export function ResultScreenView({
       />
     );
   }
-  if (viewOf(loaded.status.step).kind === 'neutral') return <NeutralResultView onRetry={onRetry} />;
-  return <NotReadyView caseId={caseId} data={loaded.status} onRetry={onRetry} onNext={onNext} />;
+  if (loaded.kind === 'neutral' || viewOf(loaded.status.step).kind === 'neutral') {
+    return <NeutralResultView stale={stale} onRetry={onRetry} />;
+  }
+  return (
+    <NotReadyView
+      caseId={caseId}
+      data={loaded.status}
+      stale={stale}
+      onRetry={onRetry}
+      onNext={onNext}
+    />
+  );
 }

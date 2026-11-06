@@ -233,6 +233,38 @@ describe('AC-07: the safety instruction comes first', () => {
   });
 });
 
+describe('AC-07: the focused safety section announces the sentence itself (M2)', () => {
+  it('the section is named by its heading and described by the paragraph with the sentence', () => {
+    const markup = html(ready());
+    const id = /id="(result-safety-text)"[^>]*data-testid="result-safety-text"/.exec(markup);
+    expect(id?.[1]).toBe('result-safety-text');
+    expect(markup).toMatch(/<section[^>]*tabindex="-1"[^>]*aria-describedby="result-safety-text"/);
+    expect(markup).toMatch(/aria-labelledby="result-safety-heading"/);
+    expect(markup).toContain('id="result-safety-heading"');
+    // the described element holds the server sentence
+    expect(markup).toMatch(/id="result-safety-text"[^>]*>SERVER SAFETY INSTRUCTION</);
+  });
+});
+
+describe('M5: a stale not-ready or neutral page is labelled', () => {
+  it('shows the stale label on the not-ready page and the neutral page, and not when fresh', () => {
+    for (const loaded of [
+      notReady('WITH_A_PERSON'),
+      notReady('FROM_A_NEWER_SERVER'),
+      { ...notReady('READY'), kind: 'neutral' as const },
+    ]) {
+      expect(html(loaded, true)).toContain('data-testid="status-stale"');
+      expect(html(loaded, false)).not.toContain('status-stale');
+    }
+  });
+
+  it('a neutral race page never shows the ready notice', () => {
+    const markup = html({ ...notReady('READY'), kind: 'neutral' as const });
+    expect(markup).toContain('result-neutral');
+    expect(markup).not.toContain('SERVER TITLE READY');
+  });
+});
+
 describe('AC-08: another wording set renders with no client change', () => {
   it('shows exactly the text of whichever set the server sends', () => {
     const base = result();

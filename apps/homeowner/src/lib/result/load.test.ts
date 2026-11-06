@@ -10,7 +10,7 @@ import { loadResult } from './load';
  * followed by a result read; a refused result read after a ready status is a normal "not ready";
  * any other failure is the failure.
  */
-type Reads = Record<string, ApiResult<unknown>>;
+type Reads = Record<string, ApiResult<unknown> | ApiResult<unknown>[]>;
 function fakeApi(reads: Reads) {
   const calls: string[] = [];
   return {
@@ -18,7 +18,13 @@ function fakeApi(reads: Reads) {
     api: {
       call: (operation: string) => {
         calls.push(operation);
-        const answer = reads[operation];
+        const planned = reads[operation];
+        // a list answers one call at a time; the last entry repeats
+        const answer = Array.isArray(planned)
+          ? planned.length > 1
+            ? planned.shift()
+            : planned[0]
+          : planned;
         if (answer === undefined) return Promise.reject(new Error(`unexpected ${operation}`));
         return Promise.resolve(answer);
       },
@@ -66,15 +72,49 @@ describe('loadResult', () => {
     expect(answer).toMatchObject({ ok: true, data: { kind: 'result' } });
   });
 
-  it('a result refused as not ready after a ready status is a normal not-ready page, not an error', async () => {
+  it('a stop recorded between the two reads: the status is read once more and the stop is the answer', async () => {
+    const stopped = status({ step: 'STOPPED', status: 'CLOSED', safety_notice: 'SERVER STOP' });
+    const { api, calls } = fakeApi({
+      getAnalysisStatus: [ok(status({ step: 'READY' })), ok(stopped)],
+      getPreliminaryResult: refusal('DIAGNOSIS_RESULT_NOT_READY'),
+    });
+    const answer = await loadResult(api, 'case', 'corr');
+    expect(calls).toEqual(['getAnalysisStatus', 'getPreliminaryResult', 'getAnalysisStatus']);
+    expect(answer).toMatchObject({
+      ok: true,
+      data: { kind: 'status', status: { step: 'STOPPED' } },
+    });
+  });
+
+  it('a result refused after a ready status that is no longer ready shows the step it moved to', async () => {
+    const { api } = fakeApi({
+      getAnalysisStatus: [ok(status({ step: 'READY' })), ok(status({ step: 'WITH_A_PERSON' }))],
+      getPreliminaryResult: refusal('DIAGNOSIS_RESULT_NOT_READY'),
+    });
+    expect(await loadResult(api, 'case', 'corr')).toMatchObject({
+      ok: true,
+      data: { kind: 'status', status: { step: 'WITH_A_PERSON' } },
+    });
+  });
+
+  it('a result refused while the status still says ready is a neutral page, never the ready notice', async () => {
     const { api } = fakeApi({
       getAnalysisStatus: ok(status({ step: 'READY' })),
       getPreliminaryResult: refusal('DIAGNOSIS_RESULT_NOT_READY'),
     });
     expect(await loadResult(api, 'case', 'corr')).toMatchObject({
       ok: true,
-      data: { kind: 'status' },
+      data: { kind: 'neutral', status: { step: 'READY' } },
     });
+  });
+
+  it('a failure of the second status read is the failure', async () => {
+    const down = refusal('API_UNAVAILABLE', 503);
+    const { api } = fakeApi({
+      getAnalysisStatus: [ok(status({ step: 'READY' })), down],
+      getPreliminaryResult: refusal('DIAGNOSIS_RESULT_NOT_READY'),
+    });
+    expect(await loadResult(api, 'case', 'corr')).toBe(down);
   });
 
   it('every other failure is the failure, from either read', async () => {

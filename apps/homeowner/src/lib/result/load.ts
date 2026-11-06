@@ -19,7 +19,9 @@ export type Loaded =
       readonly result: PreliminaryResultResponse;
       readonly at: Date;
     }
-  | { readonly kind: 'status'; readonly status: AnalysisStatusResponse; readonly at: Date };
+  | { readonly kind: 'status'; readonly status: AnalysisStatusResponse; readonly at: Date }
+  /** The status said ready but the result read refused twice: a neutral page, never the ready notice. */
+  | { readonly kind: 'neutral'; readonly status: AnalysisStatusResponse; readonly at: Date };
 
 export async function loadResult(
   api: Pick<ApiClient, 'call'>,
@@ -44,10 +46,17 @@ export async function loadResult(
       data: { kind: 'result', status: status.data, result: result.data, at: new Date() },
     };
   }
-  // a race (the result read refused after the status said ready, for instance a stop recorded in
-  // between) is a normal "not ready", shown from the status
+  // a race: the result read refused after the status said ready (a stop recorded in between, for
+  // instance). Read the status once more and use that answer; if it still says ready, the page is
+  // neutral, never the ready notice with nothing under it.
   if (result.failure.kind === 'api' && result.failure.code === 'DIAGNOSIS_RESULT_NOT_READY') {
-    return { ok: true, data: { kind: 'status', status: status.data, at: new Date() } };
+    const again = await api.call('getAnalysisStatus', {
+      params: { diagnosticId: caseId },
+      correlationId,
+    });
+    if (!again.ok) return again;
+    const kind = viewOf(again.data.step).kind === 'ready' ? 'neutral' : 'status';
+    return { ok: true, data: { kind, status: again.data, at: new Date() } };
   }
   return result;
 }

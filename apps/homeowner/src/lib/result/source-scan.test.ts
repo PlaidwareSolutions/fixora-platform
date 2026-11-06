@@ -103,7 +103,12 @@ describe('FIX-HO-007 source scans', () => {
         file,
       ).toBe(false);
       expect(/console\.|\.sendBeacon/.test(text), file).toBe(false);
-      expect(/setTimeout|setInterval/.test(text), `${file}: a result has no timer`).toBe(false);
+      // one revalidation timer, in the hook only, at the shared engineering setting (M3)
+      if (!file.endsWith('use-result.ts')) {
+        expect(/setTimeout|setInterval/.test(text), `${file}: no timer outside the hook`).toBe(
+          false,
+        );
+      }
     }
   });
 

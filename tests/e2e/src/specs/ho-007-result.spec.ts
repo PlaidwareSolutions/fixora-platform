@@ -257,6 +257,53 @@ test('AC-05, AC-06: another household reads nothing; offline keeps the last resu
   await expect(page.getByTestId('result-page')).toBeVisible();
 });
 
+test('M3: a stop recorded while a result is on screen replaces it at the next revalidation; no timer runs after the stop', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const principal = await signInAs('homeowner');
+  const reviewer = await mintPlatformAdmin();
+  await readyCase(principal, reviewer);
+  await page.clock.install();
+  await openStatusFromStartScreen(page);
+  await page.getByTestId('status-result-link').click();
+  await expect(page.getByTestId('result-page')).toBeVisible();
+
+  // the server records a stop: the status read now answers it (the stored fact is served by the
+  // real read for a case with a stop; here the real answer is patched, as no control records one)
+  let reads = 0;
+  await page.route('**/analysis-status', async (route) => {
+    reads += 1;
+    const real = await route.fetch();
+    const body = (await real.json()) as { data: Record<string, unknown> };
+    body.data = {
+      ...body.data,
+      step: 'STOPPED',
+      status: 'CLOSED',
+      safety_notice: 'SERVER STOP NOTICE',
+    };
+    await route.fulfill({ response: real, json: body });
+  });
+  await page.route('**/result', (route) =>
+    route.fulfill({ status: 409, json: { error: { code: 'DIAGNOSIS_RESULT_NOT_READY' } } }),
+  );
+  // nothing yet: the interval has not passed
+  await expect(page.getByTestId('result-page')).toBeVisible();
+  await page.clock.fastForward(61_000);
+  const stop = page.getByTestId('status-stop');
+  await expect(stop).toBeVisible();
+  await expect(stop).toHaveAttribute('role', 'alert');
+  await expect(page.getByTestId('result-page')).toHaveCount(0);
+  await expect(page.getByTestId('result-safety')).toHaveCount(0);
+  await checkAccessibility();
+  // no timer after a stop
+  const settled = reads;
+  await page.clock.fastForward(180_000);
+  await page.waitForTimeout(500);
+  expect(reads).toBe(settled);
+});
+
 test('observability: events carry a closed state and nothing else; no result content reaches a URL or a log', async ({
   page,
   signInAs,

@@ -1260,6 +1260,45 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     expect((await app.queries.getAnalysisStatus(stored.caseId)).step).toBe('STOPPED');
   });
 
+  test('FIX-HO-007 A-46 (review M4): a stored review or analysis outcome of SAFETY_ESCALATION refuses the result, with no stored deny check', async () => {
+    const refused = async (caseId: string) =>
+      (await refusal(Promise.resolve().then(() => app.queries.getPreliminaryResult(caseId)))).code;
+    // the review branch: an escalated review outcome on a case that has a recommendation
+    const byReview = await writtenResult();
+    expect((await app.queries.getPreliminaryResult(byReview.caseId)).label).toBe('PRELIMINARY');
+    await inTx((tx) =>
+      tx.query(
+        "UPDATE diagnosis.human_reviews SET outcome = 'SAFETY_ESCALATION' WHERE diagnostic_case_id = $1",
+        [byReview.caseId],
+      ),
+    );
+    expect(await refused(byReview.caseId)).toBe('DIAGNOSIS_RESULT_NOT_READY');
+    expect((await app.queries.getAnalysisStatus(byReview.caseId)).step).toBe('STOPPED');
+
+    // the analysis branch: an escalated analysis recorded for a case that has a recommendation
+    const byAnalysis = await writtenResult();
+    expect((await app.queries.getPreliminaryResult(byAnalysis.caseId)).label).toBe('PRELIMINARY');
+    const versions = await inTx((tx) => registerVersions(tx));
+    await inTx((tx) =>
+      tx.query(
+        `INSERT INTO diagnosis.ai_analyses
+           (diagnostic_case_id, provider_key, model_version_id, prompt_version_id, rule_version_id,
+            input_references, property_context_version, outcome, recorded_at)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, 3, 'SAFETY_ESCALATION', now())`,
+        [
+          byAnalysis.caseId,
+          versions.providerKey,
+          versions.modelVersionId,
+          versions.promptVersionId,
+          versions.ruleVersionId,
+          JSON.stringify([{ kind: 'intake_answer', id: newId() }]),
+        ],
+      ),
+    );
+    expect(await refused(byAnalysis.caseId)).toBe('DIAGNOSIS_RESULT_NOT_READY');
+    expect((await app.queries.getAnalysisStatus(byAnalysis.caseId)).step).toBe('STOPPED');
+  });
+
   test('FIX-HO-007 round 5 additions: a release composition returns no scope prose, whatever was stored', async () => {
     const c = await writtenResult();
     const alpha = await app.queries.getPreliminaryResult(c.caseId);
