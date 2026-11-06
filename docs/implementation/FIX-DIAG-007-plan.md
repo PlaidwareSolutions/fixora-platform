@@ -245,7 +245,7 @@ Recorded first in `founder-decisions-needed.md` section 1 (round 5 additions) an
 | N2 | The ambiguous money words (low, high, min, max, rate, range, total) are read in keys only; values and codes read the clear ones (price, cost, fee, dollar, usd, quote, bucks, cent and plurals); `grand` is dropped, so "a few grand" now passes (best-effort, as the header says). `LOW_WATER_PRESSURE`, `HIGH_VOLTAGE_HAZARD`, `REPLACE_RANGE_HOOD`, `CHECK_FLOW_RATE`, `HIGH_PRIORITY`, `gas range igniter`, `unit near Grand Parkway` and `low airflow` pass; `PRICE_LOW` stays refused |
 | N5 | Digits are `\p{N}`; a token made only of number words run together (`FIVEHUNDRED`, `TWOTHOUSAND_PLUS`) is a figure, by segmentation, so a real word such as `STONE` or `TENANT` is not. CJK numerals and slang stay best-effort |
 | N6 | The orchestrator ends a delivery as `skipped` when a step replayed and the next read shows the same status and version (no failure row, no change); the newer event drives the case. Test: an old event replayed after a return and a resubmit. This corrects plan section 5 item 7 for real |
-| N7 | **The header of `safety-check.ts` could not be edited**: the policy-definition snapshot (`contracts/schemas/policy-definitions.json`, ADR-0010 PE-17) hashes the module and freezes it from its first merge to `main`, and a comment change failed `ARCH_POLICY_DEFINITION_SNAPSHOT` in the battery. The edit was reverted. The correction is in the comment of `submitSafetyPolicy`'s error handling in `case-commands.ts`, in amendment A-25, and here: no active version stores a no-policy review; a placeholder version or a resolution fault is a fault and refuses the submit with the retryable `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE`; a placeholder version in an environment is an owner error. The retryable code is kept. Correcting the file itself needs the snapshot's history rule to allow a comment-only change (an architecture decision, not made here) |
+| N7 | **The header of `safety-check.ts` could not be edited**: the policy-definition snapshot (`contracts/schemas/policy-definitions.json`, ADR-0010 PE-17) hashes the module and freezes it from its first merge to `main`, and a comment change failed `ARCH_POLICY_DEFINITION_SNAPSHOT` in the battery. The edit was reverted. The correction is in the comment of `evaluateSafety`'s error handling in `case-commands.ts`, in amendment the A-20 note, and here: no active version stores a no-policy review; a placeholder version or a resolution fault is a fault and refuses the submit with the retryable `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE`; a placeholder version in an environment is an owner error. The retryable code is kept. Correcting the file itself needs the snapshot's history rule to allow a comment-only change (an architecture decision, not made here) |
 | M2 docs | Requirement Primary Flow step 1 and A-19 now say a refused case routes at once and any other held case waits first, and describe the stale-delivery skip |
 | M3 | H-5a in section 7 names `concludeHeldCaseWithResult` and `listHeldCases` (above) |
 
@@ -261,3 +261,22 @@ Each rule was broken once in the source after the commit, the named tests were r
 | E4 the compact form of a do-it-yourself code not read | the code unit tests, the A-14 unit test, R-07 and R-17 failed |
 | E5 (N6) the stale-delivery skip removed | the stale-event test failed (`the orchestrator did not settle the case`: the replayed step looped and would have opened a false failure row) |
 
+## 12. Completion of Part 1
+
+Independent HIGH review at `13a049b` (two blockers, proved by running the real command: a price figure and a DIY code reached the household), re-review at `51dc00c` and final re-review at `83980c0`: nothing blocks merging, and the three decisions of 2026-11-06 held when run with release on. `/security-review` method ran through a subagent on the exact diff at `13a049b` and again up to `83980c0`, because the skill reads the main checkout's branch: nothing at threshold either time. Battery at `83980c0`: all 16 steps exit 0; CI green on the same commit. The commits after it merge `main` and change only this record, the runbook wording and the requirement status.
+
+The requirement is `IN_PROGRESS`, not DONE: Part 2, the real provider adapter, needs OD-W2-01 and an Accepted AI provider ADR.
+
+Hand-offs from the final review:
+
+| ID | Item | When |
+| --- | --- | --- |
+| F1 | `assertReleaseSettings` should run `recommendationCodeViolation` on every listed code, so a counsel-approved code the guard would refuse (for example `ONE_WAY_VALVE`) fails at start-up, not at use | Before Production |
+| F3 | The return count lives only in the API composition; `apps/ai-worker` must receive it when the worker is switched on, or the two processes disagree. Add to H-Activation | At activation |
+| F3b | If a newer event is lost and only a stale one is delivered, the case stays in `SUBMITTED` with the stale event skipped; the sweep in `apps/worker` must know the new consumer. Add to H-Activation | At activation |
+| F4 | A reviewer has no read of the approved code list (FIX-OPSW-005). `publishPreliminaryResult` is not gated by the list or the scope rule, though it has no production caller (H-Result). `isApprovedRecommendationCode` in `settings.ts` is unused | FIX-OPSW-005; H-Result |
+| G-1 | The gates apply only to a production composition, so invited users must only ever be on production | Before the invited beta |
+
+With an empty list a production composition starts but refuses every written result: only a return or a safety close remain until counsel and the founder supply the list and a template shape.
+
+**After merge:** no migration, no new Railway variable, nothing switched on. Smoke on Development and Staging once main CI has finished and the deploy is done.

@@ -1,6 +1,6 @@
 # FIX-DIAG-007 - Diagnosis & AI: AI provider adapters and orchestrator (Part C)
 
-**Status:** READY  
+**Status:** IN_PROGRESS (Part 1, the non-vendor part, is merged through pull request #223; Part 2, the real provider adapter, needs OD-W2-01 and an Accepted AI provider ADR)  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 13 of 20  
 **Priority:** P0  
