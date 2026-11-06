@@ -206,8 +206,12 @@ case id is the only thing in the URL.
 - **Configuration:** optional public key `PUBLIC_STORAGE_ORIGIN` (the storage origin the signed
   links point at) is added to `connect-src` and to nothing else; unset, uploads are blocked by the
   CSP. It is deliberately not in `.env.example`: the Railway rules read every key of that file as a
-  required variable (`scripts/railway/rules.mjs`), and this one is optional until the owner sets it. `Permissions-Policy` is now `camera=(self), microphone=(self), geolocation=()`.
+  required variable (`scripts/railway/rules.mjs`), and this one is optional until the owner sets it. `Permissions-Policy` allows `camera=(self), microphone=(self)` on `/diagnose/capture` only; every other page keeps `camera=(), microphone=()`.
 - **Funnel events** (names and closed reasons only): `capture_consent_granted`,
   `capture_permission_denied`, `upload_started`, `upload_retried`, `upload_confirmed`,
   `upload_failed`, `capture_submitted`.
 - `/diagnose/status` is an honest placeholder owned by FIX-HO-006.
+
+- **Deploy checklist, uploads:** before an environment offers upload, set `PUBLIC_STORAGE_ORIGIN` on `homeowner-web` (the storage endpoint origin the signed links point at) and the media limits (OD-W2-02). With limits set and no storage origin the screen shows "not available yet" instead of a blocked upload.
+- **One at a time:** uploads of one case run in a queue; a version conflict is re-read and retried. A withdrawal stops recordings and uploads in flight. A link issued before a withdrawal can still complete on the server (A-23).
+- **No verified file:** Send asks for an explicit confirmation of the server's sentence before a case with nothing received is sent.
