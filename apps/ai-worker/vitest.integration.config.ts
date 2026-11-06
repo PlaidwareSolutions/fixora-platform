@@ -6,7 +6,7 @@ import { defineFixoraTestConfig } from '@fixora/test-utils/vitest';
  * everything closed. Fails closed without either variable. Shares the test database with the other
  * suites, so it runs one task at a time (CI uses `--concurrency=1`).
  */
-const base = defineFixoraTestConfig({ test: { testTimeout: 60_000 } });
+const base = defineFixoraTestConfig({ test: { testTimeout: 60_000, hookTimeout: 60_000 } });
 
 export default {
   ...base,
