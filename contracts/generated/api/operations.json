@@ -12,6 +12,33 @@
       "errorCodes": []
     },
     {
+      "operationId": "listDiagnosticCases",
+      "method": "GET",
+      "path": "/api/v1/diagnostics",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "DIAGNOSIS_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "createDiagnosticCase",
       "method": "POST",
       "path": "/api/v1/diagnostics",
@@ -52,6 +79,34 @@
       "operationId": "getDiagnosticCase",
       "method": "GET",
       "path": "/api/v1/diagnostics/{diagnosticId}",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "DIAGNOSIS_CASE_NOT_FOUND",
+        "DIAGNOSIS_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "getAnalysisStatus",
+      "method": "GET",
+      "path": "/api/v1/diagnostics/{diagnosticId}/analysis-status",
       "security": [
         "bearerAuth"
       ],

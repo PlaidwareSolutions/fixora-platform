@@ -1,6 +1,6 @@
-import { StatusPlaceholder } from '../../../components/capture/capture-views';
+import { StatusPage } from '../../../components/status/status-screens';
 
-/** `/diagnose/status`: owned by FIX-HO-006; FIX-HO-005 links here and lands on an honest placeholder. */
+/** `/diagnose/status`: where the case is, from the server's derived step (FIX-HO-006). */
 export default function Page() {
-  return <StatusPlaceholder />;
+  return <StatusPage />;
 }

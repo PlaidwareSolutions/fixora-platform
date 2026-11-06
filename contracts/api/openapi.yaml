@@ -4753,6 +4753,61 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+    get:
+      operationId: listDiagnosticCases
+      summary: 'The open diagnostic cases of a property'
+      description: 'ListDiagnosticCases (specification amendment A-33): the cases of one property that are neither closed nor cancelled, newest first, so a household can resume one. It returns an identifier, the status, the version and the creation time of each, no answer and no media. A property the caller may not read answers 403. Permission diagnostic.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: property_id
+          in: query
+          required: true
+          description: The property id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The open cases.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpenCasesResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - DIAGNOSIS_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/diagnostics/{diagnosticId}:
     get:
       operationId: getDiagnosticCase
@@ -4782,6 +4837,65 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/DiagnosticCaseResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - DIAGNOSIS_CASE_NOT_FOUND
+        - DIAGNOSIS_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/diagnostics/{diagnosticId}/analysis-status:
+    get:
+      operationId: getAnalysisStatus
+      summary: 'The step a household sees for a case'
+      description: 'GetAnalysisStatus (specification amendment A-32). The one step the case is in, derived from stored facts (the status, a stored safety check, the analyses and reviews) and never decided by the client; the governed title and text of that step; whether an automatic step has waited longer than the governed age (never while that age is open); the governed safety wording for a stop or for a check that asked for a person, verbatim and never an all-clear; and a turnaround sentence only when the founder has set one (OD-W2-05). No answer, transcript, media key, note, reviewer, policy name or reason is returned. A set marked NOT_FOR_RELEASE is a placeholder. A case on a property the caller may not see answers 404, the same as an unknown id. Permission diagnostic.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: diagnosticId
+          in: path
+          required: true
+          description: The diagnostic case id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AnalysisStatusResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -9056,6 +9170,117 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MediaAssetResponse'
+    AnalysisStatusResponse:
+      description: 'The step a household sees (amendment A-32). step is derived from stored facts; the wording is the governed set (NOT_FOR_RELEASE is a placeholder); safety_notice is the governed safety sentence for a stop or for a stored review, never an all-clear; turnaround_notice is null until the founder sets one (OD-W2-05).'
+      type: object
+      required:
+        - diagnostic_case_id
+        - status
+        - version
+        - latest_analysis_outcome
+        - review_status
+        - step
+        - stuck
+        - safety_notice
+        - wording_set_id
+        - wording_version
+        - release_status
+        - notice
+        - stuck_notice
+        - turnaround_notice
+      additionalProperties: false
+      properties:
+        diagnostic_case_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        version:
+          type: integer
+        latest_analysis_outcome:
+          type:
+            - string
+            - 'null'
+        review_status:
+          type:
+            - string
+            - 'null'
+        step:
+          type: string
+          enum:
+            - NOT_SENT
+            - MORE_EVIDENCE
+            - RECEIVED
+            - PROCESSING
+            - ANALYSING
+            - WAITING_FOR_PERSON
+            - WITH_A_PERSON
+            - PREPARING_RESULT
+            - READY
+            - STOPPED
+            - CANCELLED
+        stuck:
+          type: boolean
+        safety_notice:
+          type:
+            - string
+            - 'null'
+        wording_set_id:
+          type: string
+        wording_version:
+          type: integer
+        release_status:
+          type: string
+          enum:
+            - NOT_FOR_RELEASE
+            - GOVERNED
+        notice:
+          type: object
+          required:
+            - title
+            - text
+          additionalProperties: false
+          properties:
+            title:
+              type: string
+            text:
+              type: string
+        stuck_notice:
+          type:
+            - string
+            - 'null'
+        turnaround_notice:
+          type:
+            - string
+            - 'null'
+    OpenCasesResponse:
+      description: 'The open cases of a property, newest first (amendment A-33).'
+      type: object
+      required:
+        - cases
+      additionalProperties: false
+      properties:
+        cases:
+          type: array
+          items:
+            type: object
+            required:
+              - diagnostic_case_id
+              - status
+              - version
+              - created_at
+            additionalProperties: false
+            properties:
+              diagnostic_case_id:
+                type: string
+                format: uuid
+              status:
+                type: string
+              version:
+                type: integer
+              created_at:
+                type: string
+                format: date-time
     SafetyCheckResponse:
       description: 'The submit-time safety check: allow, deny or review; review with no policy when none was active.'
       type: object

@@ -3,6 +3,8 @@ export { HOMEOWNER_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
 export {
   addHouseholdMember,
+  advanceCase,
+  setMaxWait,
   expirePrincipal,
   drainOutbox,
   expireStorageLinks,
