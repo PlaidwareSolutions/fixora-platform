@@ -43,6 +43,32 @@ describe('eligibility (invariants 1 and 3)', () => {
     expect(result).toMatchObject({ eligible: false, reasons: ['NO_ACTIVE_REQUIREMENTS'] });
   });
 
+  test.each<[string, unknown]>([
+    [
+      'an empty set',
+      { policyName: 'x', policyVersion: 1, requiredCredentialCodes: [], requiredSkillIds: [] },
+    ],
+    ['no policy name', { policyName: '', policyVersion: 1, requiredCredentialCodes: ['A'] }],
+    [
+      'a bad version',
+      { policyName: 'x', policyVersion: 0, requiredCredentialCodes: ['A'], requiredSkillIds: [] },
+    ],
+    ['a string', 'all'],
+    ['missing lists', { policyName: 'x', policyVersion: 1 }],
+  ])('%s of requirements is not a requirement set', (_name, requirements) => {
+    const input = eligibleInput({ requirements: requirements as never });
+    expect(evaluateEligibility('ACTIVE', input)).toMatchObject({
+      eligible: false,
+      reasons: ['NO_ACTIVE_REQUIREMENTS'],
+    });
+  });
+
+  test('an invalid time is a caller fault, even with nothing to compare it with', () => {
+    expect(() =>
+      eligibilityProblems(eligibleInput({ requirements: null, now: new Date('nonsense') })),
+    ).toThrow(TypeError);
+  });
+
   test.each<[string, Partial<EligibilityInput>, string]>([
     ['an unknown block state', { blockState: 'UNKNOWN' }, 'BLOCK_STATE_UNKNOWN'],
     ['a block', { blockState: 'BLOCKED' }, 'ELIGIBILITY_BLOCKED'],

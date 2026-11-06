@@ -3,13 +3,13 @@ import { describe, expect, test } from 'vitest';
 import { TECHNICIAN_STATUSES } from '../value-objects/vocabulary.js';
 import type { Technician } from '../aggregates/model.js';
 import {
-  eligibleInput,
-  reviewer,
-  satisfied,
-  technician,
   CONTRACTOR,
   REVIEWER,
   USER,
+  eligibleInput,
+  reviewer,
+  satisfiedFor,
+  technician,
 } from './fixtures.test-support.js';
 import type { StepGate } from './guards.js';
 import {
@@ -34,22 +34,27 @@ import {
   technicianTarget,
 } from './transitions.js';
 
+const actor = { actorUserId: REVIEWER, reasonCode: 'FIXTURE_REASON' };
+
 /** Every operation with inputs that satisfy every guard but the state check. */
 const OPERATIONS: Readonly<
   Record<TechnicianOperation, (t: Technician) => TechnicianOperationResult>
 > = {
   startProfile: (t) => startProfile(t, USER),
   submitProfile,
-  confirmIdentity: (t) => confirmIdentity(t, satisfied),
-  confirmDocuments: (t) => confirmDocuments(t, satisfied),
-  confirmPaymentReadiness: (t) => confirmPaymentReadiness(t, satisfied),
-  completeTraining: (t) => completeTraining(t, satisfied),
-  passSandboxTest: (t) => passSandboxTest(t, satisfied),
-  approveTechnician: (t) => approveTechnician(t, { decider: reviewer, gate: satisfied }),
+  confirmIdentity: (t) => confirmIdentity(t, satisfiedFor('confirmIdentity')),
+  confirmDocuments: (t) => confirmDocuments(t, satisfiedFor('confirmDocuments')),
+  confirmPaymentReadiness: (t) =>
+    confirmPaymentReadiness(t, satisfiedFor('confirmPaymentReadiness')),
+  completeTraining: (t) => completeTraining(t, satisfiedFor('completeTraining')),
+  passSandboxTest: (t) => passSandboxTest(t, satisfiedFor('passSandboxTest')),
+  approveTechnician: (t) =>
+    approveTechnician(t, { decider: reviewer, gate: satisfiedFor('approveTechnician') }),
   rejectTechnician: (t) => rejectTechnician(t, { decider: reviewer, reasonCode: 'FIXTURE_REASON' }),
-  activateTechnician: (t) => activateTechnician(t, eligibleInput()),
-  suspendTechnician: (t) => suspendTechnician(t, 'FIXTURE_REASON'),
-  deactivateTechnician,
+  activateTechnician: (t) =>
+    activateTechnician(t, { actorUserId: REVIEWER, eligibility: eligibleInput() }),
+  suspendTechnician: (t) => suspendTechnician(t, actor),
+  deactivateTechnician: (t) => deactivateTechnician(t, actor),
 };
 
 const GATED: readonly (readonly [
@@ -108,22 +113,28 @@ describe('the technician operations', () => {
 
   test.each(GATED.map((g) => [g[0], g] as const))(
     '%s never moves without a satisfied gate',
-    (_name, g) => {
+    (name, g) => {
       const [, run, t] = g;
+      expect(() => run(t, satisfiedFor('otherStep'))).toThrow(
+        expect.objectContaining({ code: 'SUPPLY_STEP_GATE_UNDETERMINED' }),
+      );
       expect(() => run(t, null)).toThrow(
         expect.objectContaining({ code: 'SUPPLY_STEP_GATE_UNDETERMINED' }),
       );
-      expect(() => run(t, { ...satisfied, decision: 'UNDETERMINED' })).toThrow(
+      expect(() => run(t, { ...satisfiedFor(name), decision: 'UNDETERMINED' })).toThrow(
         expect.objectContaining({ code: 'SUPPLY_STEP_GATE_UNDETERMINED' }),
       );
-      expect(() => run(t, { ...satisfied, decision: 'NOT_SATISFIED' })).toThrow(
+      expect(() => run(t, { ...satisfiedFor(name), decision: 'NOT_SATISFIED' })).toThrow(
         expect.objectContaining({ code: 'SUPPLY_STEP_GATE_NOT_SATISFIED' }),
       );
     },
   );
 
   test('a gated move records the policy that allowed it', () => {
-    expect(confirmDocuments(technician('DOCUMENTS_PENDING'), satisfied).transition).toMatchObject({
+    expect(
+      confirmDocuments(technician('DOCUMENTS_PENDING'), satisfiedFor('confirmDocuments'))
+        .transition,
+    ).toMatchObject({
       policyName: 'fixture_policy',
       policyVersion: 2,
     });
@@ -139,9 +150,9 @@ describe('the technician operations', () => {
       [self, 'SUPPLY_SELF_APPROVAL_REFUSED'],
       [unknown, 'SUPPLY_DECIDER_SCOPE_UNKNOWN'],
     ] as const) {
-      expect(() => approveTechnician(t, { decider, gate: satisfied })).toThrow(
-        expect.objectContaining({ code }),
-      );
+      expect(() =>
+        approveTechnician(t, { decider, gate: satisfiedFor('approveTechnician') }),
+      ).toThrow(expect.objectContaining({ code }));
       expect(() => rejectTechnician(t, { decider, reasonCode: 'FIXTURE_REASON' })).toThrow(
         expect.objectContaining({ code }),
       );
@@ -151,7 +162,7 @@ describe('the technician operations', () => {
   test('a decision names the decider for the audit (invariant 6)', () => {
     const approved = approveTechnician(technician('REVIEW'), {
       decider: reviewer,
-      gate: satisfied,
+      gate: satisfiedFor('approveTechnician'),
     });
     expect(approved.transition.decidedByUserId).toBe(REVIEWER);
     const rejected = rejectTechnician(technician('REVIEW'), {
@@ -164,19 +175,24 @@ describe('the technician operations', () => {
     });
   });
 
-  test('a rejection and a suspension need a reason code', () => {
+  test('a rejection, a suspension and a deactivation need a reason code', () => {
     expect(() =>
       rejectTechnician(technician('REVIEW'), { decider: reviewer, reasonCode: 'free text' }),
     ).toThrow(TypeError);
-    expect(() => suspendTechnician(technician('ACTIVE'), '')).toThrow(TypeError);
+    expect(() => suspendTechnician(technician('ACTIVE'), { ...actor, reasonCode: '' })).toThrow(
+      TypeError,
+    );
+    expect(() => deactivateTechnician(technician('ACTIVE'), { ...actor, reasonCode: '' })).toThrow(
+      TypeError,
+    );
   });
 
   test('G-4: activation refuses with the reason codes when any input is a problem', () => {
     expect(() =>
-      activateTechnician(
-        technician('APPROVED'),
-        eligibleInput({ requirements: null, blockState: 'UNKNOWN' }),
-      ),
+      activateTechnician(technician('APPROVED'), {
+        actorUserId: REVIEWER,
+        eligibility: eligibleInput({ requirements: null, blockState: 'UNKNOWN' }),
+      }),
     ).toThrow(
       expect.objectContaining({
         code: 'SUPPLY_NOT_ELIGIBLE',
@@ -186,13 +202,36 @@ describe('the technician operations', () => {
   });
 
   test('an activation records the requirement set it passed', () => {
-    expect(activateTechnician(technician('APPROVED'), eligibleInput()).transition).toMatchObject({
+    expect(
+      activateTechnician(technician('APPROVED'), {
+        actorUserId: REVIEWER,
+        eligibility: eligibleInput(),
+      }).transition,
+    ).toMatchObject({
+      decidedByUserId: REVIEWER,
       policyName: 'fixture_policy',
       policyVersion: 2,
     });
   });
 
+  test('suspension, deactivation and activation name who did it (invariant 6)', () => {
+    for (const outcome of [
+      suspendTechnician(technician('ACTIVE'), actor),
+      deactivateTechnician(technician('ACTIVE'), actor),
+    ]) {
+      expect(outcome.transition).toMatchObject({
+        decidedByUserId: REVIEWER,
+        reasonCode: 'FIXTURE_REASON',
+      });
+    }
+    expect(() =>
+      deactivateTechnician(technician('ACTIVE'), { ...actor, actorUserId: 'nobody' }),
+    ).toThrow(TypeError);
+  });
+
   test('a withdrawn invitation keeps a null user', () => {
-    expect(deactivateTechnician(technician('INVITED', { userId: null })).state.userId).toBeNull();
+    expect(
+      deactivateTechnician(technician('INVITED', { userId: null }), actor).state.userId,
+    ).toBeNull();
   });
 });

@@ -39,6 +39,11 @@ describe('the transition tables (plan section 2)', () => {
     }
   });
 
+  test('the tables hold the planned number of rows, independent of the plan file', () => {
+    expect(TECHNICIAN_TRANSITIONS).toHaveLength(23);
+    expect(CREDENTIAL_TRANSITIONS).toHaveLength(5);
+  });
+
   test('terminal states are terminal', () => {
     for (const status of TERMINAL_TECHNICIAN_STATUSES) {
       expect(TECHNICIAN_TRANSITIONS.filter((t) => t.from === status)).toEqual([]);

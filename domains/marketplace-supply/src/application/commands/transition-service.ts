@@ -14,6 +14,7 @@ import type {
 import {
   SUPPLY_CREDENTIAL_NOT_FOUND,
   SUPPLY_IDEMPOTENCY_MISMATCH,
+  SUPPLY_SELF_APPROVAL_REFUSED,
   SUPPLY_TECHNICIAN_NOT_FOUND,
 } from '../../domain/errors/supply-errors.js';
 import {
@@ -48,9 +49,11 @@ import {
   submitProfile,
   suspendTechnician,
 } from '../../domain/state-machines/technician-operations.js';
-import type {
-  CredentialOperation,
-  TechnicianOperation,
+import {
+  CREDENTIAL_OPERATIONS,
+  type CredentialOperation,
+  TECHNICIAN_OPERATIONS,
+  type TechnicianOperation,
 } from '../../domain/state-machines/transitions.js';
 import { isUuid, isVersionNumber } from '../../domain/value-objects/checks.js';
 import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
@@ -81,7 +84,7 @@ type Gated =
 
 export type TechnicianCommand =
   | { readonly operation: 'startProfile'; readonly userId: string }
-  | { readonly operation: 'submitProfile' | 'deactivateTechnician' }
+  | { readonly operation: 'submitProfile' }
   | { readonly operation: Gated; readonly gate: StepGate | null }
   | {
       readonly operation: 'approveTechnician';
@@ -95,17 +98,21 @@ export type TechnicianCommand =
     }
   | {
       readonly operation: 'activateTechnician';
+      readonly actorUserId: string;
       /** The eligibility inputs FIX-SUP-002 read; the credentials are loaded here (decision D-8). */
       readonly eligibility: Omit<EligibilityInput, 'credentials' | 'skillIds' | 'now'>;
     }
-  | { readonly operation: 'suspendTechnician'; readonly reasonCode: string };
+  | {
+      readonly operation: 'suspendTechnician' | 'deactivateTechnician';
+      readonly actorUserId: string;
+      readonly reasonCode: string;
+    };
 
 export type CredentialCommand =
   | { readonly operation: 'startVerification' | 'markCredentialExpiring' | 'expireCredential' }
   | {
       readonly operation: 'verifyCredential';
       readonly decider: Decider;
-      readonly expiresAt?: Date;
     }
   | {
       readonly operation: 'rejectCredential';
@@ -203,6 +210,21 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
     return [...own, ...held];
   }
 
+  /**
+   * G-3 does not rest on the caller's scope alone: a technician of the contractor is one of its people
+   * even if the scope came back empty. This reads Supply's own rows; the scope still covers
+   * administrators, who are not technicians.
+   */
+  async function refuseColleague(
+    tx: Transaction,
+    contractorId: string,
+    decider: Decider,
+  ): Promise<void> {
+    if (await deps.technicians.isTechnicianOf(tx, contractorId, decider.userId)) {
+      throw new AppError(SUPPLY_SELF_APPROVAL_REFUSED);
+    }
+  }
+
   async function applyTechnician(
     tx: Transaction,
     aggregate: TechnicianAggregate,
@@ -224,21 +246,33 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
         return completeTraining(t, command.gate);
       case 'passSandboxTest':
         return passSandboxTest(t, command.gate);
-      case 'approveTechnician':
-        return approveTechnician(t, { decider: command.decider, gate: command.gate });
-      case 'rejectTechnician':
-        return rejectTechnician(t, { decider: command.decider, reasonCode: command.reasonCode });
+      case 'approveTechnician': {
+        const outcome = approveTechnician(t, { decider: command.decider, gate: command.gate });
+        await refuseColleague(tx, t.contractorId, command.decider);
+        return outcome;
+      }
+      case 'rejectTechnician': {
+        const outcome = rejectTechnician(t, {
+          decider: command.decider,
+          reasonCode: command.reasonCode,
+        });
+        await refuseColleague(tx, t.contractorId, command.decider);
+        return outcome;
+      }
       case 'activateTechnician':
         return activateTechnician(t, {
-          ...command.eligibility,
-          credentials: await currentCredentialsOf(tx, t),
-          skillIds: aggregate.skillIds,
-          now: clock(),
+          actorUserId: command.actorUserId,
+          eligibility: {
+            ...command.eligibility,
+            credentials: await currentCredentialsOf(tx, t),
+            skillIds: aggregate.skillIds,
+            now: clock(),
+          },
         });
       case 'suspendTechnician':
-        return suspendTechnician(t, command.reasonCode);
+        return suspendTechnician(t, command);
       case 'deactivateTechnician':
-        return deactivateTechnician(t);
+        return deactivateTechnician(t, command);
     }
   }
 
@@ -259,20 +293,25 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
     switch (command.operation) {
       case 'startVerification':
         return startVerification(c);
-      case 'verifyCredential':
-        return verifyCredential(aggregate, {
+      case 'verifyCredential': {
+        const outcome = verifyCredential(aggregate, {
           decider: command.decider,
           technicianUserId: await holderUserOf(tx, c),
           now,
-          ...(command.expiresAt === undefined ? {} : { expiresAt: command.expiresAt }),
         });
-      case 'rejectCredential':
-        return rejectCredential(c, {
+        await refuseColleague(tx, c.contractorId, command.decider);
+        return outcome;
+      }
+      case 'rejectCredential': {
+        const outcome = rejectCredential(c, {
           decider: command.decider,
           technicianUserId: await holderUserOf(tx, c),
           now,
           reasonCode: command.reasonCode,
         });
+        await refuseColleague(tx, c.contractorId, command.decider);
+        return outcome;
+      }
       case 'markCredentialExpiring':
         return markCredentialExpiring(c);
       case 'expireCredential':
@@ -284,6 +323,9 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
     async runTechnician(tx: Transaction, request: TechnicianRequest): Promise<TechnicianOutcome> {
       assertRequest(request.technicianId, request, 'runTechnician');
       const operation: TechnicianOperation = request.command.operation;
+      if (!TECHNICIAN_OPERATIONS.includes(operation)) {
+        throw new TypeError('runTechnician: unknown operation');
+      }
       const fresh = await claim(
         tx,
         { type: 'Technician', id: request.technicianId },
@@ -318,6 +360,9 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
     async runCredential(tx: Transaction, request: CredentialRequest): Promise<CredentialOutcome> {
       assertRequest(request.credentialId, request, 'runCredential');
       const operation: CredentialOperation = request.command.operation;
+      if (!CREDENTIAL_OPERATIONS.includes(operation)) {
+        throw new TypeError('runCredential: unknown operation');
+      }
       const fresh = await claim(
         tx,
         { type: 'Credential', id: request.credentialId },

@@ -15,7 +15,7 @@ import {
   openTestDatabase,
 } from '../../infrastructure/repositories/supply.test-support.js';
 import { technicianRepository } from '../../infrastructure/repositories/technician-repository.js';
-import { satisfied } from '../../domain/state-machines/fixtures.test-support.js';
+import { satisfiedFor } from '../../domain/state-machines/fixtures.test-support.js';
 import {
   type CredentialCommand,
   type TechnicianCommand,
@@ -27,6 +27,12 @@ const service = createTransitionService({
   credentials: credentialRepository,
   operations: operationRepository,
 });
+
+const deactivate = {
+  operation: 'deactivateTechnician',
+  actorUserId: '44444444-4444-4444-8444-444444444444',
+  reasonCode: 'FIXTURE_REASON',
+} as const;
 
 const eligibility = {
   requirements: {
@@ -136,19 +142,28 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     };
     await step({ operation: 'startProfile', userId: newId() });
     await step({ operation: 'submitProfile' });
-    await step({ operation: 'confirmIdentity', gate: satisfied });
-    await step({ operation: 'confirmDocuments', gate: satisfied });
-    await step({ operation: 'confirmPaymentReadiness', gate: satisfied });
-    await step({ operation: 'completeTraining', gate: satisfied });
-    await step({ operation: 'passSandboxTest', gate: satisfied });
-    await step({ operation: 'approveTechnician', decider: reviewer(), gate: satisfied });
+    const gate = (name: string) => satisfiedFor(name, created.id);
+    await step({ operation: 'confirmIdentity', gate: gate('confirmIdentity') });
+    await step({ operation: 'confirmDocuments', gate: gate('confirmDocuments') });
+    await step({ operation: 'confirmPaymentReadiness', gate: gate('confirmPaymentReadiness') });
+    await step({ operation: 'completeTraining', gate: gate('completeTraining') });
+    await step({ operation: 'passSandboxTest', gate: gate('passSandboxTest') });
+    await step({
+      operation: 'approveTechnician',
+      decider: reviewer(),
+      gate: gate('approveTechnician'),
+    });
     const c = await credentialFor(contractor.id, created.id, future());
     const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
     await runC(c.id, verifying.credential.version, {
       operation: 'verifyCredential',
       decider: reviewer(),
     });
-    const active = await step({ operation: 'activateTechnician', eligibility });
+    const active = await step({
+      operation: 'activateTechnician',
+      actorUserId: newId(),
+      eligibility,
+    });
     expect(active.technician.status).toBe('ACTIVE');
   });
 
@@ -162,6 +177,7 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     });
     const out = await runT(technician.id, technician.version, {
       operation: 'activateTechnician',
+      actorUserId: newId(),
       eligibility,
     });
     expect(out.technician.status).toBe('ACTIVE');
@@ -189,9 +205,7 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
 
   test('an illegal transition is refused with the stable code and writes nothing', async () => {
     const { technician } = await technicianAt('REJECTED');
-    const refused = await appRejection(
-      runT(technician.id, technician.version, { operation: 'deactivateTechnician' }),
-    );
+    const refused = await appRejection(runT(technician.id, technician.version, deactivate));
     expect(refused).toMatchObject({
       code: 'SUPPLY_INVALID_STATE_TRANSITION',
       details: { from: 'REJECTED', operation: 'deactivateTechnician' },
@@ -214,6 +228,70 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     expect(loaded?.credential).toMatchObject({ status: 'VERIFYING', decidedAt: null });
   });
 
+  test('invariant 4 through the service: a scope naming the contractor is refused', async () => {
+    const { technician, contractor } = await technicianAt('REVIEW');
+    const refused = await appRejection(
+      runT(technician.id, technician.version, {
+        operation: 'approveTechnician',
+        decider: { userId: newId(), contractorIds: [contractor.id] },
+        gate: satisfiedFor('approveTechnician', technician.id),
+      }),
+    );
+    expect(refused.code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+  });
+
+  test("invariant 4: a colleague with an empty scope is still one of the contractor's people", async () => {
+    const { technician, contractor } = await technicianAt('REVIEW');
+    const colleague = newId();
+    await inTx((tx) =>
+      technicianRepository.createTechnician(tx, { contractorId: contractor.id, userId: colleague }),
+    );
+    const decider = { userId: colleague, contractorIds: [] };
+    const approve = await appRejection(
+      runT(technician.id, technician.version, {
+        operation: 'approveTechnician',
+        decider,
+        gate: satisfiedFor('approveTechnician', technician.id),
+      }),
+    );
+    expect(approve.code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+    const reject = await appRejection(
+      runT(technician.id, technician.version, {
+        operation: 'rejectTechnician',
+        decider,
+        reasonCode: 'FIXTURE_REASON',
+      }),
+    );
+    expect(reject.code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+    const c = await credentialFor(contractor.id, null, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verify = await appRejection(
+      runC(c.id, verifying.credential.version, { operation: 'verifyCredential', decider }),
+    );
+    expect(verify.code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+  });
+
+  test('an unknown operation name is refused before anything is recorded', async () => {
+    const { technician } = await technicianAt('REVIEW');
+    const operationId = newId();
+    const error = await inTx((tx) =>
+      service
+        .runTechnician(tx, {
+          technicianId: technician.id,
+          expectedVersion: technician.version,
+          operationId,
+          command: { operation: 'noSuchThing' } as never,
+        })
+        .catch((caught: unknown) => caught),
+    );
+    expect(error).toBeInstanceOf(TypeError);
+    expect(
+      await inTx((tx) =>
+        operationRepository.commandOf(tx, { type: 'Technician', id: technician.id }, operationId),
+      ),
+    ).toBeUndefined();
+  });
+
   test('activation reads the credentials itself: an expired one is refused whatever its status says', async () => {
     const { technician, contractor } = await technicianAt('APPROVED');
     const c = await credentialFor(contractor.id, technician.id, future());
@@ -230,7 +308,11 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
       ),
     );
     const refused = await appRejection(
-      runT(technician.id, technician.version, { operation: 'activateTechnician', eligibility }),
+      runT(technician.id, technician.version, {
+        operation: 'activateTechnician',
+        actorUserId: newId(),
+        eligibility,
+      }),
     );
     expect(refused).toMatchObject({
       code: 'SUPPLY_NOT_ELIGIBLE',
@@ -240,9 +322,7 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
 
   test('a stale version is VERSION_CONFLICT with the current version', async () => {
     const { technician } = await technicianAt('REVIEW');
-    const refused = await appRejection(
-      runT(technician.id, technician.version + 5, { operation: 'deactivateTechnician' }),
-    );
+    const refused = await appRejection(runT(technician.id, technician.version + 5, deactivate));
     expect(refused).toMatchObject({
       code: 'VERSION_CONFLICT',
       details: { current_version: technician.version },
@@ -255,7 +335,7 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     const command: TechnicianCommand = {
       operation: 'approveTechnician',
       decider: reviewer(),
-      gate: satisfied,
+      gate: satisfiedFor('approveTechnician', technician.id),
     };
     const first = await runT(technician.id, technician.version, command, operationId);
     expect(first).toMatchObject({ replayed: false, technician: { status: 'APPROVED' } });
@@ -263,12 +343,7 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
     expect(again).toMatchObject({ replayed: true, transition: undefined });
     expect(again.technician.version).toBe(first.technician.version);
     const other = await appRejection(
-      runT(
-        technician.id,
-        first.technician.version,
-        { operation: 'deactivateTechnician' },
-        operationId,
-      ),
+      runT(technician.id, first.technician.version, deactivate, operationId),
     );
     expect(other.code).toBe('SUPPLY_IDEMPOTENCY_MISMATCH');
   });
@@ -279,7 +354,7 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
       runT(technician.id, technician.version, {
         operation: 'approveTechnician',
         decider: reviewer(),
-        gate: satisfied,
+        gate: satisfiedFor('approveTechnician', technician.id),
       });
     const settled = await Promise.allSettled([approve(), approve()]);
     expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
@@ -303,13 +378,33 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
       runT(
         technician.id,
         technician.version,
-        { operation: 'activateTechnician', eligibility },
+        { operation: 'activateTechnician', actorUserId: newId(), eligibility },
         operationId,
       );
     const results = await Promise.all([activate(), activate()]);
     expect(results.filter((r) => r.replayed)).toHaveLength(1);
     const loaded = await inTx((tx) => technicianRepository.loadTechnician(tx, technician.id));
     expect(loaded?.technician.version).toBe(technician.version + 1);
+  });
+
+  test('two concurrent activations by different callers activate once (AC-7)', async () => {
+    const { technician, contractor } = await technicianAt('APPROVED');
+    const c = await credentialFor(contractor.id, null, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    await runC(c.id, verifying.credential.version, {
+      operation: 'verifyCredential',
+      decider: reviewer(),
+    });
+    const activate = () =>
+      runT(technician.id, technician.version, {
+        operation: 'activateTechnician',
+        actorUserId: newId(),
+        eligibility,
+      });
+    const settled = await Promise.allSettled([activate(), activate()]);
+    expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+    const loaded = await inTx((tx) => technicianRepository.loadTechnician(tx, technician.id));
+    expect(loaded?.technician).toMatchObject({ status: 'ACTIVE', version: technician.version + 1 });
   });
 
   test('two concurrent verifications verify once (AC-7)', async () => {
@@ -333,10 +428,9 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
   test('an unknown aggregate is not found and keeps no operation id', async () => {
     const missing = newId();
     const operationId = newId();
-    expect(
-      (await appRejection(runT(missing, 1, { operation: 'deactivateTechnician' }, operationId)))
-        .code,
-    ).toBe('SUPPLY_TECHNICIAN_NOT_FOUND');
+    expect((await appRejection(runT(missing, 1, deactivate, operationId))).code).toBe(
+      'SUPPLY_TECHNICIAN_NOT_FOUND',
+    );
     expect(
       await inTx((tx) =>
         operationRepository.commandOf(tx, { type: 'Technician', id: missing }, operationId),

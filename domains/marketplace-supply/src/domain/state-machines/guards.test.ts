@@ -5,8 +5,9 @@ import {
   CONTRACTOR,
   OTHER_CONTRACTOR,
   REVIEWER,
+  TECHNICIAN_ID,
   USER,
-  satisfied,
+  satisfiedFor,
 } from './fixtures.test-support.js';
 import { type StepGate, requireIndependentDecider, requireSatisfiedGate } from './guards.js';
 
@@ -21,15 +22,20 @@ const codeOf = (work: () => unknown): string => {
 };
 
 const subject = { contractorId: CONTRACTOR, technicianUserId: USER };
+const expected = { step: 'confirmIdentity', technicianId: TECHNICIAN_ID };
+const satisfied = satisfiedFor('confirmIdentity');
 
 describe('G-2: the step gate', () => {
   test('only a well-formed SATISFIED gate passes', () => {
-    expect(requireSatisfiedGate(satisfied)).toBe(satisfied);
+    expect(requireSatisfiedGate(satisfied, expected)).toBe(satisfied);
   });
 
   test('NOT_SATISFIED is a plain refusal with the policy reason codes', () => {
     try {
-      requireSatisfiedGate({ ...satisfied, decision: 'NOT_SATISFIED', reasonCodes: ['FIXTURE'] });
+      requireSatisfiedGate(
+        { ...satisfied, decision: 'NOT_SATISFIED', reasonCodes: ['FIXTURE'] },
+        expected,
+      );
       throw new Error('expected a refusal');
     } catch (error) {
       expect(error).toMatchObject({
@@ -47,9 +53,11 @@ describe('G-2: the step gate', () => {
     ['no policy name', { ...satisfied, policyName: ' ' }],
     ['bad version', { ...satisfied, policyVersion: 0 }],
     ['bad reason code', { ...satisfied, reasonCodes: ['lower'] }],
+    ['a gate of another step', satisfiedFor('completeTraining')],
+    ['a gate of another technician', satisfiedFor('confirmIdentity', USER)],
   ])('%s is ambiguity: it goes to a person', (_name, gate) => {
     try {
-      requireSatisfiedGate(gate);
+      requireSatisfiedGate(gate, expected);
       throw new Error('expected a refusal');
     } catch (error) {
       expect(error).toMatchObject({

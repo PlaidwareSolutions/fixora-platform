@@ -27,6 +27,9 @@ export type GateDecision = (typeof GATE_DECISIONS)[number];
  * OD-W3-10). None is decided here.
  */
 export interface StepGate {
+  /** The operation and the technician the gate was obtained for: it opens nothing else. */
+  readonly step: string;
+  readonly technicianId: string;
   readonly policyName: string;
   readonly policyVersion: number;
   readonly decision: GateDecision;
@@ -36,6 +39,8 @@ export interface StepGate {
 function isWellFormedGate(gate: unknown): gate is StepGate {
   return (
     isRecord(gate) &&
+    typeof gate.step === 'string' &&
+    isUuid(gate.technicianId) &&
     isText(gate.policyName, 128) &&
     typeof gate.policyVersion === 'number' &&
     Number.isSafeInteger(gate.policyVersion) &&
@@ -47,12 +52,21 @@ function isWellFormedGate(gate: unknown): gate is StepGate {
 }
 
 /**
- * G-2. Only a well-formed `SATISFIED` gate passes. `NOT_SATISFIED` is a plain refusal. Anything else
- * (no gate, a malformed one, `UNDETERMINED`) is ambiguity, which fails closed and goes to a person
- * (specification section 17): `details.ops_review` tells FIX-SUP-002 to open the `OpsCase`.
+ * G-2. Only a well-formed `SATISFIED` gate for this step and this technician passes. `NOT_SATISFIED`
+ * is a plain refusal. Anything else (no gate, a malformed one, one for another step or technician,
+ * `UNDETERMINED`) is ambiguity, which fails closed and goes to a person (specification section 17):
+ * `details.ops_review` tells FIX-SUP-002 to open the `OpsCase`.
  */
-export function requireSatisfiedGate(gate: StepGate | null | undefined): StepGate {
-  if (!isWellFormedGate(gate) || gate.decision === 'UNDETERMINED') {
+export function requireSatisfiedGate(
+  gate: StepGate | null | undefined,
+  expected: { readonly step: string; readonly technicianId: string },
+): StepGate {
+  if (
+    !isWellFormedGate(gate) ||
+    gate.step !== expected.step ||
+    gate.technicianId !== expected.technicianId ||
+    gate.decision === 'UNDETERMINED'
+  ) {
     throw new AppError(SUPPLY_STEP_GATE_UNDETERMINED, { details: { ops_review: true } });
   }
   if (gate.decision === 'NOT_SATISFIED') {

@@ -58,7 +58,7 @@ function result(
   operation: CredentialOperation,
   to: CredentialStatus,
   decision: Partial<
-    Pick<CredentialState, 'expiresAt' | 'decidedAt' | 'decidedByUserId' | 'decisionReasonCode'>
+    Pick<CredentialState, 'decidedAt' | 'decidedByUserId' | 'decisionReasonCode'>
   > = {},
 ): CredentialOperationResult {
   return Object.freeze({
@@ -66,7 +66,7 @@ function result(
       id: c.id,
       status: to,
       issuedAt: c.issuedAt,
-      expiresAt: decision.expiresAt ?? c.expiresAt,
+      expiresAt: c.expiresAt,
       decidedAt: decision.decidedAt ?? c.decidedAt,
       decidedByUserId: decision.decidedByUserId ?? c.decidedByUserId,
       decisionReasonCode: decision.decisionReasonCode ?? c.decisionReasonCode,
@@ -98,18 +98,19 @@ function decide(c: Credential, input: CredentialDecision, operation: CredentialO
 }
 
 /**
- * G-3 and G-5. Nothing unseen is approved: at least one evidence object must be active and its
- * upload verified (Constitution section 23). The verifier may correct the expiry they read on the
- * document; the result must lie in the future (OD-SUP-003-03 for a credential with none).
+ * G-3 and G-5. There must be something to review: at least one evidence object active with its
+ * upload verified (Constitution section 23). That shows the document exists, not that the decider
+ * read it. The expiry is the one submitted and must lie in the future; a verifier cannot supply one
+ * (OD-SUP-003-03).
  */
 export function verifyCredential(
   aggregate: CredentialAggregate,
-  input: CredentialDecision & { readonly expiresAt?: Date },
+  input: CredentialDecision,
 ): CredentialOperationResult {
   const c = aggregate.credential;
   const to = targetOf(c, 'verifyCredential');
   decide(c, input, 'verifyCredential');
-  const expiresAt = input.expiresAt ?? c.expiresAt;
+  const { expiresAt } = c;
   if (!isDate(expiresAt) || expiresAt.getTime() <= input.now.getTime()) {
     throw new AppError(SUPPLY_CREDENTIAL_EXPIRY_INVALID);
   }
@@ -118,7 +119,6 @@ export function verifyCredential(
   );
   if (!seen) throw new AppError(SUPPLY_CREDENTIAL_EVIDENCE_MISSING);
   return result(c, 'verifyCredential', to, {
-    expiresAt,
     decidedAt: input.now,
     decidedByUserId: input.decider.userId,
   });

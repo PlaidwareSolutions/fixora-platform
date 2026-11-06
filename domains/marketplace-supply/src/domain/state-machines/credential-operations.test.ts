@@ -90,15 +90,6 @@ describe('the credential operations', () => {
     });
   });
 
-  test('the verifier may correct the expiry they read on the document', () => {
-    const corrected = new Date('2028-01-01T00:00:00.000Z');
-    const outcome = verifyCredential(aggregate(credential('VERIFYING', { expiresAt: null })), {
-      ...decision,
-      expiresAt: corrected,
-    });
-    expect(outcome.state.expiresAt).toEqual(corrected);
-  });
-
   test('G-5: no expiry, or one already past, cannot be verified', () => {
     for (const expiresAt of [null, EARLIER, NOW]) {
       expect(() =>
@@ -107,7 +98,7 @@ describe('the credential operations', () => {
     }
   });
 
-  test('G-5: nothing unseen is verified', () => {
+  test('G-5: there must be confirmed evidence to review', () => {
     const c = credential('VERIFYING');
     for (const objects of [
       [],

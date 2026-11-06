@@ -296,6 +296,18 @@ export function createTechnicianRepository(): TechnicianRepository {
       return toTechnician(row);
     },
 
+    async isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean> {
+      const operation = 'isTechnicianOf';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(contractorId), operation, 'contractorId', 'a lowercase uuid');
+      assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      const { rows } = await tx.query(
+        'SELECT 1 FROM supply.technicians WHERE contractor_id = $1 AND user_id = $2 LIMIT 1',
+        [contractorId, userId],
+      );
+      return rows.length > 0;
+    },
+
     async ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile> {
       const operation = 'ensureServiceProfile';
       assertTransaction(tx, operation);

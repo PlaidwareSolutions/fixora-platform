@@ -115,7 +115,8 @@ function gated(
   gate: StepGate | null | undefined,
 ): TechnicianOperationResult {
   const to = targetOf(t, operation);
-  return result(t, operation, to, { policy: requireSatisfiedGate(gate) });
+  const policy = requireSatisfiedGate(gate, { step: operation, technicianId: t.id });
+  return result(t, operation, to, { policy });
 }
 
 export const confirmIdentity = (t: Technician, gate: StepGate | null | undefined) =>
@@ -138,7 +139,10 @@ export function approveTechnician(
 ): TechnicianOperationResult {
   const to = targetOf(t, 'approveTechnician');
   requireIndependentDecider(input.decider, subjectOf(t), 'approveTechnician');
-  const policy = requireSatisfiedGate(input.gate);
+  const policy = requireSatisfiedGate(input.gate, {
+    step: 'approveTechnician',
+    technicianId: t.id,
+  });
   return result(t, 'approveTechnician', to, { decidedByUserId: input.decider.userId, policy });
 }
 
@@ -159,23 +163,44 @@ export function rejectTechnician(
 /** G-4: invariants 1 and 3 hold at the moment of activation; the account check would not apply. */
 export function activateTechnician(
   t: Technician,
-  eligibility: EligibilityInput,
+  input: { readonly actorUserId: string; readonly eligibility: EligibilityInput },
 ): TechnicianOperationResult {
   const to = targetOf(t, 'activateTechnician');
-  const problems = eligibilityProblems(eligibility);
+  assertThat(isUuid(input.actorUserId), 'activateTechnician', 'actorUserId', 'a lowercase uuid');
+  const problems = eligibilityProblems(input.eligibility);
   if (problems.length > 0) {
     throw new AppError(SUPPLY_NOT_ELIGIBLE, { details: { reason_codes: [...problems] } });
   }
-  return result(t, 'activateTechnician', to, { policy: eligibility.requirements });
+  return result(t, 'activateTechnician', to, {
+    decidedByUserId: input.actorUserId,
+    policy: input.eligibility.requirements,
+  });
+}
+
+/** Who ended or held the technician, and why: both moves are manual and audited (invariant 6). */
+export interface ActorAndReason {
+  readonly actorUserId: string;
+  readonly reasonCode: string;
+}
+
+function withActor(
+  t: Technician,
+  operation: 'suspendTechnician' | 'deactivateTechnician',
+  input: ActorAndReason,
+): TechnicianOperationResult {
+  const to = targetOf(t, operation);
+  assertThat(isUuid(input.actorUserId), operation, 'actorUserId', 'a lowercase uuid');
+  assertThat(isCode(input.reasonCode), operation, 'reasonCode', 'an upper-case code');
+  return result(t, operation, to, {
+    decidedByUserId: input.actorUserId,
+    reasonCode: input.reasonCode,
+  });
 }
 
 /** G-6. Manual only: no threshold suspends anyone (OD-W3-13). */
-export function suspendTechnician(t: Technician, reasonCode: string): TechnicianOperationResult {
-  const to = targetOf(t, 'suspendTechnician');
-  assertThat(isCode(reasonCode), 'suspendTechnician', 'reasonCode', 'an upper-case code');
-  return result(t, 'suspendTechnician', to, { reasonCode });
-}
+export const suspendTechnician = (t: Technician, input: ActorAndReason) =>
+  withActor(t, 'suspendTechnician', input);
 
-export function deactivateTechnician(t: Technician): TechnicianOperationResult {
-  return result(t, 'deactivateTechnician', targetOf(t, 'deactivateTechnician'));
-}
+/** G-6. `INACTIVE` is terminal, so the record always names who and why. */
+export const deactivateTechnician = (t: Technician, input: ActorAndReason) =>
+  withActor(t, 'deactivateTechnician', input);

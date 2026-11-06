@@ -71,7 +71,7 @@ Nothing stops the work. Only the revocation record waits on a decision.
 | G-2 | A step gate is supplied, well formed and `SATISFIED`. `NOT_SATISFIED` refuses. `UNDETERMINED`, malformed or missing refuses with the Ops-review signal (specification section 17) | `SUPPLY_STEP_GATE_NOT_SATISFIED`, `SUPPLY_STEP_GATE_UNDETERMINED` |
 | G-3 | Invariant 4: the decider's scope is known, the scope does not contain the subject's contractor, and the decider is not the technician | `SUPPLY_DECIDER_SCOPE_UNKNOWN`, `SUPPLY_SELF_APPROVAL_REFUSED` |
 | G-4 | Invariants 1 and 3: no eligibility problem in the supplied inputs (D-5) | `SUPPLY_NOT_ELIGIBLE`, `details.reason_codes` |
-| G-5 | An expiry in the future, and one active evidence object whose upload was verified (Constitution section 23; "uploaded does not mean approved" cuts both ways: nothing unseen is approved) | `SUPPLY_CREDENTIAL_EXPIRY_INVALID`, `SUPPLY_CREDENTIAL_EVIDENCE_MISSING` |
+| G-5 | An expiry in the future, and one active evidence object whose upload was verified (Constitution section 23; this shows a document exists, not that the decider read it) | `SUPPLY_CREDENTIAL_EXPIRY_INVALID`, `SUPPLY_CREDENTIAL_EVIDENCE_MISSING` |
 | G-6 | A reason code is supplied | `TypeError` |
 | G-7 | The expiry time has passed | `SUPPLY_CREDENTIAL_NOT_EXPIRED` |
 
@@ -80,7 +80,7 @@ Nothing stops the work. Only the revocation record waits on a decision.
 | ID | Decision | Adopted | Alternatives | Permits |
 | --- | --- | --- | --- | --- |
 | D-1 | Operation names | Internal domain operations, not specification commands. `activateTechnician`, `suspendTechnician`, `deactivateTechnician`, `verifyCredential`, `rejectCredential` match section 7; the rest are the moves the specification requires ("every state transition MUST have an explicit command/operation") and no public command yet. The manifest is unchanged. FIX-SUP-002 decides which become commands | Add them all to section 7 now | No contract change here |
-| D-2 | Exception entry states | `REJECTED` from `REVIEW` only. `SUSPENDED` from `APPROVED` and `ACTIVE`, the states that can receive work or are about to. `INACTIVE` from every non-terminal state, so an invitation can be withdrawn and a person can leave. Dated amendment | Any state to any exception | The narrowest reading that still lets every case end |
+| D-2 | Exception entry states | `REJECTED` from `REVIEW` only. `SUSPENDED` from `APPROVED` and `ACTIVE`, the states that can receive work or are about to. `INACTIVE` from every non-terminal state, so an invitation can be withdrawn and a person can leave. Dated amendment | Any state to any exception | Every case can end. These are operating choices, flagged to the founder under OD-SUP-003-02: a suspension ends only in termination, and onboarding has no hold |
 | D-3 | No way back | No row leaves `REJECTED` or `INACTIVE`, and `SUSPENDED` leaves only for `INACTIVE` (OD-SUP-003-02). A later requirement adds a row | Reinstate by `activateTechnician` (invents a rule) | Fails closed |
 | D-4 | Step gate | `{ policyName, policyVersion, decision, reasonCodes }`, `decision` one of `SATISFIED`, `NOT_SATISFIED`, `UNDETERMINED` (specification section 14 record). The same input shape serves a policy and, if OD-W3-05 and OD-W3-10 say so, a person's attestation recorded as a governed policy. No gate is optional | A boolean | The transition record carries what was decided, for audit |
 | D-5 | Eligibility | `eligibilityProblems(input)` in `eligibility.ts`, pure, returning closed reason codes. Inputs: `credentials`, `requirements` (`policyName`, `policyVersion`, `requiredCredentialCodes`, `requiredSkillIds`, or `null`), `skillIds`, `blockState` (`CLEAR`, `BLOCKED`, `UNKNOWN`), `serviceArea` (`COVERED`, `NOT_COVERED`, `UNKNOWN`), `now`. Unknown is a problem, never a pass. `evaluateEligibility` adds the `ACTIVE` account check; `activateTechnician` uses the problems alone, because the technician is `APPROVED` at that point | Status inside the shared check (a technician could never activate) | FIX-SUP-002's `GetTechnicianEligibility` reads one function |
@@ -119,6 +119,9 @@ Nothing stops the work. Only the revocation record waits on a decision.
 
 ## 6. As built (deltas from the plan above)
 
+Changes made after the review are in section 8.
+
+
 - Files: `src/domain/state-machines/{transitions,technician-operations,credential-operations,guards,eligibility,metrics}.ts` and tests beside them; `src/application/commands/transition-service.ts` and its integration test; the added codes in `supply-errors.ts`; `@fixora/platform-observability` moved to runtime dependencies.
 - `activateTechnician` through the service reads the technician's and the contractor's credentials and the technician's skills itself, so a caller cannot pass in a stale list. Only the requirement set, the block state and the service area come from the caller.
 - Not done by design: progress report, manifest change, migration, routes, events, audit rows.
@@ -153,3 +156,24 @@ Commit `7ac0477`, 2026-11-06. Each rule was broken once by hand, the named suite
 | Service misses an id reuse | `transition-service`: a repeated operation id |
 | Service drops the holder's user | `transition-service`: holder cannot verify |
 | Service ignores contractor-held credentials | `transition-service`: a contractor-held credential |
+
+## 8. Independent review
+
+One reviewer, tier HIGH, three lenses, read only, at `b23783e`, in a detached worktree. It ran nothing. No blocker by its strict definition. Seven should-fix, five minor. It found no path to `APPROVED`, `ACTIVE` or `VERIFIED` without its guard.
+
+| # | Finding | Severity | Resolution |
+| --- | --- | --- | --- |
+| 1 | An empty requirement set made everyone eligible; the set was not validated | Should-fix | Fixed: an empty or malformed set counts as `NO_ACTIVE_REQUIREMENTS`, tests. A trade with truly no required credential is a question for OD-W3-02 |
+| 2 | A verifier could supply the expiry, sidestepping OD-SUP-003-03 | Should-fix | Fixed: the override is removed; the expiry is the one submitted |
+| 3 | Operation id recorded before the operation; a replay does not compare the payload | Should-fix | Not changed: same contract as FIX-DIAG-003, stated on the service. Recording after the apply would turn a same-id race into a conflict. FIX-SUP-002 must let refusals roll back |
+| 4 | Invariant 4 rested on the caller's scope; `[]` passes | Should-fix | Partly fixed: the service also refuses any technician of the contractor from Supply's own rows. An administrator with an empty scope still depends on FIX-SUP-002 reading membership correctly: an obligation for FIX-SUP-005's matrix. Described as an extension of invariant 4 |
+| 5 | A gate was not bound to a step or subject | Should-fix | Fixed: a gate names its step and technician; a mismatch is undetermined. The expected policy name per step stays with FIX-SUP-002, because no policy name exists yet |
+| 6 | No actor on suspend, deactivate and activate | Should-fix | Fixed: actor required on all three, reason on suspend and deactivate. The requirement's gated steps stay without an actor: FIX-SUP-002 audits the caller |
+| 7 | D-2 and D-3 are operating rules; suspension is a dead end | Should-fix | Reworded here and in the amendment; raised under OD-SUP-003-02, with G-5 raised beside OD-W3-11 |
+| 8 | Evidence and credential reads are outside the compare-and-set | Minor | Not changed: no evidence deletion path exists. Whoever adds one locks the credential row |
+| 9 | Operation name not validated before the id is recorded | Minor | Fixed, test |
+| 10 | `now` not validated in `eligibilityProblems` | Minor | Fixed, test |
+| 11 | Weak tests | Minor | Fixed: distinct-caller activation race, contractor-scope refusal through the service, the listed negatives, row counts independent of the plan file. The property tests still derive from the table; the row counts and the named-row tests are the independent check |
+| 12 | `EXPIRING` counting as current is unstated | Minor | Stated in the amendment and D-6 |
+
+Second break-by-hand pass: section 9.

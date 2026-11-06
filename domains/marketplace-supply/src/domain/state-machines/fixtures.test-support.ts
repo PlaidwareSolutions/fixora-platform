@@ -82,12 +82,17 @@ export const aggregate = (
   objects: readonly EvidenceObject[] = [evidence()],
 ): CredentialAggregate => ({ credential: c, license: null, insurance: null, evidence: objects });
 
-export const satisfied: StepGate = {
+export const TECHNICIAN_ID = ID;
+
+/** A satisfied gate for one step of one technician (the fixture technician by default). */
+export const satisfiedFor = (step: string, technicianId: string = ID): StepGate => ({
+  step,
+  technicianId,
   policyName: 'fixture_policy',
   policyVersion: 2,
   decision: 'SATISFIED',
   reasonCodes: [],
-};
+});
 
 export const reviewer: Decider = { userId: REVIEWER, contractorIds: [] };
 

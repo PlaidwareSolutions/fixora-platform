@@ -1,5 +1,5 @@
 import type { Credential } from '../aggregates/model.js';
-import { isDate } from '../value-objects/checks.js';
+import { isCode, isDate, isRecord, isText, isUuid } from '../value-objects/checks.js';
 import type { TechnicianStatus } from '../value-objects/vocabulary.js';
 
 /**
@@ -57,15 +57,36 @@ export function isCredentialCurrent(
   );
 }
 
+/**
+ * A usable requirement set names its policy and at least one credential. An empty set is not "nothing
+ * is required": it is what a mapping fault looks like, so it counts as no requirements (fail closed;
+ * a trade with truly no required credential is a question for OD-W3-02).
+ */
+function isUsableRequirementSet(value: unknown): value is EligibilityRequirements {
+  return (
+    isRecord(value) &&
+    isText(value.policyName, 128) &&
+    typeof value.policyVersion === 'number' &&
+    Number.isSafeInteger(value.policyVersion) &&
+    value.policyVersion >= 1 &&
+    Array.isArray(value.requiredCredentialCodes) &&
+    value.requiredCredentialCodes.length > 0 &&
+    value.requiredCredentialCodes.every(isCode) &&
+    Array.isArray(value.requiredSkillIds) &&
+    value.requiredSkillIds.every(isUuid)
+  );
+}
+
 /** Everything that keeps a technician from eligibility, apart from the account status. */
 export function eligibilityProblems(input: EligibilityInput): readonly EligibilityReason[] {
+  if (!isDate(input.now)) throw new TypeError('eligibilityProblems: now must be a Date');
   const problems = new Set<EligibilityReason>();
   if (input.blockState === 'BLOCKED') problems.add('ELIGIBILITY_BLOCKED');
   else if (input.blockState !== 'CLEAR') problems.add('BLOCK_STATE_UNKNOWN');
   if (input.serviceArea === 'NOT_COVERED') problems.add('OUTSIDE_SERVICE_AREA');
   else if (input.serviceArea !== 'COVERED') problems.add('SERVICE_AREA_UNKNOWN');
   const { requirements } = input;
-  if (requirements === null) {
+  if (!isUsableRequirementSet(requirements)) {
     problems.add('NO_ACTIVE_REQUIREMENTS');
   } else {
     const current = new Set(
