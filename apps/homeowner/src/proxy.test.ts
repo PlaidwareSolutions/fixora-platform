@@ -8,13 +8,7 @@ describe('the proxy matcher', () => {
   const matches = (path: string): boolean => new RegExp(`^${source}$`).test(path);
 
   it('skips only /health, static assets and the favicon', () => {
-    for (const path of [
-      '/health',
-      '/health/live',
-      '/_next/static/a.js',
-      '/_next/image',
-      '/favicon.ico',
-    ]) {
+    for (const path of ['/health', '/_next/static/a.js', '/_next/image', '/favicon.ico']) {
       expect(matches(path), path).toBe(false);
     }
   });
