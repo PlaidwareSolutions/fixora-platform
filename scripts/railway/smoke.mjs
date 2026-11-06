@@ -59,7 +59,9 @@
  *      no answer fails after the cold-start retries; /health alone cannot see a client whose
  *      required configuration is missing. A web service with no public origin (no bound host and no
  *      domain in its manifest) gets a NOTE saying so: never a silent pass. Only the status code is
- *      printed;
+ *      printed. NOTE (FIX-OPSW-001): operations-web's /health also loads its configuration and answers
+ *      503 when it does not, a deviation from FIX-OBS-001 D7; when a host is bound to operations-web
+ *      this check must point at /ops (the access gate), as `/` only redirects there;
  *  (9) live configuration: `apply.mjs verify` for the environment, read-only (the same Railway
  *      login and link as the other reads): any finding (a missing required variable is
  *      RAILWAY_DRIFT) fails; names only, no value.
@@ -1285,7 +1287,8 @@ async function checkHosts(report, io, targets) {
 }
 
 /**
- * Check (8): a real page on each web service's public origin. `/health` answers from the server
+ * Check (8): a real page on each web service's public origin. (operations-web: see the note at
+ * check (8) above; its `/health` also loads the configuration.) `/health` answers from the server
  * process alone, so a client that fails on a missing required variable still looks healthy; its
  * pages answer 5xx. A 5xx or no answer is retried like a cold start (the bounded attempts), then
  * fails. Only the status code is printed.

@@ -23,9 +23,13 @@ Readiness vocabulary follows Wave 1: `done`, `ELIGIBLE` (every dependency DONE a
 | 15 | FIX-HOME-007 | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | Cannot until OD-0011-2 and OD-RISK-002-04 are decided | OD-0011-2, OD-RISK-002-04 |
 | 16 | FIX-ID-006 | Customer & Identity: homeowner privacy controls and data export | Cannot (as a whole) | OD-0011-2, OD-W2-08, OD-W2-11 |
 | 17 | FIX-EVT-003B | Events: redispatch of a job lost from Redis after publication | done: merged 2026-11-04, PR #208 (`ce69f84`) | None (decided 2026-11-03) |
-| 18 | FIX-OPSW-001 | Authentication/role-gated shell (moved from Wave 8) | Cannot; requirement file not yet written | Before the invited beta (OD-W2-05) |
-| 19 | FIX-OPSW-005 | AI review queue/workbench (moved from Wave 8) | Cannot; requirement file not yet written | Before the invited beta (OD-W2-05) |
+| 18 | FIX-OPSW-001 | Authentication/role-gated shell (moved from Wave 8) | Built in the repository (PR #224, not DONE); requirement file `docs/requirements/wave-2/FIX-OPSW-001.md`. The shell alone (it shows no data) may deploy. **Rule R-1: FIX-OPSW-005 must not go live, and no staff may use real data, before the review routes declare staff multi-factor (plan H-5a) and the founder has chosen the staff session transport (OD-OPSW-001-05)** | Before the invited beta (OD-W2-05); OD-OPSW-001-01 to -06 |
+| 19 | FIX-OPSW-005 | AI review queue/workbench (moved from Wave 8) | Cannot; requirement file not yet written. **Rule R-1: must not go live, and no staff may use real data in it, before the review routes declare staff multi-factor (FIX-OPSW-001 plan H-5a) and OD-OPSW-001-05 is decided** | Before the invited beta (OD-W2-05); OD-OPSW-001-03 to -05 |
 | 20 | FIX-VS-002 | Video-first Diagnose end-to-end | Cannot | OD-W2-01, OD-W2-09 (real provider part); beta checklist |
+
+## Follow-ups from FIX-OPSW-001 (not catalog rows)
+
+- A shared client-foundation package for the code the operations app copied from the homeowner app (reporter, security headers, settings, state view, notices, app context). Needs `apps/homeowner` to be free; no row, no ID until the lead decides (FIX-OPSW-001 plan M-4).
 
 ## Founder and counsel items by register ID
 

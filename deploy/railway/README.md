@@ -581,7 +581,7 @@ origin must answer below 500 (a 200 or a redirect passes, only the status is pri
 required variable; a 5xx or no answer is retried like a cold start (three attempts, `BUDGETS`) and
 then fails. A web service with no public origin (no bound host and no domain in its manifest:
 Operations and Management today) gets `NOTE (8)` saying its page could not be checked, never a
-silent pass; (9) the live configuration: `node scripts/railway/apply.mjs verify --environment
+silent pass (operations-web's `/health` also loads its configuration and answers 503 when it does not, a FIX-OPSW-001 deviation from FIX-OBS-001 D7; when a host is bound, this check must point at `/ops`); (9) the live configuration: `node scripts/railway/apply.mjs verify --environment
 <environment>` run read-only with the same Railway login and link, any finding failing the smoke
 (a required variable missing or changed live is `RAILWAY_DRIFT`; names only, no value). Not in the
 smoke: the signed upload through the
