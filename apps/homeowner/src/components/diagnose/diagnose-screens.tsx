@@ -27,6 +27,7 @@ import { pickerItems } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
 import { useLoad } from '../../lib/use-server';
 import { Protected } from '../protected';
+import { ResumeCases } from '../status/resume-cases';
 import { StateView, type ViewState } from '../state-view';
 import {
   OutcomeScreen,
@@ -157,6 +158,7 @@ function StartScreen() {
           setFailure(undefined);
         }}
       />
+      {selected === '' ? null : <ResumeCases key={selected} propertyId={selected} />}
     </>
   );
 }

@@ -7,7 +7,7 @@
 
 ## 1. Check before building
 
-Walked against `main` at `b547293`. The branch now sits on `main` at `af4963a` (the merge base, checked 2026-11-06 at the re-review fixes), and `0029` is still the next free migration number there.
+Walked against `main` at `b547293`. The branch now includes `main` at `4a984e6` (merged 2026-11-06 at the re-review fixes), and `0029` is still the next free migration number there.
 
 | Step | Finding |
 | --- | --- |
@@ -167,7 +167,7 @@ One reviewer, tier HIGH, three lenses, read only, at `ed828d1`, in a detached wo
 
 ## 10. Re-review
 
-A second review of `e45a9f7` returned two findings that belong to this branch (M2 and M6; M1, M3, M4 and M5 are in the operations and tests of FIX-SUP-003). Fixed at `7946120`, on top of `main` at `af4963a`.
+A second review of `e45a9f7` returned two findings that belong to this branch (M2 and M6; M1, M3, M4 and M5 are in the operations and tests of FIX-SUP-003). Fixed at `7946120`, with `main` at `4a984e6` merged.
 
 | Finding | Severity | Resolution |
 | --- | --- | --- |

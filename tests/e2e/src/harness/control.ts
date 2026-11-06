@@ -146,3 +146,31 @@ export async function storedObjects(): Promise<{
   if (!response.ok) throw new Error(`control storage answered ${String(response.status)}`);
   return (await response.json()) as { count: number; sizes: number[] };
 }
+
+/**
+ * FIX-HO-006: one step of the scripted pipeline, made by the real commands as the AI worker (the
+ * orchestrator is not switched on anywhere). `processing` starts media processing; `route` sends a
+ * held case to a reviewer; `analyse` starts an analysis (needs a scripted `allow`);
+ * `analysis-failed` records a failed analysis, which sends the case to a reviewer; `publish` presents
+ * the reviewer's result. The reviewer's own steps are public routes with `mintPlatformAdmin()`.
+ */
+export async function advanceCase(
+  caseId: string,
+  step: 'processing' | 'route' | 'analyse' | 'analysis-failed' | 'publish',
+): Promise<string> {
+  const answer = await fetch(`${CONTROL_ORIGIN}/diagnosis/advance`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ case_id: caseId, step }),
+  });
+  const body = (await answer.json()) as { status?: string; code?: string };
+  if (!answer.ok || body.status === undefined) {
+    throw new Error(`advance ${step} answered ${String(answer.status)} ${body.code ?? ''}`);
+  }
+  return body.status;
+}
+
+/** FIX-HO-006: the governed waiting age in seconds; `null` restores the open default. */
+export async function setMaxWait(seconds: number | null): Promise<void> {
+  await post('/diagnosis/max-wait', { seconds });
+}

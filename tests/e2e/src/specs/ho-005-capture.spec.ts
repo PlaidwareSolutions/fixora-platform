@@ -186,7 +186,8 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   await expect(page.getByTestId('capture-sent')).not.toHaveAttribute('role', 'alert');
   await checkAccessibility();
   await page.getByRole('link', { name: 'See progress' }).click();
-  await expect(page.getByTestId('status-placeholder')).toBeVisible();
+  // the progress screen of FIX-HO-006: a case just sent reads as received, from the server
+  await expect(page.getByTestId('status-live')).toHaveAttribute('data-step', 'RECEIVED');
   expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
 
   // AC-07: no link, key or name in any URL, console line or API request
