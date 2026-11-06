@@ -199,3 +199,28 @@ Commits `2be6b42` and after, same method, 10 of 10 caught in the end. One break 
 
 CI failed in `@fixora/domain-diagnosis-ai#test`. Its `release-gate.test.ts` scans the whole repository for the text `createTransitionService(` outside Diagnosis and requires Diagnosis's `assertReleaseSettings` beside it, so this domain's factory of the same name tripped it. The local run had not shown it: the test reads outside its package, so Turbo replayed it from cache. Fixed on this side by naming the factory `createSupplyTransitionService`; no assertion was changed and `domains/diagnosis-ai` was not touched. The Diagnosis test could be narrowed by its owner.
 
+
+## 11. Re-review
+
+A second review of `7d556f2` returned six findings (M1 to M6). M2 and M6 are fixed on FIX-SUP-001 (its plan section 10) and reach this branch by a merge of `0a1a885`. The rest are fixed here, in `32bd52d`. The branch is stacked on FIX-SUP-001; `main` is at `af4963a`, the merge base of both branches, and `0029` is still the next free migration number on it.
+
+| Finding | Severity | Resolution |
+| --- | --- | --- |
+| M1: a requirement list with a hole (`new Array(1)`) passed the length check, and `every` and `some` skip holes, so the technician was eligible with no credential | Should-fix | Fixed: the lists are walked by `isEveryElement`, which copies with `Array.from` so a hole becomes `undefined` and fails; the same check covers `requiredSkillIds`. The result is `NO_ACTIVE_REQUIREMENTS`. Test: holes in both lists, alone and beside a real code |
+| M2: a credential's code and expiry could change after a decision | Should-fix | Fixed on FIX-SUP-001 (the guard, the repository, a direct-`UPDATE` test). Here: `CredentialState` no longer carries `issuedAt` or `expiresAt`, so the operations cannot write them; the one service test that moved an expiry with a direct `UPDATE` now submits a short expiry and waits for it to pass |
+| M3: evidence rejected after verification counted as something to review | Should-fix | Fixed: `verifyCredential` also requires `processingStatus === 'UPLOADED'`. Test: `REJECTED` and `PENDING_UPLOAD` objects with a verified time are refused, and a rejected object beside a good one does not block |
+| M4: `decidedByUserId` mixed an unchecked actor with a G-3 checked decider | Should-fix | Fixed: the transition record has a separate `actorUserId`, set by activate, suspend and deactivate; `decidedByUserId` is set only by approve and reject, where G-3 checked the person. The technician record is not persisted, so no migration or repository change; the credential row's `decided_by_user_id` was already G-3 only. Tests assert both fields for all five operations |
+| M5: gaps in the tests | Should-fix | Fixed: `rejectCredential` through the service (colleague refused); a colleague deciding a credential another technician holds, for verify and reject, asserting the row, the version and the operation id are unchanged; malformed `blockState` and `serviceArea` (`'CLEARED'`, `undefined`, `null`) in the domain and through the service |
+| M6: tests reading outside their package replayed from the Turbo cache | Should-fix | Fixed on FIX-SUP-001: declared `inputs` in `turbo.json`. The Supply plan-table test of this branch is covered by `@fixora/domain-marketplace-supply#test` |
+
+Break-by-hand, after the fix was committed (`32bd52d`), local PostgreSQL 16 on a fresh database for the integration runs, restored with `git checkout` each time and the tree clean afterwards. One break first went uncaught: iterating with `for...of` instead of `Array.from` still fails a hole (it yields `undefined`), so that was not a bug; the break that restores the original `every` was caught.
+
+| Rule broken | Test that failed |
+| --- | --- |
+| Lists checked with `every` again (holes skipped) | `eligibility`: a hole in a required list is refused |
+| The `expires_at` clause removed from `credentials_guard` | `credential-repository`: the code, the submitted time and the dates are fixed (FIX-SUP-001; 1 failed, 45 passed) |
+| `UPLOADED` no longer required of evidence | `credential-operations`: evidence that was confirmed and then rejected does not count |
+| Colleague check removed from `rejectCredential` | `transition-service`: a colleague with an empty scope; a colleague cannot decide a credential another technician holds (2 failed, 64 passed) |
+| Colleague check removed from `verifyCredential` | the same two tests (2 failed, 64 passed) |
+
+Hand-off, not changed: the Diagnosis release-gate scan is not narrowed; its Turbo inputs are broad because the scan reads the whole repository.
