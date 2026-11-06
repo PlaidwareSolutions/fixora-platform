@@ -10,6 +10,10 @@ import {
 } from '../../domain/errors/diagnosis-errors.js';
 import type { CaptureWording } from '../../domain/value-objects/capture-requirements.js';
 import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
+import {
+  escalationRecorded,
+  evidenceReturns,
+} from '../../domain/state-machines/case-operations.js';
 import type { ReviewStatus } from '../../domain/value-objects/vocabulary.js';
 import {
   type AITraceResponse,
@@ -249,12 +253,22 @@ export function listHumanReviewQueue(
     for (const review of reviews) {
       const found = await deps.runtime.cases.loadCase(tx, review.diagnosticCaseId);
       const summary = found === undefined ? undefined : await holdSummary(deps.runtime, tx, found);
+      // A-40: what decides the legal actions of a review, read from the case's own history
+      const analyses =
+        found === undefined ? [] : await deps.runtime.analyses.listAnalyses(tx, review.diagnosticCaseId);
+      const reviewsOfCase =
+        found === undefined
+          ? []
+          : await deps.runtime.reviews.listReviewsForCase(tx, review.diagnosticCaseId);
       entries.push(
         Object.freeze({
           ...toReviewResponse(review, found?.case.version ?? 0),
           hold_reasons: summary?.reasons ?? [],
           usable_media_count: summary?.usableMedia ?? 0,
           uploads_in_progress_count: summary?.uploadsInProgress ?? 0,
+          reviewer_user_id: review.reviewerUserId,
+          safety_escalation_recorded: escalationRecorded(analyses),
+          evidence_returns_used: evidenceReturns(analyses, reviewsOfCase),
         }),
       );
     }

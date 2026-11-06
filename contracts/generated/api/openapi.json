@@ -12751,7 +12751,7 @@
         }
       },
       "HumanReviewQueueEntry": {
-        "description": "A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving.",
+        "description": "A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving; and (amendment A-40) who started it, whether a safety escalation is recorded and how many times the case already went back for more evidence.",
         "type": "object",
         "required": [
           "review_id",
@@ -12763,7 +12763,10 @@
           "requested_at",
           "hold_reasons",
           "usable_media_count",
-          "uploads_in_progress_count"
+          "uploads_in_progress_count",
+          "reviewer_user_id",
+          "safety_escalation_recorded",
+          "evidence_returns_used"
         ],
         "additionalProperties": false,
         "properties": {
@@ -12813,6 +12816,23 @@
           "uploads_in_progress_count": {
             "type": "integer",
             "minimum": 0
+          },
+          "reviewer_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The user the review names (null until it is started). A-40."
+          },
+          "safety_escalation_recorded": {
+            "type": "boolean",
+            "description": "Whether any analysis of the case recorded a safety escalation. A-40."
+          },
+          "evidence_returns_used": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many times the case already went back for more evidence. A-40."
           }
         }
       },
