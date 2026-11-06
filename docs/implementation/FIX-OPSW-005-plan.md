@@ -280,9 +280,12 @@ Breaks by hand for the new rules (each one edit, test run, `git checkout`):
 
 | # | Break | Failed |
 | --- | --- | --- |
-| C1 | `safetyClose` offered with a usable upload (M1) | see the run table in the report |
-| C2 | `safetyClose` dropped in the `no_usable_media` state | |
-| C3 | `state.stale` second-factor test removed from the workbench (M2), built | |
-| C4 | `staleLists` ignored by the action panel (minor 2) | |
-| C5 | unknown hold reasons no longer deny (minor 7) | |
-| C6 | `guardDrafts` not clearing on an unknown person (minor 13) | |
+| C1 | `safetyClose` offered while a result is allowed (M1) | `offer.test.ts` (3), `workbench.test.tsx` (2) |
+| C2 | `safetyClose` dropped when nothing usable (M1) | `offer.test.ts` (3), `workbench.test.tsx` (1) |
+| C3 | the stale second-factor read removed from the workbench (M2), built | browser: the re-read test |
+| C4 | `staleLists` ignored by the action panel (minor 2) | `workbench.test.tsx` (1) |
+| C4b | the same, built | browser: the failed re-read test |
+| C5 | unknown hold reasons no longer deny (minor 7) | `offer.test.ts` (1) |
+| C6 | `guardDrafts` not clearing for an unknown person (minor 13) | `person-guard.test.ts` (2) |
+| C7 | a path in the evidence origin stripped instead of refused (minor 5) | `settings.test.ts` (1) |
+| C8 | a link on another origin rendered (minor 6) | `workbench.test.tsx` (1) |
