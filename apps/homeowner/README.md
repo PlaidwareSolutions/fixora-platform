@@ -231,7 +231,7 @@ The case id is the only thing in the URL.
   shows the server's A-17 safety wording as an alert with the support path and nothing else. A stored
   `review` is shown as the server's wording inside the progress view: neither a stop nor an all-clear;
   an `allow` wording is never shown. `READY` means the result read answers (the same rule the server
-  uses); there is no link to a result yet (FIX-HO-007 adds it).
+  uses); only `READY` links to the result (FIX-HO-007); `PREPARING_RESULT` has no link.
 - **Polling, not a stream** (plan M1, D1). One short `GET` per refresh, no request open for the
   analysis: after a read settles the first refresh follows after 5 s, doubling while nothing changes
   to a 60 s ceiling (an engineering setting, `src/lib/status/polling.ts`, not a promise to the
@@ -250,3 +250,39 @@ The case id is the only thing in the URL.
   scans), `src/components/status/status-views.test.tsx`, and `tests/e2e/src/specs/ho-006-status.spec.ts`
   (each state through the scripted pipeline of the E2E composition, which calls the real commands as the AI
   worker because nothing else moves a case yet).
+
+## Result and safety guidance (FIX-HO-007)
+
+`/diagnose/result?case=<uuid>`: the preliminary result. Record: `docs/implementation/FIX-HO-007-plan.md`.
+Reached from the `READY` step of the progress screen. The case id is the only thing in the URL.
+
+- **The server words everything.** `GET .../result` (Diagnosis amendment A-45) returns, with the
+  result, a `presentation` block of governed text (the preliminary label, confidence, limitations, the
+  standing safety instruction, the next step, the booking position, and a "a person reviewed this"
+  sentence only when one did) and a `text` for each recommendation. The client holds chrome only
+  (headings, link labels, "last updated"). It never shows the recommendation code, the numeric
+  confidence, the source type or a figure; the response has no field for a price, a range or an
+  estimate (OD-W2-06). No do-it-yourself content, no booking action and no close action exist here.
+- **Read order.** The status first (the stop and its wording live there), then the result read only
+  when the step is `READY`. A stop is shown alone as an alert with the server's A-17 wording and the
+  support path; the server also refuses to serve a result to a case with a recorded stop (A-46). The
+  other steps (insufficient evidence, a person waiting or reviewing, a result still being prepared)
+  are a normal page with the server's own step text and the way forward it allows. An unsupported
+  analysis is not a distinct outcome: it reads as the review it becomes.
+- **Safety first, always.** The standing safety instruction is the first content of the result page,
+  takes focus on arrival, and is in the same block as the result: a stale result (a retryable failure
+  keeps the last one, "This may be out of date") never appears without it. Memory only; a reload
+  while offline shows the offline state.
+- **Placeholders.** Every sentence is a governed placeholder marked "not for release" until the
+  founder and counsel approve the wording (OD-W2-04, OD-W2-07); a production composition refuses it
+  and returns no reviewer prose (round 5). Approved wording replaces it through server data with no
+  client change. "This does not look right" opens the placeholder support page.
+- **Not built:** the close action (no permission or route exists; plan M7), a distinct
+  "unsupported" screen, confidence bands, and the text of a closing reviewer's guidance.
+- **Funnel events:** `diagnostic_result_viewed` (state `ready`, `not_ready` or `stopped`),
+  `diagnostic_result_safety_shown` (`standing` or `stop`), `diagnostic_result_next_step` (`support`,
+  `progress` or `capture`); no id, code, wording or time.
+- **Tests:** `src/lib/result/*.test.ts` (load rule, scope paragraphs, source scans),
+  `src/components/result/result-views.test.tsx`, and `tests/e2e/src/specs/ho-007-result.spec.ts`
+  (the ready result by clicking from the progress screen, the stop, the not-ready pages, another
+  household, offline, reporting; axe on each state).
