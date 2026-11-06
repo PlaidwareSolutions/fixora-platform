@@ -40,6 +40,10 @@ export const FUNNEL_EVENTS = Object.freeze([
   // FIX-HO-006 (progress): names and a closed step only, never a case id, wording or time
   'diagnostic_status_viewed',
   'diagnostic_status_recovered',
+  // FIX-HO-007 (result): names and a closed state only, never a case id, a code, wording or a time
+  'diagnostic_result_viewed',
+  'diagnostic_result_safety_shown',
+  'diagnostic_result_next_step',
 ] as const);
 
 export interface ClientReport {
