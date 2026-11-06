@@ -51,12 +51,14 @@ import { consumeOnce } from '@fixora/platform-idempotency';
 import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
+import { createMediaConsentAdapter } from '../composition/diagnosis.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { parseCorsOrigins } from '../http/cors.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
+import { createE2eStorage } from './e2e-storage.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
@@ -266,11 +268,27 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // `propertyContext`), and a scripted safety port. With no script the port answers "no active
   // policy" as the real Trust & Risk does (a `review`, OD-W2-04); a test drives the other answers
   // through the control server, never the browser.
+  // FIX-HO-005 D10: the real consent ledger behind the upload gate, a loopback storage a browser can
+  // reach, and E2E media limits (test data; the real limits are OD-W2-02 and are not set)
+  const storagePort = port('E2E_STORAGE_PORT', 4312);
+  const storage = createE2eStorage({
+    webOrigin: process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101',
+    origin: () => `http://127.0.0.1:${String(storagePort)}`,
+  });
+  await storage.listen(storagePort);
   const diagnosis = diagnosisRoutesForTests({
     database,
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
+    consent: createMediaConsentAdapter(identityFacade),
+    store: storage.store,
+    mediaLimits: {
+      allowedContentTypes: ['video/webm', 'audio/webm', 'image/jpeg', 'image/png'],
+      maxSizeBytes: 5_000_000,
+      maxAssetsPerCase: 4,
+      maxDurationSeconds: null,
+    },
     propertyContext: async (propertyId) => {
       let property;
       try {
@@ -488,6 +506,23 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, done ? 204 : 400, {});
           return;
         }
+        // FIX-HO-005: the loopback storage controls (counts and sizes only, never a key or a link)
+        if (request.method === 'POST' && url.pathname === '/storage/expire-links') {
+          storage.expireLinks();
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/storage/refuse') {
+          const body = (await readJson(request)) as { count?: unknown };
+          const count = typeof body.count === 'number' ? body.count : 0;
+          storage.refuseNext(Math.max(0, Math.min(10, Math.trunc(count))));
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/storage/objects') {
+          send(response, 200, storage.objects());
+          return;
+        }
         if (request.method === 'POST' && url.pathname === '/provider/unavailable') {
           provider.unavailable(true);
           send(response, 204, {});
@@ -552,6 +587,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           resolve();
         });
       });
+      await storage.close();
       dispatching.abort();
       await dispatchLoop;
       await server.close(1000);

@@ -177,3 +177,41 @@ Plan and record: [docs/implementation/FIX-HO-004-plan.md](../../docs/implementat
 - **Answers** live in component memory and are saved to the server one by one, each with its own `Idempotency-Key` (kept on retry of the same payload, replaced when the answer is edited) at the case version the last answer returned. A reload shows the saved answers from the server; text that was typed and not saved is lost on a reload and kept through a session expiry (the screen stays mounted and the person signs in again in place). Nothing is stored in the browser. A stale version shows the conflict state and keeps what was typed.
 - **Reporting:** `diagnostic_started`, `diagnostic_question_answered`, `diagnostic_safety_shown` (with the closed outcome only). No question key, answer, case id, address or email in any event, log or URL (a capture test and source scans enforce it).
 - **FIX-HO-005:** this screen no longer submits (founder round 4): capture comes first and the submit is its last step. See plan section 10.
+
+## Capture and upload (FIX-HO-005)
+
+`/diagnose/capture?case=<uuid>`: the guided capture of photos, video and optional narration, direct
+to private storage, with the final send. Record: `docs/implementation/FIX-HO-005-plan.md`. The
+case id is the only thing in the URL.
+
+- **Order:** server safety check on load (A-18; `deny` is the server's stop and the camera never
+  opens), consent (`media_capture`, optional `audio_narration`), people-in-frame confirmation,
+  capture, then **Send**, the last step (`SubmitDiagnosticCase`, once). The step is derived from
+  server data (effective consents, the case's answers and assets), so a reload resumes.
+- **Server-owned text and limits:** `GET .../capture-requirements` (Diagnosis amendment A-23)
+  returns the media limits (`null` while OD-W2-02 is open: nothing is offered), the consent purposes,
+  the people-in-frame statement (its confirmation is recorded as the intake answer `true` under the
+  key the response names), the guidance prompts and the declined-capture sentence. All placeholders,
+  marked not for release (FD-14, OD-W2-07). The client holds no limit and no such wording.
+- **Upload:** request a link (one idempotency key per request), `PUT` the file with the signed
+  headers unchanged except `content-length` (the browser sets it), confirm. A file is final only
+  after the confirmation succeeds. A mismatch is rejected by the server and retried as a new asset.
+  A link is never reused after `expires_at`; a link that failed twice is replaced (abandon the old
+  asset, request a new one); at most 4 sends per file, then "ask for help". Offline: Resume.
+- **Camera and microphone** are asked for only from a button press. Video capture never asks for
+  audio; narration is a separate recording and its control exists only after the narration consent.
+  A refused camera explains and offers file selection.
+- **No browser storage** of media, links, answers or consent; blobs live in component memory. The
+  link is a credential: never logged, reported, stored or put in a URL or an error message.
+- **Configuration:** optional public key `PUBLIC_STORAGE_ORIGIN` (the storage origin the signed
+  links point at) is added to `connect-src` and to nothing else; unset, uploads are blocked by the
+  CSP. It is deliberately not in `.env.example`: the Railway rules read every key of that file as a
+  required variable (`scripts/railway/rules.mjs`), and this one is optional until the owner sets it. `Permissions-Policy` allows `camera=(self), microphone=(self)` on `/diagnose/capture` only; every other page keeps `camera=(), microphone=()`.
+- **Funnel events** (names and closed reasons only): `capture_consent_granted`,
+  `capture_permission_denied`, `upload_started`, `upload_retried`, `upload_confirmed`,
+  `upload_failed`, `capture_submitted`.
+- `/diagnose/status` is an honest placeholder owned by FIX-HO-006.
+
+- **Deploy checklist, uploads:** before an environment offers upload, set `PUBLIC_STORAGE_ORIGIN` on `homeowner-web` (the storage endpoint origin the signed links point at) and the media limits (OD-W2-02). With limits set and no storage origin the screen shows "not available yet" instead of a blocked upload.
+- **One at a time:** uploads of one case run in a queue; a version conflict is re-read and retried. A withdrawal stops recordings and uploads in flight. A link issued before a withdrawal can still complete on the server (A-23).
+- **No verified file:** Send asks for an explicit confirmation of the server's sentence before a case with nothing received is sent.

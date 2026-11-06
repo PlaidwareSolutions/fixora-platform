@@ -8,11 +8,13 @@ import {
   DIAGNOSIS_RESULT_NOT_READY,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
+import type { CaptureWording } from '../../domain/value-objects/capture-requirements.js';
 import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
 import type { ReviewStatus } from '../../domain/value-objects/vocabulary.js';
 import {
   type AITraceResponse,
   type AnalysisStatusResponse,
+  type CaptureRequirementsResponse,
   type DiagnosticCaseResponse,
   type EvidenceResponse,
   type HumanReviewQueueResponse,
@@ -43,6 +45,8 @@ export interface QueryDeps {
   readonly database: Database;
   /** The governed intake questions (FIX-HO-004, A-17); the placeholder when none was composed. */
   readonly intakeQuestions: IntakeQuestionSet;
+  /** The governed capture wording (FIX-HO-005, A-23); the placeholder when none was composed. */
+  readonly captureWording: CaptureWording;
 }
 
 async function withCase<T>(
@@ -80,6 +84,42 @@ export const getDiagnosticCase = (
  */
 export const getIntakeQuestions = (deps: QueryDeps, caseId: string): Promise<IntakeQuestionSet> =>
   withCase(deps, caseId, () => Promise.resolve(deps.intakeQuestions));
+
+/**
+ * `GetCaptureRequirements` (A-23): what a client needs before and during capture, all of it server
+ * data: the media limits (`null` while OD-W2-02 is open), the purpose text of the two media
+ * consents, the people-in-frame statement and the guidance prompts. The case must exist; the set is
+ * the same for every case and holds no personal data.
+ */
+export const getCaptureRequirements = (
+  deps: QueryDeps,
+  caseId: string,
+): Promise<CaptureRequirementsResponse> =>
+  withCase(deps, caseId, () => {
+    const limits = deps.runtime.mediaLimits;
+    const wording = deps.captureWording;
+    return Promise.resolve(
+      Object.freeze({
+        wording_set_id: wording.wording_set_id,
+        version: wording.version,
+        release_status: wording.release_status,
+        media_limits:
+          limits === null
+            ? null
+            : Object.freeze({
+                allowed_content_types: [...limits.allowedContentTypes],
+                max_size_bytes: limits.maxSizeBytes,
+                max_assets_per_case: limits.maxAssetsPerCase,
+                max_duration_seconds: limits.maxDurationSeconds,
+              }),
+        consents: wording.consents,
+        people_in_frame: wording.people_in_frame,
+        declined_notice: wording.declined_notice,
+        no_evidence_notice: wording.no_evidence_notice,
+        guidance: wording.guidance,
+      }),
+    );
+  });
 
 export const getAnalysisStatus = (
   deps: QueryDeps,

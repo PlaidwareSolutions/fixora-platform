@@ -65,6 +65,16 @@ describe('release gate: the governed placeholder is not wired into production co
     ]);
   });
 
+  test('no non-test source other than settings.ts and its own module names the placeholder capture wording (FIX-HO-005)', () => {
+    const users = files
+      .filter((f) => readFileSync(f, 'utf8').includes('placeholderCaptureWording'))
+      .map((f) => relative(ROOT, f));
+    expect(users).toEqual([
+      'domains/diagnosis-ai/src/domain/state-machines/settings.ts',
+      'domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts',
+    ]);
+  });
+
   test('every composition of the transition service calls assertReleaseSettings', () => {
     const composers = files.filter(
       (f) => !f.startsWith(OWN) && readFileSync(f, 'utf8').includes('createTransitionService('),

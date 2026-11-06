@@ -7337,6 +7337,90 @@
         ]
       }
     },
+    "/api/v1/diagnostics/{diagnosticId}/capture-requirements": {
+      "get": {
+        "operationId": "getCaptureRequirements",
+        "summary": "What a client needs to capture media for a case",
+        "description": "GetCaptureRequirements (specification amendment A-23). The media limits the server enforces (null while they are not set, OD-W2-02), the purpose text of the media capture and audio narration consents, the people-in-frame statement with the key under which its confirmation is recorded as an intake answer, and the capture guidance prompts. Every text is the server's; a set marked NOT_FOR_RELEASE is a placeholder (OD-W2-07). A case on a property the caller may not see answers 404, the same as an unknown id. Permission diagnostic.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The capture requirements.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CaptureRequirementsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/diagnostics/{diagnosticId}/intake-questions": {
       "get": {
         "operationId": "getIntakeQuestions",
@@ -11841,6 +11925,142 @@
           },
           "answer": {
             "description": "Any JSON value except null, at most 8 KiB."
+          }
+        }
+      },
+      "CaptureRequirementsResponse": {
+        "description": "What a client needs for capture (amendment A-23). A set with release_status NOT_FOR_RELEASE is a placeholder; media_limits is null while the limits are not set.",
+        "type": "object",
+        "required": [
+          "wording_set_id",
+          "version",
+          "release_status",
+          "media_limits",
+          "consents",
+          "people_in_frame",
+          "declined_notice",
+          "no_evidence_notice",
+          "guidance"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "wording_set_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "release_status": {
+            "type": "string",
+            "enum": [
+              "NOT_FOR_RELEASE",
+              "GOVERNED"
+            ]
+          },
+          "media_limits": {
+            "description": "The limits the server enforces on an upload request; null while they are not set.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "allowed_content_types",
+              "max_size_bytes",
+              "max_assets_per_case",
+              "max_duration_seconds"
+            ],
+            "properties": {
+              "allowed_content_types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "max_size_bytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_assets_per_case": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_duration_seconds": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              }
+            }
+          },
+          "consents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "consent_type",
+                "purpose_text"
+              ],
+              "properties": {
+                "consent_type": {
+                  "type": "string",
+                  "enum": [
+                    "media_capture",
+                    "audio_narration"
+                  ]
+                },
+                "purpose_text": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "people_in_frame": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "confirmation_key",
+              "text"
+            ],
+            "properties": {
+              "confirmation_key": {
+                "description": "The intake-answer key under which the homeowner's confirmation is recorded with the case.",
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "declined_notice": {
+            "description": "The sentence shown when the homeowner declines media capture.",
+            "type": "string"
+          },
+          "no_evidence_notice": {
+            "description": "The sentence the homeowner explicitly confirms before a case with no verified asset is sent.",
+            "type": "string"
+          },
+          "guidance": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key",
+                "text"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },

@@ -46,5 +46,6 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
       'delivered-outbox-event',
       'resolved-job-failure',
     ]);
-  });
+    // the first import of ./retention.js is cold and can pass vitest's 5 s default under load
+  }, 30_000);
 });

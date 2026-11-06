@@ -45,4 +45,43 @@ describe('securityHeaders (AC-14)', () => {
       }),
     ).toThrow();
   });
+
+  it('adds the storage origin to connect-src and to nothing else (FIX-HO-005 AC-07)', () => {
+    const storage = 'https://storage.example.test';
+    const csp =
+      securityHeaders({
+        nonce: NONCE,
+        apiOrigin: 'https://api.example.test',
+        storageOrigin: storage,
+        provider: { connect: [], frame: [], script: [] },
+        developmentRuntime: false,
+      })['content-security-policy'] ?? '';
+    const directives = csp.split('; ');
+    const naming = directives.filter((directive) => directive.includes(storage));
+    expect(naming).toEqual([`connect-src 'self' https://api.example.test ${storage}`]);
+    expect(csp).not.toMatch(/\*|\bhttps:(?=[ ;]|$)/);
+    const without =
+      securityHeaders({
+        nonce: NONCE,
+        apiOrigin: 'https://api.example.test',
+        provider: { connect: [], frame: [], script: [] },
+        developmentRuntime: false,
+      })['content-security-policy'] ?? '';
+    expect(without).not.toContain(storage);
+  });
+
+  it('allows the camera and microphone to self on the capture page only (FIX-HO-005 m-2)', () => {
+    const base = {
+      nonce: NONCE,
+      apiOrigin: 'https://api.example.test',
+      provider: { connect: [], frame: [], script: [] },
+      developmentRuntime: false,
+    };
+    expect(securityHeaders({ ...base, allowCapture: true })['permissions-policy']).toBe(
+      'camera=(self), microphone=(self), geolocation=()',
+    );
+    expect(securityHeaders(base)['permissions-policy']).toBe(
+      'camera=(), microphone=(), geolocation=()',
+    );
+  });
 });

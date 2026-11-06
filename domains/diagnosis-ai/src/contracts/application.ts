@@ -100,6 +100,7 @@ import type {
 import {
   getAITrace,
   getAnalysisStatus,
+  getCaptureRequirements,
   getDiagnosticCase,
   getDiagnosticEvidence,
   getIntakeQuestions,
@@ -127,9 +128,14 @@ import {
   assertMediaLimits,
   assertReleaseMediaLimits,
   assertReleaseSettings,
+  captureWordingOf,
   intakeQuestionsOf,
   placeholderGovernance,
 } from '../domain/state-machines/settings.js';
+import {
+  assertCaptureWording,
+  assertReleaseCaptureWording,
+} from '../domain/value-objects/capture-requirements.js';
 import {
   assertIntakeQuestionSet,
   assertReleaseIntakeQuestions,
@@ -182,6 +188,11 @@ export {
   type ReviewedVersions,
   registerReviewedVersions,
 } from '../application/commands/versions.js';
+export type {
+  CaptureConsentType,
+  CaptureGuidancePrompt,
+  CaptureWording,
+} from '../domain/value-objects/capture-requirements.js';
 export type {
   IntakeAnswerType,
   IntakeOutcome,
@@ -321,6 +332,7 @@ export interface DiagnosisApplication {
     readonly resolveReviewCase: (reviewId: string) => Promise<string | undefined>;
     readonly getDiagnosticCase: (caseId: string) => ReturnType<typeof getDiagnosticCase>;
     readonly getIntakeQuestions: (caseId: string) => ReturnType<typeof getIntakeQuestions>;
+    readonly getCaptureRequirements: (caseId: string) => ReturnType<typeof getCaptureRequirements>;
     readonly getAnalysisStatus: (caseId: string) => ReturnType<typeof getAnalysisStatus>;
     readonly getPreliminaryResult: (caseId: string) => ReturnType<typeof getPreliminaryResult>;
     readonly getDiagnosticEvidence: (
@@ -361,11 +373,14 @@ export function createDiagnosisApplication(
   assertMediaLimits(governance.mediaLimits, owner);
   const intakeQuestions = intakeQuestionsOf(governance);
   assertIntakeQuestionSet(intakeQuestions, owner);
+  const captureWording = captureWordingOf(governance);
+  assertCaptureWording(captureWording, owner);
   // FIX-DIAG-003 D-24 and FIX-DIAG-002 D-11, D-12: the placeholders are not for release
   if (options.release === true) {
     assertReleaseSettings(governance.settings);
     assertReleaseMediaLimits(governance.mediaLimits);
     assertReleaseIntakeQuestions(governance.intakeQuestions);
+    assertReleaseCaptureWording(governance.captureWording);
   }
   const transitions = createTransitionService({
     cases: diagnosticCaseRepository,
@@ -400,7 +415,7 @@ export function createDiagnosisApplication(
     clock: options.clock ?? (() => new Date()),
     newId: () => crypto.randomUUID(),
   });
-  const deps = Object.freeze({ runtime, database, intakeQuestions });
+  const deps = Object.freeze({ runtime, database, intakeQuestions, captureWording });
   type Tx = Transaction;
   const bind =
     <I, R>(fn: (r: DiagnosisRuntime, tx: Tx, input: I) => Promise<R>) =>
@@ -441,6 +456,7 @@ export function createDiagnosisApplication(
       resolveReviewCase: (reviewId: string) => resolveReviewCase(deps, reviewId),
       getDiagnosticCase: (caseId: string) => getDiagnosticCase(deps, caseId),
       getIntakeQuestions: (caseId: string) => getIntakeQuestions(deps, caseId),
+      getCaptureRequirements: (caseId: string) => getCaptureRequirements(deps, caseId),
       getAnalysisStatus: (caseId: string) => getAnalysisStatus(deps, caseId),
       getPreliminaryResult: (caseId: string) => getPreliminaryResult(deps, caseId),
       getDiagnosticEvidence: (input: Parameters<typeof getDiagnosticEvidence>[2]) =>
