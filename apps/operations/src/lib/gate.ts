@@ -55,7 +55,14 @@ export function gate(input: {
       // failure are not lost (review B1)
       return { kind: 'screen', state: 'sign_in_required', signIn: true };
     case 'unavailable':
-      return { kind: 'screen', state: 'provider_unavailable', signIn: false, retry: 'restore' };
+      // sign-out is offered: it always ends signed out here, whatever the provider answers
+      return {
+        kind: 'screen',
+        state: 'provider_unavailable',
+        signIn: false,
+        signOut: true,
+        retry: 'restore',
+      };
     case 'signed_out':
       return {
         kind: 'screen',
@@ -63,7 +70,7 @@ export function gate(input: {
         signIn: true,
       };
     case 'session_expired':
-      return { kind: 'screen', state: 'session_expired', signIn: true };
+      return { kind: 'screen', state: 'session_expired', signIn: true, signOut: true };
     case 'signed_in':
       break;
   }

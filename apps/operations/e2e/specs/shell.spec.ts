@@ -1,6 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 
-import { FORBIDDEN_ME, HOMEOWNER_ME, STAFF_ME, signInWithEmailCode, stub } from '../fixtures';
+import {
+  FORBIDDEN_ME,
+  HOMEOWNER_ME,
+  STAFF_ME,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+} from '../fixtures';
 
 /**
  * The shell in a real browser (FIX-OPSW-001 review M2): provider and API stubbed with `route()`.
@@ -30,6 +38,54 @@ test('email, code, the server read, then the shell (B1)', async ({ page }) => {
   ).toBeVisible();
   expect(stubs.apiRequests.length).toBeGreaterThan(0);
   expect(stubs.apiRequests.every((r) => r === 'GET /api/v1/me')).toBe(true);
+  // the API received the provider's session JWT as the bearer credential, and only that
+  expect(stubs.meAuthorizations.length).toBeGreaterThan(0);
+  for (const header of stubs.meAuthorizations) {
+    expect(header).toMatch(/^Bearer [A-Za-z0-9._-]+$/);
+    expect(stubs.issuedJwts).toContain(header.slice('Bearer '.length));
+  }
+});
+
+test('a wrong code shows an alert, keeps the code step, and never reaches the API', async ({
+  page,
+}) => {
+  expectConsoleErrors(); // the provider's refusal is logged by its SDK
+  const stubs = await stub(page, STAFF_ME);
+  stubs.codeFails = true;
+  await page.goto('/ops');
+  await signInWithEmailCode(page);
+  await expect(page.getByRole('alert').filter({ hasText: 'That did not work' })).toBeVisible();
+  await expect(page.getByLabel('The code we emailed you')).toBeVisible();
+  await expect(page.getByText('Queues and cases are not available yet')).toHaveCount(0);
+  expect(stubs.apiRequests).toEqual([]);
+});
+
+test('a failed send shows an alert and keeps the email form', async ({ page }) => {
+  expectConsoleErrors();
+  const stubs = await stub(page, STAFF_ME);
+  stubs.sendFails = true;
+  await page.goto('/ops');
+  await page.getByLabel('Work email').fill('staff@example.test');
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'temporarily unavailable' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Work email')).toHaveValue('staff@example.test');
+  expect(stubs.apiRequests).toEqual([]);
+});
+
+test('reloading while signed in restores the session and shows the shell again', async ({
+  page,
+}) => {
+  const stubs = await stub(page, STAFF_ME);
+  await page.goto('/ops');
+  await signInWithEmailCode(page);
+  await expect(page.getByRole('heading', HOME)).toBeVisible();
+  const before = stubs.meAuthorizations.length;
+  await page.reload();
+  await expect(page.getByRole('heading', HOME)).toBeVisible();
+  expect(stubs.meAuthorizations.length).toBeGreaterThan(before);
+  expect(stubs.providerRequests.some((r) => r.includes('/sessions/authenticate'))).toBe(true);
 });
 
 test('a visitor to / reaches the same gate', async ({ page }) => {

@@ -20,9 +20,13 @@ function files(dir: string): string[] {
   });
 }
 
-/** The pages (not the layout, not tests): every one must be a client component with no data. */
+/**
+ * Every component file under `app/` except the root layout (which loads the configuration on the
+ * server): a page, a nested layout, a template, an error or loading file. Each must be a client
+ * component with no data.
+ */
 const PAGES = files(join(SRC, 'app'))
-  .filter((path) => /[\\/]page\.tsx$/.test(path))
+  .filter((path) => path.endsWith('.tsx') && path !== join(SRC, 'app', 'layout.tsx'))
   .map((path) => ({ path: path.slice(SRC.length + 1), text: readFileSync(path, 'utf8') }));
 
 const SOURCES = files(SRC).map((path) => ({
@@ -42,7 +46,7 @@ describe('source scans', () => {
     expect(SOURCES.length).toBeGreaterThan(10);
   });
 
-  it('every page is a client component, not async, with no data import (review M6)', () => {
+  it('every component file under app/ except the root layout is a client component, not async, with no data import (review M6)', () => {
     expect(PAGES.length).toBeGreaterThan(0);
     for (const { path, text } of PAGES) {
       expect(text.startsWith("'use client'"), path).toBe(true);

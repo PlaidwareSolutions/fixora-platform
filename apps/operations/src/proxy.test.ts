@@ -15,21 +15,18 @@ describe('proxy matcher', () => {
     '/healthzzz',
     '/health-check',
     '/healthy/x',
+    '/health/x',
     '/_next/other',
   ])('carries the headers on %s', (path) => {
     expect(matches(path)).toBe(true);
   });
 
-  it.each([
-    '/health',
-    '/health/',
-    '/health/x',
-    '/_next/static/a.js',
-    '/_next/image',
-    '/favicon.ico',
-  ])('leaves %s alone', (path) => {
-    expect(matches(path)).toBe(false);
-  });
+  it.each(['/health', '/_next/static/a.js', '/_next/image', '/favicon.ico'])(
+    'leaves %s alone',
+    (path) => {
+      expect(matches(path)).toBe(false);
+    },
+  );
 
   it('does not treat the dot of favicon.ico as any character', () => {
     expect(matches('/faviconXico')).toBe(true);

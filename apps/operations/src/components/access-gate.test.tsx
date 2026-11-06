@@ -139,7 +139,7 @@ describe('GateView: denials (AC-02, AC-03, AC-05, AC-06)', () => {
     },
   );
 
-  it('an unexpected failure shows the correlation id as the support reference, and only then', () => {
+  it('an unexpected failure carries its correlation id as the support reference; a refusal carries none', () => {
     // the reference comes through the real chain: a failed API answer, its correlation id, the gate
     const reference = '33333333-3333-4333-8333-333333333333';
     const access = accessFromResult({

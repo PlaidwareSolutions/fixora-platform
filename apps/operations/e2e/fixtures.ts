@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import { type Page, type Route, expect, test as base } from '@playwright/test';
 
 import { API_ORIGIN } from './playwright.config';
 
@@ -52,13 +52,48 @@ export const FORBIDDEN_ME: MeAnswer = {
   body: { error: { code: 'AUTH_FORBIDDEN', message: 'x', retryable: false, details: {} } },
 };
 
+/**
+ * `test` fails a test that logs a browser console error or throws a page error, unless the test
+ * declares one is expected (`expectConsoleErrors()`): a provider or API shape the stubs get wrong
+ * shows up as a console error, not as a silent pass.
+ */
+export const test = base.extend<{ consoleErrors: string[] }>({
+  consoleErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      page.on('pageerror', (error) => {
+        errors.push(error.message);
+      });
+      await use(errors);
+      const expected = test.info().annotations.some((a) => a.type === 'expect-console-errors');
+      if (!expected) expect(errors, 'browser console errors').toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export function expectConsoleErrors(): void {
+  test.info().annotations.push({ type: 'expect-console-errors' });
+}
+
 export interface Stubs {
   /** Requests that reached the API origin, as `METHOD path`. */
   readonly apiRequests: string[];
   /** Requests that reached the provider. */
   readonly providerRequests: string[];
+  /** The `authorization` header of each `GET /api/v1/me`. */
+  readonly meAuthorizations: string[];
+  /** Session JWTs the provider stub has issued. */
+  readonly issuedJwts: string[];
   /** What `GET /api/v1/me` answers next. */
   me: MeAnswer;
+  /** The provider refuses the one-time code. */
+  codeFails: boolean;
+  /** The provider cannot send the code. */
+  sendFails: boolean;
 }
 
 function jwt(): string {
@@ -94,6 +129,14 @@ function sessionBody(): Record<string, unknown> {
   };
 }
 
+const failure = (status: number, type: string): unknown => ({
+  status_code: status,
+  request_id: 'r',
+  error_type: type,
+  error_message: 'x',
+  error_url: 'https://example.test/x',
+});
+
 const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
   route.fulfill({
     status,
@@ -103,7 +146,15 @@ const json = (route: Route, status: number, body: unknown, headers: Record<strin
   });
 
 export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
-  const stubs: Stubs = { apiRequests: [], providerRequests: [], me };
+  const stubs: Stubs = {
+    apiRequests: [],
+    providerRequests: [],
+    meAuthorizations: [],
+    issuedJwts: [],
+    me,
+    codeFails: false,
+    sendFails: false,
+  };
 
   await page.route(`${API_ORIGIN}/**`, async (route) => {
     const request = route.request();
@@ -119,6 +170,7 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
     const path = new URL(request.url()).pathname;
     stubs.apiRequests.push(`${request.method()} ${path}`);
     if (request.method() === 'GET' && path === '/api/v1/me') {
+      stubs.meAuthorizations.push(request.headers().authorization ?? '');
       await json(route, stubs.me.status, stubs.me.body, cors);
       return;
     }
@@ -152,20 +204,26 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
         200,
         wrap({
           project_name: 'test',
-          password_config: null,
+          password_config: { luds_complexity: 0, luds_minimum_count: 0 },
           captcha_settings: { enabled: false },
           email_domains: [],
-          rbac_policy: null,
+          rbac_policy: { roles: [], resources: [] },
         }),
         cors,
       );
+    } else if (stubs.sendFails && url.pathname.endsWith('/otps/email/login_or_create')) {
+      await json(route, 500, failure(500, 'internal_server_error'), cors);
+    } else if (stubs.codeFails && url.pathname.endsWith('/otps/authenticate')) {
+      await json(route, 401, failure(401, 'otp_code_not_found'), cors);
     } else if (url.pathname.endsWith('/otps/email/login_or_create')) {
       await json(route, 200, wrap({ method_id: 'email-test-1', user_id: 'user-test-1' }), cors);
     } else if (
       url.pathname.endsWith('/otps/authenticate') ||
       url.pathname.endsWith('/sessions/authenticate')
     ) {
-      await json(route, 200, wrap(sessionBody()), cors);
+      const body = sessionBody();
+      stubs.issuedJwts.push(String(body.session_jwt));
+      await json(route, 200, wrap(body), cors);
     } else {
       await json(route, 200, wrap({}), cors);
     }

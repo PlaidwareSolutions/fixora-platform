@@ -54,6 +54,7 @@ describe('gate (AC-01 to AC-06, AC-09)', () => {
       kind: 'screen',
       state: 'session_expired',
       signIn: true,
+      signOut: true,
     });
   });
 
@@ -91,14 +92,12 @@ describe('gate (AC-01 to AC-06, AC-09)', () => {
       expect(run('signed_in', { phase: 'denied', state })).toMatchObject({ signOut: true });
     }
     expect(run('signed_in', CHECKING)).toMatchObject({ signOut: true });
-    for (const status of [
-      'restoring',
-      'signed_out',
-      'signing_in',
-      'session_expired',
-      'unavailable',
-    ] as const) {
+    for (const status of ['restoring', 'signed_out', 'signing_in'] as const) {
       expect('signOut' in run(status, GRANTED)).toBe(false);
+    }
+    // an ended session and a provider outage hold local state the person may want gone
+    for (const status of ['session_expired', 'unavailable'] as const) {
+      expect(run(status, GRANTED)).toMatchObject({ signOut: true });
     }
   });
 
@@ -107,6 +106,7 @@ describe('gate (AC-01 to AC-06, AC-09)', () => {
       kind: 'screen',
       state: 'provider_unavailable',
       signIn: false,
+      signOut: true,
       retry: 'restore',
     });
   });
