@@ -36,6 +36,7 @@ import {
   testOutbox,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
 import { placeholderCaptureWording } from '../../domain/value-objects/capture-requirements.js';
+import { placeholderResultWording } from '../../domain/value-objects/result-wording.js';
 import { placeholderStatusWording } from '../../domain/value-objects/status-wording.js';
 import { placeholderIntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
 
@@ -1026,6 +1027,12 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
             version: 1,
             release_status: 'GOVERNED' as const,
           },
+          resultWording: {
+            ...placeholderResultWording(),
+            wording_set_id: 'counsel-approved-test',
+            version: 1,
+            release_status: 'GOVERNED' as const,
+          },
         },
         consent,
         safety,
@@ -1106,5 +1113,166 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
         })
       ).data.status,
     ).toBe('CUSTOMER_DECISION');
+  });
+
+  // ---- FIX-HO-007: the result the household reads (A-45, A-46) ----------------------------------
+
+  const governedResult = (text: string) => ({
+    ...placeholderResultWording(),
+    wording_set_id: 'counsel-approved-test',
+    version: 7,
+    release_status: 'GOVERNED' as const,
+    preliminary_label: `${text} label`,
+    summary_notice: `${text} summary`,
+    confidence_notice: `${text} confidence`,
+    limitations_notice: `${text} limits`,
+    safety_instruction: `${text} safety`,
+    next_step_notice: `${text} next`,
+    booking_notice: `${text} booking`,
+    reviewed_notice: `${text} reviewed`,
+    recommendation_texts: [{ recommendation_code: 'TEST_BLOWER_MOTOR', text: `${text} blower` }],
+  });
+  const readerWith = (resultWording: ReturnType<typeof governedResult>, release = false) =>
+    createDiagnosisApplication({
+      database: db(),
+      outbox: testOutbox(),
+      logger,
+      telemetry,
+      ...(release ? { release: true } : {}),
+      governance: {
+        settings: {
+          maxEvidenceReturns: 1,
+          maxWaitSeconds: null,
+          approvedSafetyGuidance: [{ id: 'COUNSEL_APPROVED_TEST', version: 1 }],
+        },
+        mediaLimits: LIMITS,
+        resultWording,
+        ...(release
+          ? {
+              intakeQuestions: {
+                ...placeholderIntakeQuestionSet(),
+                question_set_id: 'counsel-approved-test',
+                version: 1,
+                release_status: 'GOVERNED' as const,
+              },
+              captureWording: {
+                ...placeholderCaptureWording(),
+                wording_set_id: 'counsel-approved-test',
+                version: 1,
+                release_status: 'GOVERNED' as const,
+              },
+              statusWording: {
+                ...placeholderStatusWording(),
+                wording_set_id: 'counsel-approved-test',
+                version: 1,
+                release_status: 'GOVERNED' as const,
+              },
+            }
+          : {}),
+      },
+      consent,
+      safety,
+      objectStore: store,
+    });
+
+  /** A reviewer's written result, concluded with scope prose (the alpha) and read back. */
+  async function writtenResult() {
+    const c = await inReview(NO_POLICY);
+    await conclude(c.reviewId, c.version, user(c.reviewer), {
+      recommendation_code: 'TEST_BLOWER_MOTOR',
+      scope_content: { summary: 'inspect the blower assembly' },
+    });
+    return c;
+  }
+
+  test('FIX-HO-007 AC-01, AC-08: the result read carries the governed words, a text for each recommendation and the reviewed notice; nothing else', async () => {
+    const c = await writtenResult();
+    const placeholder = await app.queries.getPreliminaryResult(c.caseId);
+    expect(Object.keys(placeholder).sort()).toEqual(
+      [
+        'diagnostic_case_id',
+        'label',
+        'presentation',
+        'recommendations',
+        'scope',
+        'status',
+        'technician_confirmed',
+      ].sort(),
+    );
+    expect(Object.keys(placeholder.presentation).sort()).toEqual(
+      [
+        'booking_notice',
+        'confidence_notice',
+        'limitations_notice',
+        'next_step_notice',
+        'preliminary_label',
+        'release_status',
+        'reviewed_notice',
+        'safety_instruction',
+        'wording_set_id',
+        'wording_version',
+      ].sort(),
+    );
+    expect(placeholder.presentation.release_status).toBe('NOT_FOR_RELEASE');
+    expect(placeholder.presentation.preliminary_label).toMatch(/^PLACEHOLDER \(not for release\)/);
+    // a code with no governed text reads as the generic summary, never as the raw code
+    expect(placeholder.recommendations[0]?.text).toBe(placeholderResultWording().summary_notice);
+    expect(placeholder.presentation.reviewed_notice).toBe(
+      placeholderResultWording().reviewed_notice,
+    );
+
+    // AC-08: approved wording replaces the placeholder through server data alone
+    const governed = await readerWith(governedResult('GOV')).queries.getPreliminaryResult(c.caseId);
+    expect(governed.presentation).toEqual({
+      wording_set_id: 'counsel-approved-test',
+      wording_version: 7,
+      release_status: 'GOVERNED',
+      preliminary_label: 'GOV label',
+      confidence_notice: 'GOV confidence',
+      limitations_notice: 'GOV limits',
+      safety_instruction: 'GOV safety',
+      next_step_notice: 'GOV next',
+      booking_notice: 'GOV booking',
+      reviewed_notice: 'GOV reviewed',
+    });
+    expect(governed.recommendations[0]?.text).toBe('GOV blower');
+    // no figure, price or range anywhere in the served result
+    expect(JSON.stringify(governed)).not.toMatch(/price|estimate|\$\d/i);
+  });
+
+  test('FIX-HO-007 A-46, AC-02: a case with a recorded stop is never served a result, whatever else is stored', async () => {
+    const stored = await writtenResult();
+    expect((await app.queries.getPreliminaryResult(stored.caseId)).label).toBe('PRELIMINARY');
+    // the stop of the status read: a stored deny, recorded after the result
+    await inTx((tx) =>
+      tx.query(
+        `INSERT INTO diagnosis.safety_checks
+           (diagnostic_case_id, operation_id, policy_name, policy_version, decision_id, outcome, allows_result, reason_codes)
+         VALUES ($1, $2, 'diagnosis.safety-check', 9, $3, 'deny', false, ARRAY['TEST_REASON'])`,
+        [stored.caseId, newId(), newId()],
+      ),
+    );
+    expect(
+      (await refusal(Promise.resolve().then(() => app.queries.getPreliminaryResult(stored.caseId))))
+        .code,
+    ).toBe('DIAGNOSIS_RESULT_NOT_READY');
+    // and the status read agrees: it is the stop
+    expect((await app.queries.getAnalysisStatus(stored.caseId)).step).toBe('STOPPED');
+  });
+
+  test('FIX-HO-007 round 5 additions: a release composition returns no scope prose, whatever was stored', async () => {
+    const c = await writtenResult();
+    const alpha = await app.queries.getPreliminaryResult(c.caseId);
+    expect(alpha.scope).toEqual({
+      scope_version: 1,
+      content: { summary: 'inspect the blower assembly' },
+    });
+    const released = await readerWith(governedResult('REL'), true).queries.getPreliminaryResult(
+      c.caseId,
+    );
+    expect(released.scope).toEqual({ scope_version: 1, content: null });
+    expect(JSON.stringify(released)).not.toContain('inspect the blower assembly');
+    // the rest of the result is the same
+    expect(released.recommendations[0]?.recommendation_code).toBe('TEST_BLOWER_MOTOR');
   });
 });
