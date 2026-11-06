@@ -192,3 +192,7 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
 - [ ] Independent review recorded at tier STANDARD (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Dated scope note (2026-11-06, FIX-HO-007 plan M7 and the review)
+
+The household close is **not built**: `CloseDiagnosticCase` has no route and no household permission, `diagnostic.submit` is not reused, and the new permission is decided when a wave needs the close (lead decision). Unmet and unticked: Primary Flow 6 (the close action), the close route, "Close uses a key" (Idempotency) and "Expected version on close" (Concurrency). An unsupported analysis reads as the in-review screen; a distinct screen needs counsel wording. See `docs/implementation/FIX-HO-007-plan.md`.

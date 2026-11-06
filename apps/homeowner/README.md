@@ -270,9 +270,14 @@ Reached from the `READY` step of the progress screen. The case id is the only th
   are a normal page with the server's own step text and the way forward it allows. An unsupported
   analysis is not a distinct outcome: it reads as the review it becomes.
 - **Safety first, always.** The standing safety instruction is the first content of the result page,
-  takes focus on arrival, and is in the same block as the result: a stale result (a retryable failure
+  takes focus on arrival (described by the paragraph that holds the sentence), and is in the same block as the result: a stale result (a retryable failure
   keeps the last one, "This may be out of date") never appears without it. Memory only; a reload
   while offline shows the offline state.
+- **Revalidation.** A shown result asks again every 60 s while the page is visible (the progress
+  screen's ceiling, an engineering setting; none while hidden or after a stop), so a stop recorded
+  meanwhile replaces it. A stale offline copy cannot learn of a later stop; it is labelled "This may
+  be out of date". A refused result read re-reads the status once; if it still says ready the page
+  is neutral.
 - **Placeholders.** Every sentence is a governed placeholder marked "not for release" until the
   founder and counsel approve the wording (OD-W2-04, OD-W2-07); a production composition refuses it
   and returns no reviewer prose (round 5). Approved wording replaces it through server data with no
