@@ -58,6 +58,22 @@ export function isCredentialCurrent(
 }
 
 /**
+ * An array whose every element, holes included, passes `test`. `every` and `some` skip a hole
+ * (`new Array(1)`), so a list is copied first: `Array.from` turns a hole into `undefined`, which fails.
+ */
+function isEveryElement(
+  list: unknown,
+  test: (element: unknown) => boolean,
+  minimum: number,
+): boolean {
+  if (!Array.isArray(list) || list.length < minimum) return false;
+  for (const element of Array.from(list as readonly unknown[])) {
+    if (!test(element)) return false;
+  }
+  return true;
+}
+
+/**
  * A usable requirement set names its policy and at least one credential. An empty set is not "nothing
  * is required": it is what a mapping fault looks like, so it counts as no requirements (fail closed;
  * a trade with truly no required credential is a question for OD-W3-02).
@@ -69,11 +85,8 @@ function isUsableRequirementSet(value: unknown): value is EligibilityRequirement
     typeof value.policyVersion === 'number' &&
     Number.isSafeInteger(value.policyVersion) &&
     value.policyVersion >= 1 &&
-    Array.isArray(value.requiredCredentialCodes) &&
-    value.requiredCredentialCodes.length > 0 &&
-    value.requiredCredentialCodes.every(isCode) &&
-    Array.isArray(value.requiredSkillIds) &&
-    value.requiredSkillIds.every(isUuid)
+    isEveryElement(value.requiredCredentialCodes, isCode, 1) &&
+    isEveryElement(value.requiredSkillIds, isUuid, 0)
   );
 }
 

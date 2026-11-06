@@ -31,7 +31,10 @@ export interface TechnicianTransitionRecord {
   readonly versionRead: number;
   readonly from: TechnicianStatus;
   readonly to: TechnicianStatus;
+  /** Set only by a G-3 decision (approve, reject): the independent, scope-checked decider. */
   readonly decidedByUserId: string | null;
+  /** Set only by activate, suspend and deactivate: who acted, checked for shape and nothing more. */
+  readonly actorUserId: string | null;
   readonly reasonCode: string | null;
   /** The gate or the requirement set that allowed the move. */
   readonly policyName: string | null;
@@ -46,6 +49,7 @@ export interface TechnicianOperationResult {
 interface Extras {
   readonly userId?: string;
   readonly decidedByUserId?: string;
+  readonly actorUserId?: string;
   readonly reasonCode?: string;
   readonly policy?: { readonly policyName: string; readonly policyVersion: number } | null;
 }
@@ -84,6 +88,7 @@ function result(
       from: t.status,
       to,
       decidedByUserId: extras.decidedByUserId ?? null,
+      actorUserId: extras.actorUserId ?? null,
       reasonCode: extras.reasonCode ?? null,
       policyName: extras.policy?.policyName ?? null,
       policyVersion: extras.policy?.policyVersion ?? null,
@@ -172,7 +177,7 @@ export function activateTechnician(
     throw new AppError(SUPPLY_NOT_ELIGIBLE, { details: { reason_codes: [...problems] } });
   }
   return result(t, 'activateTechnician', to, {
-    decidedByUserId: input.actorUserId,
+    actorUserId: input.actorUserId,
     policy: input.eligibility.requirements,
   });
 }
@@ -192,7 +197,7 @@ function withActor(
   assertThat(isUuid(input.actorUserId), operation, 'actorUserId', 'a lowercase uuid');
   assertThat(isCode(input.reasonCode), operation, 'reasonCode', 'an upper-case code');
   return result(t, operation, to, {
-    decidedByUserId: input.actorUserId,
+    actorUserId: input.actorUserId,
     reasonCode: input.reasonCode,
   });
 }

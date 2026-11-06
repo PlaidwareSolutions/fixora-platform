@@ -86,7 +86,6 @@ describe('the credential operations', () => {
       status: 'VERIFIED',
       decidedAt: NOW,
       decidedByUserId: REVIEWER,
-      expiresAt: LATER,
     });
   });
 
@@ -109,6 +108,22 @@ describe('the credential operations', () => {
         expect.objectContaining({ code: 'SUPPLY_CREDENTIAL_EVIDENCE_MISSING' }),
       );
     }
+  });
+
+  test('G-5: evidence that was confirmed and then rejected does not count', () => {
+    const c = credential('VERIFYING');
+    for (const processingStatus of ['REJECTED', 'PENDING_UPLOAD'] as const) {
+      expect(
+        () => verifyCredential(aggregate(c, [evidence({ processingStatus })]), decision),
+        processingStatus,
+      ).toThrow(expect.objectContaining({ code: 'SUPPLY_CREDENTIAL_EVIDENCE_MISSING' }));
+    }
+    expect(
+      verifyCredential(
+        aggregate(c, [evidence({ processingStatus: 'REJECTED' }), evidence()]),
+        decision,
+      ).state.status,
+    ).toBe('VERIFIED');
   });
 
   test('invariant 4: the contractor, the holder and an unknown scope cannot decide', () => {

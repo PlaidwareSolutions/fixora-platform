@@ -90,6 +90,47 @@ describe('eligibility (invariants 1 and 3)', () => {
     expect(result.reasons).toEqual([reason]);
   });
 
+  test.each<[string, unknown]>([
+    ['CLEARED', 'CLEARED'],
+    ['undefined', undefined],
+    ['null', null],
+  ])('a malformed block state (%s) is unknown, not clear', (_name, blockState) => {
+    const result = evaluateEligibility('ACTIVE', eligibleInput({ blockState } as never));
+    expect(result.eligible).toBe(false);
+    expect(result.reasons).toEqual(['BLOCK_STATE_UNKNOWN']);
+  });
+
+  test.each<[string, unknown]>([
+    ['CLEARED', 'CLEARED'],
+    ['undefined', undefined],
+    ['null', null],
+  ])('a malformed service area (%s) is unknown, not covered', (_name, serviceArea) => {
+    const result = evaluateEligibility('ACTIVE', eligibleInput({ serviceArea } as never));
+    expect(result.eligible).toBe(false);
+    expect(result.reasons).toEqual(['SERVICE_AREA_UNKNOWN']);
+  });
+
+  test('a hole in a required list is refused, not skipped (a sparse array is not "nothing required")', () => {
+    const base = eligibleInput().requirements;
+    if (base === null) throw new Error('the fixture has requirements');
+    const sparse = (fields: object) =>
+      evaluateEligibility('ACTIVE', eligibleInput({ requirements: { ...base, ...fields } }));
+    const hole = (present: string[] = []): string[] => {
+      const list = [...present];
+      list.length += 1;
+      return list;
+    };
+    expect(0 in hole()).toBe(false);
+    for (const result of [
+      sparse({ requiredCredentialCodes: hole() }),
+      sparse({ requiredCredentialCodes: hole(['FIXTURE_CODE']) }),
+      sparse({ requiredSkillIds: hole() }),
+    ]) {
+      expect(result.eligible).toBe(false);
+      expect(result.reasons).toEqual(['NO_ACTIVE_REQUIREMENTS']);
+    }
+  });
+
   test('one current copy of a credential is enough; an expired copy beside it does not hurt', () => {
     const credentials = [
       { credentialCode: 'FIXTURE_CODE', status: 'EXPIRED', expiresAt: EARLIER },

@@ -164,13 +164,14 @@ describe('the technician operations', () => {
       decider: reviewer,
       gate: satisfiedFor('approveTechnician'),
     });
-    expect(approved.transition.decidedByUserId).toBe(REVIEWER);
+    expect(approved.transition).toMatchObject({ decidedByUserId: REVIEWER, actorUserId: null });
     const rejected = rejectTechnician(technician('REVIEW'), {
       decider: reviewer,
       reasonCode: 'FIXTURE_REASON',
     });
     expect(rejected.transition).toMatchObject({
       decidedByUserId: REVIEWER,
+      actorUserId: null,
       reasonCode: 'FIXTURE_REASON',
     });
   });
@@ -208,7 +209,8 @@ describe('the technician operations', () => {
         eligibility: eligibleInput(),
       }).transition,
     ).toMatchObject({
-      decidedByUserId: REVIEWER,
+      decidedByUserId: null,
+      actorUserId: REVIEWER,
       policyName: 'fixture_policy',
       policyVersion: 2,
     });
@@ -220,7 +222,8 @@ describe('the technician operations', () => {
       deactivateTechnician(technician('ACTIVE'), actor),
     ]) {
       expect(outcome.transition).toMatchObject({
-        decidedByUserId: REVIEWER,
+        decidedByUserId: null,
+        actorUserId: REVIEWER,
         reasonCode: 'FIXTURE_REASON',
       });
     }

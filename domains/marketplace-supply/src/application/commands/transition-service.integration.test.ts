@@ -269,6 +269,71 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
       runC(c.id, verifying.credential.version, { operation: 'verifyCredential', decider }),
     );
     expect(verify.code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+    const rejectCredential = await appRejection(
+      runC(c.id, verifying.credential.version, {
+        operation: 'rejectCredential',
+        decider,
+        reasonCode: 'FIXTURE_REASON',
+      }),
+    );
+    expect(rejectCredential.code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+  });
+
+  test('invariant 4: a colleague cannot decide a credential another technician holds, and nothing is written', async () => {
+    const { technician: holder, contractor } = await technicianAt('REVIEW');
+    const colleague = newId();
+    await inTx((tx) =>
+      technicianRepository.createTechnician(tx, { contractorId: contractor.id, userId: colleague }),
+    );
+    const decider = { userId: colleague, contractorIds: [] };
+    const c = await credentialFor(contractor.id, holder.id, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const commands: CredentialCommand[] = [
+      { operation: 'verifyCredential', decider },
+      { operation: 'rejectCredential', decider, reasonCode: 'FIXTURE_REASON' },
+    ];
+    for (const command of commands) {
+      const operationId = newId();
+      const refused = await appRejection(
+        runC(c.id, verifying.credential.version, command, operationId),
+      );
+      expect(refused.code, command.operation).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+      const loaded = await inTx((tx) => credentialRepository.loadCredential(tx, c.id));
+      expect(loaded?.credential, command.operation).toMatchObject({
+        status: 'VERIFYING',
+        version: verifying.credential.version,
+        decidedAt: null,
+        decidedByUserId: null,
+        decisionReasonCode: null,
+      });
+      expect(
+        await inTx((tx) =>
+          operationRepository.commandOf(tx, { type: 'Credential', id: c.id }, operationId),
+        ),
+        command.operation,
+      ).toBeUndefined();
+    }
+  });
+
+  test.each([
+    ['CLEARED', 'CLEARED'],
+    ['undefined', undefined],
+    ['null', null],
+  ])('activation refuses a malformed block state and service area (%s)', async (_name, value) => {
+    const { technician } = await technicianAt('APPROVED');
+    const refused = await appRejection(
+      runT(technician.id, technician.version, {
+        operation: 'activateTechnician',
+        actorUserId: newId(),
+        eligibility: { ...eligibility, blockState: value, serviceArea: value } as never,
+      }),
+    );
+    expect(refused).toMatchObject({
+      code: 'SUPPLY_NOT_ELIGIBLE',
+      details: {
+        reason_codes: expect.arrayContaining(['BLOCK_STATE_UNKNOWN', 'SERVICE_AREA_UNKNOWN']),
+      },
+    });
   });
 
   test('an unknown operation name is refused before anything is recorded', async () => {
@@ -294,19 +359,15 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
 
   test('activation reads the credentials itself: an expired one is refused whatever its status says', async () => {
     const { technician, contractor } = await technicianAt('APPROVED');
-    const c = await credentialFor(contractor.id, technician.id, future());
+    // the expiry is fixed once submitted (credentials_guard), so it is short and left to pass
+    const c = await credentialFor(contractor.id, technician.id, new Date(Date.now() + 1_500));
     const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
-    const verified = await runC(c.id, verifying.credential.version, {
+    await runC(c.id, verifying.credential.version, {
       operation: 'verifyCredential',
       decider: reviewer(),
     });
     // the expiry passes while the status still says VERIFIED: no scan has run
-    await inTx((tx) =>
-      tx.query(
-        `UPDATE supply.credentials SET expires_at = now() - interval '1 day' WHERE id = $1`,
-        [verified.credential.id],
-      ),
-    );
+    await new Promise((resolve) => setTimeout(resolve, 1_700));
     const refused = await appRejection(
       runT(technician.id, technician.version, {
         operation: 'activateTechnician',

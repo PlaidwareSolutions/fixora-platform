@@ -65,8 +65,6 @@ function result(
     state: Object.freeze({
       id: c.id,
       status: to,
-      issuedAt: c.issuedAt,
-      expiresAt: c.expiresAt,
       decidedAt: decision.decidedAt ?? c.decidedAt,
       decidedByUserId: decision.decidedByUserId ?? c.decidedByUserId,
       decisionReasonCode: decision.decisionReasonCode ?? c.decisionReasonCode,
@@ -115,7 +113,10 @@ export function verifyCredential(
     throw new AppError(SUPPLY_CREDENTIAL_EXPIRY_INVALID);
   }
   const seen = aggregate.evidence.some(
-    (object) => object.verifiedAt !== null && object.deletionStatus === 'ACTIVE',
+    (object) =>
+      object.verifiedAt !== null &&
+      object.deletionStatus === 'ACTIVE' &&
+      object.processingStatus === 'UPLOADED',
   );
   if (!seen) throw new AppError(SUPPLY_CREDENTIAL_EVIDENCE_MISSING);
   return result(c, 'verifyCredential', to, {
