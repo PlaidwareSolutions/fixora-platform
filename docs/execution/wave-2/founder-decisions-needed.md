@@ -220,6 +220,29 @@ Raised by FIX-OPSW-001 (`docs/requirements/wave-2/FIX-OPSW-001.md`, plan section
   - **Blocks.** Binding a hostname (OD-OPSW-001-01).
   - **Recommendation.** Decide with OD-SEC-002-06 and -07 in one round; no hostname before an access mechanism.
 
+### OD-OPSW-005-01 to OD-OPSW-005-03 AI review workbench: media, lists and stranded reviews (owner; founder)
+
+Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan sections 1 and 2). The rule R-1 above also binds this application: it must not go live, and no staff may use real data in it, before OD-OPSW-001-03 and OD-OPSW-001-05 are decided and built.
+
+- **OD-OPSW-005-01 The storage origin of the evidence links.**
+  - **Question.** Which origin do the signed evidence links point at on Development and on Staging (the bucket host or a custom host)?
+  - **Why it matters.** The operations application only lets the browser load media from one named origin (`PUBLIC_EVIDENCE_ORIGIN`); without it reviewers see counts and types, not the media.
+  - **Blocks.** Seeing evidence in the application.
+  - **Who.** Owner (deployment variable and manifest, FIX-OPSW-005 hand-off H-11).
+  - **Recommendation.** Name exactly the one origin per environment; no wildcard.
+- **OD-OPSW-005-02 A reviewer read of the approved lists.**
+  - **Question.** Should the Diagnosis domain serve the approved guidance references and recommendation codes to a reviewer, so the screen offers a choice instead of a typed value?
+  - **Why it matters.** Today a reviewer types a reference or a code and learns of an unapproved one from the refusal; the production composition supplies neither list yet (counsel's).
+  - **Blocks.** Nothing; typed entry works.
+  - **Who.** Engineering lead (a Diagnosis change, FIX-OPSW-005 hand-off H-13a).
+  - **Recommendation.** Yes, read-only, when counsel's lists exist.
+- **OD-OPSW-005-03 Stranded reviews.**
+  - **Question.** (a) May a reviewer safety-close a case held for a person when nothing usable is left and no return remains? The server accepts it today (it treats any check that did not allow a result as a refusal); the screen does not offer it. (b) What happens to a review whose named reviewer is gone, since no operation reassigns a review?
+  - **Why it matters.** Without an answer such cases wait for an engineer driving the routes.
+  - **Blocks.** A clean ending for those cases.
+  - **Who.** Founder, then Diagnosis (FIX-OPSW-005 hand-off H-13b).
+  - **Recommendation.** (a) Decide with counsel, because the close records safety guidance for a case with no safety concern. (b) A hand-over by a second administrator with a reason, audited; not built.
+
 ### OD-W2-12 AI monthly spend ceiling (founder; spend)
 
 - **Question.** How much may Fixora spend on AI per month in Development, Staging and the beta?

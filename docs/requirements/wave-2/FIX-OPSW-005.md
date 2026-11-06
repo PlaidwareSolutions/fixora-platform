@@ -151,7 +151,7 @@ None. Re-read on focus, on reconnect and on request.
 
 ## Ops Fallback
 
-The runbook (`docs/runbooks/diagnosis-review.md`) stays the fallback: an engineer driving the routes. A stranded review (named reviewer gone, or a held case with nothing usable and no return left) cannot be moved by this application; the screen says so.
+The runbook (`docs/runbooks/diagnosis-review.md`) stays the fallback: an engineer driving the routes. A review whose named reviewer is gone cannot be moved by this application, and a held case with nothing usable and no return left has the safety close as its only ending, which the screen does not offer until the founder answers OD-OPSW-005-03; the screens say what they offer and nothing more.
 
 ## Feature Flags
 
@@ -217,7 +217,7 @@ Every row of the failure table.
 | OD-OPSW-001-04 | The staff 8-hour session rule | Founder | Staff use |
 | OD-OPSW-005-01 | The storage origin the evidence links point at, per environment (`PUBLIC_EVIDENCE_ORIGIN`), set by the owner when the bucket host is known | Owner (deployment) | Seeing media in the application |
 | OD-OPSW-005-02 | A server read of the approved guidance references and recommendation codes, so the reviewer picks rather than types | Engineering lead (Diagnosis) | Nothing; typed entry works, with refusals |
-| OD-OPSW-005-03 | What a reviewer may do with a held case that has nothing usable and no return left, and with a review whose named reviewer is gone (both strand the case) | Founder | A clean ending for those cases |
+| OD-OPSW-005-03 | Whether a reviewer may safety-close a case held for a person with nothing usable and no return left (the server accepts it; the screen does not offer it), and what happens to a review whose named reviewer is gone (no reassignment exists) | Founder | A clean ending for those cases |
 | OD-W2-04, OD-W2-07 | Hazards, thresholds, guidance wording, counsel approval | Founder, counsel | Invited users |
 | OD-W2-05 | Turnaround target and staffing beyond the named engineer | Founder | Beta |
 
