@@ -1,4 +1,5 @@
 import type { ApiResult } from '@fixora/api-client';
+import type { AccessState, DenialState } from './access';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -8,6 +9,7 @@ import {
   accessFromResult,
   decideContext,
   navigationFor,
+  nextAccess,
 } from './access';
 
 const STAFF = {
@@ -155,14 +157,60 @@ describe('accessFromResult (AC-04 to AC-06)', () => {
   });
 });
 
+describe('decideContext carries the server user id for "mine" (FIX-OPSW-005 D3)', () => {
+  it('returns the id the server named, and none when it named none', () => {
+    expect(decideContext(STAFF)).toMatchObject({ phase: 'granted', userId: STAFF.user_id });
+    const without = { ...STAFF, user_id: undefined };
+    expect(decideContext(without)).toEqual({
+      phase: 'granted',
+      permissions: [OPERATIONS_ENTRY_PERMISSION, 'diagnostic.evidence.read'],
+    });
+  });
+});
+
+describe('nextAccess keeps the last grant for a failure of the server or network only (AC-12, D8)', () => {
+  const granted = decideContext(STAFF);
+  const denied = (state: DenialState): AccessState => ({ phase: 'denied', state, reference: 'r' });
+
+  it.each(['unavailable', 'timeout', 'offline'] as const)(
+    'keeps the grant and marks it degraded on %s',
+    (state) => {
+      const next = nextAccess(granted, denied(state));
+      expect(next).toMatchObject({ phase: 'granted', degraded: state, userId: STAFF.user_id });
+    },
+  );
+
+  it.each([
+    'forbidden',
+    'not_registered',
+    'account_restricted',
+    'second_factor_required',
+    'session_expired',
+    'rate_limited',
+    'unexpected',
+  ] as const)('replaces the grant on %s', (state) => {
+    expect(nextAccess(granted, denied(state))).toEqual(denied(state));
+  });
+
+  it('a fresh grant clears the degraded mark, and a denial without a grant is a denial', () => {
+    const degraded = nextAccess(granted, denied('unavailable'));
+    expect(nextAccess(degraded, decideContext(STAFF))).toEqual(granted);
+    expect(nextAccess(undefined, denied('unavailable'))).toEqual(denied('unavailable'));
+    expect(nextAccess({ phase: 'checking' }, denied('timeout'))).toEqual(denied('timeout'));
+  });
+});
+
 describe('navigationFor (AC-07)', () => {
   it('shows an entry only when the server list holds its permission', () => {
-    expect(navigationFor([OPERATIONS_ENTRY_PERMISSION]).map((e) => e.path)).toEqual(['/ops']);
+    expect(navigationFor([OPERATIONS_ENTRY_PERMISSION]).map((e) => e.path)).toEqual([
+      '/ops',
+      '/ops/ai-review',
+    ]);
     expect(navigationFor(['account.read'])).toEqual([]);
     expect(navigationFor([])).toEqual([]);
   });
 
-  it('has an entry for the home only in Wave 2: no queue or case entry', () => {
-    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops']);
+  it('has the home and the AI review queue in Wave 2: no other queue or case entry', () => {
+    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops', '/ops/ai-review']);
   });
 });

@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import { navigationFor } from '../lib/access';
+import { type KeptDenial, navigationFor } from '../lib/access';
+import { ShellContext } from '../lib/shell-context';
 import { SignOutButton } from './sign-out-button';
 
 /**
@@ -12,9 +13,14 @@ import { SignOutButton } from './sign-out-button';
  */
 export function ShellFrame({
   permissions,
+  userId,
+  degraded,
   children,
 }: {
   readonly permissions: readonly string[];
+  readonly userId?: string | undefined;
+  /** The last access re-ask could not be answered: the grant is kept and screens switch actions off. */
+  readonly degraded?: KeptDenial | undefined;
   readonly children: ReactNode;
 }) {
   return (
@@ -37,7 +43,16 @@ export function ShellFrame({
           </ul>
         </nav>
       </header>
-      <main id="main">{children}</main>
+      <main id="main">
+        {degraded === undefined ? null : (
+          <p className="notice" role="status" data-testid="degraded">
+            Fixora could not be reached to re-check your access. You can keep reading and typing,
+            but actions are switched off until it answers. Come back to this tab or go online to try
+            again.
+          </p>
+        )}
+        <ShellContext.Provider value={{ userId, degraded }}>{children}</ShellContext.Provider>
+      </main>
     </>
   );
 }

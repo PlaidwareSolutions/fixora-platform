@@ -48,7 +48,15 @@ export function GateView({
   readonly children: ReactNode;
 }) {
   if (outcome.kind === 'shell') {
-    return <ShellFrame permissions={outcome.permissions}>{children}</ShellFrame>;
+    return (
+      <ShellFrame
+        permissions={outcome.permissions}
+        userId={outcome.userId}
+        degraded={outcome.degraded}
+      >
+        {children}
+      </ShellFrame>
+    );
   }
   return (
     <>

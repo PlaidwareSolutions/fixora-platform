@@ -1,0 +1,208 @@
+'use client';
+
+import type { HumanReviewQueueEntry } from '@fixora/api-client';
+import Link from 'next/link';
+import { useState } from 'react';
+
+import { useServices } from '../../lib/app-context';
+import { reviewOffer } from '../../lib/review/offer';
+import type { Refusal } from '../../lib/review/refusals';
+import type { ReviewDeps } from '../../lib/review/review-api';
+import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
+import { useShell } from '../../lib/shell-context';
+import { StateView } from '../state-view';
+import {
+  CompleteAction,
+  ConcludeAction,
+  SafetyCloseAction,
+  SendBackAction,
+  StartAction,
+} from './action-forms';
+import { EvidencePanel } from './evidence-panel';
+import { holdLabels, shortRef, startedBy, when } from './labels';
+import { NotForRealData } from './not-for-real-data';
+import { ReviewNotice } from './review-notice';
+
+/**
+ * The workbench of one review (FIX-OPSW-005 D3). There is no single-review read, so the review is
+ * found in the queue read; one that is not there is closed or does not exist. The actions shown are
+ * the ones `reviewOffer` derives from the server's own fields for the person looking; the rest are
+ * not offered, and a plain statement says why.
+ */
+
+function Back() {
+  return (
+    <p>
+      <Link href="/ops/ai-review">Back to the queue</Link>
+    </p>
+  );
+}
+
+const WHY_READ_ONLY = {
+  another_reviewer:
+    'Another reviewer started this review. Only the reviewer a review names can close or conclude it, and nobody can take it over.',
+  user_unknown: 'Your account could not be matched to this review, so no action is offered.',
+} as const;
+
+const WHY_RESULT_NOT_OFFERED = {
+  upload_in_progress:
+    'A written result is not offered: an upload is still arriving. Wait for it, or send the case back for more evidence.',
+  no_usable_media:
+    'A written result is not offered: the case has no verified, processed upload to stand a result on. Send the case back for more evidence.',
+} as const;
+
+export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
+  const { state, refresh } = useReviewLists();
+  const deps = useReviewDeps();
+  const { drafts } = useServices();
+  const { userId } = useShell();
+  const [done, setDone] = useState<string | undefined>(undefined);
+  const [blocked, setBlocked] = useState<Refusal | undefined>(undefined);
+
+  const secondFactor =
+    blocked ??
+    (state.phase === 'failed' && state.refusal.effect === 'second_factor'
+      ? state.refusal
+      : undefined);
+  if (secondFactor !== undefined) {
+    return <StateView state="second_factor_required" reference={secondFactor.reference} />;
+  }
+
+  const entry =
+    state.phase === 'ready'
+      ? state.lists.reviews.find((item) => item.review_id === reviewId)
+      : undefined;
+
+  if (done !== undefined) {
+    return (
+      <>
+        <h1>AI review</h1>
+        <p role="status" data-testid="done">
+          {done}
+        </p>
+        <Back />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1>AI review {shortRef(reviewId)}</h1>
+      <NotForRealData />
+      <Back />
+      {state.phase === 'loading' ? <p role="status">Reading the review.</p> : null}
+      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'ready' && state.stale !== undefined ? (
+        <ReviewNotice refusal={state.stale} />
+      ) : null}
+      {state.phase === 'ready' && entry === undefined ? (
+        <p role="status" data-testid="not-in-queue">
+          This review is not in the queue: it may be closed, or it does not exist.
+        </p>
+      ) : null}
+      {entry !== undefined && deps !== undefined ? (
+        <WorkbenchBody
+          entry={entry}
+          userId={userId}
+          onDone={(message) => {
+            drafts.clearScope(`review-${entry.review_id}`);
+            setDone(message);
+            refresh();
+          }}
+          onRefetch={refresh}
+          onBlock={setBlocked}
+          deps={deps}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function WorkbenchBody({
+  entry,
+  userId,
+  deps,
+  onDone,
+  onRefetch,
+  onBlock,
+}: {
+  readonly entry: HumanReviewQueueEntry;
+  readonly userId: string | undefined;
+  readonly deps: ReviewDeps;
+  readonly onDone: (message: string) => void;
+  readonly onRefetch: () => void;
+  readonly onBlock: (refusal: Refusal) => void;
+}) {
+  const offer = reviewOffer(entry, userId);
+  const props = { entry, deps, onDone, onRefetch, onBlock };
+  return (
+    <>
+      <section aria-labelledby="facts-title" data-section="facts">
+        <h2 id="facts-title">The review</h2>
+        <dl>
+          <dt>Status</dt>
+          <dd>{entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'}</dd>
+          <dt>Case</dt>
+          <dd>{shortRef(entry.diagnostic_case_id)}</dd>
+          <dt>Waiting since</dt>
+          <dd>{when(entry.requested_at)}</dd>
+          <dt>Started by</dt>
+          <dd>{startedBy(entry.reviewer_user_id, userId)}</dd>
+          <dt>Why it needs a person</dt>
+          <dd>{holdLabels(entry.hold_reasons)}</dd>
+          <dt>Safety escalation recorded</dt>
+          <dd>{entry.safety_escalation_recorded ? 'Yes' : 'No'}</dd>
+          <dt>Usable uploads</dt>
+          <dd data-testid="usable-count">{entry.usable_media_count}</dd>
+          <dt>Uploads still arriving</dt>
+          <dd data-testid="arriving-count">{entry.uploads_in_progress_count}</dd>
+          <dt>Times sent back for more evidence</dt>
+          <dd>{entry.evidence_returns_used}</dd>
+        </dl>
+        <p className="notice">
+          The model output and the property context are not available to a reviewer through any
+          route yet (hand-off H-13d). Statements below describe what the server does; the wording is
+          not final.
+        </p>
+      </section>
+      <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
+      <section aria-labelledby="actions-title" data-section="actions">
+        <h2 id="actions-title">What you can do</h2>
+        {offer.kind === 'none' ? <p>No action is offered for this review.</p> : null}
+        {offer.kind === 'read_only' ? (
+          <p data-testid="read-only">{WHY_READ_ONLY[offer.why]}</p>
+        ) : null}
+        {offer.kind === 'start' ? <StartAction {...props} /> : null}
+        {offer.kind === 'safety_close_only' ? (
+          <>
+            <p data-testid="safety-only">
+              {offer.why === 'escalation_recorded'
+                ? 'A safety escalation is recorded for this case.'
+                : 'The safety check refused this case.'}{' '}
+              It cannot be given a result or sent back for more evidence, and it is never sent to
+              AI. It ends only in a safety close.
+            </p>
+            <SafetyCloseAction {...props} />
+          </>
+        ) : null}
+        {offer.kind === 'held_for_person' ? (
+          <>
+            <p>This case is held for a person. You may write the result or send it back.</p>
+            {offer.result.offered ? (
+              <ConcludeAction {...props} />
+            ) : (
+              <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
+            )}
+            <SendBackAction {...props} />
+          </>
+        ) : null}
+        {offer.kind === 'ordinary' ? (
+          <>
+            <CompleteAction {...props} />
+            <SendBackAction {...props} />
+          </>
+        ) : null}
+      </section>
+    </>
+  );
+}

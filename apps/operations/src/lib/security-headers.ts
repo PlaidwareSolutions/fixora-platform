@@ -8,6 +8,8 @@
 export interface SecurityHeaderOptions {
   readonly nonce: string;
   readonly apiOrigin?: string | undefined;
+  /** The storage origin of the signed evidence links (FIX-OPSW-005 D10): `img-src` and `media-src` only. */
+  readonly evidenceOrigin?: string | undefined;
   readonly provider: {
     readonly connect: readonly string[];
     readonly frame: readonly string[];
@@ -29,12 +31,14 @@ export function contentSecurityPolicy(options: SecurityHeaderOptions): string {
     ...options.provider.script,
     ...(options.developmentRuntime ? ["'unsafe-eval'"] : []),
   ]);
+  const evidence = options.evidenceOrigin === undefined ? [] : [options.evidenceOrigin];
   const frame = options.provider.frame.length === 0 ? "'none'" : unique(options.provider.frame);
   return [
     "default-src 'self'",
     `script-src ${script}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    `img-src ${unique(["'self'", 'data:', ...evidence])}`,
+    `media-src ${unique(["'self'", ...evidence])}`,
     "font-src 'self'",
     `connect-src ${unique([
       "'self'",

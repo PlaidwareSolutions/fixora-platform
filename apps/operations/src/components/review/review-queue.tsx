@@ -1,0 +1,202 @@
+'use client';
+
+import type { HeldCasesResponse, HumanReviewQueueEntry } from '@fixora/api-client';
+import Link from 'next/link';
+import { useState } from 'react';
+
+import type { Refusal } from '../../lib/review/refusals';
+import { routeHeldCase } from '../../lib/review/review-api';
+import { useAction } from '../../lib/review/use-action';
+import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
+import { useShell } from '../../lib/shell-context';
+import { StateView } from '../state-view';
+import { ConfirmButton } from './confirm-button';
+import { holdLabels, shortRef, startedBy, when } from './labels';
+import { NotForRealData } from './not-for-real-data';
+import { ReviewNotice } from './review-notice';
+
+/**
+ * The AI review queue (FIX-OPSW-005): the open reviews and the held cases waiting to be routed. Read
+ * through the API when the screen opens and on focus, reconnect or refresh (no timer). Nothing here
+ * is a rule: the columns are the server's closed fields.
+ */
+
+function ReviewRow({
+  entry,
+  userId,
+}: {
+  readonly entry: HumanReviewQueueEntry;
+  readonly userId: string | undefined;
+}) {
+  return (
+    <tr>
+      <th scope="row">
+        <Link
+          href={`/ops/ai-review/${entry.review_id}`}
+          aria-label={`Open review ${shortRef(entry.review_id)}`}
+        >
+          {shortRef(entry.review_id)}
+        </Link>
+      </th>
+      <td>{entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'}</td>
+      <td>{when(entry.requested_at)}</td>
+      <td>{holdLabels(entry.hold_reasons)}</td>
+      <td>{entry.safety_escalation_recorded ? 'Yes' : 'No'}</td>
+      <td>{entry.usable_media_count}</td>
+      <td>{entry.uploads_in_progress_count}</td>
+      <td>{entry.evidence_returns_used}</td>
+      <td>{startedBy(entry.reviewer_user_id, userId)}</td>
+    </tr>
+  );
+}
+
+function HeldRow({
+  item,
+  onRouted,
+}: {
+  readonly item: HeldCasesResponse['cases'][number];
+  readonly onRouted: (
+    routed: { readonly caseId: string; readonly reviewId: string } | null,
+  ) => void;
+}) {
+  const deps = useReviewDeps();
+  const action = useAction();
+  const [blocked, setBlocked] = useState<Refusal | undefined>(undefined);
+  return (
+    <tr>
+      <th scope="row">{shortRef(item.diagnostic_case_id)}</th>
+      <td>{when(item.updated_at)}</td>
+      <td>{holdLabels(item.hold_reasons)}</td>
+      <td>{item.usable_media_count}</td>
+      <td>{item.uploads_in_progress_count}</td>
+      <td>
+        <ConfirmButton
+          label="Send to review"
+          busy={action.busy || deps === undefined}
+          statement="This puts the case in the review queue. It does not clear a refusal and does not start AI analysis."
+          onConfirm={() => {
+            if (deps === undefined) return;
+            void action.run(
+              'route',
+              () => routeHeldCase(deps, item.diagnostic_case_id, item.version),
+              {
+                onOk: (data) => {
+                  onRouted(
+                    data.review_id === null
+                      ? null
+                      : { caseId: item.diagnostic_case_id, reviewId: data.review_id },
+                  );
+                },
+                onRefusal: (refusal) => {
+                  if (refusal.effect === 'second_factor') setBlocked(refusal);
+                  else if (refusal.effect === 'refetch') onRouted(null);
+                },
+              },
+            );
+          }}
+        />
+        {action.refusal === undefined ? null : <ReviewNotice refusal={action.refusal} />}
+        {blocked === undefined ? null : (
+          <StateView state="second_factor_required" reference={blocked.reference} />
+        )}
+      </td>
+    </tr>
+  );
+}
+
+export function ReviewQueue() {
+  const { state, refresh, busy } = useReviewLists();
+  const { userId } = useShell();
+  const [routed, setRouted] = useState<
+    { readonly caseId: string; readonly reviewId: string } | undefined
+  >(undefined);
+
+  if (state.phase === 'failed' && state.refusal.effect === 'second_factor') {
+    return <StateView state="second_factor_required" reference={state.refusal.reference} />;
+  }
+  return (
+    <>
+      <h1>AI review</h1>
+      <NotForRealData />
+      <p>
+        <button type="button" onClick={refresh} disabled={busy}>
+          Refresh
+        </button>
+      </p>
+      {routed === undefined ? null : (
+        <p role="status" data-testid="routed">
+          Case {shortRef(routed.caseId)} is in the queue.{' '}
+          <Link href={`/ops/ai-review/${routed.reviewId}`}>Open the review</Link>. Routing does not
+          clear a refusal and does not start AI analysis.
+        </p>
+      )}
+      {state.phase === 'loading' ? <p role="status">Reading the queue.</p> : null}
+      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'ready' ? (
+        <>
+          {state.stale === undefined ? null : <ReviewNotice refusal={state.stale} />}
+          <section aria-labelledby="queue-title" data-section="queue">
+            <h2 id="queue-title">Reviews waiting for a person</h2>
+            {state.lists.reviews.length === 0 ? (
+              <p data-testid="queue-empty">Nothing is waiting.</p>
+            ) : (
+              <table>
+                <caption>Open reviews, oldest first</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Review</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Waiting since</th>
+                    <th scope="col">Why it needs a person</th>
+                    <th scope="col">Safety escalation</th>
+                    <th scope="col">Usable uploads</th>
+                    <th scope="col">Uploads arriving</th>
+                    <th scope="col">Sent back</th>
+                    <th scope="col">Started by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.lists.reviews.map((entry) => (
+                    <ReviewRow key={entry.review_id} entry={entry} userId={userId} />
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+          <section aria-labelledby="held-title" data-section="held">
+            <h2 id="held-title">Held cases not yet in the queue</h2>
+            {state.lists.held.length === 0 ? (
+              <p data-testid="held-empty">No case is held.</p>
+            ) : (
+              <table>
+                <caption>Held cases, oldest first</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Case</th>
+                    <th scope="col">Held since</th>
+                    <th scope="col">Why it is held</th>
+                    <th scope="col">Usable uploads</th>
+                    <th scope="col">Uploads arriving</th>
+                    <th scope="col">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.lists.held.map((item) => (
+                    <HeldRow
+                      key={item.diagnostic_case_id}
+                      item={item}
+                      onRouted={(next) => {
+                        if (next !== null) setRouted(next);
+                        refresh();
+                      }}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </>
+      ) : null}
+    </>
+  );
+}
