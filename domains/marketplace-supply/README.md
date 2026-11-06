@@ -27,8 +27,8 @@ audit row and no event.
 
 ## Data classification
 
-Credential state, licence and policy numbers, background-check results, training records and the
-evidence objects are RESTRICTED. Evidence metadata, `legal_name` and user ids are CONFIDENTIAL.
+Credential state, licence and policy numbers, background-check results, training records, the
+evidence objects and their metadata are RESTRICTED. `legal_name` and user ids are CONFIDENTIAL.
 Trades and skills are INTERNAL. Evidence bytes live in private R2 under
 `contractors/{id}/credentials/`, `contractors/{id}/insurance/` and `technicians/{id}/credentials/`;
 PostgreSQL holds metadata only, and a key is never authorization.

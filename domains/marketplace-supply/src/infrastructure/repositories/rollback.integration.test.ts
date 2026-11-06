@@ -1,5 +1,6 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
 import { createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -16,6 +17,7 @@ import {
   openTestDatabase,
   rejection,
 } from './supply.test-support.js';
+import { write } from './sql.js';
 import { technicianRepository } from './technician-repository.js';
 
 /**
@@ -103,6 +105,40 @@ describe('FIX-SUP-001: rollback and logging', () => {
       contractorRepository.createContractor({} as Transaction, { legalName: 'Fixture' }),
     );
     expect(error).toBeInstanceOf(TypeError);
+  });
+
+  test('a refused statement does not carry its row into a log line or the public error', async () => {
+    const contractor = await inTx(createContractor);
+    const credential = await inTx((tx) =>
+      credentialRepository.createCredential(tx, {
+        contractorId: contractor.id,
+        kind: 'LICENSE',
+        credentialCode: 'FIXTURE_CODE',
+        submittedAt,
+        license: {
+          licenseNumber: 'FIXTURE-1',
+          issuingAuthority: 'Fixture Board',
+          jurisdiction: 'US-TX',
+          tradeId: null,
+        },
+      }),
+    );
+    const before = sink.records.length;
+    // the bad jurisdiction makes PostgreSQL's own detail quote the failing row, licence number in it
+    const error = await rejection(
+      inTx((tx) =>
+        write(
+          tx,
+          `UPDATE supply.licenses SET license_number = $2, jurisdiction = 'not-a-code'
+           WHERE credential_id = $1`,
+          [credential.credential.id, NEEDLE_LICENSE],
+        ),
+      ),
+    );
+    expect(isAppError(error) && error.code).toBe('SUPPLY_WRITE_REJECTED');
+    expect((error as Error).message).not.toContain(NEEDLE_LICENSE);
+    expect(sink.records.length).toBeGreaterThan(before);
+    expect(JSON.stringify(sink.records)).not.toContain(NEEDLE_LICENSE);
   });
 
   test('no log line carries a name, a licence number or a policy number', async () => {

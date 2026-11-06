@@ -116,6 +116,33 @@ describe('FIX-SUP-001 AC-3, AC-4, AC-7: credentials and evidence', () => {
     expect(constraintOf(error)).toBe('licenses_credential_fkey');
   });
 
+  test('the holder and the kind of a credential are fixed once it exists', async () => {
+    const { contractor, technician } = await inTx((tx) => createTechnician(tx));
+    const other = await inTx(createContractor);
+    const held = await create({
+      ...base,
+      contractorId: contractor.id,
+      technicianId: technician.id,
+      kind: 'OTHER',
+    });
+    const own = await create({ ...base, contractorId: contractor.id, kind: 'OTHER' });
+    const change = (id: string, assignment: string, params: string[] = []) =>
+      rejection(
+        inTx((tx) =>
+          tx.query(`UPDATE supply.credentials SET ${assignment} WHERE id = $1`, [id, ...params]),
+        ),
+      );
+    expect(constraintOf(await change(held.credential.id, 'technician_id = NULL'))).toBe(
+      'credentials_holder_fixed',
+    );
+    expect(constraintOf(await change(own.credential.id, `kind = 'INSURANCE'`))).toBe(
+      'credentials_holder_fixed',
+    );
+    expect(constraintOf(await change(own.credential.id, 'contractor_id = $2', [other.id]))).toBe(
+      'credentials_holder_fixed',
+    );
+  });
+
   describe('compare-and-set and the decided columns', () => {
     const state = (id: string, fields: Partial<CredentialState> = {}): CredentialState => ({
       id,
@@ -269,10 +296,62 @@ describe('FIX-SUP-001 AC-3, AC-4, AC-7: credentials and evidence', () => {
       );
       expect(constraintOf(early)).toBe('evidence_objects_verified_after_upload_check');
       const at = new Date('2026-11-02T12:00:00.000Z');
-      const confirmed = await inTx((tx) =>
+      const upload = { id: stored.id, uploadedAt: at, verifiedAt: at };
+      const confirmed = await inTx((tx) => repository.confirmEvidenceUpload(tx, upload));
+      expect(confirmed).toMatchObject({ processingStatus: 'UPLOADED', verifiedAt: at });
+      const again = await appRejection(inTx((tx) => repository.confirmEvidenceUpload(tx, upload)));
+      expect(again.code).toBe('SUPPLY_EVIDENCE_NOT_PENDING');
+    });
+
+    test('what was verified stays as verified, and a deleted object does not return', async () => {
+      const contractor = await inTx(createContractor);
+      const held = await create({ ...base, contractorId: contractor.id, kind: 'OTHER' });
+      const stored = await inTx((tx) => repository.addEvidence(tx, object(held.credential.id)));
+      const at = new Date('2026-11-02T12:00:00.000Z');
+      await inTx((tx) =>
         repository.confirmEvidenceUpload(tx, { id: stored.id, uploadedAt: at, verifiedAt: at }),
       );
-      expect(confirmed).toMatchObject({ processingStatus: 'UPLOADED', verifiedAt: at });
+      const set = (assignment: string) =>
+        inTx((tx) =>
+          tx.query(`UPDATE supply.evidence_objects SET ${assignment} WHERE id = $1`, [stored.id]),
+        );
+      expect(constraintOf(await rejection(set('size_bytes = 1')))).toBe(
+        'evidence_objects_verified_fixed',
+      );
+      expect(constraintOf(await rejection(set(`checksum = 'other'`)))).toBe(
+        'evidence_objects_verified_fixed',
+      );
+      await set(`deletion_status = 'DELETED'`);
+      expect(constraintOf(await rejection(set(`deletion_status = 'ACTIVE'`)))).toBe(
+        'evidence_objects_deleted_final',
+      );
+    });
+
+    test('only a pending active object can be confirmed, and order and identity are checked', async () => {
+      const contractor = await inTx(createContractor);
+      const held = await create({ ...base, contractorId: contractor.id, kind: 'OTHER' });
+      const stored = await inTx((tx) => repository.addEvidence(tx, object(held.credential.id)));
+      const at = new Date('2026-11-02T12:00:00.000Z');
+      const early = new Date('2026-11-01T12:00:00.000Z');
+      const backwards = { id: stored.id, uploadedAt: at, verifiedAt: early };
+      expect(
+        await rejection(inTx((tx) => repository.confirmEvidenceUpload(tx, backwards))),
+      ).toBeInstanceOf(TypeError);
+      await inTx((tx) =>
+        tx.query(`UPDATE supply.evidence_objects SET deletion_status = 'DELETED' WHERE id = $1`, [
+          stored.id,
+        ]),
+      );
+      const upload = { id: stored.id, uploadedAt: at, verifiedAt: at };
+      const deleted = await appRejection(
+        inTx((tx) => repository.confirmEvidenceUpload(tx, upload)),
+      );
+      expect(deleted.code).toBe('SUPPLY_EVIDENCE_NOT_PENDING');
+      const missing = { ...upload, id: newId() };
+      const absent = await appRejection(
+        inTx((tx) => repository.confirmEvidenceUpload(tx, missing)),
+      );
+      expect(absent.code).toBe('SUPPLY_EVIDENCE_NOT_FOUND');
     });
 
     test('evidence of a missing credential is not found', async () => {

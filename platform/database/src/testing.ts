@@ -139,6 +139,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'supply.evidence_objects_guard()',
+  'supply.credentials_guard()',
   'supply.reject_update()',
   'risk.guard_risk_finding_update()',
   'diagnosis.media_assets_guard()',

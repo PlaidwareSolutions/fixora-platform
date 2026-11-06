@@ -15,7 +15,11 @@ import type {
   NewCredential,
   NewEvidenceObject,
 } from '../../domain/aggregates/model.js';
-import { SUPPLY_CREDENTIAL_NOT_FOUND } from '../../domain/errors/supply-errors.js';
+import {
+  SUPPLY_CREDENTIAL_NOT_FOUND,
+  SUPPLY_EVIDENCE_NOT_FOUND,
+  SUPPLY_EVIDENCE_NOT_PENDING,
+} from '../../domain/errors/supply-errors.js';
 import {
   assertThat,
   isBucket,
@@ -436,16 +440,28 @@ export function createCredentialRepository(): CredentialRepository {
       assertThat(isUuid(input.id), operation, 'id', 'a lowercase uuid');
       assertThat(isDate(input.uploadedAt), operation, 'uploadedAt', 'a Date');
       assertThat(isDate(input.verifiedAt), operation, 'verifiedAt', 'a Date');
+      assertThat(
+        input.verifiedAt.getTime() >= input.uploadedAt.getTime(),
+        operation,
+        'verifiedAt',
+        'not before uploadedAt',
+      );
       const { rows } = await write<EvidenceRow>(
         tx,
         `UPDATE supply.evidence_objects SET uploaded_at = $2, verified_at = $3,
            processing_status = 'UPLOADED', updated_at = now()
-         WHERE id = $1 RETURNING ${EVIDENCE_COLUMNS}`,
+         WHERE id = $1 AND processing_status = 'PENDING_UPLOAD' AND deletion_status = 'ACTIVE'
+         RETURNING ${EVIDENCE_COLUMNS}`,
         [input.id, input.uploadedAt, input.verifiedAt],
       );
       const row = rows[0];
-      if (row === undefined) throw new AppError(SUPPLY_CREDENTIAL_NOT_FOUND);
-      return toEvidence(row);
+      if (row !== undefined) return toEvidence(row);
+      const present = await tx.query('SELECT id FROM supply.evidence_objects WHERE id = $1', [
+        input.id,
+      ]);
+      throw new AppError(
+        present.rows.length === 0 ? SUPPLY_EVIDENCE_NOT_FOUND : SUPPLY_EVIDENCE_NOT_PENDING,
+      );
     },
   });
 }

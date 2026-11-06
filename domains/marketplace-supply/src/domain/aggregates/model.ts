@@ -155,6 +155,16 @@ export interface TechnicianAggregate {
   readonly backgroundChecks: readonly BackgroundCheck[];
 }
 
+/**
+ * The technician a child set belongs to, at the version the caller read. A replace compares it and
+ * bumps it, as a save does (decision D-15), so two commands cannot silently overwrite each other's
+ * set. It returns the new version, for the next write of the same transaction.
+ */
+export interface TechnicianVersion {
+  readonly technicianId: string;
+  readonly version: number;
+}
+
 export interface TechnicianRepository {
   createTechnician(tx: Transaction, input: NewTechnician): Promise<Technician>;
   loadTechnician(tx: Transaction, id: string): Promise<TechnicianAggregate | undefined>;
@@ -165,23 +175,31 @@ export interface TechnicianRepository {
   ): Promise<readonly Technician[]>;
   saveTechnician(tx: Transaction, next: TechnicianState): Promise<Technician>;
   ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile>;
-  replaceSkills(tx: Transaction, technicianId: string, skillIds: readonly string[]): Promise<void>;
-  replaceEquipment(tx: Transaction, technicianId: string, codes: readonly string[]): Promise<void>;
+  replaceSkills(
+    tx: Transaction,
+    at: TechnicianVersion,
+    skillIds: readonly string[],
+  ): Promise<number>;
+  replaceEquipment(
+    tx: Transaction,
+    at: TechnicianVersion,
+    codes: readonly string[],
+  ): Promise<number>;
   replacePreferences(
     tx: Transaction,
-    technicianId: string,
+    at: TechnicianVersion,
     codes: readonly string[],
-  ): Promise<void>;
+  ): Promise<number>;
   replaceMinimumTickets(
     tx: Transaction,
-    technicianId: string,
+    at: TechnicianVersion,
     tradeIds: readonly (string | null)[],
-  ): Promise<void>;
+  ): Promise<number>;
   replaceAvailability(
     tx: Transaction,
-    technicianId: string,
+    at: TechnicianVersion,
     windows: readonly AvailabilityWindow[],
-  ): Promise<void>;
+  ): Promise<number>;
   recordTraining(tx: Transaction, input: NewTrainingRecord): Promise<TrainingRecord>;
   recordBackgroundCheck(tx: Transaction, input: NewBackgroundCheck): Promise<BackgroundCheck>;
 }
@@ -327,11 +345,12 @@ export interface ServiceZoneScope {
 
 export interface ServiceZoneRepository {
   listZones(tx: Transaction, scope: ServiceZoneScope): Promise<readonly ServiceZone[]>;
+  /** `contractorVersion` is compared and bumped, as a save does (decision D-15). */
   replaceZones(
     tx: Transaction,
-    scope: ServiceZoneScope,
+    scope: ServiceZoneScope & { readonly contractorVersion: number },
     zones: readonly NewServiceZone[],
-  ): Promise<readonly ServiceZone[]>;
+  ): Promise<{ readonly zones: readonly ServiceZone[]; readonly contractorVersion: number }>;
 }
 
 // operations ------------------------------------------------------------------------------------

@@ -31,6 +31,10 @@ const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'skills_trade_skill_key',
   'technicians_contractor_user_key',
   'service_zones_identity_key',
+  'contractors_pkey',
+  'technicians_pkey',
+  'credentials_pkey',
+  'evidence_objects_pkey',
 ]);
 
 /** The constraint PostgreSQL named, read from the cause chain. */

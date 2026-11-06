@@ -14,6 +14,7 @@ import type {
   TechnicianAggregate,
   TechnicianRepository,
   TechnicianState,
+  TechnicianVersion,
   TrainingRecord,
 } from '../../domain/aggregates/model.js';
 import { SUPPLY_TECHNICIAN_NOT_FOUND } from '../../domain/errors/supply-errors.js';
@@ -36,7 +37,7 @@ import { assertLimit, assertTransaction, translateWriteFailure, write } from './
 /**
  * The Technician repository (FIX-SUP-001 decisions D-3, D-8 to D-11, D-14 to D-16): the technician
  * row is saved by compare-and-set; the states are stored, the moves between them are FIX-SUP-003's.
- * A child set is replaced whole under a lock on the technician row (D-15). Training and background
+ * A child set is replaced whole, comparing and bumping the technician version (D-15). Training and background
  * records are appended and never changed.
  */
 
@@ -123,16 +124,43 @@ const UPDATE_SQL = `UPDATE supply.technicians SET status = $2, user_id = $3,
   status_changed_at = CASE WHEN status = $2 THEN status_changed_at ELSE now() END,
   updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $4 RETURNING version`;
+const BUMP_SQL = `UPDATE supply.technicians SET updated_at = now(), version = version + 1
+  WHERE id = $1 AND version = $2 RETURNING version`;
 const SELECT_VERSION_SQL = 'SELECT version FROM supply.technicians WHERE id = $1';
 const PROFILE_COLUMNS = 'id, technician_id, approved_at, approved_by_user_id';
 const TRAINING_COLUMNS = 'id, technician_id, training_code, completed_at, recorded_by_user_id';
 const BACKGROUND_COLUMNS =
   'id, technician_id, provider_key, provider_reference, outcome_code, occurred_at';
 
-/** The lock of decision D-15; a missing technician is the stable not-found. */
+/** A row lock for writes that compare no version; a missing technician is the stable not-found. */
 async function lockTechnician(tx: Transaction, technicianId: string): Promise<void> {
   const { rows } = await tx.query(LOCK_SQL, [technicianId]);
   if (rows.length === 0) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+}
+
+/**
+ * Decision D-15: a child set changes the aggregate, so it compares and bumps the root version. The
+ * update also holds the row lock until the transaction ends. A stale caller is `VERSION_CONFLICT`.
+ */
+async function claimVersion(
+  tx: Transaction,
+  at: TechnicianVersion,
+  operation: string,
+): Promise<number> {
+  assertThat(isRecord(at), operation, 'at', 'an object');
+  assertThat(isUuid(at.technicianId), operation, 'technicianId', 'a lowercase uuid');
+  assertThat(isVersionNumber(at.version), operation, 'version', 'a positive integer');
+  let outcome;
+  try {
+    outcome = await versionedUpdate(tx, {
+      update: { sql: BUMP_SQL, params: [at.technicianId, at.version] },
+      current: { sql: SELECT_VERSION_SQL, params: [at.technicianId] },
+    });
+  } catch (error) {
+    throw translateWriteFailure(error);
+  }
+  if (outcome.outcome === 'not-found') throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+  return outcome.version;
 }
 
 function assertList<T>(
@@ -289,12 +317,12 @@ export function createTechnicianRepository(): TechnicianRepository {
       return toProfile(row);
     },
 
-    async replaceSkills(tx: Transaction, technicianId, skillIds) {
+    async replaceSkills(tx: Transaction, at, skillIds) {
       const operation = 'replaceSkills';
       assertTransaction(tx, operation);
-      assertThat(isUuid(technicianId), operation, 'technicianId', 'a lowercase uuid');
       assertList(skillIds, isUuid, operation, 'skillIds', 'lowercase uuids');
-      await lockTechnician(tx, technicianId);
+      const version = await claimVersion(tx, at, operation);
+      const { technicianId } = at;
       await write(tx, 'DELETE FROM supply.technician_skills WHERE technician_id = $1', [
         technicianId,
       ]);
@@ -305,14 +333,15 @@ export function createTechnicianRepository(): TechnicianRepository {
           [technicianId, skillId],
         );
       }
+      return version;
     },
 
-    async replaceEquipment(tx: Transaction, technicianId, codes) {
+    async replaceEquipment(tx: Transaction, at, codes) {
       const operation = 'replaceEquipment';
       assertTransaction(tx, operation);
-      assertThat(isUuid(technicianId), operation, 'technicianId', 'a lowercase uuid');
       assertList(codes, isCode, operation, 'codes', 'upper-case codes');
-      await lockTechnician(tx, technicianId);
+      const version = await claimVersion(tx, at, operation);
+      const { technicianId } = at;
       await write(tx, 'DELETE FROM supply.equipment_expertise WHERE technician_id = $1', [
         technicianId,
       ]);
@@ -323,14 +352,15 @@ export function createTechnicianRepository(): TechnicianRepository {
           [technicianId, code],
         );
       }
+      return version;
     },
 
-    async replacePreferences(tx: Transaction, technicianId, codes) {
+    async replacePreferences(tx: Transaction, at, codes) {
       const operation = 'replacePreferences';
       assertTransaction(tx, operation);
-      assertThat(isUuid(technicianId), operation, 'technicianId', 'a lowercase uuid');
       assertList(codes, isCode, operation, 'codes', 'upper-case codes');
-      await lockTechnician(tx, technicianId);
+      const version = await claimVersion(tx, at, operation);
+      const { technicianId } = at;
       await write(tx, 'DELETE FROM supply.job_preferences WHERE technician_id = $1', [
         technicianId,
       ]);
@@ -341,12 +371,12 @@ export function createTechnicianRepository(): TechnicianRepository {
           [technicianId, code],
         );
       }
+      return version;
     },
 
-    async replaceMinimumTickets(tx: Transaction, technicianId, tradeIds) {
+    async replaceMinimumTickets(tx: Transaction, at, tradeIds) {
       const operation = 'replaceMinimumTickets';
       assertTransaction(tx, operation);
-      assertThat(isUuid(technicianId), operation, 'technicianId', 'a lowercase uuid');
       assertList(
         tradeIds,
         (id) => id === null || isUuid(id),
@@ -354,7 +384,8 @@ export function createTechnicianRepository(): TechnicianRepository {
         'tradeIds',
         'uuids or null',
       );
-      await lockTechnician(tx, technicianId);
+      const version = await claimVersion(tx, at, operation);
+      const { technicianId } = at;
       await write(tx, 'DELETE FROM supply.minimum_tickets WHERE technician_id = $1', [
         technicianId,
       ]);
@@ -365,12 +396,12 @@ export function createTechnicianRepository(): TechnicianRepository {
           [technicianId, tradeId],
         );
       }
+      return version;
     },
 
-    async replaceAvailability(tx: Transaction, technicianId, windows) {
+    async replaceAvailability(tx: Transaction, at, windows) {
       const operation = 'replaceAvailability';
       assertTransaction(tx, operation);
-      assertThat(isUuid(technicianId), operation, 'technicianId', 'a lowercase uuid');
       assertList<AvailabilityWindow>(
         windows,
         (w) => isRecord(w) && isDate(w.startsAt) && isDate(w.endsAt),
@@ -378,7 +409,8 @@ export function createTechnicianRepository(): TechnicianRepository {
         'windows',
         'dated windows',
       );
-      await lockTechnician(tx, technicianId);
+      const version = await claimVersion(tx, at, operation);
+      const { technicianId } = at;
       await write(tx, 'DELETE FROM supply.availability WHERE technician_id = $1', [technicianId]);
       for (const window of windows) {
         await write(
@@ -387,6 +419,7 @@ export function createTechnicianRepository(): TechnicianRepository {
           [technicianId, window.startsAt, window.endsAt],
         );
       }
+      return version;
     },
 
     async recordTraining(tx: Transaction, input: NewTrainingRecord): Promise<TrainingRecord> {
@@ -397,6 +430,7 @@ export function createTechnicianRepository(): TechnicianRepository {
       assertThat(isCode(input.trainingCode), operation, 'trainingCode', 'an upper-case code');
       assertThat(isDate(input.completedAt), operation, 'completedAt', 'a Date');
       assertThat(isUuid(input.recordedByUserId), operation, 'recordedByUserId', 'a lowercase uuid');
+      await lockTechnician(tx, input.technicianId);
       const { rows } = await write<TrainingRow>(
         tx,
         `INSERT INTO supply.training_records
@@ -427,6 +461,7 @@ export function createTechnicianRepository(): TechnicianRepository {
       );
       assertThat(isCode(input.outcomeCode), operation, 'outcomeCode', 'an upper-case code');
       assertThat(isDate(input.occurredAt), operation, 'occurredAt', 'a Date');
+      await lockTechnician(tx, input.technicianId);
       const { rows } = await write<BackgroundRow>(
         tx,
         `INSERT INTO supply.background_checks
