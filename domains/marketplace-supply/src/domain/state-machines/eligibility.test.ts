@@ -1,0 +1,83 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  type EligibilityInput,
+  eligibilityProblems,
+  evaluateEligibility,
+  isCredentialCurrent,
+} from './eligibility.js';
+import { EARLIER, LATER, NOW, eligibleInput } from './fixtures.test-support.js';
+
+describe('a current credential (invariant 3, D-6)', () => {
+  test('VERIFIED and EXPIRING count before their expiry', () => {
+    expect(isCredentialCurrent({ status: 'VERIFIED', expiresAt: LATER }, NOW)).toBe(true);
+    expect(isCredentialCurrent({ status: 'EXPIRING', expiresAt: LATER }, NOW)).toBe(true);
+  });
+
+  test('a stale VERIFIED past its expiry does not count, at or after the instant', () => {
+    expect(isCredentialCurrent({ status: 'VERIFIED', expiresAt: EARLIER }, NOW)).toBe(false);
+    expect(isCredentialCurrent({ status: 'VERIFIED', expiresAt: NOW }, NOW)).toBe(false);
+    expect(isCredentialCurrent({ status: 'EXPIRING', expiresAt: EARLIER }, NOW)).toBe(false);
+  });
+
+  test('no other status counts, and no expiry never counts', () => {
+    for (const status of ['SUBMITTED', 'VERIFYING', 'REJECTED', 'EXPIRED'] as const) {
+      expect(isCredentialCurrent({ status, expiresAt: LATER }, NOW), status).toBe(false);
+    }
+    expect(isCredentialCurrent({ status: 'VERIFIED', expiresAt: null }, NOW)).toBe(false);
+  });
+});
+
+describe('eligibility (invariants 1 and 3)', () => {
+  test('all inputs clear and an ACTIVE account: eligible, with the policy named', () => {
+    expect(evaluateEligibility('ACTIVE', eligibleInput())).toEqual({
+      eligible: true,
+      reasons: [],
+      policyName: 'fixture_policy',
+      policyVersion: 2,
+    });
+  });
+
+  test('no requirement set is never a pass, even with nothing else wrong', () => {
+    const result = evaluateEligibility('ACTIVE', eligibleInput({ requirements: null }));
+    expect(result).toMatchObject({ eligible: false, reasons: ['NO_ACTIVE_REQUIREMENTS'] });
+  });
+
+  test.each<[string, Partial<EligibilityInput>, string]>([
+    ['an unknown block state', { blockState: 'UNKNOWN' }, 'BLOCK_STATE_UNKNOWN'],
+    ['a block', { blockState: 'BLOCKED' }, 'ELIGIBILITY_BLOCKED'],
+    ['an unknown service area', { serviceArea: 'UNKNOWN' }, 'SERVICE_AREA_UNKNOWN'],
+    ['outside the service area', { serviceArea: 'NOT_COVERED' }, 'OUTSIDE_SERVICE_AREA'],
+    ['a missing credential', { credentials: [] }, 'CREDENTIAL_NOT_CURRENT'],
+    [
+      'a stale verified credential',
+      { credentials: [{ credentialCode: 'FIXTURE_CODE', status: 'VERIFIED', expiresAt: EARLIER }] },
+      'CREDENTIAL_NOT_CURRENT',
+    ],
+    ['a missing skill', { skillIds: [] }, 'SKILL_MISSING'],
+  ])('%s makes the technician not eligible', (_name, fields, reason) => {
+    const result = evaluateEligibility('ACTIVE', eligibleInput(fields));
+    expect(result.eligible).toBe(false);
+    expect(result.reasons).toEqual([reason]);
+  });
+
+  test('one current copy of a credential is enough; an expired copy beside it does not hurt', () => {
+    const credentials = [
+      { credentialCode: 'FIXTURE_CODE', status: 'EXPIRED', expiresAt: EARLIER },
+      { credentialCode: 'FIXTURE_CODE', status: 'VERIFIED', expiresAt: LATER },
+    ] as const;
+    expect(evaluateEligibility('ACTIVE', eligibleInput({ credentials })).eligible).toBe(true);
+  });
+
+  test('a technician who is not ACTIVE is not eligible, in every other status', () => {
+    for (const status of ['APPROVED', 'SUSPENDED', 'INACTIVE', 'REVIEW'] as const) {
+      expect(evaluateEligibility(status, eligibleInput()).reasons, status).toEqual([
+        'TECHNICIAN_NOT_ACTIVE',
+      ]);
+    }
+  });
+
+  test('the problems leave the account status out, for activation', () => {
+    expect(eligibilityProblems(eligibleInput())).toEqual([]);
+  });
+});

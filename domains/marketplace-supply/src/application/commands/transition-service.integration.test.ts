@@ -1,0 +1,349 @@
+import * as testing from '@fixora/platform-database/testing';
+import type { Database, Transaction } from '@fixora/platform-database';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import type { TechnicianStatus } from '../../domain/value-objects/vocabulary.js';
+import { credentialRepository } from '../../infrastructure/repositories/credential-repository.js';
+import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
+import {
+  type TestHandle,
+  appRejection,
+  closeTestDatabase,
+  createContractor,
+  createTechnician,
+  newId,
+  openTestDatabase,
+} from '../../infrastructure/repositories/supply.test-support.js';
+import { technicianRepository } from '../../infrastructure/repositories/technician-repository.js';
+import { satisfied } from '../../domain/state-machines/fixtures.test-support.js';
+import {
+  type CredentialCommand,
+  type TechnicianCommand,
+  createTransitionService,
+} from './transition-service.js';
+
+const service = createTransitionService({
+  technicians: technicianRepository,
+  credentials: credentialRepository,
+  operations: operationRepository,
+});
+
+const eligibility = {
+  requirements: {
+    policyName: 'fixture_policy',
+    policyVersion: 2,
+    requiredCredentialCodes: ['FIXTURE_CODE'],
+    requiredSkillIds: [],
+  },
+  blockState: 'CLEAR',
+  serviceArea: 'COVERED',
+} as const;
+
+describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
+  let handle: TestHandle | undefined;
+  const db = (): Database => {
+    if (handle === undefined) throw new Error('database not initialised');
+    return handle.database;
+  };
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => db().transaction(work);
+  const reviewer = () => ({ userId: newId(), contractorIds: [] });
+
+  const runT = (
+    technicianId: string,
+    expectedVersion: number,
+    command: TechnicianCommand,
+    operationId = newId(),
+  ) =>
+    inTx((tx) =>
+      service.runTechnician(tx, { technicianId, expectedVersion, operationId, command }),
+    );
+  const runC = (
+    credentialId: string,
+    expectedVersion: number,
+    command: CredentialCommand,
+    operationId = newId(),
+  ) =>
+    inTx((tx) =>
+      service.runCredential(tx, { credentialId, expectedVersion, operationId, command }),
+    );
+
+  /** A technician walked to `status` through `saveTechnician`, a fixture shortcut. */
+  async function technicianAt(status: TechnicianStatus) {
+    const { technician, contractor } = await inTx((tx) =>
+      createTechnician(tx, { userId: newId() }),
+    );
+    const saved = await inTx((tx) =>
+      technicianRepository.saveTechnician(tx, {
+        id: technician.id,
+        userId: technician.userId,
+        status,
+        version: technician.version,
+      }),
+    );
+    return { technician: saved, contractor };
+  }
+
+  async function credentialFor(contractorId: string, technicianId: string | null, expiresAt: Date) {
+    const created = await inTx((tx) =>
+      credentialRepository.createCredential(tx, {
+        contractorId,
+        technicianId,
+        kind: 'OTHER',
+        credentialCode: 'FIXTURE_CODE',
+        submittedAt: new Date('2026-01-01T00:00:00.000Z'),
+        expiresAt,
+      }),
+    );
+    const object = await inTx((tx) =>
+      credentialRepository.addEvidence(tx, {
+        credentialId: created.credential.id,
+        bucket: 'fixora-test-private',
+        contentType: 'application/pdf',
+        sizeBytes: 1,
+        uploadedBy: newId(),
+      }),
+    );
+    const at = new Date('2026-01-02T00:00:00.000Z');
+    await inTx((tx) =>
+      credentialRepository.confirmEvidenceUpload(tx, {
+        id: object.id,
+        uploadedAt: at,
+        verifiedAt: at,
+      }),
+    );
+    return created.credential;
+  }
+
+  const future = () => new Date(Date.now() + 86_400_000);
+
+  beforeAll(async () => {
+    handle = await openTestDatabase(testing);
+  });
+  afterAll(async () => {
+    await closeTestDatabase(handle);
+  });
+
+  test('a technician walks the whole machine to ACTIVE through the service', async () => {
+    const contractor = await inTx(createContractor);
+    const created = await inTx((tx) =>
+      technicianRepository.createTechnician(tx, { contractorId: contractor.id }),
+    );
+    let version = created.version;
+    const step = async (command: TechnicianCommand) => {
+      const out = await runT(created.id, version, command);
+      version = out.technician.version;
+      return out;
+    };
+    await step({ operation: 'startProfile', userId: newId() });
+    await step({ operation: 'submitProfile' });
+    await step({ operation: 'confirmIdentity', gate: satisfied });
+    await step({ operation: 'confirmDocuments', gate: satisfied });
+    await step({ operation: 'confirmPaymentReadiness', gate: satisfied });
+    await step({ operation: 'completeTraining', gate: satisfied });
+    await step({ operation: 'passSandboxTest', gate: satisfied });
+    await step({ operation: 'approveTechnician', decider: reviewer(), gate: satisfied });
+    const c = await credentialFor(contractor.id, created.id, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    await runC(c.id, verifying.credential.version, {
+      operation: 'verifyCredential',
+      decider: reviewer(),
+    });
+    const active = await step({ operation: 'activateTechnician', eligibility });
+    expect(active.technician.status).toBe('ACTIVE');
+  });
+
+  test('a contractor-held credential counts towards activation', async () => {
+    const { technician, contractor } = await technicianAt('APPROVED');
+    const c = await credentialFor(contractor.id, null, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    await runC(c.id, verifying.credential.version, {
+      operation: 'verifyCredential',
+      decider: reviewer(),
+    });
+    const out = await runT(technician.id, technician.version, {
+      operation: 'activateTechnician',
+      eligibility,
+    });
+    expect(out.technician.status).toBe('ACTIVE');
+  });
+
+  test('a refusal writes nothing: row, version and operation id are unchanged', async () => {
+    const { technician } = await technicianAt('REVIEW');
+    const operationId = newId();
+    const refused = await appRejection(
+      runT(
+        technician.id,
+        technician.version,
+        { operation: 'approveTechnician', decider: reviewer(), gate: null },
+        operationId,
+      ),
+    );
+    expect(refused.code).toBe('SUPPLY_STEP_GATE_UNDETERMINED');
+    const loaded = await inTx((tx) => technicianRepository.loadTechnician(tx, technician.id));
+    expect(loaded?.technician).toMatchObject({ status: 'REVIEW', version: technician.version });
+    const aggregate = { type: 'Technician', id: technician.id } as const;
+    expect(await inTx((tx) => operationRepository.commandOf(tx, aggregate, operationId))).toBe(
+      undefined,
+    );
+  });
+
+  test('an illegal transition is refused with the stable code and writes nothing', async () => {
+    const { technician } = await technicianAt('REJECTED');
+    const refused = await appRejection(
+      runT(technician.id, technician.version, { operation: 'deactivateTechnician' }),
+    );
+    expect(refused).toMatchObject({
+      code: 'SUPPLY_INVALID_STATE_TRANSITION',
+      details: { from: 'REJECTED', operation: 'deactivateTechnician' },
+    });
+  });
+
+  test('invariant 4 holds through the service: the holder cannot verify their own credential', async () => {
+    const { technician, contractor } = await technicianAt('REVIEW');
+    const c = await credentialFor(contractor.id, technician.id, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const userId = technician.userId ?? '';
+    const refused = await appRejection(
+      runC(c.id, verifying.credential.version, {
+        operation: 'verifyCredential',
+        decider: { userId, contractorIds: [] },
+      }),
+    );
+    expect(refused.code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+    const loaded = await inTx((tx) => credentialRepository.loadCredential(tx, c.id));
+    expect(loaded?.credential).toMatchObject({ status: 'VERIFYING', decidedAt: null });
+  });
+
+  test('activation reads the credentials itself: an expired one is refused whatever its status says', async () => {
+    const { technician, contractor } = await technicianAt('APPROVED');
+    const c = await credentialFor(contractor.id, technician.id, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verified = await runC(c.id, verifying.credential.version, {
+      operation: 'verifyCredential',
+      decider: reviewer(),
+    });
+    // the expiry passes while the status still says VERIFIED: no scan has run
+    await inTx((tx) =>
+      tx.query(
+        `UPDATE supply.credentials SET expires_at = now() - interval '1 day' WHERE id = $1`,
+        [verified.credential.id],
+      ),
+    );
+    const refused = await appRejection(
+      runT(technician.id, technician.version, { operation: 'activateTechnician', eligibility }),
+    );
+    expect(refused).toMatchObject({
+      code: 'SUPPLY_NOT_ELIGIBLE',
+      details: { reason_codes: ['CREDENTIAL_NOT_CURRENT'] },
+    });
+  });
+
+  test('a stale version is VERSION_CONFLICT with the current version', async () => {
+    const { technician } = await technicianAt('REVIEW');
+    const refused = await appRejection(
+      runT(technician.id, technician.version + 5, { operation: 'deactivateTechnician' }),
+    );
+    expect(refused).toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current_version: technician.version },
+    });
+  });
+
+  test('a repeated operation id replays; used for another operation it is refused', async () => {
+    const { technician } = await technicianAt('REVIEW');
+    const operationId = newId();
+    const command: TechnicianCommand = {
+      operation: 'approveTechnician',
+      decider: reviewer(),
+      gate: satisfied,
+    };
+    const first = await runT(technician.id, technician.version, command, operationId);
+    expect(first).toMatchObject({ replayed: false, technician: { status: 'APPROVED' } });
+    const again = await runT(technician.id, technician.version, command, operationId);
+    expect(again).toMatchObject({ replayed: true, transition: undefined });
+    expect(again.technician.version).toBe(first.technician.version);
+    const other = await appRejection(
+      runT(
+        technician.id,
+        first.technician.version,
+        { operation: 'deactivateTechnician' },
+        operationId,
+      ),
+    );
+    expect(other.code).toBe('SUPPLY_IDEMPOTENCY_MISMATCH');
+  });
+
+  test('two concurrent approvals approve once (AC-7)', async () => {
+    const { technician } = await technicianAt('REVIEW');
+    const approve = () =>
+      runT(technician.id, technician.version, {
+        operation: 'approveTechnician',
+        decider: reviewer(),
+        gate: satisfied,
+      });
+    const settled = await Promise.allSettled([approve(), approve()]);
+    expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+    const loaded = await inTx((tx) => technicianRepository.loadTechnician(tx, technician.id));
+    expect(loaded?.technician).toMatchObject({
+      status: 'APPROVED',
+      version: technician.version + 1,
+    });
+  });
+
+  test('two concurrent activations with one operation id apply once', async () => {
+    const { technician, contractor } = await technicianAt('APPROVED');
+    const c = await credentialFor(contractor.id, null, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    await runC(c.id, verifying.credential.version, {
+      operation: 'verifyCredential',
+      decider: reviewer(),
+    });
+    const operationId = newId();
+    const activate = () =>
+      runT(
+        technician.id,
+        technician.version,
+        { operation: 'activateTechnician', eligibility },
+        operationId,
+      );
+    const results = await Promise.all([activate(), activate()]);
+    expect(results.filter((r) => r.replayed)).toHaveLength(1);
+    const loaded = await inTx((tx) => technicianRepository.loadTechnician(tx, technician.id));
+    expect(loaded?.technician.version).toBe(technician.version + 1);
+  });
+
+  test('two concurrent verifications verify once (AC-7)', async () => {
+    const contractor = await inTx(createContractor);
+    const c = await credentialFor(contractor.id, null, future());
+    const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
+    const verify = () =>
+      runC(c.id, verifying.credential.version, {
+        operation: 'verifyCredential',
+        decider: reviewer(),
+      });
+    const settled = await Promise.allSettled([verify(), verify()]);
+    expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+    const loaded = await inTx((tx) => credentialRepository.loadCredential(tx, c.id));
+    expect(loaded?.credential).toMatchObject({
+      status: 'VERIFIED',
+      version: verifying.credential.version + 1,
+    });
+  });
+
+  test('an unknown aggregate is not found and keeps no operation id', async () => {
+    const missing = newId();
+    const operationId = newId();
+    expect(
+      (await appRejection(runT(missing, 1, { operation: 'deactivateTechnician' }, operationId)))
+        .code,
+    ).toBe('SUPPLY_TECHNICIAN_NOT_FOUND');
+    expect(
+      await inTx((tx) =>
+        operationRepository.commandOf(tx, { type: 'Technician', id: missing }, operationId),
+      ),
+    ).toBeUndefined();
+    expect((await appRejection(runC(newId(), 1, { operation: 'startVerification' }))).code).toBe(
+      'SUPPLY_CREDENTIAL_NOT_FOUND',
+    );
+  });
+});

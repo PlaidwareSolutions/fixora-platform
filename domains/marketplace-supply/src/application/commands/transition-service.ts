@@ -190,12 +190,7 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
     operationId: string,
     command: string,
   ): Promise<boolean> {
-    const { recorded } = await deps.operations.recordOperation(
-      tx,
-      aggregate,
-      operationId,
-      command,
-    );
+    const { recorded } = await deps.operations.recordOperation(tx, aggregate, operationId, command);
     if (recorded) return true;
     const prior = await deps.operations.commandOf(tx, aggregate, operationId);
     if (prior !== command) throw new AppError(SUPPLY_IDEMPOTENCY_MISMATCH);

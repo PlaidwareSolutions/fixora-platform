@@ -116,3 +116,10 @@ Nothing stops the work. Only the revocation record waits on a decision.
 4. The operation id is recorded before the operation, so a caller that swallows a refusal and commits would replay a transition that never happened. Same contract as FIX-DIAG-003, stated on the service.
 5. `markCredentialExpiring` has no time guard, because the warning window is a value nobody has set. The scan in FIX-SUP-004 owns the setting.
 6. Decisions for a contractor-held credential have no technician user; G-3 then checks the contractor only.
+
+## 6. As built (deltas from the plan above)
+
+- Files: `src/domain/state-machines/{transitions,technician-operations,credential-operations,guards,eligibility,metrics}.ts` and tests beside them; `src/application/commands/transition-service.ts` and its integration test; the added codes in `supply-errors.ts`; `@fixora/platform-observability` moved to runtime dependencies.
+- `activateTechnician` through the service reads the technician's and the contractor's credentials and the technician's skills itself, so a caller cannot pass in a stale list. Only the requirement set, the block state and the service area come from the caller.
+- Not done by design: progress report, manifest change, migration, routes, events, audit rows.
+

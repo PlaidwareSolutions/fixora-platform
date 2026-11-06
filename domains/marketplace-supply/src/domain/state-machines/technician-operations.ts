@@ -1,10 +1,7 @@
 import { AppError } from '@fixora/platform-errors';
 
 import type { Technician, TechnicianState } from '../aggregates/model.js';
-import {
-  SUPPLY_INVALID_STATE_TRANSITION,
-  SUPPLY_NOT_ELIGIBLE,
-} from '../errors/supply-errors.js';
+import { SUPPLY_INVALID_STATE_TRANSITION, SUPPLY_NOT_ELIGIBLE } from '../errors/supply-errors.js';
 import { assertThat, isCode, isRecord, isUuid } from '../value-objects/checks.js';
 import type { TechnicianStatus } from '../value-objects/vocabulary.js';
 import { type EligibilityInput, eligibilityProblems } from './eligibility.js';

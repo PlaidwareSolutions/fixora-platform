@@ -363,3 +363,10 @@ The domain foundation is complete when:
 Proposed by the Wave 3 early-start lane; the Wave 2 lead accepts or drops it at merge.
 
 - **Section 3, Owned entities.** `License` and `InsurancePolicy` are detail records of one `Credential`, which holds their state, expiry and decision, so the credential machine of section 5 applies to them and no insurance machine exists. A credential of kind `OTHER` has no detail record; `OTHER` is not a category. An `InsurancePolicy` is held by a contractor only (Data Architecture section 16 has no technician insurance prefix).
+
+# Amendment 2026-11-06: FIX-SUP-003
+
+Proposed by the Wave 3 early-start lane; the Wave 2 lead accepts or drops it at merge.
+
+- **Section 5, State machines.** `REJECTED` is entered from `REVIEW`; `SUSPENDED` from `APPROVED` and `ACTIVE`; `INACTIVE` from every state that is not terminal, so a withdrawn invitation can end. `REJECTED` and `INACTIVE` are terminal and `SUSPENDED` leaves only for `INACTIVE`, until OD-SUP-003-02 is decided. A credential reaches `EXPIRED` only through `EXPIRING`, as drawn; eligibility reads the expiry time and does not wait for the status.
+- **Section 6, Invariants.** Invariant 4 is enforced on scope, not role: anyone acting for the technician's contractor, and the technician, is refused, for the approval and rejection of a technician and the verification and rejection of a credential; an unknown scope is refused too. Invariant 3 says "revoked", and section 5 has no such state: OD-SUP-003-01.
