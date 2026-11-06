@@ -22,6 +22,8 @@ export interface EventJobReaderOptions {
   readonly routerJobType: string;
   /** The closed words of the refusal log line (`media job refused`). */
   readonly refusedMessage: string;
+  /** The closed words logged when the dispatch is valid but another event (`not a media_uploaded event`). */
+  readonly wrongEventIssue: string;
 }
 
 /**
@@ -68,7 +70,7 @@ export function createEventJobReader(
         (validated === undefined
           ? 'not an event.dispatch job'
           : validated.ok
-            ? 'not the expected event'
+            ? options.wrongEventIssue
             : validated.issues.map((i) => i.code).join(',')),
     });
     await database.transaction((tx) =>

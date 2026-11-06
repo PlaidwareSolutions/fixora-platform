@@ -132,7 +132,13 @@ export async function getOrchestrationPlan(
   });
 }
 
-/** The most `MEDIA_PROCESSING` cases one read looks at: a transient state, so the page is small. */
+/**
+ * The most `MEDIA_PROCESSING` cases one read looks at, oldest first, **before** the hold filter.
+ * Held cases are filtered after the read, so more than this many unheld cases ahead of a held one
+ * would hide it. The state is transient and nothing runs the orchestrator in any environment, so it
+ * cannot happen today; filtering in SQL (or paging by an offset) is a hand-off before the pipeline is
+ * switched on (plan H-Scale).
+ */
 const HELD_SCAN = 200;
 
 export function listHeldCases(

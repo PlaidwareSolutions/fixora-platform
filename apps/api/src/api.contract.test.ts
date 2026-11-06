@@ -278,6 +278,7 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
       ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_NOT_HELD_FOR_PERSON'],
       ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_SAFETY_ESCALATION_ACTIVE'],
       ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_DIY_OUTCOME_REFUSED'],
     ];
     for (const [operationId, status, code] of pairs) {
       const route = DIAGNOSIS.find((r) => r.operationId === operationId);

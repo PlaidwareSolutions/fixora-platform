@@ -46,9 +46,8 @@ import {
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { NOOP_TELEMETRY, createLogger, createStdoutSink } from '@fixora/platform-observability';
-import { AppError, isAppError } from '@fixora/platform-errors';
 import { consumeOnce } from '@fixora/platform-idempotency';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
@@ -300,7 +299,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     },
   });
   const scriptSafety = (outcome: string): boolean => {
-    if (outcome === 'unresolved') diagnosis.safety.script(new AppError(POLICY_UNRESOLVED));
+    if (outcome === 'unresolved') diagnosis.safety.script(noActiveVersionError());
     else if (outcome === 'unavailable') diagnosis.safety.script(new Error('policy unavailable'));
     else if (outcome === 'allow' || outcome === 'deny' || outcome === 'review') {
       diagnosis.safety.script({

@@ -6,11 +6,15 @@ import { isRecord } from '@fixora/shared-types';
 import type { PreliminaryScope } from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_ACTOR_NOT_PERMITTED,
+  DIAGNOSIS_DIY_OUTCOME_REFUSED,
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
   DIAGNOSIS_REVIEW_NOT_FOUND,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isCode, isText } from '../../domain/value-objects/checks.js';
-import { findFigure, holdsNoFigures } from '../../domain/value-objects/figures-guard.js';
+import {
+  holdsNoFigures,
+  recommendationCodeViolation,
+} from '../../domain/value-objects/figures-guard.js';
 import { stepOperationId } from '../../domain/value-objects/operation-ids.js';
 import type { CaseTransitionResponse } from '../queries/dto.js';
 import { checkVersion, loadCaseOrNotFound } from './case-commands.js';
@@ -78,9 +82,9 @@ export async function concludeHeldCaseWithResult(
     const code = body.recommendation_code;
     if (!isCode(code)) throw requestInvalid(['recommendation_code']);
     // OD-W2-06: no price, range or estimate figure, in the code or in the scope
-    if (findFigure({ recommendation_code: code }) !== undefined) {
-      throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
-    }
+    const codeProblem = recommendationCodeViolation(code);
+    if (codeProblem === 'diy') throw new AppError(DIAGNOSIS_DIY_OUTCOME_REFUSED);
+    if (codeProblem === 'figure') throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
     const scope = body.scope_content;
     if (scope !== undefined) {
       if (!isRecord(scope) || Array.isArray(scope)) throw requestInvalid(['scope_content']);

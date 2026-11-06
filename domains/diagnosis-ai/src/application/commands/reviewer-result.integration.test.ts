@@ -13,7 +13,7 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { POLICY_UNRESOLVED, noActiveVersionError } from '@fixora/platform-policy';
 import { type OutboxEventRow, readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -51,7 +51,7 @@ const LIMITS: MediaLimits = {
   maxDurationSeconds: null,
 };
 const worker = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
-const NO_POLICY = new AppError(POLICY_UNRESOLVED);
+const NO_POLICY = noActiveVersionError();
 const ALLOW = {
   policyName: 'diagnosis.safety-check',
   policyVersion: 'v1',
@@ -488,12 +488,26 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
 
   // ---- AC-08: what stays refused ------------------------------------------------------------
 
-  test('R-03: a real deny and a policy-named non-allow are refused as held; nothing is written', async () => {
-    for (const policy of [DENY, POLICY_REVIEW]) {
-      const c = await inReview(policy);
+  test('R-03: a real deny, a policy-named non-allow and an absent check are refused as held; nothing is written', async () => {
+    for (const policy of [DENY, POLICY_REVIEW, 'ABSENT' as const]) {
+      const c = await inReview(policy === 'ABSENT' ? NO_POLICY : policy);
+      if (policy === 'ABSENT') {
+        // a case with no stored check at all (fail closed: it is refused, not held for a person)
+        // the table is append-only; the test owner lifts its trigger for the one delete
+        await inTx(async (tx) => {
+          await tx.query('ALTER TABLE diagnosis.safety_checks DISABLE TRIGGER USER');
+          await tx.query('DELETE FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1', [
+            c.caseId,
+          ]);
+          await tx.query('ALTER TABLE diagnosis.safety_checks ENABLE TRIGGER USER');
+        });
+      }
       const before = await snapshot(c.caseId, c.reviewId);
+      if (policy === 'ABSENT') expect(before.checks).toHaveLength(0);
       const error = await refusal(conclude(c.reviewId, c.version, user(c.reviewer)));
-      expect(error.code, policy.outcome).toBe('DIAGNOSIS_CASE_HELD');
+      expect(error.code, typeof policy === 'string' ? policy : policy.outcome).toBe(
+        'DIAGNOSIS_CASE_HELD',
+      );
       expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
       expect((await app.queries.getAnalysisStatus(c.caseId)).status).toBe('REVIEWING');
     }
@@ -560,6 +574,20 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     const before = await snapshot(c.caseId, c.reviewId);
     const cases: [Record<string, unknown>, string][] = [
       [{ recommendation_code: 'REPLACE_PART_450' }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      // review B1: the bypasses of the figure guard
+      [{ recommendation_code: 'PRICE_LOW' }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ recommendation_code: 'FIVEHUNDRED_DOLLARS' }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ scope_content: { $500: true } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ scope_content: { note: 'about $５００' } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [{ scope_content: { note: '٥٠٠ dollars' } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      [
+        { scope_content: { note: 'several hundreds of dollars' } },
+        'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED',
+      ],
+      [{ scope_content: { note: 'a few grand' } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      // review B2: no do-it-yourself outcome, whoever writes the code
+      [{ recommendation_code: 'DIY_RESOLVED' }, 'DIAGNOSIS_DIY_OUTCOME_REFUSED'],
+      [{ recommendation_code: 'DO_IT_YOURSELF' }, 'DIAGNOSIS_DIY_OUTCOME_REFUSED'],
       [{ recommendation_code: 'ABOUT_ONE_FAN' }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
       [{ scope_content: { note: 'about $200 to fix' } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
       [{ scope_content: { price: 'low' } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
@@ -717,5 +745,60 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     expect(
       (await refusal(app.queries.getOrchestrationPlan({ actor: worker, caseId: newId() }))).code,
     ).toBe('DIAGNOSIS_CASE_NOT_FOUND');
+  });
+
+  test('R-12: a case held for a person waits for nothing here: pending media is a reviewer decision, the conclusion works', async () => {
+    // a no-policy case routed with an unfinished upload (the orchestrator waits first; a reviewer who
+    // routes by hand meets the same state), then concluded
+    const c = await inReview(NO_POLICY, 1);
+    const out = await conclude(c.reviewId, c.version, user(c.reviewer));
+    expect(out.data.status).toBe('CUSTOMER_DECISION');
+  });
+
+  test('R-13 (review M1): only "no active version" is no policy; a placeholder or a resolution fault refuses the submit and stores nothing', async () => {
+    const bare = new AppError(POLICY_UNRESOLVED);
+    for (const failure of [
+      bare,
+      new AppError(POLICY_UNRESOLVED, { details: { basis: 'OTHER' } }),
+    ]) {
+      safety.script(failure);
+      const userId = newId();
+      const ctx = property();
+      const created = await inTx((tx) =>
+        app.commands.createDiagnosticCase(tx, {
+          actor: user(userId),
+          body: {},
+          propertyContext: ctx,
+        }),
+      );
+      const caseId = created.data.diagnostic_case_id;
+      const error = await refusal(
+        inTx((tx) =>
+          app.commands.submitDiagnosticCase(tx, {
+            actor: user(userId),
+            operationId: newId(),
+            caseId,
+            body: { expected_version: created.data.version },
+            propertyContext: ctx,
+          }),
+        ),
+      );
+      expect(error.code).toBe('DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE');
+      expect(await caseRow(caseId)).toMatchObject({ status: 'DRAFT' });
+      expect(
+        await count(
+          'SELECT count(*)::int AS n FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1',
+          [caseId],
+        ),
+      ).toBe(0);
+    }
+    // the genuine absence is stored as a review check with no policy
+    const ok = await mediaProcessing(NO_POLICY);
+    expect(
+      await count(
+        "SELECT count(*)::int AS n FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1 AND outcome = 'review' AND policy_name IS NULL",
+        [ok.caseId],
+      ),
+    ).toBe(1);
   });
 });

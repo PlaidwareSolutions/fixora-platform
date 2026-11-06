@@ -525,6 +525,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         error('DIAGNOSIS_CASE_HELD'),
         error('DIAGNOSIS_NOT_HELD_FOR_PERSON'),
         error('DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'),
+        error('DIAGNOSIS_DIY_OUTCOME_REFUSED'),
       ],
       handle: async (request) =>
         respond(

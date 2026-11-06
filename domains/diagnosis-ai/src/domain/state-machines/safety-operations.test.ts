@@ -26,6 +26,7 @@ import {
   safetyHoldOf,
   stickySafety,
 } from './safety-operations.js';
+import { recommendationCodeViolation } from '../value-objects/figures-guard.js';
 import { isApprovedSafetyGuidance, placeholderSafetyGuidance } from './settings.js';
 
 /**
@@ -385,6 +386,19 @@ describe('cancel does not end a safety-sticky case (A-15)', () => {
 });
 
 describe('decision 3: no do-it-yourself outcome exists in Wave 2 (A-14)', () => {
+  test('and no recommendation can be one: a do-it-yourself code is refused whoever writes it (review B2)', () => {
+    for (const code of [
+      'DIY_RESOLVED',
+      'DO_IT_YOURSELF',
+      'DOITYOURSELF',
+      'FIX_IT_YOURSELF',
+      'DIY',
+    ]) {
+      expect(recommendationCodeViolation(code), code).toBe('diy');
+    }
+    expect(recommendationCodeViolation('SCHEDULE_TECHNICIAN')).toBeUndefined();
+  });
+
   test('DIY_RESOLVED is no status, no row of any transition table, no outcome and no operation', async () => {
     const { CASE_OPERATIONS, CASE_TRANSITIONS } = await import('./transitions.js');
     const { ANALYSIS_OUTCOMES } = await import('../value-objects/vocabulary.js');
@@ -482,17 +496,24 @@ describe('mediaFailed: a bad upload that was replaced by a good one does not hol
     expect(mediaFailed([bad(), good({ verifiedAt: at(0) })])).toBe(true);
   });
 
-  test('every failed asset needs its own replacement', () => {
-    const second = bad({ objectKey: 'diagnostics/c/audio/z', contentType: 'audio/mp4' });
-    expect(mediaFailed([bad(), good(), second])).toBe(true);
-    expect(
-      mediaFailed([
-        bad(),
-        good(),
-        second,
-        good({ objectKey: 'diagnostics/c/audio/w', contentType: 'audio/mp4' }),
-      ]),
-    ).toBe(false);
+  test('a good upload of one kind does not cover a failure of another kind; each kind needs its own replacement', () => {
+    const video = bad();
+    const audio = bad({ objectKey: 'diagnostics/c/audio/z', contentType: 'audio/mp4' });
+    // only the video is replaced: the failed audio still holds the case, in either order
+    expect(mediaFailed([video, good(), audio])).toBe(true);
+    expect(mediaFailed([audio, video, good()])).toBe(true);
+    // each kind replaced by its own: not held
+    const goodAudio = good({ objectKey: 'diagnostics/c/audio/w', contentType: 'audio/mp4' });
+    expect(mediaFailed([video, good(), audio, goodAudio])).toBe(false);
+    // the audio's replacement alone does not cover the video
+    expect(mediaFailed([video, audio, goodAudio])).toBe(true);
+  });
+
+  test('a replacement that is deleted or waiting to be deleted does not replace', () => {
+    for (const deletionStatus of ['DELETION_PENDING', 'DELETED'] as const) {
+      expect(mediaFailed([bad(), good({ deletionStatus })]), deletionStatus).toBe(true);
+    }
+    expect(mediaFailed([bad(), good({ deletionStatus: 'ACTIVE' })])).toBe(false);
   });
 });
 

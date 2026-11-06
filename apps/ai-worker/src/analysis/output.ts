@@ -20,6 +20,16 @@ export type ValidatedAnswer =
 const isUnits = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
+/**
+ * The usage a provider reports, if the report is well formed, read from any answer (even one that is
+ * refused as a result): a billed call is counted whatever came back.
+ */
+export function readUsage(answer: unknown): ProviderAnswer['usage'] {
+  if (!isRecord(answer) || !isRecord(answer.usage)) return undefined;
+  const { inputUnits, outputUnits } = answer.usage;
+  return isUnits(inputUnits) && isUnits(outputUnits) ? { inputUnits, outputUnits } : undefined;
+}
+
 export function validateProviderAnswer(answer: unknown): ValidatedAnswer {
   if (!isRecord(answer) || Array.isArray(answer)) return { ok: false };
   if (answer.schemaVersion !== STRUCTURED_OUTPUT_VERSION) return { ok: false };

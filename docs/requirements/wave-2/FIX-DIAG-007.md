@@ -54,7 +54,7 @@ The real adapter behind the port (`TranscriptionProvider`, `VisionProvider`, `Mu
 
 - A provider that times out or fails is retried a bounded number of times with back-off; at the end the case goes to review with a failure reason. Nothing is a result.
 - A provider answer with an unknown schema version, an unsupported content marker, or a shape the domain validator rejects is `MALFORMED_OUTPUT` or an `UNSUPPORTED` analysis: the case goes to review.
-- A case whose media never becomes final: the job fails after its attempts and opens a job failure record visible to the Operations roster. The case stays in `MEDIA_PROCESSING` (it is not held by definition, so it cannot be routed); a person finds it through the job failure record. Stated, not hidden.
+- A case whose media never becomes final: the job fails after its attempts and opens a job failure record visible to the Operations roster. The case stays in `MEDIA_PROCESSING` (it is not held by definition, so it cannot be routed); a person finds it through the job failure record. If its media later becomes final, **nothing redelivers the event**: the case stays stranded until a person or a re-queue acts (H-Activation). Stated, not hidden.
 
 ## Failure Flows
 
@@ -105,7 +105,7 @@ None: no migration (0029 is not used), no registry change. The reviewer's recomm
 
 ## Not switched on
 
-`EVENT_QUEUE_ROUTES` stays empty, no storage variable is added, FFmpeg is not in the image, and `startAiWorker` runs the orchestrator only when a composition passes `media.analysis`. No deployed behaviour changes. Turning it on is an owner item (route entry for `DIAGNOSTIC_CASE_SUBMITTED` to `ai-media`, the `storage` variables, the image, a provider and registered version records).
+`EVENT_QUEUE_ROUTES` stays empty, no storage variable is added, FFmpeg is not in the image, and `startAiWorker` runs the orchestrator only when a composition passes `media.analysis`. The orchestrator changes no deployed behaviour. **Two reviewer routes are live in the API now** (`GET /manage/diagnostics/held` and `POST /manage/diagnostic-reviews/{reviewId}/conclude-with-result`, both behind the existing reviewer permissions, on the staff routes of ADR-0014 decision 3; see the pre-beta gate below); a case reaches them only if it was driven to `MEDIA_PROCESSING` by something else, so none reaches them in a deployed environment today. Turning the orchestrator on is an owner item (route entry for `DIAGNOSTIC_CASE_SUBMITTED` to `ai-media`, the `storage` variables, the image, a provider and registered version records).
 
 ## Redis Usage
 
@@ -117,7 +117,7 @@ Operation id = a function of (submitted event id, step). A reviewer conclusion i
 
 ## Concurrency
 
-Case version compare-and-set on every step; at most one analysis in flight per case (the `ANALYZING` state). The conclusion is exclusive on the case and the review versions.
+Case version compare-and-set on every step; the domain records at most one analysis per delivery (a second run of the same step is a replay, and a run that loses the race is refused and rolled back). **The `ANALYZING` state does not serialise provider calls**: concurrent deliveries of one event can each call the provider before one recorded answer wins, so a race costs provider calls, never extra results. A per-case lease is Part 2 (AC-P2-04). The conclusion is exclusive on the case and the review versions.
 
 ## Audit Requirements
 
@@ -168,6 +168,8 @@ Part 2 (not built; this requirement stays READY until it is):
 - [ ] AC-P2-01 The real adapter sits behind the port, with contract tests against the fake's behaviour; no vendor name outside it.
 - [ ] AC-P2-02 The vendor ADR is Accepted and OD-W2-01, OD-W2-09 and OD-W2-12 are decided.
 - [ ] AC-P2-03 Cost per call in money is recorded once a price list exists.
+- [ ] AC-P2-04 At most one provider call per case is in flight (a per-case lease taken before the call), so a duplicate delivery cannot spend twice.
+- [ ] AC-P2-05 Before any media, transcript or answer is sent to a real provider, the orchestrator re-reads the household's media-capture, narration and AI consents; a withdrawal stops the send and routes the case to a person. (Part 1 sends nothing real; the consent port is read at upload time only.)
 
 ## Unit Tests
 
@@ -207,6 +209,8 @@ Provider timeout, error, malformed output, unsupported schema; media never final
 | OD-W2-12 | AI monthly spend ceiling | Founder | Part 2, a paid provider |
 | OD-W2-04 | Hazards, thresholds, wording; whether a stored check that names a policy and says `review` may also be concluded by a reviewer (it stays refused here) | Founder, counsel | The policy; that variant |
 | H-Result | The rule that turns an analysis into a recommendation shown to the household | Founder / FIX-HO-007 | Publishing an AI result |
+| H-5a (pre-beta gate) | ADR-0014 decision 3 says staff routes declare `requiredFactors: 'multi'`; no Diagnosis staff route does yet. `conclude-with-result` and `close-with-safety-guidance` join the H-5a list of FIX-OPSW-001, and the gate holds for every reviewer route before invited users | FIX-OPSW-001 | Not before the invited beta |
+| H-Scale | `ListHeldCases` reads the 200 oldest `MEDIA_PROCESSING` cases and filters after the read; filter in SQL or page before the pipeline is switched on | Before activation | none while nothing is switched on |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented.
 

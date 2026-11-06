@@ -1,6 +1,7 @@
 import type { JsonValue, Transaction } from '@fixora/platform-database';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
-import { AppError, isAppError } from '@fixora/platform-errors';
+import { AppError } from '@fixora/platform-errors';
+import { isNoActiveVersion } from '@fixora/platform-policy';
 
 import type { DiagnosticCaseAggregate } from '../../domain/aggregates/model.js';
 import {
@@ -222,7 +223,9 @@ export async function evaluateSafety(
       reasonCodes: decision.reasonCodes.length > 0 ? decision.reasonCodes : ['NO_REASON_GIVEN'],
     };
   } catch (error) {
-    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED') return noPolicy;
+    // only "no active version" is the absence of a policy; a placeholder version and a resolution
+    // fault are POLICY_UNRESOLVED too, and are faults: the submit is refused (FIX-DIAG-007 review M1)
+    if (isNoActiveVersion(error)) return noPolicy;
     throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, { cause: error });
   }
 }

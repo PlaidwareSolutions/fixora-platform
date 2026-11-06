@@ -90,7 +90,8 @@ const mediaFamily = (a: MediaAsset): string =>
  * abandoned upload carries no failure code and is no failure. A failed asset is replaced when an
  * asset of the same kind (the same object class and media family) is `PROCESSED` and was verified
  * strictly later; a missing timestamp fails closed (not replaced), and an in-flight replacement does
- * not count, so a bad upload followed by a good one does not hold a case for good.
+ * not count, a deleted or deletion-pending object does not count, so a bad upload followed by a good
+ * one does not hold a case for good.
  */
 export function mediaFailed(assets: readonly MediaAsset[]): boolean {
   const uploaded = assets.filter((a) => a.sourceAssetId === null);
@@ -102,6 +103,7 @@ export function mediaFailed(assets: readonly MediaAsset[]): boolean {
           other.id !== failed.id &&
           mediaFamily(other) === mediaFamily(failed) &&
           other.processingStatus === 'PROCESSED' &&
+          other.deletionStatus === 'ACTIVE' &&
           other.verifiedAt !== null &&
           failed.verifiedAt !== null &&
           other.verifiedAt.getTime() > failed.verifiedAt.getTime(),
@@ -127,6 +129,10 @@ export function stickySafety(
   check: SafetyCheckFacts | undefined,
 ): 'ESCALATION' | 'REFUSED' | null {
   if (escalationRecorded(analyses)) return 'ESCALATION';
+  // NOTE (FIX-DIAG-007 review): a case held for a person (no active policy, A-20) is `REFUSED` here
+  // too, because this reads `safetyCheckRefused`, which is true for any check that did not allow. A
+  // future cancel command therefore cannot cancel it either; that is the safe reading and changes
+  // only if a decision says a household may cancel a case a person has not yet concluded.
   if (SUBMITTED_STATUSES.includes(c.status) && safetyCheckRefused(check)) return 'REFUSED';
   return null;
 }

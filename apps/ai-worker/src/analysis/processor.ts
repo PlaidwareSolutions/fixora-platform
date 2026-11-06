@@ -72,6 +72,7 @@ export function createCaseJobProcessor(options: CaseJobProcessorOptions): CaseJo
     eventType: CASE_SUBMITTED_EVENT_TYPE,
     routerJobType: ORCHESTRATOR_ROUTER_JOB_TYPE,
     refusedMessage: 'orchestrator job refused',
+    wrongEventIssue: 'not a diagnostic_case_submitted event',
   });
   /** Where the latest attempt of each job is, for the exhaustion record (one object per attempt). */
   interface Attempt {

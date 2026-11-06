@@ -9,7 +9,9 @@ import {
   POLICY_BLOCKED,
   POLICY_REVIEW_REQUIRED,
   POLICY_SOURCE_UNAVAILABLE,
+  POLICY_BASIS_NO_ACTIVE_VERSION,
   POLICY_UNRESOLVED,
+  isNoActiveVersion,
 } from './errors.js';
 import { assertPolicyAllows, evaluatePolicy, isPolicyDecisionRecord } from './evaluate.js';
 import type { PolicySource } from './source.js';
@@ -185,6 +187,8 @@ describe('evaluatePolicy: fails closed', () => {
     expect(String(error.cause)).toContain('awaits FD-09');
     expect(JSON.stringify(error)).not.toContain('FD-09');
     expect(error.details).toBeUndefined();
+    // FIX-DIAG-007 review M1: a placeholder is a fault, not the absence of a policy
+    expect(isNoActiveVersion(error)).toBe(false);
   });
 
   test('a placeholder read from stored data is recognised the same way', async () => {
@@ -202,6 +206,11 @@ describe('evaluatePolicy: fails closed', () => {
       evaluatePolicy(input(1), { source: createInMemoryPolicySource({ entries: [] }), clock }),
     );
     expect(error.definition).toBe(POLICY_UNRESOLVED);
+    // FIX-DIAG-007 review M1: the one POLICY_UNRESOLVED that means "no policy is active" says so
+    expect(isNoActiveVersion(error)).toBe(true);
+    expect(error.details).toEqual({ basis: POLICY_BASIS_NO_ACTIVE_VERSION });
+    // and a bare POLICY_UNRESOLVED (a resolution fault, another source) does not
+    expect(isNoActiveVersion(new AppError(POLICY_UNRESOLVED))).toBe(false);
   });
 
   test('a version for another scope is not used', async () => {

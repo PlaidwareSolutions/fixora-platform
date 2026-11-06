@@ -131,6 +131,7 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
     eventType: MEDIA_UPLOADED_EVENT_TYPE,
     routerJobType: MEDIA_ROUTER_JOB_TYPE,
     refusedMessage: 'media job refused',
+    wrongEventIssue: 'not a media_uploaded event',
   });
 
   const ids = (event: EventEnvelope): { readonly caseId: string; readonly assetId: string } => {

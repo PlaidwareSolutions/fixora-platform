@@ -237,6 +237,19 @@ export const DIAGNOSIS_NOT_HELD_FOR_PERSON = defineError({
   owner: SAFETY_OWNER,
 });
 
+/**
+ * A recommendation may not be a do-it-yourself outcome (amendment A-14; FIX-DIAG-007 review B2).
+ * It is refused whoever writes it, the reviewer or the worker.
+ */
+export const DIAGNOSIS_DIY_OUTCOME_REFUSED = defineError({
+  code: 'DIAGNOSIS_DIY_OUTCOME_REFUSED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'A do-it-yourself outcome is not available.',
+  owner: SAFETY_OWNER,
+});
+
 export const DIAGNOSIS_TRANSITION_ERRORS = Object.freeze([
   DIAGNOSIS_INVALID_STATE_TRANSITION,
   DIAGNOSIS_RECORD_MISMATCH,
@@ -255,6 +268,7 @@ export const DIAGNOSIS_SAFETY_ERRORS = Object.freeze([
   DIAGNOSIS_NOT_SAFETY_CASE,
   DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED,
   DIAGNOSIS_NOT_HELD_FOR_PERSON,
+  DIAGNOSIS_DIY_OUTCOME_REFUSED,
 ]);
 
 export const DIAGNOSIS_ERRORS = Object.freeze([

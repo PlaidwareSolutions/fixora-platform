@@ -6,10 +6,10 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { AppError } from '@fixora/platform-errors';
+import type { AppError } from '@fixora/platform-errors';
 import { systemActorId } from '@fixora/platform-events';
 import { runWithContext } from '@fixora/platform-observability';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import type { Transaction } from '@fixora/platform-database';
 
 import { createPropertyCall, grantHousehold, homeowner } from './home-api.js';
@@ -189,7 +189,7 @@ export async function mediaProcessingCase(
   return { caseId, version: media.data.version };
 }
 
-export const UNRESOLVED_POLICY = (): AppError => new AppError(POLICY_UNRESOLVED);
+export const UNRESOLVED_POLICY = (): AppError => noActiveVersionError();
 
 /** A case with a recorded SAFETY_ESCALATION analysis, waiting for a reviewer (REVIEW_REQUIRED). */
 export async function escalatedCase(

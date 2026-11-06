@@ -18,7 +18,7 @@ import type { ObjectStore } from '@fixora/platform-storage';
 
 import type { PortCall } from '../media/ports.js';
 import { AI_ORCHESTRATOR_WAITING, AI_PROVIDER_TIMEOUT } from './errors.js';
-import { validateProviderAnswer } from './output.js';
+import { readUsage, validateProviderAnswer } from './output.js';
 import type { AnalysisRequest, MultimodalReasoningProvider, ProviderAnswer } from './ports.js';
 
 export const ORCHESTRATOR_STEPS_COUNTER = defineCounter({
@@ -273,20 +273,23 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
       noted('RecordAIAnalysis', 'failure_recorded');
       return;
     }
+    // the provider bills for an answer whether or not it is usable: read the usage first, so a
+    // malformed answer's units are recorded too (review minor)
+    const billed = readUsage(called.answer);
+    try {
+      if (billed !== undefined) {
+        usageUnits.add(billed.inputUnits, { kind: 'input' });
+        usageUnits.add(billed.outputUnits, { kind: 'output' });
+      }
+    } catch {
+      // telemetry never fails the work it observes
+    }
     // ValidateStructuredAIOutput: an invalid answer is never a result, and is not retried
     const checked = validateProviderAnswer(called.answer);
     if (!checked.ok) {
       await record(eventId, plan, { kind: 'failure', reason: 'MALFORMED_OUTPUT' });
       noted('RecordAIAnalysis', 'malformed');
       return;
-    }
-    try {
-      if (checked.usage !== undefined) {
-        usageUnits.add(checked.usage.inputUnits, { kind: 'input' });
-        usageUnits.add(checked.usage.outputUnits, { kind: 'output' });
-      }
-    } catch {
-      // telemetry never fails the work it observes
     }
     const recorded = await record(eventId, plan, { kind: 'output', output: checked.output });
     noted('RecordAIAnalysis', recorded.data.accepted ? 'recorded' : 'rejected');
@@ -314,13 +317,15 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
           continue;
         }
         if (plan.status === 'MEDIA_PROCESSING') {
-          // a refused case needs no media: it goes to a person at once, before any analysis
-          const refused = plan.safety_hold !== 'NONE';
+          // only a case the check REFUSED needs no media: it goes to a person at once. A case held
+          // for a person (no active policy) waits for unfinished media like any other, so the
+          // reviewer meets its final evidence (FIX-DIAG-007 review M2)
+          const refused = plan.safety_hold === 'REFUSED';
           if (!refused && plan.pending_media_count > 0) {
             noted('StartAnalysis', 'waiting');
             throw new AppError(AI_ORCHESTRATOR_WAITING);
           }
-          if (refused || plan.media_failed) {
+          if (plan.safety_hold !== 'NONE' || plan.media_failed) {
             begin('RouteHeldCaseToReview');
             await commit((tx) =>
               diagnosis.commands.routeHeldCaseToReview(tx, {

@@ -200,12 +200,25 @@ describe('FIX-DIAG-007: held cases and the reviewer-written result over HTTP', (
       { recommendation_code: 'REPLACE_PART_450' },
       { scope_content: { note: 'about $200' } },
       { scope_content: { total: 'low' } },
+      // review B1: keys, other digits, plurals and informal amounts
+      { scope_content: { $500: true } },
+      { scope_content: { note: 'about $５００' } },
+      { scope_content: { note: '٥٠٠ dollars' } },
+      { scope_content: { note: 'several hundreds of dollars' } },
+      { scope_content: { note: 'a few grand' } },
+      { recommendation_code: 'PRICE_LOW' },
+      { recommendation_code: 'FIVEHUNDRED_DOLLARS' },
     ]) {
       const refused = await conclude(c.reviewId, reviewer, { ...body, ...bad });
       expect([refused.status, refused.code], JSON.stringify(bad)).toEqual([
         422,
         'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED',
       ]);
+    }
+    // review B2: a do-it-yourself outcome is refused, and says so
+    for (const code of ['DIY_RESOLVED', 'DO_IT_YOURSELF']) {
+      const diy = await conclude(c.reviewId, reviewer, { ...body, recommendation_code: code });
+      expect([diy.status, diy.code], code).toEqual([422, 'DIAGNOSIS_DIY_OUTCOME_REFUSED']);
     }
     // a body outside the closed shape, and a missing key, are refused by the pipeline or the command
     expect((await conclude(c.reviewId, reviewer, { ...body, surprise: 1 })).code).toBe(

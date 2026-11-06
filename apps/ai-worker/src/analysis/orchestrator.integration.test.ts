@@ -801,6 +801,9 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
       r.processor.process(job),
       r.processor.process(job),
     ]);
+    // a race costs provider calls (each run that read ANALYZING calls it), never extra results
+    expect(r.provider.calls()).toBeGreaterThanOrEqual(1);
+    expect(r.provider.calls()).toBeLessThanOrEqual(3);
     // at least one run completes; any other fails with a stable refusal, never anything else
     expect(settled.some((x) => x.status === 'fulfilled')).toBe(true);
     for (const x of settled) {
@@ -819,6 +822,59 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
     const types = await typesOf(c.caseId);
     expect(types.filter((t) => t === 'ai_analysis_started')).toHaveLength(1);
     expect(types.filter((t) => t === 'ai_analysis_completed')).toHaveLength(1);
+  });
+
+  test('review M2: a case held for a person waits for unfinished media like any other; a refused case does not', async () => {
+    const pending = await submitted(NO_POLICY, { assets: 1, final: 'UPLOADED' });
+    const r = rig();
+    let error: unknown;
+    try {
+      await r.processor.process(await jobFor(pending));
+    } catch (e) {
+      error = e;
+    }
+    expect((error as AppError).code).toBe(AI_ORCHESTRATOR_WAITING.code);
+    expect((await caseState(pending.caseId)).status).toBe('MEDIA_PROCESSING');
+    expect(await reviews(pending.caseId)).toBe(0);
+    expect(r.provider.calls()).toBe(0);
+    // the media finishes: the redelivery routes it to a reviewer, still with no provider call
+    await inTx((tx) =>
+      tx.query("UPDATE diagnosis.media_assets SET processing_status = 'PROCESSED' WHERE id = $1", [
+        must(pending.assetIds[0]),
+      ]),
+    );
+    await r.processor.process(await jobFor(pending, 2));
+    expect((await caseState(pending.caseId)).status).toBe('REVIEW_REQUIRED');
+    expect(r.provider.calls()).toBe(0);
+    // a refused case goes at once (covered above); the contrast is the point of this test
+    const refused = await submitted(DENY, { assets: 1, final: 'UPLOADED' });
+    await r.processor.process(await jobFor(refused));
+    expect((await caseState(refused.caseId)).status).toBe('REVIEW_REQUIRED');
+  });
+
+  test('a malformed answer is still counted as billed usage; the case goes to review', async () => {
+    exporter.clear();
+    const c = await submitted(ALLOW, { assets: 1 });
+    const r = rig();
+    r.provider.setFallback({
+      kind: 'answer',
+      answer: {
+        ...answerWith('RESULT_READY', must(c.assetIds[0])),
+        schemaVersion: 2,
+        usage: { inputUnits: 7, outputUnits: 3 },
+      },
+    });
+    await r.processor.process(await jobFor(c));
+    expect((await caseState(c.caseId)).status).toBe('REVIEW_REQUIRED');
+    const units = exporter.records
+      .filter((x) => x.kind === 'metric' && x.name === 'diagnosis.ai_usage_units')
+      .map((x) => (x.kind === 'metric' ? [x.labels.kind, x.value] : []));
+    expect(units).toEqual(
+      expect.arrayContaining([
+        ['input', 7],
+        ['output', 3],
+      ]),
+    );
   });
 
   test('a crash after each step: the redelivery continues from the stored state and produces the one result', async () => {
