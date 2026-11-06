@@ -235,7 +235,10 @@ export function OutcomeScreen({
       <p data-testid="outcome-notice">{view.notice}</p>
       {!stop && captureHref !== undefined ? (
         <p>
-          <Link href={captureHref}>Continue to add photos or video</Link>
+          {/* a plain link on purpose: the camera is allowed by the response headers of the loaded
+              document, so the way into the capture page is a hard navigation (FIX-HO-005 N-1) */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href={captureHref}>Continue to add photos or video</a>
         </p>
       ) : null}
       {!stop && onEdit !== undefined ? (

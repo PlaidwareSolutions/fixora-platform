@@ -36,12 +36,16 @@ interface Call {
 function setup(
   script: {
     request?: (index: number) => ApiResult<unknown> | undefined;
-    confirm?: (index: number) => 'ok' | 'mismatch' | 'not_uploaded' | 'unavailable' | 'conflict';
+    confirm?: (
+      index: number,
+    ) => 'ok' | 'mismatch' | 'not_uploaded' | 'unavailable' | 'conflict' | 'not_editable';
     puts?: (index: number) => number | 'throw';
     /** How far the server clock is behind the client: links are issued already (nearly) ended. */
     serverBehindMs?: number;
     /** Holds every send until released (to cancel or overlap uploads). */
     gate?: Promise<void>;
+    /** Holds the answer of every upload request until released. */
+    requestGate?: Promise<void>;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -60,7 +64,7 @@ function setup(
     verified: true,
     ...over,
   });
-  const api = {
+  const answer = {
     call: (operation: string, input: Record<string, unknown>) => {
       calls.push({
         operation,
@@ -92,6 +96,9 @@ function setup(
         const id = String(input.params && (input.params as Record<string, string>).assetId);
         if (mode === 'not_uploaded') {
           return Promise.resolve(fail(apiFailure(409, 'DIAGNOSIS_MEDIA_NOT_UPLOADED')));
+        }
+        if (mode === 'not_editable') {
+          return Promise.resolve(fail(apiFailure(409, 'DIAGNOSIS_CASE_NOT_EDITABLE')));
         }
         if (mode === 'conflict') return Promise.resolve(fail(apiFailure(409, 'VERSION_CONFLICT')));
         if (mode === 'unavailable')
@@ -126,6 +133,14 @@ function setup(
         );
       }
       return Promise.resolve(good({}));
+    },
+  };
+  const api = {
+    call: (operation: string, input: Record<string, unknown>) => {
+      const result = answer.call(operation, input);
+      return operation === 'requestMediaUpload' && script.requestGate !== undefined
+        ? script.requestGate.then(() => result)
+        : result;
     },
   };
   const signals: (AbortSignal | undefined)[] = [];
@@ -528,5 +543,43 @@ describe('links that end early are bounded (FIX-HO-005 M-3)', () => {
     expect(t.urls).toHaveLength(0);
     // every link was freed
     expect(t.ops().filter((op) => op === 'abandonMediaUpload')).toHaveLength(MAX_EXPIRIES);
+  });
+});
+
+describe('a closed case is not a version conflict (FIX-HO-005 N-2)', () => {
+  it('DIAGNOSIS_CASE_NOT_EDITABLE on a request is not retried and reads as a case that cannot take files', async () => {
+    const t = setup({ request: () => fail(apiFailure(409, 'DIAGNOSIS_CASE_NOT_EDITABLE')) });
+    const result = await t.flow.createUpload(CASE, FILE).run();
+    expect(result).toEqual({ ok: false, reason: 'not_editable', retryable: false });
+    expect(t.ops().filter((op) => op === 'requestMediaUpload')).toHaveLength(1);
+  });
+
+  it('DIAGNOSIS_CASE_NOT_EDITABLE on a confirmation is not retried either', async () => {
+    const t = setup({ confirm: () => 'not_editable' });
+    const result = await t.flow.createUpload(CASE, FILE).run();
+    expect(result).toEqual({ ok: false, reason: 'not_editable', retryable: false });
+    expect(t.ops().filter((op) => op === 'confirmMediaUpload')).toHaveLength(1);
+  });
+});
+
+describe('cancel while the upload request is in flight (FIX-HO-005 N-3)', () => {
+  it('frees the asset the late answer creates, sends nothing, and leaves nothing unverified', async () => {
+    let release: () => void = () => undefined;
+    const requestGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const t = setup({ requestGate });
+    const upload = t.flow.createUpload(CASE, FILE);
+    const running = upload.run();
+    await vi.waitFor(() => {
+      expect(t.ops()).toEqual(['requestMediaUpload']);
+    });
+    upload.cancel();
+    release();
+    expect(await running).toEqual({ ok: false, reason: 'cancelled', retryable: false });
+    expect(t.urls).toHaveLength(0);
+    expect(t.ops()).toEqual(['requestMediaUpload', 'abandonMediaUpload']);
+    expect(t.calls[1]?.params?.assetId).toBe('asset-1');
+    expect(upload.assetId).toBeUndefined();
   });
 });

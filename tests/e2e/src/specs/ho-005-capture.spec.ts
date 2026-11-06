@@ -581,3 +581,35 @@ test('M-4: a case with no verified file needs an explicit confirmation before it
   await expect(page.getByTestId('capture-sent')).toBeVisible();
   expect((await readCase(principal, caseId)).media).toEqual([]);
 });
+
+test('N-1: the way in from the intake is a hard navigation, so the camera opens without a reload', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  const caseId = await newCase(principal);
+  // the intake is complete on the server, so the screen shows the server check and the link on load
+  const answer = async (key: string, value: string | boolean): Promise<void> => {
+    const current = await readCase(principal, caseId);
+    const done = await api(principal, 'POST', `/diagnostics/${caseId}/intake-answers`, {
+      expected_version: current.version,
+      question_key: key,
+      answer: value,
+    });
+    if (done.status !== 200) throw new Error(`answer ${key} answered ${String(done.status)}`);
+  };
+  await answer('placeholder_issue_description', 'a problem');
+  await answer('placeholder_safety_1', false);
+  await answer('placeholder_safety_2', false);
+  await grantConsent(principal);
+  await confirmPeople(principal, caseId);
+
+  await page.goto(`/diagnose/intake?case=${caseId}`);
+  await page.getByRole('link', { name: 'Continue to add photos or video' }).click();
+  await expect(page).toHaveURL(/\/diagnose\/capture\?case=/);
+  // no reload and no goto: the headers of this document are the ones the link loaded
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open the camera' }).click();
+  await expect(page.getByTestId('viewfinder')).toBeVisible();
+  await expect(page.getByTestId('camera-denied')).toHaveCount(0);
+});

@@ -252,12 +252,18 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     return undefined;
   }, [flow, caseId, alive]);
 
-  const refreshConsents = useCallback(async (): Promise<void> => {
+  /** Reads the consents again; answers the failure when the read did not work. */
+  const refreshConsents = useCallback(async (): Promise<ApiFailure | undefined> => {
     const fresh = await session.withRenewal(
       () => api.call('getEffectiveConsent', {}),
       (answer) => !answer.ok && answer.failure.kind === 'api' && answer.failure.status === 401,
     );
-    if (alive() && fresh.ok) setLatestConsents(fresh.data.consents);
+    if (!alive()) return undefined;
+    if (fresh.ok) {
+      setLatestConsents(fresh.data.consents);
+      return undefined;
+    }
+    return fresh.failure;
   }, [api, session, alive]);
 
   if (
@@ -613,7 +619,15 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         });
         return;
       }
-      await refreshConsents();
+      // the withdrawal worked and unfinished files are already discarded; if the consents cannot be
+      // read again the person sees a retryable state, not a page that silently ignores files
+      const unread = await refreshConsents();
+      if (unread !== undefined) {
+        fail('unavailable', unread, () => {
+          setProblem(undefined);
+          void refreshConsents();
+        });
+      }
     });
   };
 
@@ -746,6 +760,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         onRemove={(id) => {
           const item = items.find((entry) => entry.id === id);
           if (item === undefined) return;
+          // a file still being sent is stopped, then freed on the server
+          item.handle.cancel();
           void item.handle.discard();
           patch(id, { state: 'REMOVED' });
         }}

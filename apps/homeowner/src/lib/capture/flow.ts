@@ -97,6 +97,10 @@ const defaultSleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
+/** Only the server's version conflict is a re-read; other 409s (a closed case, a verified asset) are not. */
+const isVersionConflict = (outcome: Extract<CommandOutcome<unknown>, { ok: false }>): boolean =>
+  outcome.failure.kind === 'api' && outcome.failure.code === 'VERSION_CONFLICT';
+
 function codeOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): string | undefined {
   return outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
 }
@@ -317,10 +321,12 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
           );
           // a refusal that says there is nothing to free (gone, verified, case closed) ends the entry;
           // a transient failure keeps it for the next attempt
+          const at = pendingAbandons.indexOf(id);
+          if (at < 0) continue;
           if (outcome.ok || outcome.state === 'not_found' || outcome.state === 'validation') {
-            pendingAbandons.splice(pendingAbandons.indexOf(id), 1);
+            pendingAbandons.splice(at, 1);
           } else if (codeOf(outcome) !== undefined && !reasonOf(outcome).retryable) {
-            pendingAbandons.splice(pendingAbandons.indexOf(id), 1);
+            pendingAbandons.splice(at, 1);
           }
         }
       };
@@ -343,7 +349,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             }),
         );
         if (!outcome.ok) {
-          if (outcome.state === 'conflict') {
+          if (isVersionConflict(outcome)) {
             // the case moved under us: read again and ask again, with a new key
             conflicts += 1;
             return conflicts > MAX_CONFLICTS ? fail('unavailable', true) : 'retry';
@@ -385,7 +391,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             linkFailures += 1;
             return undefined;
           }
-          if (outcome.state === 'conflict') {
+          if (isVersionConflict(outcome)) {
             conflicts += 1;
             return conflicts > MAX_CONFLICTS ? fail('unavailable', true) : undefined;
           }
@@ -418,12 +424,21 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         return expiries >= MAX_EXPIRIES ? fail('attempts_exhausted', false) : undefined;
       };
 
+      /** Every cancelled exit frees the asset it holds, so none is left unverified to block the send (N-3). */
+      const cancelExit = async (): Promise<UploadResult> => {
+        if (assetId !== undefined) pendingAbandons.push(assetId);
+        assetId = undefined;
+        link = undefined;
+        await flushAbandons();
+        return fail('cancelled', false);
+      };
+
       const work = async (): Promise<UploadResult> => {
         if (state === 'UPLOADED') return fail('unexpected', false);
         if (state === 'SELECTED_OR_CAPTURED') go('validate');
         else if (state === 'FAILED') go('retry');
         for (;;) {
-          if (isCancelled()) return fail('cancelled', false);
+          if (isCancelled()) return await cancelExit();
           await flushAbandons();
           if (!stored) {
             if (link !== undefined && now() >= link.expiresAt.getTime()) {
@@ -441,7 +456,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             }
             const current = link;
             if (current === undefined) return fail('unexpected', false);
-            if (isCancelled()) return fail('cancelled', false);
+            if (isCancelled()) return await cancelExit();
             if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
             putAttempts += 1;
             toUploading();
@@ -459,7 +474,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
                 hooks.onProgress?.(sent, total);
               },
             });
-            if (isCancelled()) return fail('cancelled', false);
+            if (isCancelled()) return await cancelExit();
             if (put.kind === 'stored' || put.kind === 'exists') {
               stored = true;
             } else if (put.kind === 'expired') {
@@ -477,7 +492,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
               continue;
             }
           }
-          if (isCancelled()) return fail('cancelled', false);
+          if (isCancelled()) return await cancelExit();
           toUploading();
           const done = await confirm();
           if (done !== undefined) return done;

@@ -226,6 +226,21 @@ function ItemRow({
           />
         </>
       ) : null}
+      {item.state === 'UPLOADING' ||
+      item.state === 'UPLOAD_AUTHORIZED' ||
+      item.state === 'VALIDATING' ? (
+        <>
+          {' '}
+          <button
+            type="button"
+            onClick={() => {
+              onRemove(item.id);
+            }}
+          >
+            Remove
+          </button>
+        </>
+      ) : null}
       {failed && item.reason !== undefined ? (
         <p role="alert" data-testid="asset-reason">
           {REASON_TEXT[item.reason]}{' '}

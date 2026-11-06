@@ -130,6 +130,17 @@ describe('the capture views show the server wording and nothing assumed', () => 
     expect(view()).not.toContain('no-evidence-text');
   });
 
+  it('a closed case reads as one that can no longer take files, and a file being sent can be removed (N-2, m-6)', () => {
+    const base = { id: 'a', label: 'File 1', sizeText: '1 KB', progress: 10, retryable: false };
+    const closed = view({
+      items: [{ ...base, state: 'FAILED', reason: 'not_editable' }],
+    });
+    expect(closed).toContain('can no longer take files');
+    expect(closed).not.toContain('changed in the meantime');
+    const sending = view({ items: [{ ...base, state: 'UPLOADING', reason: undefined }] });
+    expect(sending).toContain('Remove');
+  });
+
   it('a denied camera explains and keeps the file chooser', () => {
     const markup = view({ device: 'denied' });
     expect(markup).toContain('camera-denied');
