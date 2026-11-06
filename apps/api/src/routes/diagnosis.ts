@@ -307,6 +307,34 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       handle: async (request) => ok(await queries.getDiagnosticCase(caseId(request))),
     }),
     route({
+      // A-33 (FIX-HO-006): the open cases of one property, so a household can resume one
+      method: 'GET',
+      path: '/diagnostics',
+      operationId: 'listDiagnosticCases',
+      permission: DIAGNOSTIC_READ,
+      resource: (request) => {
+        const id = request.query.get('property_id');
+        if (id === null || !UUID.test(id)) throw requestInvalid(['property_id']);
+        return Object.freeze({ type: 'property', id });
+      },
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        const id = request.query.get('property_id');
+        if (id === null || !UUID.test(id)) throw requestInvalid(['property_id']);
+        return ok(await queries.listDiagnosticCases(id));
+      },
+    }),
+    route({
+      // A-32 (FIX-HO-006): the step a household sees, derived from stored facts
+      method: 'GET',
+      path: '/diagnostics/:diagnosticId/analysis-status',
+      operationId: 'getAnalysisStatus',
+      permission: DIAGNOSTIC_READ,
+      resource: visibleCase,
+      errors: READ_ERRORS,
+      handle: async (request) => ok(await queries.getAnalysisStatus(caseId(request))),
+    }),
+    route({
       method: 'GET',
       path: '/diagnostics/:diagnosticId/intake-questions',
       operationId: 'getIntakeQuestions',

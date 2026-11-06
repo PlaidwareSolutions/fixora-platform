@@ -75,6 +75,9 @@ operations:
     - GetIntakeQuestions
     # Amendment A-23 (2026-11-05): the capture limits and governed wording of FIX-HO-005
     - GetCaptureRequirements
+    # Amendments A-32 and A-33 (2026-11-06): the household's status (GetAnalysisStatus routed and
+    # extended) and the open cases of a property, for FIX-HO-006
+    - ListDiagnosticCases
   # Section 16
   jobs:
     - ValidateMedia

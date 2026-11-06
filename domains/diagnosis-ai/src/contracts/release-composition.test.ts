@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { placeholderCaptureWording } from '../domain/value-objects/capture-requirements.js';
 import { placeholderIntakeQuestionSet } from '../domain/value-objects/intake-questions.js';
+import { placeholderStatusWording } from '../domain/value-objects/status-wording.js';
 import { createDiagnosisApplication } from './application.js';
 
 /**
@@ -35,9 +36,17 @@ const governedWording = {
   release_status: 'GOVERNED' as const,
 };
 
+const governedStatus = {
+  ...placeholderStatusWording(),
+  wording_set_id: 'counsel-approved-test',
+  version: 1,
+  release_status: 'GOVERNED' as const,
+};
+
 function build(
   intakeQuestions: ReturnType<typeof placeholderIntakeQuestionSet> | undefined,
   captureWording: ReturnType<typeof placeholderCaptureWording> | 'none' = governedWording,
+  statusWording: ReturnType<typeof placeholderStatusWording> | 'none' = governedStatus,
 ) {
   return createDiagnosisApplication({
     database: { transaction: () => Promise.reject(new Error('unused')) } as never,
@@ -54,6 +63,7 @@ function build(
       mediaLimits: limits,
       ...(intakeQuestions === undefined ? {} : { intakeQuestions }),
       ...(captureWording === 'none' ? {} : { captureWording }),
+      ...(statusWording === 'none' ? {} : { statusWording }),
     },
   });
 }
@@ -83,5 +93,21 @@ describe('a release composition and the capture wording (FIX-HO-005, A-23)', () 
 
   test('accepts governed wording', () => {
     expect(() => build(governedQuestions, governedWording)).not.toThrow();
+  });
+});
+
+describe('a release composition and the status wording (FIX-HO-006, A-32)', () => {
+  test('refuses the placeholder wording', () => {
+    expect(() => build(governedQuestions, governedWording, placeholderStatusWording())).toThrow(
+      /status wording/,
+    );
+  });
+
+  test('refuses a composition that supplies no wording', () => {
+    expect(() => build(governedQuestions, governedWording, 'none')).toThrow(/status wording/);
+  });
+
+  test('accepts governed wording', () => {
+    expect(() => build(governedQuestions, governedWording, governedStatus)).not.toThrow();
   });
 });

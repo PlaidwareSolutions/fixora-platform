@@ -106,6 +106,8 @@ import {
   getIntakeQuestions,
   getPreliminaryResult,
   getTechnicianDiagnosticBrief,
+  CASE_STATE_AGE,
+  listDiagnosticCases,
   listHumanReviewQueue,
   resolveCaseProperty,
   resolveReviewCase,
@@ -131,7 +133,12 @@ import {
   captureWordingOf,
   intakeQuestionsOf,
   placeholderGovernance,
+  statusWordingOf,
 } from '../domain/state-machines/settings.js';
+import {
+  assertReleaseStatusWording,
+  assertStatusWording,
+} from '../domain/value-objects/status-wording.js';
 import {
   assertCaptureWording,
   assertReleaseCaptureWording,
@@ -193,6 +200,12 @@ export type {
   CaptureGuidancePrompt,
   CaptureWording,
 } from '../domain/value-objects/capture-requirements.js';
+export {
+  STATUS_STEPS,
+  type StatusStep,
+  type StatusStepWording,
+  type StatusWording,
+} from '../domain/value-objects/status-wording.js';
 export type {
   IntakeAnswerType,
   IntakeOutcome,
@@ -334,6 +347,8 @@ export interface DiagnosisApplication {
     readonly getIntakeQuestions: (caseId: string) => ReturnType<typeof getIntakeQuestions>;
     readonly getCaptureRequirements: (caseId: string) => ReturnType<typeof getCaptureRequirements>;
     readonly getAnalysisStatus: (caseId: string) => ReturnType<typeof getAnalysisStatus>;
+    /** FIX-HO-006 (A-33): the open cases of a property, so a household can resume one. */
+    readonly listDiagnosticCases: (propertyId: string) => ReturnType<typeof listDiagnosticCases>;
     readonly getPreliminaryResult: (caseId: string) => ReturnType<typeof getPreliminaryResult>;
     readonly getDiagnosticEvidence: (
       input: Parameters<typeof getDiagnosticEvidence>[2],
@@ -375,12 +390,15 @@ export function createDiagnosisApplication(
   assertIntakeQuestionSet(intakeQuestions, owner);
   const captureWording = captureWordingOf(governance);
   assertCaptureWording(captureWording, owner);
+  const statusWording = statusWordingOf(governance);
+  assertStatusWording(statusWording, owner);
   // FIX-DIAG-003 D-24 and FIX-DIAG-002 D-11, D-12: the placeholders are not for release
   if (options.release === true) {
     assertReleaseSettings(governance.settings);
     assertReleaseMediaLimits(governance.mediaLimits);
     assertReleaseIntakeQuestions(governance.intakeQuestions);
     assertReleaseCaptureWording(governance.captureWording);
+    assertReleaseStatusWording(governance.statusWording);
   }
   const transitions = createTransitionService({
     cases: diagnosticCaseRepository,
@@ -415,7 +433,15 @@ export function createDiagnosisApplication(
     clock: options.clock ?? (() => new Date()),
     newId: () => crypto.randomUUID(),
   });
-  const deps = Object.freeze({ runtime, database, intakeQuestions, captureWording });
+  const deps = Object.freeze({
+    runtime,
+    database,
+    intakeQuestions,
+    captureWording,
+    statusWording,
+    settings: governance.settings,
+    stateAge: telemetry.histogram(CASE_STATE_AGE),
+  });
   type Tx = Transaction;
   const bind =
     <I, R>(fn: (r: DiagnosisRuntime, tx: Tx, input: I) => Promise<R>) =>
@@ -458,6 +484,7 @@ export function createDiagnosisApplication(
       getIntakeQuestions: (caseId: string) => getIntakeQuestions(deps, caseId),
       getCaptureRequirements: (caseId: string) => getCaptureRequirements(deps, caseId),
       getAnalysisStatus: (caseId: string) => getAnalysisStatus(deps, caseId),
+      listDiagnosticCases: (propertyId: string) => listDiagnosticCases(deps, propertyId),
       getPreliminaryResult: (caseId: string) => getPreliminaryResult(deps, caseId),
       getDiagnosticEvidence: (input: Parameters<typeof getDiagnosticEvidence>[2]) =>
         getDiagnosticEvidence(deps, options.objectStore, input),

@@ -4,6 +4,7 @@ import type {
   HumanReview,
 } from '../../domain/aggregates/model.js';
 import type { SafetyCheck } from '../../infrastructure/repositories/application-repository.js';
+import type { StatusStep } from '../../domain/value-objects/status-wording.js';
 
 /**
  * The purpose-built response DTOs (API & Contract Specification section 25; FIX-DIAG-002). Snake
@@ -73,6 +74,32 @@ export interface AnalysisStatusResponse {
   readonly version: number;
   readonly latest_analysis_outcome: string | null;
   readonly review_status: string | null;
+  /** FIX-HO-006 (A-32): the one step a household sees; derived from stored facts, decides nothing. */
+  readonly step: StatusStep;
+  /** True only in an automatic step older than the governed `maxWaitSeconds` (`null` = never). */
+  readonly stuck: boolean;
+  /** The governed A-17 wording for a stop, or for a stored `review`; `null` otherwise. Never an all-clear. */
+  readonly safety_notice: string | null;
+  readonly wording_set_id: string;
+  readonly wording_version: number;
+  readonly release_status: 'NOT_FOR_RELEASE' | 'GOVERNED';
+  /** The governed title and text of the current step. */
+  readonly notice: { readonly title: string; readonly text: string };
+  readonly stuck_notice: string | null;
+  /** `null` until the founder sets a turnaround (OD-W2-05). */
+  readonly turnaround_notice: string | null;
+}
+
+/** One open case of a property (A-33): enough to resume it; the status page owns the step. */
+export interface OpenCaseResponse {
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  readonly created_at: string;
+}
+
+export interface OpenCasesResponse {
+  readonly cases: readonly OpenCaseResponse[];
 }
 
 export interface PreliminaryResultResponse {
