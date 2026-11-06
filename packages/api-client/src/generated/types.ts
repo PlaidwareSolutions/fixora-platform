@@ -943,6 +943,37 @@ export type DiagnosticCaseResponse = {
   readonly media: readonly MediaAssetResponse[];
 };
 
+/** The step a household sees (amendment A-32). step is derived from stored facts; the wording is the governed set (NOT_FOR_RELEASE is a placeholder); safety_notice is the governed safety sentence for a stop or for a stored review, never an all-clear; turnaround_notice is null until the founder sets one (OD-W2-05). */
+export type AnalysisStatusResponse = {
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly version: number;
+  readonly latest_analysis_outcome: string | null;
+  readonly review_status: string | null;
+  readonly step: "NOT_SENT" | "MORE_EVIDENCE" | "RECEIVED" | "PROCESSING" | "ANALYSING" | "WAITING_FOR_PERSON" | "WITH_A_PERSON" | "PREPARING_RESULT" | "READY" | "STOPPED" | "CANCELLED";
+  readonly stuck: boolean;
+  readonly safety_notice: string | null;
+  readonly wording_set_id: string;
+  readonly wording_version: number;
+  readonly release_status: "NOT_FOR_RELEASE" | "GOVERNED";
+  readonly notice: {
+    readonly title: string;
+    readonly text: string;
+  };
+  readonly stuck_notice: string | null;
+  readonly turnaround_notice: string | null;
+};
+
+/** The open cases of a property, newest first (amendment A-33). */
+export type OpenCasesResponse = {
+  readonly cases: ReadonlyArray<{
+    readonly diagnostic_case_id: string;
+    readonly status: string;
+    readonly version: number;
+    readonly created_at: string;
+  }>;
+};
+
 /** The submit-time safety check: allow, deny or review; review with no policy when none was active. */
 export type SafetyCheckResponse = {
   readonly outcome: "allow" | "deny" | "review";
@@ -1070,6 +1101,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: ApiIdentityResponse;
   };
+  readonly listDiagnosticCases: {
+    readonly params: undefined;
+    readonly query: { readonly property_id: string; };
+    readonly body: undefined;
+    readonly data: OpenCasesResponse;
+  };
   readonly createDiagnosticCase: {
     readonly params: undefined;
     readonly query: undefined;
@@ -1081,6 +1118,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: DiagnosticCaseResponse;
+  };
+  readonly getAnalysisStatus: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AnalysisStatusResponse;
   };
   readonly getCaptureRequirements: {
     readonly params: { readonly diagnosticId: string; };

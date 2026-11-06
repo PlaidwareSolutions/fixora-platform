@@ -162,6 +162,12 @@ export interface DiagnosticCaseRepository {
     status: CaseStatus,
     limit: number,
   ): Promise<readonly DiagnosticCase[]>;
+  /** The cases of a property that are neither `CLOSED` nor `CANCELLED`, newest first (FIX-HO-006, A-33). */
+  listOpenCasesForProperty(
+    tx: Transaction,
+    propertyId: string,
+    limit: number,
+  ): Promise<readonly DiagnosticCase[]>;
   /**
    * Records `(caseId, operationId)` once (decision D-14). `recorded: false` means an earlier run of
    * the same operation committed, so the command returns its prior result.

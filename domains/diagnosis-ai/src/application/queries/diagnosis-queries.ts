@@ -1,4 +1,5 @@
 import type { Database, Transaction } from '@fixora/platform-database';
+import { type Histogram, defineHistogram } from '@fixora/platform-observability';
 import { AppError } from '@fixora/platform-errors';
 import type { ObjectStore } from '@fixora/platform-storage';
 
@@ -8,12 +9,15 @@ import {
   DIAGNOSIS_RESULT_NOT_READY,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
+import type { DiagnosisSettings } from '../../domain/state-machines/settings.js';
+import { isStuck, statusStep } from '../../domain/state-machines/status-step.js';
 import type { CaptureWording } from '../../domain/value-objects/capture-requirements.js';
 import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
 import {
   escalationRecorded,
   evidenceReturns,
 } from '../../domain/state-machines/case-operations.js';
+import type { StatusWording } from '../../domain/value-objects/status-wording.js';
 import type { ReviewStatus } from '../../domain/value-objects/vocabulary.js';
 import {
   type AITraceResponse,
@@ -22,6 +26,7 @@ import {
   type DiagnosticCaseResponse,
   type EvidenceResponse,
   type HumanReviewQueueResponse,
+  type OpenCasesResponse,
   type PreliminaryResultResponse,
   type TechnicianDiagnosticBriefResponse,
   toCaseResponse,
@@ -52,7 +57,25 @@ export interface QueryDeps {
   readonly intakeQuestions: IntakeQuestionSet;
   /** The governed capture wording (FIX-HO-005, A-23); the placeholder when none was composed. */
   readonly captureWording: CaptureWording;
+  /** The governed status wording (FIX-HO-006, A-32); the placeholder when none was composed. */
+  readonly statusWording: StatusWording;
+  /** The governed settings: `maxWaitSeconds` decides when a waiting case is "stuck" (A-32). */
+  readonly settings: DiagnosisSettings;
+  /** Records the time in state of each status read; no identifier is a label (FIX-HO-006 D11). */
+  readonly stateAge?: Histogram;
 }
+
+/** Time in state, read by support from server metrics and never from client events (FIX-HO-006). */
+export const CASE_STATE_AGE = defineHistogram({
+  name: 'diagnosis.case_state_age',
+  unit: 'ms',
+  description:
+    'Time a diagnostic case has been in its current status step, by step, per status read',
+  labels: ['step'],
+});
+
+/** An engineering page size for the resume list, not a business value (FIX-HO-006 D5). */
+export const OPEN_CASES_PAGE = 20;
 
 async function withCase<T>(
   deps: QueryDeps,
@@ -126,21 +149,104 @@ export const getCaptureRequirements = (
     );
   });
 
+/**
+ * `GetAnalysisStatus` (A-32): the one step a household sees, from facts the domain already stores.
+ * It returns identifiers-free, content-free values only: no answer, transcript, media key, note,
+ * reviewer, policy name or reason. A stop is what the stored facts say (a `deny` check, a recorded
+ * escalation, a safety close); the client decides nothing about danger. The wording is the
+ * governed set, and the safety sentences are the A-17 wording, verbatim.
+ */
 export const getAnalysisStatus = (
   deps: QueryDeps,
   caseId: string,
 ): Promise<AnalysisStatusResponse> =>
   withCase(deps, caseId, async (tx, aggregate) => {
-    const analyses = await deps.runtime.analyses.listAnalyses(tx, aggregate.case.id);
-    const open = await deps.runtime.reviews.findOpenReview(tx, aggregate.case.id);
+    const { runtime } = deps;
+    const id = aggregate.case.id;
+    const analyses = await runtime.analyses.listAnalyses(tx, id);
+    const reviews = await runtime.reviews.listReviewsForCase(tx, id);
+    const recommendations = await runtime.results.listRecommendations(tx, id);
+    const check = await runtime.app.findLatestSafetyCheck(tx, id);
+    const open = reviews.find((review) => review.status !== 'COMPLETED');
+    const outcomes = [
+      ...analyses.map((a) => a.analysis.outcome),
+      ...reviews.map((review) => review.outcome),
+    ];
+    const step = statusStep({
+      status: aggregate.case.status,
+      hasRecommendation: recommendations.length > 0,
+      returnedForEvidence: outcomes.includes('MORE_EVIDENCE_REQUIRED'),
+      stopRecorded: check?.outcome === 'deny' || outcomes.includes('SAFETY_ESCALATION'),
+    });
+    // time in the status, not time since the last save: a save that keeps the status must not reset it
+    const ageMs = Math.max(0, runtime.clock().getTime() - aggregate.case.statusChangedAt.getTime());
+    deps.stateAge?.record(ageMs, { step });
+    const stuck = isStuck(step, ageMs, deps.settings.maxWaitSeconds);
+    const wording = deps.statusWording;
+    const entry = wording.steps.find((candidate) => candidate.step === step);
+    if (entry === undefined) throw new TypeError('getAnalysisStatus: the wording lacks a step');
+    const noticeFor = (outcome: string): string | null =>
+      deps.intakeQuestions.outcome_notices.find((notice) => notice.outcome === outcome)?.text ??
+      null;
+    let safetyNotice: string | null = null;
+    if (step === 'STOPPED') safetyNotice = noticeFor('deny');
+    else if (check?.outcome === 'review' && SAFETY_NOTICE_STEPS.has(step)) {
+      safetyNotice = noticeFor('review');
+    }
     return Object.freeze({
-      diagnostic_case_id: aggregate.case.id,
+      diagnostic_case_id: id,
       status: aggregate.case.status,
       version: aggregate.case.version,
       latest_analysis_outcome: analyses.at(-1)?.analysis.outcome ?? null,
       review_status: open?.status ?? null,
+      step,
+      stuck,
+      safety_notice: safetyNotice,
+      wording_set_id: wording.wording_set_id,
+      wording_version: wording.version,
+      release_status: wording.release_status,
+      notice: Object.freeze({ title: entry.title, text: entry.text }),
+      stuck_notice: stuck ? wording.stuck_notice : null,
+      turnaround_notice:
+        step === 'WAITING_FOR_PERSON' || step === 'WITH_A_PERSON'
+          ? wording.turnaround_notice
+          : null,
     });
   });
+
+/** The steps in which a stored `review` is still worth stating; never in a final or idle step. */
+const SAFETY_NOTICE_STEPS: ReadonlySet<string> = new Set([
+  'RECEIVED',
+  'PROCESSING',
+  'ANALYSING',
+  'WAITING_FOR_PERSON',
+  'WITH_A_PERSON',
+  'PREPARING_RESULT',
+]);
+
+/**
+ * `ListDiagnosticCases` (A-33): the open cases of one property, newest first, so a household can
+ * resume one. The route has authorised the caller on the property; the list holds no content.
+ */
+export function listDiagnosticCases(
+  deps: QueryDeps,
+  propertyId: string,
+): Promise<OpenCasesResponse> {
+  const id = readId(propertyId, 'property_id');
+  return deps.database.transaction(async (tx) => {
+    const cases = await deps.runtime.cases.listOpenCasesForProperty(tx, id, OPEN_CASES_PAGE);
+    return Object.freeze({
+      cases: cases.map((c) =>
+        Object.freeze({
+          diagnostic_case_id: c.id,
+          status: c.status,
+          version: c.version,
+          created_at: c.createdAt.toISOString(),
+        }),
+      ),
+    });
+  });
+}
 
 const PUBLISHED = new Set(['CUSTOMER_DECISION', 'CLOSED']);
 

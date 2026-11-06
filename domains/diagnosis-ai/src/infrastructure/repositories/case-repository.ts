@@ -106,6 +106,9 @@ const SELECT_OPERATION_SQL = `SELECT command FROM diagnosis.case_operations
   WHERE diagnostic_case_id = $1 AND operation_id = $2`;
 const LIST_BY_STATUS_SQL = `SELECT ${CASE_COLUMNS} FROM diagnosis.diagnostic_cases
   WHERE status = $1 ORDER BY created_at, id LIMIT $2`;
+const LIST_OPEN_FOR_PROPERTY_SQL = `SELECT ${CASE_COLUMNS} FROM diagnosis.diagnostic_cases
+  WHERE property_id = $1 AND status NOT IN ('CLOSED', 'CANCELLED')
+  ORDER BY created_at DESC, id DESC LIMIT $2`;
 
 /** The columns an update of a stored media asset may set, by field. */
 const MEDIA_UPDATE_COLUMNS = Object.freeze({
@@ -418,6 +421,22 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
         await tx.query<CaseRow>(LIST_BY_STATUS_SQL, [
           status,
           assertLimit(limit, 'listCasesByStatus'),
+        ])
+      ).rows;
+      return Object.freeze(rows.map(toCase));
+    },
+
+    async listOpenCasesForProperty(
+      tx: Transaction,
+      propertyId,
+      limit,
+    ): Promise<readonly DiagnosticCase[]> {
+      assertTransaction(tx, 'listOpenCasesForProperty');
+      assertThat(isUuid(propertyId), 'listOpenCasesForProperty', 'propertyId', 'a lowercase uuid');
+      const rows = (
+        await tx.query<CaseRow>(LIST_OPEN_FOR_PROPERTY_SQL, [
+          propertyId,
+          assertLimit(limit, 'listOpenCasesForProperty'),
         ])
       ).rows;
       return Object.freeze(rows.map(toCase));
