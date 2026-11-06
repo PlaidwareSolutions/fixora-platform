@@ -48,7 +48,10 @@ describe('eligibility (invariants 1 and 3)', () => {
       'an empty set',
       { policyName: 'x', policyVersion: 1, requiredCredentialCodes: [], requiredSkillIds: [] },
     ],
-    ['no policy name', { policyName: '', policyVersion: 1, requiredCredentialCodes: ['A'] }],
+    [
+      'no policy name',
+      { policyName: '', policyVersion: 1, requiredCredentialCodes: ['A'], requiredSkillIds: [] },
+    ],
     [
       'a bad version',
       { policyName: 'x', policyVersion: 0, requiredCredentialCodes: ['A'], requiredSkillIds: [] },

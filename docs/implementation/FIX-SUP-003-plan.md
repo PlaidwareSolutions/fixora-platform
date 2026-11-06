@@ -177,3 +177,21 @@ One reviewer, tier HIGH, three lenses, read only, at `b23783e`, in a detached wo
 | 12 | `EXPIRING` counting as current is unstated | Minor | Stated in the amendment and D-6 |
 
 Second break-by-hand pass: section 9.
+
+## 9. Second break-by-hand record
+
+Commits `2be6b42` and after, same method, 10 of 10 caught in the end. One break first went uncaught: with the policy-name check removed the suite still passed, because the "no policy name" case also lacked `requiredSkillIds` and failed for that reason. The case was corrected so only the name is wrong, and the break then failed the test.
+
+| Rule broken | Test that failed |
+| --- | --- |
+| Empty requirement set allowed | `eligibility`: an empty set |
+| Policy-name check removed | `eligibility`: no policy name (after the test fix) |
+| `now` unchecked | `eligibility`: an invalid time |
+| Gate step ignored | `guards`: a gate of another step |
+| Gate technician ignored | `guards`: a gate of another technician |
+| Scope ids unchecked | `guards`: fails closed |
+| Deleted evidence counts | `credential-operations`: confirmed evidence |
+| Actor unchecked on suspend and deactivate | `technician-operations`: name who did it |
+| Colleague check off | `transition-service`: a colleague with an empty scope |
+| Unknown operation recorded | `transition-service`: an unknown operation name |
+
