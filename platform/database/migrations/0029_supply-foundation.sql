@@ -146,6 +146,8 @@ CREATE TABLE supply.minimum_tickets (
   CONSTRAINT minimum_tickets_technician_trade_key UNIQUE NULLS NOT DISTINCT (technician_id, trade_id)
 );
 
+CREATE INDEX minimum_tickets_trade_id_idx ON supply.minimum_tickets (trade_id);
+
 -- Supply intent only (invariant 5): Fulfillment owns assignment, so no assignment column exists.
 CREATE TABLE supply.availability (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -219,6 +221,7 @@ CREATE TABLE supply.service_zones (
 CREATE INDEX service_zones_technician_idx ON supply.service_zones (technician_id);
 CREATE INDEX service_zones_postal_code_idx ON supply.service_zones (postal_code);
 CREATE INDEX service_zones_service_region_idx ON supply.service_zones (service_region_id);
+CREATE INDEX service_zones_trade_id_idx ON supply.service_zones (trade_id);
 
 -- Credential (D-4 to D-6): the one state holder of a licence, an insurance policy or another
 -- credential. A credential that has been decided names who decided it; a verified one has an expiry
@@ -264,6 +267,27 @@ CREATE INDEX credentials_contractor_id_idx ON supply.credentials (contractor_id)
 CREATE INDEX credentials_technician_id_idx ON supply.credentials (technician_id);
 CREATE INDEX credentials_status_expires_idx ON supply.credentials (status, expires_at);
 
+-- The holder and the kind are fixed once the row exists: the evidence key and the detail rows are
+-- derived from them (Data Architecture section 16), so a change would leave them disagreeing.
+CREATE FUNCTION supply.credentials_guard() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.contractor_id IS DISTINCT FROM OLD.contractor_id
+    OR NEW.technician_id IS DISTINCT FROM OLD.technician_id
+    OR NEW.kind IS DISTINCT FROM OLD.kind THEN
+    RAISE EXCEPTION 'supply.credentials holder columns are fixed'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'credentials_holder_fixed';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER credentials_guard_update
+  BEFORE UPDATE ON supply.credentials
+  FOR EACH ROW EXECUTE FUNCTION supply.credentials_guard();
+
 COMMENT ON TABLE supply.credentials IS 'RESTRICTED: credential state and decisions (specification section 18).';
 
 CREATE TABLE supply.licenses (
@@ -274,7 +298,7 @@ CREATE TABLE supply.licenses (
   issuing_authority text NOT NULL CONSTRAINT licenses_issuing_authority_check
     CHECK (length(issuing_authority) <= 200 AND issuing_authority ~ '\S'
       AND issuing_authority !~ '[\x01-\x1f\x7f-\x9f]'),
-  -- ISO 3166-2, as home.markets holds it
+  -- ISO 3166-2
   jurisdiction text NOT NULL CONSTRAINT licenses_jurisdiction_check
     CHECK (jurisdiction ~ '^[A-Z]{2}-[A-Z0-9]{1,3}$'),
   trade_id uuid REFERENCES supply.trades (id),
@@ -282,6 +306,8 @@ CREATE TABLE supply.licenses (
   CONSTRAINT licenses_credential_fkey FOREIGN KEY (credential_id, kind)
     REFERENCES supply.credentials (id, kind)
 );
+
+CREATE INDEX licenses_trade_id_idx ON supply.licenses (trade_id);
 
 COMMENT ON COLUMN supply.licenses.license_number IS 'RESTRICTED: never logged.';
 
@@ -338,16 +364,19 @@ CREATE TABLE supply.evidence_objects (
   CONSTRAINT evidence_objects_object_key_key UNIQUE (object_key),
   -- verification follows the upload
   CONSTRAINT evidence_objects_verified_after_upload_check
-    CHECK (verified_at IS NULL OR uploaded_at IS NOT NULL)
+    CHECK (verified_at IS NULL OR (uploaded_at IS NOT NULL AND verified_at >= uploaded_at)),
+  CONSTRAINT evidence_objects_uploaded_status_check
+    CHECK (processing_status <> 'UPLOADED' OR uploaded_at IS NOT NULL)
 );
 
 CREATE INDEX evidence_objects_owner_entity_id_idx ON supply.evidence_objects (owner_entity_id);
 
-COMMENT ON TABLE supply.evidence_objects IS 'Metadata CONFIDENTIAL; the object itself RESTRICTED and private.';
+COMMENT ON TABLE supply.evidence_objects IS 'RESTRICTED: metadata of a private credential object (specification section 18).';
 
 -- A CHECK cannot read the credential, so the key is checked here against its holder and kind (Data
 -- Architecture section 16). Once the row exists its identity is fixed; only the upload, verification,
--- retention, deletion and processing columns move.
+-- retention, deletion and processing columns move. What was verified stays as verified, and a
+-- deleted object does not come back.
 CREATE FUNCTION supply.evidence_objects_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
@@ -367,6 +396,18 @@ BEGIN
       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
       RAISE EXCEPTION 'supply.evidence_objects identity columns are fixed'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'evidence_objects_identity_fixed';
+    END IF;
+    IF OLD.verified_at IS NOT NULL AND (
+      NEW.size_bytes IS DISTINCT FROM OLD.size_bytes
+      OR NEW.checksum IS DISTINCT FROM OLD.checksum
+      OR NEW.uploaded_at IS DISTINCT FROM OLD.uploaded_at
+      OR NEW.verified_at IS DISTINCT FROM OLD.verified_at) THEN
+      RAISE EXCEPTION 'supply.evidence_objects verified columns are fixed'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'evidence_objects_verified_fixed';
+    END IF;
+    IF OLD.deletion_status = 'DELETED' AND NEW.deletion_status <> 'DELETED' THEN
+      RAISE EXCEPTION 'supply.evidence_objects deleted objects do not return'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'evidence_objects_deleted_final';
     END IF;
     RETURN NEW;
   END IF;

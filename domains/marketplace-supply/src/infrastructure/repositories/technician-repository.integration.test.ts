@@ -162,14 +162,17 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
     const skill = await inTx((tx) =>
       referenceRepository.createSkill(tx, { tradeId: trade.id, skillCode: 'FIXTURE_SKILL' }),
     );
+    const at = (version: number) => ({ technicianId: id, version });
     await inTx(async (tx) => {
       const profile = await repository.ensureServiceProfile(tx, id);
       expect((await repository.ensureServiceProfile(tx, id)).id).toBe(profile.id);
-      await repository.replaceSkills(tx, id, [skill.id, skill.id]);
-      await repository.replaceEquipment(tx, id, ['FIXTURE_A', 'FIXTURE_B']);
-      await repository.replacePreferences(tx, id, ['FIXTURE_NO_ATTICS']);
-      await repository.replaceMinimumTickets(tx, id, [trade.id, null]);
-      await repository.replaceAvailability(tx, id, [{ startsAt: starts, endsAt: ends }]);
+      await repository.replaceSkills(tx, at(1), [skill.id, skill.id]);
+      await repository.replaceEquipment(tx, at(2), ['FIXTURE_A', 'FIXTURE_B']);
+      await repository.replacePreferences(tx, at(3), ['FIXTURE_NO_ATTICS']);
+      await repository.replaceMinimumTickets(tx, at(4), [trade.id, null]);
+      expect(
+        await repository.replaceAvailability(tx, at(5), [{ startsAt: starts, endsAt: ends }]),
+      ).toBe(6);
     });
     const first = await inTx((tx) => repository.loadTechnician(tx, id));
     expect(first).toMatchObject({
@@ -181,11 +184,11 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
     expect(first?.serviceProfile).toMatchObject({ technicianId: id, approvedAt: null });
     expect([...(first?.minimumTicketTradeIds ?? [])].sort()).toEqual([trade.id, null].sort());
     await inTx(async (tx) => {
-      await repository.replaceSkills(tx, id, []);
-      await repository.replaceEquipment(tx, id, ['FIXTURE_B']);
-      await repository.replacePreferences(tx, id, []);
-      await repository.replaceMinimumTickets(tx, id, []);
-      await repository.replaceAvailability(tx, id, []);
+      await repository.replaceSkills(tx, at(6), []);
+      await repository.replaceEquipment(tx, at(7), ['FIXTURE_B']);
+      await repository.replacePreferences(tx, at(8), []);
+      await repository.replaceMinimumTickets(tx, at(9), []);
+      await repository.replaceAvailability(tx, at(10), []);
     });
     expect(await inTx((tx) => repository.loadTechnician(tx, id))).toMatchObject({
       skillIds: [],
@@ -197,17 +200,66 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
   });
 
   test('a replace on a missing technician is not found, and an inverted window is refused', async () => {
-    expect((await appRejection(inTx((tx) => repository.replaceSkills(tx, newId(), [])))).code).toBe(
+    const missing = { technicianId: newId(), version: 1 };
+    expect((await appRejection(inTx((tx) => repository.replaceSkills(tx, missing, [])))).code).toBe(
       'SUPPLY_TECHNICIAN_NOT_FOUND',
     );
     const { technician } = await inTx((tx) => createTechnician(tx));
     const at = new Date('2026-12-01T14:00:00.000Z');
     const error = await rejection(
       inTx((tx) =>
-        repository.replaceAvailability(tx, technician.id, [{ startsAt: at, endsAt: at }]),
+        repository.replaceAvailability(tx, { technicianId: technician.id, version: 1 }, [
+          { startsAt: at, endsAt: at },
+        ]),
       ),
     );
     expect(constraintOf(error)).toBe('availability_window_check');
+  });
+
+  test('D-15: of two concurrent commands at one version, one wins and the other is told', async () => {
+    const { technician } = await inTx((tx) => createTechnician(tx));
+    const at = { technicianId: technician.id, version: 1 };
+    const settled = await Promise.allSettled([
+      inTx((tx) => repository.replaceEquipment(tx, at, ['FIXTURE_FIRST'])),
+      inTx((tx) => repository.replaceEquipment(tx, at, ['FIXTURE_SECOND'])),
+    ]);
+    expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as unknown] : [])),
+    ).toMatchObject([{ code: VERSION_CONFLICT.code }]);
+    const loaded = await inTx((tx) => repository.loadTechnician(tx, technician.id));
+    expect(loaded?.technician.version).toBe(2);
+    expect(loaded?.equipmentCodes).toHaveLength(1);
+  });
+
+  test('two concurrent saves at one version apply once', async () => {
+    const { technician } = await inTx((tx) => createTechnician(tx));
+    const state = { id: technician.id, userId: null, status: 'INACTIVE', version: 1 } as const;
+    const settled = await Promise.allSettled([
+      inTx((tx) => repository.saveTechnician(tx, state)),
+      inTx((tx) => repository.saveTechnician(tx, state)),
+    ]);
+    expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+    const loaded = await inTx((tx) => repository.loadTechnician(tx, technician.id));
+    expect(loaded?.technician.version).toBe(2);
+  });
+
+  test('a record for an unknown technician is not found, and a retried create is a conflict', async () => {
+    const check = {
+      technicianId: newId(),
+      providerKey: 'fixture-provider',
+      outcomeCode: 'FIXTURE_OUTCOME',
+      occurredAt: new Date(),
+    };
+    expect(
+      (await appRejection(inTx((tx) => repository.recordBackgroundCheck(tx, check)))).code,
+    ).toBe('SUPPLY_TECHNICIAN_NOT_FOUND');
+    const contractor = await inTx(createContractor);
+    const input = { id: newId(), contractorId: contractor.id };
+    await inTx((tx) => repository.createTechnician(tx, input));
+    expect((await appRejection(inTx((tx) => repository.createTechnician(tx, input)))).code).toBe(
+      'SUPPLY_WRITE_CONFLICT',
+    );
   });
 
   test('a listed contractor returns its technicians in creation order', async () => {
@@ -228,24 +280,32 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
     const whole = { contractorId: contractor.id, technicianId: null };
     const own = { contractorId: contractor.id, technicianId: technician.id };
     await inTx(async (tx) => {
-      await serviceZoneRepository.replaceZones(tx, whole, [
+      await serviceZoneRepository.replaceZones(tx, { ...whole, contractorVersion: 1 }, [
         { ...place, postalCode: '77002' },
         { tradeId: null, serviceRegionId: region, postalCode: null },
       ]);
-      await serviceZoneRepository.replaceZones(tx, own, [{ ...place, postalCode: '77003' }]);
+      await serviceZoneRepository.replaceZones(tx, { ...own, contractorVersion: 2 }, [
+        { ...place, postalCode: '77003' },
+      ]);
     });
     expect(await inTx((tx) => serviceZoneRepository.listZones(tx, whole))).toHaveLength(2);
     const zones = await inTx((tx) => serviceZoneRepository.listZones(tx, own));
     expect(zones.map((z) => z.postalCode)).toEqual(['77003']);
-    const replaced = await inTx((tx) => serviceZoneRepository.replaceZones(tx, whole, []));
-    expect(replaced).toEqual([]);
+    const replaced = await inTx((tx) =>
+      serviceZoneRepository.replaceZones(tx, { ...whole, contractorVersion: 3 }, []),
+    );
+    expect(replaced).toEqual({ zones: [], contractorVersion: 4 });
+    const stale = await appRejection(
+      inTx((tx) => serviceZoneRepository.replaceZones(tx, { ...whole, contractorVersion: 3 }, [])),
+    );
+    expect(stale.code).toBe(VERSION_CONFLICT.code);
     expect(await inTx((tx) => serviceZoneRepository.listZones(tx, own))).toHaveLength(1);
   });
 
   test('a zone needs a place, is listed once, and a technician of another contractor is refused', async () => {
     const { contractor } = await inTx((tx) => createTechnician(tx));
     const other = await inTx((tx) => createTechnician(tx));
-    const scope = { contractorId: contractor.id, technicianId: null };
+    const scope = { contractorId: contractor.id, technicianId: null, contractorVersion: 1 };
     const empty = { tradeId: null, serviceRegionId: null, postalCode: null };
     const none = await rejection(
       inTx((tx) => serviceZoneRepository.replaceZones(tx, scope, [empty])),
@@ -260,7 +320,7 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
       inTx((tx) =>
         serviceZoneRepository.replaceZones(
           tx,
-          { contractorId: contractor.id, technicianId: other.technician.id },
+          { contractorId: contractor.id, technicianId: other.technician.id, contractorVersion: 1 },
           [zip],
         ),
       ),
@@ -272,7 +332,7 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
           inTx((tx) =>
             serviceZoneRepository.replaceZones(
               tx,
-              { contractorId: newId(), technicianId: null },
+              { contractorId: newId(), technicianId: null, contractorVersion: 1 },
               [],
             ),
           ),

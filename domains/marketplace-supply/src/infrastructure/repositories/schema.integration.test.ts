@@ -128,7 +128,7 @@ describe('FIX-SUP-001 AC-1, AC-2, AC-4, AC-6: the supply schema', () => {
       )
     ).map((r) => r.column_name);
     const forbidden =
-      /role|permission|membership|assign|price|amount|currency|cents|coverage|additional_insured|retention_(days|period|until)|retain_until|delete_after/;
+      /role|permission|membership|assign|price|amount|currency|cents|coverage|additional_insured|retention_(?!policy)|retain_|delete_after|expires_after|ttl/;
     expect(names.filter((name) => forbidden.test(name))).toEqual([]);
   });
 
@@ -168,9 +168,13 @@ describe('FIX-SUP-001 AC-1, AC-2, AC-4, AC-6: the supply schema', () => {
        UNION ALL
        SELECT 'credentials', obj_description('supply.credentials'::regclass)
        UNION ALL
-       SELECT 'background_checks', obj_description('supply.background_checks'::regclass)`,
+       SELECT 'background_checks', obj_description('supply.background_checks'::regclass)
+       UNION ALL
+       SELECT 'training_records', obj_description('supply.training_records'::regclass)
+       UNION ALL
+       SELECT 'evidence_objects', obj_description('supply.evidence_objects'::regclass)`,
     );
-    expect(comments).toHaveLength(4);
+    expect(comments).toHaveLength(6);
     for (const row of comments) expect(row.comment, row.name).toMatch(/^RESTRICTED/);
   });
 });

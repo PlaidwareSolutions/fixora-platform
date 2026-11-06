@@ -36,9 +36,28 @@ export const SUPPLY_CREDENTIAL_NOT_FOUND = defineError({
   owner: OWNER,
 });
 
+export const SUPPLY_EVIDENCE_NOT_FOUND = defineError({
+  code: 'SUPPLY_EVIDENCE_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The evidence object was not found.',
+  owner: OWNER,
+});
+
+/** Only an active object still waiting for its upload can be confirmed. */
+export const SUPPLY_EVIDENCE_NOT_PENDING = defineError({
+  code: 'SUPPLY_EVIDENCE_NOT_PENDING',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The evidence object is not waiting for an upload.',
+  owner: OWNER,
+});
+
 /**
  * A write met a record that already holds the place it names: a code already used, a user already a
- * technician of the contractor, a service profile already present, or a zone already listed. The
+ * technician of the contractor, a zone already listed, or an id a retried create already holds. The
  * caller re-reads and decides; nothing was written.
  */
 export const SUPPLY_WRITE_CONFLICT = defineError({
@@ -68,6 +87,8 @@ export const SUPPLY_ERRORS = Object.freeze([
   SUPPLY_CONTRACTOR_NOT_FOUND,
   SUPPLY_TECHNICIAN_NOT_FOUND,
   SUPPLY_CREDENTIAL_NOT_FOUND,
+  SUPPLY_EVIDENCE_NOT_FOUND,
+  SUPPLY_EVIDENCE_NOT_PENDING,
   SUPPLY_WRITE_CONFLICT,
   SUPPLY_WRITE_REJECTED,
 ]);

@@ -1,4 +1,4 @@
-import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { type QueryRow, type Transaction, versionedUpdate } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
@@ -8,12 +8,18 @@ import type {
   ServiceZoneScope,
 } from '../../domain/aggregates/model.js';
 import { SUPPLY_CONTRACTOR_NOT_FOUND } from '../../domain/errors/supply-errors.js';
-import { assertThat, isRecord, isUuid, isZip } from '../../domain/value-objects/checks.js';
-import { assertTransaction, write } from './sql.js';
+import {
+  assertThat,
+  isRecord,
+  isUuid,
+  isVersionNumber,
+  isZip,
+} from '../../domain/value-objects/checks.js';
+import { assertTransaction, translateWriteFailure, write } from './sql.js';
 
 /**
  * Service zones (FIX-SUP-001 decision D-13): a contractor's, or one of its technicians', list of
- * regions and ZIP codes. A set is replaced whole under a lock on the contractor row (D-15).
+ * regions and ZIP codes. A set is replaced whole, comparing and bumping the contractor version (D-15).
  * `service_region_id` is an opaque Home Intelligence id; whether it exists is FIX-SUP-002's check.
  */
 
@@ -42,6 +48,10 @@ const LIST_SQL = `SELECT ${COLUMNS} FROM supply.service_zones
   WHERE contractor_id = $1 AND technician_id IS NOT DISTINCT FROM $2
   ORDER BY postal_code, service_region_id, trade_id, id`;
 
+const BUMP_SQL = `UPDATE supply.contractors SET updated_at = now(), version = version + 1
+  WHERE id = $1 AND version = $2 RETURNING version`;
+const SELECT_VERSION_SQL = 'SELECT version FROM supply.contractors WHERE id = $1';
+
 function assertScope(scope: ServiceZoneScope, operation: string): void {
   assertThat(isRecord(scope), operation, 'scope', 'an object');
   assertThat(isUuid(scope.contractorId), operation, 'contractorId', 'a lowercase uuid');
@@ -65,10 +75,16 @@ export function createServiceZoneRepository(): ServiceZoneRepository {
   return Object.freeze<ServiceZoneRepository>({
     listZones,
 
-    async replaceZones(tx: Transaction, scope: ServiceZoneScope, zones: readonly NewServiceZone[]) {
+    async replaceZones(tx: Transaction, scope, zones: readonly NewServiceZone[]) {
       const operation = 'replaceZones';
       assertTransaction(tx, operation);
       assertScope(scope, operation);
+      assertThat(
+        isVersionNumber(scope.contractorVersion),
+        operation,
+        'contractorVersion',
+        'a positive integer',
+      );
       assertThat(Array.isArray(zones), operation, 'zones', 'a list');
       for (const zone of zones) {
         assertThat(isRecord(zone), operation, 'zone', 'an object');
@@ -86,10 +102,16 @@ export function createServiceZoneRepository(): ServiceZoneRepository {
           'five digits or null',
         );
       }
-      const locked = await tx.query('SELECT id FROM supply.contractors WHERE id = $1 FOR UPDATE', [
-        scope.contractorId,
-      ]);
-      if (locked.rows.length === 0) throw new AppError(SUPPLY_CONTRACTOR_NOT_FOUND);
+      let outcome;
+      try {
+        outcome = await versionedUpdate(tx, {
+          update: { sql: BUMP_SQL, params: [scope.contractorId, scope.contractorVersion] },
+          current: { sql: SELECT_VERSION_SQL, params: [scope.contractorId] },
+        });
+      } catch (error) {
+        throw translateWriteFailure(error);
+      }
+      if (outcome.outcome === 'not-found') throw new AppError(SUPPLY_CONTRACTOR_NOT_FOUND);
       await write(
         tx,
         `DELETE FROM supply.service_zones
@@ -111,7 +133,10 @@ export function createServiceZoneRepository(): ServiceZoneRepository {
           ],
         );
       }
-      return listZones(tx, scope);
+      return Object.freeze({
+        zones: await listZones(tx, scope),
+        contractorVersion: outcome.version,
+      });
     },
   });
 }
