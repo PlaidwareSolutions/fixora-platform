@@ -94,6 +94,10 @@ export interface DiagnosisRuntime {
   readonly safety: SafetyPolicyPort | undefined;
   readonly store: ObjectStore | undefined;
   readonly mediaLimits: MediaLimits | null;
+  /** True in a release (production) composition: the gates of A-29 and A-30 apply to a reviewer's result. */
+  readonly release: boolean;
+  /** The governed recommendation codes (A-29); consulted only in a release composition. */
+  readonly approvedRecommendationCodes: readonly string[];
   readonly systemActors: SystemActorsOverride | undefined;
   readonly logger: Logger;
   readonly counters: {

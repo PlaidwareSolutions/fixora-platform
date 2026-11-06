@@ -124,8 +124,15 @@ export interface HumanReviewResponse {
   readonly requested_at: string;
 }
 
+/** A review in the queue, with what a reviewer needs to see before acting (A-27): why the case is held and its evidence. */
+export interface HumanReviewQueueEntry extends HumanReviewResponse {
+  readonly hold_reasons: readonly HoldReason[];
+  readonly usable_media_count: number;
+  readonly uploads_in_progress_count: number;
+}
+
 export interface HumanReviewQueueResponse {
-  readonly reviews: readonly HumanReviewResponse[];
+  readonly reviews: readonly HumanReviewQueueEntry[];
 }
 
 export interface TechnicianDiagnosticBriefResponse {
@@ -220,6 +227,31 @@ export const toTraceEntry = (a: AIAnalysisAggregate): AITraceResponse['analyses'
     property_context_version: a.analysis.propertyContextVersion,
     recorded_at: a.analysis.recordedAt.toISOString(),
   });
+
+/** Why a case is held (amendments A-13, A-20, A-21): closed values, never free text. */
+export type HoldReason =
+  | 'SAFETY_CHECK_REFUSED'
+  | 'NO_ACTIVE_SAFETY_POLICY'
+  | 'SAFETY_POLICY_REVIEW_REQUIRED'
+  | 'MEDIA_FAILED';
+
+/** One held case a reviewer can route (amendment A-22): identifiers, the version to act on, closed reasons. */
+export interface HeldCaseResponse {
+  readonly diagnostic_case_id: string;
+  /** The case version a reviewer sends to `RouteHeldCaseToReview`. */
+  readonly version: number;
+  readonly status: string;
+  readonly hold_reasons: readonly HoldReason[];
+  /** Verified, processed, active uploads: the floor of a written result needs at least one (A-27). */
+  readonly usable_media_count: number;
+  /** Uploads still arriving: a written result needs none (A-27). */
+  readonly uploads_in_progress_count: number;
+  readonly updated_at: string;
+}
+
+export interface HeldCasesResponse {
+  readonly cases: readonly HeldCaseResponse[];
+}
 
 /** The media limits as the server states them (OD-W2-02); `null` while they are not set. */
 export interface MediaLimitsResponse {

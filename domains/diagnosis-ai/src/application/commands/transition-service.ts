@@ -42,8 +42,10 @@ import {
 } from '../../domain/state-machines/review-operations.js';
 import {
   closeWithSafetyGuidance,
+  concludeHeldCaseWithResult,
   routeHeldCaseToReview,
   safetyCheckRefused,
+  safetyHoldOf,
   stickySafety,
 } from '../../domain/state-machines/safety-operations.js';
 import { type DiagnosisSettings, assertSettings } from '../../domain/state-machines/settings.js';
@@ -108,6 +110,14 @@ export type CaseCommand =
       readonly actorUserId: string;
       readonly guidance: SafetyGuidanceRef;
       readonly completedAt: Date;
+    }
+  | {
+      /** FIX-DIAG-007 A-20: the named reviewer's own result for a case held for a person. */
+      readonly operation: 'concludeHeldCaseWithResult';
+      readonly reviewId: string;
+      readonly actorUserId: string;
+      readonly notes: string | null;
+      readonly completedAt: Date;
     };
 
 export interface TransitionRequest {
@@ -170,7 +180,7 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
     const check = await deps.safetyChecks.findLatestSafetyCheck(tx, caseId);
     return check === undefined
       ? undefined
-      : { allowsResult: check.allowsResult, policyName: check.policyName };
+      : { allowsResult: check.allowsResult, policyName: check.policyName, outcome: check.outcome };
   }
 
   async function apply(
@@ -216,6 +226,17 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
           settings,
         });
       }
+      case 'concludeHeldCaseWithResult': {
+        const review = await loadReview(tx, command.reviewId);
+        return concludeHeldCaseWithResult(c, review, {
+          actorUserId: command.actorUserId,
+          notes: command.notes,
+          completedAt: command.completedAt,
+          analyses: await deps.analyses.listAnalyses(tx, c.id),
+          check: await latestCheck(tx, c.id),
+          assets: aggregate.mediaAssets,
+        });
+      }
       case 'applyAnalysisFailure':
         return applyAnalysisFailure(c, command.reason);
       case 'applyAnalysisResult': {
@@ -243,7 +264,7 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
           completedAt: command.completedAt,
           history: { analyses, reviews },
           settings,
-          checkRefused: safetyCheckRefused(await latestCheck(tx, c.id)),
+          hold: safetyHoldOf(await latestCheck(tx, c.id)),
         });
       }
     }

@@ -23,8 +23,13 @@ import {
   analysisFor,
   caseAt,
   reviewFor,
+  processedAsset,
 } from './fixtures.test-support.js';
-import { routeHeldCaseToReview, closeWithSafetyGuidance } from './safety-operations.js';
+import {
+  closeWithSafetyGuidance,
+  concludeHeldCaseWithResult,
+  routeHeldCaseToReview,
+} from './safety-operations.js';
 import { GOVERNED_SETTINGS_PLACEHOLDER } from './settings.js';
 import {
   CASE_OPERATIONS,
@@ -84,7 +89,7 @@ function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult
         completedAt: new Date('2026-11-04T11:00:00Z'),
         history: HISTORY,
         settings: SETTINGS_RETURNS_2,
-        checkRefused: false,
+        hold: 'NONE',
       });
     case 'routeHeldCaseToReview':
       return routeHeldCaseToReview(c, { check: undefined, assets: [] });
@@ -99,6 +104,19 @@ function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult
           analyses: [],
           checkRefused: true,
           settings: SETTINGS_WITH_GUIDANCE,
+        },
+      );
+    case 'concludeHeldCaseWithResult':
+      return concludeHeldCaseWithResult(
+        c,
+        { ...reviewFor(c, 'IN_PROGRESS'), reviewerUserId: REVIEWER },
+        {
+          actorUserId: REVIEWER,
+          notes: null,
+          completedAt: new Date('2026-11-04T11:00:00Z'),
+          analyses: [],
+          check: { allowsResult: false, policyName: null },
+          assets: [processedAsset()],
         },
       );
   }

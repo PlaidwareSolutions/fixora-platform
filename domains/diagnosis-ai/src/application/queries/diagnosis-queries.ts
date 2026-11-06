@@ -24,6 +24,7 @@ import {
   toReviewResponse,
   toTraceEntry,
 } from './dto.js';
+import { holdSummary } from './orchestration-queries.js';
 import {
   EVIDENCE_LINK_SECONDS,
   type DiagnosisRuntime,
@@ -244,14 +245,20 @@ export function listHumanReviewQueue(
       .flat()
       .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime())
       .slice(0, limit);
-    const versions = new Map<string, number>();
+    const entries = [];
     for (const review of reviews) {
       const found = await deps.runtime.cases.loadCase(tx, review.diagnosticCaseId);
-      if (found !== undefined) versions.set(review.diagnosticCaseId, found.case.version);
+      const summary = found === undefined ? undefined : await holdSummary(deps.runtime, tx, found);
+      entries.push(
+        Object.freeze({
+          ...toReviewResponse(review, found?.case.version ?? 0),
+          hold_reasons: summary?.reasons ?? [],
+          usable_media_count: summary?.usableMedia ?? 0,
+          uploads_in_progress_count: summary?.uploadsInProgress ?? 0,
+        }),
+      );
     }
-    return Object.freeze({
-      reviews: reviews.map((r) => toReviewResponse(r, versions.get(r.diagnosticCaseId) ?? 0)),
-    });
+    return Object.freeze({ reviews: entries });
   });
 }
 

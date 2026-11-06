@@ -71,6 +71,10 @@ import {
   closeWithSafetyGuidance,
   routeHeldCaseToReview,
 } from '../application/commands/safety-commands.js';
+import {
+  type ConcludeHeldCommandInput,
+  concludeHeldCaseWithResult,
+} from '../application/commands/reviewer-result-commands.js';
 import { createMediaUploadedConsumer } from '../application/commands/media-consumer.js';
 import { createTransitionService } from '../application/commands/transition-service.js';
 import {
@@ -97,6 +101,12 @@ import type {
   CheckedSafetyResponse,
   UploadRequestResponse,
 } from '../application/queries/dto.js';
+import {
+  type OrchestrationPlan,
+  type OrchestrationPlanInput,
+  getOrchestrationPlan,
+  listHeldCases,
+} from '../application/queries/orchestration-queries.js';
 import {
   getAITrace,
   getAnalysisStatus,
@@ -130,6 +140,7 @@ import {
   assertReleaseSettings,
   captureWordingOf,
   intakeQuestionsOf,
+  governanceWithEvidenceReturns,
   placeholderGovernance,
 } from '../domain/state-machines/settings.js';
 import {
@@ -201,6 +212,7 @@ export type {
   IntakeQuestionSet,
   IntakeSection,
 } from '../domain/value-objects/intake-questions.js';
+export { governanceWithEvidenceReturns };
 export type {
   MediaLimits,
   DiagnosisGovernance,
@@ -245,6 +257,13 @@ export {
 } from '../domain/value-objects/vocabulary.js';
 export { AI_WORKER_KEY } from '../application/commands/runtime.js';
 export type {
+  OrchestrationPlan,
+  OrchestrationPlanInput,
+} from '../application/queries/orchestration-queries.js';
+export { stepOperationId } from '../domain/value-objects/operation-ids.js';
+export type { AnalysisFailureReason } from '../domain/state-machines/analysis-input.js';
+export type { SafetyHold } from '../domain/state-machines/safety-operations.js';
+export type {
   CheckSafetyInput,
   CloseInput,
   CreateCaseInput,
@@ -260,6 +279,7 @@ export type {
   RecordAnalysisInput,
   RouteHeldInput,
   CloseWithGuidanceCommandInput,
+  ConcludeHeldCommandInput,
 };
 
 export interface DiagnosisApplicationOptions {
@@ -315,6 +335,8 @@ export interface DiagnosisCommands {
   /** FIX-DIAG-005: a held case reaches a reviewer (A-13); the named reviewer's safety close (A-12). */
   readonly routeHeldCaseToReview: Command<RouteHeldInput, CaseTransitionResponse>;
   readonly closeWithSafetyGuidance: Command<CloseWithGuidanceCommandInput, CaseTransitionResponse>;
+  /** FIX-DIAG-007: the named reviewer's own preliminary result for a case held for a person (A-20). */
+  readonly concludeHeldCaseWithResult: Command<ConcludeHeldCommandInput, CaseTransitionResponse>;
   /** FIX-DIAG-006: the media processing commands (the consumer's, then the AI worker's). */
   readonly beginMediaProcessing: Command<MediaCommandBase, MediaAdmissionResponse>;
   readonly recordMediaDerivatives: Command<RecordMediaDerivativesInput, MediaDerivativesResponse>;
@@ -328,6 +350,9 @@ export interface DiagnosisApplication {
     readonly getMediaProcessingPlan: (
       input: MediaProcessingPlanInput,
     ) => Promise<MediaProcessingPlan>;
+    /** FIX-DIAG-007: the orchestrator's snapshot (A-19; the AI worker only) and the reviewer's list (A-22). */
+    readonly getOrchestrationPlan: (input: OrchestrationPlanInput) => Promise<OrchestrationPlan>;
+    readonly listHeldCases: (limit?: number) => ReturnType<typeof listHeldCases>;
     readonly resolveCaseProperty: (caseId: string) => Promise<string | undefined>;
     readonly resolveReviewCase: (reviewId: string) => Promise<string | undefined>;
     readonly getDiagnosticCase: (caseId: string) => ReturnType<typeof getDiagnosticCase>;
@@ -402,6 +427,8 @@ export function createDiagnosisApplication(
     safety: options.safety,
     store: options.objectStore,
     mediaLimits: governance.mediaLimits,
+    release: options.release === true,
+    approvedRecommendationCodes: governance.settings.approvedRecommendationCodes ?? [],
     systemActors: options.systemActors,
     logger: logger.child({ domain: DOMAIN }),
     counters: Object.freeze({
@@ -442,6 +469,7 @@ export function createDiagnosisApplication(
     closeDiagnosticCase: bind(closeDiagnosticCase),
     routeHeldCaseToReview: bind(routeHeldCaseToReview),
     closeWithSafetyGuidance: bind(closeWithSafetyGuidance),
+    concludeHeldCaseWithResult: bind(concludeHeldCaseWithResult),
     beginMediaProcessing: bind(beginMediaProcessing),
     recordMediaDerivatives: bind(recordMediaDerivatives),
     recordTranscript: bind(recordTranscript),
@@ -452,6 +480,9 @@ export function createDiagnosisApplication(
     queries: Object.freeze({
       getMediaProcessingPlan: (input: MediaProcessingPlanInput) =>
         getMediaProcessingPlan(runtime, database, input),
+      getOrchestrationPlan: (input: OrchestrationPlanInput) =>
+        getOrchestrationPlan(runtime, database, input),
+      listHeldCases: (limit?: number) => listHeldCases(runtime, database, limit),
       resolveCaseProperty: (caseId: string) => resolveCaseProperty(deps, caseId),
       resolveReviewCase: (reviewId: string) => resolveReviewCase(deps, reviewId),
       getDiagnosticCase: (caseId: string) => getDiagnosticCase(deps, caseId),

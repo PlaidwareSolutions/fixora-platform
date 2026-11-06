@@ -263,7 +263,14 @@ describe('FIX-DIAG-005: the safety close and the held case over HTTP', () => {
 
   test('decision 2: a refused case is routed to a reviewer, who cannot clear the refusal or send it to analysis, and can close it', async () => {
     const reviewer = who('reviewer');
-    for (const policy of [DENY_CHECK, UNRESOLVED_POLICY()]) {
+    // round 5 (A-25, A-26): a case with no active policy is held for a person, who may send it back
+    // for more evidence (FIX-DIAG-007 covers that); the ordinary completion still cannot give it a
+    // result. A real deny can do neither.
+    const cases = [
+      [DENY_CHECK, ['RESULT_READY', 'MORE_EVIDENCE_REQUIRED']],
+      [UNRESOLVED_POLICY(), ['RESULT_READY']],
+    ] as const;
+    for (const [policy, refusedOutcomes] of cases) {
       const held = await mediaProcessingCase(a(), f(), policy);
       // the AI worker is refused analysis of the refused case
       const refusedAnalysis = (expectedVersion = held.version) =>
@@ -305,7 +312,7 @@ describe('FIX-DIAG-005: the safety close and the held case over HTTP', () => {
         'SELECT id, outcome, allows_result FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1',
         [held.caseId],
       );
-      for (const outcome of ['RESULT_READY', 'MORE_EVIDENCE_REQUIRED']) {
+      for (const outcome of refusedOutcomes) {
         const refused = await review('complete', reviewId, reviewer, {
           expected_version: version,
           outcome,

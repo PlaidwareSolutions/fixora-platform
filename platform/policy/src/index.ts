@@ -44,4 +44,7 @@ export {
   POLICY_REVIEW_REQUIRED,
   POLICY_SOURCE_UNAVAILABLE,
   POLICY_UNRESOLVED,
+  POLICY_BASIS_NO_ACTIVE_VERSION,
+  isNoActiveVersion,
+  noActiveVersionError,
 } from './errors.js';

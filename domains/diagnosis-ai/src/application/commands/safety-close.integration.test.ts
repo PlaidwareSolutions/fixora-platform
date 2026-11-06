@@ -4,7 +4,7 @@ import { recordAuditEvent } from '@fixora/platform-audit';
 import { type AuditEventRow, readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
-import { AppError, isAppError } from '@fixora/platform-errors';
+import { type AppError, isAppError } from '@fixora/platform-errors';
 import { systemActorId } from '@fixora/platform-events';
 import {
   createLogger,
@@ -13,7 +13,7 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import type { Outbox } from '@fixora/platform-outbox';
 import { type OutboxEventRow, readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
@@ -652,7 +652,7 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     ).rows[0];
 
   test('S-10: an unresolved policy at submit stores a review check; the case is held, routed by the AI worker, and closes', async () => {
-    const c = await mediaProcessing(new AppError(POLICY_UNRESOLVED));
+    const c = await mediaProcessing(noActiveVersionError());
     const check = await inTx((tx) =>
       tx.query<{ outcome: string; policy_name: string | null }>(
         'SELECT outcome, policy_name FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1',

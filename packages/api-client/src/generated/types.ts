@@ -826,6 +826,14 @@ export type CloseWithSafetyGuidanceRequest = {
   readonly guidance_version: number;
 };
 
+/** The named reviewer concludes a case held for a person (no active safety policy), at the case version the reviewer read. The recommendation code is entered by the reviewer; no vocabulary of codes is defined. Neither the code nor the scope may carry a price, range or estimate figure. */
+export type ConcludeHeldCaseRequest = {
+  readonly expected_version: number;
+  readonly recommendation_code: string;
+  readonly scope_content?: Readonly<Record<string, unknown>>;
+  readonly notes?: string;
+};
+
 /** The outcome of a human review, at the case version the reviewer read. */
 export type CompleteHumanReviewRequest = {
   readonly expected_version: number;
@@ -995,7 +1003,34 @@ export type HumanReviewResponse = {
 
 /** The open human reviews, oldest first. */
 export type HumanReviewQueueResponse = {
-  readonly reviews: readonly HumanReviewResponse[];
+  readonly reviews: readonly HumanReviewQueueEntry[];
+};
+
+/** A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving. */
+export type HumanReviewQueueEntry = {
+  readonly review_id: string;
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly outcome: string | null;
+  readonly version: number;
+  readonly case_version: number;
+  readonly requested_at: string;
+  readonly hold_reasons: ReadonlyArray<"SAFETY_CHECK_REFUSED" | "NO_ACTIVE_SAFETY_POLICY" | "SAFETY_POLICY_REVIEW_REQUIRED" | "MEDIA_FAILED">;
+  readonly usable_media_count: number;
+  readonly uploads_in_progress_count: number;
+};
+
+/** The held cases a reviewer can route, oldest first. Identifiers, versions, closed reasons and times only. */
+export type HeldCasesResponse = {
+  readonly cases: ReadonlyArray<{
+    readonly diagnostic_case_id: string;
+    readonly version: number;
+    readonly status: string;
+    readonly hold_reasons: ReadonlyArray<"SAFETY_CHECK_REFUSED" | "NO_ACTIVE_SAFETY_POLICY" | "SAFETY_POLICY_REVIEW_REQUIRED" | "MEDIA_FAILED">;
+    readonly usable_media_count: number;
+    readonly uploads_in_progress_count: number;
+    readonly updated_at: string;
+  }>;
 };
 
 /** Short-lived signed read links for the verified media of a case. */
@@ -1152,11 +1187,23 @@ export interface OperationTypes {
     readonly body: CompleteHumanReviewRequest;
     readonly data: HumanReviewResponse;
   };
+  readonly concludeHeldCaseWithResult: {
+    readonly params: { readonly reviewId: string; };
+    readonly query: undefined;
+    readonly body: ConcludeHeldCaseRequest;
+    readonly data: CaseTransitionResponse;
+  };
   readonly startHumanReview: {
     readonly params: { readonly reviewId: string; };
     readonly query: undefined;
     readonly body: ReviewVersionRequest;
     readonly data: HumanReviewResponse;
+  };
+  readonly listHeldCases: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: HeldCasesResponse;
   };
   readonly getDiagnosticEvidence: {
     readonly params: { readonly diagnosticId: string; };

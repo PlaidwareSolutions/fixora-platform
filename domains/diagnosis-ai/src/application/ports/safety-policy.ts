@@ -1,5 +1,4 @@
-import { AppError } from '@fixora/platform-errors';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { noActiveVersionError } from '@fixora/platform-policy';
 
 import { isUuid } from '../../domain/value-objects/checks.js';
 
@@ -8,7 +7,7 @@ import { isUuid } from '../../domain/value-objects/checks.js';
  * one synchronous command Diagnosis & AI makes, `EvaluatePolicy` of Trust & Risk (a `kind: command`
  * port on the S3 allowlist). The composition root implements it over the Trust & Risk facade on the
  * decision pool. Trust & Risk commits its decision before it returns, so the caller never joins its
- * transaction (T2). A rejection carries the facade's error: `POLICY_UNRESOLVED` means no active
+ * transaction (T2). A rejection carries the facade's error: `POLICY_UNRESOLVED` with the basis `NO_ACTIVE_VERSION` means no active
  * version (the command records a `review` with no policy), any other rejection is "unavailable" and
  * refuses the submit with nothing written (S6).
  */
@@ -49,12 +48,14 @@ export function isSafetyPolicyPort(value: unknown): value is SafetyPolicyPort {
 export interface StaticSafetyPolicy extends SafetyPolicyPort {
   /** What the next evaluations answer: a decision, or an error to reject with. */
   script(next: Omit<SafetyPolicyDecision, 'decisionId'> | Error): void;
+  /** What the real system answers until a policy is active: the following checks store `review`, no policy. */
+  scriptNoActivePolicy(): void;
   readonly requests: readonly SafetyPolicyRequest[];
 }
 
 export function createStaticSafetyPolicy(): StaticSafetyPolicy {
   // unscripted, the fake answers as the real system does until a policy is active: no active version
-  let next: Omit<SafetyPolicyDecision, 'decisionId'> | Error = new AppError(POLICY_UNRESOLVED);
+  let next: Omit<SafetyPolicyDecision, 'decisionId'> | Error = noActiveVersionError();
   const requests: SafetyPolicyRequest[] = [];
   return {
     get requests() {
@@ -62,6 +63,9 @@ export function createStaticSafetyPolicy(): StaticSafetyPolicy {
     },
     script(value) {
       next = value;
+    },
+    scriptNoActivePolicy() {
+      next = noActiveVersionError();
     },
     evaluateSafetyCheck(request) {
       requests.push(request);

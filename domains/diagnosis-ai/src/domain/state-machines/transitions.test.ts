@@ -65,6 +65,7 @@ describe('the transition tables (plan section 2)', () => {
       'startHumanReview:REQUESTED>IN_PROGRESS',
       'completeHumanReview:IN_PROGRESS>COMPLETED',
       'closeWithSafetyGuidance:IN_PROGRESS>COMPLETED',
+      'concludeHeldCaseWithResult:IN_PROGRESS>COMPLETED',
     ]);
     for (const t of REVIEW_TRANSITIONS) {
       expect(REVIEW_STATUSES).toContain(t.from);

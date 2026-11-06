@@ -5898,6 +5898,154 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/diagnostic-reviews/{reviewId}/conclude-with-result:
+    post:
+      operationId: concludeHeldCaseWithResult
+      summary: 'Conclude a case held for a person with a reviewer-written result'
+      description: 'ConcludeHeldCaseWithResult (amendments A-20, A-25 to A-30): the named reviewer, the user the review names, concludes a case whose safety check named no active policy with a preliminary result they write: a recommendation code and an optional scope, neither with any price or estimate figure. The result is labelled preliminary and its source is HUMAN_REVIEWED. A refused case (a deny, a check that names a policy and did not allow) is refused with DIAGNOSIS_CASE_HELD and ends only in a safety close; a case whose check allowed uses the ordinary completion; an escalated case is refused. Permission diagnostic.review.complete.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reviewId
+          in: path
+          required: true
+          description: The human review id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConcludeHeldCaseRequest'
+      responses:
+        '200':
+          description: The case, presented to the household with the reviewer's result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CaseTransitionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - DIAGNOSIS_ACTOR_NOT_PERMITTED
+        - DIAGNOSIS_ANALYSIS_STALE
+        - DIAGNOSIS_CASE_HELD
+        - DIAGNOSIS_CASE_NOT_FOUND
+        - DIAGNOSIS_DIY_OUTCOME_REFUSED
+        - DIAGNOSIS_ESTIMATE_FIGURE_REFUSED
+        - DIAGNOSIS_ESTIMATE_FINALITY_REFUSED
+        - DIAGNOSIS_IDEMPOTENCY_MISMATCH
+        - DIAGNOSIS_INVALID_STATE_TRANSITION
+        - DIAGNOSIS_NOT_HELD_FOR_PERSON
+        - DIAGNOSIS_RECORD_MISMATCH
+        - DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED
+        - DIAGNOSIS_REQUEST_INVALID
+        - DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT
+        - DIAGNOSIS_REVIEW_COMPLETED
+        - DIAGNOSIS_REVIEW_NOT_FOUND
+        - DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE
+        - DIAGNOSIS_SAFETY_ESCALATION_ACTIVE
+        - DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED
+        - DIAGNOSIS_WRITE_REJECTED
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/diagnostics/held:
+    get:
+      operationId: listHeldCases
+      summary: 'The held cases a reviewer can route'
+      description: 'ListHeldCases (amendment A-22): the cases in media processing that are held (the safety check refused them, no safety policy was active, or their media failed and was not replaced), oldest first, each with the case version to send to the routing. Permission diagnostic.review.read.'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The held cases.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/HeldCasesResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/diagnostics/{diagnosticId}/route-to-review:
     post:
       operationId: routeHeldCaseToReview
@@ -8550,6 +8698,26 @@ components:
         guidance_version:
           type: integer
           minimum: 0
+    ConcludeHeldCaseRequest:
+      description: 'The named reviewer concludes a case held for a person (no active safety policy), at the case version the reviewer read. The recommendation code is entered by the reviewer; no vocabulary of codes is defined. Neither the code nor the scope may carry a price, range or estimate figure.'
+      type: object
+      required:
+        - expected_version
+        - recommendation_code
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        recommendation_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        scope_content:
+          type: object
+          additionalProperties: true
+        notes:
+          type: string
+          maxLength: 4000
     CompleteHumanReviewRequest:
       description: 'The outcome of a human review, at the case version the reviewer read.'
       type: object
@@ -9071,7 +9239,104 @@ components:
         reviews:
           type: array
           items:
-            $ref: '#/components/schemas/HumanReviewResponse'
+            $ref: '#/components/schemas/HumanReviewQueueEntry'
+    HumanReviewQueueEntry:
+      description: 'A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving.'
+      type: object
+      required:
+        - review_id
+        - diagnostic_case_id
+        - status
+        - outcome
+        - version
+        - case_version
+        - requested_at
+        - hold_reasons
+        - usable_media_count
+        - uploads_in_progress_count
+      additionalProperties: false
+      properties:
+        review_id:
+          type: string
+          format: uuid
+        diagnostic_case_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        outcome:
+          type:
+            - string
+            - 'null'
+        version:
+          type: integer
+        case_version:
+          type: integer
+        requested_at:
+          type: string
+          format: date-time
+        hold_reasons:
+          type: array
+          items:
+            type: string
+            enum:
+              - SAFETY_CHECK_REFUSED
+              - NO_ACTIVE_SAFETY_POLICY
+              - SAFETY_POLICY_REVIEW_REQUIRED
+              - MEDIA_FAILED
+        usable_media_count:
+          type: integer
+          minimum: 0
+        uploads_in_progress_count:
+          type: integer
+          minimum: 0
+    HeldCasesResponse:
+      description: 'The held cases a reviewer can route, oldest first. Identifiers, versions, closed reasons and times only.'
+      type: object
+      required:
+        - cases
+      additionalProperties: false
+      properties:
+        cases:
+          type: array
+          items:
+            type: object
+            required:
+              - diagnostic_case_id
+              - version
+              - status
+              - hold_reasons
+              - usable_media_count
+              - uploads_in_progress_count
+              - updated_at
+            additionalProperties: false
+            properties:
+              diagnostic_case_id:
+                type: string
+                format: uuid
+              version:
+                type: integer
+                minimum: 1
+              status:
+                type: string
+              hold_reasons:
+                type: array
+                items:
+                  type: string
+                  enum:
+                    - SAFETY_CHECK_REFUSED
+                    - NO_ACTIVE_SAFETY_POLICY
+                    - SAFETY_POLICY_REVIEW_REQUIRED
+                    - MEDIA_FAILED
+              usable_media_count:
+                type: integer
+                minimum: 0
+              uploads_in_progress_count:
+                type: integer
+                minimum: 0
+              updated_at:
+                type: string
+                format: date-time
     DiagnosticEvidenceResponse:
       description: 'Short-lived signed read links for the verified media of a case.'
       type: object

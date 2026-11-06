@@ -6,6 +6,7 @@ import {
   type IntakeQuestionSet,
   placeholderIntakeQuestionSet,
 } from '../value-objects/intake-questions.js';
+import { isCode } from '../value-objects/checks.js';
 import { type SafetyGuidanceRef, isSafetyGuidanceRef } from '../value-objects/vocabulary.js';
 
 export type { SafetyGuidanceRef };
@@ -29,6 +30,28 @@ export interface DiagnosisSettings {
    * reference is NOT FOR RELEASE: `assertReleaseSettings` refuses a list that is empty or holds it.
    */
   readonly approvedSafetyGuidance?: readonly SafetyGuidanceRef[];
+  /**
+   * The recommendation codes counsel and the founder have approved for invited users (FIX-DIAG-007
+   * A-29, founder round 5 additions). In a release (production) composition a reviewer's code must
+   * be on this list; an absent or empty list approves nothing. The internal alpha is not gated. No
+   * list is written here; the placeholder code is NOT FOR RELEASE and `assertReleaseSettings`
+   * refuses a list that holds it. Templates for scope content are a named hand-off (A-30): until they
+   * exist a release composition refuses all scope content.
+   */
+  readonly approvedRecommendationCodes?: readonly string[];
+}
+
+/** NOT FOR RELEASE: a stand-in code so tests have a list entry; it carries no meaning. */
+const PLACEHOLDER_RECOMMENDATION_CODE = 'RECOMMENDATION_CODE_PLACEHOLDER_NOT_FOR_RELEASE';
+
+/** A function, so that no other source file names the placeholder (the release-gate test). */
+export function placeholderRecommendationCode(): string {
+  return PLACEHOLDER_RECOMMENDATION_CODE;
+}
+
+/** True when `code` is on the settings' approved list; an absent list approves nothing. */
+export function isApprovedRecommendationCode(settings: DiagnosisSettings, code: string): boolean {
+  return (settings.approvedRecommendationCodes ?? []).includes(code);
 }
 
 /** NOT FOR RELEASE: a stand-in so the build and the tests have a reference; it carries no wording. */
@@ -65,6 +88,10 @@ export function assertSettings(settings: DiagnosisSettings, operation: string): 
       throw new TypeError(`${operation}: ${key} must be null or a non-negative integer`);
     }
   }
+  const codes: unknown = settings.approvedRecommendationCodes;
+  if (codes !== undefined && (!Array.isArray(codes) || !codes.every(isCode))) {
+    throw new TypeError(`${operation}: approvedRecommendationCodes must be a list of codes`);
+  }
   const approved: unknown = settings.approvedSafetyGuidance;
   if (
     approved !== undefined &&
@@ -95,6 +122,12 @@ export function assertReleaseSettings(settings: DiagnosisSettings): void {
   if (approved.length === 0 || approved.some((a) => a.id === PLACEHOLDER_GUIDANCE_ID)) {
     throw new Error(
       'assertReleaseSettings: approvedSafetyGuidance is empty or holds the placeholder reference and is not for release (OD-W2-04, counsel)',
+    );
+  }
+  // FIX-DIAG-007 A-29 (review N4): the placeholder code is not a code counsel approved
+  if ((settings.approvedRecommendationCodes ?? []).includes(PLACEHOLDER_RECOMMENDATION_CODE)) {
+    throw new Error(
+      'assertReleaseSettings: approvedRecommendationCodes holds the placeholder code and is not for release',
     );
   }
 }
@@ -198,4 +231,20 @@ export function assertReleaseMediaLimits(limits: MediaLimits | null): void {
       'assertReleaseMediaLimits: the media limits are the OD-W2-02 placeholder and are not for release',
     );
   }
+}
+
+/**
+ * The governance a composition uses while only the evidence-return count is decided (OD-DIAG-003-01,
+ * founder decision of 2026-11-06): the placeholder governance with `maxEvidenceReturns` set. Every
+ * other value stays the placeholder, so a release composition still refuses it until the rest is
+ * governed. A function in this file so no other source names the placeholder.
+ */
+export function governanceWithEvidenceReturns(maxEvidenceReturns: number): DiagnosisGovernance {
+  const base = placeholderGovernance();
+  const governed: DiagnosisGovernance = Object.freeze({
+    ...base,
+    settings: Object.freeze({ ...base.settings, maxEvidenceReturns }),
+  });
+  assertSettings(governed.settings, 'governanceWithEvidenceReturns');
+  return governed;
 }

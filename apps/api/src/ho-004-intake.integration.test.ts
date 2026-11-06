@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { AppError } from '@fixora/platform-errors';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import { type ApiClient, classifyFailure, createApiClient } from '@fixora/api-client';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -52,7 +51,7 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
   });
 
   test("AC-01: create, read the governed questions, answer, submit; the outcome is the server's", async () => {
-    a().diagnosis.safety.script(new AppError(POLICY_UNRESOLVED));
+    a().diagnosis.safety.script(noActiveVersionError());
     const client = clientFor(owner.principal);
     const made = await client.call('createDiagnosticCase', {
       body: { property_id: propertyId },
@@ -208,7 +207,7 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
       });
 
     test('review (no active policy) is an outcome, changes no case, stores no safety check, writes no audit row', async () => {
-      a().diagnosis.safety.script(new AppError(POLICY_UNRESOLVED));
+      a().diagnosis.safety.script(noActiveVersionError());
       const { client, caseId, version } = await draft();
       const answered = await client.call('recordIntakeAnswer', {
         params: { diagnosticId: caseId },
@@ -228,7 +227,7 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
     });
 
     test('the check reads counts and the property scope, never an answer', async () => {
-      a().diagnosis.safety.script(new AppError(POLICY_UNRESOLVED));
+      a().diagnosis.safety.script(noActiveVersionError());
       const { client, caseId } = await draft();
       await check(client, caseId);
       const request = a().diagnosis.safety.requests.at(-1);
@@ -310,7 +309,7 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
           scriptDecision('review');
         },
         () => {
-          a().diagnosis.safety.script(new AppError(POLICY_UNRESOLVED));
+          a().diagnosis.safety.script(noActiveVersionError());
         },
       ]) {
         script();

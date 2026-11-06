@@ -9,6 +9,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_CASE_NOT_EDITABLE,
+  DIAGNOSIS_DIY_OUTCOME_REFUSED,
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
   DIAGNOSIS_IDEMPOTENCY_MISMATCH,
   DIAGNOSIS_INVALID_STATE_TRANSITION,
@@ -21,7 +22,11 @@ import {
 } from '../../domain/state-machines/analysis-input.js';
 import { readAnalysisSubmission } from '../../domain/value-objects/analysis-submission.js';
 import { isCode, isConfidence } from '../../domain/value-objects/checks.js';
-import { holdsNoFigures } from '../../domain/value-objects/figures-guard.js';
+import {
+  contentIsDiy,
+  holdsNoFigures,
+  recommendationCodeViolation,
+} from '../../domain/value-objects/figures-guard.js';
 import type { AnalysisOutcome } from '../../domain/value-objects/vocabulary.js';
 import type {
   AnalysisRecordedResponse,
@@ -396,9 +401,16 @@ export async function publishPreliminaryResult(
   const worker = assertAiWorker(runtime, 'PublishPreliminaryResult', input.actor);
   return observed(runtime, 'PublishPreliminaryResult', input.caseId, async () => {
     if (!isCode(input.recommendationCode)) throw requestInvalid(['recommendation_code']);
+    // review B1, B2: the worker's code is held to the same two rules as the reviewer's
+    const codeProblem = recommendationCodeViolation(input.recommendationCode);
+    if (codeProblem === 'diy') throw new AppError(DIAGNOSIS_DIY_OUTCOME_REFUSED);
+    if (codeProblem === 'figure') throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
     const confidence = input.confidence ?? null;
     if (confidence !== null && !isConfidence(confidence)) throw requestInvalid(['confidence']);
     const hasScope = input.scopeContent !== undefined;
+    if (hasScope && contentIsDiy(input.scopeContent)) {
+      throw new AppError(DIAGNOSIS_DIY_OUTCOME_REFUSED);
+    }
     if (hasScope && !holdsNoFigures(input.scopeContent)) {
       throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
     }
