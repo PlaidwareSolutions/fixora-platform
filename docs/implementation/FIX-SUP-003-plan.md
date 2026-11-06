@@ -202,7 +202,7 @@ CI failed in `@fixora/domain-diagnosis-ai#test`. Its `release-gate.test.ts` scan
 
 ## 11. Re-review
 
-A second review of `7d556f2` returned six findings (M1 to M6). M2 and M6 are fixed on FIX-SUP-001 (its plan section 10) and reach this branch by a merge of `0a1a885`. The rest are fixed here, in `32bd52d`. The branch is stacked on FIX-SUP-001; `main` is at `af4963a`, the merge base of both branches, and `0029` is still the next free migration number on it.
+A second review of `7d556f2` returned six findings (M1 to M6). M2 and M6 are fixed on FIX-SUP-001 (its plan section 10) and reach this branch by a merge of FIX-SUP-001 (which includes `main` at `4a984e6`). The rest are fixed here, in `32bd52d`. The branch is stacked on FIX-SUP-001; both branches include `main` at `4a984e6`, and `0029` is still the next free migration number on it.
 
 | Finding | Severity | Resolution |
 | --- | --- | --- |
