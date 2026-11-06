@@ -46,6 +46,7 @@ import {
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { NOOP_TELEMETRY, createLogger, createStdoutSink } from '@fixora/platform-observability';
+import { isAppError } from '@fixora/platform-errors';
 import { consumeOnce } from '@fixora/platform-idempotency';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
