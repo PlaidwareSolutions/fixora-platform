@@ -200,7 +200,7 @@ describe('FIX-HO-007: the result and the stop over HTTP', () => {
       PROSE,
       'PLACEHOLDER',
       'TEST_INSPECT_BLOWER',
-      String((read.data.presentation as { safety_instruction: string }).safety_instruction),
+      (read.data.presentation as { safety_instruction: string }).safety_instruction,
     ];
     for (const value of values) {
       expect(logged, `a log line contains ${value.slice(0, 24)}`).not.toContain(value);
