@@ -251,5 +251,13 @@ Recorded first in `founder-decisions-needed.md` section 1 (round 5 additions) an
 
 ### 11.1 Break-by-hand record (final round)
 
-(Written after the breaks, below.)
+Each rule was broken once in the source after the commit, the named tests were run and watched to fail, and the source was restored with `git checkout`.
+
+| Break | Result |
+| --- | --- |
+| E1 the code-list gate removed | R-16 failed (an unlisted code was accepted in a release composition) |
+| E2 a release composition accepts scope content | R-16 failed (scope content was accepted) |
+| E3 the composition no longer passes the governance (the limit from the real composition) | the options test failed (`development: expected undefined to be 2`) and the integration tests failed in Development and in Staging (the first return was already unroutable) |
+| E4 the compact form of a do-it-yourself code not read | the code unit tests, the A-14 unit test, R-07 and R-17 failed |
+| E5 (N6) the stale-delivery skip removed | the stale-event test failed (`the orchestrator did not settle the case`: the replayed step looped and would have opened a false failure row) |
 
