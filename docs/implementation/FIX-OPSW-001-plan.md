@@ -207,6 +207,18 @@ Fixed: B1 (the form stays mounted for `signing_in`; sign-in failures shown), M1 
 
 Not broken by hand: the reporter names in `use-access.ts` (no test runs the hook), and the deployed-sink statement.
 
+### 4.4c Final-round fixes and their breaks
+
+Fixed after the re-review: matcher without `health/` (`/health/x` carries the headers), OD-OPSW-001-01 to -06 in the founder register with recommendations, rule R-1 aligned everywhere (FIX-OPSW-005 must not go live and no staff may use real data before H-5a and OD-OPSW-001-05; the shell alone may deploy), browser specs for a failed code, a failed send, the bearer the API received and a reload while signed in, `password_config` and `rbac_policy` real-shaped in the stub and the suite failing on unexpected console errors, the app scan widened to every component file under `app/` except the root layout, sign-out on the provider-outage and session-ended screens, `stytch_sdk_state_<token>` named in AC-10 and the README, stale text, table cells, the `E2E_OPS_PORT` mention dropped, the `/health` deviation noted in `smoke.mjs` and `deploy/railway/README.md`, and the follow-up row in the backlog.
+
+| # | Break | Failed |
+| --- | --- | --- |
+| P1 | matcher back to `health\|` | `proxy.test.ts` (4) |
+| P2 | sign-out removed from the provider-outage screen | `gate.test.ts` (2) |
+| P3 | a nested `layout.tsx` without `'use client'` | `source-scan.test.ts` (1) |
+| Q1 | `password_config` missing from the stub | browser: the suite failed on an unexpected console error |
+| Q2 | the sign-in failure alert removed, built | browser: the wrong-code and failed-send specs failed |
+
 ### 4.5 Battery and CI
 
 The lead's battery and the CI run are recorded in the pull request and the completion report, not here (this file must not change the head they ran on).
